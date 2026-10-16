@@ -2,6 +2,12 @@
 
 kennel as a native desktop app. It is the same sidebar of named tabs as the TUI, each one running the real `claude`, `codex` or your shell, and it draws them with [GPUI](https://www.gpui.rs), the GPU UI framework Zed is built on. There is no browser engine inside: the terminal is emulated by `alacritty_terminal` and painted on the GPU. Keyboard and mouse both work.
 
+## Install
+
+`packaging/install.sh` builds the app and installs it for your user, with an icon and an app menu entry: `~/.local/bin/kennel-desktop`, `~/.local/share/applications/kennel.desktop` and the icon in `~/.local/share/icons/hicolor`. No sudo. `packaging/uninstall.sh` takes it out again and leaves your tabs alone.
+
+To hand it to someone without Rust, `packaging/package.sh` makes `dist/kennel-desktop-<version>-linux-x86_64.tar.gz`: they unpack it and run `./install.sh`. The script prints the oldest glibc the build runs on (2.39 when built on Fedora 43, so Ubuntu 24.04 and newer).
+
 ## Run
 
 The app needs Rust 1.95 or newer. `rust-toolchain.toml` in this folder picks it, so build from here:

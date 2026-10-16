@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Installs kennel desktop for the current user: the app, its icon and an app
+# menu entry. Nothing outside your home folder is touched and no sudo is
+# needed. Run it from a release folder (it holds kennel-desktop) or from the
+# kennel repository (it builds the app first, which needs Rust).
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+bin_dir=${XDG_BIN_HOME:-$HOME/.local/bin}
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+icons=$data/icons/hicolor
+
+if [ -x "$here/kennel-desktop" ]; then
+    bin=$here/kennel-desktop
+    icon=$here/kennel.svg
+else
+    desktop=$(cd "$here/.." && pwd)
+    if ! command -v cargo >/dev/null; then
+        echo "kennel needs Rust to build: https://rustup.rs" >&2
+        exit 1
+    fi
+    echo "building kennel desktop (a few minutes the first time)..."
+    (cd "$desktop" && cargo build --profile desktop -p kennel-desktop)
+    target=${CARGO_TARGET_DIR:-$desktop/../target}
+    bin=$target/desktop/kennel-desktop
+    icon=$desktop/assets/kennel.svg
+fi
+
+install -Dm755 "$bin" "$bin_dir/kennel-desktop"
+# The icon goes straight into the user's hicolor folder. Never through
+# xdg-icon-resource: it writes a minimal index.theme there, which shadows the
+# system one and has crashed GTK apps.
+install -Dm644 "$icon" "$icons/scalable/apps/kennel.svg"
+if [ -f "$icons/index.theme" ] && command -v gtk-update-icon-cache >/dev/null; then
+    gtk-update-icon-cache -q -t "$icons" 2>/dev/null || true
+fi
+
+# The full path, because app launchers often don't have ~/.local/bin on PATH.
+mkdir -p "$data/applications"
+cat >"$data/applications/kennel.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=kennel
+GenericName=Agent Terminal
+Comment=Named tabs for your Claude Code, Codex and shell sessions
+Exec=$bin_dir/kennel-desktop
+Icon=kennel
+Terminal=false
+Categories=Development;System;TerminalEmulator;
+Keywords=claude;codex;terminal;agent;sessions;
+StartupWMClass=kennel
+StartupNotify=true
+EOF
+if command -v update-desktop-database >/dev/null; then
+    update-desktop-database -q "$data/applications" 2>/dev/null || true
+fi
+
+echo "installed kennel desktop:"
+echo "  $bin_dir/kennel-desktop"
+echo "  open it from your app menu, or run kennel-desktop"
+case ":$PATH:" in
+*":$bin_dir:"*) ;;
+*) echo "  ($bin_dir is not on your PATH, so the menu is the easy way)" ;;
+esac
