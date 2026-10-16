@@ -13,6 +13,7 @@ icons=$data/icons/hicolor
 if [ -x "$here/kennel-desktop" ]; then
     bin=$here/kennel-desktop
     icon=$here/kennel.svg
+    pngs=$here/icons-png
 else
     desktop=$(cd "$here/.." && pwd)
     if ! command -v cargo >/dev/null; then
@@ -24,6 +25,7 @@ else
     target=${CARGO_TARGET_DIR:-$desktop/../target}
     bin=$target/desktop/kennel-desktop
     icon=$desktop/assets/kennel.svg
+    pngs=$desktop/assets/icons-png
 fi
 
 install -Dm755 "$bin" "$bin_dir/kennel-desktop"
@@ -31,6 +33,13 @@ install -Dm755 "$bin" "$bin_dir/kennel-desktop"
 # xdg-icon-resource: it writes a minimal index.theme there, which shadows the
 # system one and has crashed GTK apps.
 install -Dm644 "$icon" "$icons/scalable/apps/kennel.svg"
+# PNGs too: some launchers (Qt ones without the SVG plugin, docks) show a
+# missing-icon square for an SVG-only app.
+for png in "$pngs"/kennel-*.png; do
+    size=$(basename "$png" .png)
+    size=${size#kennel-}
+    install -Dm644 "$png" "$icons/${size}x${size}/apps/kennel.png"
+done
 if [ -f "$icons/index.theme" ] && command -v gtk-update-icon-cache >/dev/null; then
     gtk-update-icon-cache -q -t "$icons" 2>/dev/null || true
 fi

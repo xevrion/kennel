@@ -17,6 +17,7 @@ mkdir -p "$dist/$name"
 install -m755 "$target/desktop/kennel-desktop" "$dist/$name/"
 strip "$dist/$name/kennel-desktop" 2>/dev/null || true
 install -m644 "$desktop/assets/kennel.svg" "$dist/$name/"
+install -Dm644 -t "$dist/$name/icons-png" "$desktop/assets/icons-png"/kennel-*.png
 install -m755 "$desktop/packaging/install.sh" "$desktop/packaging/uninstall.sh" "$dist/$name/"
 install -m644 "$desktop/packaging/README.txt" "$desktop/assets/fonts/NotoColorEmoji-OFL.txt" "$dist/$name/"
 tar -C "$dist" -czf "$dist/$name.tar.gz" "$name"
