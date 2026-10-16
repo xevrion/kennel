@@ -1,0 +1,386 @@
+// The sidebar's motion: it slides in and out, its rows glide to new places,
+// folders fold and new rows ease in. Nothing moves on its own: every motion
+// answers something you did, and the app opens without any.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+use std::time::Instant;
+
+use super::sidebar::Dragged;
+use super::spring::Spring;
+use super::workspace::SidebarMode;
+
+// Seconds of response, critically damped. Closing is quicker than opening,
+// and a fade is quicker still.
+pub const OPEN: f32 = 0.26;
+pub const CLOSE: f32 = 0.2;
+pub const FADE: f32 = 0.14;
+// How far above its place a new row starts.
+const EASE_IN: f32 = 6.0;
+
+// How a row that was not drawn last frame arrives.
+#[derive(Clone, Copy)]
+pub enum Enter {
+    // A few px above its place, fading in: a new tab or folder.
+    Ease,
+    // From under its folder's header, drawn at this top: the folder unfolds.
+    Under(f32),
+}
+
+struct Glide {
+    // Where the row rests, in list coordinates.
+    top: f32,
+    // Drawn this far from `top`, heading to 0.
+    offset: Spring,
+    opacity: Spring,
+    placed: bool,
+}
+
+// Rows glide FLIP style: each frame every row says where it rests, and one
+// that rested somewhere else last frame is drawn there and glides over.
+pub struct Flip<K> {
+    rows: HashMap<K, Glide>,
+    // The list was not drawn (the app just opened, or the sidebar is hidden):
+    // the next layout is taken as it is, nothing glides or eases in.
+    still: bool,
+}
+
+impl<K: Eq + Hash + Clone> Flip<K> {
+    pub fn new() -> Self {
+        Flip {
+            rows: HashMap::new(),
+            still: true,
+        }
+    }
+
+    fn step(&mut self, dt: f32) {
+        for glide in self.rows.values_mut() {
+            glide.offset.step(dt);
+            glide.opacity.step(dt);
+        }
+    }
+
+    fn moving(&self) -> bool {
+        self.rows
+            .values()
+            .any(|g| !g.offset.is_settled() || !g.opacity.is_settled())
+    }
+
+    // The list is not drawn this frame. The rows keep their places, so they
+    // don't all ease in again when it is.
+    pub fn pause(&mut self) {
+        self.still = true;
+    }
+
+    // A dragged row let go at `top` glides to its new place from there, not
+    // from the slot it was lifted out of.
+    pub fn release(&mut self, key: &K, top: f32) {
+        if let Some(glide) = self.rows.get_mut(key) {
+            glide.top = top;
+            glide.offset = Spring::new(0.0, OPEN, 1.0);
+        }
+    }
+
+    // Where `key` rests this frame. `response` is None in calm mode, where
+    // nothing moves and new rows only fade in. Returns where the row is drawn.
+    pub fn place(&mut self, key: K, top: f32, enter: Enter, response: Option<f32>) -> f32 {
+        let still = self.still;
+        let glide = self.rows.entry(key).or_insert_with(|| {
+            let from = match (enter, response) {
+                _ if still => 0.0,
+                (_, None) => 0.0,
+                (Enter::Ease, Some(_)) => -EASE_IN,
+                (Enter::Under(header), Some(_)) => header - top,
+            };
+            let mut offset = Spring::new(from, OPEN, 1.0);
+            offset.set_target(0.0);
+            let mut opacity = Spring::new(if still { 1.0 } else { 0.0 }, FADE, 1.0);
+            opacity.set_target(1.0);
+            Glide {
+                top,
+                offset,
+                opacity,
+                placed: false,
+            }
+        });
+        if glide.top != top {
+            match response {
+                // Velocity carries on, so a row moved again mid glide turns
+                // smoothly toward its newest place.
+                Some(response) if !still => {
+                    glide.offset.value += glide.top - top;
+                    glide.offset.set_response(response, 1.0);
+                }
+                _ => glide.offset.snap(),
+            }
+            glide.top = top;
+        }
+        glide.placed = true;
+        top + glide.offset.value
+    }
+
+    // Rows not placed since the last finish are gone.
+    pub fn finish(&mut self) {
+        self.rows.retain(|_, g| std::mem::take(&mut g.placed));
+        self.still = false;
+    }
+
+    // How far from its resting place a row is drawn, and how opaque.
+    pub fn at(&self, key: &K) -> (f32, f32) {
+        self.rows
+            .get(key)
+            .map_or((0.0, 1.0), |g| (g.offset.value, g.opacity.value))
+    }
+}
+
+pub struct Motion {
+    // Drawing on the cpu (no usable gpu): every animated frame is real cpu
+    // work there, so motion turns calm like with reduced motion.
+    pub software: bool,
+    // 0 hidden, 1 shown.
+    pub sidebar: Spring,
+    // How the sidebar was last shown, to draw it that way while it slides
+    // out.
+    pub shown_as: SidebarMode,
+    pub rows: Flip<Dragged>,
+    // Each folder's chevron, 0 pointing right (shut) to 1 pointing down.
+    chevrons: HashMap<String, Spring>,
+    // Folders whose tabs were hidden in the last layout: folded, or lifted
+    // by a drag.
+    pub shut: HashSet<String>,
+    // What the sidebar was asked for last frame, see `slide`.
+    pinned: Option<Option<bool>>,
+    last: Option<Instant>,
+    slow: f32,
+}
+
+impl Motion {
+    pub fn new(software: bool) -> Self {
+        // Debug builds only: KENNEL_SLOW=10 plays motion ten times slower,
+        // even on software rendering, so a headless screenshot catches it
+        // halfway.
+        let slow = std::env::var("KENNEL_SLOW")
+            .ok()
+            .and_then(|s| s.parse::<f32>().ok())
+            .filter(|s| cfg!(debug_assertions) && *s > 0.0);
+        Motion {
+            software: software && slow.is_none(),
+            sidebar: Spring::new(0.0, OPEN, 1.0),
+            shown_as: SidebarMode::Docked,
+            rows: Flip::new(),
+            chevrons: HashMap::new(),
+            shut: HashSet::new(),
+            pinned: None,
+            last: None,
+            slow: slow.unwrap_or(1.0),
+        }
+    }
+
+    // Seconds since the last animated frame, real time so a slow machine
+    // animates as long with fewer frames. The first frame after a rest counts
+    // as none, so motion starts from where it was asked for.
+    pub fn tick(&mut self) {
+        let now = Instant::now();
+        let dt = self
+            .last
+            .map_or(0.0, |t| now.duration_since(t).as_secs_f32().min(0.25))
+            / self.slow;
+        self.last = Some(now);
+        self.sidebar.step(dt);
+        self.rows.step(dt);
+        for chevron in self.chevrons.values_mut() {
+            chevron.step(dt);
+        }
+    }
+
+    // Asks for the next frame while anything still moves.
+    pub fn moving(&mut self) -> bool {
+        let moving = !self.sidebar.is_settled()
+            || self.rows.moving()
+            || self.chevrons.values().any(|c| !c.is_settled());
+        if !moving {
+            self.last = None;
+        }
+        moving
+    }
+
+    // The sidebar heads for shown or hidden. It slides only when you asked
+    // (alt+s, a button, the switch, the scrim all change `pinned`); a window
+    // that opens or gets resized past the auto width just has it, or not.
+    pub fn slide(&mut self, shown: bool, pinned: Option<bool>, calm: bool) {
+        let target = if shown { 1.0 } else { 0.0 };
+        let turned = self.sidebar.target() != target;
+        if turned {
+            self.sidebar.set_target(target);
+            self.sidebar
+                .set_response(if shown { OPEN } else { CLOSE }, 1.0);
+        }
+        let asked = self.pinned.is_some_and(|before| before != pinned);
+        if calm || (turned && !asked) {
+            self.sidebar.snap();
+        }
+        self.pinned = Some(pinned);
+    }
+
+    // Turns a folder's chevron toward open or shut.
+    pub fn turn(&mut self, folder: &str, open: bool, response: Option<f32>) {
+        let target = if open { 1.0 } else { 0.0 };
+        let chevron = self
+            .chevrons
+            .entry(folder.to_string())
+            .or_insert_with(|| Spring::new(target, OPEN, 1.0));
+        if chevron.target() != target {
+            chevron.set_target(target);
+            chevron.set_response(if open { OPEN } else { CLOSE }, 1.0);
+        }
+        if response.is_none() || self.rows.still {
+            chevron.snap();
+        }
+    }
+
+    pub fn chevron(&self, folder: &str) -> Option<f32> {
+        self.chevrons.get(folder).map(|c| c.value)
+    }
+
+    pub fn forget_folders(&mut self, keep: impl Fn(&str) -> bool) {
+        self.chevrons.retain(|id, _| keep(id));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GO: Option<f32> = Some(OPEN);
+
+    fn lay_out(flip: &mut Flip<u32>, rows: &[(u32, f32)], response: Option<f32>) {
+        for &(key, top) in rows {
+            flip.place(key, top, Enter::Ease, response);
+        }
+        flip.finish();
+    }
+
+    fn settle(flip: &mut Flip<u32>) {
+        for _ in 0..120 {
+            flip.step(1.0 / 60.0);
+        }
+    }
+
+    #[test]
+    fn the_first_layout_does_not_move() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0), (2, 56.0)], GO);
+        assert_eq!(flip.at(&1), (0.0, 1.0));
+        assert_eq!(flip.at(&2), (0.0, 1.0));
+        assert!(!flip.moving());
+    }
+
+    #[test]
+    fn a_moved_row_starts_where_it_was_and_glides_home() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0), (2, 56.0)], GO);
+        lay_out(&mut flip, &[(2, 4.0), (1, 56.0)], GO);
+        assert_eq!(flip.at(&1).0, -52.0);
+        assert_eq!(flip.at(&2).0, 52.0);
+        settle(&mut flip);
+        assert_eq!(flip.at(&1), (0.0, 1.0));
+        assert!(!flip.moving());
+    }
+
+    #[test]
+    fn moving_again_mid_glide_keeps_the_drawn_place() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0)], GO);
+        lay_out(&mut flip, &[(1, 56.0)], GO);
+        flip.step(0.05);
+        let drawn = 56.0 + flip.at(&1).0;
+        lay_out(&mut flip, &[(1, 108.0)], GO);
+        assert!((108.0 + flip.at(&1).0 - drawn).abs() < 1e-3);
+    }
+
+    #[test]
+    fn new_rows_ease_in_and_calm_ones_only_fade() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0)], GO);
+        lay_out(&mut flip, &[(1, 4.0), (2, 56.0)], GO);
+        assert_eq!(flip.at(&2), (-EASE_IN, 0.0));
+        lay_out(&mut flip, &[(1, 4.0), (2, 56.0), (3, 108.0)], None);
+        assert_eq!(flip.at(&3), (0.0, 0.0));
+        settle(&mut flip);
+        assert_eq!(flip.at(&3), (0.0, 1.0));
+    }
+
+    #[test]
+    fn calm_moves_snap() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0), (2, 56.0)], None);
+        lay_out(&mut flip, &[(2, 4.0), (1, 56.0)], None);
+        assert_eq!(flip.at(&1), (0.0, 1.0));
+        assert!(!flip.moving());
+    }
+
+    #[test]
+    fn unfolded_rows_come_from_under_the_header() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0)], GO);
+        let header = flip.place(1, 4.0, Enter::Ease, GO);
+        flip.place(2, 40.0, Enter::Under(header), GO);
+        flip.finish();
+        assert_eq!(flip.at(&2), (-36.0, 0.0));
+    }
+
+    #[test]
+    fn a_dropped_row_glides_from_where_it_was_let_go() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0), (2, 56.0), (3, 108.0)], GO);
+        flip.release(&1, 90.0);
+        lay_out(&mut flip, &[(2, 4.0), (3, 56.0), (1, 108.0)], GO);
+        assert_eq!(flip.at(&1).0, 90.0 - 108.0);
+    }
+
+    #[test]
+    fn rows_come_back_still_after_a_pause() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0), (2, 56.0)], GO);
+        flip.pause();
+        lay_out(&mut flip, &[(2, 4.0), (1, 56.0), (3, 108.0)], GO);
+        for key in [1, 2, 3] {
+            assert_eq!(flip.at(&key), (0.0, 1.0));
+        }
+    }
+
+    #[test]
+    fn a_gone_row_is_forgotten() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0), (2, 56.0)], GO);
+        lay_out(&mut flip, &[(1, 4.0)], GO);
+        lay_out(&mut flip, &[(1, 4.0), (2, 56.0)], GO);
+        assert_eq!(flip.at(&2), (-EASE_IN, 0.0));
+    }
+
+    #[test]
+    fn the_sidebar_slides_only_when_asked() {
+        let mut m = Motion::new(false);
+        // Opening: no motion.
+        m.slide(true, None, false);
+        assert!(m.sidebar.is_settled());
+        // alt+s
+        m.slide(false, Some(false), false);
+        assert!(!m.sidebar.is_settled());
+        m.sidebar.snap();
+        // The window got wide enough while pinned shown: just there.
+        m.slide(true, Some(false), false);
+        m.slide(true, Some(true), false);
+        assert!(m.sidebar.is_settled());
+        m.slide(false, None, false);
+        assert!(!m.sidebar.is_settled());
+        // A window resized narrow without asking.
+        m.slide(true, None, false);
+        m.sidebar.snap();
+        m.slide(false, None, false);
+        assert!(m.sidebar.is_settled());
+        // Calm never slides.
+        m.slide(true, Some(true), true);
+        assert!(m.sidebar.is_settled());
+    }
+}

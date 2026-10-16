@@ -17,9 +17,12 @@ const HEADER: Pixels = px(40.);
 const NAME_MAX: Pixels = px(360.);
 
 impl Workspace {
+    // `width` fixes the pane's width while the sidebar slides; otherwise it
+    // takes what the sidebar leaves.
     pub(super) fn render_pane(
         &mut self,
         mode: SidebarMode,
+        width: Option<Pixels>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Div {
@@ -56,7 +59,10 @@ impl Workspace {
             .relative()
             .flex()
             .flex_col()
-            .flex_1()
+            .map(|el| match width {
+                Some(width) => el.flex_none().w(width),
+                None => el.flex_1(),
+            })
             .min_w_0()
             .h_full()
             .bg(t.bg_pane)
@@ -112,8 +118,9 @@ impl Workspace {
     }
 
     pub(super) fn pane_width(&self, mode: SidebarMode, window: &Window) -> Pixels {
+        // The sidebar and its 1 px divider.
         let sidebar = match mode {
-            SidebarMode::Docked => self.sidebar.width,
+            SidebarMode::Docked => self.sidebar.width + px(1.),
             _ => px(0.),
         };
         window.viewport_size().width - sidebar

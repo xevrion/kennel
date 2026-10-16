@@ -1,12 +1,14 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::sessions::Session;
 
 use super::confirm::ConfirmDialog;
 use super::marks::{SPIN_STEP, Shape};
 use super::menu::Menu;
+use super::motion::Motion;
 use super::new_tab::NewTab;
 use super::picker::Picker;
 use super::sidebar::{ResizeSidebar, SidebarState};
@@ -43,6 +45,7 @@ pub struct Workspace {
     pub(super) rename: Option<Rename>,
     pub(super) toast: Option<Toast>,
     pub(super) sidebar: SidebarState,
+    pub(super) motion: Motion,
     pub(super) sessions: Option<Vec<Session>>,
     pub(super) scanning: bool,
     // The settings page's values; the sidebar width and window size live in
@@ -99,6 +102,7 @@ impl Workspace {
             rename: None,
             toast: None,
             sidebar: SidebarState::new(px(prefs.sidebar_width), prefs.sidebar),
+            motion: Motion::new(window.gpu_specs().is_some_and(|g| g.is_software_emulated)),
             sessions: None,
             scanning: false,
             prefs,
@@ -136,6 +140,12 @@ impl Workspace {
             (Some(true), false) => SidebarMode::Floating,
             (_, true) => SidebarMode::Docked,
         }
+    }
+
+    // Snaps or only fades instead of moving: when the system asks for
+    // reduced motion, and when drawing on the cpu.
+    pub(super) fn calm(&self, cx: &App) -> bool {
+        self.motion.software || cx.reduce_motion()
     }
 
     // Keyboard focus goes to the active tab's terminal, or to the pane itself
@@ -269,12 +279,19 @@ impl Render for Workspace {
         self.sidebar.forget_finished_drag(cx);
         let t = theme::tokens(cx).clone();
         let mode = self.sidebar_mode(window);
+        let drawn = self.animate(mode, window, cx);
         self.sync_spin(mode, cx);
-        let sidebar = (mode != SidebarMode::Hidden).then(|| self.render_sidebar(mode, cx));
-        let (docked, floating) = match mode {
+        let sidebar = (drawn != SidebarMode::Hidden).then(|| self.render_sidebar(drawn, cx));
+        let (docked, floating) = match drawn {
             SidebarMode::Floating => (None, sidebar.map(|s| self.float(s, &t, cx))),
             _ => (sidebar, None),
         };
+        // While the docked sidebar slides the pane takes its final width at
+        // once and slides along, clipped by the window. Resizing it every
+        // frame would resize the terminal every frame, and each resize makes
+        // the program in it redraw.
+        let pane_width = (drawn == SidebarMode::Docked && !self.motion.sidebar.is_settled())
+            .then(|| self.pane_width(mode, window));
         let mut root = div()
             .id("kennel")
             .key_context(CONTEXT)
@@ -299,13 +316,40 @@ impl Render for Workspace {
         ]));
         self.register_actions(root, cx)
             .children(docked)
-            .child(self.render_pane(mode, window, cx))
+            .child(self.render_pane(mode, pane_width, window, cx))
             .children(floating)
             .children(self.render_overlay(window, cx))
     }
 }
 
 impl Workspace {
+    // Moves every spring on to this frame and lays the rows out. Returns how
+    // the sidebar is drawn: as `mode`, or while it slides out, the way it
+    // was shown.
+    fn animate(&mut self, mode: SidebarMode, window: &mut Window, cx: &App) -> SidebarMode {
+        let calm = self.calm(cx);
+        let shown = mode != SidebarMode::Hidden;
+        self.motion.tick();
+        self.motion.slide(shown, self.sidebar.pinned, calm);
+        if shown {
+            self.motion.shown_as = mode;
+        }
+        let drawn = if !shown && self.motion.sidebar.value > 0. {
+            self.motion.shown_as
+        } else {
+            mode
+        };
+        if drawn == SidebarMode::Hidden {
+            self.motion.rows.pause();
+        } else {
+            self.lay_out_rows(calm);
+        }
+        if self.motion.moving() {
+            window.request_animation_frame();
+        }
+        drawn
+    }
+
     // Redraws for the next spinner step while one is on screen, and stops
     // as soon as none is.
     fn sync_spin(&mut self, mode: SidebarMode, cx: &mut Context<Workspace>) {
@@ -344,7 +388,9 @@ impl Workspace {
                     .id("sidebar-scrim")
                     .absolute()
                     .inset_0()
-                    .occlude()
+                    // On its way out it already lets clicks through.
+                    .when(self.motion.sidebar.target() > 0., |el| el.occlude())
+                    .opacity(self.motion.sidebar.value)
                     .bg(t.bg_scrim)
                     .on_mouse_down(
                         MouseButton::Left,

@@ -1,3 +1,5 @@
+use std::f32::consts::FRAC_PI_2;
+
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -166,7 +168,14 @@ impl Workspace {
                 None => return Vec::new(),
             },
             Dragged::Folder(id) => match self.kennel.folder_index(id) {
-                Some(index) => self.folder_body(index, false, cx).left(LIST_LEFT),
+                // The header's own hover is opaque chrome; lifted it is
+                // elevated like a lifted tab.
+                Some(index) => {
+                    let lifted = t.bg_elevated.blend(t.hover);
+                    self.folder_body(index, false, cx)
+                        .left(LIST_LEFT)
+                        .hover(move |s| s.bg(lifted))
+                }
                 None => return Vec::new(),
             },
         };
@@ -214,8 +223,13 @@ impl Workspace {
         let nested = tab.spec.folder.is_some();
         let indent = if nested { NEST } else { px(0.) };
         let group: SharedString = format!("row-{id}").into();
+        // The active row is opaque: it is drawn over the rows it passes
+        // while it glides to a new place.
         let (fill, hover) = if active {
-            (Some(t.selected), t.selected_hover)
+            (
+                Some(t.bg_chrome.blend(t.selected)),
+                t.bg_chrome.blend(t.selected_hover),
+            )
         } else {
             (None, t.hover)
         };
@@ -362,11 +376,13 @@ impl Workspace {
         let summary = collapsed.then(|| summary(&tabs)).flatten();
         let unseen = collapsed && tabs.iter().any(|t| t.unseen);
         let group: SharedString = format!("folder-{id}").into();
-        let chevron = if collapsed {
-            IconName::ChevronRight
-        } else {
-            IconName::ChevronDown
-        };
+        // One chevron that turns, a quarter turn from shut to open.
+        let turn = self
+            .motion
+            .chevron(&id)
+            .unwrap_or(if collapsed { 0. } else { 1. });
+        let chevron = icon(IconName::ChevronRight.path(), 12., t.text_muted)
+            .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2)));
         let folder_icon = if collapsed {
             IconName::Folder
         } else {
@@ -391,7 +407,8 @@ impl Workspace {
                 .child(folder.name.clone())
                 .into_any_element(),
         };
-        let hover = t.hover;
+        // Opaque, so tabs unfolding from under the header stay hidden.
+        let hover = t.bg_chrome.blend(t.hover);
         let add_hover = t.selected_hover;
         let add = div()
             .id(("folder-add", index))
@@ -428,9 +445,10 @@ impl Workspace {
             .pr(px(8.))
             .rounded(px(6.))
             .cursor_pointer()
+            .bg(t.bg_chrome)
             .hover(move |s| s.bg(hover))
             .when(highlight, |el| {
-                el.bg(t.selected).child(
+                el.bg(t.bg_chrome.blend(t.selected)).child(
                     div()
                         .absolute()
                         .inset_0()
@@ -439,7 +457,7 @@ impl Workspace {
                         .border_color(t.accent),
                 )
             })
-            .child(icon(chevron.path(), 12., t.text_muted))
+            .child(chevron)
             .child(icon(folder_icon.path(), 14., t.text_muted))
             .child(name)
             .children(summary.map(|shape| marks::status(shape, &t)))

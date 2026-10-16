@@ -5,6 +5,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{TOOLTIP_DELAY, icon, icon_button, keys, tooltip};
+use super::motion::{CLOSE, Enter, OPEN};
 use super::theme::{self, MONO, Tokens};
 use super::workspace::{SidebarMode, Workspace};
 use crate::assets;
@@ -28,7 +29,8 @@ const CUE: Pixels = px(24.);
 // The divider's drag payload; the root view resizes the sidebar as it moves.
 pub struct ResizeSidebar;
 
-#[derive(Clone, PartialEq, Eq)]
+// A row by what it shows. Motion keeps rows by it too, since indexes shift.
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Dragged {
     Tab(u64),
     Folder(String),
@@ -199,6 +201,70 @@ impl Workspace {
             .collect()
     }
 
+    fn key(&self, row: Row) -> Dragged {
+        match row {
+            Row::Folder(f) => Dragged::Folder(self.kennel.folders[f].id.clone()),
+            Row::Tab(i) => Dragged::Tab(self.kennel.tabs[i].id),
+        }
+    }
+
+    // Tells motion where every row rests this frame, so the ones that rested
+    // elsewhere last frame glide over. Tabs showing up under a folder that
+    // was folded (or lifted by a drag) last frame come from under its header.
+    pub(super) fn lay_out_rows(&mut self, calm: bool) {
+        let k = &self.kennel;
+        let lifted = match &self.sidebar.drag {
+            Some(RowDrag {
+                what: Dragged::Folder(id),
+                y: Some(_),
+                ..
+            }) => Some(id.as_str()),
+            _ => None,
+        };
+        let shut_now = |id: &str| k.folder(id).is_some_and(|f| f.collapsed) || lifted == Some(id);
+        // Rows closing up after a fold move at closing speed.
+        let folding = k
+            .folders
+            .iter()
+            .any(|f| f.collapsed && !self.motion.shut.contains(&f.id));
+        let response = (!calm).then_some(if folding { CLOSE } else { OPEN });
+        let mut header: Option<(&str, f32)> = None;
+        for placed in self.rows() {
+            let top = f32::from(placed.top);
+            let key = self.key(placed.row);
+            match placed.row {
+                Row::Folder(f) => {
+                    let id = k.folders[f].id.as_str();
+                    self.motion.turn(id, !k.folders[f].collapsed, response);
+                    let drawn = self.motion.rows.place(key, top, Enter::Ease, response);
+                    header = Some((id, drawn));
+                }
+                Row::Tab(i) => {
+                    let folder = k.tabs[i].spec.folder.as_deref();
+                    let enter = match header {
+                        Some((id, drawn))
+                            if folder == Some(id)
+                                && self.motion.shut.contains(id)
+                                && !shut_now(id) =>
+                        {
+                            Enter::Under(drawn)
+                        }
+                        _ => Enter::Ease,
+                    };
+                    self.motion.rows.place(key, top, enter, response);
+                }
+            }
+        }
+        self.motion.rows.finish();
+        self.motion.forget_folders(|id| k.folder(id).is_some());
+        self.motion.shut = k
+            .folders
+            .iter()
+            .filter(|f| shut_now(&f.id))
+            .map(|f| f.id.clone())
+            .collect();
+    }
+
     pub(super) fn drop_target(&self, rows: &[Placed]) -> Option<Drop> {
         let drag = self.sidebar.drag.as_ref()?;
         let y = drag.y?;
@@ -308,6 +374,9 @@ impl Workspace {
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         let floating = mode == SidebarMode::Floating;
+        // Slid out by the part not yet shown. Docked, the negative margin
+        // pulls the pane along with it.
+        let out = -(self.sidebar.width + px(1.)) * (1. - self.motion.sidebar.value);
         let panel = div()
             .flex()
             .flex_col()
@@ -326,10 +395,11 @@ impl Workspace {
             .when(floating, |el| {
                 el.absolute()
                     .top_0()
-                    .left_0()
+                    .left(out)
                     .bottom_0()
                     .shadow(t.popover_shadow())
             })
+            .when(!floating, |el| el.ml(out))
             .child(panel)
             .child(self.render_divider(&t, cx))
             .into_any_element()
@@ -407,26 +477,45 @@ impl Workspace {
             Some(Drop::IntoFolder(id)) => Some(id.as_str()),
             _ => None,
         };
-        let elements: Vec<AnyElement> = rows
-            .iter()
-            .map(|placed| match placed.row {
+        // Each row sits at its own top, so it can be drawn away from it while
+        // it glides. The active tab is drawn over the other tabs it passes,
+        // and headers over all tabs: rows unfolding come out from under them.
+        let mut tabs = Vec::new();
+        let mut active = None;
+        let mut headers = Vec::new();
+        for placed in &rows {
+            let (offset, opacity) = self.motion.rows.at(&self.key(placed.row));
+            let element = match placed.row {
                 Row::Folder(f) => {
                     let highlight = into == Some(self.kennel.folders[f].id.as_str());
                     self.render_folder(f, highlight, cx)
                 }
                 Row::Tab(i) => self.render_row(i, cx),
-            })
-            .collect();
+            };
+            let row = div()
+                .absolute()
+                .left(LIST_LEFT)
+                .right(LIST_RIGHT)
+                .top(placed.top + px(offset))
+                .flex()
+                .flex_col()
+                .when(opacity < 1., |el| el.opacity(opacity))
+                .child(element);
+            match placed.row {
+                Row::Folder(_) => headers.push(row),
+                Row::Tab(i) if i == self.kennel.active => active = Some(row),
+                Row::Tab(_) => tabs.push(row),
+            }
+        }
+        let height = rows.last().map_or(LIST_PAD, Placed::bottom) + LIST_PAD;
         let lifted = self.render_lifted(drop.as_ref(), cx);
         let content = div()
             .relative()
-            .flex()
-            .flex_col()
-            .gap(ROW_GAP)
-            .pl(LIST_LEFT)
-            .pr(LIST_RIGHT)
-            .py(LIST_PAD)
-            .children(elements)
+            .w_full()
+            .h(height)
+            .children(tabs)
+            .children(active)
+            .children(headers)
             .children(lifted);
         let track = |this: &mut Workspace, bounds: Bounds<Pixels>, y: Pixels| {
             let top = bounds.top() + this.sidebar.scroll.offset().y;
@@ -477,6 +566,11 @@ impl Workspace {
         let Some(drag) = self.sidebar.drag.take() else {
             return;
         };
+        if let Some(y) = drag.y {
+            self.motion
+                .rows
+                .release(&drag.what, f32::from(y - drag.grab));
+        }
         // By id: a tab closed or moved during the drag shifts the indexes.
         let moved = match (drag.what, drop) {
             (Dragged::Tab(id), Some(Drop::Tab { folder, before, .. })) => {
