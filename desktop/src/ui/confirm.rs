@@ -1,0 +1,157 @@
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use kennel::provider::Provider;
+use kennel::sessions::LIVE;
+use kennel::text::fit;
+
+use super::controls::{Kind, dialog_title, focus_ring, key_button};
+use super::theme;
+use super::workspace::{Overlay, Workspace};
+use crate::app::{Confirm, Kennel};
+
+pub struct ConfirmDialog {
+    pub kind: Confirm,
+    // Enter answers whichever button has focus, and the ring shows which.
+    yes_focused: bool,
+    // What closing loses, worked out once since it reads the disk.
+    loses: Loss,
+}
+
+enum Loss {
+    Nothing,
+    Shell,
+    Unsaved,
+}
+
+struct Wording {
+    title: String,
+    body: String,
+    no: &'static str,
+    yes: &'static str,
+}
+
+impl ConfirmDialog {
+    // Focus starts on the action the user asked for, except where saying yes
+    // risks their data.
+    pub fn new(kind: Confirm, kennel: &Kennel) -> ConfirmDialog {
+        let yes_focused = !matches!(kind, Confirm::OpenLive(_));
+        let loses = match &kind {
+            Confirm::Close(id) => match kennel.by_id(*id) {
+                Some(tab) if tab.spec.provider == Provider::Shell => Loss::Shell,
+                Some(tab) if !tab.saved(&kennel.home) => Loss::Unsaved,
+                _ => Loss::Nothing,
+            },
+            _ => Loss::Nothing,
+        };
+        ConfirmDialog {
+            kind,
+            yes_focused,
+            loses,
+        }
+    }
+
+    pub fn focus_is_yes(&self) -> bool {
+        self.yes_focused
+    }
+
+    pub fn focus_safe(&mut self) {
+        self.yes_focused = false;
+    }
+
+    pub fn focus_yes(&mut self) {
+        self.yes_focused = true;
+    }
+
+    fn wording(&self, kennel: &Kennel) -> Wording {
+        match &self.kind {
+            Confirm::Close(id) => {
+                let name = kennel.by_id(*id).map(|t| t.name()).unwrap_or_default();
+                let body = match self.loses {
+                    Loss::Nothing => "the session stays on disk. reopen it any time with alt+g.",
+                    Loss::Shell => "the shell and anything running in it stop.",
+                    Loss::Unsaved => {
+                        "nothing was sent in this session yet, so there is nothing to reopen."
+                    }
+                };
+                Wording {
+                    title: format!("close “{}”?", fit(&name, 30)),
+                    body: body.into(),
+                    no: "keep it",
+                    yes: "close tab",
+                }
+            }
+            Confirm::Quit => {
+                let n = kennel.running_count();
+                let tabs = if n == 1 {
+                    "1 tab is running. it stops".to_string()
+                } else {
+                    format!("{n} tabs are running. they stop")
+                };
+                Wording {
+                    title: "quit kennel?".into(),
+                    body: format!("{tabs} now. next time only the tab you were on starts again."),
+                    no: "stay",
+                    yes: "quit",
+                }
+            }
+            Confirm::OpenLive(session) => Wording {
+                title: format!("open “{}”?", fit(&session.title, 30)),
+                body: format!(
+                    "this session was active in the last {} minutes, probably in another \
+                     terminal. two copies writing one session can corrupt it.",
+                    LIVE.as_secs() / 60
+                ),
+                no: "cancel",
+                yes: "open anyway",
+            },
+        }
+    }
+}
+
+impl Workspace {
+    pub(super) fn render_confirm(
+        &mut self,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let t = theme::tokens(cx).clone();
+        let Some(Overlay::Confirm(dialog)) = &self.overlay else {
+            return Empty.into_any_element();
+        };
+        let copy = dialog.wording(&self.kennel);
+        let yes_focused = dialog.yes_focused;
+        let no = key_button("confirm-no", copy.no, "n", Kind::Ghost, &t)
+            .when(!yes_focused, |el| el.child(focus_ring(6., &t)))
+            .on_click(cx.listener(|this, _, window, cx| this.choose(false, window, cx)));
+        let yes = key_button("confirm-yes", copy.yes, "y", Kind::Danger, &t)
+            .when(yes_focused, |el| el.child(focus_ring(6., &t)))
+            .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
+        div()
+            .flex()
+            .flex_col()
+            .p(px(20.))
+            .child(dialog_title(copy.title))
+            .child(
+                div()
+                    .mt(px(8.))
+                    .text_color(t.text_secondary)
+                    .child(copy.body),
+            )
+            .child(
+                div()
+                    .mt(px(20.))
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(no)
+                    .child(yes),
+            )
+            .into_any_element()
+    }
+
+    fn choose(&mut self, yes: bool, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Confirm(dialog)) = self.overlay.take() {
+            self.answer(dialog, yes, window, cx);
+        }
+    }
+}

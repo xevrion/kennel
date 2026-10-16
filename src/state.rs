@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::folders::{self, Folder};
 use crate::provider::Provider;
 
 const VERSION: u64 = 1;
@@ -21,12 +22,16 @@ pub struct TabSpec {
     pub cwd: PathBuf,
     pub provider: Provider,
     pub session: Option<String>,
+    // The id of the sidebar folder the tab sits in, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub active: usize,
     pub tabs: Vec<TabSpec>,
+    pub folders: Vec<Folder>,
 }
 
 // Holding the open file holds the flock; dropping it releases the lock.
@@ -39,6 +44,10 @@ struct Disk {
     version: u64,
     active: usize,
     tabs: Vec<TabSpec>,
+    // Added after version 1 shipped. Older files have none, and a file
+    // without folders is written exactly as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    folders: Vec<Folder>,
 }
 
 pub fn dir() -> PathBuf {
@@ -81,11 +90,15 @@ fn parse(text: &str) -> Result<State, String> {
         Some(v) => return Err(format!("unknown version {v}")),
         None => return Err("no version field".to_string()),
     }
-    let disk: Disk = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    let mut disk: Disk = serde_json::from_value(value).map_err(|e| e.to_string())?;
     let active = disk.active.min(disk.tabs.len().saturating_sub(1));
+    // A hand-edited file may have a folder's tabs apart, or name a folder
+    // that is gone.
+    let active = folders::arrange(&mut disk.tabs, &disk.folders, active, |t| t);
     Ok(State {
         active,
         tabs: disk.tabs,
+        folders: disk.folders,
     })
 }
 
@@ -134,6 +147,7 @@ pub fn save(dir: &Path, state: &State) -> io::Result<()> {
         version: VERSION,
         active: state.active,
         tabs: state.tabs.clone(),
+        folders: state.folders.clone(),
     };
     let mut json = serde_json::to_vec_pretty(&disk)?;
     json.push(b'\n');
@@ -185,14 +199,17 @@ mod tests {
                     cwd: "/home/me/Coding/psdlift".into(),
                     provider: Provider::Claude,
                     session: Some("da7e08a2-7f5e-4155-8d7d-ae2a7bee9911".into()),
+                    folder: None,
                 },
                 TabSpec {
                     name: None,
                     cwd: "/home/me/os-lab".into(),
                     provider: Provider::Codex,
                     session: None,
+                    folder: None,
                 },
             ],
+            folders: Vec::new(),
         }
     }
 
@@ -211,6 +228,35 @@ mod tests {
         let state = sample();
         save(tmp.path(), &state).unwrap();
         assert_eq!(load(tmp.path()), (state, None));
+    }
+
+    #[test]
+    fn folders_round_trip_and_old_files_still_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = sample();
+        let folder = Folder::new("college");
+        state.tabs[0].folder = Some(folder.id.clone());
+        state.folders.push(Folder {
+            collapsed: true,
+            ..folder
+        });
+        save(tmp.path(), &state).unwrap();
+        assert_eq!(load(tmp.path()), (state, None));
+
+        let old = r#"{"version":1,"active":0,"tabs":[
+            {"name":null,"cwd":"/","provider":"shell","session":null}]}"#;
+        fs::write(tmp.path().join(FILE), old).unwrap();
+        let (state, msg) = load(tmp.path());
+        assert_eq!((state.tabs[0].folder.as_ref(), msg), (None, None));
+        assert!(state.folders.is_empty());
+    }
+
+    #[test]
+    fn a_file_without_folders_keeps_its_old_shape() {
+        let tmp = tempfile::tempdir().unwrap();
+        save(tmp.path(), &sample()).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(!text.contains("folder"), "{text}");
     }
 
     #[test]
@@ -340,6 +386,7 @@ mod tests {
             &State {
                 active: 3,
                 tabs: Vec::new(),
+                folders: Vec::new(),
             },
         )
         .unwrap();

@@ -1,0 +1,632 @@
+use gpui_kit::assets::IconNamed;
+use gpui_kit::component::IconName;
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::controls::{TOOLTIP_DELAY, icon, icon_button, keys, tooltip};
+use super::theme::{self, MONO, Tokens};
+use super::workspace::{SidebarMode, Workspace};
+use crate::assets;
+
+pub const DEFAULT_WIDTH: Pixels = px(264.);
+const MIN_WIDTH: Pixels = px(200.);
+const MAX_WIDTH: Pixels = px(420.);
+pub const ROW: Pixels = px(48.);
+pub const FOLDER_ROW: Pixels = px(32.);
+pub const ROW_GAP: Pixels = px(4.);
+pub const LIST_PAD: Pixels = px(4.);
+// The list's left padding, and how much further in a folder's tabs sit.
+pub const LIST_LEFT: Pixels = px(8.);
+pub const NEST: Pixels = px(14.);
+// Room for the scrollbar thumb, which would otherwise sit on the rows.
+pub const LIST_RIGHT: Pixels = px(10.);
+// The drop line's thickness.
+pub const LINE: Pixels = px(2.);
+const CUE: Pixels = px(24.);
+
+// The divider's drag payload; the root view resizes the sidebar as it moves.
+pub struct ResizeSidebar;
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Dragged {
+    Tab(u64),
+    Folder(String),
+}
+
+// A row being dragged to a new place. `y` is the pointer in list content
+// coordinates, `grab` where on the row it was picked up.
+pub struct RowDrag {
+    pub what: Dragged,
+    pub grab: Pixels,
+    pub y: Option<Pixels>,
+}
+
+impl RowDrag {
+    pub fn lifted(&self, what: &Dragged) -> bool {
+        self.y.is_some() && self.what == *what
+    }
+}
+
+pub struct DragTab;
+pub struct DragFolder;
+
+// Nothing follows the pointer: the list draws the lifted row itself, so it
+// can track the pointer on y only.
+pub struct Ghost;
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Ghost>) -> impl IntoElement {
+        Empty
+    }
+}
+
+// One row of the sidebar list: a folder's header or a tab.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Row {
+    Folder(usize),
+    Tab(usize),
+}
+
+// A row and where it sits in the list's content.
+pub struct Placed {
+    pub row: Row,
+    pub top: Pixels,
+    pub height: Pixels,
+}
+
+impl Placed {
+    fn bottom(&self) -> Pixels {
+        self.top + self.height
+    }
+}
+
+// What letting go of the dragged row does.
+pub enum Drop {
+    // The tab lands in `folder` before `before`, or at the folder's end.
+    Tab {
+        folder: Option<String>,
+        before: Option<u64>,
+        line: Pixels,
+    },
+    // Dropped on a folder's header: the tab goes in at the end.
+    IntoFolder(String),
+    Folder {
+        to: usize,
+        line: Pixels,
+    },
+}
+
+pub struct SidebarState {
+    pub width: Pixels,
+    // None follows the window width; alt+s and the buttons pin it either way.
+    pub pinned: Option<bool>,
+    pub scroll: ScrollHandle,
+    pub drag: Option<RowDrag>,
+}
+
+impl SidebarState {
+    pub fn new(width: Pixels, pinned: Option<bool>) -> SidebarState {
+        SidebarState {
+            width: width.clamp(MIN_WIDTH, MAX_WIDTH),
+            pinned,
+            scroll: ScrollHandle::new(),
+            drag: None,
+        }
+    }
+
+    pub fn resize_to(&mut self, width: Pixels) {
+        self.width = width.clamp(MIN_WIDTH, MAX_WIDTH).round();
+    }
+
+    // A drag released outside the list never reaches its drop handler.
+    pub fn forget_finished_drag(&mut self, cx: &App) {
+        if self.drag.is_some() && !cx.has_active_drag() {
+            self.drag = None;
+        }
+    }
+
+    pub fn cancel_drag(&mut self, window: &mut Window, cx: &mut App) -> bool {
+        self.drag.take().is_some() && cx.stop_active_drag(window)
+    }
+
+    // Rows hidden above and below the visible part of the list.
+    fn hidden(&self, rows: &[Placed]) -> (usize, usize) {
+        if self.scroll.max_offset().y <= px(0.) {
+            return (0, 0);
+        }
+        let top = -self.scroll.offset().y;
+        let bottom = top + self.scroll.bounds().size.height;
+        let above = rows.iter().filter(|p| p.bottom() <= top + px(1.)).count();
+        let below = rows.iter().filter(|p| p.top >= bottom - px(1.)).count();
+        (above, below)
+    }
+
+    fn scroll_page(&self, down: bool) {
+        let page = (self.scroll.bounds().size.height - CUE * 2.).max(ROW);
+        let mut offset = self.scroll.offset();
+        offset.y = if down {
+            (offset.y - page).max(-self.scroll.max_offset().y)
+        } else {
+            (offset.y + page).min(px(0.))
+        };
+        self.scroll.set_offset(offset);
+    }
+}
+
+impl Workspace {
+    // The list from top to bottom: each folder's header with its tabs under
+    // it, then the tabs in no folder. A collapsed folder shows only the
+    // active tab, and a folder being dragged none.
+    pub(super) fn rows(&self) -> Vec<Placed> {
+        let k = &self.kennel;
+        let lifted = match &self.sidebar.drag {
+            Some(drag) if drag.y.is_some() => match &drag.what {
+                Dragged::Folder(id) => Some(id.as_str()),
+                Dragged::Tab(_) => None,
+            },
+            _ => None,
+        };
+        let mut rows = Vec::new();
+        for (index, folder) in k.folders.iter().enumerate() {
+            rows.push(Row::Folder(index));
+            if lifted == Some(folder.id.as_str()) {
+                continue;
+            }
+            rows.extend(
+                (0..k.tabs.len())
+                    .filter(|&i| k.tabs[i].spec.folder.as_deref() == Some(&folder.id))
+                    .filter(|&i| !k.hidden(i))
+                    .map(Row::Tab),
+            );
+        }
+        rows.extend(
+            (0..k.tabs.len())
+                .filter(|&i| k.tabs[i].spec.folder.is_none())
+                .map(Row::Tab),
+        );
+        let mut top = LIST_PAD;
+        rows.into_iter()
+            .map(|row| {
+                let height = match row {
+                    Row::Folder(_) => FOLDER_ROW,
+                    Row::Tab(_) => ROW,
+                };
+                let placed = Placed { row, top, height };
+                top += height + ROW_GAP;
+                placed
+            })
+            .collect()
+    }
+
+    pub(super) fn drop_target(&self, rows: &[Placed]) -> Option<Drop> {
+        let drag = self.sidebar.drag.as_ref()?;
+        let y = drag.y?;
+        match &drag.what {
+            Dragged::Tab(id) => self.tab_drop(*id, y - drag.grab + ROW / 2., rows),
+            Dragged::Folder(id) => self.folder_drop(id, y - drag.grab + FOLDER_ROW / 2., rows),
+        }
+    }
+
+    // Decided by the row under the middle of the lifted tab: its upper half
+    // puts the tab before that row, the lower half after it, and a folder's
+    // header takes the tab in.
+    fn tab_drop(&self, id: u64, middle: Pixels, rows: &[Placed]) -> Option<Drop> {
+        let k = &self.kennel;
+        let Some(under) = rows.iter().find(|p| middle < p.bottom() + ROW_GAP / 2.) else {
+            // Below everything: the end of the tabs in no folder.
+            let line = rows
+                .last()
+                .map_or(LIST_PAD, |p| p.bottom() + (ROW_GAP - LINE) / 2.);
+            return Some(Drop::Tab {
+                folder: None,
+                before: None,
+                line,
+            });
+        };
+        let i = match under.row {
+            Row::Folder(f) => return Some(Drop::IntoFolder(k.folders[f].id.clone())),
+            Row::Tab(i) => i,
+        };
+        let tab = &k.tabs[i];
+        if tab.id == id {
+            return None;
+        }
+        let folder = tab.spec.folder.clone();
+        if middle < under.top + under.height / 2. {
+            return Some(Drop::Tab {
+                folder,
+                before: Some(tab.id),
+                line: under.top - (ROW_GAP + LINE) / 2.,
+            });
+        }
+        let before = k.tabs[i + 1..]
+            .iter()
+            .take_while(|t| t.spec.folder == folder)
+            .find(|t| t.id != id)
+            .map(|t| t.id);
+        Some(Drop::Tab {
+            folder,
+            before,
+            line: under.bottom() + (ROW_GAP - LINE) / 2.,
+        })
+    }
+
+    // A folder lands after every other folder whose header is above the
+    // middle of the lifted one.
+    fn folder_drop(&self, id: &str, middle: Pixels, rows: &[Placed]) -> Option<Drop> {
+        let k = &self.kennel;
+        let from = k.folder_index(id)?;
+        let headers: Vec<&Placed> = rows
+            .iter()
+            .filter(|p| matches!(p.row, Row::Folder(f) if f != from))
+            .collect();
+        let to = headers
+            .iter()
+            .filter(|p| p.top + p.height / 2. < middle)
+            .count();
+        let line = match headers.get(to) {
+            Some(p) => p.top - (ROW_GAP + LINE) / 2.,
+            None => {
+                // After the last folder: below its last row.
+                let end = rows
+                    .iter()
+                    .filter(|p| match p.row {
+                        Row::Folder(_) => true,
+                        Row::Tab(i) => k.tabs[i].spec.folder.is_some(),
+                    })
+                    .map(Placed::bottom)
+                    .fold(LIST_PAD, Pixels::max);
+                end + (ROW_GAP - LINE) / 2.
+            }
+        };
+        Some(Drop::Folder { to, line })
+    }
+
+    // Whether the drop would change anything; nothing is drawn otherwise.
+    pub(super) fn drop_moves(&self, drop: &Drop) -> bool {
+        let k = &self.kennel;
+        let Some(drag) = &self.sidebar.drag else {
+            return false;
+        };
+        match (&drag.what, drop) {
+            (Dragged::Tab(id), Drop::Tab { folder, before, .. }) => {
+                k.would_place(*id, folder.clone(), *before)
+            }
+            (Dragged::Tab(id), Drop::IntoFolder(folder)) => {
+                k.would_place(*id, Some(folder.clone()), None)
+            }
+            (Dragged::Folder(id), Drop::Folder { to, .. }) => k.folder_index(id) != Some(*to),
+            _ => false,
+        }
+    }
+
+    pub(super) fn render_sidebar(
+        &self,
+        mode: SidebarMode,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let t = theme::tokens(cx).clone();
+        let floating = mode == SidebarMode::Floating;
+        let panel = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(self.sidebar.width)
+            .h_full()
+            .bg(t.bg_chrome)
+            .child(self.render_sidebar_header(&t, cx))
+            .child(self.render_list(cx))
+            .children(self.toast.is_some().then(|| self.render_toast(&t, cx)))
+            .child(self.render_sidebar_footer(&t, cx));
+        div()
+            .flex()
+            .flex_none()
+            .h_full()
+            .when(floating, |el| {
+                el.absolute()
+                    .top_0()
+                    .left_0()
+                    .bottom_0()
+                    .shadow(t.popover_shadow())
+            })
+            .child(panel)
+            .child(self.render_divider(&t, cx))
+            .into_any_element()
+    }
+
+    fn render_sidebar_header(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+        let awake = self.kennel.running_count();
+        let total = self.kennel.tabs.len();
+        let scrolled = self.sidebar.scroll.offset().y < px(0.);
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .h(px(40.))
+            .pl(px(16.))
+            .pr(px(8.))
+            .border_b_1()
+            .border_color(if scrolled {
+                t.border_subtle
+            } else {
+                t.bg_chrome
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.text_primary)
+                    .child("kennel"),
+            )
+            .when(total > 0, |el| {
+                el.child(
+                    div()
+                        .mr(px(4.))
+                        .font_family(MONO)
+                        .text_size(px(11.))
+                        .text_color(t.text_muted)
+                        .child(format!("{awake}/{total}")),
+                )
+            })
+            .child(
+                icon_button("sidebar-new-folder", assets::FOLDER_PLUS, t)
+                    .tooltip(tooltip("new folder", Some("ctrl+shift+n")))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.overlay.is_none() {
+                            this.make_folder(None, window, cx);
+                        }
+                    })),
+            )
+            .child(
+                icon_button("sidebar-new", IconName::Plus.path(), t)
+                    .tooltip(tooltip("new tab", Some("alt+n")))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.overlay.is_none() {
+                            this.open_new_tab(window, cx);
+                        }
+                    })),
+            )
+            .child(
+                icon_button("sidebar-hide", IconName::PanelLeftClose.path(), t)
+                    .tooltip(tooltip("hide sidebar", Some("alt+s")))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(false, cx))),
+            )
+    }
+
+    fn render_list(&self, cx: &mut Context<Workspace>) -> Stateful<Div> {
+        let t = theme::tokens(cx).clone();
+        let rows = self.rows();
+        let (above, below) = self.sidebar.hidden(&rows);
+        let drop = self.drop_target(&rows).filter(|drop| self.drop_moves(drop));
+        let into = match &drop {
+            Some(Drop::IntoFolder(id)) => Some(id.as_str()),
+            _ => None,
+        };
+        let elements: Vec<AnyElement> = rows
+            .iter()
+            .map(|placed| match placed.row {
+                Row::Folder(f) => {
+                    let highlight = into == Some(self.kennel.folders[f].id.as_str());
+                    self.render_folder(f, highlight, cx)
+                }
+                Row::Tab(i) => self.render_row(i, cx),
+            })
+            .collect();
+        let lifted = self.render_lifted(drop.as_ref(), cx);
+        let content = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .gap(ROW_GAP)
+            .pl(LIST_LEFT)
+            .pr(LIST_RIGHT)
+            .py(LIST_PAD)
+            .children(elements)
+            .children(lifted);
+        let track = |this: &mut Workspace, bounds: Bounds<Pixels>, y: Pixels| {
+            let top = bounds.top() + this.sidebar.scroll.offset().y;
+            if let Some(drag) = &mut this.sidebar.drag {
+                drag.y = Some(y - top);
+                true
+            } else {
+                false
+            }
+        };
+        div()
+            .id("tab-list")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .id("tab-scroll")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.sidebar.scroll)
+                    .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DragTab>, _, cx| {
+                        if track(this, e.bounds, e.event.position.y) {
+                            cx.notify();
+                        }
+                    }))
+                    .on_drag_move(
+                        cx.listener(move |this, e: &DragMoveEvent<DragFolder>, _, cx| {
+                            if track(this, e.bounds, e.event.position.y) {
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .on_drop(cx.listener(|this, _: &DragTab, _, cx| this.drop_row(cx)))
+                    .on_drop(cx.listener(|this, _: &DragFolder, _, cx| this.drop_row(cx)))
+                    .child(content),
+            )
+            .vertical_scrollbar(&self.sidebar.scroll)
+            .when(above > 0, |el| el.child(more_cue(above, false, &t, cx)))
+            .when(below > 0, |el| el.child(more_cue(below, true, &t, cx)))
+    }
+
+    // Worked out from the rows as they were drawn during the drag, before the
+    // drag is cleared and the lifted folder's tabs come back.
+    fn drop_row(&mut self, cx: &mut Context<Workspace>) {
+        let rows = self.rows();
+        let drop = self.drop_target(&rows);
+        let Some(drag) = self.sidebar.drag.take() else {
+            return;
+        };
+        // By id: a tab closed or moved during the drag shifts the indexes.
+        let moved = match (drag.what, drop) {
+            (Dragged::Tab(id), Some(Drop::Tab { folder, before, .. })) => {
+                self.kennel.place(id, folder, before)
+            }
+            (Dragged::Tab(id), Some(Drop::IntoFolder(folder))) => {
+                self.kennel.place(id, Some(folder), None)
+            }
+            (Dragged::Folder(id), Some(Drop::Folder { to, .. })) => {
+                self.kennel.move_folder(&id, to)
+            }
+            _ => false,
+        };
+        if moved {
+            self.save(cx);
+        }
+        cx.notify();
+    }
+
+    fn render_sidebar_footer(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+        let new = footer_button("footer-new", IconName::Plus.path(), "new tab", "alt+n", t)
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.overlay.is_none() {
+                    this.open_new_tab(window, cx);
+                }
+            }));
+        let open = footer_button(
+            "footer-open",
+            IconName::Search.path(),
+            "open a session",
+            "alt+g",
+            t,
+        )
+        .on_click(cx.listener(|this, _, window, cx| {
+            if this.overlay.is_none() {
+                this.open_picker(window, cx);
+            }
+        }));
+        let settings = footer_button(
+            "footer-settings",
+            IconName::Settings.path(),
+            "settings",
+            "ctrl+,",
+            t,
+        )
+        .on_click(cx.listener(|this, _, window, cx| {
+            if this.overlay.is_none() {
+                this.open_overlay(super::workspace::Overlay::Settings, window, cx);
+            }
+        }));
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(px(2.))
+            .p(px(8.))
+            .child(new)
+            .child(open)
+            .child(settings)
+    }
+
+    fn render_divider(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+        let strong = t.border_strong;
+        div()
+            .relative()
+            .flex_none()
+            .w(px(1.))
+            .h_full()
+            .bg(t.border_subtle)
+            .group("divider")
+            .child(
+                div()
+                    .id("divider-handle")
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(-3.))
+                    .w(px(6.))
+                    .cursor_col_resize()
+                    .on_drag(ResizeSidebar, |_, _, _, cx| cx.new(|_| Ghost))
+                    .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
+                        if e.click_count() == 2 {
+                            this.sidebar.width = DEFAULT_WIDTH;
+                            cx.notify();
+                        }
+                    }))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(px(3.))
+                            .w(px(1.))
+                            .group_hover("divider", move |s| s.bg(strong)),
+                    ),
+            )
+    }
+}
+
+fn footer_button(
+    id: &'static str,
+    path: SharedString,
+    label: &'static str,
+    combo: &'static str,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, pressed) = (t.hover, t.pressed);
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .h(px(32.))
+        .px(px(8.))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+        .child(icon(path, 14., t.text_muted))
+        .child(div().flex_1().text_color(t.text_secondary).child(label))
+        .child(keys(combo, t))
+}
+
+// "3 more" at a clipped edge of the list; a click scrolls a page that way.
+fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    let chevron = if down {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronUp
+    };
+    div()
+        .id(if down { "more-below" } else { "more-above" })
+        .absolute()
+        .left_0()
+        .right_0()
+        .when(down, |el| el.bottom_0())
+        .when(!down, |el| el.top_0())
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .h(CUE)
+        .px(px(20.))
+        .bg(t.bg_chrome)
+        .text_size(px(12.))
+        .text_color(t.text_muted)
+        .cursor_pointer()
+        .child(icon(chevron.path(), 12., t.text_muted))
+        .child(format!("{count} more"))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.sidebar.scroll_page(down);
+            cx.notify();
+        }))
+}

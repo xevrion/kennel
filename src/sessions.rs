@@ -1,8 +1,9 @@
+use std::cmp::Reverse;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 
@@ -13,6 +14,8 @@ const CHUNK: usize = 64 * 1024;
 const HEAD_CAP: usize = 2 * 1024 * 1024;
 const TITLE_CHARS: usize = 120;
 const UNTITLED: &str = "untitled";
+// A transcript written this recently is probably still open somewhere else.
+pub const LIVE: Duration = Duration::from_secs(120);
 
 // Claude records these as user messages, but the user never typed them.
 const INJECTED: [&str; 6] = [
@@ -33,6 +36,14 @@ pub struct Session {
     pub modified: SystemTime,
 }
 
+impl Session {
+    pub fn is_live(&self) -> bool {
+        SystemTime::now()
+            .duration_since(self.modified)
+            .is_ok_and(|age| age < LIVE)
+    }
+}
+
 pub fn scan(home: &Path) -> Vec<Session> {
     let mut files = claude_files(&home.join(".claude/projects"));
     walk_codex(&home.join(".codex/sessions"), &mut files);
@@ -49,7 +60,7 @@ pub fn scan(home: &Path) -> Vec<Session> {
             .flat_map(|h| h.join().unwrap_or_default())
             .collect()
     });
-    sessions.sort_by(|a, b| b.modified.cmp(&a.modified));
+    sessions.sort_by_key(|s| Reverse(s.modified));
     sessions
 }
 

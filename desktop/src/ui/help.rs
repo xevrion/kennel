@@ -1,0 +1,103 @@
+use gpui_kit::*;
+
+use super::controls::{dialog_title, keys};
+use super::theme::{self, Tokens};
+use super::workspace::Workspace;
+
+// The same keys as the TUI, so muscle memory carries over. Alternatives for
+// one action sit side by side.
+const TABS: [(&str, &[&str]); 9] = [
+    ("new tab", &["alt+n"]),
+    ("open a session", &["alt+g"]),
+    ("next and previous tab", &["alt+j", "alt+k"]),
+    ("move the tab down and up", &["alt+shift+j", "alt+shift+k"]),
+    ("jump to a tab", &["ctrl+1–9"]),
+    ("rename the tab", &["alt+e"]),
+    ("sleep the tab", &["alt+z"]),
+    ("wake a sleeping tab", &["enter"]),
+    ("close the tab", &["alt+w"]),
+];
+
+const FOLDERS: [(&str, &[&str]); 3] = [
+    ("new folder", &["ctrl+shift+n"]),
+    ("put a tab in a folder", &["drag it onto the folder"]),
+    ("fold a folder open or shut", &["click its name"]),
+];
+
+const VIEW: [(&str, &[&str]); 6] = [
+    ("show or hide the sidebar", &["alt+s"]),
+    (
+        "terminal font bigger, smaller, reset",
+        &["ctrl+=", "ctrl+-", "ctrl+0"],
+    ),
+    ("scroll back", &["shift+pgup"]),
+    ("settings", &["ctrl+,"]),
+    ("this list", &["alt+/"]),
+    ("quit", &["alt+q"]),
+];
+
+impl Workspace {
+    pub(super) fn render_help(
+        &mut self,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let t = theme::tokens(cx).clone();
+        div()
+            .id("help")
+            .flex()
+            .flex_col()
+            .p(px(20.))
+            .overflow_y_scroll()
+            .child(dialog_title("keys"))
+            .child(group("tabs", &TABS, &t).mt(px(16.)))
+            .child(group("folders", &FOLDERS, &t).mt(px(16.)))
+            .child(group("view", &VIEW, &t).mt(px(16.)))
+            .child(
+                div()
+                    .mt(px(16.))
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .text_color(t.text_muted)
+                    .child("shift+drag selects text when the app uses the mouse"),
+            )
+            .into_any_element()
+    }
+}
+
+fn group(name: &'static str, rows: &[(&'static str, &[&'static str])], t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .mb(px(4.))
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(t.text_muted)
+                .child(name),
+        )
+        .children(rows.iter().map(|(action, combos)| {
+            div()
+                .flex()
+                .items_center()
+                .h(px(28.))
+                .child(div().flex_1().text_color(t.text_secondary).child(*action))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(12.))
+                        // Mouse gestures are words, not keycaps.
+                        .children(combos.iter().map(|combo| {
+                            if combo.contains(' ') {
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(t.text_muted)
+                                    .child(*combo)
+                            } else {
+                                keys(combo, t)
+                            }
+                        })),
+                )
+        }))
+}

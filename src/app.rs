@@ -1,16 +1,18 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::SyncSender;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use kennel::folders::{self, Folder};
+use kennel::launch;
+use kennel::paths::tilde;
+use kennel::provider::Provider;
+use kennel::sessions::{self, Session};
+use kennel::state::{self, State, TabSpec};
+use kennel::term::{self, Activity, Colors};
 use ratatui::layout::Rect;
 
-use crate::launch;
-use crate::provider::Provider;
-use crate::sessions::{self, Session};
-use crate::state::{self, State, TabSpec};
 use crate::tab::{Discovery, Proc, Status, Tab};
-use crate::term::{self, Activity, Colors};
 use crate::theme;
 
 const SIDEBAR_MIN: u16 = 26;
@@ -26,7 +28,6 @@ const TOAST: Duration = Duration::from_secs(4);
 const TITLE_EVERY: Duration = Duration::from_secs(15);
 const DISCOVER_EVERY: Duration = Duration::from_secs(2);
 const DISCOVER_FOR: Duration = Duration::from_secs(30);
-pub const LIVE: Duration = Duration::from_secs(120);
 
 pub enum Event {
     Input(crossterm::event::Event),
@@ -166,6 +167,10 @@ pub struct App {
     pub size: (u16, u16),
     pub quit: bool,
     sidebar: Option<bool>,
+    // The desktop app's sidebar folders. The TUI doesn't draw them yet, but
+    // keeps them, and keeps each folder's tabs together, so nothing is lost
+    // when it saves.
+    folders: Vec<Folder>,
     state_dir: PathBuf,
     events: SyncSender<Event>,
     next_id: u64,
@@ -198,6 +203,7 @@ impl App {
             size,
             quit: false,
             sidebar: None,
+            folders: saved.folders,
             state_dir,
             events,
             next_id: 1,
@@ -310,6 +316,7 @@ impl App {
         let state = State {
             active: self.active,
             tabs: self.tabs.iter().map(|t| t.spec.clone()).collect(),
+            folders: self.folders.clone(),
         };
         if let Err(err) = state::save(&self.state_dir, &state) {
             self.error(format!("could not save tabs: {err}"));
@@ -361,12 +368,15 @@ impl App {
     }
 
     pub fn move_tab(&mut self, step: isize) {
-        let to = self.active as isize + step;
-        if to < 0 || to >= self.tabs.len() as isize {
+        if self.tabs.is_empty() {
             return;
         }
-        self.tabs.swap(self.active, to as usize);
-        self.active = to as usize;
+        let Some(to) = folders::step(&mut self.tabs, &self.folders, self.active, step > 0, |t| {
+            &mut t.spec
+        }) else {
+            return;
+        };
+        self.active = to;
         self.save();
         self.touch();
     }
@@ -377,6 +387,7 @@ impl App {
             cwd,
             provider,
             session: None,
+            folder: None,
         };
         let index = self.insert(spec, None);
         self.start(index, true);
@@ -396,12 +407,15 @@ impl App {
             cwd: session.cwd.clone(),
             provider: session.provider,
             session: Some(session.id.clone()),
+            folder: None,
         };
         let index = self.insert(spec, Some(session.title.clone()));
         self.start(index, false);
     }
 
-    fn insert(&mut self, spec: TabSpec, title: Option<String>) -> usize {
+    // Right after the active tab, so it joins the active tab's folder.
+    fn insert(&mut self, mut spec: TabSpec, title: Option<String>) -> usize {
+        spec.folder = self.tab().and_then(|t| t.spec.folder.clone());
         let id = self.alloc_id();
         let mut tab = Tab::new(id, spec);
         tab.title = title;
@@ -751,60 +765,6 @@ impl App {
     }
 }
 
-pub fn is_live(session: &Session) -> bool {
-    SystemTime::now()
-        .duration_since(session.modified)
-        .is_ok_and(|age| age < LIVE)
-}
-
-pub fn tilde(path: &Path, home: &Path) -> String {
-    match path.strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
-    }
-}
-
-// Shell-style Tab completion for the new-tab folder input: completes to the
-// longest common prefix of matching directories and lists them.
-pub fn complete_dir(text: &str, home: &Path) -> (Option<String>, Vec<String>) {
-    let (parent, prefix) = match text.rfind('/') {
-        Some(i) => (&text[..=i], &text[i + 1..]),
-        None => ("", text),
-    };
-    let dir = crate::tab::expand_home(if parent.is_empty() { "." } else { parent }, home);
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return (None, Vec::new());
-    };
-    let mut names: Vec<String> = entries
-        .flatten()
-        .filter(|e| e.path().is_dir())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.starts_with(prefix) && (prefix.starts_with('.') || !n.starts_with('.')))
-        .collect();
-    names.sort();
-    let Some(first) = names.first() else {
-        return (None, names);
-    };
-    let common = names.iter().fold(first.clone(), |acc, n| {
-        acc.chars()
-            .zip(n.chars())
-            .take_while(|(a, b)| a == b)
-            .map(|(a, _)| a)
-            .collect()
-    });
-    let completed = if names.len() == 1 {
-        format!("{parent}{common}/")
-    } else {
-        format!("{parent}{common}")
-    };
-    let changed = (completed != text).then_some(completed);
-    if names.len() == 1 {
-        names.clear();
-    }
-    (changed, names)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -828,35 +788,5 @@ mod tests {
         i.home();
         i.backspace();
         assert_eq!(i.cursor, 0);
-    }
-
-    #[test]
-    fn directory_completion() {
-        let tmp = tempfile::tempdir().unwrap();
-        for d in ["Coding", "Code", "Docs", ".config"] {
-            std::fs::create_dir(tmp.path().join(d)).unwrap();
-        }
-        std::fs::write(tmp.path().join("Cfile"), "").unwrap();
-        let home = tmp.path();
-        assert_eq!(
-            complete_dir("~/Co", home),
-            (Some("~/Cod".into()), vec!["Code".into(), "Coding".into()])
-        );
-        assert_eq!(
-            complete_dir("~/Codi", home),
-            (Some("~/Coding/".into()), vec![])
-        );
-        assert_eq!(complete_dir("~/D", home).0.as_deref(), Some("~/Docs/"));
-        assert_eq!(complete_dir("~/.c", home).0.as_deref(), Some("~/.config/"));
-        assert_eq!(complete_dir("~/", home).1, vec!["Code", "Coding", "Docs"]);
-        assert_eq!(complete_dir("~/zz", home), (None, vec![]));
-    }
-
-    #[test]
-    fn tilde_paths() {
-        let home = Path::new("/home/me");
-        assert_eq!(tilde(Path::new("/home/me"), home), "~");
-        assert_eq!(tilde(Path::new("/home/me/Coding"), home), "~/Coding");
-        assert_eq!(tilde(Path::new("/tmp"), home), "/tmp");
     }
 }

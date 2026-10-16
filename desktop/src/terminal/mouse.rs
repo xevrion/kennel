@@ -1,0 +1,308 @@
+use std::time::Duration;
+
+use alacritty_terminal::index::{Column, Line, Point as GridPoint};
+use alacritty_terminal::selection::SelectionType;
+use gpui_kit::{
+    ClipboardItem, Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, ScrollWheelEvent, Task, TouchPhase, Window,
+};
+use kennel::keys::{self, KeyCode, KeyEvent, KeyModifiers};
+use kennel::term::Mouse;
+
+use super::TerminalView;
+
+// How often a drag held above or below the grid scrolls one more line.
+const AUTOSCROLL_EVERY: Duration = Duration::from_millis(50);
+
+// Added to a button code while it is held and moving.
+const DRAG: u8 = 32;
+// Motion with no button held.
+const MOTION: u8 = 35;
+
+// Adds up wheel and touchpad deltas until they make whole lines. Positive
+// is up, towards older output.
+#[derive(Default)]
+pub struct Wheel {
+    lines: f32,
+}
+
+impl Wheel {
+    pub fn lines(&mut self, dy: Pixels, line_h: Pixels, phase: TouchPhase) -> i32 {
+        if phase == TouchPhase::Started {
+            self.lines = 0.;
+        }
+        self.lines += dy / line_h;
+        let whole = self.lines.trunc();
+        self.lines -= whole;
+        whole as i32
+    }
+}
+
+// A selection being dragged out with the left button.
+pub struct Drag {
+    at: Point<Pixels>,
+    autoscroll: Option<(i32, Task<()>)>,
+}
+
+// The SGR report code for a button; the wheel has its own reports.
+fn button_code(button: MouseButton) -> Option<u8> {
+    match button {
+        MouseButton::Left => Some(0),
+        MouseButton::Middle => Some(1),
+        MouseButton::Right => Some(2),
+        MouseButton::Navigate(_) => None,
+    }
+}
+
+fn report_mods(m: Modifiers) -> KeyModifiers {
+    let mut mods = KeyModifiers::NONE;
+    for (held, flag) in [
+        (m.shift, KeyModifiers::SHIFT),
+        (m.alt, KeyModifiers::ALT),
+        (m.control, KeyModifiers::CONTROL),
+    ] {
+        if held {
+            mods |= flag;
+        }
+    }
+    mods
+}
+
+fn selection_type(click_count: usize) -> SelectionType {
+    match click_count {
+        0 | 1 => SelectionType::Simple,
+        2 => SelectionType::Semantic,
+        _ => SelectionType::Lines,
+    }
+}
+
+impl TerminalView {
+    // Shift always selects, so text can be copied out of programs that use
+    // the mouse themselves.
+    fn reports_mouse(&self, mods: Modifiers) -> bool {
+        let modes = self.screen.modes();
+        modes.mouse != Mouse::Off && modes.sgr_mouse && !mods.shift
+    }
+
+    fn grid_point(&self, col: u16, row: u16) -> GridPoint {
+        let line = i32::from(row) - self.screen.scrolled() as i32;
+        GridPoint::new(Line(line), Column(usize::from(col)))
+    }
+
+    pub(super) fn mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<TerminalView>,
+    ) {
+        window.focus(&self.focus, cx);
+        let Some(geometry) = self.geometry else {
+            return;
+        };
+        let (col, row, side) = geometry.cell(event.position);
+        if self.reports_mouse(event.modifiers) {
+            if let Some(code) = button_code(event.button) {
+                let mods = report_mods(event.modifiers);
+                self.pty
+                    .send(keys::mouse_report(code, mods, col, row, false));
+                self.pressed = Some(code);
+            }
+            return;
+        }
+        match event.button {
+            MouseButton::Left => {
+                let ty = selection_type(event.click_count);
+                self.screen
+                    .start_selection(ty, self.grid_point(col, row), side);
+                self.drag = Some(Drag {
+                    at: event.position,
+                    autoscroll: None,
+                });
+                cx.notify();
+            }
+            MouseButton::Middle => {
+                if let Some(text) = cx.read_from_primary().and_then(|item| item.text()) {
+                    self.paste_text(&text, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Moves arrive from anywhere in the window, so a drag keeps following
+    // the pointer after it leaves the pane.
+    pub(super) fn mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        hovered: bool,
+        cx: &mut Context<TerminalView>,
+    ) {
+        let Some(geometry) = self.geometry else {
+            return;
+        };
+        if let Some(drag) = &mut self.drag {
+            if event.pressed_button != Some(MouseButton::Left) {
+                self.end_drag(cx);
+                return;
+            }
+            drag.at = event.position;
+            self.extend_selection(cx);
+            self.autoscroll(geometry.outside(event.position), cx);
+            return;
+        }
+        if !hovered || !self.reports_mouse(event.modifiers) {
+            return;
+        }
+        let code = match (
+            event.pressed_button.and_then(button_code),
+            self.screen.modes().mouse,
+        ) {
+            (Some(button), Mouse::Drag | Mouse::Motion) => button + DRAG,
+            (None, Mouse::Motion) => MOTION,
+            _ => return,
+        };
+        let (col, row, _) = geometry.cell(event.position);
+        if self.last_motion.replace((col, row)) != Some((col, row)) {
+            let mods = report_mods(event.modifiers);
+            self.pty
+                .send(keys::mouse_report(code, mods, col, row, false));
+        }
+    }
+
+    pub(super) fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<TerminalView>) {
+        if self.drag.is_some() {
+            self.end_drag(cx);
+            return;
+        }
+        let (Some(code), Some(geometry)) = (self.pressed.take(), self.geometry) else {
+            return;
+        };
+        let (col, row, _) = geometry.cell(event.position);
+        let mods = report_mods(event.modifiers);
+        self.pty
+            .send(keys::mouse_report(code, mods, col, row, true));
+    }
+
+    pub(super) fn scroll_wheel(
+        &mut self,
+        event: &ScrollWheelEvent,
+        cx: &mut Context<TerminalView>,
+    ) {
+        let Some(geometry) = self.geometry else {
+            return;
+        };
+        let line_h = geometry.metrics.line_h;
+        let dy = event.delta.pixel_delta(line_h).y;
+        let lines = self.wheel.lines(dy, line_h, event.touch_phase);
+        if lines == 0 {
+            return;
+        }
+        let modes = self.screen.modes();
+        let (up, n) = (lines > 0, lines.unsigned_abs() as usize);
+        if modes.mouse != Mouse::Off {
+            let (col, row, _) = geometry.cell(event.position);
+            self.pty
+                .send(keys::scroll(up, col, row, modes.sgr_mouse).repeat(n));
+        } else if modes.alt_screen && modes.alt_scroll {
+            let arrow = KeyEvent::new(
+                if up { KeyCode::Up } else { KeyCode::Down },
+                KeyModifiers::NONE,
+            );
+            if let Some(bytes) = keys::encode(&arrow, modes.app_cursor) {
+                self.pty.send(bytes.repeat(n));
+            }
+        } else {
+            self.scroll(lines, cx);
+        }
+    }
+
+    fn extend_selection(&mut self, cx: &mut Context<TerminalView>) {
+        let (Some(drag), Some(geometry)) = (&self.drag, self.geometry) else {
+            return;
+        };
+        let (col, row, side) = geometry.cell(drag.at);
+        self.screen
+            .update_selection(self.grid_point(col, row), side);
+        cx.notify();
+    }
+
+    fn autoscroll(&mut self, direction: i32, cx: &mut Context<TerminalView>) {
+        let Some(drag) = &mut self.drag else {
+            return;
+        };
+        if direction == 0 {
+            drag.autoscroll = None;
+            return;
+        }
+        if drag
+            .autoscroll
+            .as_ref()
+            .is_some_and(|(d, _)| *d == direction)
+        {
+            return;
+        }
+        let task = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(AUTOSCROLL_EVERY).await;
+                let step = this.update(cx, |this, cx| {
+                    this.screen.scroll(direction);
+                    this.extend_selection(cx);
+                });
+                if step.is_err() {
+                    break;
+                }
+            }
+        });
+        drag.autoscroll = Some((direction, task));
+    }
+
+    // Like other X11 and Wayland terminals, a finished selection becomes the
+    // primary selection, which middle click pastes.
+    fn end_drag(&mut self, cx: &mut Context<TerminalView>) {
+        self.drag = None;
+        if let Some(text) = self.screen.selection_text() {
+            cx.write_to_primary(ClipboardItem::new_string(text));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{NavigationDirection, px};
+
+    #[test]
+    fn wheel_keeps_the_remainder() {
+        let mut wheel = Wheel::default();
+        let line = px(18.);
+        assert_eq!(wheel.lines(px(54.), line, TouchPhase::Moved), 3);
+        assert_eq!(wheel.lines(px(10.), line, TouchPhase::Moved), 0);
+        assert_eq!(wheel.lines(px(10.), line, TouchPhase::Moved), 1);
+        assert_eq!(wheel.lines(px(-40.), line, TouchPhase::Moved), -2);
+        // A new touchpad gesture forgets the last one's leftover.
+        wheel.lines(px(9.), line, TouchPhase::Moved);
+        assert_eq!(wheel.lines(px(9.), line, TouchPhase::Started), 0);
+        assert_eq!(wheel.lines(px(9.), line, TouchPhase::Moved), 1);
+    }
+
+    #[test]
+    fn clicks_pick_the_selection_kind() {
+        assert_eq!(selection_type(1), SelectionType::Simple);
+        assert_eq!(selection_type(2), SelectionType::Semantic);
+        assert_eq!(selection_type(3), SelectionType::Lines);
+        assert_eq!(selection_type(4), SelectionType::Lines);
+    }
+
+    #[test]
+    fn buttons_and_modifiers() {
+        assert_eq!(button_code(MouseButton::Right), Some(2));
+        let back = MouseButton::Navigate(NavigationDirection::Back);
+        assert_eq!(button_code(back), None);
+        let m = Modifiers {
+            control: true,
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(report_mods(m), KeyModifiers::CONTROL | KeyModifiers::SHIFT);
+    }
+}

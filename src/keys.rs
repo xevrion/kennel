@@ -1,4 +1,4 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+pub use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 const ESC: u8 = 0x1b;
 const PASTE_START: &str = "\x1b[200~";
@@ -63,6 +63,23 @@ pub fn scroll(up: bool, col: u16, row: u16, sgr: bool) -> Vec<u8> {
     // column 223 cannot be represented and is pinned to the last value.
     let byte = |v: u32| (32 + v).min(255) as u8;
     vec![ESC, b'[', b'M', byte(button), byte(x), byte(y)]
+}
+
+// An SGR mouse report. `button` is 0 left, 1 middle, 2 right, plus 32 while it
+// is held and moving; 35 is motion with no button held.
+pub fn mouse_report(button: u8, mods: KeyModifiers, col: u16, row: u16, release: bool) -> Vec<u8> {
+    let mut code = button;
+    if mods.contains(KeyModifiers::SHIFT) {
+        code += 4;
+    }
+    if mods.contains(KeyModifiers::ALT) {
+        code += 8;
+    }
+    if mods.contains(KeyModifiers::CONTROL) {
+        code += 16;
+    }
+    let end = if release { 'm' } else { 'M' };
+    format!("\x1b[<{code};{};{}{end}", col + 1, row + 1).into_bytes()
 }
 
 fn modifier_param(mods: KeyModifiers) -> u8 {

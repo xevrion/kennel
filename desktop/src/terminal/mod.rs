@@ -1,0 +1,417 @@
+mod blocks;
+mod element;
+mod ime;
+mod input;
+mod layout;
+mod metrics;
+mod mouse;
+mod palette;
+
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+use async_channel::Receiver;
+use gpui_kit::*;
+use kennel::keys;
+use kennel::launch::Launch;
+use kennel::term::{self, Activity, Colors, Screen};
+
+use crate::pty::{Pty, PtyEvent};
+use crate::ui::theme;
+use element::TermElement;
+use metrics::{FONT_FAMILY, Geometry, Metrics, PAD_X, PAD_Y, TermFont};
+use palette::Palette;
+
+// One pump turn takes at most this much output. When more is already queued
+// after a turn, the pump pauses before the next one: under a flood (yes, cat
+// of a big file) the queue refills as fast as it drains, and GPUI runs ready
+// main-thread tasks back to back, so without the pause no key or frame would
+// get through.
+const BATCH_BYTES: usize = 512 * 1024;
+const FLOOD_PAUSE: Duration = Duration::from_millis(4);
+
+pub const KEY_CONTEXT: &str = "Terminal";
+
+gpui_kit::actions!(terminal, [CopySelection, Paste]);
+
+// Never ctrl-v: claude reads Ctrl+V itself to paste images.
+pub fn bind(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("ctrl-shift-c", CopySelection, Some(KEY_CONTEXT)),
+        KeyBinding::new("ctrl-shift-v", Paste, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-insert", Paste, Some(KEY_CONTEXT)),
+        // gpui-component binds it everywhere to open its inspector.
+        KeyBinding::new("ctrl-shift-i", NoAction, Some(KEY_CONTEXT)),
+    ]);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridSize {
+    pub cols: u16,
+    pub rows: u16,
+    pub cell_width: u16,
+    pub cell_height: u16,
+}
+
+impl Default for GridSize {
+    fn default() -> GridSize {
+        GridSize {
+            cols: 120,
+            rows: 40,
+            cell_width: 8,
+            cell_height: 17,
+        }
+    }
+}
+
+pub enum TerminalEvent {
+    // The first output arrived; until then the pane shows "starting".
+    Started,
+    Activity(Activity),
+    Exited { code: u32, last_lines: Vec<String> },
+    // The element measured a new grid for this pane. The shell resizes the
+    // other running tabs to match and starts new tabs at this size.
+    GridChanged(GridSize),
+}
+
+pub struct TerminalView {
+    screen: Screen,
+    pty: Pty,
+    colors: Colors,
+    size: GridSize,
+    focus: FocusHandle,
+    started: bool,
+    activity: Activity,
+    palette: Palette,
+    // Whether the palette and colors came from the dark theme, to notice
+    // when the desktop switches.
+    dark: bool,
+    font: TermFont,
+    metrics: Option<(f32, Metrics)>,
+    geometry: Option<Geometry>,
+    // IME composition in progress, drawn at the cursor and not yet sent.
+    preedit: String,
+    // Where the IME popup goes. Claude hides the real cursor and draws its
+    // own, so this keeps the last place the cursor was visible.
+    ime_cell: (u16, u16),
+    wheel: mouse::Wheel,
+    drag: Option<mouse::Drag>,
+    // The button whose press went to the child, so its release does too.
+    pressed: Option<u8>,
+    last_motion: Option<(u16, u16)>,
+    // What the child was last told about focus, so it hears each change once.
+    focus_reported: Cell<bool>,
+    watching_focus: Vec<Subscription>,
+    flush: Option<Task<()>>,
+    _pump: Task<()>,
+}
+
+impl EventEmitter<TerminalEvent> for TerminalView {}
+
+impl Focusable for TerminalView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl TerminalView {
+    pub fn spawn(
+        launch: &Launch,
+        size: GridSize,
+        colors: Colors,
+        font_size: Pixels,
+        cx: &mut App,
+    ) -> Result<Entity<TerminalView>, String> {
+        let (pty, events) = Pty::spawn(launch, size)?;
+        Ok(cx.new(|cx| TerminalView::new(pty, events, size, colors, font_size, cx)))
+    }
+
+    fn new(
+        pty: Pty,
+        events: Receiver<PtyEvent>,
+        size: GridSize,
+        colors: Colors,
+        font_size: Pixels,
+        cx: &mut Context<TerminalView>,
+    ) -> TerminalView {
+        let mut screen = Screen::new(size.cols, size.rows);
+        screen.set_cell_px(size.cell_width, size.cell_height);
+        let pump = cx.spawn(async move |this, cx| {
+            while let Ok(first) = events.recv().await {
+                let batch = take_batch(first, &events);
+                if this.update(cx, |this, cx| this.handle(batch, cx)).is_err() {
+                    break;
+                }
+                if !events.is_empty() {
+                    cx.background_executor().timer(FLOOD_PAUSE).await;
+                }
+            }
+        });
+        TerminalView {
+            screen,
+            pty,
+            colors,
+            size,
+            focus: cx.focus_handle(),
+            started: false,
+            activity: Activity::Idle,
+            palette: Palette::new(&theme::tokens(cx).terminal),
+            dark: theme::tokens(cx).dark,
+            font: TermFont::new(FONT_FAMILY, font_size),
+            metrics: None,
+            geometry: None,
+            preedit: String::new(),
+            ime_cell: (0, 0),
+            wheel: mouse::Wheel::default(),
+            drag: None,
+            pressed: None,
+            last_motion: None,
+            focus_reported: Cell::new(false),
+            watching_focus: Vec::new(),
+            flush: None,
+            _pump: pump,
+        }
+    }
+
+    pub fn write(&self, bytes: Vec<u8>) {
+        self.pty.send(bytes);
+    }
+
+    pub fn resize(&mut self, size: GridSize, cx: &mut Context<TerminalView>) {
+        if self.set_size(size) {
+            cx.notify();
+        }
+    }
+
+    // The next paint measures the new font and refits the grid, which
+    // resizes the child to match.
+    pub fn set_font_size(&mut self, size: Pixels, cx: &mut Context<TerminalView>) {
+        if self.font.size != size {
+            self.font = TermFont::new(FONT_FAMILY, size);
+            self.metrics = None;
+            cx.notify();
+        }
+    }
+
+    pub fn scroll(&mut self, lines: i32, cx: &mut Context<TerminalView>) {
+        self.screen.scroll(lines);
+        cx.notify();
+    }
+
+    // The pane reports its own focus and the window's to the child. The
+    // shell can call this too; a state the child already has is not resent.
+    pub fn report_focus(&self, focused: bool) {
+        if self.focus_reported.replace(focused) != focused && self.screen.modes().focus {
+            self.write(if focused { b"\x1b[I" } else { b"\x1b[O" }.to_vec());
+        }
+    }
+
+    fn set_size(&mut self, size: GridSize) -> bool {
+        if size == self.size {
+            return false;
+        }
+        self.size = size;
+        self.screen.resize(size.cols, size.rows);
+        self.screen.set_cell_px(size.cell_width, size.cell_height);
+        self.pty.resize(size);
+        self.drag = None;
+        true
+    }
+
+    // Called by the element before it lays out the grid: measures the font,
+    // fits the grid to the bounds and resizes the child when that changed.
+    fn prepare(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        window: &Window,
+        cx: &mut Context<TerminalView>,
+    ) -> Geometry {
+        let tokens = theme::tokens(cx);
+        if tokens.dark != self.dark {
+            self.dark = tokens.dark;
+            self.palette = Palette::new(&tokens.terminal);
+            self.colors = tokens.terminal.query;
+        }
+        let scale = window.scale_factor();
+        let metrics = match self.metrics {
+            Some((at, metrics)) if at == scale => metrics,
+            _ => {
+                let metrics = Metrics::measure(window, &self.font);
+                self.metrics = Some((scale, metrics));
+                metrics
+            }
+        };
+        let (cols, rows) = metrics.grid(bounds.size);
+        // Programs that ask for the cell size draw images in device pixels.
+        let device = |v: Pixels| (f32::from(v) * scale).round() as u16;
+        let size = GridSize {
+            cols,
+            rows,
+            cell_width: device(metrics.cell_w),
+            cell_height: device(metrics.line_h),
+        };
+        if self.set_size(size) {
+            cx.emit(TerminalEvent::GridChanged(size));
+        }
+        if let Some(cell) = self.screen.cursor() {
+            self.ime_cell = cell;
+        }
+        let snap = |v: Pixels| (v * scale).round() / scale;
+        let geometry = Geometry {
+            origin: point(snap(bounds.origin.x + PAD_X), snap(bounds.origin.y + PAD_Y)),
+            metrics,
+            cols,
+            rows,
+        };
+        self.geometry = Some(geometry);
+        geometry
+    }
+
+    fn focused(&self, window: &Window) -> bool {
+        self.focus.is_focused(window) && window.is_window_active()
+    }
+
+    fn watch_focus(&mut self, window: &mut Window, cx: &mut Context<TerminalView>) {
+        let changed = |this: &mut TerminalView, window: &mut Window, cx: &mut Context<_>| {
+            this.report_focus(this.focused(window));
+            cx.notify();
+        };
+        self.watching_focus = vec![
+            cx.on_focus(&self.focus, window, changed),
+            cx.on_blur(&self.focus, window, changed),
+            cx.observe_window_activation(window, changed),
+        ];
+    }
+
+    fn handle(&mut self, batch: Vec<PtyEvent>, cx: &mut Context<TerminalView>) {
+        for event in batch {
+            match event {
+                PtyEvent::Output(bytes) => self.output(&bytes, cx),
+                PtyEvent::Exited(code) => {
+                    let last_lines = self.screen.last_lines(6);
+                    cx.emit(TerminalEvent::Exited { code, last_lines });
+                }
+            }
+        }
+        self.schedule_flush(cx);
+        // A synchronized update shows nothing new until it ends.
+        if self.screen.sync_deadline().is_none() {
+            cx.notify();
+        }
+    }
+
+    fn output(&mut self, bytes: &[u8], cx: &mut Context<TerminalView>) {
+        if let Some(activity) = term::activity(bytes)
+            && activity != self.activity
+        {
+            self.activity = activity;
+            cx.emit(TerminalEvent::Activity(activity));
+        }
+        let reply = self.screen.feed(bytes, &self.colors);
+        self.pty.send(reply);
+        if !self.started {
+            self.started = true;
+            cx.emit(TerminalEvent::Started);
+        }
+    }
+
+    // Inside a synchronized update the screen holds its frame until the end
+    // marker; if that never comes, this shows the frame at the deadline.
+    fn schedule_flush(&mut self, cx: &mut Context<TerminalView>) {
+        let Some(at) = self.screen.sync_deadline() else {
+            self.flush = None;
+            return;
+        };
+        let wait = at.saturating_duration_since(Instant::now());
+        self.flush = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| {
+                this.screen.flush();
+                cx.notify();
+            });
+        }));
+    }
+
+    // Anything typed or pasted jumps back to the live screen.
+    fn input(&mut self, bytes: Vec<u8>, cx: &mut Context<TerminalView>) {
+        self.screen.scroll_to_bottom();
+        self.screen.clear_selection();
+        self.pty.send(bytes);
+        cx.notify();
+    }
+
+    fn paste_text(&mut self, text: &str, cx: &mut Context<TerminalView>) {
+        let bytes = keys::paste(text, self.screen.modes().bracketed_paste);
+        self.input(bytes, cx);
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<TerminalView>) {
+        let keystroke = &event.keystroke;
+        if input::is_text(keystroke) {
+            return;
+        }
+        let modes = self.screen.modes();
+        if let Some(pages) = input::scrollback(keystroke)
+            && !modes.alt_screen
+        {
+            let page = i32::from(self.size.rows.saturating_sub(1)).max(1);
+            cx.stop_propagation();
+            self.scroll(pages * page, cx);
+            return;
+        }
+        if let Some(bytes) = input::key_bytes(keystroke, modes) {
+            cx.stop_propagation();
+            self.input(bytes, cx);
+        }
+    }
+
+    fn copy(&mut self, _: &CopySelection, _: &mut Window, cx: &mut Context<TerminalView>) {
+        if let Some(text) = self.screen.selection_text() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    // An image-only clipboard has no text, and pastes nothing here.
+    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<TerminalView>) {
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            self.paste_text(&text, cx);
+        }
+    }
+}
+
+impl Render for TerminalView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
+        if self.watching_focus.is_empty() {
+            self.watch_focus(window, cx);
+        }
+        div()
+            .id("terminal")
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus)
+            .size_full()
+            .on_key_down(cx.listener(TerminalView::key_down))
+            .on_action(cx.listener(TerminalView::copy))
+            .on_action(cx.listener(TerminalView::paste))
+            .child(TermElement::new(cx.entity()))
+    }
+}
+
+fn take_batch(first: PtyEvent, events: &Receiver<PtyEvent>) -> Vec<PtyEvent> {
+    let mut bytes = event_len(&first);
+    let mut batch = vec![first];
+    while bytes < BATCH_BYTES {
+        let Ok(next) = events.try_recv() else {
+            break;
+        };
+        bytes += event_len(&next);
+        batch.push(next);
+    }
+    batch
+}
+
+fn event_len(event: &PtyEvent) -> usize {
+    match event {
+        PtyEvent::Output(bytes) => bytes.len(),
+        PtyEvent::Exited(_) => 0,
+    }
+}

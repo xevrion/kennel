@@ -1,5 +1,9 @@
 use std::time::SystemTime;
 
+use kennel::paths::tilde;
+use kennel::provider::Provider;
+use kennel::sessions::{self, Session};
+use kennel::term::Activity;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -8,10 +12,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Widget};
 use unicode_width::UnicodeWidthStr;
 
-use crate::app::{self, App, Confirm, Input, Mode, NewTab, Picker};
-use crate::provider::Provider;
+use crate::app::{App, Confirm, Input, Mode, NewTab, Picker};
+use crate::render;
 use crate::tab::{Status, Tab};
-use crate::term::Activity;
 use crate::theme::{self, accent, danger, fit, muted, ok, short_path, strong, text, warn};
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -287,7 +290,7 @@ fn pane_view(frame: &mut Frame, app: &App, pane: Rect) {
     };
     match &tab.status {
         Status::Running(proc) if proc.started => {
-            proc.screen.render(pane, frame.buffer_mut());
+            render::screen(&proc.screen, pane, frame.buffer_mut());
             let back = proc.screen.scrolled();
             if back > 0 {
                 let badge = format!(" ↑ {back} ");
@@ -342,7 +345,7 @@ fn card(buf: &mut Buffer, app: &App, tab: &Tab, pane: Rect) {
     let provider = format!("{} {}", tab.spec.provider.mark(), tab.spec.provider.label());
     let mut rows: Vec<(String, Style)> = vec![
         (fit(&tab.name(), width), strong()),
-        (fit(&app::tilde(&tab.spec.cwd, &app.home), width), muted()),
+        (fit(&tilde(&tab.spec.cwd, &app.home), width), muted()),
         (provider, muted()),
         (String::new(), text()),
     ];
@@ -506,13 +509,7 @@ fn picker_view(frame: &mut Frame, app: &App, picker: &Picker) {
     frame.set_cursor_position(cursor);
 }
 
-fn picker_list(
-    buf: &mut Buffer,
-    app: &App,
-    picker: &Picker,
-    rows: &[&crate::sessions::Session],
-    inner: Rect,
-) {
+fn picker_list(buf: &mut Buffer, app: &App, picker: &Picker, rows: &[&Session], inner: Rect) {
     let (x, w) = (inner.x, inner.width);
     let list_top = inner.y + 2;
     let detail_y = inner.bottom().saturating_sub(2);
@@ -561,7 +558,7 @@ fn picker_list(
         let tag_x = age_x - 5;
         let tag = if app.is_open(session) {
             Some(("open", muted()))
-        } else if app::is_live(session) {
+        } else if session.is_live() {
             Some(("live", warn()))
         } else {
             None
@@ -585,7 +582,7 @@ fn picker_list(
     }
 
     let session = rows[selected];
-    let full = app::tilde(&session.cwd, &app.home);
+    let full = tilde(&session.cwd, &app.home);
     put(
         buf,
         x,
@@ -634,7 +631,7 @@ fn confirm_view(frame: &mut Frame, app: &App, confirm: &Confirm) {
             format!("open \"{}\"?", fit(&s.title, 30)),
             format!(
                 "this session was active in the last {} minutes, probably in another terminal. two copies writing one session can corrupt it.",
-                app::LIVE.as_secs() / 60
+                sessions::LIVE.as_secs() / 60
             ),
             "open anyway",
             "cancel",
@@ -718,9 +715,10 @@ mod tests {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
+    use kennel::state::TabSpec;
+    use kennel::term::{Colors, Rgb};
+
     use super::*;
-    use crate::state::TabSpec;
-    use crate::term::{Colors, Rgb};
 
     // The TempDir must outlive the App, or the state dir vanishes under it.
     fn app(tabs: usize, size: (u16, u16)) -> (App, tempfile::TempDir) {
@@ -746,6 +744,7 @@ mod tests {
                 cwd: PathBuf::from(format!("/home/me/Coding/project-{i}")),
                 provider: Provider::Shell,
                 session: None,
+                folder: None,
             };
             app.tabs.push(Tab::new(100 + i as u64, spec));
         }

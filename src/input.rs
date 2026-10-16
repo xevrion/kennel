@@ -3,11 +3,12 @@ use crossterm::event::{
     MouseEventKind,
 };
 
-use crate::app::{self, App, Confirm, Input, Mode, NewTab, Picker};
-use crate::keys;
-use crate::provider::Provider;
-use crate::tab::expand_home;
-use crate::term::Mouse;
+use kennel::keys;
+use kennel::paths::{self, expand_home};
+use kennel::provider::Provider;
+use kennel::term::Mouse;
+
+use crate::app::{App, Confirm, Input, Mode, NewTab, Picker};
 use crate::ui;
 
 const WHEEL_LINES: i32 = 3;
@@ -113,7 +114,7 @@ fn normal(app: &mut App, key: KeyEvent) {
 fn act(app: &mut App, action: Action) {
     match action {
         Action::New => {
-            let start = app::tilde(&app.default_dir, &app.home);
+            let start = paths::tilde(&app.default_dir, &app.home);
             app.mode = Mode::NewTab(NewTab {
                 input: Input::new(&start),
                 provider: Provider::Claude,
@@ -206,7 +207,7 @@ fn new_tab(app: &mut App, mut dialog: NewTab, key: KeyEvent) -> Mode {
             dialog.error = Some("folder not found".into());
         }
         KeyCode::Tab => {
-            let (completed, matches) = app::complete_dir(&dialog.input.text, &app.home);
+            let (completed, matches) = paths::complete_dir(&dialog.input.text, &app.home);
             if let Some(text) = completed {
                 dialog.input = Input::new(&text);
             }
@@ -244,7 +245,7 @@ fn picker_key(app: &mut App, mut picker: Picker, key: KeyEvent) -> Mode {
             let Some(session) = app.picked(&picker).cloned() else {
                 return Mode::Picker(picker);
             };
-            if !app.is_open(&session) && app::is_live(&session) {
+            if !app.is_open(&session) && session.is_live() {
                 return Mode::Confirm(Confirm::OpenLive(session));
             }
             app.open(&session);
@@ -359,18 +360,7 @@ fn sgr_report(m: &MouseEvent, mode: Mouse, col: u16, row: u16) -> Option<Vec<u8>
         MouseEventKind::Moved if mode == Mouse::Motion => (35, false),
         _ => return None,
     };
-    let mut code = code;
-    if m.modifiers.contains(KeyModifiers::SHIFT) {
-        code += 4;
-    }
-    if m.modifiers.contains(KeyModifiers::ALT) {
-        code += 8;
-    }
-    if m.modifiers.contains(KeyModifiers::CONTROL) {
-        code += 16;
-    }
-    let end = if release { 'm' } else { 'M' };
-    Some(format!("\x1b[<{code};{};{}{end}", col + 1, row + 1).into_bytes())
+    Some(keys::mouse_report(code, m.modifiers, col, row, release))
 }
 
 #[cfg(test)]

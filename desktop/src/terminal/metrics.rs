@@ -1,0 +1,208 @@
+use alacritty_terminal::index::Side;
+use gpui_kit::{
+    Bounds, Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, Pixels, Point, Size, Window,
+    font, point, px, size,
+};
+use kennel::term::{GRID_MIN_COLS, GRID_MIN_ROWS};
+
+use crate::assets;
+
+pub const FONT_FAMILY: &str = "JetBrains Mono";
+
+// Space between the pane's edge and the grid.
+pub const PAD_X: Pixels = px(10.);
+pub const PAD_Y: Pixels = px(6.);
+
+// Monospace fonts with the symbols claude and codex draw (⏺ ⎿ ✳ ⏵) as
+// text. Families that are not installed are skipped.
+const TEXT_FALLBACKS: [&str; 3] = ["Adwaita Mono", "Noto Sans Symbols 2", "Symbola"];
+
+// Regular, bold, italic and bold italic, built once. Ligatures stay off
+// because the grid needs exactly one glyph per cell.
+#[derive(Clone)]
+pub struct TermFont {
+    text: [Font; 4],
+    // The same with the bundled color emoji first, for wide chars and emoji
+    // sequences; Symbola and the like have black and white emoji of their
+    // own. Text-style symbols like ⏺ stay on the text chain.
+    emoji: [Font; 4],
+    pub size: Pixels,
+}
+
+impl TermFont {
+    pub fn new(family: &'static str, size: Pixels) -> TermFont {
+        let text_chain: Vec<String> = TEXT_FALLBACKS.map(String::from).into();
+        let mut emoji_chain = vec![assets::EMOJI_FAMILY.to_string()];
+        emoji_chain.extend(text_chain.iter().cloned());
+        let variants = |chain: Vec<String>| {
+            let fallbacks = FontFallbacks::from_fonts(chain);
+            [
+                (FontWeight::NORMAL, FontStyle::Normal),
+                (FontWeight::BOLD, FontStyle::Normal),
+                (FontWeight::NORMAL, FontStyle::Italic),
+                (FontWeight::BOLD, FontStyle::Italic),
+            ]
+            .map(|(weight, style)| Font {
+                features: FontFeatures::disable_ligatures(),
+                fallbacks: Some(fallbacks.clone()),
+                weight,
+                style,
+                ..font(family)
+            })
+        };
+        TermFont {
+            text: variants(text_chain),
+            emoji: variants(emoji_chain),
+            size,
+        }
+    }
+
+    pub fn get(&self, variant: usize) -> &Font {
+        &self.text[variant]
+    }
+
+    pub fn emoji(&self, variant: usize) -> &Font {
+        &self.emoji[variant]
+    }
+
+    pub fn variant(bold: bool, italic: bool) -> usize {
+        usize::from(bold) | usize::from(italic) << 1
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Metrics {
+    pub cell_w: Pixels,
+    pub line_h: Pixels,
+    // Where the primary font's baseline sits below the top of a row.
+    pub baseline: Pixels,
+}
+
+impl Metrics {
+    pub fn measure(window: &Window, font: &TermFont) -> Metrics {
+        let text = window.text_system();
+        let id = text.resolve_font(font.get(0));
+        let ascent = text.ascent(id, font.size);
+        // The font reports descent as a negative offset from the baseline.
+        let descent = -text.descent(id, font.size);
+        let cell_w = text
+            .advance(id, font.size, 'm')
+            .map_or(font.size * 0.6, |advance| advance.width);
+        // The font's own height, so box drawing glyphs meet from row to row.
+        let scale = window.scale_factor();
+        let line_h = ((ascent + descent) * scale).round() / scale;
+        Metrics {
+            cell_w,
+            line_h,
+            baseline: (line_h - ascent - descent) / 2. + ascent,
+        }
+    }
+
+    pub fn grid(&self, size: Size<Pixels>) -> (u16, u16) {
+        let fit = |space: Pixels, cell: Pixels, min: u16| {
+            let n = (space / cell).floor().max(0.) as u16;
+            n.max(min)
+        };
+        (
+            fit(size.width - PAD_X * 2., self.cell_w, GRID_MIN_COLS),
+            fit(size.height - PAD_Y * 2., self.line_h, GRID_MIN_ROWS),
+        )
+    }
+}
+
+// Where the grid was last painted, for turning pointer positions into cells
+// and placing the IME popup.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Geometry {
+    pub origin: Point<Pixels>,
+    pub metrics: Metrics,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+impl Geometry {
+    // The cell under a position, clamped to the grid, and which half of it.
+    pub fn cell(&self, at: Point<Pixels>) -> (u16, u16, Side) {
+        let x = (at.x - self.origin.x) / self.metrics.cell_w;
+        let y = (at.y - self.origin.y) / self.metrics.line_h;
+        let col = x.floor().clamp(0., f32::from(self.cols - 1));
+        let row = y.floor().clamp(0., f32::from(self.rows - 1));
+        let side = if x - col > 0.5 {
+            Side::Right
+        } else {
+            Side::Left
+        };
+        (col as u16, row as u16, side)
+    }
+
+    // 1 above the grid, -1 below it, 0 inside: the way a drag scrolls.
+    pub fn outside(&self, at: Point<Pixels>) -> i32 {
+        let bottom = self.origin.y + self.metrics.line_h * f32::from(self.rows);
+        if at.y < self.origin.y {
+            1
+        } else if at.y >= bottom {
+            -1
+        } else {
+            0
+        }
+    }
+
+    pub fn cell_bounds(&self, col: u16, row: u16, cells: u16) -> Bounds<Pixels> {
+        let m = self.metrics;
+        Bounds {
+            origin: point(
+                self.origin.x + m.cell_w * f32::from(col),
+                self.origin.y + m.line_h * f32::from(row),
+            ),
+            size: size(m.cell_w * f32::from(cells), m.line_h),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn geometry() -> Geometry {
+        Geometry {
+            origin: point(px(10.), px(6.)),
+            metrics: Metrics {
+                cell_w: px(8.4),
+                line_h: px(18.),
+                baseline: px(14.),
+            },
+            cols: 80,
+            rows: 24,
+        }
+    }
+
+    #[test]
+    fn grid_fits_whole_cells_inside_the_padding() {
+        let m = geometry().metrics;
+        assert_eq!(
+            m.grid(size(px(20.) + px(8.4) * 80.5, px(12.) + px(18.) * 24.9)),
+            (80, 24)
+        );
+        assert_eq!(m.grid(size(px(0.), px(0.))), (GRID_MIN_COLS, GRID_MIN_ROWS));
+    }
+
+    #[test]
+    fn positions_map_to_cells_with_float_maths() {
+        let g = geometry();
+        // Column 9 starts at 10 + 9 * 8.4 = 85.6; an integer cell width
+        // would put this point in column 10.
+        assert_eq!(g.cell(point(px(86.), px(7.))), (9, 0, Side::Left));
+        assert_eq!(g.cell(point(px(90.5), px(25.))), (9, 1, Side::Right));
+        assert_eq!(g.cell(point(px(-50.), px(-50.))), (0, 0, Side::Left));
+        assert_eq!(g.cell(point(px(5000.), px(5000.))).0, 79);
+        assert_eq!(g.cell(point(px(5000.), px(5000.))).1, 23);
+    }
+
+    #[test]
+    fn drags_outside_the_grid_scroll() {
+        let g = geometry();
+        assert_eq!(g.outside(point(px(20.), px(2.))), 1);
+        assert_eq!(g.outside(point(px(20.), px(100.))), 0);
+        assert_eq!(g.outside(point(px(20.), px(6.) + px(18.) * 24.)), -1);
+    }
+}

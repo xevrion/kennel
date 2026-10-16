@@ -1,0 +1,182 @@
+use std::time::SystemTime;
+
+use gpui_kit::*;
+use kennel::provider::Provider;
+use kennel::sessions::Session;
+use kennel::term::Activity;
+
+use super::menu::Menu;
+use super::tab_row::Renaming;
+use super::workspace::{Overlay, Workspace};
+use crate::app::{Confirm, Status};
+
+// Debug builds only: KENNEL_DEMO=help,toast and so on opens the window in a
+// given state. Screenshots in a headless compositor use it to reach states
+// that need input the compositor cannot deliver.
+impl Workspace {
+    pub fn demo(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Ok(steps) = std::env::var("KENNEL_DEMO") else {
+            return;
+        };
+        for step in steps.split(',').filter(|step| !step.is_empty()) {
+            let (name, arg) = step.split_once('=').unwrap_or((step, ""));
+            self.demo_step(name, arg, window, cx);
+        }
+        cx.notify();
+    }
+
+    fn demo_step(
+        &mut self,
+        name: &str,
+        arg: &str,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let active = self.kennel.tab().map(|t| t.id);
+        match name {
+            "new-tab" => self.open_new_tab(window, cx),
+            "folder" => {
+                if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+                    dialog.set_text(arg.to_string(), window, cx);
+                }
+            }
+            "complete" => {
+                if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+                    dialog.complete(&self.kennel.home, window, cx);
+                }
+            }
+            "create" => {
+                if let Some(Overlay::NewTab(dialog)) = self.overlay.take() {
+                    self.submit_new_tab(dialog, window, cx);
+                }
+            }
+            "picker" => self.open_picker(window, cx),
+            "query" => {
+                if let Some(Overlay::Picker(picker)) = &self.overlay {
+                    let query = picker.query.clone();
+                    query.update(cx, |q, cx| q.set_value(arg.to_string(), window, cx));
+                }
+            }
+            "help" => self.open_overlay(Overlay::Help, window, cx),
+            "menu" => {
+                if let Some(id) = active {
+                    let menu = Menu::new(id, point(px(180.), px(120.)));
+                    self.open_overlay(Overlay::Menu(menu), window, cx);
+                }
+            }
+            "close" => {
+                if let Some(id) = active {
+                    self.confirm(Confirm::Close(id), window, cx);
+                }
+            }
+            "quit" => self.confirm(Confirm::Quit, window, cx),
+            "live" => self.confirm(Confirm::OpenLive(fake_session()), window, cx),
+            "rename" => {
+                if let Some(id) = active {
+                    self.start_rename(Renaming::Tab(id), window, cx);
+                }
+            }
+            "settings" => self.open_overlay(Overlay::Settings, window, cx),
+            "zoom" => {
+                if let Ok(size) = arg.parse() {
+                    self.set_font_size(size, cx);
+                }
+            }
+            // group=NAME:0:2 makes a folder holding the tabs at those places.
+            "group" => {
+                let mut parts = arg.split(':');
+                let name = parts.next().unwrap_or("folder").replace('_', " ");
+                let ids: Vec<u64> = parts
+                    .filter_map(|p| p.parse::<usize>().ok())
+                    .filter_map(|i| self.kennel.tabs.get(i).map(|t| t.id))
+                    .collect();
+                let folder = self.kennel.new_folder(&name);
+                for id in ids {
+                    self.kennel.place(id, Some(folder.clone()), None);
+                }
+            }
+            "collapse" => {
+                if let Some(id) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.folders.get(i))
+                    .map(|f| f.id.clone())
+                {
+                    self.kennel.toggle_folder(&id);
+                }
+            }
+            "folder-menu" => {
+                if let Some(id) = self.kennel.folders.first().map(|f| f.id.clone()) {
+                    let menu = Menu::folder(id, point(px(180.), px(80.)));
+                    self.open_overlay(Overlay::Menu(menu), window, cx);
+                }
+            }
+            "rename-folder" => {
+                if let Some(id) = self.kennel.folders.first().map(|f| f.id.clone()) {
+                    self.start_rename(Renaming::Folder(id), window, cx);
+                }
+            }
+            "toast" => self.toast(arg.replace('_', " "), false, cx),
+            "error" => self.toast(arg.replace('_', " "), true, cx),
+            // Later than the window's own first appearance report.
+            "light" => cx
+                .spawn(async |this, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(1))
+                        .await;
+                    let _ = this.update(cx, |_, cx| {
+                        super::theme::follow(WindowAppearance::Light, cx);
+                        cx.refresh_windows();
+                    });
+                })
+                .detach(),
+            "hide-sidebar" => self.sidebar.pinned = Some(false),
+            "show-sidebar" => self.sidebar.pinned = Some(true),
+            "focus" => {
+                if let Ok(index) = arg.parse() {
+                    self.show(index, window, cx);
+                }
+            }
+            "wake" => {
+                if let Ok(index) = arg.parse() {
+                    self.start(index, false, window, cx);
+                }
+            }
+            "busy" => self.demo_activity(),
+            "exited" => {
+                if let Some(id) = active {
+                    self.kennel
+                        .exited(id, 1, vec!["error: lost connection".into()]);
+                }
+            }
+            _ => eprintln!("kennel-desktop: unknown demo step {name}"),
+        }
+    }
+
+    // Puts the running tabs into each activity, as if their agents were busy,
+    // and marks a sleeping one unseen.
+    fn demo_activity(&mut self) {
+        let states = [Activity::Working, Activity::Blocked];
+        let running = self
+            .kennel
+            .tabs
+            .iter_mut()
+            .filter(|t| matches!(t.status, Status::Running(_)));
+        for (tab, activity) in running.zip(states) {
+            tab.activity = activity;
+        }
+        if let Some(tab) = self.kennel.tabs.iter_mut().find(|t| !t.running()) {
+            tab.unseen = true;
+        }
+    }
+}
+
+fn fake_session() -> Session {
+    Session {
+        provider: Provider::Claude,
+        id: "00000000-0000-4000-8000-000000000000".into(),
+        cwd: "/tmp".into(),
+        title: "T3code missing sessions".into(),
+        modified: SystemTime::now(),
+    }
+}

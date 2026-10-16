@@ -1,0 +1,13 @@
+//! The parts of kennel that don't depend on how it is drawn: providers and
+//! their launch commands, the tab state file and its folders, the session scan, key encoding
+//! and the terminal emulator wrapper. The TUI and the desktop app share them.
+
+pub mod folders;
+pub mod keys;
+pub mod launch;
+pub mod paths;
+pub mod provider;
+pub mod sessions;
+pub mod state;
+pub mod term;
+pub mod text;

@@ -1,12 +1,7 @@
 mod app;
 mod input;
-mod keys;
-mod launch;
-mod provider;
-mod sessions;
-mod state;
+mod render;
 mod tab;
-mod term;
 mod theme;
 mod ui;
 
@@ -26,11 +21,12 @@ use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, SetTitle, disable_raw_mode, enable_raw_mode,
 };
+use kennel::term::{Colors, Rgb};
+use kennel::{launch, paths, state};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
 use crate::app::{App, Event};
-use crate::term::{Colors, Rgb};
 
 const USAGE: &str = "\
 kennel: a sidebar of named tabs for your claude, codex and shell sessions
@@ -78,7 +74,7 @@ fn main() -> ExitCode {
     }
     let home = launch::home();
     let default_dir = match dir {
-        Some(d) => tab::expand_home(&d.to_string_lossy(), &home),
+        Some(d) => paths::expand_home(&d.to_string_lossy(), &home),
         None => std::env::current_dir().unwrap_or_else(|_| home.clone()),
     };
     if !default_dir.is_dir() {

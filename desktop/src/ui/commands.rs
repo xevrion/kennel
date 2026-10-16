@@ -1,0 +1,432 @@
+use gpui_kit::*;
+
+use super::confirm::ConfirmDialog;
+use super::new_tab::NewTab as NewTabDialog;
+use super::picker::Picker;
+use super::tab_row::Renaming;
+use super::workspace::{Overlay, Workspace};
+use crate::actions::*;
+use crate::app::Confirm;
+use crate::prefs::{FONT_DEFAULT, FONT_MAX, FONT_MIN};
+
+// Rows moved by pageup and pagedown in the palette.
+const PAGE: isize = 10;
+
+// The global keys. While a dialog or the palette is open they do nothing, so
+// a stray alt key can't stack a second dialog on top.
+impl Workspace {
+    fn idle(&self) -> bool {
+        self.overlay.is_none()
+    }
+
+    pub(super) fn new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.idle() {
+            self.open_new_tab(window, cx);
+        }
+    }
+
+    pub(super) fn open_new_tab(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.new_tab_folder = None;
+        let dialog = NewTabDialog::new(&self.kennel.default_dir, &self.kennel.home, window, cx);
+        self.open_new_tab_dialog(dialog, window, cx);
+    }
+
+    // From a folder's + button: the tab goes in that folder and starts where
+    // the folder's first tab works.
+    pub(super) fn open_new_tab_in(
+        &mut self,
+        folder: String,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let start = self
+            .kennel
+            .in_folder(&folder)
+            .next()
+            .map(|t| t.spec.cwd.clone())
+            .filter(|cwd| cwd.is_dir())
+            .unwrap_or_else(|| self.kennel.default_dir.clone());
+        self.new_tab_folder = Some(folder);
+        let dialog = NewTabDialog::new(&start, &self.kennel.home, window, cx);
+        self.open_new_tab_dialog(dialog, window, cx);
+    }
+
+    fn open_new_tab_dialog(
+        &mut self,
+        mut dialog: NewTabDialog,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        dialog.provider = self.prefs.provider;
+        self.open_overlay(Overlay::NewTab(dialog), window, cx);
+    }
+
+    pub(super) fn new_folder(
+        &mut self,
+        _: &NewFolder,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.idle() {
+            self.make_folder(None, window, cx);
+        }
+    }
+
+    // A new folder, named by typing right away. With a tab, the tab goes in.
+    pub(super) fn make_folder(
+        &mut self,
+        tab: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let folder = self.kennel.new_folder("new folder");
+        if let Some(tab) = tab {
+            self.kennel.place(tab, Some(folder.clone()), None);
+        }
+        self.save(cx);
+        self.start_rename(Renaming::Folder(folder), window, cx);
+    }
+
+    pub(super) fn settings(
+        &mut self,
+        _: &Settings,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.idle() {
+            self.open_overlay(Overlay::Settings, window, cx);
+        }
+    }
+
+    pub(super) fn zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Workspace>) {
+        self.set_font_size(self.prefs.font_size() + 1., cx);
+    }
+
+    pub(super) fn zoom_out(&mut self, _: &ZoomOut, _: &mut Window, cx: &mut Context<Workspace>) {
+        self.set_font_size(self.prefs.font_size() - 1., cx);
+    }
+
+    pub(super) fn zoom_reset(
+        &mut self,
+        _: &ZoomReset,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.set_font_size(FONT_DEFAULT, cx);
+    }
+
+    // Every terminal shares one font size, so their grids stay the same.
+    pub(super) fn set_font_size(&mut self, size: f32, cx: &mut Context<Workspace>) {
+        let size = size.clamp(FONT_MIN, FONT_MAX);
+        if size == self.prefs.font_size() {
+            return;
+        }
+        self.prefs.font_size = size;
+        let font = self.font_size();
+        for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
+            view.update(cx, |view, cx| view.set_font_size(font, cx));
+        }
+        self.save_prefs();
+        self.toast(format!("terminal font {size} px"), false, cx);
+        cx.notify();
+    }
+
+    pub(super) fn open_session(
+        &mut self,
+        _: &OpenSession,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.idle() {
+            self.open_picker(window, cx);
+        }
+    }
+
+    pub(super) fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let picker = Picker::new(window, cx);
+        self.open_overlay(Overlay::Picker(picker), window, cx);
+        self.refilter(None, cx);
+        self.scan(cx);
+    }
+
+    pub(super) fn next_tab(
+        &mut self,
+        _: &NextTab,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.step(1, window, cx);
+    }
+
+    pub(super) fn prev_tab(
+        &mut self,
+        _: &PrevTab,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.step(-1, window, cx);
+    }
+
+    fn step(&mut self, step: isize, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(index) = self.kennel.neighbor(step).filter(|_| self.idle()) {
+            self.show(index, window, cx);
+        }
+    }
+
+    pub(super) fn select_tab(
+        &mut self,
+        action: &SelectTab,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        // ctrl+9 is the last tab, like in a browser. Tabs folded away in a
+        // collapsed folder don't count.
+        let index = self.kennel.nth_visible(action.0, action.0 == 8);
+        if let Some(index) = index.filter(|_| self.idle()) {
+            self.show(index, window, cx);
+        }
+    }
+
+    pub(super) fn move_down(
+        &mut self,
+        _: &MoveTabDown,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.shift(1, cx);
+    }
+
+    pub(super) fn move_up(&mut self, _: &MoveTabUp, _: &mut Window, cx: &mut Context<Workspace>) {
+        self.shift(-1, cx);
+    }
+
+    pub(super) fn shift(&mut self, step: isize, cx: &mut Context<Workspace>) {
+        if self.idle() && self.kennel.move_tab(step) {
+            self.save(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn rename_tab(
+        &mut self,
+        _: &RenameTab,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(id) = self.kennel.tab().map(|t| t.id).filter(|_| self.idle()) {
+            self.start_rename(Renaming::Tab(id), window, cx);
+        }
+    }
+
+    pub(super) fn sleep_tab(
+        &mut self,
+        _: &SleepTab,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(id) = self.kennel.tab().map(|t| t.id).filter(|_| self.idle()) {
+            self.sleep(id, window, cx);
+        }
+    }
+
+    pub(super) fn wake_tab(
+        &mut self,
+        _: &WakeTab,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(id) = self.kennel.tab().map(|t| t.id).filter(|_| self.idle()) {
+            self.wake(id, window, cx);
+        }
+    }
+
+    pub(super) fn close_tab(
+        &mut self,
+        _: &CloseTab,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(id) = self.kennel.tab().map(|t| t.id).filter(|_| self.idle()) {
+            self.ask_close(id, window, cx);
+        }
+    }
+
+    // Closing a running tab asks first, unless the settings say not to;
+    // anything else closes right away.
+    pub(super) fn ask_close(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
+        match self.kennel.by_id(id) {
+            Some(tab) if tab.running() && self.prefs.confirm_close => {
+                self.confirm(Confirm::Close(id), window, cx)
+            }
+            Some(_) => self.close(id, window, cx),
+            None => {}
+        }
+    }
+
+    pub(super) fn toggle_sidebar(
+        &mut self,
+        _: &ToggleSidebar,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let visible = self.sidebar_mode(window) != super::workspace::SidebarMode::Hidden;
+        self.set_sidebar(!visible, cx);
+    }
+
+    // Remembered for the next start, like the settings page's switch.
+    pub(super) fn set_sidebar(&mut self, shown: bool, cx: &mut Context<Workspace>) {
+        self.sidebar.pinned = Some(shown);
+        self.save_prefs();
+        cx.notify();
+    }
+
+    pub(super) fn help(&mut self, _: &Help, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.idle() {
+            self.open_overlay(Overlay::Help, window, cx);
+        }
+    }
+
+    // Quitting is never blocked by an open dialog: the window's close button
+    // sends this too. Only the quit question itself is left alone.
+    pub(super) fn quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Confirm(dialog)) = &self.overlay
+            && matches!(dialog.kind, Confirm::Quit)
+        {
+            return;
+        }
+        if self.kennel.running_count() > 0 {
+            self.confirm(Confirm::Quit, window, cx);
+        } else {
+            cx.quit();
+        }
+    }
+
+    pub(super) fn confirm(
+        &mut self,
+        kind: Confirm,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let dialog = ConfirmDialog::new(kind, &self.kennel);
+        self.open_overlay(Overlay::Confirm(dialog), window, cx);
+    }
+
+    // Moving through lists and dialogs. Each overlay decides what the keys
+    // mean; the inline rename only needs submit and cancel.
+    pub(super) fn up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Workspace>) {
+        self.move_selection(-1, cx);
+    }
+
+    pub(super) fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Workspace>) {
+        self.move_selection(1, cx);
+    }
+
+    pub(super) fn page_up(&mut self, _: &PageUp, _: &mut Window, cx: &mut Context<Workspace>) {
+        self.move_selection(-PAGE, cx);
+    }
+
+    pub(super) fn page_down(&mut self, _: &PageDown, _: &mut Window, cx: &mut Context<Workspace>) {
+        self.move_selection(PAGE, cx);
+    }
+
+    fn move_selection(&mut self, step: isize, cx: &mut Context<Workspace>) {
+        match &mut self.overlay {
+            Some(Overlay::NewTab(dialog)) => dialog.step(step, cx),
+            Some(Overlay::Picker(picker)) => picker.step(step),
+            Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel),
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    pub(super) fn complete(
+        &mut self,
+        _: &Complete,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+            dialog.complete(&self.kennel.home, window, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.rename.is_some() {
+            self.commit_rename(cx);
+            self.focus_active(window, cx);
+            return;
+        }
+        match self.overlay.take() {
+            Some(Overlay::NewTab(dialog)) => self.submit_new_tab(dialog, window, cx),
+            Some(Overlay::Picker(picker)) => self.submit_picker(picker, window, cx),
+            Some(Overlay::Confirm(dialog)) => {
+                let yes = dialog.focus_is_yes();
+                self.answer(dialog, yes, window, cx);
+            }
+            Some(Overlay::Menu(menu)) => self.activate_menu(menu, window, cx),
+            Some(Overlay::Help | Overlay::Settings) => self.close_overlay(window, cx),
+            None => {}
+        }
+    }
+
+    pub(super) fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.rename.take().is_some() {
+            self.focus_active(window, cx);
+            cx.notify();
+            return;
+        }
+        if let Some(Overlay::Picker(picker)) = &self.overlay
+            && !picker.query(cx).is_empty()
+        {
+            let query = picker.query.clone();
+            query.update(cx, |query, cx| query.set_value("", window, cx));
+            return;
+        }
+        self.close_overlay(window, cx);
+    }
+
+    pub(super) fn prev(&mut self, _: &Prev, _: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Confirm(dialog)) = &mut self.overlay {
+            dialog.focus_safe();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn next(&mut self, _: &Next, _: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Confirm(dialog)) = &mut self.overlay {
+            dialog.focus_yes();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn yes(&mut self, _: &Yes, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Confirm(dialog)) = self.overlay.take() {
+            self.answer(dialog, true, window, cx);
+        }
+    }
+
+    pub(super) fn no(&mut self, _: &No, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Confirm(dialog)) = self.overlay.take() {
+            self.answer(dialog, false, window, cx);
+        }
+    }
+
+    pub(super) fn answer(
+        &mut self,
+        dialog: ConfirmDialog,
+        yes: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.close_overlay(window, cx);
+        if !yes {
+            return;
+        }
+        match dialog.kind {
+            Confirm::Close(id) => self.close(id, window, cx),
+            Confirm::Quit => cx.quit(),
+            Confirm::OpenLive(session) => self.open(&session, window, cx),
+        }
+    }
+}

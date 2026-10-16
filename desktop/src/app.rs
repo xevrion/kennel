@@ -1,0 +1,924 @@
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use gpui_kit::{Entity, Subscription};
+use kennel::folders::{self, Folder, rank};
+use kennel::launch::{self, Launch};
+use kennel::paths::{folder_name, tilde};
+use kennel::provider::Provider;
+use kennel::sessions::{self, Session};
+use kennel::state::{self, State, TabSpec};
+use kennel::term::Activity;
+
+use crate::terminal::{GridSize, TerminalView};
+
+// Claude rewrites its session title as the conversation goes.
+const TITLE_EVERY: Duration = Duration::from_secs(15);
+const DISCOVER_EVERY: Duration = Duration::from_secs(2);
+const DISCOVER_FOR: Duration = Duration::from_secs(30);
+
+pub struct Run {
+    pub view: Entity<TerminalView>,
+    pub started: bool,
+    _events: Subscription,
+}
+
+impl Run {
+    pub fn new(view: Entity<TerminalView>, events: Subscription) -> Run {
+        Run {
+            view,
+            started: false,
+            _events: events,
+        }
+    }
+}
+
+pub enum Status {
+    Running(Run),
+    Sleeping,
+    Exited { code: u32, last_lines: Vec<String> },
+    Failed(String),
+}
+
+// Codex picks its own session id, so a new codex tab looks for the rollout
+// file it writes for a while after launch.
+pub struct Discovery {
+    since: SystemTime,
+    until: Instant,
+    next: Instant,
+}
+
+pub struct Tab {
+    pub id: u64,
+    pub spec: TabSpec,
+    pub title: Option<String>,
+    pub status: Status,
+    pub activity: Activity,
+    pub unseen: bool,
+    discovery: Option<Discovery>,
+    title_due: Option<Instant>,
+}
+
+impl Tab {
+    pub fn new(id: u64, spec: TabSpec) -> Tab {
+        Tab {
+            id,
+            spec,
+            title: None,
+            status: Status::Sleeping,
+            activity: Activity::Idle,
+            unseen: false,
+            discovery: None,
+            title_due: None,
+        }
+    }
+
+    pub fn run(&self) -> Option<&Run> {
+        match &self.status {
+            Status::Running(run) => Some(run),
+            _ => None,
+        }
+    }
+
+    pub fn view(&self) -> Option<&Entity<TerminalView>> {
+        self.run().map(|run| &run.view)
+    }
+
+    pub fn running(&self) -> bool {
+        self.run().is_some()
+    }
+
+    pub fn name(&self) -> String {
+        match self.spec.name.as_ref().or(self.title.as_ref()) {
+            Some(name) => name.clone(),
+            None => folder_name(&self.spec.cwd),
+        }
+    }
+
+    // Whether alt+g can bring the session back once the tab is closed. Claude
+    // gets its id up front but writes nothing before the first prompt.
+    pub fn saved(&self, home: &Path) -> bool {
+        match (self.spec.provider, &self.spec.session) {
+            (Provider::Claude, Some(id)) => launch::claude_transcript(home, id).is_some(),
+            (_, session) => session.is_some(),
+        }
+    }
+
+    pub fn launched(&mut self, run: Run, now: Instant) {
+        self.status = Status::Running(run);
+        self.title_due = Some(now);
+        if self.spec.provider == Provider::Codex && self.spec.session.is_none() {
+            self.discovery = Some(Discovery {
+                since: SystemTime::now(),
+                until: now + DISCOVER_FOR,
+                next: now + DISCOVER_EVERY,
+            });
+        }
+    }
+
+    // Dropping the terminal view drops its pty, which kills the child.
+    pub fn stop(&mut self) {
+        self.status = Status::Sleeping;
+        self.activity = Activity::Idle;
+        self.discovery = None;
+        self.title_due = None;
+    }
+}
+
+pub enum Confirm {
+    Close(u64),
+    Quit,
+    OpenLive(Session),
+}
+
+// What the TUI's App holds, minus drawing and process handling: the tabs, which
+// one is active, and the start folder. Nothing in here needs a window.
+//
+// The tabs are kept in sidebar order, so a folder's tabs sit next to each
+// other (see kennel::folders); everything that moves a tab keeps it so.
+pub struct Kennel {
+    pub tabs: Vec<Tab>,
+    pub folders: Vec<Folder>,
+    pub active: usize,
+    pub home: PathBuf,
+    pub default_dir: PathBuf,
+    pub grid: GridSize,
+    state_dir: PathBuf,
+    next_id: u64,
+}
+
+impl Kennel {
+    pub fn load(
+        state_dir: PathBuf,
+        home: PathBuf,
+        default_dir: PathBuf,
+    ) -> (Kennel, Option<String>) {
+        let (saved, warning) = state::load(&state_dir);
+        let mut kennel = Kennel {
+            tabs: Vec::new(),
+            folders: saved.folders,
+            active: saved.active,
+            home,
+            default_dir,
+            grid: GridSize::default(),
+            state_dir,
+            next_id: 0,
+        };
+        let now = Instant::now();
+        for spec in saved.tabs {
+            let id = kennel.alloc_id();
+            let mut tab = Tab::new(id, spec);
+            // Sleeping tabs still show their session's title, read once.
+            tab.title_due = Some(now);
+            kennel.tabs.push(tab);
+        }
+        (kennel, warning)
+    }
+
+    fn alloc_id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    pub fn tab(&self) -> Option<&Tab> {
+        self.tabs.get(self.active)
+    }
+
+    pub fn index_of(&self, id: u64) -> Option<usize> {
+        self.tabs.iter().position(|t| t.id == id)
+    }
+
+    pub fn by_id(&self, id: u64) -> Option<&Tab> {
+        self.tabs.iter().find(|t| t.id == id)
+    }
+
+    pub fn by_id_mut(&mut self, id: u64) -> Option<&mut Tab> {
+        self.tabs.iter_mut().find(|t| t.id == id)
+    }
+
+    pub fn with_session(&self, id: &str) -> Option<usize> {
+        self.tabs
+            .iter()
+            .position(|t| t.spec.session.as_deref() == Some(id))
+    }
+
+    pub fn state_dir(&self) -> &Path {
+        &self.state_dir
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        let state = State {
+            active: self.active,
+            tabs: self.tabs.iter().map(|t| t.spec.clone()).collect(),
+            folders: self.folders.clone(),
+        };
+        state::save(&self.state_dir, &state)
+    }
+
+    pub fn folder(&self, id: &str) -> Option<&Folder> {
+        self.folders.iter().find(|f| f.id == id)
+    }
+
+    fn folder_mut(&mut self, id: &str) -> Option<&mut Folder> {
+        self.folders.iter_mut().find(|f| f.id == id)
+    }
+
+    pub fn folder_index(&self, id: &str) -> Option<usize> {
+        self.folders.iter().position(|f| f.id == id)
+    }
+
+    pub fn rank_of(&self, index: usize) -> usize {
+        rank(&self.folders, self.tabs[index].spec.folder.as_deref())
+    }
+
+    pub fn in_folder(&self, id: &str) -> impl Iterator<Item = &Tab> {
+        self.tabs
+            .iter()
+            .filter(move |t| t.spec.folder.as_deref() == Some(id))
+    }
+
+    // A collapsed folder hides its tabs, except the active one: the tab you
+    // are looking at always has a row.
+    pub fn hidden(&self, index: usize) -> bool {
+        index != self.active
+            && self.tabs[index]
+                .spec
+                .folder
+                .as_deref()
+                .and_then(|id| self.folder(id))
+                .is_some_and(|f| f.collapsed)
+    }
+
+    fn visible(&self) -> Vec<usize> {
+        (0..self.tabs.len()).filter(|&i| !self.hidden(i)).collect()
+    }
+
+    // The nth tab with a row in the sidebar; ctrl+1 to ctrl+9 count these.
+    pub fn nth_visible(&self, n: usize, last: bool) -> Option<usize> {
+        let visible = self.visible();
+        if last {
+            visible.last().copied()
+        } else {
+            visible.get(n).copied()
+        }
+    }
+
+    fn arrange(&mut self) {
+        self.active = folders::arrange(&mut self.tabs, &self.folders, self.active, |t| &mut t.spec);
+    }
+
+    // A new, empty folder at the end of the folders; returns its id.
+    pub fn new_folder(&mut self, name: &str) -> String {
+        let folder = Folder::new(name);
+        let id = folder.id.clone();
+        self.folders.push(folder);
+        id
+    }
+
+    // An empty name keeps the old one: a folder always has a name.
+    pub fn rename_folder(&mut self, id: &str, text: &str) {
+        let text = text.trim();
+        if let Some(folder) = self.folder_mut(id).filter(|_| !text.is_empty()) {
+            folder.name = text.to_string();
+        }
+    }
+
+    pub fn toggle_folder(&mut self, id: &str) {
+        if let Some(folder) = self.folder_mut(id) {
+            folder.collapsed = !folder.collapsed;
+        }
+    }
+
+    // The folder goes and its tabs stay, as the first tabs in no folder.
+    // Returns how many tabs it held.
+    pub fn delete_folder(&mut self, id: &str) -> usize {
+        let Some(index) = self.folder_index(id) else {
+            return 0;
+        };
+        self.folders.remove(index);
+        let mut held = 0;
+        for tab in &mut self.tabs {
+            if tab.spec.folder.as_deref() == Some(id) {
+                tab.spec.folder = None;
+                held += 1;
+            }
+        }
+        self.arrange();
+        held
+    }
+
+    // Moves a folder, with its tabs, to place `to` among the folders.
+    pub fn move_folder(&mut self, id: &str, to: usize) -> bool {
+        let Some(from) = self.folder_index(id) else {
+            return false;
+        };
+        let to = to.min(self.folders.len() - 1);
+        if from == to {
+            return false;
+        }
+        let folder = self.folders.remove(from);
+        self.folders.insert(to, folder);
+        self.arrange();
+        true
+    }
+
+    fn order(&self) -> Vec<(u64, Option<String>)> {
+        self.tabs
+            .iter()
+            .map(|t| (t.id, t.spec.folder.clone()))
+            .collect()
+    }
+
+    // Puts a tab in `folder` (None for no folder), right before the tab
+    // `before` when that one is in the same folder, else at the folder's end.
+    // Returns whether anything changed.
+    pub fn place(&mut self, id: u64, folder: Option<String>, before: Option<u64>) -> bool {
+        let order = self.order();
+        let placed = placed(&order, &self.folders, id, folder, before);
+        if placed == order {
+            return false;
+        }
+        let active = self.tab().map(|t| t.id);
+        let mut old: Vec<Option<Tab>> = self.tabs.drain(..).map(Some).collect();
+        for (id, folder) in placed {
+            let Some(mut tab) = old.iter_mut().find_map(|t| t.take_if(|t| t.id == id)) else {
+                continue;
+            };
+            tab.spec.folder = folder;
+            self.tabs.push(tab);
+        }
+        self.active = active.and_then(|a| self.index_of(a)).unwrap_or(0);
+        true
+    }
+
+    // Whether place would change anything, for drawing the drop line only
+    // where a drop does something.
+    pub fn would_place(&self, id: u64, folder: Option<String>, before: Option<u64>) -> bool {
+        let order = self.order();
+        placed(&order, &self.folders, id, folder, before) != order
+    }
+
+    // Whether the active tab can move that way, into the next group at the
+    // edge of its own (see folders::step).
+    pub fn can_move(&self, index: usize, down: bool) -> bool {
+        let rank = self.rank_of(index);
+        if down {
+            index + 1 < self.tabs.len() || rank < self.folders.len()
+        } else {
+            index > 0 || rank > 0
+        }
+    }
+
+    // Returns whether the active tab changed.
+    pub fn focus(&mut self, index: usize) -> bool {
+        if index >= self.tabs.len() || index == self.active {
+            return false;
+        }
+        self.active = index;
+        self.tabs[index].unseen = false;
+        true
+    }
+
+    // The tab `step` rows away from the active one, wrapping at the ends.
+    // Tabs hidden in a collapsed folder are skipped.
+    pub fn neighbor(&self, step: isize) -> Option<usize> {
+        let visible = self.visible();
+        let at = visible.iter().position(|&i| i == self.active)?;
+        let n = visible.len() as isize;
+        (n > 1).then(|| visible[(at as isize + step).rem_euclid(n) as usize])
+    }
+
+    // One place up or down; at the edge of a folder the tab steps out of it,
+    // or into the next one.
+    pub fn move_tab(&mut self, step: isize) -> bool {
+        if self.tabs.is_empty() {
+            return false;
+        }
+        let moved = folders::step(&mut self.tabs, &self.folders, self.active, step > 0, |t| {
+            &mut t.spec
+        });
+        if let Some(to) = moved {
+            self.active = to;
+        }
+        moved.is_some()
+    }
+
+    // New tabs become active. One in the active tab's folder goes right
+    // after it, one in another folder at that folder's end.
+    pub fn insert(&mut self, spec: TabSpec, title: Option<String>) -> usize {
+        let id = self.alloc_id();
+        let rank = rank(&self.folders, spec.folder.as_deref());
+        let mut tab = Tab::new(id, spec);
+        tab.title = title;
+        let index = match self.tab() {
+            None => 0,
+            Some(active) if active.spec.folder == tab.spec.folder => self.active + 1,
+            Some(_) => (0..self.tabs.len())
+                .filter(|&i| self.rank_of(i) <= rank)
+                .count(),
+        };
+        self.tabs.insert(index, tab);
+        self.active = index;
+        index
+    }
+
+    pub fn remove(&mut self, id: u64) -> Option<Tab> {
+        let index = self.index_of(id)?;
+        let tab = self.tabs.remove(index);
+        if self.active > index || self.active >= self.tabs.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+        Some(tab)
+    }
+
+    // An empty name clears the kennel name so the session's own title shows.
+    pub fn rename(&mut self, id: u64, text: &str) {
+        let Some(tab) = self.by_id_mut(id) else {
+            return;
+        };
+        let text = text.trim();
+        if tab.spec.name.is_none() && text == tab.name() {
+            return;
+        }
+        tab.spec.name = (!text.is_empty()).then(|| text.to_string());
+    }
+
+    // Works out the command that starts or resumes the tab. A folder that is
+    // gone fails the tab instead, with a message that says what to do.
+    pub fn launch(&mut self, index: usize, fresh: bool) -> Option<Launch> {
+        let home = self.home.clone();
+        let tab = self.tabs.get_mut(index).filter(|t| !t.running())?;
+        let cwd = tab.spec.cwd.clone();
+        if !cwd.is_dir() {
+            let shown = tilde(&cwd, &home);
+            tab.status = Status::Failed(format!(
+                "{shown} isn't there any more. move it back and press enter, or close this tab."
+            ));
+            return None;
+        }
+        let (launch, session) = if fresh {
+            launch::start(tab.spec.provider, &cwd)
+        } else {
+            launch::resume(tab.spec.provider, &cwd, tab.spec.session.as_deref(), &home)
+        };
+        tab.spec.session = session;
+        Some(launch)
+    }
+
+    // An agent that finishes while you look at another tab leaves it marked,
+    // like an unread message, until you switch to it.
+    pub fn set_activity(&mut self, id: u64, activity: Activity) {
+        let active = self.tab().map(|t| t.id);
+        if let Some(tab) = self.by_id_mut(id) {
+            if tab.activity == Activity::Working && activity == Activity::Idle && Some(id) != active
+            {
+                tab.unseen = true;
+            }
+            tab.activity = activity;
+        }
+    }
+
+    pub fn exited(&mut self, id: u64, code: u32, last_lines: Vec<String>) {
+        if let Some(tab) = self.by_id_mut(id) {
+            tab.stop();
+            tab.status = Status::Exited { code, last_lines };
+        }
+    }
+
+    pub fn running_count(&self) -> usize {
+        self.tabs.iter().filter(|t| t.running()).count()
+    }
+
+    pub fn stop_all(&mut self) {
+        for tab in &mut self.tabs {
+            tab.stop();
+        }
+    }
+
+    // A session you renamed in kennel shows your name in the picker too.
+    pub fn label<'a>(&'a self, session: &'a Session) -> &'a str {
+        self.with_session(&session.id)
+            .and_then(|i| self.tabs[i].spec.name.as_deref())
+            .unwrap_or(&session.title)
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.tabs
+            .iter()
+            .flat_map(|t| [t.title_due, t.discovery.as_ref().map(|d| d.next)])
+            .flatten()
+            .min()
+    }
+
+    // The title refreshes and codex lookups that are due, with their next
+    // times already moved on. They read session files, so the caller runs
+    // them off the main thread with look_up and hands the results to learn.
+    pub fn due(&mut self, now: Instant) -> Lookups {
+        let taken = self
+            .tabs
+            .iter()
+            .filter_map(|t| t.spec.session.clone())
+            .collect();
+        let mut jobs = Vec::new();
+        for tab in &mut self.tabs {
+            let title = tab.title_due.is_some_and(|at| at <= now);
+            let live = tab.running() && tab.spec.provider == Provider::Claude;
+            if title {
+                tab.title_due = live.then(|| now + TITLE_EVERY);
+            }
+            let codex = tab.discovery.as_mut().filter(|d| d.next <= now).map(|d| {
+                d.next = now + DISCOVER_EVERY;
+                d.since
+            });
+            if tab.discovery.as_ref().is_some_and(|d| now >= d.until) {
+                tab.discovery = None;
+            }
+            if title || codex.is_some() {
+                jobs.push(Job {
+                    tab: tab.id,
+                    provider: tab.spec.provider,
+                    cwd: tab.spec.cwd.clone(),
+                    session: tab.spec.session.clone(),
+                    title,
+                    follow: title && live,
+                    codex,
+                });
+            }
+        }
+        Lookups {
+            home: self.home.clone(),
+            taken,
+            jobs,
+        }
+    }
+
+    // Returns whether a session id changed, which needs a save. A tab whose
+    // session changed while the lookup ran keeps what it has now.
+    pub fn learn(&mut self, found: Vec<Found>, now: Instant) -> bool {
+        let mut learned = false;
+        for found in found {
+            let Some(tab) = self
+                .by_id_mut(found.tab)
+                .filter(|t| t.spec.session == found.asked)
+            else {
+                continue;
+            };
+            if let Some(id) = found.session {
+                tab.spec.session = Some(id);
+                learned = true;
+                if found.discovered {
+                    tab.discovery = None;
+                    tab.title_due = Some(now);
+                }
+            }
+            if found.title.is_some() {
+                tab.title = found.title;
+            }
+        }
+        learned
+    }
+}
+
+// The tab order after taking tab `id` out and putting it in `folder`: before
+// `before` if that tab is in the same folder, else at the end of the folder.
+fn placed(
+    order: &[(u64, Option<String>)],
+    folders: &[Folder],
+    id: u64,
+    folder: Option<String>,
+    before: Option<u64>,
+) -> Vec<(u64, Option<String>)> {
+    let mut placed: Vec<(u64, Option<String>)> =
+        order.iter().filter(|(t, _)| *t != id).cloned().collect();
+    let rank_of = |f: &Option<String>| rank(folders, f.as_deref());
+    let goal = rank_of(&folder);
+    let at = before
+        .and_then(|b| {
+            placed
+                .iter()
+                .position(|(t, f)| *t == b && rank_of(f) == goal)
+        })
+        .unwrap_or_else(|| placed.iter().filter(|(_, f)| rank_of(f) <= goal).count());
+    placed.insert(at, (id, folder));
+    placed
+}
+
+pub struct Lookups {
+    home: PathBuf,
+    // Every session id kennel already has, so two codex tabs never claim
+    // the same rollout.
+    taken: Vec<String>,
+    jobs: Vec<Job>,
+}
+
+struct Job {
+    tab: u64,
+    provider: Provider,
+    cwd: PathBuf,
+    session: Option<String>,
+    title: bool,
+    // /clear moves a running claude to a new session id; following it keeps
+    // the tab resuming, titling and de-duplicating the current one.
+    follow: bool,
+    // Look for a new codex tab's rollout written since then.
+    codex: Option<SystemTime>,
+}
+
+pub struct Found {
+    tab: u64,
+    asked: Option<String>,
+    session: Option<String>,
+    discovered: bool,
+    title: Option<String>,
+}
+
+impl Lookups {
+    pub fn is_empty(&self) -> bool {
+        self.jobs.is_empty()
+    }
+
+    pub fn look_up(mut self) -> Vec<Found> {
+        let home = &self.home;
+        let mut found = Vec::new();
+        for job in self.jobs {
+            let mut session = None;
+            let mut discovered = false;
+            if let Some(since) = job.codex
+                && let Some(id) = launch::discover_codex(home, &job.cwd, since, &self.taken)
+            {
+                self.taken.push(id.clone());
+                session = Some(id);
+                discovered = true;
+            }
+            if job.follow
+                && let Some(id) = &job.session
+                && let latest = launch::claude_latest(home, id)
+                && &latest != id
+            {
+                session = Some(latest);
+            }
+            let title = job
+                .title
+                .then(|| session.as_ref().or(job.session.as_ref()))
+                .flatten()
+                .and_then(|id| sessions::title(home, job.provider, id));
+            found.push(Found {
+                tab: job.tab,
+                asked: job.session,
+                session,
+                discovered,
+                title,
+            });
+        }
+        found
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kennel(names: &[&str]) -> Kennel {
+        let missing = PathBuf::from("/nonexistent/kennel-state");
+        let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        for name in names {
+            k.insert(spec(name), None);
+        }
+        k
+    }
+
+    fn spec(name: &str) -> TabSpec {
+        TabSpec {
+            name: Some(name.to_string()),
+            cwd: format!("/home/me/{name}").into(),
+            provider: Provider::Shell,
+            session: None,
+            folder: None,
+        }
+    }
+
+    fn names(k: &Kennel) -> Vec<String> {
+        k.tabs.iter().map(Tab::name).collect()
+    }
+
+    // Names with their folder's name in front: "work/a".
+    fn layout(k: &Kennel) -> Vec<String> {
+        k.tabs
+            .iter()
+            .map(
+                |t| match t.spec.folder.as_deref().and_then(|f| k.folder(f)) {
+                    Some(f) => format!("{}/{}", f.name, t.name()),
+                    None => t.name(),
+                },
+            )
+            .collect()
+    }
+
+    fn id_of(k: &Kennel, name: &str) -> u64 {
+        k.tabs.iter().find(|t| t.name() == name).unwrap().id
+    }
+
+    #[test]
+    fn placing_tabs_in_folders_keeps_them_together() {
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        let work = k.new_folder("work");
+        let (a, c, d) = (id_of(&k, "a"), id_of(&k, "c"), id_of(&k, "d"));
+        assert!(k.place(c, Some(work.clone()), None));
+        assert!(k.place(a, Some(work.clone()), Some(c)));
+        assert_eq!(layout(&k), ["work/a", "work/c", "b", "d"]);
+        assert_eq!(k.tabs[k.active].name(), "d");
+        assert!(!k.place(a, Some(work.clone()), Some(c)));
+        assert!(k.would_place(d, None, Some(id_of(&k, "b"))));
+        assert!(!k.would_place(d, None, None));
+    }
+
+    #[test]
+    fn new_tabs_join_the_folder_they_are_made_in() {
+        let mut k = kennel(&["a", "b"]);
+        let work = k.new_folder("work");
+        k.place(id_of(&k, "a"), Some(work.clone()), None);
+        k.focus(0);
+        let mut joined = spec("c");
+        joined.folder = Some(work.clone());
+        k.insert(joined, None);
+        assert_eq!(layout(&k), ["work/a", "work/c", "b"]);
+        let fun = k.new_folder("fun");
+        let mut other = spec("e");
+        other.folder = Some(fun);
+        assert_eq!(k.insert(other, None), 2);
+        assert_eq!(layout(&k), ["work/a", "work/c", "fun/e", "b"]);
+    }
+
+    #[test]
+    fn collapsed_folders_hide_all_but_the_active_tab() {
+        let mut k = kennel(&["a", "b", "c"]);
+        let work = k.new_folder("work");
+        k.place(id_of(&k, "a"), Some(work.clone()), None);
+        k.place(id_of(&k, "b"), Some(work.clone()), None);
+        k.toggle_folder(&work);
+        assert_eq!(names(&k), ["a", "b", "c"]);
+        assert_eq!(k.tabs[k.active].name(), "c");
+        assert_eq!(k.neighbor(1), None);
+        assert_eq!(k.nth_visible(0, false), Some(2));
+        k.focus(0);
+        assert!(!k.hidden(0) && k.hidden(1));
+        assert_eq!(k.neighbor(1), Some(2));
+    }
+
+    #[test]
+    fn deleting_a_folder_keeps_its_tabs() {
+        let mut k = kennel(&["a", "b", "c"]);
+        let work = k.new_folder("work");
+        k.place(id_of(&k, "c"), Some(work.clone()), None);
+        k.rename_folder(&work, "  ");
+        assert_eq!(k.folder(&work).unwrap().name, "work");
+        assert_eq!(k.delete_folder(&work), 1);
+        assert_eq!(names(&k), ["c", "a", "b"]);
+        assert_eq!(k.tabs[k.active].name(), "c");
+        assert!(k.folders.is_empty());
+    }
+
+    #[test]
+    fn moving_a_folder_moves_its_tabs() {
+        let mut k = kennel(&["a", "b"]);
+        let (work, fun) = (k.new_folder("work"), k.new_folder("fun"));
+        k.place(id_of(&k, "a"), Some(work.clone()), None);
+        k.place(id_of(&k, "b"), Some(fun.clone()), None);
+        assert!(k.move_folder(&fun, 0));
+        assert_eq!(layout(&k), ["fun/b", "work/a"]);
+        assert!(!k.move_folder(&fun, 0));
+    }
+
+    #[test]
+    fn moving_steps_in_and_out_of_folders() {
+        let mut k = kennel(&["a", "b"]);
+        let work = k.new_folder("work");
+        k.place(id_of(&k, "a"), Some(work.clone()), None);
+        k.focus(0);
+        assert!(k.can_move(0, true));
+        assert!(k.move_tab(1));
+        assert_eq!(layout(&k), ["a", "b"]);
+        assert!(k.move_tab(-1));
+        assert_eq!(layout(&k), ["work/a", "b"]);
+        assert!(!k.can_move(0, false));
+        assert!(!k.move_tab(-1));
+    }
+
+    #[test]
+    fn insert_goes_after_the_active_tab() {
+        let mut k = kennel(&["a", "b"]);
+        assert_eq!((names(&k), k.active), (vec!["a".into(), "b".into()], 1));
+        k.focus(0);
+        k.insert(spec("c"), None);
+        assert_eq!(
+            (names(&k), k.active),
+            (vec!["a".into(), "c".into(), "b".into()], 1)
+        );
+    }
+
+    #[test]
+    fn switching_wraps_and_moving_stops_at_the_ends() {
+        let mut k = kennel(&["a", "b", "c"]);
+        assert_eq!(k.neighbor(1), Some(0));
+        assert!(k.focus(0));
+        assert_eq!(k.neighbor(-1), Some(2));
+        assert!(!k.move_tab(-1));
+        assert!(k.move_tab(1));
+        assert_eq!(
+            (names(&k), k.active),
+            (vec!["b".into(), "a".into(), "c".into()], 1)
+        );
+    }
+
+    #[test]
+    fn dragging_keeps_the_active_tab() {
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        k.focus(1);
+        let a = id_of(&k, "a");
+        assert!(k.place(id_of(&k, "d"), None, Some(a)));
+        assert_eq!(names(&k), ["d", "a", "b", "c"]);
+        assert_eq!(k.tabs[k.active].name(), "b");
+        assert!(k.place(id_of(&k, "b"), None, None));
+        assert_eq!(names(&k), ["d", "a", "c", "b"]);
+        assert_eq!(k.active, 3);
+    }
+
+    #[test]
+    fn remove_keeps_a_valid_active_index() {
+        let mut k = kennel(&["a", "b", "c"]);
+        let last = k.tabs[2].id;
+        assert!(k.remove(last).is_some());
+        assert_eq!(k.active, 1);
+        let first = k.tabs[0].id;
+        k.remove(first);
+        assert_eq!((names(&k), k.active), (vec!["b".into()], 0));
+    }
+
+    #[test]
+    fn empty_rename_brings_back_the_title() {
+        let mut k = kennel(&["a"]);
+        let id = k.tabs[0].id;
+        k.tabs[0].title = Some("fix the parser".into());
+        k.rename(id, "  ");
+        assert_eq!(k.tabs[0].name(), "fix the parser");
+        k.rename(id, "mine");
+        assert_eq!(k.tabs[0].spec.name.as_deref(), Some("mine"));
+    }
+
+    #[test]
+    fn finishing_in_the_background_marks_the_tab_unseen() {
+        let mut k = kennel(&["a", "b"]);
+        let (a, b) = (k.tabs[0].id, k.tabs[1].id);
+        for id in [a, b] {
+            k.set_activity(id, Activity::Working);
+            k.set_activity(id, Activity::Idle);
+        }
+        assert!(k.tabs[0].unseen);
+        assert!(!k.tabs[1].unseen);
+        k.focus(0);
+        assert!(!k.tabs[0].unseen);
+    }
+
+    #[test]
+    fn a_sleeping_tab_reads_its_title_once() {
+        let mut k = kennel(&["a"]);
+        let now = Instant::now();
+        k.tabs[0].title_due = Some(now);
+        assert!(!k.due(now).is_empty());
+        assert_eq!(k.deadline(), None);
+        assert!(k.due(now + TITLE_EVERY).is_empty());
+    }
+
+    #[test]
+    fn lookups_never_undo_a_newer_session() {
+        let mut k = kennel(&["a"]);
+        k.tabs[0].spec.session = Some("current".into());
+        let found = |asked: &str| Found {
+            tab: k.tabs[0].id,
+            asked: Some(asked.into()),
+            session: Some("cleared".into()),
+            discovered: false,
+            title: Some("fix the parser".into()),
+        };
+        let (stale, fresh) = (found("before"), found("current"));
+        assert!(!k.learn(vec![stale], Instant::now()));
+        assert_eq!(k.tabs[0].spec.session.as_deref(), Some("current"));
+        assert!(k.learn(vec![fresh], Instant::now()));
+        assert_eq!(k.tabs[0].spec.session.as_deref(), Some("cleared"));
+        assert_eq!(k.tabs[0].title.as_deref(), Some("fix the parser"));
+    }
+
+    #[test]
+    fn a_missing_folder_fails_instead_of_launching() {
+        let mut k = kennel(&["gone"]);
+        assert!(k.launch(0, true).is_none());
+        let Status::Failed(message) = &k.tabs[0].status else {
+            panic!("tab did not fail");
+        };
+        assert_eq!(
+            message,
+            "~/gone isn't there any more. move it back and press enter, or close this tab."
+        );
+    }
+}

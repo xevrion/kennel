@@ -5,6 +5,7 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use portable_pty::CommandBuilder;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -14,6 +15,27 @@ const TAIL_BYTES: u64 = 256 * 1024;
 const MAX_HOPS: usize = 64;
 const META_LIMIT: u64 = 1024 * 1024;
 
+// Markers that describe the terminal or agent session kennel was started from,
+// not the pane a tab runs in. Claude stops saving its transcript when it sees
+// CLAUDE_CODE_CHILD_SESSION, which would make the tab impossible to resume.
+const INHERITED: [&str; 15] = [
+    "TMUX",
+    "TMUX_PANE",
+    "TERM_PROGRAM",
+    "TERM_PROGRAM_VERSION",
+    "AI_AGENT",
+    "CLAUDECODE",
+    "CLAUDE_PID",
+    "CLAUDE_EFFORT",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_SESSION_ID",
+];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launch {
     pub program: String,
@@ -22,8 +44,37 @@ pub struct Launch {
     pub env: Vec<(String, String)>,
 }
 
+impl Launch {
+    pub fn command(&self) -> CommandBuilder {
+        let mut cmd = CommandBuilder::new(&self.program);
+        cmd.args(&self.args);
+        cmd.cwd(&self.cwd);
+        for key in INHERITED {
+            cmd.env_remove(key);
+        }
+        for (key, value) in &self.env {
+            cmd.env(key, value);
+        }
+        cmd
+    }
+}
+
 pub fn home() -> PathBuf {
     env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
+
+pub fn spawn_error(program: &str, err: &str) -> String {
+    if !program.contains('/') && !on_path(program) {
+        return format!(
+            "{program} isn't on your PATH. install it or add it to PATH, then press enter."
+        );
+    }
+    format!("could not start {program}: {err}")
+}
+
+fn on_path(program: &str) -> bool {
+    env::var_os("PATH")
+        .is_some_and(|path| env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
 pub fn start(provider: Provider, cwd: &Path) -> (Launch, Option<String>) {
@@ -310,6 +361,26 @@ mod tests {
 
     fn cont(old: &str, new: &str) -> String {
         format!(r#"{{"type":"continued-in","sessionId":"{old}","continuedInSessionId":"{new}"}}"#)
+    }
+
+    #[test]
+    fn missing_program_explains_path() {
+        let msg = spawn_error("kennel-no-such-program", "boom");
+        assert!(msg.starts_with("kennel-no-such-program isn't on your PATH"));
+        assert_eq!(
+            spawn_error("/bin/x", "boom"),
+            "could not start /bin/x: boom"
+        );
+    }
+
+    #[test]
+    fn command_drops_the_outer_session_markers() {
+        let (launch, _) = start(Provider::Codex, Path::new("/tmp"));
+        let cmd = launch.command();
+        assert_eq!(cmd.get_env("CLAUDE_CODE_CHILD_SESSION"), None);
+        assert_eq!(cmd.get_env("TMUX"), None);
+        assert_eq!(cmd.get_env("KENNEL").and_then(|v| v.to_str()), Some("1"));
+        assert_eq!(cmd.get_cwd().and_then(|v| v.to_str()), Some("/tmp"));
     }
 
     fn cost(id: &str) -> String {

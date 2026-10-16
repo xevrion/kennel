@@ -1,0 +1,109 @@
+use gpui_kit::{Action, App, KeyBinding};
+
+// The root view's key context. Key bindings run before the terminal's own key
+// handler sees the key, so this list stays limited to keys kennel owns;
+// everything else goes to the program in the tab. Claude and codex use the
+// ctrl+letter keys and alt+o, alt+r, alt+p, alt+t, alt+b, alt+f, alt+d,
+// alt+up, alt+down and alt+enter, so none of those appear here. Neither do
+// function keys, which htop and mc use in shell tabs.
+pub const CONTEXT: &str = "Kennel";
+// A sleeping, exited or failed tab's card. Enter only wakes from there, never
+// while a terminal has focus.
+pub const CARD: &str = "Card";
+// Dialogs, the palette, the context menu and the inline rename.
+pub const OVERLAY: &str = "Overlay";
+// Confirm dialogs, where y and n answer and left and right move the focus.
+pub const CONFIRM: &str = "Confirm";
+
+gpui_kit::actions!(
+    kennel,
+    [
+        NewTab,
+        OpenSession,
+        NextTab,
+        PrevTab,
+        MoveTabDown,
+        MoveTabUp,
+        RenameTab,
+        SleepTab,
+        WakeTab,
+        CloseTab,
+        ToggleSidebar,
+        Help,
+        Quit,
+        NewFolder,
+        Settings,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
+    ]
+);
+
+gpui_kit::actions!(
+    overlay,
+    [
+        Up, Down, PageUp, PageDown, Complete, Submit, Cancel, Prev, Next, Yes, No
+    ]
+);
+
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = kennel, no_json)]
+pub struct SelectTab(pub usize);
+
+pub fn bind(cx: &mut App) {
+    let root = Some(CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("alt-n", NewTab, root),
+        KeyBinding::new("alt-g", OpenSession, root),
+        KeyBinding::new("alt-j", NextTab, root),
+        KeyBinding::new("alt-k", PrevTab, root),
+        KeyBinding::new("alt-shift-j", MoveTabDown, root),
+        KeyBinding::new("alt-shift-k", MoveTabUp, root),
+        KeyBinding::new("alt-e", RenameTab, root),
+        KeyBinding::new("alt-z", SleepTab, root),
+        KeyBinding::new("alt-w", CloseTab, root),
+        KeyBinding::new("alt-s", ToggleSidebar, root),
+        KeyBinding::new("alt-/", Help, root),
+        KeyBinding::new("alt-shift-/", Help, root),
+        KeyBinding::new("alt-?", Help, root),
+        KeyBinding::new("alt-q", Quit, root),
+        KeyBinding::new("ctrl-shift-t", NewTab, root),
+        KeyBinding::new("ctrl-shift-p", OpenSession, root),
+        KeyBinding::new("ctrl-tab", NextTab, root),
+        KeyBinding::new("ctrl-shift-tab", PrevTab, root),
+        KeyBinding::new("ctrl-shift-w", CloseTab, root),
+        KeyBinding::new("ctrl-shift-n", NewFolder, root),
+        KeyBinding::new("ctrl-,", Settings, root),
+        // The terminal font, like in Ghostty and browsers. Plus is shift+=
+        // on most layouts, so both spellings are bound.
+        KeyBinding::new("ctrl-=", ZoomIn, root),
+        KeyBinding::new("ctrl-+", ZoomIn, root),
+        KeyBinding::new("ctrl-shift-=", ZoomIn, root),
+        KeyBinding::new("ctrl--", ZoomOut, root),
+        KeyBinding::new("ctrl-0", ZoomReset, root),
+    ]);
+    cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), SelectTab(n - 1), root)));
+    cx.bind_keys([KeyBinding::new("enter", WakeTab, Some(CARD))]);
+
+    let overlay = Some(OVERLAY);
+    cx.bind_keys([
+        KeyBinding::new("up", Up, overlay),
+        KeyBinding::new("down", Down, overlay),
+        KeyBinding::new("ctrl-p", Up, overlay),
+        KeyBinding::new("ctrl-n", Down, overlay),
+        KeyBinding::new("pageup", PageUp, overlay),
+        KeyBinding::new("pagedown", PageDown, overlay),
+        KeyBinding::new("tab", Complete, overlay),
+        KeyBinding::new("enter", Submit, overlay),
+        KeyBinding::new("escape", Cancel, overlay),
+    ]);
+    let confirm = Some(CONFIRM);
+    cx.bind_keys([
+        KeyBinding::new("y", Yes, confirm),
+        KeyBinding::new("n", No, confirm),
+        KeyBinding::new("left", Prev, confirm),
+        KeyBinding::new("right", Next, confirm),
+        KeyBinding::new("tab", Next, confirm),
+        KeyBinding::new("shift-tab", Prev, confirm),
+    ]);
+}

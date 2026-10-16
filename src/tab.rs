@@ -1,39 +1,17 @@
-use std::env;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use kennel::launch::{self, Launch};
+use kennel::paths::folder_name;
+use kennel::state::TabSpec;
+use kennel::term::{Activity, Screen};
+use portable_pty::{ChildKiller, MasterPty, PtySize, native_pty_system};
 
 use crate::app::Event;
-use crate::launch::Launch;
-use crate::state::TabSpec;
-use crate::term::{Activity, Screen};
 
 const READ_BUF: usize = 64 * 1024;
-
-// Markers that describe the terminal or agent session kennel was started from,
-// not the pane a tab runs in. Claude stops saving its transcript when it sees
-// CLAUDE_CODE_CHILD_SESSION, which would make the tab impossible to resume.
-const INHERITED: [&str; 15] = [
-    "TMUX",
-    "TMUX_PANE",
-    "TERM_PROGRAM",
-    "TERM_PROGRAM_VERSION",
-    "AI_AGENT",
-    "CLAUDECODE",
-    "CLAUDE_PID",
-    "CLAUDE_EFFORT",
-    "CLAUDE_CODE_CHILD_SESSION",
-    "CLAUDE_CODE_ENTRYPOINT",
-    "CLAUDE_CODE_EXECPATH",
-    "CLAUDE_CODE_MESSAGING_SOCKET",
-    "CLAUDE_CODE_MESSAGING_TOKEN",
-    "CLAUDE_CODE_SESSION_ATTENDED",
-    "CLAUDE_CODE_SESSION_ID",
-];
 
 pub enum Status {
     Running(Box<Proc>),
@@ -127,19 +105,10 @@ impl Proc {
         let pty = native_pty_system()
             .openpty(pty_size(cols, rows))
             .map_err(|e| format!("could not open a terminal: {e}"))?;
-        let mut cmd = CommandBuilder::new(&launch.program);
-        cmd.args(&launch.args);
-        cmd.cwd(&launch.cwd);
-        for key in INHERITED {
-            cmd.env_remove(key);
-        }
-        for (key, value) in &launch.env {
-            cmd.env(key, value);
-        }
         let mut child = pty
             .slave
-            .spawn_command(cmd)
-            .map_err(|e| spawn_error(&launch.program, &e.to_string()))?;
+            .spawn_command(launch.command())
+            .map_err(|e| launch::spawn_error(&launch.program, &e.to_string()))?;
         drop(pty.slave);
 
         let master = pty.master;
@@ -231,39 +200,10 @@ fn pty_size(cols: u16, rows: u16) -> PtySize {
     }
 }
 
-fn spawn_error(program: &str, err: &str) -> String {
-    if !program.contains('/') && !on_path(program) {
-        return format!(
-            "{program} isn't on your PATH. install it or add it to PATH, then press enter."
-        );
-    }
-    format!("could not start {program}: {err}")
-}
-
-fn on_path(program: &str) -> bool {
-    env::var_os("PATH")
-        .is_some_and(|path| env::split_paths(&path).any(|dir| dir.join(program).is_file()))
-}
-
-pub fn folder_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
-}
-
-pub fn expand_home(text: &str, home: &Path) -> PathBuf {
-    match text.strip_prefix('~') {
-        Some("") => home.to_path_buf(),
-        Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
-        _ => PathBuf::from(text),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::Provider;
+    use kennel::provider::Provider;
 
     fn spec(name: Option<&str>, cwd: &str) -> TabSpec {
         TabSpec {
@@ -271,6 +211,7 @@ mod tests {
             cwd: cwd.into(),
             provider: Provider::Claude,
             session: None,
+            folder: None,
         }
     }
 
@@ -283,25 +224,5 @@ mod tests {
         tab.spec.name = Some("mine".into());
         assert_eq!(tab.name(), "mine");
         assert_eq!(Tab::new(2, spec(None, "/")).name(), "/");
-    }
-
-    #[test]
-    fn home_expansion() {
-        let home = Path::new("/home/me");
-        assert_eq!(expand_home("~", home), PathBuf::from("/home/me"));
-        assert_eq!(expand_home("~/", home), PathBuf::from("/home/me/"));
-        assert_eq!(expand_home("~/a/b", home), PathBuf::from("/home/me/a/b"));
-        assert_eq!(expand_home("~bob/x", home), PathBuf::from("~bob/x"));
-        assert_eq!(expand_home("/tmp", home), PathBuf::from("/tmp"));
-    }
-
-    #[test]
-    fn missing_program_explains_path() {
-        let msg = spawn_error("kennel-no-such-program", "boom");
-        assert!(msg.starts_with("kennel-no-such-program isn't on your PATH"));
-        assert_eq!(
-            spawn_error("/bin/x", "boom"),
-            "could not start /bin/x: boom"
-        );
     }
 }

@@ -2,14 +2,12 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
-use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Column, Line, Point};
-use alacritty_terminal::term::cell::{Cell, Flags};
-use alacritty_terminal::term::{Config, Term, TermMode};
-use alacritty_terminal::vte::ansi::{Color as AnsiColor, CursorShape, NamedColor, Processor};
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier};
+use alacritty_terminal::grid::{Dimensions, Grid, Scroll};
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::cell::Cell;
+use alacritty_terminal::term::{Config, RenderableContent, Term, TermMode};
+use alacritty_terminal::vte::ansi::{CursorShape, NamedColor, Processor};
 
 pub use alacritty_terminal::vte::ansi::Rgb;
 
@@ -17,27 +15,12 @@ const SCROLLBACK: usize = 2000;
 
 // alacritty_terminal 0.26 loops forever allocating when a grid holding a wide
 // char is resized to one column, and panics printing a wide char there.
-const GRID_MIN_COLS: u16 = 2;
-const GRID_MIN_ROWS: u16 = 1;
+pub const GRID_MIN_COLS: u16 = 2;
+pub const GRID_MIN_ROWS: u16 = 1;
 
-const PALETTE: [Color; 16] = [
-    Color::Black,
-    Color::Red,
-    Color::Green,
-    Color::Yellow,
-    Color::Blue,
-    Color::Magenta,
-    Color::Cyan,
-    Color::Gray,
-    Color::DarkGray,
-    Color::LightRed,
-    Color::LightGreen,
-    Color::LightYellow,
-    Color::LightBlue,
-    Color::LightMagenta,
-    Color::LightCyan,
-    Color::White,
-];
+// Front ends that never learn the real cell size answer pixel queries with a
+// typical one, which keeps the answers plausible.
+const DEFAULT_CELL_PX: (u16, u16) = (8, 16);
 
 #[derive(Clone)]
 struct Events(Sender<Event>);
@@ -99,6 +82,7 @@ pub struct Screen {
     events: Receiver<Event>,
     cols: u16,
     rows: u16,
+    cell_px: (u16, u16),
 }
 
 impl Screen {
@@ -116,6 +100,7 @@ impl Screen {
             events,
             cols,
             rows,
+            cell_px: DEFAULT_CELL_PX,
         }
     }
 
@@ -138,13 +123,11 @@ impl Screen {
                     reply.extend_from_slice(format(rgb).as_bytes());
                 }
                 Event::TextAreaSizeRequest(format) => {
-                    // kennel never knows the outer terminal's pixel size; a
-                    // typical cell keeps pixel answers plausible.
                     let size = WindowSize {
                         num_lines: self.rows,
                         num_cols: self.cols,
-                        cell_width: 8,
-                        cell_height: 16,
+                        cell_width: self.cell_px.0,
+                        cell_height: self.cell_px.1,
                     };
                     reply.extend_from_slice(format(size).as_bytes());
                 }
@@ -176,6 +159,10 @@ impl Screen {
         (self.cols, self.rows)
     }
 
+    pub fn set_cell_px(&mut self, width: u16, height: u16) {
+        self.cell_px = (width, height);
+    }
+
     pub fn scroll(&mut self, lines: i32) {
         self.term.scroll_display(Scroll::Delta(lines));
     }
@@ -188,27 +175,32 @@ impl Screen {
         self.term.grid().display_offset()
     }
 
-    pub fn render(&self, area: Rect, buf: &mut Buffer) {
-        let grid = self.term.grid();
-        let offset = grid.display_offset() as i32;
-        let rows = grid.screen_lines().min(usize::from(area.height));
-        let cols = grid.columns().min(usize::from(area.width));
-        let spacer = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
-        for y in 0..rows {
-            let row = &grid[Line(y as i32 - offset)];
-            for x in 0..cols {
-                let cell = &row[Column(x)];
-                if cell.flags.intersects(spacer) {
-                    continue;
-                }
-                let wide = cell.flags.contains(Flags::WIDE_CHAR);
-                if wide && x + 1 >= cols {
-                    continue;
-                }
-                let out = &mut buf[(area.x + x as u16, area.y + y as u16)];
-                paint(cell, wide, out);
-            }
+    pub fn grid(&self) -> &Grid<Cell> {
+        self.term.grid()
+    }
+
+    // Visible cells with their points, plus the selection, cursor, color
+    // overrides and modes a renderer needs.
+    pub fn content(&self) -> RenderableContent<'_> {
+        self.term.renderable_content()
+    }
+
+    pub fn start_selection(&mut self, ty: SelectionType, point: Point, side: Side) {
+        self.term.selection = Some(Selection::new(ty, point, side));
+    }
+
+    pub fn update_selection(&mut self, point: Point, side: Side) {
+        if let Some(selection) = &mut self.term.selection {
+            selection.update(point, side);
         }
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.term.selection = None;
+    }
+
+    pub fn selection_text(&self) -> Option<String> {
+        self.term.selection_to_string()
     }
 
     pub fn last_lines(&self, n: usize) -> Vec<String> {
@@ -318,66 +310,6 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     find(haystack, needle).is_some()
 }
 
-fn paint(cell: &Cell, wide: bool, out: &mut ratatui::buffer::Cell) {
-    match cell.zerowidth() {
-        Some(extra) => {
-            let mut text = String::from(cell.c);
-            // The outer terminal widens a narrow cell followed by VS16 or ZWJ,
-            // which would shift the rest of the line by one column.
-            text.extend(
-                extra
-                    .iter()
-                    .filter(|&&c| c != '\u{200d}' && (wide || c != '\u{fe0f}')),
-            );
-            out.set_symbol(&text);
-        }
-        None => {
-            out.set_char(cell.c);
-        }
-    }
-    let f = cell.flags;
-    let mut modifier = Modifier::empty();
-    for (flag, m) in [
-        (Flags::BOLD, Modifier::BOLD),
-        (Flags::DIM, Modifier::DIM),
-        (Flags::ITALIC, Modifier::ITALIC),
-        (Flags::INVERSE, Modifier::REVERSED),
-        (Flags::HIDDEN, Modifier::HIDDEN),
-        (Flags::STRIKEOUT, Modifier::CROSSED_OUT),
-    ] {
-        if f.contains(flag) {
-            modifier |= m;
-        }
-    }
-    if f.intersects(Flags::ALL_UNDERLINES) {
-        modifier |= Modifier::UNDERLINED;
-    }
-    out.fg = color(cell.fg);
-    out.bg = color(cell.bg);
-    out.modifier = modifier;
-}
-
-fn color(color: AnsiColor) -> Color {
-    match color {
-        AnsiColor::Spec(rgb) => Color::Rgb(rgb.r, rgb.g, rgb.b),
-        AnsiColor::Indexed(i) => PALETTE
-            .get(usize::from(i))
-            .copied()
-            .unwrap_or(Color::Indexed(i)),
-        AnsiColor::Named(name) => {
-            let i = name as usize;
-            let dim = NamedColor::DimBlack as usize..=NamedColor::DimWhite as usize;
-            if i < 16 {
-                PALETTE[i]
-            } else if dim.contains(&i) {
-                PALETTE[i - NamedColor::DimBlack as usize]
-            } else {
-                Color::Reset
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,58 +327,8 @@ mod tests {
         },
     };
 
-    fn draw(screen: &Screen) -> Buffer {
-        let (cols, rows) = screen.size();
-        let area = Rect::new(0, 0, cols, rows);
-        let mut buf = Buffer::empty(area);
-        screen.render(area, &mut buf);
-        buf
-    }
-
-    fn line(buf: &Buffer, y: u16) -> String {
-        let mut text = String::new();
-        let mut skip = 0;
-        for x in 0..buf.area.width {
-            if skip > 0 {
-                skip -= 1;
-                continue;
-            }
-            let symbol = buf[(x, y)].symbol();
-            skip = unicode_width::UnicodeWidthStr::width(symbol).saturating_sub(1);
-            text.push_str(symbol);
-        }
-        text.trim_end().to_string()
-    }
-
-    #[test]
-    fn cells_and_attributes() {
-        let mut s = Screen::new(20, 4);
-        s.feed(
-            "\x1b[1;3;4;7;38;5;196;48;2;1;2;3mA\x1b[0m\x1b[2;31mb你c".as_bytes(),
-            &COLORS,
-        );
-        let buf = draw(&s);
-        let a = &buf[(0, 0)];
-        assert_eq!(a.symbol(), "A");
-        let want = Modifier::BOLD | Modifier::ITALIC | Modifier::UNDERLINED | Modifier::REVERSED;
-        assert_eq!(a.modifier, want);
-        assert_eq!((a.fg, a.bg), (Color::Indexed(196), Color::Rgb(1, 2, 3)));
-        assert_eq!(buf[(1, 0)].modifier, Modifier::DIM);
-        assert_eq!(buf[(1, 0)].fg, Color::Red);
-        assert_eq!(buf[(2, 0)].symbol(), "你");
-        assert_eq!(buf[(4, 0)].symbol(), "c");
-        assert_eq!(buf[(5, 0)].fg, Color::Reset);
-        assert_eq!(line(&buf, 0), "Ab你c");
-        assert_eq!(s.cursor(), Some((5, 0)));
-    }
-
-    #[test]
-    fn narrow_cells_drop_presentation_selectors() {
-        let mut s = Screen::new(20, 2);
-        s.feed("\u{2764}\u{fe0f}x".as_bytes(), &COLORS);
-        let buf = draw(&s);
-        assert_eq!(buf[(0, 0)].symbol(), "\u{2764}");
-        assert_eq!(buf[(1, 0)].symbol(), "x");
+    fn at(line: i32, col: usize) -> Point {
+        Point::new(Line(line), Column(col))
     }
 
     #[test]
@@ -486,6 +368,14 @@ mod tests {
     }
 
     #[test]
+    fn pixel_size_answers_use_the_cell_size() {
+        let mut s = Screen::new(80, 24);
+        assert_eq!(s.feed(b"\x1b[14t", &COLORS), b"\x1b[4;384;640t");
+        s.set_cell_px(9, 19);
+        assert_eq!(s.feed(b"\x1b[14t", &COLORS), b"\x1b[4;456;720t");
+    }
+
+    #[test]
     fn program_status() {
         let mut s = Screen::new(20, 2);
         assert_eq!(s.feed(b"\x1b]7501;?\x1b\\", &COLORS), b"\x1b]7501;?\x1b\\");
@@ -506,22 +396,6 @@ mod tests {
     }
 
     #[test]
-    fn scrollback_view() {
-        let mut s = Screen::new(10, 3);
-        for i in 0..50 {
-            s.feed(format!("line{i}\r\n").as_bytes(), &COLORS);
-        }
-        assert_eq!(line(&draw(&s), 1), "line49");
-        s.scroll(10);
-        assert_eq!((s.scrolled(), line(&draw(&s), 1).as_str()), (10, "line39"));
-        assert_eq!(s.cursor(), None);
-        s.scroll(10_000);
-        assert_eq!(s.scrolled(), 48);
-        s.scroll_to_bottom();
-        assert_eq!(s.scrolled(), 0);
-    }
-
-    #[test]
     fn resize_never_goes_below_two_columns() {
         let mut s = Screen::new(80, 24);
         s.feed("x你y\r\n".as_bytes(), &COLORS);
@@ -533,23 +407,26 @@ mod tests {
     }
 
     #[test]
-    fn render_clips_to_area() {
-        let mut s = Screen::new(10, 3);
-        s.feed(b"abcdefghij\r\nsecond", &COLORS);
-        let area = Rect::new(2, 1, 4, 1);
-        let mut buf = Buffer::empty(Rect::new(0, 0, 8, 3));
-        s.render(area, &mut buf);
-        assert_eq!(line(&buf, 1), "  abcd");
-        assert_eq!(line(&buf, 2), "");
+    fn selection_reads_back_text() {
+        let mut s = Screen::new(20, 3);
+        s.feed(b"hello world\r\nsecond", &COLORS);
+        s.start_selection(SelectionType::Simple, at(0, 0), Side::Left);
+        s.update_selection(at(0, 4), Side::Right);
+        assert_eq!(s.selection_text().as_deref(), Some("hello"));
+        s.start_selection(SelectionType::Semantic, at(0, 7), Side::Left);
+        assert_eq!(s.selection_text().as_deref(), Some("world"));
+        s.start_selection(SelectionType::Lines, at(1, 2), Side::Left);
+        assert_eq!(s.selection_text().as_deref(), Some("second\n"));
+        s.clear_selection();
+        assert_eq!(s.selection_text(), None);
     }
 
     #[test]
-    fn synchronized_output_is_held_until_end() {
-        let mut s = Screen::new(10, 3);
-        s.feed(b"\x1b[?2026hhidden", &COLORS);
-        assert_eq!(line(&draw(&s), 0), "");
-        assert!(s.sync_deadline().is_some());
-        s.feed(b"\x1b[?2026l", &COLORS);
-        assert_eq!(line(&draw(&s), 0), "hidden");
+    fn content_walks_the_visible_grid() {
+        let mut s = Screen::new(4, 2);
+        s.feed(b"ab\r\ncd", &COLORS);
+        let text: String = s.content().display_iter.map(|cell| cell.c).collect();
+        assert_eq!(text, "ab  cd  ");
+        assert_eq!(s.grid()[Line(1)][Column(1)].c, 'd');
     }
 }

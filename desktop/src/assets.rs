@@ -1,0 +1,62 @@
+use std::borrow::Cow;
+
+use gpui_kit::{AssetSource, Result, SharedString};
+
+pub const CLAUDE: &str = "kennel/claude.svg";
+pub const CODEX: &str = "kennel/codex.svg";
+pub const SHELL: &str = "kennel/shell.svg";
+pub const CROSS: &str = "kennel/cross.svg";
+pub const SPINNER: &str = "kennel/spinner.svg";
+// Lucide's, but not among the icons gpui-kit bundles.
+pub const FOLDER_PLUS: &str = "kennel/folder-plus.svg";
+pub const MINUS: &str = "kennel/minus.svg";
+
+// kennel's own marks are drawn on the pixel grid of the size they are shown
+// at, so their strokes stay 1.5 px. Everything else is gpui-kit's lucide set.
+const OWN: [(&str, &[u8]); 7] = [
+    (CLAUDE, include_bytes!("../assets/icons/claude.svg")),
+    (CODEX, include_bytes!("../assets/icons/codex.svg")),
+    (SHELL, include_bytes!("../assets/icons/shell.svg")),
+    (CROSS, include_bytes!("../assets/icons/cross.svg")),
+    (SPINNER, include_bytes!("../assets/icons/spinner.svg")),
+    (
+        FOLDER_PLUS,
+        include_bytes!("../assets/icons/folder-plus.svg"),
+    ),
+    (MINUS, include_bytes!("../assets/icons/minus.svg")),
+];
+
+// GPUI draws emoji in color from bitmap (CBDT) fonts, but draws the COLRv1
+// build of Noto Color Emoji that Fedora and others ship blank or gray. This
+// is the CBDT build under a family name of its own, so it can be asked for by
+// name; assets/fonts/make-kennel-emoji.py says what changed and why.
+pub const EMOJI_FAMILY: &str = "Kennel Emoji";
+const EMOJI: &[u8] = include_bytes!("../assets/fonts/KennelEmoji.ttf");
+
+pub fn load_fonts(cx: &mut gpui_kit::App) {
+    if let Err(err) = cx.text_system().add_fonts(vec![Cow::Borrowed(EMOJI)]) {
+        eprintln!("kennel-desktop: could not load the emoji font: {err}");
+    }
+}
+
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        match OWN.iter().find(|(own, _)| *own == path) {
+            Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
+            None => gpui_kit::assets::Assets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut paths = gpui_kit::assets::Assets.list(path)?;
+        paths.extend(
+            OWN.iter()
+                .map(|(own, _)| *own)
+                .filter(|own| own.starts_with(path))
+                .map(SharedString::from),
+        );
+        Ok(paths)
+    }
+}

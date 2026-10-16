@@ -1,3 +1,9 @@
+[workspace]
+members = ["desktop"]
+# A plain `cargo build` or `cargo test` at the root keeps building only the TUI,
+# so it still works on stable; the desktop app needs Rust 1.95 (see desktop/).
+default-members = ["."]
+
 [package]
 name = "kennel"
 version = "0.1.0"
@@ -8,12 +14,21 @@ readme = "README.md"
 keywords = ["claude", "codex", "terminal", "tui", "sessions"]
 categories = ["command-line-utilities"]
 
+[[bin]]
+name = "kennel"
+path = "src/main.rs"
+required-features = ["tui"]
+
+[features]
+default = ["tui"]
+tui = ["dep:ratatui"]
+
 [dependencies]
 alacritty_terminal = "0.26"
 crossterm = "0.29"
 libc = "0.2"
 portable-pty = "0.9"
-ratatui = "0.30"
+ratatui = { version = "0.30", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 unicode-width = "0.2"
@@ -26,3 +41,15 @@ tempfile = "3"
 lto = true
 codegen-units = 1
 strip = true
+
+# Debug info for GPUI and its dependency tree costs gigabytes of target dir and
+# minutes of linking, and nobody steps through them.
+[profile.dev.package."*"]
+debug = false
+
+# Release builds of kennel-desktop. Fat LTO over GPUI needs more memory and
+# time than it is worth while the app is in development.
+[profile.desktop]
+inherits = "release"
+lto = false
+codegen-units = 16
