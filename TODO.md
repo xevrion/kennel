@@ -1,0 +1,61 @@
+# kennel TODO
+
+What to build next, roughly in order, and ideas worth keeping. Tick things off
+as they land; move a line to "done" with its commit.
+
+## Next up
+
+- [ ] **Faint black specks in text while the window is focused.** They go away
+      when the window loses focus. Need a zoomed screenshot to find which cells.
+      Suspects: claude's own cursor/input box redrawing on focus-in, or the
+      block cursor's glyph.
+- [ ] **Claude and Codex usage, and kennel's RAM, out of the way** (a small
+      popover from the sidebar header or footer, nothing always on screen).
+  - Codex: read `rate_limits` from the newest `~/.codex/sessions` rollout
+    (primary/secondary `used_percent`, `window_minutes`, `resets_at`). Local,
+    no network.
+  - Claude: 5 hour, weekly, and per-model weekly limits. Claude Code keeps
+    these on Anthropic's servers; needs a decision on whether kennel may use
+    the claude login token to ask for them.
+  - RAM: kennel itself, plus each running tab's process tree, from /proc.
+- [ ] **Ghostty-like terminal fidelity** (decide the approach first, see
+      "Terminal engine" below).
+  - [ ] Images: kitty graphics protocol (fastfetch logos, image previews).
+  - [ ] Emoji made of several parts as one glyph: skin tones, families (ZWJ),
+        flags. Needs grapheme clustering, mode 2027.
+  - [ ] Look: background opacity and blur, padding, font weight like the
+        Ghostty config (JetBrains Mono ExtraBold).
+- [ ] **Launching kennel again focuses the running window** instead of the
+      "already running" screen.
+- [ ] Pressing ctrl alone over a link should underline it without moving the
+      mouse.
+
+## Terminal engine
+
+Today: alacritty_terminal keeps the grid, kennel draws it with GPUI. Every
+Ghostty nicety (images, grapheme clusters, font shaping details) is ours to
+build. Options, none started:
+
+- Keep alacritty_terminal and add the missing pieces one by one.
+- libghostty-vt: Ghostty's terminal state as a library. Better correctness
+  (graphemes, kitty protocols), still kennel's renderer. Zig toolchain, young
+  C API.
+- Run inside real Ghostty (the TUI): perfect rendering for free, but it is a
+  TUI, not this app.
+
+## Ideas
+
+- Folders: a default start folder per folder, colors or emoji per folder.
+- Per-tab RAM in the row's tooltip.
+- Notification when a background agent finishes or needs you.
+- macOS build (GPUI runs there), and later paid users. See PRD.md.
+
+## Done
+
+- [x] Desktop app on GPUI, folders, settings page, font zoom, color emoji
+      (7dd5e95)
+- [x] Spinner no longer sticks when claude's idle report is split or lost
+      (4632b48)
+- [x] Clickable links, OSC 8 hyperlinks (5c6db27)
+- [x] App icon, install script, release tarball for friends (337d04f)
+- [x] Ghostty's env vars no longer leak into tab shells (9141d1b)
