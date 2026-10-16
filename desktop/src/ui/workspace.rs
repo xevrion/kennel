@@ -388,17 +388,20 @@ impl Workspace {
                     .id("sidebar-scrim")
                     .absolute()
                     .inset_0()
-                    // On its way out it already lets clicks through.
-                    .when(self.motion.sidebar.target() > 0., |el| el.occlude())
                     .opacity(self.motion.sidebar.value)
                     .bg(t.bg_scrim)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.sidebar.pinned = None;
-                            cx.notify();
-                        }),
-                    ),
+                    // On its way out it already lets clicks through, and
+                    // does not take them itself: a click on the pane then
+                    // must not undo the hide you just asked for.
+                    .when(self.motion.sidebar.target() > 0., |el| {
+                        el.occlude().on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.sidebar.pinned = None;
+                                cx.notify();
+                            }),
+                        )
+                    }),
             )
             .child(sidebar)
             .into_any_element()

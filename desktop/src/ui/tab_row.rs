@@ -168,14 +168,7 @@ impl Workspace {
                 None => return Vec::new(),
             },
             Dragged::Folder(id) => match self.kennel.folder_index(id) {
-                // The header's own hover is opaque chrome; lifted it is
-                // elevated like a lifted tab.
-                Some(index) => {
-                    let lifted = t.bg_elevated.blend(t.hover);
-                    self.folder_body(index, false, cx)
-                        .left(LIST_LEFT)
-                        .hover(move |s| s.bg(lifted))
-                }
+                Some(index) => self.folder_body(index, false, cx).left(LIST_LEFT),
                 None => return Vec::new(),
             },
         };

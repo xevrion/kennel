@@ -56,6 +56,11 @@ impl<K: Eq + Hash + Clone> Flip<K> {
     fn step(&mut self, dt: f32) {
         for glide in self.rows.values_mut() {
             glide.offset.step(dt);
+            // The spring's own rest test is made for 0..1. In pixels it would
+            // keep redrawing the window for sub pixel moves nobody sees.
+            if glide.offset.value.abs() < 0.5 {
+                glide.offset.snap();
+            }
             glide.opacity.step(dt);
         }
     }
@@ -284,6 +289,17 @@ mod tests {
         assert_eq!(flip.at(&2).0, 52.0);
         settle(&mut flip);
         assert_eq!(flip.at(&1), (0.0, 1.0));
+        assert!(!flip.moving());
+    }
+
+    #[test]
+    fn a_glide_stops_once_it_is_under_half_a_pixel() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0), (2, 56.0)], GO);
+        lay_out(&mut flip, &[(2, 4.0), (1, 56.0)], GO);
+        for _ in 0..21 {
+            flip.step(1.0 / 60.0);
+        }
         assert!(!flip.moving());
     }
 
