@@ -14,7 +14,7 @@ use async_channel::Receiver;
 use gpui_kit::*;
 use kennel::keys;
 use kennel::launch::Launch;
-use kennel::term::{self, Activity, Colors, Screen};
+use kennel::term::{Activity, ActivityScan, Colors, Screen};
 
 use crate::pty::{Pty, PtyEvent};
 use crate::ui::theme;
@@ -29,6 +29,8 @@ use palette::Palette;
 // get through.
 const BATCH_BYTES: usize = 512 * 1024;
 const FLOOD_PAUSE: Duration = Duration::from_millis(4);
+// How long a working tab may print nothing before it counts as idle.
+const QUIET: Duration = Duration::from_secs(15);
 
 pub const KEY_CONTEXT: &str = "Terminal";
 
@@ -82,6 +84,10 @@ pub struct TerminalView {
     focus: FocusHandle,
     started: bool,
     activity: Activity,
+    scan: ActivityScan,
+    last_output: Instant,
+    watching_quiet: bool,
+    quiet: Option<Task<()>>,
     palette: Palette,
     // Whether the palette and colors came from the dark theme, to notice
     // when the desktop switches.
@@ -155,6 +161,10 @@ impl TerminalView {
             focus: cx.focus_handle(),
             started: false,
             activity: Activity::Idle,
+            scan: ActivityScan::default(),
+            last_output: Instant::now(),
+            watching_quiet: false,
+            quiet: None,
             palette: Palette::new(&theme::tokens(cx).terminal),
             dark: theme::tokens(cx).dark,
             font: TermFont::new(FONT_FAMILY, font_size),
@@ -301,11 +311,15 @@ impl TerminalView {
     }
 
     fn output(&mut self, bytes: &[u8], cx: &mut Context<TerminalView>) {
-        if let Some(activity) = term::activity(bytes)
+        self.last_output = Instant::now();
+        if let Some(activity) = self.scan.feed(bytes)
             && activity != self.activity
         {
             self.activity = activity;
             cx.emit(TerminalEvent::Activity(activity));
+        }
+        if self.activity == Activity::Working {
+            self.watch_quiet(cx);
         }
         let reply = self.screen.feed(bytes, &self.colors);
         self.pty.send(reply);
@@ -313,6 +327,42 @@ impl TerminalView {
             self.started = true;
             cx.emit(TerminalEvent::Started);
         }
+    }
+
+    // A working agent redraws its spinner several times a second, so a tab
+    // that says it is working but has printed nothing for QUIET has stopped
+    // without saying so (killed, crashed, or its idle report never came).
+    fn watch_quiet(&mut self, cx: &mut Context<TerminalView>) {
+        if self.watching_quiet {
+            return;
+        }
+        self.watching_quiet = true;
+        self.quiet = Some(cx.spawn(async move |this, cx| {
+            let mut wait = QUIET;
+            loop {
+                cx.background_executor().timer(wait).await;
+                let next = this.update(cx, |this, cx| {
+                    let quiet = this.last_output.elapsed();
+                    if this.activity != Activity::Working {
+                        None
+                    } else if quiet >= QUIET {
+                        this.activity = Activity::Idle;
+                        cx.emit(TerminalEvent::Activity(Activity::Idle));
+                        None
+                    } else {
+                        Some(QUIET - quiet)
+                    }
+                });
+                match next {
+                    Ok(Some(left)) => wait = left,
+                    Ok(None) => {
+                        let _ = this.update(cx, |this, _| this.watching_quiet = false);
+                        break;
+                    }
+                    Err(_) => break,
+                }
+            }
+        }));
     }
 
     // Inside a synchronized update the screen holds its frame until the end

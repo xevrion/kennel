@@ -302,6 +302,46 @@ pub fn activity(bytes: &[u8]) -> Option<Activity> {
     last
 }
 
+// The longest unfinished sequence carried over; anything longer is not one
+// of claude's short status reports.
+const CARRY_MAX: usize = 256;
+
+// activity() for a stream read in chunks. The pty hands output over in
+// whatever pieces it likes, and a status report cut in two would be missed:
+// a missed "idle" leaves the tab spinning forever. The unfinished tail of each
+// chunk is kept and read again with the next one.
+#[derive(Default)]
+pub struct ActivityScan {
+    carry: Vec<u8>,
+}
+
+impl ActivityScan {
+    pub fn feed(&mut self, bytes: &[u8]) -> Option<Activity> {
+        let mut data = std::mem::take(&mut self.carry);
+        data.extend_from_slice(bytes);
+        let found = activity(&data);
+        self.carry = unfinished(&data).to_vec();
+        found
+    }
+}
+
+// The start of an OSC sequence at the end of `data` that has no terminator
+// yet, or a lone ESC that may begin one.
+fn unfinished(data: &[u8]) -> &[u8] {
+    let window = &data[data.len().saturating_sub(CARRY_MAX)..];
+    if let Some(start) = window.windows(2).rposition(|w| w == b"\x1b]") {
+        let rest = &window[start..];
+        let ended = rest[2..].contains(&0x07) || rest[2..].windows(2).any(|w| w == b"\x1b\\");
+        if !ended {
+            return rest;
+        }
+    }
+    if window.ends_with(b"\x1b") {
+        return &window[window.len() - 1..];
+    }
+    &[]
+}
+
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
@@ -393,6 +433,26 @@ mod tests {
         );
         assert_eq!(activity(b"\x1b]7501;state=clear\x07"), Some(Activity::Idle));
         assert_eq!(activity(b"plain output"), None);
+    }
+
+    #[test]
+    fn status_cut_between_reads_is_still_seen() {
+        let mut scan = ActivityScan::default();
+        assert_eq!(
+            scan.feed(b"\x1b]7501;state=working\x07"),
+            Some(Activity::Working)
+        );
+        assert_eq!(scan.feed(b"done\x1b]75"), None);
+        assert_eq!(scan.feed(b"01;state=id"), None);
+        assert_eq!(scan.feed(b"le\x07more"), Some(Activity::Idle));
+        assert!(scan.carry.is_empty());
+        assert_eq!(scan.feed(b"\x1b"), None);
+        assert_eq!(
+            scan.feed(b"]7501;state=blocked\x1b\\"),
+            Some(Activity::Blocked)
+        );
+        assert_eq!(scan.feed(b"\x1b]0;title\x07plain"), None);
+        assert!(scan.carry.is_empty());
     }
 
     #[test]

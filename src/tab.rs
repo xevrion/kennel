@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 use kennel::launch::{self, Launch};
 use kennel::paths::folder_name;
 use kennel::state::TabSpec;
-use kennel::term::{Activity, Screen};
+use kennel::term::{Activity, ActivityScan, Screen};
 use portable_pty::{ChildKiller, MasterPty, PtySize, native_pty_system};
 
 use crate::app::Event;
@@ -41,6 +41,7 @@ pub struct Proc {
     pub run: u64,
     pub screen: Screen,
     pub started: bool,
+    pub scan: ActivityScan,
     input: Sender<Vec<u8>>,
     master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
@@ -136,6 +137,7 @@ impl Proc {
             run,
             screen: Screen::new(cols, rows),
             started: false,
+            scan: ActivityScan::default(),
             input,
             master,
             killer,

@@ -9,7 +9,7 @@ use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
 use kennel::state::{self, State, TabSpec};
-use kennel::term::{self, Activity, Colors};
+use kennel::term::{Activity, Colors};
 use ratatui::layout::Rect;
 
 use crate::tab::{Discovery, Proc, Status, Tab};
@@ -556,7 +556,8 @@ impl App {
         else {
             return;
         };
-        if let Some(activity) = term::activity(bytes) {
+        let found = tab.proc_mut().and_then(|proc| proc.scan.feed(bytes));
+        if let Some(activity) = found {
             // An agent that finishes while you look at another tab leaves it
             // marked, like an unread message, until you switch to it.
             if tab.activity == Activity::Working && activity == Activity::Idle && index != active {
