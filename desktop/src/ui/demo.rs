@@ -172,6 +172,19 @@ impl Workspace {
                     self.start(index, false, window, cx);
                 }
             }
+            // find=QUERY opens the active terminal's find bar with QUERY typed
+            // (underscores for spaces); find-older steps up a match.
+            "find" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    let query = arg.replace('_', " ");
+                    view.update(cx, |view, cx| view.demo_find(&query, window, cx));
+                }
+            }
+            "find-older" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    view.update(cx, |view, cx| view.step_find(true, cx));
+                }
+            }
             "busy" => self.demo_activity(),
             "exited" => {
                 if let Some(id) = active {

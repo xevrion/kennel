@@ -35,6 +35,7 @@ A plain `cargo build` at the repository root still builds only the TUI. Linux on
 | `alt+w`, `ctrl+shift+w`, or middle-click the row | close the tab |
 | `alt+s` | show or hide the sidebar |
 | `shift+pgup` / `shift+pgdn`, or the wheel | scroll back |
+| `ctrl+shift+f` | find in the tab's scrollback: `enter` / `shift+enter` (or `up` / `down`) for the older / newer match, `esc` to close |
 | `ctrl+shift+c` / `ctrl+shift+v` | copy / paste |
 | `alt+/` | all keys |
 | `alt+q` | quit |

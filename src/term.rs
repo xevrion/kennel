@@ -3,15 +3,21 @@ use std::time::Instant;
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Grid, Scroll};
-use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::index::{Column, Direction, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::{Cell, Flags};
+use alacritty_terminal::term::search::{RegexIter, RegexSearch};
 use alacritty_terminal::term::{Config, RenderableContent, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, NamedColor, Processor};
 
+pub use alacritty_terminal::term::search::Match;
 pub use alacritty_terminal::vte::ansi::Rgb;
 
 const SCROLLBACK: usize = 2000;
+
+// Finding stops counting here: one common letter in a full scrollback would
+// otherwise list most of its cells.
+pub const FIND_LIMIT: usize = 1000;
 
 // alacritty_terminal 0.26 loops forever allocating when a grid holding a wide
 // char is resized to one column, and panics printing a wide char there.
@@ -173,6 +179,36 @@ impl Screen {
 
     pub fn scrolled(&self) -> usize {
         self.term.grid().display_offset()
+    }
+
+    // Where `query` appears in the scrollback and on screen, top to bottom,
+    // following lines that wrap. The query is plain text, not a pattern, and
+    // ignores case unless it has a capital letter (RegexSearch decides that).
+    pub fn find(&self, query: &str) -> Vec<Match> {
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let Ok(mut regex) = RegexSearch::new(&literal(query)) else {
+            return Vec::new();
+        };
+        let grid = self.term.grid();
+        let start = Point::new(grid.topmost_line(), Column(0));
+        let end = Point::new(grid.bottommost_line(), grid.last_column());
+        RegexIter::new(start, end, Direction::Right, &self.term, &mut regex)
+            .take(FIND_LIMIT)
+            .collect()
+    }
+
+    // Scrolls the view so `line` is on screen. A line that was off screen
+    // lands in the middle, with the lines around it for context.
+    pub fn reveal(&mut self, line: Line) {
+        let offset = self.scrolled() as i32;
+        let rows = i32::from(self.rows);
+        if (0..rows).contains(&(line.0 + offset)) {
+            return;
+        }
+        let wanted = rows / 2 - line.0;
+        self.term.scroll_display(Scroll::Delta(wanted - offset));
     }
 
     pub fn grid(&self) -> &Grid<Cell> {
@@ -341,6 +377,19 @@ fn size(cols: u16, rows: u16) -> Size {
         cols: usize::from(cols),
         rows: usize::from(rows),
     }
+}
+
+// The regex that matches `text` and nothing else: every char with a meaning
+// in regex syntax is escaped, as regex_syntax::escape does.
+fn literal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if "\\.+*?()|[]{}^$#&-~".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 // alacritty_terminal leaves XTVERSION to the embedder. A query split across two
@@ -691,6 +740,64 @@ mod tests {
         assert_eq!(s.selection_text().as_deref(), Some("second\n"));
         s.clear_selection();
         assert_eq!(s.selection_text(), None);
+    }
+
+    fn found(s: &Screen, query: &str) -> Vec<((i32, usize), (i32, usize))> {
+        s.find(query)
+            .iter()
+            .map(|m| {
+                let (a, b) = (m.start(), m.end());
+                ((a.line.0, a.column.0), (b.line.0, b.column.0))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn find_reaches_into_the_scrollback() {
+        let mut s = Screen::new(10, 3);
+        for i in 0..8 {
+            s.feed(format!("row {i}\r\n").as_bytes(), &COLORS);
+        }
+        // Rows 0 to 5 scrolled off; the screen holds row 6, row 7 and the prompt line.
+        assert_eq!(found(&s, "row 1"), [((-5, 0), (-5, 4))]);
+        assert_eq!(found(&s, "row").len(), 8);
+        assert_eq!(found(&s, "row 7"), [((1, 0), (1, 4))]);
+        assert!(found(&s, "").is_empty());
+        assert!(found(&s, "nothing").is_empty());
+    }
+
+    #[test]
+    fn find_ignores_case_until_a_capital_is_typed() {
+        let mut s = Screen::new(30, 2);
+        s.feed(b"Hello hello HELLO", &COLORS);
+        assert_eq!(found(&s, "hello").len(), 3);
+        assert_eq!(found(&s, "Hello"), [((0, 0), (0, 4))]);
+    }
+
+    #[test]
+    fn find_takes_the_query_literally_and_follows_wraps() {
+        let mut s = Screen::new(10, 3);
+        s.feed(b"a.b axb (x) wrapped", &COLORS);
+        assert_eq!(found(&s, "a.b"), [((0, 0), (0, 2))]);
+        assert_eq!(found(&s, "(x)"), [((0, 8), (1, 0))]);
+        assert_eq!(found(&s, "x)"), [((0, 9), (1, 0))]);
+    }
+
+    #[test]
+    fn reveal_centers_a_line_that_was_off_screen() {
+        let mut s = Screen::new(10, 4);
+        for i in 0..20 {
+            s.feed(format!("{i}\r\n").as_bytes(), &COLORS);
+        }
+        s.reveal(Line(2));
+        assert_eq!(s.scrolled(), 0);
+        s.reveal(Line(-10));
+        // Line -10 now shows on row 2 of 4.
+        assert_eq!(s.scrolled(), 12);
+        s.reveal(Line(-9));
+        assert_eq!(s.scrolled(), 12);
+        s.reveal(Line(3));
+        assert_eq!(s.scrolled(), 0);
     }
 
     #[test]

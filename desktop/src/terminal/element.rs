@@ -4,6 +4,7 @@ use kennel::term::Mouse;
 
 use super::TerminalView;
 use super::blocks;
+use super::find::Hit;
 use super::layout::{self, BgRect, BlockCell, CursorLayout, Segment};
 use super::metrics::Geometry;
 use crate::ui::theme;
@@ -69,6 +70,9 @@ pub struct Prepaint {
     // in link_color. Empty when no link is hovered.
     link: Vec<(u16, u16, u16)>,
     link_color: Hsla,
+    // Find's matches on screen, tinted under the text.
+    hits: Vec<Hit>,
+    hit_color: Hsla,
 }
 
 impl Element for TermElement {
@@ -122,7 +126,8 @@ impl Element for TermElement {
         let lines = grid.segments.into_iter().map(shape_segment).collect();
         let cursor = grid.cursor.map(|c| cursor(c, &geometry, shape_segment));
         let preedit = preedit(view, &text, &geometry);
-        let badge = badge(view.screen.scrolled(), bounds, &text, view.font.get(0), cx);
+        let badge = badge(view.screen.scrolled(), bounds, &text, view.font.get(0), cx)
+            .filter(|_| !view.find_open());
         let link = view
             .hover_link
             .as_ref()
@@ -131,6 +136,8 @@ impl Element for TermElement {
         Prepaint {
             link,
             link_color: theme::tokens(cx).accent,
+            hits: view.hits(),
+            hit_color: theme::tokens(cx).warn,
             hitbox,
             geometry,
             background: view.palette.background(),
@@ -179,6 +186,18 @@ impl Element for TermElement {
             }
             for block in &state.blocks {
                 paint_block(block, &g, window);
+            }
+            // See-through, so the text's own colors still read on top.
+            for hit in &state.hits {
+                let cells = g.cell_bounds(hit.first, hit.row, hit.last - hit.first + 1);
+                let quad = if hit.current {
+                    fill(cells, state.hit_color.opacity(0.5))
+                        .border_widths(px(1.))
+                        .border_color(state.hit_color)
+                } else {
+                    fill(cells, state.hit_color.opacity(0.22))
+                };
+                window.paint_quad(quad);
             }
             for line in &state.lines {
                 line.paint(line_h, window, cx);

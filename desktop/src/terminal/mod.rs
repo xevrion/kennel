@@ -1,5 +1,6 @@
 mod blocks;
 mod element;
+mod find;
 mod ime;
 mod input;
 mod layout;
@@ -45,6 +46,7 @@ pub fn bind(cx: &mut App) {
         // gpui-component binds it everywhere to open its inspector.
         KeyBinding::new("ctrl-shift-i", NoAction, Some(KEY_CONTEXT)),
     ]);
+    find::bind(cx);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,6 +113,10 @@ pub struct TerminalView {
     click_link: Option<(String, Point<Pixels>)>,
     // What the child was last told about focus, so it hears each change once.
     focus_reported: Cell<bool>,
+    // The find bar while it is open, and the query it last had, offered
+    // again when it reopens.
+    find: Option<find::FindBar>,
+    last_query: String,
     watching_focus: Vec<Subscription>,
     flush: Option<Task<()>>,
     _pump: Task<()>,
@@ -183,6 +189,8 @@ impl TerminalView {
             hover_link: None,
             click_link: None,
             focus_reported: Cell::new(false),
+            find: None,
+            last_query: String::new(),
             watching_focus: Vec::new(),
             flush: None,
             _pump: pump,
@@ -267,6 +275,8 @@ impl TerminalView {
             cell_height: device(metrics.line_h),
         };
         if self.set_size(size) {
+            // Lines reflow to the new width, which moves the matches.
+            self.refind(false, cx);
             cx.emit(TerminalEvent::GridChanged(size));
         }
         if let Some(cell) = self.screen.cursor() {
@@ -309,6 +319,7 @@ impl TerminalView {
                 }
             }
         }
+        self.refind(false, cx);
         self.schedule_flush(cx);
         // A synchronized update shows nothing new until it ends.
         if self.screen.sync_deadline().is_none() {
@@ -442,7 +453,9 @@ impl Render for TerminalView {
         if self.watching_focus.is_empty() {
             self.watch_focus(window, cx);
         }
-        div()
+        // The find bar is the terminal's sibling, not its child: keys typed
+        // into it must never bubble up to the terminal and on to the program.
+        let terminal = div()
             .id("terminal")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -450,7 +463,13 @@ impl Render for TerminalView {
             .on_key_down(cx.listener(TerminalView::key_down))
             .on_action(cx.listener(TerminalView::copy))
             .on_action(cx.listener(TerminalView::paste))
-            .child(TermElement::new(cx.entity()))
+            .on_action(cx.listener(TerminalView::open_find))
+            .child(TermElement::new(cx.entity()));
+        div()
+            .relative()
+            .size_full()
+            .child(terminal)
+            .children(self.render_find(cx))
     }
 }
 

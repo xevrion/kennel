@@ -1,7 +1,7 @@
 mod cards;
 mod commands;
 mod confirm;
-mod controls;
+pub mod controls;
 #[cfg(debug_assertions)]
 pub mod demo;
 mod help;

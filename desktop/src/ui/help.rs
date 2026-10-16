@@ -24,13 +24,15 @@ const FOLDERS: [(&str, &[&str]); 3] = [
     ("fold a folder open or shut", &["click its name"]),
 ];
 
-const VIEW: [(&str, &[&str]); 6] = [
+const VIEW: [(&str, &[&str]); 8] = [
     ("show or hide the sidebar", &["alt+s"]),
     (
         "terminal font bigger, smaller, reset",
         &["ctrl+=", "ctrl+-", "ctrl+0"],
     ),
     ("scroll back", &["shift+pgup"]),
+    ("find in the terminal", &["ctrl+shift+f"]),
+    ("older and newer match", &["enter", "shift+enter"]),
     ("settings", &["ctrl+,"]),
     ("this list", &["alt+/"]),
     ("quit", &["alt+q"]),
