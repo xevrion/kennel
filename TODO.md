@@ -5,6 +5,20 @@ as they land; move a line to "done" with its commit.
 
 ## Next up
 
+Picked 2026-10-17, being built in this order:
+
+- [ ] Motion, with gyotaku's interruptible spring (closing quicker than
+      opening, calm fades on software rendering or reduced motion):
+  - [ ] sidebar slides in and out
+  - [ ] rows glide to their new place when reordered or moved
+  - [ ] folders fold open and shut, chevron turns
+  - [ ] new rows ease in
+- [ ] Desktop notification when a background tab finishes or needs you
+      (click jumps to it, off-able in settings).
+- [ ] Quick switcher: ctrl+k, type a few letters of a tab or folder, enter.
+- [ ] Find in the terminal's scrollback: ctrl+shift+f.
+- [ ] One window only: opening kennel again focuses the open window.
+
 - [ ] **Faint black specks in text while the window is focused.** They go away
       when the window loses focus. Need a zoomed screenshot to find which cells.
       Suspects: claude's own cursor/input box redrawing on focus-in, or the
