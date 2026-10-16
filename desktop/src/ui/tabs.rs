@@ -66,7 +66,12 @@ impl Workspace {
             TerminalEvent::Activity(activity) => self.kennel.set_activity(id, *activity),
             TerminalEvent::Exited { code, last_lines } => {
                 self.kennel.exited(id, *code, last_lines.clone());
-                self.focus_active(window, cx);
+                // Only the active tab's exit moves focus (to its card). Any
+                // other tab's would pull focus out of the find bar, and the
+                // rest of a query would go to the program as keystrokes.
+                if self.kennel.tab().map(|t| t.id) == Some(id) {
+                    self.focus_active(window, cx);
+                }
             }
             TerminalEvent::GridChanged(size) => {
                 self.kennel.grid = *size;
