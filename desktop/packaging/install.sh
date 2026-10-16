@@ -44,7 +44,9 @@ if [ -f "$icons/index.theme" ] && command -v gtk-update-icon-cache >/dev/null; t
     gtk-update-icon-cache -q -t "$icons" 2>/dev/null || true
 fi
 
-# The full path, because app launchers often don't have ~/.local/bin on PATH.
+# Full paths for both: launchers often don't have ~/.local/bin on PATH, and a
+# shell that read the icon theme before kennel was installed (Qt ones like
+# Noctalia keep it from startup) can't find a new icon by name.
 mkdir -p "$data/applications"
 cat >"$data/applications/kennel.desktop" <<EOF
 [Desktop Entry]
@@ -53,7 +55,7 @@ Name=kennel
 GenericName=Agent Terminal
 Comment=Named tabs for your Claude Code, Codex and shell sessions
 Exec=$bin_dir/kennel-desktop
-Icon=kennel
+Icon=$icons/256x256/apps/kennel.png
 Terminal=false
 Categories=Development;System;TerminalEmulator;
 Keywords=claude;codex;terminal;agent;sessions;
