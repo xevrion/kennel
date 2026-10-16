@@ -36,6 +36,23 @@ const INHERITED: [&str; 15] = [
     "CLAUDE_CODE_SESSION_ID",
 ];
 
+// The same for the terminal kennel itself runs in, by prefix. A shell that
+// sees GHOSTTY_RESOURCES_DIR thinks it is in Ghostty: fastfetch then draws its
+// logo with the kitty image protocol, which kennel doesn't show, and prints
+// its info over the lines above where the logo would have been.
+const INHERITED_PREFIXES: [&str; 6] = [
+    "GHOSTTY_",
+    "KITTY_",
+    "WEZTERM_",
+    "ALACRITTY_",
+    "KONSOLE_",
+    "VTE_",
+];
+
+fn inherited(key: &str) -> bool {
+    INHERITED.contains(&key) || INHERITED_PREFIXES.iter().any(|p| key.starts_with(p))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launch {
     pub program: String,
@@ -49,8 +66,10 @@ impl Launch {
         let mut cmd = CommandBuilder::new(&self.program);
         cmd.args(&self.args);
         cmd.cwd(&self.cwd);
-        for key in INHERITED {
-            cmd.env_remove(key);
+        for (key, _) in std::env::vars_os() {
+            if key.to_str().is_some_and(inherited) {
+                cmd.env_remove(key);
+            }
         }
         for (key, value) in &self.env {
             cmd.env(key, value);
@@ -381,6 +400,21 @@ mod tests {
         assert_eq!(cmd.get_env("TMUX"), None);
         assert_eq!(cmd.get_env("KENNEL").and_then(|v| v.to_str()), Some("1"));
         assert_eq!(cmd.get_cwd().and_then(|v| v.to_str()), Some("/tmp"));
+    }
+
+    #[test]
+    fn the_outer_terminal_stays_outside() {
+        for key in [
+            "GHOSTTY_RESOURCES_DIR",
+            "KITTY_WINDOW_ID",
+            "VTE_VERSION",
+            "TMUX",
+        ] {
+            assert!(inherited(key), "{key}");
+        }
+        for key in ["HOME", "PATH", "TERM", "COLORTERM", "GHOST"] {
+            assert!(!inherited(key), "{key}");
+        }
     }
 
     fn cost(id: &str) -> String {
