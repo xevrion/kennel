@@ -5,19 +5,12 @@ as they land; move a line to "done" with its commit.
 
 ## Next up
 
-Picked 2026-10-17, being built in this order:
-
-- [ ] Motion, with gyotaku's interruptible spring (closing quicker than
-      opening, calm fades on software rendering or reduced motion):
-  - [ ] sidebar slides in and out
-  - [ ] rows glide to their new place when reordered or moved
-  - [ ] folders fold open and shut, chevron turns
-  - [ ] new rows ease in
-- [ ] Desktop notification when a background tab finishes or needs you
-      (click jumps to it, off-able in settings).
-- [ ] Quick switcher: ctrl+k, type a few letters of a tab or folder, enter.
-- [ ] Find in the terminal's scrollback: ctrl+shift+f.
-- [ ] One window only: opening kennel again focuses the open window.
+- [ ] Check on the real screen: a notification click and a second launch
+      bring the window up. On niri this relies on
+      `debug { honor-xdg-activation-with-invalid-serial }` in the niri
+      config; without it the window stays where it is.
+- [ ] Unfolding a folder: its tabs start stacked under the header for a
+      moment. Clip them below the header if it bothers.
 
 - [ ] **Faint black specks in text while the window is focused.** They go away
       when the window loses focus. Need a zoomed screenshot to find which cells.
@@ -94,3 +87,11 @@ Kept from the original PRD, so new ideas stay small:
 - [x] Clickable links, OSC 8 hyperlinks (5c6db27)
 - [x] App icon, install script, release tarball for friends (337d04f)
 - [x] Ghostty's env vars no longer leak into tab shells (9141d1b)
+- [x] Motion with gyotaku's spring: sidebar slide, rows glide, folders fold,
+      new rows ease in (2327b49..4e06196)
+- [x] Find in the terminal, ctrl+shift+f (b9723f7, 35a7849, 0ffc4d9)
+- [x] Quick switcher, ctrl+shift+k; plain ctrl+k is kill-line in claude,
+      codex and the shell (70cc755, a77d101)
+- [x] One window only: a second launch focuses the open one (f0b58af)
+- [x] Desktop notification when a background tab finishes or waits on you,
+      switch in settings (56f909b, f7900af, 0995269)
