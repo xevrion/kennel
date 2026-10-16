@@ -67,7 +67,23 @@ build. Options, none started:
 - Folders: a default start folder per folder, colors or emoji per folder.
 - Per-tab RAM in the row's tooltip.
 - Notification when a background agent finishes or needs you.
-- macOS build (GPUI runs there), and later paid users. See PRD.md.
+- More providers: opencode (`opencode --session <id>`), gemini (resumes by
+  index, not id, so needs care), qwen. The provider table is the only place
+  that changes.
+- `kennel open <dir>` from a shell adds a tab to the running kennel.
+- macOS build (GPUI runs there), and later paid users. Linux and personal use
+  for now; just avoid Linux-only calls where a portable one costs the same.
+
+## What kennel is not
+
+Kept from the original PRD, so new ideas stay small:
+
+- Not a custom Claude or Codex UI: no chat view, no message rendering. It runs
+  the real CLI and passes bytes through.
+- Not an importer: it never copies transcripts, only reads a little of one to
+  show a title.
+- Not tmux: no splits, no remote attach, no plugins, no config language.
+- Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
 
