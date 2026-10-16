@@ -11,7 +11,7 @@ use kennel::text::fit;
 use super::theme;
 use super::workspace::Workspace;
 use crate::app::{Run, Status};
-use crate::notify::{self, News};
+use crate::notify::{self, Heard, News};
 use crate::terminal::{TerminalEvent, TerminalView};
 
 // Starting, stopping and switching tabs. Everything that changes a tab saves
@@ -102,7 +102,7 @@ impl Workspace {
             return;
         };
         let (title, body) = (tab.name(), news.text(tab.spec.provider));
-        let Some(replaces) = self.shown.claim(id, Instant::now()) else {
+        let Some(replaces) = self.shown.claim(id, news, Instant::now()) else {
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -113,28 +113,34 @@ impl Workspace {
         .detach();
     }
 
-    // Connects to the session bus for notifications, then waits for clicks
-    // on them for as long as the window is open.
+    // Connects to the session bus for notifications, then follows clicks on
+    // them, and what the server drops, for as long as the window is open.
     pub(super) fn listen_for_clicks(window: &mut Window, cx: &mut Context<Workspace>) -> Task<()> {
         cx.spawn_in(window, async move |this, cx| {
             let Ok(bus) = notify::connect().await else {
                 return;
             };
-            let Ok(mut actions) = notify::actions(&bus).await else {
+            let Ok(mut signals) = notify::signals(&bus).await else {
                 return;
             };
             if this.update(cx, |this, _| this.bus = Some(bus)).is_err() {
                 return;
             }
-            while let Some(signal) = actions.next().await {
-                if let Some(shown) = signal.ok().as_ref().and_then(notify::clicked) {
-                    let _ = this.update_in(cx, |this, window, cx| this.clicked(shown, window, cx));
-                }
+            while let Some(signal) = signals.next().await {
+                let Some(heard) = signal.ok().as_ref().and_then(notify::heard) else {
+                    continue;
+                };
+                let _ = this.update_in(cx, |this, window, cx| match heard {
+                    Heard::Clicked(shown) => this.clicked(shown, window, cx),
+                    Heard::Closed(shown) => this.shown.closed(shown),
+                    Heard::Restarted => this.shown.forget(),
+                });
             }
         })
     }
 
-    // A click on a notification brings the window up on its tab.
+    // A click on a notification brings the window up on its tab. Whether it
+    // really comes to the front is the compositor's call, see main.rs.
     fn clicked(&mut self, shown: u32, window: &mut Window, cx: &mut Context<Workspace>) {
         let tab = self.shown.tab_of(shown);
         let Some(index) = tab.and_then(|tab| self.kennel.index_of(tab)) else {

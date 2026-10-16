@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use futures_lite::stream::{Or, or};
 use kennel::provider::Provider;
 use zbus::message::Type;
 use zbus::zvariant::Value;
@@ -43,34 +44,59 @@ pub fn wanted(enabled: bool, tab: u64, active: Option<u64>, focused: bool) -> bo
 // piling up, and a click finds its tab.
 #[derive(Default)]
 pub struct Shown {
-    tabs: HashMap<u64, (u32, Instant)>,
+    tabs: HashMap<u64, Last>,
+}
+
+// A tab's last notification: the server's id for it (0 while the server has
+// not answered, or once it is gone), when it was sent and what it said.
+struct Last {
+    id: u32,
+    at: Instant,
+    news: News,
 }
 
 impl Shown {
     // Whether the tab may notify now, and if so the notification to replace
-    // (0 for none). Saying yes starts the gap, before the server answers, so
-    // a quick second event cannot slip in.
-    pub fn claim(&mut self, tab: u64, now: Instant) -> Option<u32> {
+    // (0 for none). Only the same news is held back for the gap: "finished"
+    // right after "waiting on you" is new, and must not be lost. Saying yes
+    // starts the gap, before the server answers, so a quick second event
+    // cannot slip in.
+    pub fn claim(&mut self, tab: u64, news: News, now: Instant) -> Option<u32> {
         let id = match self.tabs.get(&tab) {
-            Some(&(_, at)) if now.duration_since(at) < GAP => return None,
-            Some(&(id, _)) => id,
+            Some(last) if last.news == news && now.duration_since(last.at) < GAP => return None,
+            Some(last) => last.id,
             None => 0,
         };
-        self.tabs.insert(tab, (id, now));
+        self.tabs.insert(tab, Last { id, at: now, news });
         Some(id)
     }
 
     // The server's id for the tab's notification, once it answers.
     pub fn shown(&mut self, tab: u64, id: u32) {
-        if let Some(entry) = self.tabs.get_mut(&tab) {
-            entry.0 = id;
+        if let Some(last) = self.tabs.get_mut(&tab) {
+            last.id = id;
+        }
+    }
+
+    // The server reuses ids, so one that is gone must not be replaced or
+    // matched to a click again: it may be another app's by then.
+    pub fn closed(&mut self, id: u32) {
+        for last in self.tabs.values_mut().filter(|last| last.id == id) {
+            last.id = 0;
+        }
+    }
+
+    // A server that started over counts its ids from 1 again.
+    pub fn forget(&mut self) {
+        for last in self.tabs.values_mut() {
+            last.id = 0;
         }
     }
 
     pub fn tab_of(&self, id: u32) -> Option<u64> {
         self.tabs
             .iter()
-            .find(|(_, (shown, _))| *shown == id)
+            .find(|(_, last)| id != 0 && last.id == id)
             .map(|(tab, _)| *tab)
     }
 }
@@ -105,21 +131,50 @@ pub async fn show(bus: &Connection, replaces: u32, title: &str, body: &str) -> z
     reply.body().deserialize()
 }
 
-// Every action invoked on any notification; clicked picks out ours.
-pub async fn actions(bus: &Connection) -> zbus::Result<MessageStream> {
-    let rule = MatchRule::builder()
-        .msg_type(Type::Signal)
-        .interface(SERVER)?
-        .member("ActionInvoked")?
-        .path(PATH)?
-        .build();
-    MessageStream::for_match_rule(rule, bus, None).await
+// What the notification server tells kennel.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Heard {
+    Clicked(u32),
+    Closed(u32),
+    // The server stopped or started, so the ids kennel holds mean nothing.
+    Restarted,
 }
 
-// The id of the notification that was clicked, if the signal says so.
-pub fn clicked(signal: &Message) -> Option<u32> {
-    let (id, action): (u32, String) = signal.body().deserialize().ok()?;
-    (action == DEFAULT).then_some(id)
+// Every signal from the notification server, about any app's notifications,
+// and its comings and goings on the bus; heard picks out what matters.
+pub async fn signals(bus: &Connection) -> zbus::Result<Or<MessageStream, MessageStream>> {
+    let server = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .interface(SERVER)?
+        .path(PATH)?
+        .build();
+    let owner = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender("org.freedesktop.DBus")?
+        .interface("org.freedesktop.DBus")?
+        .member("NameOwnerChanged")?
+        .arg(0, SERVER)?
+        .build();
+    let server = MessageStream::for_match_rule(server, bus, None).await?;
+    let owner = MessageStream::for_match_rule(owner, bus, None).await?;
+    Ok(or(server, owner))
+}
+
+pub fn heard(signal: &Message) -> Option<Heard> {
+    let header = signal.header();
+    let body = signal.body();
+    match header.member()?.as_str() {
+        "ActionInvoked" => {
+            let (id, action): (u32, String) = body.deserialize().ok()?;
+            (action == DEFAULT).then_some(Heard::Clicked(id))
+        }
+        "NotificationClosed" => {
+            let (id, _reason): (u32, u32) = body.deserialize().ok()?;
+            Some(Heard::Closed(id))
+        }
+        "NameOwnerChanged" => Some(Heard::Restarted),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -130,13 +185,64 @@ mod tests {
     fn a_flapping_tab_notifies_once_per_gap_and_replaces_its_last() {
         let mut shown = Shown::default();
         let now = Instant::now();
-        assert_eq!(shown.claim(1, now), Some(0));
-        assert_eq!(shown.claim(1, now + Duration::from_secs(1)), None);
+        assert_eq!(shown.claim(1, News::Finished, now), Some(0));
+        let soon = now + Duration::from_secs(1);
+        assert_eq!(shown.claim(1, News::Finished, soon), None);
         shown.shown(1, 42);
-        assert_eq!(shown.claim(2, now), Some(0));
-        assert_eq!(shown.claim(1, now + GAP), Some(42));
+        assert_eq!(shown.claim(2, News::Finished, now), Some(0));
+        assert_eq!(shown.claim(1, News::Finished, now + GAP), Some(42));
         assert_eq!(shown.tab_of(42), Some(1));
         assert_eq!(shown.tab_of(7), None);
+    }
+
+    #[test]
+    fn different_news_is_never_held_back() {
+        let mut shown = Shown::default();
+        let now = Instant::now();
+        assert_eq!(shown.claim(1, News::Waiting, now), Some(0));
+        shown.shown(1, 42);
+        let soon = now + Duration::from_secs(4);
+        assert_eq!(shown.claim(1, News::Finished, soon), Some(42));
+        assert_eq!(shown.claim(1, News::Waiting, soon), Some(42));
+        assert_eq!(shown.claim(1, News::Waiting, soon), None);
+    }
+
+    #[test]
+    fn ids_the_server_let_go_are_forgotten() {
+        let mut shown = Shown::default();
+        let now = Instant::now();
+        shown.claim(1, News::Finished, now);
+        shown.claim(2, News::Finished, now);
+        // Not answered yet: no click can match it.
+        assert_eq!(shown.tab_of(0), None);
+        shown.shown(1, 42);
+        shown.shown(2, 43);
+        shown.closed(42);
+        assert_eq!(shown.tab_of(42), None);
+        assert_eq!(shown.claim(1, News::Waiting, now), Some(0));
+        assert_eq!(shown.tab_of(43), Some(2));
+        shown.forget();
+        assert_eq!(shown.tab_of(43), None);
+        assert_eq!(shown.claim(2, News::Waiting, now), Some(0));
+    }
+
+    #[test]
+    fn the_server_signals_are_read() {
+        let signal = |member: &str, body: &(u32, String)| {
+            Message::signal(PATH, SERVER, member)
+                .unwrap()
+                .build(body)
+                .unwrap()
+        };
+        let click = signal("ActionInvoked", &(5, DEFAULT.into()));
+        assert_eq!(heard(&click), Some(Heard::Clicked(5)));
+        let other = signal("ActionInvoked", &(5, "reply".into()));
+        assert_eq!(heard(&other), None);
+        let closed = Message::signal(PATH, SERVER, "NotificationClosed")
+            .unwrap()
+            .build(&(6u32, 2u32))
+            .unwrap();
+        assert_eq!(heard(&closed), Some(Heard::Closed(6)));
     }
 
     #[test]
