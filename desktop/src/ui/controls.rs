@@ -66,6 +66,19 @@ pub fn keycap(key: &str, t: &Tokens) -> Div {
         .child(key.to_string())
 }
 
+// A keycap and what it does, for the footers of the palettes.
+pub fn hint(key: &str, text: &'static str, t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .text_size(px(12.))
+        .text_color(t.text_muted)
+        .child(keycap(key, t))
+        .child(text)
+}
+
 // One keycap per key: "alt+n" draws [alt] [n].
 pub fn keys(combo: &str, t: &Tokens) -> Div {
     div()

@@ -11,7 +11,7 @@ use kennel::paths::tilde;
 use kennel::sessions::{self, Session};
 use kennel::text::age;
 
-use super::controls::{accent_bar, bare_input, icon, keycap, middle, start};
+use super::controls::{accent_bar, bare_input, hint, icon, middle, start};
 use super::marks;
 use super::theme::{self, MONO, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -410,18 +410,6 @@ fn tag(session: &Session, kennel: &Kennel) -> Option<&'static str> {
     } else {
         None
     }
-}
-
-fn hint(key: &str, text: &'static str, t: &Tokens) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .text_size(px(12.))
-        .text_color(t.text_muted)
-        .child(keycap(key, t))
-        .child(text)
 }
 
 // Every word of the query has to appear in the title, the folder or the

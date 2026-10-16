@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
 
-use super::controls::{accent_bar, bare_input, icon, keycap, middle};
+use super::controls::{accent_bar, bare_input, hint, icon, middle};
 use super::marks::{self, Shape};
 use super::sidebar::Row;
 use super::theme::{self, MONO, MONO_12, Tokens};
@@ -328,18 +328,6 @@ impl Workspace {
                 ),
         )
     }
-}
-
-fn hint(key: &str, text: &'static str, t: &Tokens) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.))
-        .text_size(px(12.))
-        .text_color(t.text_muted)
-        .child(keycap(key, t))
-        .child(text)
 }
 
 // The candidates every word of the query matches, best first; ties keep the
