@@ -45,4 +45,4 @@ Everything else goes to the program in the tab. Right-click a tab for its menu, 
 
 ## Shared with the TUI
 
-The desktop app and the TUI read and write the same `~/.local/state/kennel/tabs.json`, so your tabs, names and sessions are the same in both. Only one of them runs at a time: whichever starts second says kennel is already running and changes nothing. The window size and sidebar width live next to it in `desktop.json`.
+The desktop app and the TUI read and write the same `~/.local/state/kennel/tabs.json`, so your tabs, names and sessions are the same in both. Only one of them runs at a time: opening the desktop app again brings its open window to the front, and otherwise whichever starts second says kennel is already running and changes nothing. The window size and sidebar width live next to it in `desktop.json`.

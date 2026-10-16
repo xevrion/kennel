@@ -1,6 +1,7 @@
 mod actions;
 mod app;
 mod assets;
+mod doorbell;
 mod prefs;
 mod pty;
 mod terminal;
@@ -14,6 +15,7 @@ use kennel::state::{self, Lock};
 use kennel::{launch, paths};
 
 use crate::app::Kennel;
+use crate::doorbell::Doorbell;
 use crate::prefs::Prefs;
 use crate::ui::locked::Locked;
 use crate::ui::workspace::Workspace;
@@ -67,6 +69,12 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // A kennel window that is already open comes to the front instead. DIR
+    // only says where a new window's tabs start, so it has nothing to do.
+    if lock.is_none() && doorbell::ring(&state_dir) {
+        return ExitCode::SUCCESS;
+    }
+    let doorbell = lock.as_ref().and_then(|_| doorbell::listen(&state_dir));
     let prefs = prefs::load(&state_dir);
     // Only the instance holding the lock reads tabs.json: loading can move a
     // broken file aside, which must not happen under a running kennel.
@@ -79,12 +87,18 @@ fn main() -> ExitCode {
             None
         }
     };
-    run(lock, loaded, prefs);
+    run(lock, doorbell, loaded, prefs);
     ExitCode::SUCCESS
 }
 
 // The lock is held until run returns, which is when the app quits.
-fn run(lock: Option<Lock>, loaded: Option<(Kennel, Option<String>)>, prefs: Prefs) {
+fn run(
+    lock: Option<Lock>,
+    doorbell: Option<Doorbell>,
+    loaded: Option<(Kennel, Option<String>)>,
+    prefs: Prefs,
+) {
+    let rings = doorbell.as_ref().map(|bell| bell.rings.clone());
     gpui_kit::application()
         .with_assets(assets::Assets)
         .run(move |cx| {
@@ -100,7 +114,18 @@ fn run(lock: Option<Lock>, loaded: Option<(Kennel, Option<String>)>, prefs: Pref
                     .open_window(window_options(&prefs), |window, cx| {
                         cx.new(|cx| Workspace::new(kennel, warning, prefs, window, cx))
                     })
-                    .map(drop),
+                    .map(|handle| {
+                        if let Some(rings) = rings {
+                            cx.spawn(async move |cx| {
+                                while rings.recv().await.is_ok() {
+                                    let _ = handle.update(cx, |_, window, _| {
+                                        window.activate_window();
+                                    });
+                                }
+                            })
+                            .detach();
+                        }
+                    }),
                 None => cx
                     .open_window(window_options(&prefs), |window, cx| {
                         cx.new(|cx| Locked::new(window, cx))
@@ -118,6 +143,8 @@ fn run(lock: Option<Lock>, loaded: Option<(Kennel, Option<String>)>, prefs: Pref
             })
             .detach();
         });
+    // The socket goes first, while the lock still says nobody else listens.
+    drop(doorbell);
     drop(lock);
 }
 
