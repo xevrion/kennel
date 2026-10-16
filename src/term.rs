@@ -13,7 +13,7 @@ use alacritty_terminal::vte::ansi::{CursorShape, NamedColor, Processor};
 pub use alacritty_terminal::term::search::Match;
 pub use alacritty_terminal::vte::ansi::Rgb;
 
-const SCROLLBACK: usize = 2000;
+pub const SCROLLBACK: usize = 2000;
 
 // Finding stops counting here: one common letter in a full scrollback would
 // otherwise list most of its cells.
@@ -181,22 +181,18 @@ impl Screen {
         self.term.grid().display_offset()
     }
 
-    // Where `query` appears in the scrollback and on screen, top to bottom,
-    // following lines that wrap. The query is plain text, not a pattern, and
-    // ignores case unless it has a capital letter (RegexSearch decides that).
-    pub fn find(&self, query: &str) -> Vec<Match> {
-        if query.is_empty() {
-            return Vec::new();
-        }
-        let Ok(mut regex) = RegexSearch::new(&literal(query)) else {
-            return Vec::new();
-        };
+    // Where the query `find_query` compiled appears in the scrollback and on
+    // screen, top to bottom, following lines that wrap. Past FIND_LIMIT the
+    // oldest matches are the ones left out: the newest are where you look.
+    pub fn find(&self, query: &mut RegexSearch) -> Vec<Match> {
         let grid = self.term.grid();
-        let start = Point::new(grid.topmost_line(), Column(0));
-        let end = Point::new(grid.bottommost_line(), grid.last_column());
-        RegexIter::new(start, end, Direction::Right, &self.term, &mut regex)
+        let top = Point::new(grid.topmost_line(), Column(0));
+        let bottom = Point::new(grid.bottommost_line(), grid.last_column());
+        let mut found: Vec<Match> = RegexIter::new(bottom, top, Direction::Left, &self.term, query)
             .take(FIND_LIMIT)
-            .collect()
+            .collect();
+        found.reverse();
+        found
     }
 
     // Scrolls the view so `line` is on screen. A line that was off screen
@@ -377,6 +373,17 @@ fn size(cols: u16, rows: u16) -> Size {
         cols: usize::from(cols),
         rows: usize::from(rows),
     }
+}
+
+// A query for Screen::find, compiled once and kept while it stays the same,
+// since building the search automata costs more than a search. The text is
+// plain, not a pattern, and ignores case unless it has a capital letter
+// (RegexSearch decides that). An empty query finds nothing.
+pub fn find_query(text: &str) -> Option<RegexSearch> {
+    if text.is_empty() {
+        return None;
+    }
+    RegexSearch::new(&literal(text)).ok()
 }
 
 // The regex that matches `text` and nothing else: every char with a meaning
@@ -743,7 +750,10 @@ mod tests {
     }
 
     fn found(s: &Screen, query: &str) -> Vec<((i32, usize), (i32, usize))> {
-        s.find(query)
+        let Some(mut query) = find_query(query) else {
+            return Vec::new();
+        };
+        s.find(&mut query)
             .iter()
             .map(|m| {
                 let (a, b) = (m.start(), m.end());
@@ -764,6 +774,23 @@ mod tests {
         assert_eq!(found(&s, "row 7"), [((1, 0), (1, 4))]);
         assert!(found(&s, "").is_empty());
         assert!(found(&s, "nothing").is_empty());
+    }
+
+    #[test]
+    fn find_keeps_the_newest_matches_past_the_limit() {
+        let mut s = Screen::new(10, 3);
+        for i in 0..FIND_LIMIT + 5 {
+            s.feed(format!("x {i}\r\n").as_bytes(), &COLORS);
+        }
+        let all = found(&s, "x");
+        assert_eq!(all.len(), FIND_LIMIT);
+        // The last line printed is on screen, just above the prompt line.
+        assert_eq!(all.last(), Some(&((1, 0), (1, 0))));
+        assert!(all.windows(2).all(|w| w[0].0 < w[1].0));
+        // A match on the very last cell is found too.
+        let mut s = Screen::new(4, 2);
+        s.feed(b"ab\r\nxyab", &COLORS);
+        assert_eq!(found(&s, "ab"), [((0, 0), (0, 1)), ((1, 2), (1, 3))]);
     }
 
     #[test]

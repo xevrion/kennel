@@ -5,11 +5,12 @@
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Line, Point};
+use alacritty_terminal::term::search::RegexSearch;
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use kennel::term::{FIND_LIMIT, Match};
+use kennel::term::{FIND_LIMIT, Match, SCROLLBACK, find_query};
 
 use super::TerminalView;
 use crate::ui::controls::{bare_input, icon, icon_button};
@@ -35,8 +36,18 @@ pub fn bind(cx: &mut App) {
 
 pub struct FindBar {
     input: Entity<InputState>,
+    // The query the matches are for, compiled once while it stays the same.
+    query: String,
+    regex: Option<RegexSearch>,
     matches: Vec<Match>,
     current: Option<usize>,
+    // Output or a resize came since the last search, which runs again at
+    // the next paint: a burst of output costs one search per frame.
+    stale: bool,
+    // Lines output pushed up into the scrollback since the last search, so
+    // the current match can be found again where it went. None when that
+    // is not known, and then its place in the list is kept instead.
+    moved: Option<usize>,
     _changes: Subscription,
 }
 
@@ -65,8 +76,12 @@ impl TerminalView {
             });
             self.find = Some(FindBar {
                 input,
+                query: String::new(),
+                regex: None,
                 matches: Vec::new(),
                 current: None,
+                stale: false,
+                moved: Some(0),
                 _changes: changes,
             });
             self.refind(true, cx);
@@ -110,6 +125,7 @@ impl TerminalView {
     }
 
     pub fn step_find(&mut self, older: bool, cx: &mut Context<Self>) {
+        self.refresh_find(cx);
         let Some(find) = &mut self.find else {
             return;
         };
@@ -118,33 +134,75 @@ impl TerminalView {
         cx.notify();
     }
 
-    // Searches again for the bar's query. When the query changed (`jump`),
-    // the current match becomes the nearest one at or above the old one, or
-    // above the bottom of the view, and is scrolled into view. New output
-    // only moves the text, so then the current match keeps its place in the
-    // list and the view stays put. The caller redraws.
+    // Where the view and the scrollback stand, as (display offset, history
+    // lines), to tell later how far output moved the text.
+    pub(super) fn scroll_mark(&self) -> (usize, usize) {
+        let grid = self.screen.grid();
+        (grid.display_offset(), grid.history_size())
+    }
+
+    // Output came in since `before` and may have moved the matches.
+    pub(super) fn find_after_output(&mut self, before: (usize, usize)) {
+        let after = self.scroll_mark();
+        if let Some(find) = &mut self.find {
+            find.stale = true;
+            find.moved = find.moved.zip(pushed(before, after)).map(|(a, b)| a + b);
+        }
+    }
+
+    // Lines reflow to the new width, and nothing tells where a match went.
+    pub(super) fn find_after_resize(&mut self) {
+        if let Some(find) = &mut self.find {
+            find.stale = true;
+            find.moved = None;
+        }
+    }
+
+    pub(super) fn refresh_find(&mut self, cx: &App) {
+        if self.find.as_ref().is_some_and(|f| f.stale) {
+            self.refind(false, cx);
+        }
+    }
+
+    // Searches again for the bar's query. The current match becomes the
+    // nearest one at or above where the old one is now, or above the bottom
+    // of the view when there was none. When the query changed (`jump`) it
+    // is scrolled into view; after output the view stays put. The caller
+    // redraws.
     pub(super) fn refind(&mut self, jump: bool, cx: &App) {
         let Some(find) = &mut self.find else {
             return;
         };
-        let query = find.input.read(cx).value().to_string();
-        let anchor = match find.current.and_then(|i| find.matches.get(i)) {
-            Some(found) => *found.start(),
-            None => {
+        let query = find.input.read(cx).value();
+        if find.query != query.as_ref() {
+            find.query = query.to_string();
+            find.regex = find_query(&find.query);
+        }
+        let anchor = match (find.current.and_then(|i| find.matches.get(i)), find.moved) {
+            (Some(found), Some(moved)) => {
+                let start = found.start();
+                Some(Point::new(start.line - moved as i32, start.column))
+            }
+            (Some(_), None) => None,
+            (None, _) => {
                 let grid = self.screen.grid();
                 let bottom = grid.screen_lines() as i32 - 1 - grid.display_offset() as i32;
-                Point::new(Line(bottom), grid.last_column())
+                Some(Point::new(Line(bottom), grid.last_column()))
             }
         };
-        find.matches = self.screen.find(&query);
-        find.current = if jump {
-            nearest(&find.matches, anchor)
-        } else {
-            find.current
-                .map(|i| i.min(find.matches.len().saturating_sub(1)))
-                .filter(|_| !find.matches.is_empty())
-                .or_else(|| nearest(&find.matches, anchor))
+        find.matches = match &mut find.regex {
+            Some(regex) => self.screen.find(regex),
+            None => Vec::new(),
         };
+        find.current = match anchor {
+            Some(anchor) => nearest(&find.matches, anchor),
+            None => find
+                .current
+                .map(|i| i.min(find.matches.len().saturating_sub(1)))
+                .filter(|_| !find.matches.is_empty()),
+        };
+        find.stale = false;
+        find.moved = Some(0);
         if jump {
             self.reveal_current();
         }
@@ -264,6 +322,21 @@ fn nearest(matches: &[Match], anchor: Point) -> Option<usize> {
     )
 }
 
+// How many lines output pushed up into the scrollback between two
+// scroll_marks. While the view is scrolled up alacritty raises its offset by
+// that much to hold it still, up to the scrollback's size. At the bottom the
+// scrollback grows by it until it is full, and after that nothing tells.
+fn pushed(before: (usize, usize), after: (usize, usize)) -> Option<usize> {
+    let ((offset, history), (new_offset, new_history)) = (before, after);
+    if offset > 0 && offset < SCROLLBACK {
+        new_offset.checked_sub(offset)
+    } else if offset == 0 && history < SCROLLBACK {
+        new_history.checked_sub(history)
+    } else {
+        None
+    }
+}
+
 // One match older (up) or newer (down), wrapping at either end.
 fn step(current: Option<usize>, len: usize, older: bool) -> Option<usize> {
     if len == 0 {
@@ -290,7 +363,8 @@ fn count(current: Option<usize>, len: usize) -> String {
     }
 }
 
-// The cells of the matches on screen, row by row.
+// The cells of the matches on screen, row by row. Matches found on a wider
+// grid are clipped to this one, so painting never runs past the last column.
 fn hits(
     matches: &[Match],
     current: Option<usize>,
@@ -318,10 +392,14 @@ fn hits(
             } else {
                 last_col
             };
+            let last = last.min(last_col);
+            if first > last {
+                continue;
+            }
             hits.push(Hit {
                 row: (line + offset) as u16,
                 first,
-                last: last.min(last_col),
+                last,
                 current: current == Some(i),
             });
         }
@@ -333,7 +411,9 @@ fn hits(
 mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
-    use super::{FIND_LIMIT, Hit, Line, Match, Point, count, hits, nearest, step};
+    use super::{
+        FIND_LIMIT, Hit, Line, Match, Point, SCROLLBACK, count, hits, nearest, pushed, step,
+    };
     use alacritty_terminal::index::Column;
 
     fn at(line: i32, col: usize) -> Point {
@@ -355,6 +435,24 @@ mod tests {
         assert_eq!(nearest(&matches, at(2, 0)), Some(2));
         assert_eq!(nearest(&matches, at(-20, 0)), Some(0));
         assert_eq!(nearest(&[], at(0, 0)), None);
+    }
+
+    #[test]
+    fn output_moves_are_known_until_the_scrollback_fills() {
+        // Scrolled up: the offset rose to hold the view still.
+        assert_eq!(pushed((5, 900), (8, 903)), Some(3));
+        assert_eq!(pushed((5, SCROLLBACK), (8, SCROLLBACK)), Some(3));
+        // At the bottom: the scrollback grew.
+        assert_eq!(pushed((0, 10), (0, 14)), Some(4));
+        assert_eq!(pushed((0, 10), (0, 10)), Some(0));
+        // A full scrollback at the bottom, or a view at its very top.
+        assert_eq!(pushed((0, SCROLLBACK), (0, SCROLLBACK)), None);
+        assert_eq!(
+            pushed((SCROLLBACK, SCROLLBACK), (SCROLLBACK, SCROLLBACK)),
+            None
+        );
+        // The scrollback was cleared.
+        assert_eq!(pushed((5, 900), (0, 0)), None);
     }
 
     #[test]
@@ -411,6 +509,28 @@ mod tests {
                 last: 4,
                 current: false
             }]
+        );
+    }
+
+    #[test]
+    fn hits_from_a_wider_grid_stay_inside_this_one() {
+        let matches = [found((0, 12), (0, 14)), found((1, 8), (2, 3))];
+        assert_eq!(
+            hits(&matches, None, 0, 5, 10),
+            [
+                Hit {
+                    row: 1,
+                    first: 8,
+                    last: 9,
+                    current: false
+                },
+                Hit {
+                    row: 2,
+                    first: 0,
+                    last: 3,
+                    current: false
+                },
+            ]
         );
     }
 }

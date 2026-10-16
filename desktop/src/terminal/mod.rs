@@ -239,6 +239,7 @@ impl TerminalView {
         self.screen.set_cell_px(size.cell_width, size.cell_height);
         self.pty.resize(size);
         self.drag = None;
+        self.find_after_resize();
         true
     }
 
@@ -275,10 +276,11 @@ impl TerminalView {
             cell_height: device(metrics.line_h),
         };
         if self.set_size(size) {
-            // Lines reflow to the new width, which moves the matches.
-            self.refind(false, cx);
             cx.emit(TerminalEvent::GridChanged(size));
         }
+        // Before the grid paints its matches: output or a resize, maybe
+        // while another tab showed, may have moved them.
+        self.refresh_find(cx);
         if let Some(cell) = self.screen.cursor() {
             self.ime_cell = cell;
         }
@@ -310,6 +312,7 @@ impl TerminalView {
     }
 
     fn handle(&mut self, batch: Vec<PtyEvent>, cx: &mut Context<TerminalView>) {
+        let mark = self.scroll_mark();
         for event in batch {
             match event {
                 PtyEvent::Output(bytes) => self.output(&bytes, cx),
@@ -319,7 +322,7 @@ impl TerminalView {
                 }
             }
         }
-        self.refind(false, cx);
+        self.find_after_output(mark);
         self.schedule_flush(cx);
         // A synchronized update shows nothing new until it ends.
         if self.screen.sync_deadline().is_none() {
@@ -395,7 +398,10 @@ impl TerminalView {
         self.flush = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             let _ = this.update(cx, |this, cx| {
+                // The held back output lands now.
+                let mark = this.scroll_mark();
                 this.screen.flush();
+                this.find_after_output(mark);
                 cx.notify();
             });
         }));
