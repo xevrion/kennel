@@ -11,9 +11,14 @@ as they land; move a line to "done" with its commit.
       block cursor's glyph.
 - [ ] **Claude and Codex usage, and kennel's RAM, out of the way** (a small
       popover from the sidebar header or footer, nothing always on screen).
-  - Codex: read `rate_limits` from the newest `~/.codex/sessions` rollout
-    (primary/secondary `used_percent`, `window_minutes`, `resets_at`). Local,
-    no network.
+  - Codex: read `rate_limits` from `~/.codex/sessions` rollouts
+    (`payload.rate_limits.primary/secondary`: `used_percent`,
+    `window_minutes` 10080 weekly or 43200 monthly, `resets_at` unix secs,
+    `plan_type`). Local, no network. File mtime doesn't find the newest (the
+    T3 import touched old files), so read the tails of the most recently
+    modified ~30 and keep the event with the newest `timestamp`. Show "as of
+    <date>": as of 2026-10-17 the newest record was from 2026-07-03, and
+    sessions with no prompt sent carry none.
   - Claude: 5 hour, weekly, and per-model weekly limits. Claude Code keeps
     these on Anthropic's servers; needs a decision on whether kennel may use
     the claude login token to ask for them.
