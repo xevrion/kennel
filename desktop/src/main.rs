@@ -2,6 +2,7 @@ mod actions;
 mod app;
 mod assets;
 mod doorbell;
+mod notify;
 mod prefs;
 mod pty;
 mod terminal;

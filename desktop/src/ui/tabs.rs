@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use futures_lite::StreamExt;
 use gpui_kit::*;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
@@ -10,6 +11,7 @@ use kennel::text::fit;
 use super::theme;
 use super::workspace::Workspace;
 use crate::app::{Run, Status};
+use crate::notify::{self, News};
 use crate::terminal::{TerminalEvent, TerminalView};
 
 // Starting, stopping and switching tabs. Everything that changes a tab saves
@@ -63,7 +65,11 @@ impl Workspace {
                     run.started = true;
                 }
             }
-            TerminalEvent::Activity(activity) => self.kennel.set_activity(id, *activity),
+            TerminalEvent::Activity(activity) => {
+                if let Some(news) = self.kennel.set_activity(id, *activity) {
+                    self.announce(id, news, window, cx);
+                }
+            }
             TerminalEvent::Exited { code, last_lines } => {
                 self.kennel.exited(id, *code, last_lines.clone());
                 // Only the active tab's exit moves focus (to its card). Any
@@ -83,6 +89,59 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    // Tells the desktop when an agent finishes or needs you in a tab you are
+    // not looking at: another tab, or any tab while the window is not focused.
+    fn announce(&mut self, id: u64, news: News, window: &Window, cx: &mut Context<Workspace>) {
+        let active = self.kennel.tab().map(|t| t.id);
+        if !notify::wanted(self.prefs.notify, id, active, window.is_window_active()) {
+            return;
+        }
+        let (Some(bus), Some(tab)) = (self.bus.clone(), self.kennel.by_id(id)) else {
+            return;
+        };
+        let (title, body) = (tab.name(), news.text(tab.spec.provider));
+        let Some(replaces) = self.shown.claim(id, Instant::now()) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            if let Ok(shown) = notify::show(&bus, replaces, &title, &body).await {
+                let _ = this.update(cx, |this, _| this.shown.shown(id, shown));
+            }
+        })
+        .detach();
+    }
+
+    // Connects to the session bus for notifications, then waits for clicks
+    // on them for as long as the window is open.
+    pub(super) fn listen_for_clicks(window: &mut Window, cx: &mut Context<Workspace>) -> Task<()> {
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(bus) = notify::connect().await else {
+                return;
+            };
+            let Ok(mut actions) = notify::actions(&bus).await else {
+                return;
+            };
+            if this.update(cx, |this, _| this.bus = Some(bus)).is_err() {
+                return;
+            }
+            while let Some(signal) = actions.next().await {
+                if let Some(shown) = signal.ok().as_ref().and_then(notify::clicked) {
+                    let _ = this.update_in(cx, |this, window, cx| this.clicked(shown, window, cx));
+                }
+            }
+        })
+    }
+
+    // A click on a notification brings the window up on its tab.
+    fn clicked(&mut self, shown: u32, window: &mut Window, cx: &mut Context<Workspace>) {
+        let tab = self.shown.tab_of(shown);
+        let Some(index) = tab.and_then(|tab| self.kennel.index_of(tab)) else {
+            return;
+        };
+        window.activate_window();
+        self.show(index, window, cx);
     }
 
     // Switching never wakes a tab: a sleeping one shows its card until you

@@ -51,6 +51,9 @@ pub struct Prefs {
     pub provider: Provider,
     // Whether closing a running tab asks first.
     pub confirm_close: bool,
+    // Whether an agent finishing or waiting in a tab you are not looking at
+    // sends a desktop notification.
+    pub notify: bool,
 }
 
 impl Default for Prefs {
@@ -64,6 +67,7 @@ impl Default for Prefs {
             theme: ThemeChoice::System,
             provider: Provider::Claude,
             confirm_close: true,
+            notify: true,
         }
     }
 }
@@ -105,6 +109,7 @@ mod tests {
             theme: ThemeChoice::Light,
             provider: Provider::Codex,
             confirm_close: false,
+            notify: false,
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
@@ -112,6 +117,7 @@ mod tests {
         fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
         assert_eq!(load(tmp.path()).sidebar_width, 320.);
         assert!(load(tmp.path()).confirm_close);
+        assert!(load(tmp.path()).notify);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

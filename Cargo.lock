@@ -3576,12 +3576,14 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "async-channel",
+ "futures-lite",
  "gpui-kit",
  "kennel",
  "portable-pty",
  "serde",
  "serde_json",
  "tempfile",
+ "zbus",
 ]
 
 [[package]]

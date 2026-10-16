@@ -11,6 +11,7 @@ use kennel::sessions::{self, Session};
 use kennel::state::{self, State, TabSpec};
 use kennel::term::Activity;
 
+use crate::notify::News;
 use crate::terminal::{GridSize, TerminalView};
 
 // Claude rewrites its session title as the conversation goes.
@@ -467,16 +468,21 @@ impl Kennel {
     }
 
     // An agent that finishes while you look at another tab leaves it marked,
-    // like an unread message, until you switch to it.
-    pub fn set_activity(&mut self, id: u64, activity: Activity) {
+    // like an unread message, until you switch to it. Returns what the
+    // change is worth a notification for, if anything.
+    pub fn set_activity(&mut self, id: u64, activity: Activity) -> Option<News> {
         let active = self.tab().map(|t| t.id);
-        if let Some(tab) = self.by_id_mut(id) {
-            if tab.activity == Activity::Working && activity == Activity::Idle && Some(id) != active
-            {
-                tab.unseen = true;
-            }
-            tab.activity = activity;
+        let tab = self.by_id_mut(id)?;
+        let news = match (tab.activity, activity) {
+            (Activity::Working, Activity::Idle) => Some(News::Finished),
+            (Activity::Idle | Activity::Working, Activity::Blocked) => Some(News::Waiting),
+            _ => None,
+        };
+        if news == Some(News::Finished) && Some(id) != active {
+            tab.unseen = true;
         }
+        tab.activity = activity;
+        news
     }
 
     pub fn exited(&mut self, id: u64, code: u32, last_lines: Vec<String>) {
@@ -871,13 +877,26 @@ mod tests {
         let mut k = kennel(&["a", "b"]);
         let (a, b) = (k.tabs[0].id, k.tabs[1].id);
         for id in [a, b] {
-            k.set_activity(id, Activity::Working);
-            k.set_activity(id, Activity::Idle);
+            assert_eq!(k.set_activity(id, Activity::Working), None);
+            assert_eq!(k.set_activity(id, Activity::Idle), Some(News::Finished));
         }
         assert!(k.tabs[0].unseen);
         assert!(!k.tabs[1].unseen);
         k.focus(0);
         assert!(!k.tabs[0].unseen);
+    }
+
+    #[test]
+    fn asking_for_you_is_news_once() {
+        let mut k = kennel(&["a"]);
+        let a = k.tabs[0].id;
+        assert_eq!(k.set_activity(a, Activity::Blocked), Some(News::Waiting));
+        assert_eq!(k.set_activity(a, Activity::Blocked), None);
+        // Answered: back to work, then done.
+        assert_eq!(k.set_activity(a, Activity::Working), None);
+        assert_eq!(k.set_activity(a, Activity::Blocked), Some(News::Waiting));
+        assert_eq!(k.set_activity(a, Activity::Idle), None);
+        assert_eq!(k.set_activity(99, Activity::Blocked), None);
     }
 
     #[test]

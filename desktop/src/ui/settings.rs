@@ -101,6 +101,12 @@ impl Workspace {
                 cx.notify();
             },
         ));
+        let notify =
+            switch("notify-switch", prefs.notify, &t).on_click(cx.listener(|this, _, _, cx| {
+                this.prefs.notify = !this.prefs.notify;
+                this.save_prefs();
+                cx.notify();
+            }));
 
         let body = div()
             .id("settings")
@@ -127,6 +133,12 @@ impl Workspace {
                 "ask before closing a running tab",
                 None,
                 confirm.into_any_element(),
+                &t,
+            ))
+            .child(setting(
+                "notify when a background tab finishes",
+                Some(muted("or when it waits on you. click to jump to it", &t)),
+                notify.into_any_element(),
                 &t,
             ));
         let footer = div()

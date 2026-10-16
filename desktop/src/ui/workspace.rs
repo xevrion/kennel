@@ -18,6 +18,7 @@ use super::theme;
 use super::toasts::Toast;
 use crate::actions::CONTEXT;
 use crate::app::{Confirm, Kennel, Tab};
+use crate::notify;
 use crate::prefs::{self, Prefs};
 
 // Below this window width the sidebar hides itself unless alt+s forces it back.
@@ -61,11 +62,16 @@ pub struct Workspace {
     pub(super) overlay_focus: FocusHandle,
     // Counts overlays opened, so each one replays its fade.
     pub(super) opened: u64,
+    // The session bus for desktop notifications, once connected; None if
+    // there is no bus to reach.
+    pub(super) bus: Option<zbus::Connection>,
+    pub(super) shown: notify::Shown,
     title: String,
     window_size: Size<Pixels>,
     ticker: Option<Task<()>>,
     looking: Option<Task<()>>,
     spin: Option<Task<()>>,
+    _clicks: Task<()>,
     _appearance: Subscription,
     _bounds: Subscription,
     _quit: Subscription,
@@ -112,11 +118,14 @@ impl Workspace {
             card_focus: cx.focus_handle(),
             overlay_focus: cx.focus_handle(),
             opened: 0,
+            bus: None,
+            shown: notify::Shown::default(),
             title: String::new(),
             window_size: window.bounds().size,
             ticker: None,
             looking: None,
             spin: None,
+            _clicks: Self::listen_for_clicks(window, cx),
             _appearance: appearance,
             _bounds: bounds,
             _quit: quit,
