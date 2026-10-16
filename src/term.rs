@@ -5,7 +5,7 @@ use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Grid, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
-use alacritty_terminal::term::cell::Cell;
+use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Config, RenderableContent, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, NamedColor, Processor};
 
@@ -219,6 +219,89 @@ impl Screen {
         lines.split_off(start)
     }
 
+    // The link under a visible cell: a hyperlink the program marked (OSC 8),
+    // else a URL written out in the text, which may wrap onto more rows.
+    pub fn link_at(&self, col: u16, row: u16) -> Option<Link> {
+        let line = self.logical_line(row);
+        let at = line.iter().position(|c| (c.col, c.row) == (col, row))?;
+        let link = match &line[at].link {
+            Some(url) => {
+                let same = |c: &LineCell| c.link.as_ref() == Some(url);
+                let start = line[..at]
+                    .iter()
+                    .rposition(|c| !same(c))
+                    .map_or(0, |i| i + 1);
+                let end = line[at..]
+                    .iter()
+                    .position(|c| !same(c))
+                    .map_or(line.len(), |i| at + i);
+                Some((url.clone(), start, end))
+            }
+            None => {
+                let text: Vec<char> = line.iter().map(|c| c.c).collect();
+                find_urls(&text)
+                    .into_iter()
+                    .find(|&(start, end)| (start..end).contains(&at))
+                    .map(|(start, end)| (text[start..end].iter().collect(), start, end))
+            }
+        };
+        let (url, start, end) = link.filter(|(url, _, _)| openable(url))?;
+        let mut spans: Vec<(u16, u16, u16)> = Vec::new();
+        for cell in &line[start..end] {
+            match spans.last_mut() {
+                Some((row, _, last)) if *row == cell.row => *last = cell.col + cell.width - 1,
+                _ => spans.push((cell.row, cell.col, cell.col + cell.width - 1)),
+            }
+        }
+        Some(Link { url, spans })
+    }
+
+    // The visible row and the rows it wraps from and onto, cell by cell,
+    // without the spacer cells after wide chars.
+    fn logical_line(&self, row: u16) -> Vec<LineCell> {
+        let grid = self.term.grid();
+        let offset = grid.display_offset() as i32;
+        let cols = grid.columns();
+        let wraps = |y: i32| {
+            let line = Line(y - offset);
+            grid[line][Column(cols - 1)].flags.contains(Flags::WRAPLINE)
+        };
+        let rows = i32::from(self.rows);
+        let mut first = i32::from(row);
+        while first > 0 && wraps(first - 1) {
+            first -= 1;
+        }
+        let mut last = i32::from(row);
+        while last + 1 < rows && wraps(last) {
+            last += 1;
+        }
+        let mut cells = Vec::new();
+        for y in first..=last {
+            let line = &grid[Line(y - offset)];
+            for x in 0..cols {
+                let cell = &line[Column(x)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                cells.push(LineCell {
+                    c: cell.c,
+                    col: x as u16,
+                    row: y as u16,
+                    width: if cell.flags.contains(Flags::WIDE_CHAR) {
+                        2
+                    } else {
+                        1
+                    },
+                    link: cell.hyperlink().map(|h| h.uri().to_string()),
+                });
+            }
+        }
+        cells
+    }
+
     pub fn cursor(&self) -> Option<(u16, u16)> {
         let content = self.term.renderable_content();
         if content.cursor.shape == CursorShape::Hidden {
@@ -300,6 +383,83 @@ pub fn activity(bytes: &[u8]) -> Option<Activity> {
         }
     }
     last
+}
+
+// A link on screen and the cells it covers: (row, first col, last col) for
+// each visible row it is on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub url: String,
+    pub spans: Vec<(u16, u16, u16)>,
+}
+
+struct LineCell {
+    c: char,
+    col: u16,
+    row: u16,
+    width: u16,
+    link: Option<String>,
+}
+
+const SCHEMES: [&str; 4] = ["https://", "http://", "file://", "mailto:"];
+
+// Only these ever reach the browser: a program's hyperlink could name any
+// scheme, and the desktop opens whatever it is given.
+fn openable(url: &str) -> bool {
+    SCHEMES
+        .iter()
+        .any(|s| url.len() > s.len() && url[..s.len()].eq_ignore_ascii_case(s))
+}
+
+// The URLs written in a line of text, as char ranges. A URL runs to the next
+// space or quote; trailing punctuation is the sentence's, not the URL's,
+// except a closing bracket that pairs with one inside it.
+fn find_urls(text: &[char]) -> Vec<(usize, usize)> {
+    let lower: String = text.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let chars: Vec<char> = lower.chars().collect();
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let scheme = SCHEMES.iter().find(|s| {
+            let s: Vec<char> = s.chars().collect();
+            chars[i..].starts_with(&s)
+        });
+        // A scheme in the middle of a word is not the start of a URL.
+        let starts = i == 0 || !chars[i - 1].is_alphanumeric();
+        let Some(scheme) = scheme.filter(|_| starts) else {
+            i += 1;
+            continue;
+        };
+        let mut end = i + scheme.len();
+        while end < text.len() && !ends_url(text[end]) {
+            end += 1;
+        }
+        while end > i + scheme.len() {
+            let last = text[end - 1];
+            let open = match last {
+                ')' => '(',
+                ']' => '[',
+                '}' => '{',
+                _ => '\0',
+            };
+            let paired = open != '\0'
+                && text[i..end - 1].iter().filter(|&&c| c == open).count()
+                    >= text[i..end].iter().filter(|&&c| c == last).count();
+            if paired || !".,;:!?)]}'\"".contains(last) {
+                break;
+            }
+            end -= 1;
+        }
+        if end > i + scheme.len() {
+            found.push((i, end));
+        }
+        i = end.max(i + 1);
+    }
+    found
+}
+
+fn ends_url(c: char) -> bool {
+    c.is_whitespace() || c.is_control() || "<>\"'`│".contains(c)
 }
 
 // The longest unfinished sequence carried over; anything longer is not one
@@ -433,6 +593,58 @@ mod tests {
         );
         assert_eq!(activity(b"\x1b]7501;state=clear\x07"), Some(Activity::Idle));
         assert_eq!(activity(b"plain output"), None);
+    }
+
+    fn urls(text: &str) -> Vec<String> {
+        let chars: Vec<char> = text.chars().collect();
+        find_urls(&chars)
+            .into_iter()
+            .map(|(a, b)| chars[a..b].iter().collect())
+            .collect()
+    }
+
+    #[test]
+    fn urls_end_where_the_sentence_takes_over() {
+        assert_eq!(
+            urls("see https://kennel.dev/docs."),
+            ["https://kennel.dev/docs"]
+        );
+        assert_eq!(urls("(at https://x.com/a)"), ["https://x.com/a"]);
+        assert_eq!(
+            urls("https://en.wikipedia.org/wiki/Rust_(language), ok"),
+            ["https://en.wikipedia.org/wiki/Rust_(language)"]
+        );
+        assert_eq!(
+            urls("\"HTTP://A.b/c?d=1&e=2\" and file:///tmp/x"),
+            ["HTTP://A.b/c?d=1&e=2", "file:///tmp/x"]
+        );
+        assert!(urls("xhttps://nope and https:// alone").is_empty());
+    }
+
+    #[test]
+    fn links_are_found_across_wrapped_rows() {
+        let mut s = Screen::new(20, 3);
+        s.feed(b"go to https://example.com/long/path now", &COLORS);
+        let link = s.link_at(2, 1).unwrap();
+        assert_eq!(link.url, "https://example.com/long/path");
+        // "https://exampl" ends the first row, "e.com/long/path" starts the next.
+        assert_eq!(link.spans, [(0, 6, 19), (1, 0, 14)]);
+        assert_eq!(s.link_at(0, 0), None);
+    }
+
+    #[test]
+    fn marked_hyperlinks_win_and_odd_schemes_never_open() {
+        let mut s = Screen::new(40, 2);
+        s.feed(
+            b"\x1b]8;;https://kennel.dev\x1b\\docs\x1b]8;;\x1b\\ \x1b]8;;javascript:x\x1b\\bad\x1b]8;;\x1b\\",
+            &COLORS,
+        );
+        let link = s.link_at(1, 0).unwrap();
+        assert_eq!(
+            (link.url.as_str(), link.spans.as_slice()),
+            ("https://kennel.dev", &[(0, 0, 3)][..])
+        );
+        assert_eq!(s.link_at(6, 0), None);
     }
 
     #[test]

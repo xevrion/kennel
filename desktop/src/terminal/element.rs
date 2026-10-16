@@ -65,6 +65,10 @@ pub struct Prepaint {
     cursor: Option<Cursor>,
     preedit: Option<Preedit>,
     badge: Option<Badge>,
+    // The hovered link's cells, as (row, first col, last col), underlined
+    // in link_color. Empty when no link is hovered.
+    link: Vec<(u16, u16, u16)>,
+    link_color: Hsla,
 }
 
 impl Element for TermElement {
@@ -119,7 +123,14 @@ impl Element for TermElement {
         let cursor = grid.cursor.map(|c| cursor(c, &geometry, shape_segment));
         let preedit = preedit(view, &text, &geometry);
         let badge = badge(view.screen.scrolled(), bounds, &text, view.font.get(0), cx);
+        let link = view
+            .hover_link
+            .as_ref()
+            .map(|link| link.spans.clone())
+            .unwrap_or_default();
         Prepaint {
+            link,
+            link_color: theme::tokens(cx).accent,
             hitbox,
             geometry,
             background: view.palette.background(),
@@ -149,7 +160,9 @@ impl Element for TermElement {
             ElementInputHandler::new(bounds, self.view.clone()),
             cx,
         );
-        let pointer = if state.mouse_mode {
+        let pointer = if !state.link.is_empty() {
+            CursorStyle::PointingHand
+        } else if state.mouse_mode {
             CursorStyle::Arrow
         } else {
             CursorStyle::IBeam
@@ -169,6 +182,12 @@ impl Element for TermElement {
             }
             for line in &state.lines {
                 line.paint(line_h, window, cx);
+            }
+            for &(row, first, last) in &state.link {
+                let cells = g.cell_bounds(first, row, last - first + 1);
+                let y = cells.origin.y + g.metrics.baseline + px(2.);
+                let under = Bounds::new(point(cells.origin.x, y), size(cells.size.width, px(1.)));
+                window.paint_quad(fill(under, state.link_color));
             }
             if let Some(cursor) = &state.cursor {
                 paint_cursor(cursor, line_h, window, cx);

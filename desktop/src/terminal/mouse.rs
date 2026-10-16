@@ -4,15 +4,19 @@ use alacritty_terminal::index::{Column, Line, Point as GridPoint};
 use alacritty_terminal::selection::SelectionType;
 use gpui_kit::{
     ClipboardItem, Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ScrollWheelEvent, Task, TouchPhase, Window,
+    Pixels, Point, ScrollWheelEvent, Task, TouchPhase, Window, px,
 };
 use kennel::keys::{self, KeyCode, KeyEvent, KeyModifiers};
-use kennel::term::Mouse;
+use kennel::term::{Link, Mouse};
 
 use super::TerminalView;
 
 // How often a drag held above or below the grid scrolls one more line.
 const AUTOSCROLL_EVERY: Duration = Duration::from_millis(50);
+
+// How far the pointer may move between press and release for a click on a
+// link to open it rather than start a selection.
+const CLICK_SLOP: Pixels = px(4.);
 
 // Added to a button code while it is held and moving.
 const DRAG: u8 = 32;
@@ -84,6 +88,24 @@ impl TerminalView {
         modes.mouse != Mouse::Off && modes.sgr_mouse && !mods.shift
     }
 
+    // A link the pointer would open: always with ctrl held, and on a plain
+    // click whenever the program isn't using the mouse itself.
+    fn link_under(&self, position: Point<Pixels>, mods: Modifiers) -> Option<Link> {
+        let geometry = self.geometry?;
+        if !mods.control && self.reports_mouse(mods) {
+            return None;
+        }
+        let (col, row, _) = geometry.cell(position);
+        self.screen.link_at(col, row)
+    }
+
+    fn hover(&mut self, link: Option<Link>, cx: &mut Context<TerminalView>) {
+        if link != self.hover_link {
+            self.hover_link = link;
+            cx.notify();
+        }
+    }
+
     fn grid_point(&self, col: u16, row: u16) -> GridPoint {
         let line = i32::from(row) - self.screen.scrolled() as i32;
         GridPoint::new(Line(line), Column(usize::from(col)))
@@ -100,6 +122,16 @@ impl TerminalView {
             return;
         };
         let (col, row, side) = geometry.cell(event.position);
+        self.click_link = None;
+        if event.button == MouseButton::Left
+            && let Some(link) = self.link_under(event.position, event.modifiers)
+        {
+            if event.modifiers.control {
+                cx.open_url(&link.url);
+                return;
+            }
+            self.click_link = Some((link.url, event.position));
+        }
         if self.reports_mouse(event.modifiers) {
             if let Some(code) = button_code(event.button) {
                 let mods = report_mods(event.modifiers);
@@ -150,6 +182,10 @@ impl TerminalView {
             self.autoscroll(geometry.outside(event.position), cx);
             return;
         }
+        let link = hovered
+            .then(|| self.link_under(event.position, event.modifiers))
+            .flatten();
+        self.hover(link, cx);
         if !hovered || !self.reports_mouse(event.modifiers) {
             return;
         }
@@ -170,6 +206,19 @@ impl TerminalView {
     }
 
     pub(super) fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<TerminalView>) {
+        // A click, not a drag: open the link instead of selecting.
+        if let Some((url, at)) = self.click_link.take() {
+            let moved = (event.position.x - at.x)
+                .abs()
+                .max((event.position.y - at.y).abs());
+            if moved < CLICK_SLOP {
+                self.drag = None;
+                self.screen.clear_selection();
+                cx.open_url(&url);
+                cx.notify();
+                return;
+            }
+        }
         if self.drag.is_some() {
             self.end_drag(cx);
             return;

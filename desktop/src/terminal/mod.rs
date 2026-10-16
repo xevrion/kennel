@@ -14,7 +14,7 @@ use async_channel::Receiver;
 use gpui_kit::*;
 use kennel::keys;
 use kennel::launch::Launch;
-use kennel::term::{Activity, ActivityScan, Colors, Screen};
+use kennel::term::{Activity, ActivityScan, Colors, Link, Screen};
 
 use crate::pty::{Pty, PtyEvent};
 use crate::ui::theme;
@@ -105,6 +105,10 @@ pub struct TerminalView {
     // The button whose press went to the child, so its release does too.
     pressed: Option<u8>,
     last_motion: Option<(u16, u16)>,
+    // The link under the pointer, underlined, and one pressed on: it opens
+    // when the button comes up without the pointer having dragged.
+    hover_link: Option<Link>,
+    click_link: Option<(String, Point<Pixels>)>,
     // What the child was last told about focus, so it hears each change once.
     focus_reported: Cell<bool>,
     watching_focus: Vec<Subscription>,
@@ -176,6 +180,8 @@ impl TerminalView {
             drag: None,
             pressed: None,
             last_motion: None,
+            hover_link: None,
+            click_link: None,
             focus_reported: Cell::new(false),
             watching_focus: Vec::new(),
             flush: None,
@@ -312,6 +318,8 @@ impl TerminalView {
 
     fn output(&mut self, bytes: &[u8], cx: &mut Context<TerminalView>) {
         self.last_output = Instant::now();
+        // The text under the pointer may have moved; the next move finds it.
+        self.hover_link = None;
         if let Some(activity) = self.scan.feed(bytes)
             && activity != self.activity
         {
