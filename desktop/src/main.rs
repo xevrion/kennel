@@ -73,6 +73,9 @@ fn main() -> ExitCode {
     // A kennel window that is already open comes to the front instead. DIR
     // only says where a new window's tabs start, so it has nothing to do.
     if lock.is_none() && doorbell::ring(&state_dir) {
+        // The compositor has the last word on raising it, so say what
+        // happened for anyone who ran this from a terminal.
+        eprintln!("kennel is already running, asked its window to come to the front");
         return ExitCode::SUCCESS;
     }
     let doorbell = lock.as_ref().and_then(|_| doorbell::listen(&state_dir));
@@ -119,6 +122,9 @@ fn run(
                         if let Some(rings) = rings {
                             cx.spawn(async move |cx| {
                                 while rings.recv().await.is_ok() {
+                                    // On Wayland GPUI makes its own activation
+                                    // token, which niri only honors with
+                                    // debug { honor-xdg-activation-with-invalid-serial }.
                                     let _ = handle.update(cx, |_, window, _| {
                                         window.activate_window();
                                     });
