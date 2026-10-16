@@ -11,6 +11,7 @@ use crate::actions::{CONFIRM, OVERLAY};
 enum Kind {
     NewTab,
     Picker,
+    Switcher,
     Confirm,
     Help,
     Menu,
@@ -31,6 +32,7 @@ impl Kind {
             Kind::NewTab => (520., 400., 0.18, 140),
             // The palette is the most used surface, so it gets the shortest fade.
             Kind::Picker => (680., 480., 0.12, 120),
+            Kind::Switcher => (560., 400., 0.12, 120),
             Kind::Confirm => (480., 360., 0.22, 140),
             Kind::Help | Kind::Menu | Kind::Settings => (560., 400., 0.1, 140),
         };
@@ -52,6 +54,7 @@ impl Workspace {
         let kind = match self.overlay.as_ref()? {
             Overlay::NewTab(_) => Kind::NewTab,
             Overlay::Picker(_) => Kind::Picker,
+            Overlay::Switcher(_) => Kind::Switcher,
             Overlay::Confirm(_) => Kind::Confirm,
             Overlay::Help => Kind::Help,
             Overlay::Menu(_) => Kind::Menu,
@@ -60,6 +63,7 @@ impl Workspace {
         let content = match kind {
             Kind::NewTab => self.render_new_tab(window, cx),
             Kind::Picker => self.render_picker(window, cx),
+            Kind::Switcher => self.render_switcher(cx),
             Kind::Confirm => self.render_confirm(window, cx),
             Kind::Help => self.render_help(window, cx),
             Kind::Settings => self.render_settings(window, cx),

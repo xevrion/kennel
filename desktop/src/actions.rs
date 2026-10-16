@@ -20,6 +20,7 @@ gpui_kit::actions!(
     [
         NewTab,
         OpenSession,
+        QuickSwitch,
         NextTab,
         PrevTab,
         MoveTabDown,
@@ -69,6 +70,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-q", Quit, root),
         KeyBinding::new("ctrl-shift-t", NewTab, root),
         KeyBinding::new("ctrl-shift-p", OpenSession, root),
+        // Not ctrl+k: claude, codex and the shell all kill to the end of the
+        // line with it, and alt+k is the previous tab.
+        KeyBinding::new("ctrl-shift-k", QuickSwitch, root),
         KeyBinding::new("ctrl-tab", NextTab, root),
         KeyBinding::new("ctrl-shift-tab", PrevTab, root),
         KeyBinding::new("ctrl-shift-w", CloseTab, root),

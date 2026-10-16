@@ -12,6 +12,7 @@ use super::motion::Motion;
 use super::new_tab::NewTab;
 use super::picker::Picker;
 use super::sidebar::{ResizeSidebar, SidebarState};
+use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::theme;
 use super::toasts::Toast;
@@ -25,6 +26,7 @@ const AUTO_SIDEBAR: Pixels = px(720.);
 pub enum Overlay {
     NewTab(NewTab),
     Picker(Picker),
+    Switcher(Switcher),
     Confirm(ConfirmDialog),
     Help,
     Menu(Menu),
@@ -245,6 +247,7 @@ impl Workspace {
         let focus = match &overlay {
             Overlay::NewTab(dialog) => dialog.input.focus_handle(cx),
             Overlay::Picker(picker) => picker.query.focus_handle(cx),
+            Overlay::Switcher(switcher) => switcher.query.focus_handle(cx),
             Overlay::Confirm(_) | Overlay::Help | Overlay::Menu(_) | Overlay::Settings => {
                 self.overlay_focus.clone()
             }
@@ -355,9 +358,12 @@ impl Workspace {
     fn sync_spin(&mut self, mode: SidebarMode, cx: &mut Context<Workspace>) {
         let spins = |tab: &Tab| Shape::of(tab).spins();
         let picker = matches!(self.overlay, Some(Overlay::Picker(_)));
+        // The switcher lists every tab with its mark, like the sidebar.
+        let listed =
+            mode != SidebarMode::Hidden || matches!(self.overlay, Some(Overlay::Switcher(_)));
         let visible = (picker && self.scanning)
             || self.kennel.tab().is_some_and(spins)
-            || (mode != SidebarMode::Hidden && self.kennel.tabs.iter().any(spins));
+            || (listed && self.kennel.tabs.iter().any(spins));
         if visible == self.spin.is_some() {
             return;
         }
@@ -410,6 +416,7 @@ impl Workspace {
     fn register_actions(&self, root: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
         root.on_action(cx.listener(Self::new_tab))
             .on_action(cx.listener(Self::open_session))
+            .on_action(cx.listener(Self::quick_switch))
             .on_action(cx.listener(Self::next_tab))
             .on_action(cx.listener(Self::prev_tab))
             .on_action(cx.listener(Self::select_tab))

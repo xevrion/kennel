@@ -26,6 +26,7 @@ A plain `cargo build` at the repository root still builds only the TUI. Linux on
 |---|---|
 | `alt+n`, `ctrl+shift+t` | new tab |
 | `alt+g`, `ctrl+shift+p` | open an existing session |
+| `ctrl+shift+k` | go to a tab or folder: type a few letters of its name, folder or path |
 | `alt+j` / `alt+k`, `ctrl+tab` / `ctrl+shift+tab` | next / previous tab |
 | `ctrl+1` … `ctrl+9` | jump to a tab (`ctrl+9` is the last one) |
 | `alt+shift+j` / `alt+shift+k` | move the tab down / up |

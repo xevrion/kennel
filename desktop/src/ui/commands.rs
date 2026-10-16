@@ -3,6 +3,7 @@ use gpui_kit::*;
 use super::confirm::ConfirmDialog;
 use super::new_tab::NewTab as NewTabDialog;
 use super::picker::Picker;
+use super::switcher::Switcher;
 use super::tab_row::Renaming;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::*;
@@ -147,6 +148,23 @@ impl Workspace {
         self.open_overlay(Overlay::Picker(picker), window, cx);
         self.refilter(None, cx);
         self.scan(cx);
+    }
+
+    pub(super) fn quick_switch(
+        &mut self,
+        _: &QuickSwitch,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.idle() {
+            self.open_switcher(window, cx);
+        }
+    }
+
+    pub(super) fn open_switcher(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let switcher = Switcher::new(window, cx);
+        self.open_overlay(Overlay::Switcher(switcher), window, cx);
+        self.refilter_switcher(cx);
     }
 
     pub(super) fn next_tab(
@@ -333,6 +351,7 @@ impl Workspace {
         match &mut self.overlay {
             Some(Overlay::NewTab(dialog)) => dialog.step(step, cx),
             Some(Overlay::Picker(picker)) => picker.step(step),
+            Some(Overlay::Switcher(switcher)) => switcher.step(step),
             Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel),
             _ => return,
         }
@@ -360,6 +379,7 @@ impl Workspace {
         match self.overlay.take() {
             Some(Overlay::NewTab(dialog)) => self.submit_new_tab(dialog, window, cx),
             Some(Overlay::Picker(picker)) => self.submit_picker(picker, window, cx),
+            Some(Overlay::Switcher(switcher)) => self.submit_switcher(switcher, window, cx),
             Some(Overlay::Confirm(dialog)) => {
                 let yes = dialog.focus_is_yes();
                 self.answer(dialog, yes, window, cx);

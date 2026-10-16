@@ -16,6 +16,7 @@ mod picker;
 mod settings;
 mod sidebar;
 mod spring;
+mod switcher;
 mod tab_row;
 mod tabs;
 pub mod theme;

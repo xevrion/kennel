@@ -64,7 +64,7 @@ impl Render for Ghost {
 }
 
 // One row of the sidebar list: a folder's header or a tab.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
     Folder(usize),
     Tab(usize),

@@ -77,6 +77,14 @@ impl Workspace {
                     query.update(cx, |q, cx| q.set_value(arg.to_string(), window, cx));
                 }
             }
+            "switcher" => self.open_switcher(window, cx),
+            "switch" => {
+                if let Some(Overlay::Switcher(switcher)) = &self.overlay {
+                    let query = switcher.query.clone();
+                    query.update(cx, |q, cx| q.set_value(arg.replace('_', " "), window, cx));
+                    self.refilter_switcher(cx);
+                }
+            }
             "help" => self.open_overlay(Overlay::Help, window, cx),
             "menu" => {
                 if let Some(id) = active {

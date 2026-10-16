@@ -6,9 +6,10 @@ use super::workspace::Workspace;
 
 // The same keys as the TUI, so muscle memory carries over. Alternatives for
 // one action sit side by side.
-const TABS: [(&str, &[&str]); 9] = [
+const TABS: [(&str, &[&str]); 10] = [
     ("new tab", &["alt+n"]),
     ("open a session", &["alt+g"]),
+    ("go to a tab or folder by name", &["ctrl+shift+k"]),
     ("next and previous tab", &["alt+j", "alt+k"]),
     ("move the tab down and up", &["alt+shift+j", "alt+shift+k"]),
     ("jump to a tab", &["ctrl+1–9"]),
