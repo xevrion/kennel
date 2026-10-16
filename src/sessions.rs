@@ -1,0 +1,717 @@
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::SystemTime;
+
+use serde::Deserialize;
+
+use crate::launch;
+use crate::provider::Provider;
+
+const CHUNK: usize = 64 * 1024;
+const HEAD_CAP: usize = 2 * 1024 * 1024;
+const TITLE_CHARS: usize = 120;
+const UNTITLED: &str = "untitled";
+
+// Claude records these as user messages, but the user never typed them.
+const INJECTED: [&str; 6] = [
+    "<command-name>",
+    "<local-command",
+    "<system-reminder>",
+    "<task-notification>",
+    "<bash-",
+    "[Request interrupted",
+];
+
+#[derive(Clone, Debug)]
+pub struct Session {
+    pub provider: Provider,
+    pub id: String,
+    pub cwd: PathBuf,
+    pub title: String,
+    pub modified: SystemTime,
+}
+
+pub fn scan(home: &Path) -> Vec<Session> {
+    let mut files = claude_files(&home.join(".claude/projects"));
+    walk_codex(&home.join(".codex/sessions"), &mut files);
+
+    let threads = thread::available_parallelism().map_or(4, |n| n.get().min(8));
+    let per_thread = files.len().div_ceil(threads).max(1);
+    let mut sessions: Vec<Session> = thread::scope(|s| {
+        let handles: Vec<_> = files
+            .chunks(per_thread)
+            .map(|chunk| s.spawn(|| chunk.iter().filter_map(read_session).collect::<Vec<_>>()))
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    sessions.sort_by(|a, b| b.modified.cmp(&a.modified));
+    sessions
+}
+
+pub fn title(home: &Path, provider: Provider, id: &str) -> Option<String> {
+    if !launch::is_session_id(id) {
+        return None;
+    }
+    let path = match provider {
+        Provider::Claude => launch::claude_transcript(home, id)?,
+        Provider::Codex => find_rollout(&home.join(".codex/sessions"), &format!("-{id}.jsonl"))?,
+        Provider::Shell => return None,
+    };
+    let session = read_session(&transcript(provider, path)?)?;
+    (session.title != UNTITLED).then_some(session.title)
+}
+
+struct Transcript {
+    provider: Provider,
+    path: PathBuf,
+    modified: SystemTime,
+}
+
+fn transcript(provider: Provider, path: PathBuf) -> Option<Transcript> {
+    let meta = fs::metadata(&path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let modified = meta.modified().ok()?;
+    Some(Transcript {
+        provider,
+        path,
+        modified,
+    })
+}
+
+fn claude_files(root: &Path) -> Vec<Transcript> {
+    let mut out = Vec::new();
+    for project in entries(root) {
+        for path in entries(&project) {
+            if path.extension().is_some_and(|e| e == "jsonl") {
+                out.extend(transcript(Provider::Claude, path));
+            }
+        }
+    }
+    out
+}
+
+fn walk_codex(dir: &Path, out: &mut Vec<Transcript>) {
+    for path in entries(dir) {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.starts_with("rollout-") && name.ends_with(".jsonl") {
+            out.extend(transcript(Provider::Codex, path));
+        } else if path.is_dir() {
+            walk_codex(&path, out);
+        }
+    }
+}
+
+// Matches on the file name first, so finding one rollout never stats the rest.
+fn find_rollout(dir: &Path, suffix: &str) -> Option<PathBuf> {
+    for path in entries(dir) {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.starts_with("rollout-") && name.ends_with(suffix) {
+            return Some(path);
+        }
+        if !name.ends_with(".jsonl")
+            && path.is_dir()
+            && let Some(found) = find_rollout(&path, suffix)
+        {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+}
+
+fn read_session(t: &Transcript) -> Option<Session> {
+    let mut file = File::open(&t.path).ok()?;
+    let (id, cwd, title) = match t.provider {
+        Provider::Claude => {
+            let id = t.path.file_stem()?.to_str()?.to_string();
+            let (cwd, title) = claude(&mut file)?;
+            (id, cwd, title)
+        }
+        _ => codex(&mut file)?,
+    };
+    Some(Session {
+        provider: t.provider,
+        id,
+        cwd: PathBuf::from(cwd),
+        title: clean(&title).unwrap_or_else(|| UNTITLED.into()),
+        modified: t.modified,
+    })
+}
+
+#[derive(Default)]
+struct Titles {
+    custom: Option<String>,
+    ai: Option<String>,
+}
+
+impl Titles {
+    fn take(&mut self, line: &str) {
+        if !line.contains("-title\"") {
+            return;
+        }
+        let Ok(r) = serde_json::from_str::<ClaudeRecord>(line) else {
+            return;
+        };
+        match r.kind.as_deref() {
+            Some("custom-title") if r.custom_title.is_some() => self.custom = r.custom_title,
+            Some("ai-title") if r.ai_title.is_some() => self.ai = r.ai_title,
+            _ => {}
+        }
+    }
+
+    fn or(self, other: Titles) -> Titles {
+        Titles {
+            custom: self.custom.or(other.custom),
+            ai: self.ai.or(other.ai),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClaudeRecord {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    cwd: Option<String>,
+    #[serde(default)]
+    is_meta: bool,
+    #[serde(default)]
+    is_sidechain: bool,
+    #[serde(default)]
+    is_compact_summary: bool,
+    message: Option<Message>,
+    custom_title: Option<String>,
+    ai_title: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Message {
+    content: Option<Content>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Content {
+    Text(String),
+    Blocks(Vec<Block>),
+}
+
+#[derive(Deserialize)]
+struct Block {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    text: Option<String>,
+}
+
+fn claude(file: &mut File) -> Option<(String, String)> {
+    let mut cwd = None;
+    let mut prompt = None;
+    let mut head = Titles::default();
+    let whole = read_head(file, |line| {
+        head.take(line);
+        let wanted = cwd.is_none() || (prompt.is_none() && line.contains("\"user\""));
+        if wanted && let Ok(r) = serde_json::from_str::<ClaudeRecord>(line) {
+            if cwd.is_none() {
+                cwd = r.cwd.clone();
+            }
+            if prompt.is_none() {
+                prompt = user_prompt(r);
+            }
+        }
+        cwd.is_some() && prompt.is_some()
+    });
+
+    let titles = if whole {
+        head
+    } else {
+        let mut tail = Titles::default();
+        for line in tail_lines(file).lines() {
+            tail.take(line);
+            // A first prompt with pasted images can be several MB, so the head
+            // never reaches a record with a cwd.
+            if cwd.is_none() && line.contains("\"cwd\"") {
+                cwd = serde_json::from_str::<ClaudeRecord>(line)
+                    .ok()
+                    .and_then(|r| r.cwd);
+            }
+        }
+        tail.or(head)
+    };
+    if prompt.is_none() && titles.custom.is_none() && titles.ai.is_none() {
+        return None;
+    }
+    let title = titles.custom.or(titles.ai).or(prompt).unwrap_or_default();
+    Some((cwd?, title))
+}
+
+fn user_prompt(r: ClaudeRecord) -> Option<String> {
+    if r.kind.as_deref() != Some("user") || r.is_meta || r.is_sidechain || r.is_compact_summary {
+        return None;
+    }
+    match r.message?.content? {
+        Content::Text(text) => typed(&text),
+        Content::Blocks(blocks) => {
+            let text = blocks
+                .iter()
+                .filter(|b| b.kind.as_deref() == Some("text"))
+                .find_map(|b| typed(b.text.as_deref()?));
+            let image = blocks.iter().any(|b| b.kind.as_deref() == Some("image"));
+            text.or_else(|| image.then(String::new))
+        }
+    }
+}
+
+fn typed(text: &str) -> Option<String> {
+    let text = text.trim();
+    // Skills and custom slash commands arrive wrapped in tags, but they do send a prompt.
+    if text.starts_with("<command-message>") {
+        let name = tag(text, "command-name")?;
+        let args = tag(text, "command-args").unwrap_or("");
+        return Some(format!("{name} {args}"));
+    }
+    if text.is_empty() || INJECTED.iter().any(|p| text.starts_with(p)) {
+        return None;
+    }
+    Some(text.to_string())
+}
+
+fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let start = text.find(&format!("<{name}>"))? + name.len() + 2;
+    let len = text[start..].find(&format!("</{name}>"))?;
+    Some(&text[start..start + len])
+}
+
+#[derive(Deserialize)]
+struct CodexRecord {
+    #[serde(rename = "type")]
+    kind: String,
+    payload: CodexPayload,
+}
+
+#[derive(Deserialize)]
+struct CodexPayload {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    id: Option<String>,
+    cwd: Option<String>,
+    message: Option<String>,
+}
+
+fn codex(file: &mut File) -> Option<(String, String, String)> {
+    let mut meta = None;
+    let mut prompt = None;
+    read_head(file, |line| {
+        if prompt.is_some() {
+            return true;
+        }
+        let wanted = if meta.is_none() {
+            "\"session_meta\""
+        } else {
+            "\"user_message\""
+        };
+        if !line.contains(wanted) {
+            return false;
+        }
+        let Ok(r) = serde_json::from_str::<CodexRecord>(line) else {
+            return false;
+        };
+        match (r.kind.as_str(), r.payload.kind.as_deref()) {
+            ("session_meta", _) => meta = r.payload.id.zip(r.payload.cwd),
+            ("event_msg", Some("user_message")) => {
+                prompt = r.payload.message.filter(|m| !m.trim().is_empty());
+            }
+            _ => {}
+        }
+        prompt.is_some()
+    });
+    let (id, cwd) = meta?;
+    Some((id, cwd, prompt?))
+}
+
+/// Feeds lines from the start of the file to `visit`, one chunk at a time,
+/// until it returns true. The rest of the chunk is still offered, since it is
+/// already in memory. Returns true when the whole file was seen.
+fn read_head(file: &mut File, mut visit: impl FnMut(&str) -> bool) -> bool {
+    let mut buf = Vec::with_capacity(CHUNK);
+    let mut line_start = 0;
+    let mut done = false;
+    loop {
+        if done || buf.len() >= HEAD_CAP {
+            return false;
+        }
+        let len = buf.len();
+        buf.resize(len + CHUNK, 0);
+        let n = file.read(&mut buf[len..]).unwrap_or(0);
+        buf.truncate(len + n);
+
+        let mut from = len;
+        while let Some(i) = buf[from..].iter().position(|&b| b == b'\n') {
+            let end = from + i;
+            done |= std::str::from_utf8(&buf[line_start..end]).is_ok_and(&mut visit);
+            line_start = end + 1;
+            from = line_start;
+        }
+
+        if n == 0 {
+            if let Ok(last) = std::str::from_utf8(&buf[line_start..]) {
+                visit(last);
+            }
+            return true;
+        }
+    }
+}
+
+fn tail_lines(file: &mut File) -> String {
+    let mut buf = Vec::with_capacity(CHUNK);
+    let Ok(len) = file.seek(SeekFrom::End(0)) else {
+        return String::new();
+    };
+    let start = len.saturating_sub(CHUNK as u64);
+    if file.seek(SeekFrom::Start(start)).is_err()
+        || file.take(CHUNK as u64).read_to_end(&mut buf).is_err()
+    {
+        return String::new();
+    }
+    let skip = if start == 0 {
+        0
+    } else {
+        buf.iter()
+            .position(|&b| b == b'\n')
+            .map_or(buf.len(), |i| i + 1)
+    };
+    String::from_utf8_lossy(&buf[skip..]).into_owned()
+}
+
+fn clean(text: &str) -> Option<String> {
+    let mut title = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((i, _)) = title.char_indices().nth(TITLE_CHARS) {
+        title.truncate(i);
+        title.truncate(title.trim_end().len());
+    }
+    (!title.is_empty()).then_some(title)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    const CWD: &str = r#"{"type":"mode","cwd":"/work/app","sessionId":"x"}"#;
+
+    fn user(text: &str) -> String {
+        serde_json::json!({
+            "type": "user",
+            "cwd": "/work/app",
+            "message": {"role": "user", "content": text},
+        })
+        .to_string()
+    }
+
+    fn custom(title: &str) -> String {
+        serde_json::json!({"type": "custom-title", "customTitle": title}).to_string()
+    }
+
+    fn ai(title: &str) -> String {
+        serde_json::json!({"type": "ai-title", "aiTitle": title}).to_string()
+    }
+
+    fn write(path: &Path, lines: &[String], age: u64) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, lines.join("\n") + "\n").unwrap();
+        let mtime = SystemTime::now() - Duration::from_secs(age);
+        File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+    }
+
+    fn claude_session(home: &Path, id: &str, lines: &[String], age: u64) {
+        let path = home.join(format!(".claude/projects/-work-app/{id}.jsonl"));
+        write(&path, lines, age);
+    }
+
+    fn title_of(lines: &[String]) -> Option<String> {
+        let home = tempfile::tempdir().unwrap();
+        claude_session(home.path(), "s", lines, 0);
+        scan(home.path()).pop().map(|s| s.title)
+    }
+
+    #[test]
+    fn title_priority() {
+        let all = [user("fix the bug"), ai("Bug fix"), custom("mine")];
+        assert_eq!(title_of(&all).as_deref(), Some("mine"));
+        assert_eq!(title_of(&all[..2]).as_deref(), Some("Bug fix"));
+        assert_eq!(title_of(&all[..1]).as_deref(), Some("fix the bug"));
+
+        let image = serde_json::json!({
+            "type": "user",
+            "cwd": "/work/app",
+            "message": {"content": [{"type": "image", "source": {}}]},
+        });
+        assert_eq!(title_of(&[image.to_string()]).as_deref(), Some("untitled"));
+    }
+
+    #[test]
+    fn last_custom_title_wins() {
+        let lines = [
+            user("hello"),
+            custom("first"),
+            ai("generated"),
+            custom("second"),
+            ai("regenerated"),
+        ];
+        assert_eq!(title_of(&lines).as_deref(), Some("second"));
+    }
+
+    #[test]
+    fn title_from_head_when_tail_has_none() {
+        let mut lines = vec![user("hello"), custom("early name")];
+        let filler = ai("x").replace("ai-title", "filler") + &" ".repeat(1000);
+        lines.extend(std::iter::repeat_n(filler, 200));
+        assert_eq!(title_of(&lines).as_deref(), Some("early name"));
+    }
+
+    #[test]
+    fn tail_title_beats_head_title() {
+        let mut lines = vec![user("hello"), custom("old")];
+        let filler = user("more") + &" ".repeat(1000);
+        lines.extend(std::iter::repeat_n(filler, 200));
+        lines.push(custom("new"));
+        assert_eq!(title_of(&lines).as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn injected_prompts_skipped() {
+        let meta = serde_json::json!({
+            "type": "user",
+            "isMeta": true,
+            "cwd": "/work/app",
+            "message": {"content": "Caveat: generated by local commands"},
+        });
+        let reminder = serde_json::json!({
+            "type": "user",
+            "cwd": "/work/app",
+            "message": {"content": [
+                {"type": "text", "text": "<system-reminder>\nctx\n</system-reminder>"},
+                {"type": "text", "text": "the real one"},
+            ]},
+        });
+        let lines = [
+            CWD.to_string(),
+            meta.to_string(),
+            user("<command-name>/model</command-name>\n<command-args></command-args>"),
+            user("<local-command-stdout>Set model</local-command-stdout>"),
+            user("[Request interrupted by user]"),
+            reminder.to_string(),
+        ];
+        assert_eq!(title_of(&lines).as_deref(), Some("the real one"));
+    }
+
+    #[test]
+    fn skill_command_counts_as_prompt() {
+        let skill = "<command-message>lm:start</command-message>\n\
+            <command-name>/lm:start</command-name>\n\
+            <command-args>plan the launch</command-args>";
+        assert_eq!(
+            title_of(&[user(skill)]).as_deref(),
+            Some("/lm:start plan the launch")
+        );
+    }
+
+    #[test]
+    fn empty_sessions_dropped() {
+        let home = tempfile::tempdir().unwrap();
+        let quit = [
+            CWD.to_string(),
+            user("<command-name>/model</command-name>"),
+            user("<local-command-stdout>Bye!</local-command-stdout>"),
+        ];
+        claude_session(home.path(), "quit", &quit, 0);
+        claude_session(home.path(), "nocwd", &[ai("title only")], 0);
+        claude_session(home.path(), "blank", &[], 0);
+        assert!(scan(home.path()).is_empty());
+    }
+
+    #[test]
+    fn huge_first_line() {
+        let big = serde_json::json!({"type": "summary", "blob": "x".repeat(200 * 1024)});
+        let lines = [big.to_string(), user("after the blob")];
+        assert_eq!(title_of(&lines).as_deref(), Some("after the blob"));
+    }
+
+    #[test]
+    fn first_prompt_beyond_head_cap() {
+        let pasted = serde_json::json!({
+            "type": "user",
+            "cwd": "/work/app",
+            "message": {"content": [
+                {"type": "text", "text": "look at these"},
+                {"type": "image", "source": {"data": "A".repeat(HEAD_CAP + 1)}},
+            ]},
+        });
+        let lines = [
+            r#"{"type":"mode","mode":"normal"}"#.to_string(),
+            pasted.to_string(),
+            ai("Screenshot review"),
+            user("next"),
+        ];
+        let home = tempfile::tempdir().unwrap();
+        claude_session(home.path(), "s", &lines, 0);
+        let s = &scan(home.path())[0];
+        assert_eq!(s.title, "Screenshot review");
+        assert_eq!(s.cwd, PathBuf::from("/work/app"));
+    }
+
+    #[test]
+    fn subagent_transcripts_ignored() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home
+            .path()
+            .join(".claude/projects/-work-app/s/subagents/agent-1.jsonl");
+        write(&path, &[user("sub task")], 0);
+        claude_session(home.path(), "main", &[user("main task")], 0);
+        let sessions = scan(home.path());
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].id, "main");
+    }
+
+    #[test]
+    fn claude_fields() {
+        let home = tempfile::tempdir().unwrap();
+        claude_session(home.path(), "abc-123", &[CWD.to_string(), user("hi")], 0);
+        let s = &scan(home.path())[0];
+        assert_eq!(s.provider, Provider::Claude);
+        assert_eq!(s.id, "abc-123");
+        assert_eq!(s.cwd, PathBuf::from("/work/app"));
+    }
+
+    fn codex_meta(id: &str) -> String {
+        serde_json::json!({
+            "type": "session_meta",
+            "payload": {
+                "id": id,
+                "cwd": "/work/cli",
+                "base_instructions": {"text": "You are Codex."},
+            },
+        })
+        .to_string()
+    }
+
+    fn codex_user(text: &str) -> String {
+        serde_json::json!({
+            "type": "event_msg",
+            "payload": {"type": "user_message", "message": text, "images": []},
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn codex_sessions() {
+        let home = tempfile::tempdir().unwrap();
+        let day = home.path().join(".codex/sessions/2026/08/22");
+        let env = serde_json::json!({
+            "type": "response_item",
+            "payload": {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": "<environment_context>"}],
+            },
+        });
+        let lines = [
+            codex_meta("019d-aaaa"),
+            env.to_string(),
+            codex_user("  "),
+            codex_user("clean the\n  metadata"),
+            codex_user("second"),
+        ];
+        write(
+            &day.join("rollout-2026-08-22T08-04-05-019d-aaaa.jsonl"),
+            &lines,
+            0,
+        );
+        write(
+            &day.join("rollout-empty.jsonl"),
+            &[codex_meta("019d-bbbb")],
+            0,
+        );
+        write(&day.join("notes.jsonl"), &lines, 0);
+
+        let sessions = scan(home.path());
+        assert_eq!(sessions.len(), 1);
+        let s = &sessions[0];
+        assert_eq!(s.provider, Provider::Codex);
+        assert_eq!(s.id, "019d-aaaa");
+        assert_eq!(s.cwd, PathBuf::from("/work/cli"));
+        assert_eq!(s.title, "clean the metadata");
+    }
+
+    #[test]
+    fn newest_first() {
+        let home = tempfile::tempdir().unwrap();
+        claude_session(home.path(), "old", &[user("a")], 300);
+        claude_session(home.path(), "new", &[user("b")], 10);
+        let codex = home
+            .path()
+            .join(".codex/sessions/2026/01/01/rollout-x.jsonl");
+        write(&codex, &[codex_meta("mid"), codex_user("c")], 100);
+        let ids: Vec<_> = scan(home.path()).into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["new", "mid", "old"]);
+    }
+
+    #[test]
+    fn bad_lines_skipped() {
+        let lines = ["{not json".to_string(), "\u{0}".to_string(), user("ok")];
+        assert_eq!(title_of(&lines).as_deref(), Some("ok"));
+        assert!(scan(Path::new("/nonexistent/kennel-home")).is_empty());
+    }
+
+    #[test]
+    fn title_by_id() {
+        let home = tempfile::tempdir().unwrap();
+        let id = "da7e08a2-7f5e";
+        claude_session(home.path(), id, &[user("first"), ai("Psdlift")], 0);
+        let day = home.path().join(".codex/sessions/2026/08/22");
+        write(
+            &day.join("rollout-2026-08-22T08-04-05-019d-aaaa.jsonl"),
+            &[codex_meta("019d-aaaa"), codex_user("make it fast")],
+            0,
+        );
+
+        let title = |p, id| title(home.path(), p, id);
+        assert_eq!(title(Provider::Claude, id).as_deref(), Some("Psdlift"));
+        assert_eq!(
+            title(Provider::Codex, "019d-aaaa").as_deref(),
+            Some("make it fast")
+        );
+        assert_eq!(title(Provider::Claude, "0000-missing"), None);
+        assert_eq!(title(Provider::Claude, "../-work-app/x"), None);
+        assert_eq!(title(Provider::Shell, id), None);
+    }
+
+    #[test]
+    fn clean_titles() {
+        assert_eq!(clean(" a\n\tb   c ").as_deref(), Some("a b c"));
+        assert_eq!(clean(" \n "), None);
+        let long = "é".repeat(130);
+        assert_eq!(clean(&long).unwrap().chars().count(), TITLE_CHARS);
+        let spaced = format!("{} b", "a".repeat(TITLE_CHARS - 1));
+        assert_eq!(clean(&spaced).unwrap(), "a".repeat(TITLE_CHARS - 1));
+    }
+}

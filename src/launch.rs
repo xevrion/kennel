@@ -1,0 +1,626 @@
+use std::collections::HashSet;
+use std::env;
+use std::fs::{self, File};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::provider::Provider;
+
+const TAIL_BYTES: u64 = 256 * 1024;
+const MAX_HOPS: usize = 64;
+const META_LIMIT: u64 = 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launch {
+    pub program: String,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+    pub env: Vec<(String, String)>,
+}
+
+pub fn home() -> PathBuf {
+    env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
+
+pub fn start(provider: Provider, cwd: &Path) -> (Launch, Option<String>) {
+    match provider {
+        Provider::Claude => {
+            let id = Uuid::new_v4().to_string();
+            (launch("claude", &["--session-id", &id], cwd), Some(id))
+        }
+        Provider::Codex => (launch("codex", &[], cwd), None),
+        Provider::Shell => (launch(&shell(env::var("SHELL").ok()), &[], cwd), None),
+    }
+}
+
+pub fn resume(
+    provider: Provider,
+    cwd: &Path,
+    session: Option<&str>,
+    home: &Path,
+) -> (Launch, Option<String>) {
+    match (provider, session) {
+        (Provider::Claude, Some(id)) if is_session_id(id) => {
+            let latest = claude_latest(home, id);
+            let flag = match claude_transcript(home, &latest) {
+                Some(_) => "--resume",
+                None => "--session-id",
+            };
+            (launch("claude", &[flag, &latest], cwd), Some(latest))
+        }
+        (Provider::Codex, Some(id)) => (launch("codex", &["resume", id], cwd), Some(id.into())),
+        // codex filters --last by the working directory unless --all is passed.
+        (Provider::Codex, None) => (launch("codex", &["resume", "--last"], cwd), None),
+        _ => start(provider, cwd),
+    }
+}
+
+pub fn claude_transcript(home: &Path, id: &str) -> Option<PathBuf> {
+    if !is_session_id(id) {
+        return None;
+    }
+    let name = format!("{id}.jsonl");
+    fs::read_dir(home.join(".claude").join("projects"))
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path().join(&name))
+        .find(|path| path.is_file())
+}
+
+pub fn claude_latest(home: &Path, id: &str) -> String {
+    let mut current = id.to_string();
+    let mut seen = HashSet::new();
+    for _ in 0..MAX_HOPS {
+        seen.insert(current.clone());
+        let next = claude_transcript(home, &current).and_then(|path| continued_in(&path));
+        match next {
+            Some(next) if is_session_id(&next) && !seen.contains(&next) => current = next,
+            _ => break,
+        }
+    }
+    current
+}
+
+pub fn discover_codex(
+    home: &Path,
+    cwd: &Path,
+    since: SystemTime,
+    taken: &[String],
+) -> Option<String> {
+    let cutoff = since
+        .checked_sub(Duration::from_secs(2))
+        .unwrap_or(UNIX_EPOCH);
+    // Day dirs use the local date; starting two UTC days back covers any offset.
+    let first = since
+        .checked_sub(Duration::from_secs(2 * 86_400))
+        .unwrap_or(UNIX_EPOCH);
+    let want = canonical(cwd);
+    // The mtime check only skips old files cheaply. A session open in another
+    // terminal is recent by mtime too, so the start time in its first line is
+    // what proves it began after this tab did.
+    let started = iso_utc(cutoff);
+    day_dirs(&home.join(".codex").join("sessions"), utc_date(first))
+        .iter()
+        .filter_map(|dir| fs::read_dir(dir).ok())
+        .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
+        .filter(|path| is_rollout(path) && modified(path).is_some_and(|t| t >= cutoff))
+        .filter_map(|path| session_meta(&path))
+        .filter(|meta| meta.timestamp >= started)
+        .filter(|meta| !taken.contains(&meta.id) && canonical(&meta.cwd) == want)
+        .min_by(|a, b| (&a.timestamp, &a.id).cmp(&(&b.timestamp, &b.id)))
+        .map(|meta| meta.id)
+}
+
+fn launch(program: &str, args: &[&str], cwd: &Path) -> Launch {
+    let env = [
+        ("TERM", "xterm-256color"),
+        ("COLORTERM", "truecolor"),
+        ("KENNEL", "1"),
+    ];
+    Launch {
+        program: program.into(),
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+        cwd: cwd.to_path_buf(),
+        env: env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+    }
+}
+
+fn shell(var: Option<String>) -> String {
+    var.filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "/bin/sh".into())
+}
+
+pub fn is_session_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+#[derive(Deserialize)]
+struct Record {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(rename = "continuedInSessionId")]
+    next: Option<String>,
+}
+
+fn continued_in(path: &Path) -> Option<String> {
+    let tail = read_tail(path, TAIL_BYTES).ok()?;
+    let mut next = None;
+    for line in tail.split(|&b| b == b'\n') {
+        let Ok(record) = serde_json::from_slice::<Record>(line) else {
+            continue;
+        };
+        match record.kind.as_str() {
+            "continued-in" => next = record.next,
+            // The old session was resumed and used again after the /clear.
+            "user" | "assistant" => next = None,
+            _ => {}
+        }
+    }
+    next
+}
+
+fn read_tail(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let start = file.metadata()?.len().saturating_sub(max);
+    if start > 0 {
+        file.seek(SeekFrom::Start(start - 1))?;
+    }
+    let mut buf = Vec::new();
+    file.take(max + 1).read_to_end(&mut buf)?;
+    if start > 0 {
+        let cut = buf
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(buf.len(), |i| i + 1);
+        buf.drain(..cut);
+    }
+    Ok(buf)
+}
+
+#[derive(Deserialize)]
+struct MetaLine {
+    #[serde(rename = "type")]
+    kind: String,
+    payload: Meta,
+}
+
+#[derive(Deserialize)]
+struct Meta {
+    id: String,
+    cwd: PathBuf,
+    #[serde(default)]
+    timestamp: String,
+}
+
+fn session_meta(path: &Path) -> Option<Meta> {
+    let file = File::open(path).ok()?;
+    let mut line = Vec::new();
+    BufReader::new(file.take(META_LIMIT))
+        .read_until(b'\n', &mut line)
+        .ok()?;
+    let record: MetaLine = serde_json::from_slice(&line).ok()?;
+    (record.kind == "session_meta").then_some(record.payload)
+}
+
+fn is_rollout(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("rollout-") && name.ends_with(".jsonl"))
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|meta| meta.modified()).ok()
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn day_dirs(root: &Path, from: (u32, u32, u32)) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for (year, year_dir) in numbered(root) {
+        if year < from.0 {
+            continue;
+        }
+        for (month, month_dir) in numbered(&year_dir) {
+            if (year, month) < (from.0, from.1) {
+                continue;
+            }
+            for (day, day_dir) in numbered(&month_dir) {
+                if (year, month, day) >= from {
+                    dirs.push(day_dir);
+                }
+            }
+        }
+    }
+    dirs
+}
+
+fn numbered(dir: &Path) -> Vec<(u32, PathBuf)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let n = entry.file_name().to_str()?.parse().ok()?;
+            Some((n, entry.path()))
+        })
+        .collect()
+}
+
+// Howard Hinnant's civil_from_days, valid for any date after 1970.
+fn utc_date(t: SystemTime) -> (u32, u32, u32) {
+    let days = t
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() / 86_400);
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    (year as u32, month as u32, day as u32)
+}
+
+// Same shape codex writes ("2026-08-22T02:34:05.188Z"), so the two compare as text.
+fn iso_utc(t: SystemTime) -> String {
+    let (year, month, day) = utc_date(t);
+    let secs = t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) % 86_400;
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}",
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::FileTimes;
+    use tempfile::TempDir;
+
+    const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+    const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+    const C: &str = "cccccccc-0000-4000-8000-000000000003";
+    const D: &str = "dddddddd-0000-4000-8000-000000000004";
+
+    fn write_claude(home: &Path, id: &str, lines: &[String]) {
+        let dir = home.join(".claude/projects/-home-me-proj");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{id}.jsonl")), lines.join("\n") + "\n").unwrap();
+    }
+
+    fn user(id: &str) -> String {
+        format!(
+            r#"{{"type":"user","sessionId":"{id}","message":{{"role":"user","content":"hi"}}}}"#
+        )
+    }
+
+    fn cont(old: &str, new: &str) -> String {
+        format!(r#"{{"type":"continued-in","sessionId":"{old}","continuedInSessionId":"{new}"}}"#)
+    }
+
+    fn cost(id: &str) -> String {
+        format!(r#"{{"type":"cost-state","sessionId":"{id}"}}"#)
+    }
+
+    #[test]
+    fn latest_without_record_is_input() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A)]);
+        assert_eq!(claude_latest(home.path(), A), A);
+    }
+
+    #[test]
+    fn latest_follows_one_hop() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A), cont(A, B), cost(A)]);
+        write_claude(home.path(), B, &[user(B)]);
+        assert_eq!(claude_latest(home.path(), A), B);
+    }
+
+    #[test]
+    fn latest_follows_three_hops() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A), cont(A, B)]);
+        write_claude(home.path(), B, &[user(B), cont(B, C)]);
+        write_claude(home.path(), C, &[user(C), cont(C, D)]);
+        write_claude(home.path(), D, &[user(D)]);
+        assert_eq!(claude_latest(home.path(), A), D);
+        assert_eq!(claude_latest(home.path(), C), D);
+    }
+
+    #[test]
+    fn latest_stops_on_cycle() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[cont(A, B)]);
+        write_claude(home.path(), B, &[cont(B, A)]);
+        assert_eq!(claude_latest(home.path(), A), B);
+    }
+
+    #[test]
+    fn latest_stops_after_max_hops() {
+        let home = TempDir::new().unwrap();
+        let ids: Vec<String> = (0..80)
+            .map(|i| format!("{i:08x}-0000-4000-8000-000000000000"))
+            .collect();
+        for pair in ids.windows(2) {
+            write_claude(home.path(), &pair[0], &[cont(&pair[0], &pair[1])]);
+        }
+        assert_eq!(claude_latest(home.path(), &ids[0]), ids[MAX_HOPS]);
+    }
+
+    #[test]
+    fn latest_keeps_target_without_transcript() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A), cont(A, B)]);
+        assert_eq!(claude_latest(home.path(), A), B);
+    }
+
+    #[test]
+    fn latest_ignores_record_when_old_session_was_reused() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[cont(A, B), user(A), cost(A)]);
+        write_claude(home.path(), B, &[cost(B)]);
+        assert_eq!(claude_latest(home.path(), A), A);
+    }
+
+    #[test]
+    fn latest_reads_only_the_tail() {
+        let home = TempDir::new().unwrap();
+        let mut lines = vec![cont(A, B)];
+        lines.extend(
+            (0..4000).map(|_| format!(r#"{{"type":"system","pad":"{}"}}"#, "x".repeat(100))),
+        );
+        write_claude(home.path(), A, &lines);
+        assert_eq!(claude_latest(home.path(), A), A);
+    }
+
+    #[test]
+    fn tail_drops_partial_first_line() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("t.jsonl");
+        fs::write(&path, "first line\nsecond\nthird\n").unwrap();
+        assert_eq!(read_tail(&path, 13).unwrap(), b"second\nthird\n");
+        assert_eq!(read_tail(&path, 10).unwrap(), b"third\n");
+        assert_eq!(
+            read_tail(&path, 100).unwrap(),
+            b"first line\nsecond\nthird\n"
+        );
+    }
+
+    #[test]
+    fn transcript_rejects_bad_ids() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A)]);
+        fs::write(home.path().join(".claude/secret.jsonl"), "x").unwrap();
+        assert!(claude_transcript(home.path(), A).is_some());
+        assert!(claude_transcript(home.path(), "../secret").is_none());
+        assert!(claude_transcript(home.path(), "a/b").is_none());
+        assert!(claude_transcript(home.path(), "").is_none());
+        assert!(claude_transcript(home.path(), B).is_none());
+    }
+
+    #[test]
+    fn resume_claude_with_transcript() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A), cont(A, B)]);
+        write_claude(home.path(), B, &[user(B)]);
+        let (launch, id) = resume(Provider::Claude, Path::new("/w"), Some(A), home.path());
+        assert_eq!(launch.program, "claude");
+        assert_eq!(launch.args, ["--resume", B]);
+        assert_eq!(id.as_deref(), Some(B));
+    }
+
+    #[test]
+    fn resume_claude_without_transcript_reuses_id() {
+        let home = TempDir::new().unwrap();
+        let (launch, id) = resume(Provider::Claude, Path::new("/w"), Some(A), home.path());
+        assert_eq!(launch.args, ["--session-id", A]);
+        assert_eq!(id.as_deref(), Some(A));
+    }
+
+    #[test]
+    fn resume_claude_bad_id_starts_fresh() {
+        let home = TempDir::new().unwrap();
+        let (launch, id) = resume(Provider::Claude, Path::new("/w"), Some("../x"), home.path());
+        let id = id.unwrap();
+        assert!(Uuid::parse_str(&id).is_ok());
+        assert_eq!(launch.args, ["--session-id", id.as_str()]);
+    }
+
+    #[test]
+    fn start_claude_uses_new_uuid() {
+        let (launch, id) = start(Provider::Claude, Path::new("/w"));
+        let id = id.unwrap();
+        assert!(Uuid::parse_str(&id).is_ok());
+        assert_eq!(launch.args, ["--session-id", id.as_str()]);
+        assert_eq!(launch.cwd, Path::new("/w"));
+    }
+
+    #[test]
+    fn resume_codex() {
+        let home = TempDir::new().unwrap();
+        let cwd = Path::new("/w");
+        let (launch, id) = resume(Provider::Codex, cwd, Some(A), home.path());
+        assert_eq!(
+            (launch.program.as_str(), launch.args.as_slice()),
+            ("codex", &["resume".to_string(), A.to_string()][..])
+        );
+        assert_eq!(id.as_deref(), Some(A));
+        let (launch, id) = resume(Provider::Codex, cwd, None, home.path());
+        assert_eq!(launch.args, ["resume", "--last"]);
+        assert_eq!(id, None);
+        let (launch, id) = start(Provider::Codex, cwd);
+        assert!(launch.args.is_empty());
+        assert_eq!(id, None);
+    }
+
+    #[test]
+    fn shell_falls_back_to_sh() {
+        assert_eq!(shell(None), "/bin/sh");
+        assert_eq!(shell(Some(String::new())), "/bin/sh");
+        assert_eq!(shell(Some("/usr/bin/zsh".into())), "/usr/bin/zsh");
+        let home = TempDir::new().unwrap();
+        let (launch, id) = resume(Provider::Shell, Path::new("/w"), Some(A), home.path());
+        assert!(launch.args.is_empty());
+        assert_eq!(id, None);
+    }
+
+    #[test]
+    fn every_launch_sets_env() {
+        let home = TempDir::new().unwrap();
+        for provider in Provider::ALL {
+            let (launch, _) = resume(provider, Path::new("/w"), None, home.path());
+            let env: Vec<(&str, &str)> = launch
+                .env
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            assert_eq!(
+                env,
+                [
+                    ("TERM", "xterm-256color"),
+                    ("COLORTERM", "truecolor"),
+                    ("KENNEL", "1")
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn utc_date_known_days() {
+        let at = |secs| UNIX_EPOCH + Duration::from_secs(secs);
+        assert_eq!(utc_date(at(0)), (1970, 1, 1));
+        assert_eq!(utc_date(at(951_782_400)), (2000, 2, 29));
+        assert_eq!(utc_date(at(1_792_108_800 + 86_399)), (2026, 10, 16));
+    }
+
+    fn write_rollout(
+        home: &Path,
+        day: (u32, u32, u32),
+        id: &str,
+        cwd: &Path,
+        stamp: &str,
+    ) -> PathBuf {
+        let dir = home.join(format!(
+            ".codex/sessions/{:04}/{:02}/{:02}",
+            day.0, day.1, day.2
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("rollout-2026-10-16T10-00-00-{id}.jsonl"));
+        let meta = serde_json::json!({
+            "timestamp": stamp,
+            "type": "session_meta",
+            "payload": { "id": id, "timestamp": stamp, "cwd": cwd, "originator": "codex-tui" },
+        });
+        fs::write(&path, format!("{meta}\n{{\"type\":\"event_msg\"}}\n")).unwrap();
+        path
+    }
+
+    fn set_mtime(path: &Path, t: SystemTime) {
+        let file = File::options().write(true).open(path).unwrap();
+        file.set_times(FileTimes::new().set_modified(t)).unwrap();
+    }
+
+    #[test]
+    fn discover_codex_picks_the_right_rollout() {
+        let home = TempDir::new().unwrap();
+        let work = TempDir::new().unwrap();
+        let other = TempDir::new().unwrap();
+        let now = SystemTime::now();
+        let today = utc_date(now);
+        let since = now - Duration::from_secs(60);
+        let at = |secs: i64| {
+            let t = if secs < 0 {
+                since - Duration::from_secs(secs.unsigned_abs())
+            } else {
+                since + Duration::from_secs(secs as u64)
+            };
+            format!("{}.000Z", iso_utc(t))
+        };
+
+        write_rollout(home.path(), today, A, other.path(), &at(1));
+        let old = write_rollout(home.path(), today, B, work.path(), &at(-3600));
+        set_mtime(&old, since - Duration::from_secs(3600));
+        write_rollout(home.path(), today, C, work.path(), &at(2));
+        // Started before this tab and still being written in another terminal.
+        let elsewhere = "ffffffff-0000-4000-8000-000000000006";
+        write_rollout(home.path(), today, elsewhere, work.path(), &at(-600));
+        write_rollout(
+            home.path(),
+            (2020, 1, 1),
+            "0000-ancient",
+            work.path(),
+            "2020-01-01T00:00:00Z",
+        );
+        write_rollout(home.path(), today, D, work.path(), &at(3));
+        let late = "eeeeeeee-0000-4000-8000-000000000005";
+        write_rollout(home.path(), today, late, work.path(), &at(9));
+
+        assert_eq!(
+            discover_codex(home.path(), work.path(), since, &[]).as_deref(),
+            Some(C)
+        );
+        let taken = [C.to_string()];
+        assert_eq!(
+            discover_codex(home.path(), work.path(), since, &taken).as_deref(),
+            Some(D)
+        );
+        let taken = [C.to_string(), D.to_string(), late.to_string()];
+        assert_eq!(
+            discover_codex(home.path(), work.path(), since, &taken),
+            None
+        );
+    }
+
+    #[test]
+    fn discover_codex_matches_canonical_cwd() {
+        let home = TempDir::new().unwrap();
+        let work = TempDir::new().unwrap();
+        let link = home.path().join("link");
+        std::os::unix::fs::symlink(work.path(), &link).unwrap();
+        let since = SystemTime::now() - Duration::from_secs(60);
+        let stamp = format!("{}.000Z", iso_utc(since + Duration::from_secs(1)));
+        write_rollout(
+            home.path(),
+            utc_date(SystemTime::now()),
+            A,
+            work.path(),
+            &stamp,
+        );
+        assert_eq!(
+            discover_codex(home.path(), &link, since, &[]).as_deref(),
+            Some(A)
+        );
+    }
+
+    #[test]
+    fn iso_timestamps_sort_like_codex_ones() {
+        let t = UNIX_EPOCH + Duration::from_secs(1_792_141_745);
+        assert_eq!(iso_utc(t), "2026-10-16T09:09:05");
+        assert!("2026-10-16T09:09:05.188Z" >= iso_utc(t).as_str());
+        assert!("2026-10-16T09:09:04.999Z" < iso_utc(t).as_str());
+    }
+
+    #[test]
+    fn discover_codex_without_sessions_dir() {
+        let home = TempDir::new().unwrap();
+        assert_eq!(
+            discover_codex(home.path(), Path::new("/w"), SystemTime::now(), &[]),
+            None
+        );
+    }
+}

@@ -1,0 +1,379 @@
+use std::env;
+use std::ffi::OsString;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::os::fd::AsRawFd;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::provider::Provider;
+
+const VERSION: u64 = 1;
+const FILE: &str = "tabs.json";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TabSpec {
+    // Only set when the user renamed the tab; otherwise the UI shows the session's own title.
+    #[serde(default)]
+    pub name: Option<String>,
+    pub cwd: PathBuf,
+    pub provider: Provider,
+    pub session: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    pub active: usize,
+    pub tabs: Vec<TabSpec>,
+}
+
+// Holding the open file holds the flock; dropping it releases the lock.
+pub struct Lock {
+    _file: File,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Disk {
+    version: u64,
+    active: usize,
+    tabs: Vec<TabSpec>,
+}
+
+pub fn dir() -> PathBuf {
+    resolve_dir(
+        env::var_os("KENNEL_STATE_DIR"),
+        env::var_os("XDG_STATE_HOME"),
+        env::var_os("HOME"),
+    )
+}
+
+fn resolve_dir(kennel: Option<OsString>, xdg: Option<OsString>, home: Option<OsString>) -> PathBuf {
+    if let Some(dir) = kennel.filter(|d| !d.is_empty()) {
+        return dir.into();
+    }
+    // The XDG spec says a relative XDG_STATE_HOME is invalid and must be ignored.
+    if let Some(xdg) = xdg.map(PathBuf::from).filter(|d| d.is_absolute()) {
+        return xdg.join("kennel");
+    }
+    let home = home.map(PathBuf::from).unwrap_or_default();
+    home.join(".local/state/kennel")
+}
+
+pub fn load(dir: &Path) -> (State, Option<String>) {
+    let path = dir.join(FILE);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return (State::default(), None),
+        Err(err) => return (State::default(), Some(quarantine(&path, &err.to_string()))),
+    };
+    match parse(&text) {
+        Ok(state) => (state, None),
+        Err(reason) => (State::default(), Some(quarantine(&path, &reason))),
+    }
+}
+
+fn parse(text: &str) -> Result<State, String> {
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    match value.get("version").and_then(serde_json::Value::as_u64) {
+        Some(VERSION) => {}
+        Some(v) => return Err(format!("unknown version {v}")),
+        None => return Err("no version field".to_string()),
+    }
+    let disk: Disk = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    let active = disk.active.min(disk.tabs.len().saturating_sub(1));
+    Ok(State {
+        active,
+        tabs: disk.tabs,
+    })
+}
+
+fn quarantine(path: &Path, reason: &str) -> String {
+    let bad = bad_path(path);
+    match fs::rename(path, &bad) {
+        Ok(()) => format!(
+            "could not load {} ({reason}), moved it to {}",
+            path.display(),
+            bad.display()
+        ),
+        Err(err) => format!(
+            "could not load {} ({reason}) or move it aside ({err})",
+            path.display()
+        ),
+    }
+}
+
+fn bad_path(path: &Path) -> PathBuf {
+    let bad = with_suffix(path, ".bad");
+    if !bad.exists() {
+        return bad;
+    }
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let stamped = with_suffix(path, &format!(".bad.{secs}"));
+    let mut candidate = stamped.clone();
+    let mut n = 1;
+    while candidate.exists() {
+        candidate = with_suffix(&stamped, &format!(".{n}"));
+        n += 1;
+    }
+    candidate
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    name.into()
+}
+
+pub fn save(dir: &Path, state: &State) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let disk = Disk {
+        version: VERSION,
+        active: state.active,
+        tabs: state.tabs.clone(),
+    };
+    let mut json = serde_json::to_vec_pretty(&disk)?;
+    json.push(b'\n');
+
+    let tmp = with_suffix(&dir.join(FILE), ".tmp");
+    let mut file = File::create(&tmp)?;
+    file.write_all(&json)?;
+    file.sync_all()?;
+    fs::rename(&tmp, dir.join(FILE))?;
+
+    // Without syncing the directory, a power cut can lose the rename itself.
+    if let Ok(dir) = File::open(dir) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
+    fs::create_dir_all(dir)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("lock"))?;
+    // SAFETY: the descriptor belongs to `file`, which is open for the whole call.
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if rc == 0 {
+        return Ok(Some(Lock { _file: file }));
+    }
+    let err = io::Error::last_os_error();
+    if err.kind() == io::ErrorKind::WouldBlock {
+        Ok(None)
+    } else {
+        Err(err)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> State {
+        State {
+            active: 1,
+            tabs: vec![
+                TabSpec {
+                    name: Some("psdlift".into()),
+                    cwd: "/home/me/Coding/psdlift".into(),
+                    provider: Provider::Claude,
+                    session: Some("da7e08a2-7f5e-4155-8d7d-ae2a7bee9911".into()),
+                },
+                TabSpec {
+                    name: None,
+                    cwd: "/home/me/os-lab".into(),
+                    provider: Provider::Codex,
+                    session: None,
+                },
+            ],
+        }
+    }
+
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = sample();
+        save(tmp.path(), &state).unwrap();
+        assert_eq!(load(tmp.path()), (state, None));
+    }
+
+    #[test]
+    fn file_shape_matches_spec() {
+        let tmp = tempfile::tempdir().unwrap();
+        save(tmp.path(), &sample()).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["version"], 1);
+        assert_eq!(value["active"], 1);
+        assert_eq!(value["tabs"][0]["provider"], "claude");
+        assert_eq!(value["tabs"][1]["session"], serde_json::Value::Null);
+        assert!(text.contains("\n  \"tabs\""));
+    }
+
+    #[test]
+    fn save_creates_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("a/b");
+        save(&dir, &sample()).unwrap();
+        assert_eq!(load(&dir).0, sample());
+    }
+
+    #[test]
+    fn save_overwrites_and_leaves_no_tmp() {
+        let tmp = tempfile::tempdir().unwrap();
+        save(tmp.path(), &sample()).unwrap();
+        save(tmp.path(), &State::default()).unwrap();
+        assert_eq!(entries(tmp.path()), [FILE]);
+        assert_eq!(load(tmp.path()), (State::default(), None));
+    }
+
+    #[test]
+    fn missing_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(load(tmp.path()), (State::default(), None));
+        assert!(entries(tmp.path()).is_empty());
+    }
+
+    #[test]
+    fn missing_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(load(&tmp.path().join("nope")), (State::default(), None));
+    }
+
+    #[test]
+    fn broken_file_is_moved_aside() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join(FILE), "{ not json").unwrap();
+        let (state, msg) = load(tmp.path());
+        assert_eq!(state, State::default());
+        let msg = msg.unwrap();
+        assert!(msg.contains("tabs.json.bad"), "{msg}");
+        assert_eq!(entries(tmp.path()), ["tabs.json.bad"]);
+        let kept = fs::read_to_string(tmp.path().join("tabs.json.bad")).unwrap();
+        assert_eq!(kept, "{ not json");
+    }
+
+    #[test]
+    fn bad_collision_gets_timestamp() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("tabs.json.bad"), "older").unwrap();
+        fs::write(tmp.path().join(FILE), "[]").unwrap();
+        let (state, msg) = load(tmp.path());
+        assert_eq!(state, State::default());
+
+        let names = entries(tmp.path());
+        assert_eq!(names.len(), 2);
+        assert_eq!(names[0], "tabs.json.bad");
+        let stamp = names[1].strip_prefix("tabs.json.bad.").unwrap();
+        assert!(stamp.parse::<u64>().unwrap() > 1_700_000_000);
+        assert!(msg.unwrap().contains(&names[1]));
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("tabs.json.bad")).unwrap(),
+            "older"
+        );
+    }
+
+    #[test]
+    fn stamped_collision_never_overwrites() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(FILE);
+        fs::write(with_suffix(&path, ".bad"), "a").unwrap();
+        let first = bad_path(&path);
+        fs::write(&first, "b").unwrap();
+        let second = bad_path(&path);
+        assert_ne!(first, second);
+        assert!(!second.exists());
+    }
+
+    #[test]
+    fn unknown_version_is_moved_aside() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(
+            tmp.path().join(FILE),
+            r#"{"version":2,"active":0,"tabs":[]}"#,
+        )
+        .unwrap();
+        let (state, msg) = load(tmp.path());
+        assert_eq!(state, State::default());
+        assert!(msg.unwrap().contains("unknown version 2"));
+        assert_eq!(entries(tmp.path()), ["tabs.json.bad"]);
+    }
+
+    #[test]
+    fn unknown_provider_is_moved_aside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let text = r#"{"version":1,"active":0,"tabs":[
+            {"name":"x","cwd":"/","provider":"gemini","session":null}]}"#;
+        fs::write(tmp.path().join(FILE), text).unwrap();
+        let (state, msg) = load(tmp.path());
+        assert_eq!(state, State::default());
+        assert!(msg.is_some());
+        assert_eq!(entries(tmp.path()), ["tabs.json.bad"]);
+    }
+
+    #[test]
+    fn active_is_clamped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = sample();
+        state.active = 9;
+        save(tmp.path(), &state).unwrap();
+        assert_eq!(load(tmp.path()).0.active, 1);
+
+        save(
+            tmp.path(),
+            &State {
+                active: 3,
+                tabs: Vec::new(),
+            },
+        )
+        .unwrap();
+        assert_eq!(load(tmp.path()).0.active, 0);
+    }
+
+    #[test]
+    fn lock_is_exclusive() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = lock(tmp.path()).unwrap();
+        assert!(first.is_some());
+        assert!(lock(tmp.path()).unwrap().is_none());
+        drop(first);
+        assert!(lock(tmp.path()).unwrap().is_some());
+    }
+
+    #[test]
+    fn dir_precedence() {
+        let os = |s: &str| Some(OsString::from(s));
+        assert_eq!(
+            resolve_dir(os("/k"), os("/x"), os("/h")),
+            PathBuf::from("/k")
+        );
+        assert_eq!(
+            resolve_dir(None, os("/x"), os("/h")),
+            PathBuf::from("/x/kennel")
+        );
+        assert_eq!(
+            resolve_dir(os(""), os("rel"), os("/h")),
+            PathBuf::from("/h/.local/state/kennel")
+        );
+        assert_eq!(
+            resolve_dir(None, None, os("/h")),
+            PathBuf::from("/h/.local/state/kennel")
+        );
+    }
+}
