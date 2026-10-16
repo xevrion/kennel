@@ -18,8 +18,28 @@ impl Workspace {
         let Ok(steps) = std::env::var("KENNEL_DEMO") else {
             return;
         };
-        for step in steps.split(',').filter(|step| !step.is_empty()) {
+        self.demo_steps(&steps, window, cx);
+    }
+
+    // wait=SECS runs the steps after it that much later, once the window is
+    // up, so they animate like input would.
+    fn demo_steps(&mut self, steps: &str, window: &mut Window, cx: &mut Context<Workspace>) {
+        let mut rest = steps.split(',').filter(|step| !step.is_empty());
+        while let Some(step) = rest.next() {
             let (name, arg) = step.split_once('=').unwrap_or((step, ""));
+            if name == "wait" {
+                let secs = arg.parse().unwrap_or(1.0);
+                let later = rest.collect::<Vec<_>>().join(",");
+                cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs_f32(secs))
+                        .await;
+                    let _ =
+                        this.update_in(cx, |this, window, cx| this.demo_steps(&later, window, cx));
+                })
+                .detach();
+                break;
+            }
             self.demo_step(name, arg, window, cx);
         }
         cx.notify();
@@ -103,6 +123,16 @@ impl Workspace {
                     .map(|f| f.id.clone())
                 {
                     self.kennel.toggle_folder(&id);
+                }
+            }
+            "delete-folder" => {
+                if let Some(id) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.folders.get(i))
+                    .map(|f| f.id.clone())
+                {
+                    self.kennel.delete_folder(&id);
                 }
             }
             "folder-menu" => {
