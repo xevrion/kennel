@@ -103,7 +103,8 @@ impl Workspace {
             .child(group("folders", &FOLDERS, &t))
             .child(group("view", &VIEW, &t))
             .child(group("app", &APP, &t))
-            .child(mouse(&t));
+            .child(mouse(&t))
+            .children(self.render_replay(&t, cx));
         // Two columns fit a laptop screen; stacked, or in a window too short,
         // the list scrolls.
         let body = div()

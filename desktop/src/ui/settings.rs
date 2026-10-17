@@ -56,13 +56,14 @@ const READOUT: f32 = 52.;
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 6] = [
+pub(super) const SWITCHES: [&str; 7] = [
     "sidebar",
     "asleep",
     "confirm",
     "keep-running",
     "notify",
     "claude-usage",
+    "tips",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -116,6 +117,8 @@ enum Setting {
     Notify,
     ClaudeUsage,
     Agents,
+    GettingStarted,
+    Tips,
 }
 
 // One line of the page: where it lives, what it says, and the other words
@@ -198,6 +201,20 @@ const ENTRIES: &[Entry] = &[
         label: "put idle tabs to sleep after",
         description: "skips the tab you're on and any that are busy",
         keywords: "asleep memory idle",
+    },
+    Entry {
+        setting: Setting::GettingStarted,
+        section: Section::Tabs,
+        label: "getting started",
+        description: "the list of first keys at the bottom of the sidebar",
+        keywords: "getting started onboarding tour checklist learn keys",
+    },
+    Entry {
+        setting: Setting::Tips,
+        section: Section::Tabs,
+        label: "show tips",
+        description: "a one-time note when something new happens, like a tab waiting on you",
+        keywords: "tips hints onboarding learn",
     },
     Entry {
         setting: Setting::KeepRunning,
@@ -701,6 +718,7 @@ impl Workspace {
             "keep-running" => self.prefs.keep_running = !self.prefs.keep_running,
             "notify" => self.prefs.notify = !self.prefs.notify,
             "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
+            "tips" => self.prefs.onboarding.tips = !self.prefs.onboarding.tips,
             _ => return,
         }
         self.save_prefs();
@@ -1186,6 +1204,11 @@ impl Workspace {
                 t,
             )
             .into_any_element(),
+            Setting::GettingStarted => self.getting_started_control(t, cx),
+            Setting::Tips => {
+                let on = self.prefs.onboarding.tips;
+                knob(self, "tips", on)
+            }
             Setting::DarkThemes | Setting::LightThemes | Setting::Agents => {
                 div().into_any_element()
             }
