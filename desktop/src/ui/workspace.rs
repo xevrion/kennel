@@ -626,9 +626,13 @@ impl Workspace {
             Some(Overlay::Picker(picker)) => self.scanning || picker.searching(),
             _ => false,
         };
-        // The switcher lists every tab with its mark, like the sidebar.
-        let listed =
-            mode != SidebarMode::Hidden || matches!(self.overlay, Some(Overlay::Switcher(_)));
+        // The switcher lists every tab with its mark, like the sidebar, and
+        // the picker marks the sessions open in one.
+        let listed = mode != SidebarMode::Hidden
+            || matches!(
+                self.overlay,
+                Some(Overlay::Switcher(_) | Overlay::Picker(_))
+            );
         let visible = picker_busy
             || self.kennel.tab().is_some_and(spins)
             || (listed && self.kennel.tabs.iter().any(spins));

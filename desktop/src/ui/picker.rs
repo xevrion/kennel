@@ -24,7 +24,7 @@ use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, emphasized, palette_empty, palette_footer, palette_list,
     picker_width, search_row, word_marks,
 };
-use super::style::{H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S6, S8, Type, TypeExt};
+use super::style::{H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S8, Type, TypeExt};
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel, Tab};
@@ -459,18 +459,25 @@ impl Workspace {
         let scroll = picker.scroll.clone();
         let inside = picker.inside;
         let busy = self.scanning || picker.searching;
-        // Which way tab searches, and a click to switch for the mouse.
-        let (scope, flip) = if inside {
-            (badge("inside", Tone::Accent, &t), "search titles")
+        // Which way tab searches, and a click to switch for the mouse. Under
+        // the pointer the badge's fill deepens, as a button's would.
+        let (scope, flip, (hover, hover_text)) = if inside {
+            (
+                badge("inside", Tone::Accent, &t),
+                "search titles",
+                (t.selection_ui, t.accent_text),
+            )
         } else {
             (
                 badge("titles", Tone::Neutral, &t),
                 "search inside every session",
+                (t.text_primary.opacity(0.14), t.text_primary),
             )
         };
         let scope = scope
             .id("scope")
             .cursor_pointer()
+            .hover(move |s| s.bg(hover).text_color(hover_text))
             .tooltip(tooltip(flip, Some("tab")))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
@@ -498,7 +505,10 @@ impl Workspace {
             palette_empty(self.picker_empty(&query, &t), &t)
         };
         // One meaning per key: esc clears a query before it closes, and
-        // enter says where it goes for the row it is on.
+        // enter says where it goes for the row it is on. The tab hint is
+        // also a button, so it lights under the pointer like one; its fill
+        // reaches past it without moving it.
+        let (hover, pressed) = (t.hover, t.pressed);
         let mode = hint(
             "tab",
             if inside {
@@ -509,7 +519,14 @@ impl Workspace {
             &t,
         )
         .id("search-mode")
+        .py(px(S2))
+        .my(px(-S2))
+        .px(px(S4))
+        .mx(px(-S4))
+        .rounded(px(R_SM))
         .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
         .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
         let enter = selected.map(|item| {
             let go = self.open_tab_of(item).is_some();
@@ -637,6 +654,21 @@ impl Workspace {
         };
         let now = SystemTime::now();
         let home = &self.kennel.home;
+        // No wider than the longest path listed needs, so short paths leave
+        // the titles the room. Measured over every row, not the ones in
+        // view, so the column holds still while the list scrolls.
+        let longest = picker
+            .matches
+            .iter()
+            .filter_map(|&item| match item {
+                Item::Closed(at) => self.kennel.closed.get(at).map(|c| tilde(&c.tab.cwd, home)),
+                Item::Session(i) => list.get(i).map(|s| tilde(&s.cwd, home)),
+                Item::Heading(_) => None,
+            })
+            .map(|path| path.chars().count().min(path_chars))
+            .max()
+            .unwrap_or(0);
+        let path_width = path_width.min(px((MONO_12 * longest as f32).ceil()));
         range
             .filter_map(|ix| {
                 let selected = ix == picker.selected;
