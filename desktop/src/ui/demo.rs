@@ -494,6 +494,22 @@ impl Workspace {
                     self.attend(id, crate::attention::What::Slept(idle), cx);
                 }
             }
+            // attend=N:KIND notes an inbox event for the tab at place N, as
+            // its program would: finished, waiting, failed or exited.
+            "attend" => {
+                use crate::attention::What;
+                let (place, kind) = arg.split_once(':').unwrap_or((arg, "finished"));
+                let what = match kind {
+                    "waiting" => What::Waiting,
+                    "failed" => What::Failed,
+                    "exited" => What::Exited(1),
+                    _ => What::Finished,
+                };
+                let tab = place.parse::<usize>().ok();
+                if let Some(id) = tab.and_then(|i| self.kennel.tabs.get(i)).map(|t| t.id) {
+                    self.attend_as(id, what, window.is_window_active(), cx);
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }
