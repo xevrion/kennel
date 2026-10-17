@@ -56,7 +56,7 @@ const INHERITED_PREFIXES: [&str; 6] = [
     "VTE_",
 ];
 
-fn inherited(key: &str) -> bool {
+pub fn inherited(key: &str) -> bool {
     INHERITED.contains(&key) || INHERITED_PREFIXES.iter().any(|p| key.starts_with(p))
 }
 
