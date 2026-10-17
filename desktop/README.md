@@ -38,8 +38,8 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 
 | key | |
 |---|---|
-| `alt+n`, `ctrl+shift+t` | new tab |
-| `alt+g`, `ctrl+shift+p` | open an existing session |
+| `alt+n` | new tab |
+| `alt+g`, `ctrl+shift+p` | open an existing session; tabs you closed lately are listed first |
 | `ctrl+shift+k` | go to a tab or folder: type a few letters of its name, folder or path |
 | `alt+j` / `alt+k`, `ctrl+tab` / `ctrl+shift+tab` | next / previous tab |
 | `ctrl+1` … `ctrl+9` | jump to a tab (`ctrl+9` is the last one) |
@@ -49,6 +49,7 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 | `alt+shift+z`, or click the awake count (`2/5`) in the sidebar | sleep every idle tab but the one you're on |
 | `enter` | wake a sleeping tab |
 | `alt+w`, `ctrl+shift+w`, or middle-click the row | close the tab |
+| `ctrl+shift+t` | reopen the tab you closed last, into the same session |
 | `alt+s` | show or hide the sidebar |
 | `shift+pgup` / `shift+pgdn`, or the wheel | scroll back |
 | `ctrl+shift+f` | find in the tab's scrollback: `enter` / `shift+enter` (or `up` / `down`) for the older / newer match, `esc` to close |
@@ -57,6 +58,8 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 | `alt+q` | quit: asks first, then stops every tab (closing the window keeps them running) |
 
 Everything else goes to the program in the tab. Right-click a tab for its menu, drag a tab to reorder, and drag the divider to resize the sidebar. Selecting text copies it to the primary selection, and middle-click pastes it. In programs that use the mouse, hold shift to select.
+
+Closing a tab never deletes its session, so it can come back: `ctrl+shift+t` reopens the tab you closed last exactly as it was, with its name, folder and path, resuming the same session (`claude --resume <id>`, `codex resume <id>`), and pressing it again goes further back. The picker (`alt+g`) lists the last 20 closed tabs under "recently closed", shells and other agents included. A tab whose session is open again by then is switched to instead of opened twice. The list lives in `closed.json` next to `tabs.json`.
 
 In the new tab dialog, `up` / `down` pick what the tab runs. In the folder environment dialog `enter` starts a new line and `ctrl+s` saves; in the add-agent form `tab` moves to the next field.
 

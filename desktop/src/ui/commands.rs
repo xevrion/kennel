@@ -143,6 +143,23 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn reopen_tab(
+        &mut self,
+        _: &ReopenTab,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if !self.idle() {
+            return;
+        }
+        if self.kennel.closed.is_empty() {
+            let text = "nothing closed to reopen. alt+n opens a new tab";
+            self.toast(text.into(), false, cx);
+            return;
+        }
+        self.reopen_closed(0, window, cx);
+    }
+
     pub(super) fn open_session(
         &mut self,
         _: &OpenSession,

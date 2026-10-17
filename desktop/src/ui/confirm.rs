@@ -69,7 +69,7 @@ impl ConfirmDialog {
             Confirm::Close(id) => {
                 let name = kennel.by_id(*id).map(|t| t.name()).unwrap_or_default();
                 let body = match self.loses {
-                    Loss::Nothing => "the session stays on disk. reopen it any time with alt+g.",
+                    Loss::Nothing => "the session stays on disk. ctrl+shift+t or alt+g reopens it.",
                     Loss::Shell => "the shell and anything running in it stop.",
                     Loss::Agent => "the agent stops. its history stays wherever it keeps it.",
                     Loss::Unsaved => {

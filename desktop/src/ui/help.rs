@@ -6,7 +6,7 @@ use super::workspace::Workspace;
 
 // The same keys as the TUI, so muscle memory carries over. Alternatives for
 // one action sit side by side.
-const TABS: [(&str, &[&str]); 11] = [
+const TABS: [(&str, &[&str]); 12] = [
     ("new tab", &["alt+n"]),
     ("open a session", &["alt+g"]),
     ("go to a tab or folder by name", &["ctrl+shift+k"]),
@@ -18,6 +18,7 @@ const TABS: [(&str, &[&str]); 11] = [
     ("sleep every idle tab but this one", &["alt+shift+z"]),
     ("wake a sleeping tab", &["enter"]),
     ("close the tab", &["alt+w"]),
+    ("reopen the tab you closed", &["ctrl+shift+t"]),
 ];
 
 const FOLDERS: [(&str, &[&str]); 3] = [

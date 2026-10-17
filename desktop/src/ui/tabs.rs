@@ -11,7 +11,7 @@ use kennel::text::fit;
 
 use super::theme;
 use super::workspace::Workspace;
-use crate::app::{Run, Status};
+use crate::app::{Reopened, Run, Status};
 use crate::doorbell::Open;
 use crate::notify::{self, Heard, News};
 use crate::terminal::{TerminalEvent, TerminalView};
@@ -208,22 +208,55 @@ impl Workspace {
         let Some(tab) = self.kennel.remove(id) else {
             return;
         };
-        let reopen = if tab.saved(&self.kennel.roots(tab.spec.folder.as_deref())) {
-            ". alt+g opens it again"
-        } else {
-            ""
-        };
-        self.toast(
-            format!("closed {}{reopen}", fit(&tab.name(), 24)),
-            false,
-            cx,
-        );
+        match self.kennel.remember_closed(&tab) {
+            Ok(()) => self.toast(
+                format!("closed {}. ctrl+shift+t reopens it", fit(&tab.name(), 24)),
+                false,
+                cx,
+            ),
+            // ctrl+shift+t still works until kennel quits.
+            Err(err) => self.toast(format!("could not save closed tabs: {err}"), true, cx),
+        }
         if let Some(view) = self.kennel.tab().and_then(|t| t.view()) {
             view.read(cx).report_focus(true);
         }
         self.save(cx);
         self.focus_active(window, cx);
         cx.notify();
+    }
+
+    // ctrl+shift+t, and a "recently closed" row in the picker: the tab comes
+    // back where its folder is and resumes its session.
+    pub(super) fn reopen_closed(
+        &mut self,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let before = self.kennel.tab().and_then(|t| t.view().cloned());
+        let reopened = self.kennel.reopen(at);
+        if let Err(err) = self.kennel.save_closed() {
+            self.toast(format!("could not save closed tabs: {err}"), true, cx);
+        }
+        match reopened {
+            Some(Reopened::Added(index)) => {
+                if let Some(view) = before {
+                    view.read(cx).report_focus(false);
+                }
+                // A codex tab that never learned its session id has nothing
+                // to resume, and `codex resume --last` would pick up another
+                // session from that folder, maybe one open in another tab.
+                let spec = &self.kennel.tabs[index].spec;
+                let fresh = spec.provider == Provider::Codex && spec.session.is_none();
+                self.start(index, fresh, window, cx);
+            }
+            Some(Reopened::Shown(index)) => {
+                let name = fit(&self.kennel.tabs[index].name(), 24);
+                self.show(index, window, cx);
+                self.toast(format!("{name} is open already"), false, cx);
+            }
+            None => {}
+        }
     }
 
     pub(super) fn create(

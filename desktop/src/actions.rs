@@ -21,6 +21,7 @@ gpui_kit::actions!(
     kennel,
     [
         NewTab,
+        ReopenTab,
         OpenSession,
         QuickSwitch,
         NextTab,
@@ -73,7 +74,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-shift-/", Help, root),
         KeyBinding::new("alt-?", Help, root),
         KeyBinding::new("alt-q", Quit, root),
-        KeyBinding::new("ctrl-shift-t", NewTab, root),
+        // Like a browser: the tab closed last comes back. New tabs are alt+n.
+        KeyBinding::new("ctrl-shift-t", ReopenTab, root),
         KeyBinding::new("ctrl-shift-p", OpenSession, root),
         // Not ctrl+k: claude, codex and the shell all kill to the end of the
         // line with it, and alt+k is the previous tab.

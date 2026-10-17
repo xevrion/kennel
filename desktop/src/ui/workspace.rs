@@ -637,6 +637,7 @@ impl Workspace {
 
     fn register_actions(&self, root: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
         root.on_action(cx.listener(Self::new_tab))
+            .on_action(cx.listener(Self::reopen_tab))
             .on_action(cx.listener(Self::open_session))
             .on_action(cx.listener(Self::quick_switch))
             .on_action(cx.listener(Self::next_tab))

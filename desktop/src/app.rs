@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use gpui_kit::{Entity, Subscription};
 use kennel::agents::{self, Agent};
+use kennel::closed::{self, Closed};
 use kennel::folders::{self, Folder, rank};
 use kennel::launch::{self, Launch, Roots};
 use kennel::paths::{folder_name, tilde};
@@ -202,6 +203,14 @@ impl Tab {
     }
 }
 
+// What reopening a closed tab did: added it back at this index, or found its
+// session already open in the tab at this index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reopened {
+    Added(usize),
+    Shown(usize),
+}
+
 pub enum Confirm {
     Close(u64),
     Quit,
@@ -218,6 +227,8 @@ pub struct Kennel {
     pub folders: Vec<Folder>,
     // Your own coding agents, from agents.json (see kennel::agents).
     pub agents: Vec<Agent>,
+    // Tabs closed lately, newest first, from closed.json (see kennel::closed).
+    pub closed: Vec<Closed>,
     pub active: usize,
     pub home: PathBuf,
     pub default_dir: PathBuf,
@@ -234,10 +245,12 @@ impl Kennel {
     ) -> (Kennel, Option<String>) {
         let (saved, warning) = state::load(&state_dir);
         let (agents, agents_warning) = agents::load(&state_dir);
+        let (closed, closed_warning) = closed::load(&state_dir);
         let mut kennel = Kennel {
             tabs: Vec::new(),
             folders: saved.folders,
             agents,
+            closed,
             active: saved.active,
             home,
             default_dir,
@@ -253,9 +266,13 @@ impl Kennel {
             tab.title_due = Some(now);
             kennel.tabs.push(tab);
         }
-        // Both files can be broken at once, and each warning says where its
-        // file went.
-        let warnings: Vec<String> = warning.into_iter().chain(agents_warning).collect();
+        // Several files can be broken at once, and each warning says where
+        // its file went.
+        let warnings: Vec<String> = warning
+            .into_iter()
+            .chain(agents_warning)
+            .chain(closed_warning)
+            .collect();
         (kennel, (!warnings.is_empty()).then(|| warnings.join("\n")))
     }
 
@@ -616,6 +633,40 @@ impl Kennel {
             self.active = self.active.saturating_sub(1);
         }
         Some(tab)
+    }
+
+    // Remembers a tab that was just closed, so ctrl+shift+t or the picker
+    // can bring it back as it was.
+    pub fn remember_closed(&mut self, tab: &Tab) -> io::Result<()> {
+        let entry = Closed::new(tab.spec.clone(), tab.title.clone());
+        closed::remember(&mut self.closed, entry);
+        self.save_closed()
+    }
+
+    pub fn save_closed(&self) -> io::Result<()> {
+        closed::save(&self.state_dir, &self.closed)
+    }
+
+    // Takes the closed tab at `at` off the list and puts it back among the
+    // tabs, active, without starting it. One whose session has a tab again
+    // by now is only switched to: two programs on one session would both
+    // write its transcript. A folder deleted since leaves it in no folder.
+    pub fn reopen(&mut self, at: usize) -> Option<Reopened> {
+        if at >= self.closed.len() {
+            return None;
+        }
+        let Closed { mut tab, title, .. } = self.closed.remove(at);
+        if let Some(index) = tab.session.as_deref().and_then(|id| self.with_session(id)) {
+            return Some(Reopened::Shown(index));
+        }
+        if tab
+            .folder
+            .as_deref()
+            .is_some_and(|id| self.folder(id).is_none())
+        {
+            tab.folder = None;
+        }
+        Some(Reopened::Added(self.insert(tab, title)))
     }
 
     // An empty name clears the kennel name so the session's own title shows.
@@ -1151,6 +1202,54 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_tab_comes_back_as_it_was() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut k, _) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        let work = k.new_folder("work");
+        let mut tab = spec("a");
+        tab.provider = Provider::Claude;
+        tab.session = Some("s1".into());
+        tab.folder = Some(work.clone());
+        k.insert(tab.clone(), Some("fix the parser".into()));
+        k.insert(spec("b"), None);
+        let closed = k.remove(id_of(&k, "a")).unwrap();
+        k.remember_closed(&closed).unwrap();
+        assert_eq!(closed::load(tmp.path()).0, k.closed);
+        assert_eq!(k.closed[0].title.as_deref(), Some("fix the parser"));
+
+        assert_eq!(k.reopen(5), None);
+        let Some(Reopened::Added(index)) = k.reopen(0) else {
+            panic!("not reopened");
+        };
+        assert_eq!(k.tabs[index].spec, tab);
+        assert_eq!(k.tabs[index].title.as_deref(), Some("fix the parser"));
+        assert_eq!(k.active, index);
+        assert!(k.closed.is_empty());
+    }
+
+    #[test]
+    fn reopening_an_open_session_switches_to_it() {
+        let mut k = kennel(&["a", "b"]);
+        k.tabs[0].spec.session = Some("s1".into());
+        let mut gone = spec("old copy");
+        gone.session = Some("s1".into());
+        gone.folder = Some("deleted folder".into());
+        closed::remember(&mut k.closed, Closed::new(gone.clone(), None));
+        assert_eq!(k.reopen(0), Some(Reopened::Shown(0)));
+        assert_eq!(k.tabs.len(), 2);
+        assert!(k.closed.is_empty());
+
+        // Gone from every tab, it comes back, outside the folder that is gone.
+        gone.session = Some("s2".into());
+        closed::remember(&mut k.closed, Closed::new(gone, None));
+        let Some(Reopened::Added(index)) = k.reopen(0) else {
+            panic!("not reopened");
+        };
+        assert_eq!(k.tabs[index].spec.folder, None);
+        assert_eq!(k.tabs.len(), 3);
+    }
+
+    #[test]
     fn a_sleeping_tab_reads_its_title_once() {
         let mut k = kennel(&["a"]);
         let now = Instant::now();
@@ -1318,12 +1417,15 @@ mod tests {
     }
 
     #[test]
-    fn both_broken_files_are_reported() {
+    fn every_broken_file_is_reported() {
         let tmp = tempfile::tempdir().unwrap();
-        fs::write(tmp.path().join("tabs.json"), "{ nope").unwrap();
-        fs::write(tmp.path().join("agents.json"), "{ nope").unwrap();
+        for file in ["tabs.json", "agents.json", "closed.json"] {
+            fs::write(tmp.path().join(file), "{ nope").unwrap();
+        }
         let (_, warning) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
         let warning = warning.unwrap();
-        assert!(warning.contains("tabs.json.bad") && warning.contains("agents.json.bad"));
+        for file in ["tabs.json.bad", "agents.json.bad", "closed.json.bad"] {
+            assert!(warning.contains(file), "{warning}");
+        }
     }
 }
