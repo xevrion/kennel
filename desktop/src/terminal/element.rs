@@ -19,7 +19,8 @@ const BADGE_HEIGHT: Pixels = px(22.);
 
 // The overlay scrollbar: a 6 px thumb 2 px in from the right edge, shown
 // while the view scrolls and a moment after, or while the pointer is within
-// the right 12 px. It floats over the grid and never takes a column from it.
+// the right 12 px. It floats over the grid and never takes a column from it,
+// and its thumb can be dragged.
 const BAR_WIDTH: Pixels = px(6.);
 const BAR_INSET: Pixels = px(S2);
 const BAR_ZONE: Pixels = px(S12);
@@ -28,16 +29,21 @@ const BAR_LINGER: Duration = Duration::from_millis(800);
 
 #[derive(Default)]
 pub struct Bar {
-    // How many lines sit above the view while it is scrolled back, None at
-    // the bottom. Output arriving while scrolled back moves the scrollback
-    // and the view together, so this stays put and the bar stays hidden.
-    at: Option<usize>,
+    // The display offset the bar last accounted for. Output arriving while
+    // scrolled back raises the offset to hold the view still, and is
+    // counted here as it lands, so only a move of the view itself (the
+    // wheel, keys, find, typing) shows the bar.
+    seen: usize,
     // Shown until then after the view last moved.
     until: Option<Instant>,
     // The pointer is along the right edge, and over the thumb itself.
     near: bool,
     on_thumb: bool,
+    // Where the thumb and its track were last drawn.
     thumb: Option<Bounds<Pixels>>,
+    track: Bounds<Pixels>,
+    // While the thumb is held: how far below its top it was taken.
+    grab: Option<Pixels>,
     // One redraw when the bar is due to hide; nothing ticks meanwhile.
     _hide: Option<Task<()>>,
 }
@@ -209,7 +215,10 @@ impl Element for TermElement {
             ElementInputHandler::new(bounds, self.view.clone()),
             cx,
         );
-        let pointer = if !state.link.is_empty() {
+        let bar = &self.view.read(cx).bar;
+        let pointer = if bar.on_thumb || bar.grab.is_some() {
+            CursorStyle::Arrow
+        } else if !state.link.is_empty() {
             CursorStyle::PointingHand
         } else if state.mouse_mode {
             CursorStyle::Arrow
@@ -268,10 +277,15 @@ impl Element for TermElement {
 
 impl TermElement {
     fn listen(&self, hitbox: &Hitbox, bounds: Bounds<Pixels>, window: &mut Window) {
+        // A press on the thumb takes it and never reaches the program.
         let (view, hit) = (self.view.clone(), hitbox.clone());
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hit.is_hovered(window) {
-                view.update(cx, |view, cx| view.mouse_down(event, window, cx));
+                view.update(cx, |view, cx| {
+                    if !view.grab_bar(event, cx) {
+                        view.mouse_down(event, window, cx);
+                    }
+                });
             }
         });
         let (view, hit) = (self.view.clone(), hitbox.clone());
@@ -280,16 +294,37 @@ impl TermElement {
             if phase == DispatchPhase::Bubble {
                 let hovered = hit.is_hovered(window);
                 view.update(cx, |view, cx| {
+                    if view.bar.grab.is_some() {
+                        view.drag_bar(event.position.y, cx);
+                        return;
+                    }
                     view.mouse_move(event, hovered, cx);
                     let near = hovered && event.position.x >= edge;
                     view.hover_bar(near, event.position, cx);
                 });
             }
         });
-        let view = self.view.clone();
-        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+        let (view, hit) = (self.view.clone(), hitbox.clone());
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble {
-                view.update(cx, |view, cx| view.mouse_up(event, cx));
+                let near = hit.is_hovered(window) && event.position.x >= edge;
+                view.update(cx, |view, cx| {
+                    if view.bar.grab.take().is_some() {
+                        view.hover_bar(near, event.position, cx);
+                        cx.notify();
+                    } else {
+                        view.mouse_up(event, cx);
+                    }
+                });
+            }
+        });
+        // The pane runs to the window's right edge, so the pointer often
+        // leaves the window straight from the bar, with no move inside to
+        // hide it.
+        let view = self.view.clone();
+        window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+            if phase == DispatchPhase::Bubble {
+                view.update(cx, |view, cx| view.hover_bar(false, Point::default(), cx));
             }
         });
         let (view, hit) = (self.view.clone(), hitbox.clone());
@@ -463,9 +498,8 @@ impl TerminalView {
             grid.history_size(),
             grid.screen_lines(),
         );
-        let at = (offset > 0).then(|| history.saturating_sub(offset));
-        if at != self.bar.at {
-            self.bar.at = at;
+        if offset != self.bar.seen {
+            self.bar.seen = offset;
             self.bar.until = Some(Instant::now() + BAR_LINGER);
             self.bar._hide = Some(cx.spawn(async |this, cx| {
                 cx.background_executor().timer(BAR_LINGER).await;
@@ -473,24 +507,29 @@ impl TerminalView {
             }));
         }
         let scrolling = self.bar.until.is_some_and(|until| Instant::now() < until);
+        let held = self.bar.grab.is_some();
         self.bar.thumb = None;
-        if history == 0 || !(scrolling || self.bar.near) {
+        if history == 0 || !(scrolling || self.bar.near || held) {
             return None;
         }
-        let track = bounds.size.height - BAR_INSET * 2.;
+        self.bar.track = Bounds::new(
+            point(
+                bounds.right() - BAR_INSET - BAR_WIDTH,
+                bounds.top() + BAR_INSET,
+            ),
+            size(BAR_WIDTH, bounds.size.height - BAR_INSET * 2.),
+        );
+        let track = self.bar.track.size.height;
         let height = (track * (rows as f32 / (history + rows) as f32)).max(BAR_MIN);
         // 0 with the oldest line at the top, 1 at the bottom.
         let down = history.saturating_sub(offset) as f32 / history as f32;
-        let origin = point(
-            bounds.right() - BAR_INSET - BAR_WIDTH,
-            bounds.top() + BAR_INSET + (track - height) * down,
-        );
+        let origin = self.bar.track.origin + point(px(0.), (track - height) * down);
         let thumb = Bounds::new(origin, size(BAR_WIDTH, height));
         self.bar.thumb = Some(thumb);
         let tokens = theme::tokens(cx);
         Some(Thumb {
             bounds: thumb,
-            color: if self.bar.on_thumb {
+            color: if self.bar.on_thumb || held {
                 tokens.scrollbar_thumb_hover
             } else {
                 tokens.scrollbar_thumb
@@ -498,9 +537,54 @@ impl TerminalView {
         })
     }
 
+    // Output landed since the scroll_mark `before`: what it did to the
+    // display offset was to hold the view still, not a move to show the bar
+    // for. A scroll made since the last frame still counts.
+    pub(super) fn bar_after_output(&mut self, before: (usize, usize)) {
+        let held = self.screen.scrolled() as isize - before.0 as isize;
+        self.bar.seen = self.bar.seen.saturating_add_signed(held);
+    }
+
+    // A left press on the thumb takes hold of it. Returns whether it did.
+    fn grab_bar(&mut self, event: &MouseDownEvent, cx: &mut Context<TerminalView>) -> bool {
+        let thumb = self
+            .bar
+            .thumb
+            .filter(|thumb| thumb.contains(&event.position));
+        let Some(thumb) = thumb.filter(|_| event.button == MouseButton::Left) else {
+            return false;
+        };
+        self.bar.grab = Some(event.position.y - thumb.top());
+        cx.notify();
+        true
+    }
+
+    // The held thumb follows the pointer, and the view follows the thumb.
+    fn drag_bar(&mut self, y: Pixels, cx: &mut Context<TerminalView>) {
+        let (Some(grab), Some(thumb)) = (self.bar.grab, self.bar.thumb) else {
+            return;
+        };
+        let grid = self.screen.grid();
+        let (offset, history) = (grid.display_offset(), grid.history_size());
+        let room = self.bar.track.size.height - thumb.size.height;
+        if history == 0 || room <= px(0.) {
+            return;
+        }
+        let down = ((y - grab - self.bar.track.top()) / room).clamp(0., 1.);
+        let wanted = ((1. - down) * history as f32).round() as i32;
+        let lines = wanted - offset as i32;
+        if lines != 0 {
+            self.scroll(lines, cx);
+        }
+    }
+
     // The pointer moved: redraw only when it crosses into or out of the
     // right edge or the thumb, and only when there is scrollback to show.
+    // A held thumb stays lit wherever the pointer goes.
     fn hover_bar(&mut self, near: bool, at: Point<Pixels>, cx: &mut Context<TerminalView>) {
+        if self.bar.grab.is_some() {
+            return;
+        }
         let near = near && self.screen.grid().history_size() > 0;
         let on_thumb = near && self.bar.thumb.is_some_and(|thumb| thumb.contains(&at));
         if (near, on_thumb) != (self.bar.near, self.bar.on_thumb) {

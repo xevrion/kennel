@@ -349,6 +349,7 @@ impl TerminalView {
             }
         }
         self.find_after_output(mark);
+        self.bar_after_output(mark);
         self.schedule_flush(cx);
         // A synchronized update shows nothing new until it ends.
         if self.screen.sync_deadline().is_none() {
@@ -389,6 +390,7 @@ impl TerminalView {
                 let mark = this.scroll_mark();
                 this.screen.flush();
                 this.find_after_output(mark);
+                this.bar_after_output(mark);
                 cx.notify();
             });
         }));
