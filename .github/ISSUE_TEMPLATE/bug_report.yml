@@ -1,13 +1,13 @@
 name: Bug report
-description: Something behaves incorrectly
+description: Something in kennel behaves incorrectly
 labels: ['bug']
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. If an agent tab shows the wrong status, say which CLI and
-        version (`claude --version`, `codex --version`): kennel reads the status the CLI
-        itself reports, so the version matters.
+        Thanks for reporting. If an agent tab shows the wrong status, the CLI's version matters
+        most: kennel shows the status the CLI itself reports. Please leave out anything private
+        from your sessions.
 
   - type: textarea
     id: what
@@ -17,24 +17,69 @@ body:
     validations:
       required: true
 
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest way to make it happen again, if you know one.
+      placeholder: |
+        1. Open a claude tab with alt+n
+        2. ...
+
   - type: input
     id: version
     attributes:
       label: kennel version
-      description: The release you installed, or the commit you built.
-      placeholder: 0.1.0, or a1b2c3d
+      description: The output of `kennel-desktop --version`, or the commit you built.
+      placeholder: kennel-desktop 0.1.0, or a1b2c3d
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - Built from source (install.sh in a clone)
+        - Release tarball (.tar.xz)
+        - .deb package
+        - .rpm package
+        - AUR (kennel-bin or kennel-git)
+        - Other
+    validations:
+      required: true
 
   - type: input
-    id: system
+    id: distro
     attributes:
-      label: Distro, desktop and GPU
-      description: Your Linux distribution, compositor or desktop, and graphics driver.
-      placeholder: Fedora 43, niri (Wayland), Nvidia 580
+      label: Distribution
+      placeholder: Fedora 43, Ubuntu 24.04, Arch
+    validations:
+      required: true
+
+  - type: dropdown
+    id: session
+    attributes:
+      label: X11 or Wayland
+      description: '`echo $XDG_SESSION_TYPE` prints it.'
+      options:
+        - Wayland
+        - X11
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop or compositor, and GPU driver
+      placeholder: GNOME 49, KDE Plasma 6.5, niri; Nvidia 580, Mesa 25.2
 
   - type: input
     id: agents
     attributes:
-      label: Agent CLIs involved
+      label: Agent CLI versions
+      description: '`claude --version`, `codex --version`, or any other agent CLI the tab runs.'
       placeholder: claude 2.1.302, codex 0.163.0
 
   - type: textarea
@@ -42,6 +87,5 @@ body:
     attributes:
       label: Anything else
       description: |
-        Screenshots help a lot for visual problems. For crashes, run kennel-desktop from a
-        terminal and paste what it prints. Please leave out anything private from your
-        sessions.
+        Screenshots help a lot for visual problems. For a crash, run `kennel-desktop` from a
+        terminal and paste what it prints.

@@ -4,9 +4,13 @@ The full guide to kennel: a sidebar of named tabs, each one running the real `cl
 
 ## Install
 
-`packaging/install.sh` builds the app and installs it for your user, with an icon and an app menu entry: `~/.local/bin/kennel-desktop`, `~/.local/share/applications/kennel.desktop` and the icon in `~/.local/share/icons/hicolor`. No sudo. `packaging/uninstall.sh` takes it out again and leaves your tabs alone.
+`packaging/install.sh` builds the app and installs it for your user, with an icon and an app menu entry: `~/.local/bin/kennel-desktop`, `~/.local/share/applications/kennel.desktop`, the icon in `~/.local/share/icons/hicolor` and the AppStream metadata in `~/.local/share/metainfo`. No sudo. `packaging/uninstall.sh` takes it out again and leaves your tabs alone.
 
 To hand it to someone without Rust, `packaging/package.sh` makes `dist/kennel-desktop-<version>-linux-x86_64.tar.xz` (about 20 MB): they unpack it with `tar xf` and run `./install.sh`. The script prints the oldest glibc the build runs on (2.39 when built on Fedora 43, so Ubuntu 24.04 and newer).
+
+`packaging/release.sh` makes everything a release carries from one build: that tarball, a `.deb`, an `.rpm` (spec in `packaging/rpm/`) and `SHA256SUMS`, and points the `kennel-bin` AUR package (`packaging/aur/`) at the new tarball. The packages install the same files system-wide: `/usr/bin/kennel-desktop`, `kennel.desktop`, the icons, `io.github.xevrion.kennel.metainfo.xml` and the licenses. "Releasing" in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing) has the steps.
+
+`kennel-desktop --version` prints the version, for bug reports.
 
 ## Run
 

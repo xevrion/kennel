@@ -1,0 +1,50 @@
+# Maintainer: Yash Bavadiya <krbavadiya11@gmail.com>
+#
+# The prebuilt release from GitHub. desktop/packaging/release.sh sets pkgver
+# and the checksum for each release and rewrites .SRCINFO; see "Releasing"
+# in CONTRIBUTING.md.
+
+pkgname=kennel-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Named tabs for your Claude Code, Codex and shell sessions, restored after every restart"
+arch=('x86_64')
+url="https://github.com/xevrion/kennel"
+# scripts/licenses.sh --spdx; release.sh checks that this list matches it.
+license=('MIT' '0BSD' 'Apache-2.0' 'BSD-2-Clause' 'BSD-3-Clause' 'CC0-1.0' 'ISC' 'MPL-2.0'
+    'Unicode-3.0' 'Zlib' 'OFL-1.1')
+depends=(
+    'gcc-libs'
+    'glibc'
+    'hicolor-icon-theme'
+    'libxcb'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'vulkan-driver'
+    'vulkan-icd-loader'
+    'wayland'
+)
+provides=('kennel')
+conflicts=('kennel')
+options=('!strip' '!debug')
+source_x86_64=("https://github.com/xevrion/kennel/releases/download/v${pkgver}/kennel-desktop-${pkgver}-linux-x86_64.tar.xz")
+sha256sums_x86_64=('SKIP')
+
+package() {
+    cd "kennel-desktop-${pkgver}-linux-${CARCH}"
+
+    install -Dm755 kennel-desktop "${pkgdir}/usr/bin/kennel-desktop"
+    install -Dm644 kennel.desktop "${pkgdir}/usr/share/applications/kennel.desktop"
+    install -Dm644 io.github.xevrion.kennel.metainfo.xml \
+        "${pkgdir}/usr/share/metainfo/io.github.xevrion.kennel.metainfo.xml"
+    install -Dm644 kennel.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/kennel.svg"
+    local png size
+    for png in icons-png/kennel-*.png; do
+        size=$(basename "$png" .png)
+        size=${size#kennel-}
+        install -Dm644 "$png" "${pkgdir}/usr/share/icons/hicolor/${size}x${size}/apps/kennel.png"
+    done
+
+    install -Dm644 -t "${pkgdir}/usr/share/licenses/${pkgname}" \
+        LICENSE THIRD_PARTY_LICENSES.md THIRD_PARTY_NOTICES.txt NotoColorEmoji-OFL.txt
+}

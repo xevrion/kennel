@@ -1,0 +1,83 @@
+# Maintainer: Yash Bavadiya <krbavadiya11@gmail.com>
+#
+# Builds kennel desktop from the latest commit on main, with Arch's rust or,
+# when rustup provides cargo, the version pinned in desktop/rust-toolchain.toml,
+# which prepare() installs.
+
+pkgname=kennel-git
+_pkgname=kennel
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Named tabs for your Claude Code, Codex and shell sessions, restored after every restart (latest commit)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/xevrion/kennel"
+# scripts/licenses.sh --spdx; release.sh checks that this list matches it.
+license=('MIT' '0BSD' 'Apache-2.0' 'BSD-2-Clause' 'BSD-3-Clause' 'CC0-1.0' 'ISC' 'MPL-2.0'
+    'Unicode-3.0' 'Zlib' 'OFL-1.1')
+depends=(
+    'gcc-libs'
+    'glibc'
+    'hicolor-icon-theme'
+    'libxcb'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'vulkan-driver'
+    'vulkan-icd-loader'
+    'wayland'
+)
+# fontconfig and freetype2 only for building: their -sys crates find them
+# with pkg-config, but the finished binary links neither.
+makedepends=('cargo' 'git' 'pkgconf' 'fontconfig' 'freetype2')
+provides=('kennel')
+conflicts=('kennel')
+options=('!lto' '!debug')
+source=("${_pkgname}::git+https://github.com/xevrion/kennel.git")
+sha256sums=('SKIP')
+
+# Version in Cargo.toml, then the count of every commit, so pkgver only goes
+# up, before and after tags alike.
+pkgver() {
+    cd "${_pkgname}"
+    printf '%s.r%s.g%s' "$(grep -m1 '^version' desktop/Cargo.toml | cut -d'"' -f2)" \
+        "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+    cd "${_pkgname}/desktop"
+    # With rustup, the toolchain the repository pins: rustup reads
+    # rust-toolchain.toml in this folder for every cargo call below. Arch's
+    # own rust package is newer than the pin and builds it as well.
+    if command -v rustup >/dev/null; then
+        local toolchain
+        toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+        rustup toolchain install --profile minimal "$toolchain"
+    fi
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd "${_pkgname}/desktop"
+    export CARGO_TARGET_DIR="${srcdir}/target"
+    cargo build --frozen --profile desktop -p kennel-desktop
+}
+
+package() {
+    cd "${_pkgname}"
+    local packaging=desktop/packaging
+
+    install -Dm755 "${srcdir}/target/desktop/kennel-desktop" "${pkgdir}/usr/bin/kennel-desktop"
+    install -Dm644 "${packaging}/kennel.desktop" "${pkgdir}/usr/share/applications/kennel.desktop"
+    install -Dm644 "${packaging}/io.github.xevrion.kennel.metainfo.xml" \
+        "${pkgdir}/usr/share/metainfo/io.github.xevrion.kennel.metainfo.xml"
+    install -Dm644 desktop/assets/kennel.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/kennel.svg"
+    local png size
+    for png in desktop/assets/icons-png/kennel-*.png; do
+        size=$(basename "$png" .png)
+        size=${size#kennel-}
+        install -Dm644 "$png" "${pkgdir}/usr/share/icons/hicolor/${size}x${size}/apps/kennel.png"
+    done
+
+    install -Dm644 -t "${pkgdir}/usr/share/licenses/${pkgname}" \
+        LICENSE THIRD_PARTY_LICENSES.md THIRD_PARTY_NOTICES.txt \
+        desktop/assets/fonts/NotoColorEmoji-OFL.txt
+}
