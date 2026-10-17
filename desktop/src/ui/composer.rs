@@ -197,7 +197,7 @@ impl Workspace {
         if !self.prompts.queue.typed(id, activity) {
             return false;
         }
-        let text = "you typed in the tab, so the queued message is a draft again. alt+a edits it";
+        let text = "you typed in the tab, so the message waits as a draft. alt+a edits it";
         self.toast(text.into(), false, cx);
         true
     }
