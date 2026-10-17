@@ -7,6 +7,7 @@ mod platform;
 mod prefs;
 mod procs;
 mod pty;
+mod queue;
 mod statusline;
 mod terminal;
 mod tray;

@@ -114,7 +114,12 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .child(body)
-                    .children(self.render_new_output(&t, cx)),
+                    // The composer sits where the new output pill would,
+                    // so the pill waits until it closes.
+                    .when(self.prompts.composer.is_none(), |el| {
+                        el.children(self.render_new_output(&t, cx))
+                    })
+                    .children(self.render_composer(window, cx)),
             )
             .children(drop)
     }
@@ -289,6 +294,7 @@ impl Workspace {
                     copied,
                 };
                 el.child(tab_heading(tab, &self.kennel.home, place, t, cx))
+                    .children(self.queue_mark(tab, t, cx))
                     .child(self.tab_buttons(tab, t, cx))
             })
             .when(tab.is_none(), |el| el.child(div().flex_1()))

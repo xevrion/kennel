@@ -22,6 +22,9 @@ pub const ENV: &str = "Env";
 // The new tab dialog, where alt+b turns "in a new worktree" on and off. No
 // terminal has focus while it is open, so the key is free to take.
 pub const NEW_TAB: &str = "NewTab";
+// The composer for a tab's next message (ui/composer.rs), where esc closes
+// it and enter queues.
+pub const COMPOSER: &str = "Composer";
 
 gpui_kit::actions!(
     kennel,
@@ -52,6 +55,8 @@ gpui_kit::actions!(
         ZoomOut,
         ZoomReset,
         ShowUsage,
+        QueueMessage,
+        CloseComposer,
     ]
 );
 
@@ -146,6 +151,12 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("alt-b", ToggleWorktree, Some(NEW_TAB))]);
     // The task field, like alt+b: no terminal has focus in the dialog.
     cx.bind_keys([KeyBinding::new("alt-t", FocusTask, Some(NEW_TAB))]);
+    // A message for when the agent is free, as in "after". Not alt+m,
+    // which claude takes for its modes, nor alt+q, which quits.
+    cx.bind_keys([
+        KeyBinding::new("alt-a", QueueMessage, root),
+        KeyBinding::new("escape", CloseComposer, Some(COMPOSER)),
+    ]);
     cx.bind_keys([
         KeyBinding::new("left", Prev, Some(MENU)),
         KeyBinding::new("right", Next, Some(MENU)),

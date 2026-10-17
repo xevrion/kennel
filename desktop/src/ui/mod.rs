@@ -7,6 +7,7 @@ mod cards;
 #[allow(dead_code)]
 mod color;
 mod commands;
+mod composer;
 mod confirm;
 #[allow(dead_code)]
 pub mod controls;

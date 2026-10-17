@@ -8,6 +8,7 @@ use kennel::sessions::Session;
 
 use super::branches::Branches;
 use super::cards::Welcome;
+use super::composer::Prompts;
 use super::confirm::ConfirmDialog;
 use super::forms::{AgentForm, EnvForm};
 use super::fx::Fx;
@@ -106,6 +107,8 @@ pub struct Workspace {
     pub(super) help_cursor: Option<(String, usize)>,
     // The task the new tab dialog hands the tab it starts (task.rs).
     pub(super) next_task: Option<String>,
+    // Messages queued for when an agent is free (composer.rs).
+    pub(super) prompts: Prompts,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -183,6 +186,7 @@ impl Workspace {
             help_filter: cx.new(|cx| InputState::new(window, cx).placeholder("filter")),
             help_cursor: None,
             next_task: None,
+            prompts: Prompts::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -303,6 +307,7 @@ impl Workspace {
         // Text inputs belong to the window they were made in, so a rename
         // is kept and dialogs close; the tabs themselves stay as they are.
         self.commit_rename(cx);
+        self.drop_composer(cx);
         self.overlay = None;
         self.leaving = None;
         self.fx.overlay.hide(true);
@@ -385,6 +390,14 @@ impl Workspace {
     // when the tab shows a card, so Enter can wake it.
     pub(super) fn focus_active(&self, window: &mut Window, cx: &mut App) {
         if self.overlay.is_some() || self.rename.is_some() {
+            return;
+        }
+        // An open composer keeps the keys while its tab is the one shown.
+        if let Some(composer) = &self.prompts.composer
+            && self.kennel.tab().is_some_and(|t| t.id == composer.tab)
+        {
+            let handle = composer.input.focus_handle(cx);
+            window.focus(&handle, cx);
             return;
         }
         match self.kennel.tab().and_then(|t| t.view()) {
@@ -771,6 +784,7 @@ impl Workspace {
             .on_action(cx.listener(Self::zoom_out))
             .on_action(cx.listener(Self::zoom_reset))
             .on_action(cx.listener(Self::show_usage))
+            .on_action(cx.listener(Self::queue_message))
             .on_action(cx.listener(Self::up))
             .on_action(cx.listener(Self::down))
             .on_action(cx.listener(Self::page_up))

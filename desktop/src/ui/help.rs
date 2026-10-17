@@ -11,7 +11,8 @@ use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::actions::{
     CloseTab, HideSleeping, MoveTabDown, NeedsYou, NewFolder, NewTab, NextTab, OpenSession,
-    QuickSwitch, RenameTab, ReopenTab, Settings, ShowUsage, SleepIdle, ToggleSidebar,
+    QueueMessage, QuickSwitch, RenameTab, ReopenTab, Settings, ShowUsage, SleepIdle,
+    ToggleSidebar,
 };
 
 // The same keys as the TUI, so muscle memory carries over. Each action lists
@@ -56,10 +57,15 @@ impl Line {
     }
 }
 
-const TABS: [Line; 17] = [
+const TABS: [Line; 18] = [
     Line::new("new tab", &["alt+n"], &[&NewTab]),
     Line::new("new tab in a git worktree", &["alt+n then alt+b"], &[]),
     Line::new("new tab that starts on a task", &["alt+n then alt+t"], &[]),
+    Line::on_tab(
+        "send a message when the agent is free",
+        &["alt+a"],
+        &[&QueueMessage],
+    ),
     Line::new("open a session", &["alt+g"], &[&OpenSession]),
     Line::new("there, search inside the sessions", &["tab"], &[]),
     Line::new(

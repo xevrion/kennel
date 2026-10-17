@@ -314,6 +314,12 @@ impl Workspace {
         let memory_room = memory
             .as_ref()
             .map_or(px(0.), |m| px(MONO_11) * m.len() as f32 + px(S8));
+        // "queued" or a limit stop (composer.rs) sits after it.
+        let prompt = self.prompt_row_mark(tab);
+        let memory_room = memory_room
+            + prompt
+                .as_ref()
+                .map_or(px(0.), |m| px(MONO_11) * m.len() as f32 + px(S8));
         // The list's side padding, the row's own and the second line's indent.
         let row_room =
             self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - px(ROW_X + PAD_RIGHT + LINE_2);
@@ -461,6 +467,9 @@ impl Workspace {
                     )
                     .children(
                         memory.map(|m| div().flex_none().ml(px(S8)).typ(Type::MonoSmall).child(m)),
+                    )
+                    .children(
+                        prompt.map(|m| div().flex_none().ml(px(S8)).typ(Type::MonoSmall).child(m)),
                     ),
             )
             .children(actions)

@@ -31,6 +31,8 @@ use palette::Palette;
 // get through.
 const BATCH_BYTES: usize = 512 * 1024;
 const FLOOD_PAUSE: Duration = Duration::from_millis(4);
+// Between a message kennel pastes in and the enter that sends it.
+const SEND_AFTER: Duration = Duration::from_millis(150);
 
 pub const KEY_CONTEXT: &str = "Terminal";
 
@@ -75,6 +77,9 @@ pub enum TerminalEvent {
     // The element measured a new grid for this pane. The shell resizes the
     // other running tabs to match and starts new tabs at this size.
     GridChanged(GridSize),
+    // You typed or pasted something into the program. A queued message
+    // (see queue.rs) is taken back when this happens while the agent works.
+    Typed,
 }
 
 pub struct TerminalView {
@@ -437,6 +442,21 @@ impl TerminalView {
         self.screen.clear_selection();
         self.pty.send(bytes);
         self.scroll_to_bottom(cx);
+        cx.emit(TerminalEvent::Typed);
+    }
+
+    // A message kennel types in for you (queue.rs): pasted, then enter a
+    // moment later. Claude reads a paste and an enter that arrive together
+    // as a new line inside the paste, not as sending it.
+    pub fn send_message(&mut self, text: &str, cx: &mut Context<TerminalView>) {
+        let bytes = crate::queue::paste(text, self.screen.modes().bracketed_paste);
+        self.pty.send(bytes);
+        self.scroll_to_bottom(cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SEND_AFTER).await;
+            let _ = this.update(cx, |this, _| this.pty.send(b"\r".to_vec()));
+        })
+        .detach();
     }
 
     fn paste_text(&mut self, text: &str, cx: &mut Context<TerminalView>) {

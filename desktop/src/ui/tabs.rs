@@ -69,11 +69,23 @@ impl Workspace {
                 }
             }
             TerminalEvent::Activity(activity) => {
+                let before = self.kennel.by_id(id).map(|t| t.activity);
                 if let Some(news) = self.kennel.set_activity(id, *activity) {
                     self.announce(id, news, cx);
                 }
+                if let Some(before) = before {
+                    self.prompts_heard(id, before, *activity, cx);
+                }
+            }
+            // Every key typed lands here, so it redraws nothing unless a
+            // queued message went back to being a draft.
+            TerminalEvent::Typed => {
+                if !self.prompts_typed(id, cx) {
+                    return;
+                }
             }
             TerminalEvent::Exited { code, last_lines } => {
+                self.prompts_stopped(id, false, cx);
                 self.kennel.exited(id, *code, last_lines.clone());
                 // Only the active tab's exit moves focus (to its card). Any
                 // other tab's would pull focus out of the find bar, and the
@@ -206,6 +218,7 @@ impl Workspace {
     pub(super) fn sleep(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
         if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.running()) {
             tab.stop();
+            self.prompts_stopped(id, false, cx);
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -215,6 +228,7 @@ impl Workspace {
         let Some(tab) = self.kennel.remove(id) else {
             return;
         };
+        self.prompts_stopped(id, true, cx);
         match self.kennel.remember_closed(&tab) {
             Ok(()) => {
                 let undo = self.kennel.closed.first().map(|closed| Act::Reopen {

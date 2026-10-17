@@ -556,6 +556,38 @@ impl Workspace {
                     task.update(cx, |t, cx| t.set_value(arg.replace('_', " "), window, cx));
                 }
             }
+            // composer opens the active tab's composer, as alt+a does;
+            // compose=TEXT types into it, | for a new line; compose-enter
+            // queues or sends it, as enter does.
+            "composer" => self.queue_message(&crate::actions::QueueMessage, window, cx),
+            "compose" => {
+                if let Some(composer) = &self.prompts.composer {
+                    let input = composer.input.clone();
+                    let text = arg.replace('_', " ").replace('|', "\n");
+                    input.update(cx, |i, cx| i.set_value(text, window, cx));
+                }
+            }
+            "compose-enter" => self.submit_composer(window, cx),
+            // turn=N has the tab at place N work and then finish a turn, as
+            // its agent's reports would; working=N only starts one.
+            "turn" | "working" => {
+                if let Some(id) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.tabs.get(i))
+                    .map(|t| t.id)
+                {
+                    let steps: &[Activity] = match name {
+                        "turn" => &[Activity::Working, Activity::Idle],
+                        _ => &[Activity::Working],
+                    };
+                    for &activity in steps {
+                        let before = self.kennel.by_id(id).map_or(activity, |t| t.activity);
+                        self.kennel.set_activity(id, activity);
+                        self.prompts_heard(id, before, activity, cx);
+                    }
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }
