@@ -28,6 +28,7 @@ use super::usage::UsageState;
 use crate::actions::CONTEXT;
 use crate::app::{Confirm, Kennel, Tab};
 use crate::attention::Attention;
+use crate::awake::Awake;
 use crate::doorbell::Open;
 use crate::notify;
 use crate::prefs::{self, Prefs};
@@ -105,6 +106,8 @@ pub struct Workspace {
     pub(super) minute: Minute,
     // Every finish, question and exit, for the inbox.
     pub(super) attention: Attention,
+    // The lock that keeps the machine awake while an agent works.
+    pub(super) awake: Awake,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -196,6 +199,7 @@ impl Workspace {
             usage: UsageState::default(),
             minute: Minute::default(),
             attention: Attention::default(),
+            awake: Awake::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,

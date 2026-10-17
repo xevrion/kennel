@@ -10,6 +10,7 @@ use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::app::Tab;
 use crate::attention::{self, What, next_minute, wall_of};
+use crate::awake::{self, Step};
 use crate::clock::clock;
 use crate::notify::News;
 
@@ -70,6 +71,30 @@ impl Workspace {
             let text = format!("while you were away. {digest}");
             self.notice(Note::Away, text, Some(Act::Inbox), cx);
         }
+    }
+
+    // Holds the machine awake exactly while some tab's agent works and the
+    // setting is on (awake.rs). Called whenever a tab's activity may have
+    // changed: a status report, an exit, a sleep, a close.
+    pub(super) fn sync_awake(&mut self, cx: &mut Context<Workspace>) {
+        let working = self
+            .kennel
+            .tabs
+            .iter()
+            .any(|tab| tab.running() && tab.activity == Activity::Working);
+        if self.awake.want(self.prefs.keep_awake && working) != Step::Ask {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let lock = awake::inhibit().await;
+            let _ = this.update(cx, |this, _| {
+                if let Err(err) = &lock {
+                    eprintln!("kennel-desktop: could not keep the machine awake: {err}");
+                }
+                this.awake.answered(lock.ok());
+            });
+        })
+        .detach();
     }
 
     // Called while drawing, like sync_spin: arms or drops the minute timer

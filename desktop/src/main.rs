@@ -2,6 +2,7 @@ mod actions;
 mod app;
 mod assets;
 mod attention;
+mod awake;
 mod clock;
 mod doorbell;
 mod notify;

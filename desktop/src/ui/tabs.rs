@@ -106,6 +106,7 @@ impl Workspace {
                 }
             }
         }
+        self.sync_awake(cx);
         cx.notify();
     }
 
@@ -215,6 +216,7 @@ impl Workspace {
     pub(super) fn sleep(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
         if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.running()) {
             tab.stop();
+            self.sync_awake(cx);
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -225,6 +227,7 @@ impl Workspace {
             return;
         };
         self.attention.forget_tab(id);
+        self.sync_awake(cx);
         match self.kennel.remember_closed(&tab) {
             Ok(()) => {
                 let undo = self.kennel.closed.first().map(|closed| Act::Reopen {

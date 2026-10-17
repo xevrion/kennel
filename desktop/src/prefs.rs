@@ -180,6 +180,9 @@ pub struct Prefs {
     // context and cost to kennel through claude's status line (see
     // statusline.rs). Your own status line still shows either way.
     pub claude_usage: bool,
+    // Whether the machine is kept from suspending while an agent works
+    // (awake.rs).
+    pub keep_awake: bool,
 }
 
 impl Default for Prefs {
@@ -202,6 +205,7 @@ impl Default for Prefs {
             sleep_idle: SleepAfter::Never,
             hide_asleep: false,
             claude_usage: true,
+            keep_awake: true,
         }
     }
 }
@@ -249,12 +253,14 @@ mod tests {
             sleep_idle: SleepAfter::Hour,
             hide_asleep: true,
             claude_usage: false,
+            keep_awake: false,
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
         assert_eq!(load(tmp.path()), prefs);
         let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
         assert!(text.contains(r#""sleep_idle": "1h""#), "{text}");
+        assert!(text.contains(r#""keep_awake": false"#), "{text}");
         // A file from before the setting existed never sleeps anything.
         fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
         assert_eq!(load(tmp.path()).sidebar_width, 320.);
@@ -264,6 +270,7 @@ mod tests {
         assert_eq!(load(tmp.path()).sleep_idle, SleepAfter::Never);
         assert!(!load(tmp.path()).hide_asleep);
         assert!(load(tmp.path()).claude_usage);
+        assert!(load(tmp.path()).keep_awake);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

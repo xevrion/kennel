@@ -56,13 +56,14 @@ const READOUT: f32 = 52.;
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 6] = [
+pub(super) const SWITCHES: [&str; 7] = [
     "sidebar",
     "asleep",
     "confirm",
     "keep-running",
     "notify",
     "claude-usage",
+    "keep-awake",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -116,6 +117,7 @@ enum Setting {
     Notify,
     ClaudeUsage,
     Agents,
+    KeepAwake,
 }
 
 // One line of the page: where it lives, what it says, and the other words
@@ -212,6 +214,13 @@ const ENTRIES: &[Entry] = &[
         label: "notify when a background tab finishes",
         description: "or when it waits on you. click to jump to it",
         keywords: "notification notifications desktop waiting",
+    },
+    Entry {
+        setting: Setting::KeepAwake,
+        section: Section::Background,
+        label: "keep the computer awake while agents work",
+        description: "it won't suspend while a tab is working. the screen still locks",
+        keywords: "suspend power laptop lid battery inhibit",
     },
     Entry {
         setting: Setting::ClaudeUsage,
@@ -701,6 +710,10 @@ impl Workspace {
             "keep-running" => self.prefs.keep_running = !self.prefs.keep_running,
             "notify" => self.prefs.notify = !self.prefs.notify,
             "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
+            "keep-awake" => {
+                self.prefs.keep_awake = !self.prefs.keep_awake;
+                self.sync_awake(cx);
+            }
             _ => return,
         }
         self.save_prefs();
@@ -1166,6 +1179,10 @@ impl Workspace {
             Setting::ClaudeUsage => {
                 let on = self.prefs.claude_usage;
                 knob(self, "claude-usage", on)
+            }
+            Setting::KeepAwake => {
+                let on = self.prefs.keep_awake;
+                knob(self, "keep-awake", on)
             }
             Setting::SleepIdle => segmented(
                 SleepAfter::ALL.map(|after| {
