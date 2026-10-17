@@ -592,7 +592,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 27);
+        assert_eq!(found("  ").len(), 29);
     }
 
     #[test]
