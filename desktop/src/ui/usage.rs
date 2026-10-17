@@ -202,6 +202,16 @@ impl Workspace {
         }
     }
 
+    // What kennel knows of the limits of the account a tab runs on.
+    pub(super) fn limits_of(&self, tab: &Tab) -> Option<&Limits> {
+        let roots = self.kennel.roots(tab.spec.folder.as_deref());
+        match tab.spec.provider {
+            Provider::Claude => self.claude_limits(&roots.claude),
+            Provider::Codex => self.usage.codex.get(&roots.codex),
+            Provider::Shell => None,
+        }
+    }
+
     // Opens at once; it only fades on the way out (render_popover_exit).
     pub(super) fn render_usage(
         &mut self,

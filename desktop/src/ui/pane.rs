@@ -295,6 +295,7 @@ impl Workspace {
                 };
                 el.child(tab_heading(tab, &self.kennel.home, place, t, cx))
                     .children(self.queue_mark(tab, t, cx))
+                    .children(self.resume_mark(tab, t, cx))
                     .child(self.tab_buttons(tab, t, cx))
             })
             .when(tab.is_none(), |el| el.child(div().flex_1()))

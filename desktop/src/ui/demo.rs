@@ -585,7 +585,46 @@ impl Workspace {
                         let before = self.kennel.by_id(id).map_or(activity, |t| t.activity);
                         self.kennel.set_activity(id, activity);
                         self.prompts_heard(id, before, activity, cx);
+                        self.resume_heard(id, before, activity, cx);
                     }
+                }
+            }
+            // stall=N:MIN stops the tab at place N on the usage limit,
+            // resetting MIN minutes from now; arm=N arms it.
+            "stall" => {
+                let (index, minutes) = arg.split_once(':').unwrap_or((arg, "40"));
+                let id = index
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.tabs.get(i));
+                if let (Some(tab), Ok(minutes)) = (id, minutes.parse::<i64>()) {
+                    let at = crate::usage::now() + minutes * 60;
+                    self.resume
+                        .stalls
+                        .stalled(tab.id, at, self.prefs.auto_continue);
+                    self.schedule_resume(cx);
+                }
+            }
+            "arm" => {
+                if let Some(id) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.tabs.get(i))
+                    .map(|t| t.id)
+                {
+                    self.arm_continue(id, true, cx);
+                }
+            }
+            // read-stall=N reads the screen of the tab at place N for a
+            // limit message now, as the end of a turn does.
+            "read-stall" => {
+                if let Some(id) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.tabs.get(i))
+                    .map(|t| t.id)
+                {
+                    self.read_stall(id, cx);
                 }
             }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),

@@ -19,6 +19,7 @@ use super::motion::Motion;
 use super::new_tab::NewTab;
 use super::onboarding::Guide;
 use super::picker::Picker;
+use super::resume::Resume;
 use super::settings::SettingsPage;
 use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
 use super::switcher::Switcher;
@@ -109,6 +110,8 @@ pub struct Workspace {
     pub(super) next_task: Option<String>,
     // Messages queued for when an agent is free (composer.rs).
     pub(super) prompts: Prompts,
+    // Tabs stopped on the usage limit, to continue (resume.rs).
+    pub(super) resume: Resume,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -187,6 +190,7 @@ impl Workspace {
             help_cursor: None,
             next_task: None,
             prompts: Prompts::default(),
+            resume: Resume::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,

@@ -264,6 +264,10 @@ pub struct Prefs {
     // A file from before this field is someone who knows kennel already.
     #[serde(default = "Onboarding::veteran")]
     pub onboarding: Onboarding,
+    // Whether every tab that stops on the plan's usage limit gets
+    // "continue" typed in once the limit resets (see resume_at.rs), instead
+    // of only the ones you ask it for.
+    pub auto_continue: bool,
 }
 
 impl Default for Prefs {
@@ -288,6 +292,7 @@ impl Default for Prefs {
             claude_usage: true,
             tray: true,
             onboarding: Onboarding::fresh(),
+            auto_continue: false,
         }
     }
 }
@@ -336,6 +341,7 @@ mod tests {
             hide_asleep: true,
             claude_usage: false,
             tray: false,
+            auto_continue: true,
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
@@ -352,6 +358,7 @@ mod tests {
         assert!(!load(tmp.path()).hide_asleep);
         assert!(load(tmp.path()).claude_usage);
         assert!(load(tmp.path()).tray);
+        assert!(!load(tmp.path()).auto_continue);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

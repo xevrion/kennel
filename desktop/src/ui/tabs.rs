@@ -75,6 +75,7 @@ impl Workspace {
                 }
                 if let Some(before) = before {
                     self.prompts_heard(id, before, *activity, cx);
+                    self.resume_heard(id, before, *activity, cx);
                 }
             }
             // Every key typed lands here, so it redraws nothing unless a
@@ -86,6 +87,7 @@ impl Workspace {
             }
             TerminalEvent::Exited { code, last_lines } => {
                 self.prompts_stopped(id, false, cx);
+                self.resume_stopped(id, cx);
                 self.kennel.exited(id, *code, last_lines.clone());
                 // Only the active tab's exit moves focus (to its card). Any
                 // other tab's would pull focus out of the find bar, and the
@@ -219,6 +221,7 @@ impl Workspace {
         if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.running()) {
             tab.stop();
             self.prompts_stopped(id, false, cx);
+            self.resume_stopped(id, cx);
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -229,6 +232,7 @@ impl Workspace {
             return;
         };
         self.prompts_stopped(id, true, cx);
+        self.resume_stopped(id, cx);
         match self.kennel.remember_closed(&tab) {
             Ok(()) => {
                 let undo = self.kennel.closed.first().map(|closed| Act::Reopen {

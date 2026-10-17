@@ -8,11 +8,13 @@ mod prefs;
 mod procs;
 mod pty;
 mod queue;
+mod resume_at;
 mod statusline;
 mod terminal;
 mod tray;
 mod ui;
 mod usage;
+mod wake_watch;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

@@ -1,0 +1,229 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
+use futures_lite::StreamExt;
+use gpui_kit::*;
+use kennel::launch;
+use kennel::term::Activity;
+use kennel::text::fit;
+
+use super::composer::mark_chip;
+use super::controls::{TOOLTIP_DELAY, tooltip};
+use super::theme::Tokens;
+use super::workspace::Workspace;
+use crate::app::Tab;
+use crate::resume_at::{self, CONTINUE, Seen, Stalls};
+use crate::usage;
+use crate::wake_watch;
+
+// After a turn ends, the screen is read this much later: the limit message
+// can arrive after the report that the turn is over.
+const SETTLE: Duration = Duration::from_millis(600);
+// The screen rows read for a limit message.
+const SCREEN_ROWS: usize = 30;
+
+// The tabs stopped on the plan's usage limit (see resume_at.rs), and the
+// one timer for the next armed reset.
+#[derive(Default)]
+pub struct Resume {
+    pub stalls: Stalls,
+    // None while nothing is armed, so an idle kennel never wakes for it.
+    timer: Option<Task<()>>,
+    // Listens for the machine waking from sleep while the timer is set.
+    wakes: Option<Task<()>>,
+    // Screen reads waiting for a turn's last output, by tab.
+    checks: HashMap<u64, Task<()>>,
+}
+
+impl Workspace {
+    // A tab's agent went from `before` to `after`. Working again means the
+    // stop is over, by kennel's hand, yours or the agent's own; a claude or
+    // codex turn that ends gets its screen read for the limit.
+    pub(super) fn resume_heard(
+        &mut self,
+        id: u64,
+        before: Activity,
+        after: Activity,
+        cx: &mut Context<Workspace>,
+    ) {
+        if after == Activity::Working && self.resume.stalls.clear(id) {
+            self.schedule_resume(cx);
+        }
+        let takes = self
+            .kennel
+            .by_id(id)
+            .is_some_and(|t| launch::takes_task(&t.spec));
+        if after == Activity::Idle && before != Activity::Idle && takes {
+            self.check_screen(id, cx);
+        }
+    }
+
+    // The tab closed, slept or exited: there is nothing to continue.
+    pub(super) fn resume_stopped(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        self.resume.checks.remove(&id);
+        if self.resume.stalls.clear(id) {
+            self.schedule_resume(cx);
+        }
+    }
+
+    fn check_screen(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SETTLE).await;
+            let _ = this.update(cx, |this, cx| {
+                this.resume.checks.remove(&id);
+                this.read_stall(id, cx);
+            });
+        });
+        self.resume.checks.insert(id, task);
+    }
+
+    // The time comes from the limit message itself, else from the usage
+    // limits kennel knows for the tab's account. Without either there is
+    // nothing to offer.
+    pub(super) fn read_stall(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        let Some(view) = tab.view() else {
+            return;
+        };
+        if tab.activity != Activity::Idle {
+            return;
+        }
+        let now = usage::now();
+        let lines = view.read(cx).last_lines(SCREEN_ROWS);
+        let resets_at = match resume_at::read_screen(&lines, now) {
+            Seen::Limit(at) => at.or_else(|| {
+                let limits = self.limits_of(tab)?;
+                resume_at::exhausted(limits, now)
+            }),
+            Seen::Nothing | Seen::WaitsItself => None,
+        };
+        let Some(resets_at) = resets_at else {
+            return;
+        };
+        self.resume
+            .stalls
+            .stalled(id, resets_at, self.prefs.auto_continue);
+        self.schedule_resume(cx);
+        cx.notify();
+    }
+
+    // Arms or disarms "continue at" for a stalled tab.
+    pub(super) fn arm_continue(&mut self, id: u64, armed: bool, cx: &mut Context<Workspace>) {
+        if self.resume.stalls.arm(id, armed) {
+            self.schedule_resume(cx);
+            cx.notify();
+        }
+    }
+
+    // One timer for the earliest armed reset, replaced whenever that
+    // changes. It checks the wall clock when it fires, so one that fires
+    // late, after a laptop slept through the time, still does its work then.
+    pub(super) fn schedule_resume(&mut self, cx: &mut Context<Workspace>) {
+        self.resume.timer = self.resume.stalls.next().map(|at| {
+            let wait = Duration::from_secs((at - usage::now()).max(0) as u64);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |this, cx| this.continue_due(cx));
+            })
+        });
+        match (&self.resume.timer, &self.resume.wakes) {
+            (Some(_), None) => self.resume.wakes = Some(Self::watch_wakes(cx)),
+            (None, Some(_)) => self.resume.wakes = None,
+            _ => {}
+        }
+    }
+
+    // A timer counts only the time the machine is awake, so after a sleep
+    // the clock is looked at again: what came due goes in now, and the
+    // timer is set afresh for the rest.
+    fn watch_wakes(cx: &mut Context<Workspace>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let Ok(mut wakes) = wake_watch::wakes().await else {
+                return;
+            };
+            while let Some(message) = wakes.next().await {
+                if !message.as_ref().is_ok_and(wake_watch::woke) {
+                    continue;
+                }
+                if this.update(cx, |this, cx| this.continue_due(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    // Types "continue" into each armed tab whose limit has reset, if it is
+    // still idle; one that went on by itself, or waits on you, is left alone.
+    fn continue_due(&mut self, cx: &mut Context<Workspace>) {
+        let due = self.resume.stalls.due(usage::now());
+        let mut continued = Vec::new();
+        for id in due {
+            let Some(tab) = self.kennel.by_id(id) else {
+                continue;
+            };
+            let Some(view) = tab.view().cloned() else {
+                continue;
+            };
+            if tab.activity != Activity::Idle {
+                continue;
+            }
+            continued.push(fit(&tab.name(), 24));
+            view.update(cx, |view, cx| view.send_message(CONTINUE, cx));
+        }
+        match continued.as_slice() {
+            [] => {}
+            [one] => self.done(format!("limit reset, continued {one}"), cx),
+            many => self.done(format!("limit reset, continued {} tabs", many.len()), cx),
+        }
+        self.schedule_resume(cx);
+        cx.notify();
+    }
+
+    // In the pane header of a stalled tab: "continue at 3:40pm" offers it,
+    // "continues at 3:40pm" in the accent says it is armed. Either click
+    // flips it.
+    pub(super) fn resume_mark(
+        &self,
+        tab: &Tab,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Option<Stateful<Div>> {
+        let stall = self.resume.stalls.get(tab.id).filter(|_| tab.running())?;
+        let (id, armed) = (tab.id, stall.armed);
+        let at = resume_at::clock_label(stall.resets_at, usage::now());
+        let (text, tip) = if armed {
+            (
+                format!("continues at {at}"),
+                "kennel types continue then, if it is still stopped. click to cancel".to_string(),
+            )
+        } else {
+            let label = tab.spec.label();
+            (
+                format!("continue at {at}"),
+                format!(
+                    "{label} stopped at its usage limit. click and kennel types continue once it resets"
+                ),
+            )
+        };
+        Some(
+            mark_chip("continue-mark", text, armed, t)
+                .tooltip(tooltip(tip, None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(cx.listener(move |this, _, _, cx| this.arm_continue(id, !armed, cx))),
+        )
+    }
+
+    // On a stalled tab's row: "limit", or when an armed one continues.
+    pub(super) fn resume_row_mark(&self, tab: &Tab) -> Option<String> {
+        let stall = self.resume.stalls.get(tab.id).filter(|_| tab.running())?;
+        Some(match stall.armed {
+            true => format!(
+                "at {}",
+                resume_at::clock_label(stall.resets_at, usage::now())
+            ),
+            false => "limit".into(),
+        })
+    }
+}

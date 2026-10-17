@@ -322,12 +322,13 @@ impl Workspace {
         )
     }
 
-    // On a row's second line, after the path: "queued".
+    // On a row's second line, after the path: "queued", else a limit stop.
     pub(super) fn prompt_row_mark(&self, tab: &Tab) -> Option<String> {
         self.prompts
             .queue
             .queued(tab.id)
             .map(|_| "queued".to_string())
+            .or_else(|| self.resume_row_mark(tab))
     }
 }
 

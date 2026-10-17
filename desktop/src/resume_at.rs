@@ -1,0 +1,469 @@
+use std::collections::HashMap;
+
+use crate::usage::Limits;
+
+// "Continue when the limit resets": a claude or codex tab whose turn ended
+// on the plan's usage limit is stalled until the limit resets. Armed (by a
+// click, or by the setting for every stalled tab), kennel types "continue"
+// into it a little after that time, if it is still sitting there idle.
+//
+// What the agent printed is read from its screen when its turn ends; the
+// time comes from the same line ("resets 3:40pm", "try again at 3:40 PM"),
+// or else from the usage limits kennel knows for the account.
+
+// What is typed in once the limit has reset.
+pub const CONTINUE: &str = "continue";
+// How long after the reset time it goes in: the plan's clock and this
+// machine's may be a little apart.
+pub const GRACE: i64 = 30;
+// How far up the screen the limit message may be: claude's input box and
+// footer sit under it. Further up it is an old one, from an earlier turn.
+const LINES: usize = 14;
+// A limit window at this many percent is used up; the CLIs round.
+const USED_UP: f64 = 99.5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stall {
+    // Unix seconds.
+    pub resets_at: i64,
+    pub armed: bool,
+}
+
+// What the end of a turn left on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seen {
+    Nothing,
+    // The limit message, with the reset time it gave if it gave one that
+    // is still ahead.
+    Limit(Option<i64>),
+    // The agent waits for the reset itself (claude can), so kennel stays
+    // out of it.
+    WaitsItself,
+}
+
+// Reads the last lines of a tab's screen, oldest first, at `now`.
+pub fn read_screen(lines: &[String], now: i64) -> Seen {
+    let start = lines.len().saturating_sub(LINES);
+    let lines = &lines[start..];
+    let lower: Vec<String> = lines.iter().map(|l| l.to_lowercase()).collect();
+    if lower.iter().any(|l| waits_itself(l)) {
+        return Seen::WaitsItself;
+    }
+    let Some(at) = lower.iter().rposition(|l| limit_hit(l)) else {
+        return Seen::Nothing;
+    };
+    // The time may have wrapped onto the next row.
+    let mut text = lines[at].clone();
+    if let Some(next) = lines.get(at + 1) {
+        text.push(' ');
+        text.push_str(next.trim());
+    }
+    Seen::Limit(reset_time(&text, now).filter(|&t| t > now))
+}
+
+fn limit_hit(line: &str) -> bool {
+    if line.contains("context") || line.contains("close to") {
+        return false;
+    }
+    (line.contains("hit your") && line.contains("limit"))
+        || line.contains("usage limit reached")
+        || line.contains("session limit reached")
+        || line.contains("weekly limit reached")
+        || line.contains("5-hour limit reached")
+}
+
+fn waits_itself(line: &str) -> bool {
+    line.contains("continue automatically")
+        || line.contains("continues automatically")
+        || line.contains("continuing shortly")
+}
+
+// The time after "resets", "reset at" or "try again at" in `text`, read in
+// local time: "3pm", "3:40pm", "3:40 PM", "15:40", optionally after a date
+// ("Oct 20, 2pm", "Oct 20th, 2026 3:40 PM"). A time without a date that has
+// passed today is tomorrow's.
+pub fn reset_time(text: &str, now: i64) -> Option<i64> {
+    let lower = text.to_lowercase();
+    let after = ["resets at ", "reset at ", "resets ", "try again at "]
+        .iter()
+        .find_map(|key| lower.find(key).map(|i| i + key.len()))?;
+    let words: Vec<String> = lower[after..]
+        .split_whitespace()
+        .take(6)
+        .map(|w| w.trim_matches(|c: char| "(),.·∙".contains(c)).to_string())
+        .collect();
+    let mut words = words.iter().map(String::as_str).peekable();
+    let today = local(now)?;
+    let mut date = None;
+    if let Some(month) = words.peek().and_then(|w| month(w)) {
+        words.next();
+        let day = words.next().and_then(day)?;
+        let mut year = today.year;
+        if let Some(y) = words
+            .peek()
+            .and_then(|w| w.parse::<i32>().ok())
+            .filter(|y| *y > 1999)
+        {
+            words.next();
+            year = y;
+        }
+        date = Some((year, month, day));
+    }
+    if words.peek() == Some(&"at") {
+        words.next();
+    }
+    let (mut hour, minute, meridiem) = clock(words.next()?)?;
+    let meridiem = meridiem.or_else(|| words.next().and_then(am_pm));
+    match meridiem {
+        Some(pm) if (1..=12).contains(&hour) => hour = hour % 12 + if pm { 12 } else { 0 },
+        Some(_) => return None,
+        None if hour > 23 => return None,
+        None => {}
+    }
+    match date {
+        Some((year, month, day)) => {
+            let mut at = to_unix(year, month, day, hour, minute)?;
+            // "Jan 2" read in late December is next year's.
+            if at < now - 86_400 && year == today.year {
+                at = to_unix(year + 1, month, day, hour, minute)?;
+            }
+            Some(at)
+        }
+        None => {
+            let at = to_unix(today.year, today.month, today.day, hour, minute)?;
+            if at <= now - 60 {
+                to_unix(today.year, today.month, today.day + 1, hour, minute)
+            } else {
+                Some(at)
+            }
+        }
+    }
+}
+
+// "3pm" (3, 0, Some(true)), "3:40" (3, 40, None), "15:40pm" fails later.
+fn clock(word: &str) -> Option<(i32, i32, Option<bool>)> {
+    let (digits, meridiem) = match word.strip_suffix("pm").or(word.strip_suffix("p.m")) {
+        Some(rest) => (rest, Some(true)),
+        None => match word.strip_suffix("am").or(word.strip_suffix("a.m")) {
+            Some(rest) => (rest, Some(false)),
+            None => (word, None),
+        },
+    };
+    let (hour, minute) = match digits.split_once(':') {
+        Some((h, m)) if m.len() == 2 => (h.parse().ok()?, m.parse().ok()?),
+        Some(_) => return None,
+        None => (digits.parse().ok()?, 0),
+    };
+    (minute < 60).then_some((hour, minute, meridiem))
+}
+
+fn am_pm(word: &str) -> Option<bool> {
+    match word {
+        "pm" | "p.m" => Some(true),
+        "am" | "a.m" => Some(false),
+        _ => None,
+    }
+}
+
+const MONTHS: [&str; 12] = [
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+];
+
+// 1 to 12.
+fn month(word: &str) -> Option<i32> {
+    if word.len() < 3 {
+        return None;
+    }
+    MONTHS
+        .iter()
+        .position(|m| word.starts_with(m))
+        .map(|i| i as i32 + 1)
+}
+
+fn day(word: &str) -> Option<i32> {
+    let digits = word.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    digits.parse().ok().filter(|d| (1..=31).contains(d))
+}
+
+// A moment as this machine's clock shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Local {
+    pub year: i32,
+    // 1 to 12.
+    pub month: i32,
+    pub day: i32,
+    pub hour: i32,
+    pub minute: i32,
+    // 0 is Sunday.
+    pub weekday: i32,
+}
+
+pub fn local(unix: i64) -> Option<Local> {
+    let time: libc::time_t = unix;
+    // SAFETY: localtime_r only writes the tm it is given.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let done = unsafe { libc::localtime_r(&time, &mut tm) };
+    (!done.is_null()).then_some(Local {
+        year: tm.tm_year + 1900,
+        month: tm.tm_mon + 1,
+        day: tm.tm_mday,
+        hour: tm.tm_hour,
+        minute: tm.tm_min,
+        weekday: tm.tm_wday,
+    })
+}
+
+// Local date and time to unix seconds; a day past the month's end rolls
+// over, as mktime does.
+pub fn to_unix(year: i32, month: i32, day: i32, hour: i32, minute: i32) -> Option<i64> {
+    // SAFETY: mktime reads and normalizes the tm it is given.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    tm.tm_year = year - 1900;
+    tm.tm_mon = month - 1;
+    tm.tm_mday = day;
+    tm.tm_hour = hour;
+    tm.tm_min = minute;
+    tm.tm_isdst = -1;
+    let at = unsafe { libc::mktime(&mut tm) };
+    (at != -1).then_some(at)
+}
+
+// When the account can work again by its usage limits: the latest reset of
+// the windows used up, if one is and its reset is still ahead.
+pub fn exhausted(limits: &Limits, now: i64) -> Option<i64> {
+    limits
+        .limits
+        .iter()
+        .filter(|l| l.window.used >= USED_UP)
+        .filter_map(|l| l.window.resets_at)
+        .filter(|&at| at > now)
+        .max()
+}
+
+// "3:40pm", "3pm", or "tue 3pm" when it isn't today.
+pub fn clock_label(at: i64, now: i64) -> String {
+    let (Some(when), Some(today)) = (local(at), local(now)) else {
+        return String::new();
+    };
+    let hour = match when.hour % 12 {
+        0 => 12,
+        h => h,
+    };
+    let half = if when.hour < 12 { "am" } else { "pm" };
+    let time = match when.minute {
+        0 => format!("{hour}{half}"),
+        m => format!("{hour}:{m:02}{half}"),
+    };
+    if (when.year, when.month, when.day) == (today.year, today.month, today.day) {
+        return time;
+    }
+    let days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    format!("{} {time}", days[when.weekday.rem_euclid(7) as usize])
+}
+
+// The stalled tabs, by id.
+#[derive(Default)]
+pub struct Stalls {
+    stalls: HashMap<u64, Stall>,
+}
+
+impl Stalls {
+    pub fn get(&self, tab: u64) -> Option<Stall> {
+        self.stalls.get(&tab).copied()
+    }
+
+    pub fn stalled(&mut self, tab: u64, resets_at: i64, armed: bool) {
+        self.stalls.insert(tab, Stall { resets_at, armed });
+    }
+
+    // Returns whether the tab was stalled at all.
+    pub fn arm(&mut self, tab: u64, armed: bool) -> bool {
+        match self.stalls.get_mut(&tab) {
+            Some(stall) => {
+                stall.armed = armed;
+                true
+            }
+            None => false,
+        }
+    }
+
+    // The tab moved on (it works again, slept, closed): nothing to do.
+    pub fn clear(&mut self, tab: u64) -> bool {
+        self.stalls.remove(&tab).is_some()
+    }
+
+    // When the next armed tab is due, in unix seconds.
+    pub fn next(&self) -> Option<i64> {
+        self.stalls
+            .values()
+            .filter(|s| s.armed)
+            .map(|s| s.resets_at + GRACE)
+            .min()
+    }
+
+    // The armed tabs due at `now`, taken off the list.
+    pub fn due(&mut self, now: i64) -> Vec<u64> {
+        let mut due: Vec<u64> = self
+            .stalls
+            .iter()
+            .filter(|(_, s)| s.armed && s.resets_at + GRACE <= now)
+            .map(|(id, _)| *id)
+            .collect();
+        due.sort_unstable();
+        for id in &due {
+            self.stalls.remove(id);
+        }
+        due
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Noon on a fixed day, in whatever zone the tests run in.
+    fn noon() -> i64 {
+        to_unix(2026, 10, 18, 12, 0).unwrap()
+    }
+
+    fn at(day: i32, hour: i32, minute: i32) -> Option<i64> {
+        to_unix(2026, 10, day, hour, minute)
+    }
+
+    fn lines(text: &[&str]) -> Vec<String> {
+        text.iter().map(|l| l.to_string()).collect()
+    }
+
+    #[test]
+    fn claude_and_codex_times() {
+        let now = noon();
+        let read = |text: &str| reset_time(text, now);
+        assert_eq!(
+            read("You've hit your session limit · resets 3:40pm (Asia/Calcutta)"),
+            at(18, 15, 40)
+        );
+        assert_eq!(
+            read("You've hit your session limit · resets 3pm"),
+            at(18, 15, 0)
+        );
+        assert_eq!(read("5-hour limit reached ∙ resets 12am"), at(19, 0, 0));
+        assert_eq!(
+            read("You've hit your weekly limit · resets Oct 20, 2pm (Europe/Berlin)"),
+            at(20, 14, 0)
+        );
+        assert_eq!(
+            read("You've hit your usage limit. Upgrade to Plus or try again at 3:40 PM."),
+            at(18, 15, 40)
+        );
+        assert_eq!(
+            read("You've hit your usage limit. Try again at Oct 21st, 2026 9:05 AM."),
+            at(21, 9, 5)
+        );
+        assert_eq!(read("Your limit will reset at 15:40."), at(18, 15, 40));
+        // Earlier today means tomorrow.
+        assert_eq!(read("resets 9am"), at(19, 9, 0));
+        assert_eq!(read("resets soon"), None);
+        assert_eq!(read("resets 13pm"), None);
+        assert_eq!(read("nothing here"), None);
+    }
+
+    #[test]
+    fn the_screen_says_stalled() {
+        let now = noon();
+        let screen = lines(&[
+            "> refactor the parser",
+            "",
+            "  ⎿  You've hit your session limit · resets 3:40pm",
+            "     (Asia/Calcutta)",
+            "",
+            "╭──────────────────────╮",
+            "│ >                    │",
+            "╰──────────────────────╯",
+        ]);
+        assert_eq!(read_screen(&screen, now), Seen::Limit(at(18, 15, 40)));
+        // The time wrapped onto the next row.
+        let wrapped = lines(&[
+            "■ You've hit your usage limit. Upgrade or try",
+            "again at 3:40 PM.",
+        ]);
+        assert_eq!(read_screen(&wrapped, now), Seen::Limit(at(18, 15, 40)));
+        // An old message whose time has passed says when, not that.
+        let old = lines(&["You've hit your usage limit. try again at Oct 17th, 2026 3:40 PM."]);
+        assert_eq!(read_screen(&old, now), Seen::Limit(None));
+    }
+
+    #[test]
+    fn other_screens_are_not_stalls() {
+        let now = noon();
+        let plain = lines(&["all tests pass", "> "]);
+        assert_eq!(read_screen(&plain, now), Seen::Nothing);
+        let near = lines(&["You're close to your session limit · resets 3pm"]);
+        assert_eq!(read_screen(&near, now), Seen::Nothing);
+        let context = lines(&["Context limit reached · /compact or /clear to continue"]);
+        assert_eq!(read_screen(&context, now), Seen::Nothing);
+        let waiting = lines(&[
+            "You've hit your session limit · resets 3pm",
+            "Wait here, then continue automatically at 3pm",
+        ]);
+        assert_eq!(read_screen(&waiting, now), Seen::WaitsItself);
+        // Far up the screen it is from an earlier turn.
+        let mut far = lines(&["You've hit your session limit · resets 3pm"]);
+        far.extend((0..LINES).map(|i| format!("line {i}")));
+        assert_eq!(read_screen(&far, now), Seen::Nothing);
+    }
+
+    #[test]
+    fn labels_read_like_the_agents() {
+        let now = noon();
+        assert_eq!(clock_label(at(18, 15, 40).unwrap(), now), "3:40pm");
+        assert_eq!(clock_label(at(18, 15, 0).unwrap(), now), "3pm");
+        assert_eq!(clock_label(at(18, 0, 5).unwrap(), now), "12:05am");
+        // Oct 20 2026 is a Tuesday.
+        assert_eq!(clock_label(at(20, 14, 0).unwrap(), now), "tue 2pm");
+    }
+
+    #[test]
+    fn the_usage_limits_say_when_too() {
+        use crate::usage::{Limit, Window};
+        let limit = |name: &str, used: f64, resets_at: Option<i64>| Limit {
+            name: name.into(),
+            window: Window { used, resets_at },
+        };
+        let mut limits = Limits {
+            limits: vec![
+                limit("5 h", 100., Some(500)),
+                limit("weekly", 40., Some(900)),
+            ],
+            as_of: 0,
+            plan: None,
+            stale: false,
+        };
+        assert_eq!(exhausted(&limits, 100), Some(500));
+        // Both used up: the later one is when work can go on.
+        limits.limits[1].window.used = 100.;
+        assert_eq!(exhausted(&limits, 100), Some(900));
+        // Past resets and windows with room say nothing.
+        assert_eq!(exhausted(&limits, 1000), None);
+        limits.limits = vec![limit("5 h", 80., Some(500)), limit("weekly", 100., None)];
+        assert_eq!(exhausted(&limits, 100), None);
+    }
+
+    #[test]
+    fn armed_tabs_come_due_once() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, false);
+        stalls.stalled(2, 200, true);
+        assert_eq!(stalls.next(), Some(200 + GRACE));
+        assert!(stalls.arm(1, true));
+        assert!(!stalls.arm(9, true));
+        assert_eq!(stalls.next(), Some(100 + GRACE));
+        assert!(stalls.due(100).is_empty());
+        assert_eq!(stalls.due(100 + GRACE), [1]);
+        assert_eq!(stalls.due(1000), [2]);
+        assert_eq!(stalls.next(), None);
+        stalls.stalled(3, 100, false);
+        assert!(stalls.due(1000).is_empty());
+        assert!(stalls.clear(3));
+        assert!(!stalls.clear(3));
+    }
+}

@@ -29,6 +29,7 @@ mod overlay;
 mod palettes;
 mod pane;
 mod picker;
+mod resume;
 mod settings;
 mod sidebar;
 mod spring;

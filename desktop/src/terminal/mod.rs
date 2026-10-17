@@ -459,6 +459,11 @@ impl TerminalView {
         .detach();
     }
 
+    // The bottom of the screen as text, for what an agent said last.
+    pub fn last_lines(&self, n: usize) -> Vec<String> {
+        self.screen.last_lines(n)
+    }
+
     fn paste_text(&mut self, text: &str, cx: &mut Context<TerminalView>) {
         let bytes = keys::paste(text, self.screen.modes().bracketed_paste);
         self.input(bytes, cx);
