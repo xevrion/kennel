@@ -21,6 +21,8 @@ use crate::notify::News;
 pub struct Minute {
     due: Option<Instant>,
     _task: Option<Task<()>>,
+    // sync_awake's own look ahead, for when the working tabs go quiet.
+    awake: Option<Task<()>>,
 }
 
 impl Workspace {
@@ -88,23 +90,53 @@ impl Workspace {
 
     // Holds the machine awake exactly while some tab's agent works and the
     // setting is on (awake.rs). Called whenever a tab's activity may have
-    // changed: a status report, an exit, a sleep, a close.
+    // changed: a status report, an exit, a sleep, a close, and each minute
+    // the rows' timers turn over.
     pub(super) fn sync_awake(&mut self, cx: &mut Context<Workspace>) {
-        let working = self
+        let now = Instant::now();
+        // A tab stuck at "working" (an agent killed mid-turn, a hung one)
+        // stops counting once it has been quiet a while.
+        let last = self
             .kennel
             .tabs
             .iter()
-            .any(|tab| tab.running() && tab.activity == Activity::Working);
-        if self.awake.want(self.prefs.keep_awake && working) != Step::Ask {
+            .filter(|tab| tab.activity == Activity::Working)
+            .filter_map(|tab| tab.view())
+            .map(|view| view.read(cx).last_output())
+            .filter(|at| now.saturating_duration_since(*at) < awake::QUIET)
+            .max();
+        let want = self.prefs.keep_awake && last.is_some();
+        // Looks again when the last of them would go quiet, so the lock goes
+        // even with the window closed and nothing else happening.
+        match last.filter(|_| want) {
+            Some(last) if self.minute.awake.is_none() => {
+                let due = last + awake::QUIET;
+                self.minute.awake = Some(cx.spawn(async move |this, cx| {
+                    let wait = due.saturating_duration_since(Instant::now());
+                    cx.background_executor().timer(wait).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.minute.awake = None;
+                        this.sync_awake(cx);
+                    });
+                }));
+            }
+            Some(_) => {}
+            None => self.minute.awake = None,
+        }
+        if self.awake.want(want) != Step::Ask {
             return;
         }
         cx.spawn(async move |this, cx| {
             let lock = awake::inhibit().await;
-            let _ = this.update(cx, |this, _| {
-                if let Err(err) = &lock {
-                    eprintln!("kennel-desktop: could not keep the machine awake: {err}");
+            let _ = this.update(cx, |this, _| match lock {
+                Ok(lock) => this.awake.answered(Some(lock)),
+                Err(err) => {
+                    let hopeless = awake::hopeless(&err);
+                    if this.awake.failed(hopeless) {
+                        let more = if hopeless { "; not asking again" } else { "" };
+                        eprintln!("kennel-desktop: could not keep the machine awake: {err}{more}");
+                    }
                 }
-                this.awake.answered(lock.ok());
             });
         })
         .detach();
@@ -135,6 +167,8 @@ impl Workspace {
                 cx.background_executor().timer(wait).await;
                 let _ = this.update(cx, |this, cx| {
                     this.minute.due = None;
+                    // A quiet tab that started printing again counts again.
+                    this.sync_awake(cx);
                     cx.notify();
                 });
             })
