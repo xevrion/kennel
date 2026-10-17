@@ -133,6 +133,9 @@ pub struct Fx {
     pub locate: Option<(TabId, Instant)>,
     // When the first-run welcome appeared, while its chunks arrive.
     pub welcome: Option<Instant>,
+    // The welcome's recent sessions, when the scan brings them after the
+    // welcome is already up: they fade in where they land.
+    pub recent: Presence,
     calm: bool,
 }
 
@@ -146,6 +149,7 @@ impl Fx {
             pulses: HashMap::new(),
             locate: None,
             welcome: None,
+            recent: Presence::new(0., 0.),
             calm: false,
         }
     }
@@ -156,6 +160,7 @@ impl Fx {
         self.calm = calm;
         self.overlay.step(dt);
         self.popover.step(dt);
+        self.recent.step(dt);
         for (_, toast) in &mut self.toasts {
             toast.step(dt);
         }
@@ -177,6 +182,7 @@ impl Fx {
     pub fn moving(&self) -> bool {
         self.overlay.moving()
             || self.popover.moving()
+            || self.recent.moving()
             || self.toasts.iter().any(|(_, toast)| toast.moving())
             || self.knobs.values().any(|knob| !knob.is_settled())
             || !self.pulses.is_empty()

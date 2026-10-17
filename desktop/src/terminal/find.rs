@@ -13,10 +13,17 @@ use gpui_kit::*;
 use kennel::term::{FIND_LIMIT, Match, SCROLLBACK, find_query};
 
 use super::TerminalView;
-use crate::ui::controls::{bare_input, icon, icon_button};
-use crate::ui::theme::{self, MONO};
+use crate::ui::controls::{
+    TOOLTIP_DELAY, bare_input, icon, icon_button, input_frame, popover_surface, tooltip,
+};
+use crate::ui::style::{H_ICON_BUTTON, S8, S12, Type, TypeExt};
+use crate::ui::theme;
 
 pub const FIND_CONTEXT: &str = "Find";
+
+// The query field's width, and the counter's: "no matches" in mono.
+const FIELD: f32 = 220.;
+const COUNTER: f32 = 84.;
 
 gpui_kit::actions!(terminal, [OpenFind, FindOlder, FindNewer, CloseFind]);
 
@@ -242,73 +249,109 @@ impl TerminalView {
         )
     }
 
-    // Sits over the terminal's top right corner, where the scrollback badge
-    // goes; the badge hides while the bar is open.
-    pub(super) fn render_find(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    // Floats 8 px under the header and 12 px in from the right, over where
+    // the scrollback badge goes; the badge hides while the bar is open. It
+    // opens and closes at once, like everything a key opens.
+    pub(super) fn render_find(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let find = self.find.as_ref()?;
         let t = theme::tokens(cx).clone();
         let query = find.input.read(cx).value();
-        let count = count(find.current, find.matches.len());
+        let focused = find.input.focus_handle(cx).is_focused(window);
         let nothing = !query.is_empty() && find.matches.is_empty();
-        let bar = div()
+        let count = if nothing {
+            "no matches".to_string()
+        } else if query.is_empty() {
+            String::new()
+        } else {
+            count(find.current, find.matches.len())
+        };
+        // With nothing to step through the arrows go quiet and do nothing.
+        let can_step = !find.matches.is_empty();
+        let step = |id: &'static str, path: &'static str, label: &'static str, keys, older| {
+            if !can_step {
+                return div()
+                    .id(id)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(H_ICON_BUTTON + 4.))
+                    .child(icon(path, 14., t.text_disabled));
+            }
+            icon_button(id, path, &t)
+                .tooltip(tooltip(label, Some(keys)))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(cx.listener(move |this, _, _, cx| this.step_find(older, cx)))
+        };
+        let older = step(
+            "find-older",
+            "icons/arrow-up.svg",
+            "older match",
+            "enter",
+            true,
+        );
+        let newer = step(
+            "find-newer",
+            "icons/arrow-down.svg",
+            "newer match",
+            "shift+enter",
+            false,
+        );
+        let close = icon_button("find-close", IconName::Close.path(), &t)
+            .tooltip(tooltip("close", Some("esc")))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(|this, _, window, cx| this.close_find(&CloseFind, window, cx)));
+        let bar = popover_surface(&t)
             .id("find")
             .key_context(FIND_CONTEXT)
             .absolute()
-            .top(px(8.))
-            .right(px(8.))
+            .top(px(S8))
+            .right(px(S12))
             .occlude()
-            .flex()
+            .flex_row()
             .items_center()
-            .gap(px(6.))
-            .w(px(320.))
+            // 4 px from the outer edge to the field, counting the border.
             .h(px(36.))
-            .pl(px(10.))
-            .pr(px(6.))
-            .bg(t.bg_elevated)
-            .border_1()
-            .border_color(t.border)
-            .rounded(px(8.))
-            .shadow(t.popover_shadow())
+            .p(px(3.))
             .on_action(cx.listener(TerminalView::open_find))
             .on_action(cx.listener(TerminalView::close_find))
             .on_action(cx.listener(TerminalView::find_older))
             .on_action(cx.listener(TerminalView::find_newer))
-            .child(icon(IconName::Search.path(), 14., t.text_muted))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(bare_input(&find.input, 13., 20.)),
+                // The accent edge says it has focus; the glow would crowd
+                // the bar's own edge 4 px away.
+                input_frame(&t, focused)
+                    .shadow(Vec::new())
+                    .w(px(FIELD))
+                    .h(px(28.))
+                    .px(px(S8))
+                    .child(icon(IconName::Search.path(), 14., t.text_muted))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(bare_input(&find.input, 13., 18.)),
+                    ),
             )
+            // Wide enough for "no matches", so stepping never moves the
+            // buttons, and set against them.
             .child(
                 div()
                     .flex_none()
-                    .font_family(MONO)
-                    .text_size(px(12.))
-                    .text_color(if nothing { t.danger } else { t.text_muted })
+                    .w(px(COUNTER))
+                    .pr(px(S8))
+                    .text_right()
+                    .typ(Type::Mono)
+                    .text_color(if nothing { t.danger_text } else { t.text_muted })
                     .child(count),
             )
-            .child(
-                icon_button("find-older", IconName::ChevronUp.path(), &t).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.step_find(true, cx);
-                    },
-                )),
-            )
-            .child(
-                icon_button("find-newer", IconName::ChevronDown.path(), &t).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.step_find(false, cx);
-                    },
-                )),
-            )
-            .child(
-                icon_button("find-close", IconName::Close.path(), &t).on_click(cx.listener(
-                    |this, _, window, cx| {
-                        this.close_find(&CloseFind, window, cx);
-                    },
-                )),
-            );
+            .child(older)
+            .child(newer)
+            .child(close);
         Some(bar.into_any_element())
     }
 }

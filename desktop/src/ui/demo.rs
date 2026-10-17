@@ -12,6 +12,9 @@ use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Status};
 use crate::prefs::{AccentChoice, ThemeChoice};
 
+// The drop-over step's switch, read by the pane.
+pub static DROP_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 // Debug builds only: KENNEL_DEMO=help,toast and so on opens the window in a
 // given state. Screenshots in a headless compositor use it to reach states
 // that need input the compositor cannot deliver.
@@ -357,6 +360,9 @@ impl Workspace {
                     self.fx.locate = Some((tab.id, std::time::Instant::now()));
                 }
             }
+            // drop-over draws the pane as if files were dragged over it,
+            // which a headless compositor can't do for real.
+            "drop-over" => DROP_OVER.store(true, std::sync::atomic::Ordering::Relaxed),
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }

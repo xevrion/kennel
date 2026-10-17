@@ -1,18 +1,81 @@
-use gpui_kit::assets::IconNamed;
-use gpui_kit::component::IconName;
+use std::sync::{Arc, OnceLock};
+use std::time::{Instant, SystemTime};
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::paths::tilde;
+use kennel::paths::{expand_home, tilde};
+use kennel::provider::Provider;
+use kennel::sessions::Session;
+use kennel::text::age;
 
-use super::controls::{Kind, TOOLTIP_DELAY, button, icon, key_button, keys, tooltip};
+use super::controls::{
+    Kind, TOOLTIP_DELAY, Tone, accent_bar, badge, hint, icon, key_button, middle, row,
+    section_label, start, tooltip,
+};
 use super::marks::{self, Shape};
-use super::theme::{self, MONO, Tokens};
+use super::style::{
+    H_LIST_ROW, R_LG, R_MD, S2, S4, S6, S8, S10, S12, S16, S24, S32, Type, TypeExt,
+};
+use super::theme::{self, Elevation, MONO_12, Tokens};
 use super::workspace::{SidebarMode, Workspace};
-use crate::app::Status;
+use crate::actions::{RetryTab, WakeTab};
+use crate::app::{Confirm, Status, Tab};
+use crate::procs;
+
+// The card's width, its narrowest, and the welcome column's.
+const CARD: f32 = 480.;
+const CARD_MIN: f32 = 320.;
+const WELCOME: f32 = 440.;
+// Their heights, near enough for the pane to place them before layout: the
+// welcome from its mark to a full recent list, a card, and what the last
+// output's well adds: its gap and padding, then a line at a time.
+pub(super) const WELCOME_HEIGHT: f32 = 520.;
+const CARD_HEIGHT: f32 = 180.;
+const CARD_WELL: f32 = 42.;
+const CARD_LINE: f32 = 16.;
+// The status glyph and its gap, which the card's meta line hangs under.
+const GLYPH: f32 = 8.;
+// How many sessions the welcome offers to reopen.
+const RECENT: usize = 5;
+// How far each of the welcome's chunks rises into place the first time.
+const WELCOME_RISE: f32 = 6.;
+// Lines of an exited program's last output a card shows.
+const LAST_LINES: usize = 8;
+// The age column on a recent session's row.
+const AGE: f32 = 40.;
+
+const MARK: &[u8] = include_bytes!("../../assets/kennel.svg");
+// The mark's size on the welcome.
+const MARK_SIZE: f32 = 40.;
+
+// What the welcome keeps while it shows: which agents are installed, the
+// recent session the arrow keys are on, and whether its entrance played.
+#[derive(Default)]
+pub struct Welcome {
+    // claude, then codex, once the check off the UI thread is back.
+    agents: Option<[bool; 2]>,
+    checking: bool,
+    selected: Option<usize>,
+    played: bool,
+    // A frame went by before the recent sessions were known, so they fade
+    // in when they come.
+    waited: bool,
+}
+
+impl Welcome {
+    // Only a window that opens with no tabs plays the entrance; closing
+    // the last tab with alt+w lands the welcome at once.
+    pub fn new(has_tabs: bool) -> Welcome {
+        Welcome {
+            played: has_tabs,
+            ..Welcome::default()
+        }
+    }
+}
 
 impl Workspace {
-    // A sleeping, exited or failed tab. Never more than two buttons: the way
-    // back into the session, and closing the tab.
+    // A sleeping, exited or failed tab: what it is, where, what happened,
+    // and the way back. Never more than one filled button.
     pub(super) fn render_card(
         &self,
         mode: SidebarMode,
@@ -24,7 +87,6 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let id = tab.id;
-        let status = Shape::describe(tab);
         // An agent without a resume command starts over too.
         let fresh = tab.spec.is_shell()
             || (tab.spec.agent.as_deref())
@@ -32,212 +94,546 @@ impl Workspace {
         let action = match &tab.status {
             Status::Exited { .. } if fresh => "start again",
             Status::Exited { .. } => "resume",
-            Status::Failed(_) => "try again",
+            Status::Failed(_) => "retry",
             _ => "wake",
         };
-        let detail = match &tab.status {
-            Status::Exited { code, last_lines } => exit_detail(*code, last_lines, &t),
-            Status::Failed(message) => Some(
-                div()
-                    .text_color(t.danger)
-                    .child(message.clone())
-                    .into_any_element(),
-            ),
+        let state = match &tab.status {
+            Status::Failed(_) => ("couldn't start".to_string(), t.danger_text),
+            Status::Exited { code, .. } if *code != 0 => {
+                (format!("exited with code {code}"), t.danger_text)
+            }
+            Status::Exited { .. } => ("exited".to_string(), t.text_muted),
+            _ => ("asleep".to_string(), t.text_muted),
+        };
+        let width = px(CARD)
+            .min(self.pane_width(mode, window) - px(2. * S24))
+            .max(px(CARD_MIN));
+        let missing = match &tab.status {
+            Status::Failed(message) => missing_program(message),
             _ => None,
         };
-        let max = (self.pane_width(mode, window) - px(48.)).max(px(320.));
-        let wake = key_button("card-wake", action, "enter", Kind::Primary, &t)
+        let detail = match &tab.status {
+            Status::Exited { last_lines, .. } => last_output(last_lines, &t),
+            Status::Failed(message) => Some(failure(message, &t)),
+            _ => None,
+        };
+        // A retry can only fail while the program is missing, so then
+        // setting up agents is the filled button and takes enter.
+        let (kind, key) = match missing {
+            Some(_) => (Kind::Secondary, "alt+r"),
+            None => (Kind::Primary, "enter"),
+        };
+        let wake = key_button("card-wake", action, key, kind, &t)
             .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)));
-        let close = button("card-close", "close tab", Kind::Ghost, &t)
-            .tooltip(tooltip("close tab", Some("alt+w")))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+        let close = key_button("card-close", "close tab", "alt+w", Kind::Ghost, &t)
             .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
+        let setup = missing.is_some().then(|| {
+            key_button("card-agents", "set up agents", "enter", Kind::Primary, &t)
+                .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
+        });
+        // The meta line's room for the path, from average advances: the
+        // glyph's hang, the program, the state and their separators take
+        // the rest.
+        let program = tab.spec.label().to_string();
+        let path = tilde(&tab.spec.cwd, &self.kennel.home);
+        let words = program.len() + state.0.len() + 6;
+        let path_room = width - px(2. * S24 + GLYPH + S8) - px(6.5 * words as f32);
+        let path_chars = (path_room / px(MONO_12)).floor().max(8.) as usize;
+        let shown = start(&path, path_chars);
+        let shortened = shown != path;
+        let dot = || div().child("·");
         div()
             .flex()
             .flex_col()
-            .w(px(440.))
-            .min_w(px(320.))
-            .max_w(max)
-            .p(px(24.))
-            .rounded(px(10.))
+            .flex_none()
+            .w(width)
+            .p(px(S24))
+            .rounded(px(R_LG))
             .bg(t.bg_elevated)
             .border_1()
             .border_color(t.border)
+            .shadow(t.shadow(Elevation::Raised))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(t.text_muted)
+                    .gap(px(S8))
                     .child(marks::status(Shape::of(tab), &t))
-                    .child(status),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .typ(Type::Title)
+                            .text_color(t.text_primary)
+                            .child(tab.name()),
+                    ),
             )
+            // Hung under the name, past the glyph.
             .child(
                 div()
-                    .mt(px(12.))
-                    .text_size(px(17.))
-                    .line_height(px(22.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .line_clamp(2)
-                    .child(tab.name()),
-            )
-            .child(
-                div()
-                    .mt(px(4.))
-                    .font_family(MONO)
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(t.text_muted)
-                    .child(tilde(&tab.spec.cwd, &self.kennel.home)),
-            )
-            .child(
-                div()
-                    .mt(px(4.))
+                    .id("card-meta")
+                    .mt(px(S4))
+                    .pl(px(GLYPH + S8))
                     .flex()
                     .items_center()
-                    .gap(px(6.))
-                    .text_size(px(12.))
-                    .line_height(px(16.))
+                    .gap(px(S6))
+                    .typ(Type::Small)
                     .text_color(t.text_muted)
-                    .child(marks::tab(&tab.spec, &self.kennel.agents, t.text_muted))
-                    .child(tab.spec.label().to_string()),
+                    .child(program)
+                    .child(dot())
+                    .child(
+                        div()
+                            .min_w_0()
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .typ(Type::Mono)
+                            .child(shown),
+                    )
+                    .child(dot())
+                    .child(div().flex_none().text_color(state.1).child(state.0))
+                    .when(shortened, |el| {
+                        el.tooltip(tooltip(path.clone(), None))
+                            .tooltip_show_delay(TOOLTIP_DELAY)
+                    }),
             )
             // Asleep without you asking: say so, so it doesn't look like a
             // crash.
             .when_some(tab.slept.map(|s| s.describe()), |el, slept| {
                 el.child(
                     div()
-                        .mt(px(12.))
-                        .text_size(px(12.))
-                        .line_height(px(16.))
+                        .mt(px(S12))
+                        .typ(Type::Small)
                         .text_color(t.text_secondary)
                         .child(slept),
                 )
             })
             .when_some(detail, |el, detail| {
-                el.child(div().mt(px(20.)).child(detail))
+                el.child(div().mt(px(S16)).child(detail))
             })
             .child(
                 div()
-                    .mt(px(20.))
+                    .mt(px(S24))
                     .flex()
-                    .gap(px(8.))
+                    .flex_wrap()
+                    .gap(px(S8))
+                    .children(setup)
                     .child(wake)
                     .child(close),
             )
             .into_any_element()
     }
 
-    pub(super) fn render_empty(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
-        let new = empty_button("empty-new", IconName::Plus, "new tab", "alt+n", t).on_click(
+    // Enter does what the card's filled button does: for a program that
+    // isn't installed that is setting up agents, and alt+r retries anyway.
+    // Otherwise enter goes on to wake the tab.
+    pub(super) fn card_keys(
+        &self,
+        el: Stateful<Div>,
+        cx: &mut Context<Workspace>,
+    ) -> Stateful<Div> {
+        el.on_action(cx.listener(|this, _: &WakeTab, window, cx| {
+            let missing = this.kennel.tab().is_some_and(|tab| match &tab.status {
+                Status::Failed(message) => missing_program(message).is_some(),
+                _ => false,
+            });
+            if !missing {
+                cx.propagate();
+            } else if this.overlay.is_none() {
+                this.open_settings(window, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &RetryTab, window, cx| {
+            let idle = this.overlay.is_none();
+            if let Some(id) = this.kennel.tab().map(|t| t.id).filter(|_| idle) {
+                this.wake(id, window, cx);
+            }
+        }))
+    }
+
+    // The window with no tabs: what kennel is, whether it can find your
+    // agents, the two ways in with the key to all the others, and the
+    // sessions you could pick up again. Its first showing arrives in three
+    // steps. What comes back later from the disk only fills in or adds
+    // below, so nothing above it moves.
+    pub(super) fn render_empty(
+        &mut self,
+        mode: SidebarMode,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let t = theme::tokens(cx).clone();
+        self.prepare_welcome(window, cx);
+        let width = px(WELCOME).min(self.pane_width(mode, window) - px(2. * S24));
+        let recent = self.render_recent(width, &t, cx);
+        // A list the welcome's first frame already has arrives with its
+        // chunk; one the scan brings later fades in by itself.
+        if recent.is_some() && !self.fx.recent.shown() {
+            let snap = self.calm(cx) || !self.welcome.waited;
+            self.fx.recent.show(snap);
+            window.request_animation_frame();
+        } else if recent.is_none() {
+            self.welcome.waited = true;
+        }
+        let recent = recent.map(|list| list.opacity(self.fx.recent.opacity()));
+        let now = Instant::now();
+        let chunk = |index: u32, el: Div| {
+            let (opacity, below) = self.fx.welcome_chunk(index, WELCOME_RISE, now);
+            el.relative().top(px(below)).opacity(opacity)
+        };
+        let found = self.welcome.agents;
+        let agents = [("claude", 0), ("codex", 1)]
+            .map(|(name, i)| agent_badge(name, found.map(|f| f[i]), &t));
+        let new = key_button("empty-new", "new tab", "alt+n", Kind::Primary, &t).on_click(
             cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
                     this.open_new_tab(window, cx);
                 }
             }),
         );
-        let open = empty_button("empty-open", IconName::Search, "open a session", "alt+g", t)
+        let open = key_button("empty-open", "open a session", "alt+g", Kind::Secondary, &t)
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
                     this.open_picker(window, cx);
                 }
             }));
-        div()
+        let header = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(img(mark()).size(px(MARK_SIZE)).flex_none())
+            .child(
+                div()
+                    .mt(px(S12))
+                    .typ(Type::Display)
+                    .text_color(t.text_primary)
+                    .child("kennel"),
+            )
+            .child(
+                div()
+                    .mt(px(S4))
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child("a quiet home for your coding agents"),
+            )
+            // Held in place, unseen, while the check runs.
+            .child(
+                div()
+                    .mt(px(S24))
+                    .flex()
+                    .gap(px(S8))
+                    .when(found.is_none(), |el| el.opacity(0.))
+                    .children(agents),
+            );
+        // The buttons carry their own keys; the hint is for the rest.
+        let actions = div()
+            .mt(px(S24))
             .flex()
             .flex_col()
             .items_center()
             .child(
                 div()
-                    .text_size(px(20.))
-                    .line_height(px(26.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("kennel"),
-            )
-            .child(
-                div()
-                    .mt(px(4.))
-                    .text_color(t.text_muted)
-                    .child("your agent sessions, one keystroke away"),
-            )
-            .child(
-                div()
-                    .mt(px(24.))
                     .flex()
-                    .flex_col()
-                    .gap(px(8.))
+                    .flex_wrap()
+                    .justify_center()
+                    .gap(px(S8))
                     .child(new)
                     .child(open),
             )
+            .child(div().mt(px(S16)).child(hint("alt+/", "all keys", &t)));
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .items_center()
+            .w(width)
+            .child(chunk(0, header))
+            .child(chunk(1, actions))
+            .child(chunk(2, div().w_full().children(recent)))
             .into_any_element()
     }
+
+    // The welcome's one-time work, started from its first frame and never
+    // holding it up: the entrance, the agent check and the session scan.
+    fn prepare_welcome(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if !self.welcome.played {
+            self.welcome.played = true;
+            if !self.calm(cx) {
+                self.fx.welcome = Some(Instant::now());
+                window.request_animation_frame();
+            }
+        }
+        if self.welcome.agents.is_none() && !self.welcome.checking {
+            self.welcome.checking = true;
+            // The commands the agents are set up with, which may be paths.
+            let commands = ["claude", "codex"].map(|name| {
+                let command = self.kennel.agent(name).map_or(name, |a| a.command.as_str());
+                expand_home(command, &self.kennel.home)
+                    .to_string_lossy()
+                    .into_owned()
+            });
+            cx.spawn(async move |this, cx| {
+                let found = cx
+                    .background_spawn(async move { commands.map(|c| procs::installed(&c)) })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    this.welcome.agents = Some(found);
+                    this.welcome.checking = false;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        if self.sessions.is_none() && !self.scanning {
+            cx.on_next_frame(window, |this, _, cx| this.scan(cx));
+        }
+    }
+
+    // The sessions the welcome offers, newest first. None until both the
+    // scan and the agent check are back, so the list arrives once, whole;
+    // and none for an agent that isn't installed, which could only fail to
+    // start.
+    fn recent(&self) -> Vec<&Session> {
+        let (Some(found), Some(list)) = (self.welcome.agents, self.sessions.as_deref()) else {
+            return Vec::new();
+        };
+        list.iter()
+            .filter(|session| match session.provider {
+                Provider::Claude => found[0],
+                Provider::Codex => found[1],
+                Provider::Shell => true,
+            })
+            .take(RECENT)
+            .collect()
+    }
+
+    // The recent sessions in rows like the picker's. Nothing at all while
+    // they aren't known or when there are none.
+    fn render_recent(&self, width: Pixels, t: &Tokens, cx: &mut Context<Workspace>) -> Option<Div> {
+        let list = self.recent();
+        if list.is_empty() {
+            return None;
+        }
+        let now = SystemTime::now();
+        // Title and path share what the list's padding and border, the
+        // mark, the gaps and the age leave.
+        let text = width - px(2. * (S6 + 1.) + 2. * S12 + 14. + 3. * S10 + AGE);
+        let path_chars = ((text * 0.45) / px(MONO_12)).floor().max(6.) as usize;
+        let rows = list.into_iter().enumerate().map(|(i, session)| {
+            let selected = self.welcome.selected == Some(i);
+            let path = tilde(&session.cwd, &self.kennel.home);
+            row(("recent", i), selected, t)
+                .w_full()
+                .h(px(H_LIST_ROW))
+                .px(px(S12))
+                .gap(px(S10))
+                .when(selected, |el| el.child(accent_bar(H_LIST_ROW, t)))
+                .child(marks::provider(session.provider, t.text_muted))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .typ(Type::Body)
+                        .text_color(t.text_primary)
+                        .child(self.kennel.label(session).to_string()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .typ(Type::Mono)
+                        .text_color(t.text_muted)
+                        .child(middle(&path, path_chars)),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(AGE))
+                        .text_right()
+                        .typ(Type::Mono)
+                        .text_color(t.text_muted)
+                        .child(age(session.modified, now)),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| this.open_recent(i, window, cx)))
+        });
+        // Raised a step off the pane, padded like the palette's list so the
+        // rows' corners sit concentric inside it.
+        Some(
+            div()
+                .mt(px(S32))
+                .flex()
+                .flex_col()
+                .w_full()
+                .p(px(S6))
+                .gap(px(S2))
+                .rounded(px(R_LG))
+                .bg(t.bg_elevated)
+                .border_1()
+                .border_color(t.border)
+                .shadow(t.shadow(Elevation::Raised))
+                .child(section_label("recent", t).h(px(24.)))
+                .children(rows),
+        )
+    }
+
+    // A recent session from the welcome opens like one from the picker: in
+    // its tab if it has one, after asking if another terminal may have it.
+    fn open_recent(&mut self, index: usize, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(session) = self.recent().get(index).map(|s| (*s).clone()) else {
+            return;
+        };
+        self.welcome.selected = None;
+        if self.kennel.with_session(&session.id).is_none() && session.is_live() {
+            self.confirm(Confirm::OpenLive(session), window, cx);
+            return;
+        }
+        self.open(&session, window, cx);
+    }
+
+    // Up and down move through the recent sessions and enter opens the one
+    // they are on; the welcome holds focus while there are no tabs.
+    pub(super) fn welcome_keys(
+        &self,
+        el: Stateful<Div>,
+        cx: &mut Context<Workspace>,
+    ) -> Stateful<Div> {
+        el.on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+            let count = this.recent().len();
+            let step: isize = match e.keystroke.key.as_str() {
+                "down" => 1,
+                "up" => -1,
+                _ => return,
+            };
+            if count == 0 || e.keystroke.modifiers.modified() {
+                return;
+            }
+            let next = match this.welcome.selected {
+                None if step > 0 => 0,
+                None => count - 1,
+                Some(i) => (i as isize + step).rem_euclid(count as isize) as usize,
+            };
+            this.welcome.selected = Some(next);
+            cx.stop_propagation();
+            cx.notify();
+        }))
+        .on_action(cx.listener(|this, _: &WakeTab, window, cx| {
+            if let Some(i) = this.welcome.selected {
+                this.open_recent(i, window, cx);
+            }
+        }))
+    }
 }
 
-// Quitting a program on purpose ends with code 0, which is no error.
-fn exit_detail(code: u32, last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
+// kennel's own mark, drawn in its own colors. An SVG image is rasterized at
+// its own size, 512 px for this file, and scaled down without smoothing, so
+// it is given twice the size it is drawn at: sharp on a HiDPI screen, an
+// even halving on any other.
+fn mark() -> Arc<Image> {
+    static IMAGE: OnceLock<Arc<Image>> = OnceLock::new();
+    IMAGE
+        .get_or_init(|| {
+            let raster = 2. * MARK_SIZE;
+            let svg = String::from_utf8_lossy(MARK).replacen(
+                "<svg ",
+                &format!("<svg width=\"{raster}\" height=\"{raster}\" "),
+                1,
+            );
+            Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
+        })
+        .clone()
+}
+
+// "claude" with a check when it is on PATH, "codex not found" when it is
+// not, and plain while the check runs.
+fn agent_badge(name: &'static str, found: Option<bool>, t: &Tokens) -> Div {
+    match found {
+        Some(true) => {
+            badge(name, Tone::Ok, t)
+                .gap(px(S4))
+                .child(icon("icons/check.svg", 12., t.ok_text))
+        }
+        Some(false) => badge(format!("{name} not found"), Tone::Neutral, t),
+        None => badge(name, Tone::Neutral, t),
+    }
+}
+
+// The program a failed start could not find, from its message.
+pub(super) fn missing_program(message: &str) -> Option<&str> {
+    message
+        .split_once(" isn't on your PATH")
+        .map(|(program, _)| program)
+}
+
+// Why a start failed. A missing program is set in mono, at the head of its
+// own short sentence, with what to do about it on the line below. Enter
+// sets up agents on this card, so that line sends you to retry instead.
+fn failure(message: &str, t: &Tokens) -> AnyElement {
+    let text = div().typ(Type::Small).text_color(t.text_secondary);
+    let Some(program) = missing_program(message) else {
+        return text.child(message.to_string()).into_any_element();
+    };
+    let rest = &message[program.len()..];
+    let (first, then) = rest.split_once(". ").unwrap_or((rest, ""));
+    let then = then.replace("then press enter", "then retry");
+    text.flex()
+        .flex_col()
+        .gap(px(S2))
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .child(
+                    div()
+                        .typ(Type::Mono)
+                        .text_color(t.text_primary)
+                        .child(program.to_string()),
+                )
+                .child(format!("{first}.")),
+        )
+        .when(!then.is_empty(), |el| el.child(then))
+        .into_any_element()
+}
+
+// How tall a tab's card stands, near enough to place it before layout.
+pub(super) fn card_height(tab: &Tab) -> f32 {
+    let lines = match &tab.status {
+        Status::Exited { last_lines, .. } => {
+            let said = last_lines.iter().filter(|l| !l.trim().is_empty()).count();
+            said.min(LAST_LINES)
+        }
+        _ => 0,
+    };
+    match lines {
+        0 => CARD_HEIGHT,
+        n => CARD_HEIGHT + CARD_WELL + CARD_LINE * n as f32,
+    }
+}
+
+// The last lines a program printed before it exited, in an inset well. A
+// program quit on purpose with nothing to say gets no well. Its hairline
+// keeps it from melting into the card in light themes, where the inset
+// tone sits close to the card's own.
+fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
     let lines: Vec<&String> = last_lines.iter().filter(|l| !l.trim().is_empty()).collect();
-    if code == 0 && lines.is_empty() {
+    if lines.is_empty() {
         return None;
     }
-    let detail = div()
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .when(code != 0, |el| {
-            el.child(
-                div()
-                    .text_color(t.danger)
-                    .child(format!("exited with code {code}")),
+    let shown = lines.len().saturating_sub(LAST_LINES);
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .p(px(S12))
+            .rounded(px(R_MD))
+            .bg(t.bg_inset)
+            .border_1()
+            .border_color(t.divider)
+            .typ(Type::Mono)
+            .text_color(t.text_secondary)
+            .children(
+                lines[shown..]
+                    .iter()
+                    .map(|line| div().truncate().child(line.trim_end().to_string())),
             )
-        })
-        .when(!lines.is_empty(), |el| {
-            el.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .py(px(10.))
-                    .px(px(12.))
-                    .rounded(px(6.))
-                    .bg(t.bg_pane)
-                    .font_family(MONO)
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(t.text_muted)
-                    .children(
-                        lines
-                            .into_iter()
-                            .map(|line| div().truncate().child(line.trim_end().to_string())),
-                    ),
-            )
-        });
-    Some(detail.into_any_element())
-}
-
-fn empty_button(
-    id: &'static str,
-    path: IconName,
-    label: &'static str,
-    combo: &'static str,
-    t: &Tokens,
-) -> Stateful<Div> {
-    let (hover, pressed) = (t.selected, t.selected_hover);
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .w(px(260.))
-        .h(px(36.))
-        .px(px(12.))
-        .rounded(px(6.))
-        .bg(t.hover)
-        .border_1()
-        .border_color(t.border)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
-        .child(icon(path.path(), 14., t.text_muted))
-        .child(div().flex_1().text_color(t.text_primary).child(label))
-        .child(keys(combo, t))
+            .into_any_element(),
+    )
 }

@@ -9,9 +9,10 @@ use crate::assets;
 
 pub const FONT_FAMILY: &str = "JetBrains Mono";
 
-// Space between the pane's edge and the grid.
-pub const PAD_X: Pixels = px(10.);
-pub const PAD_Y: Pixels = px(6.);
+// Space between the pane's edge and the grid: the same 12 px the header and
+// the sidebar inset their text by, so the prompt lines up under the name.
+pub const PAD_X: Pixels = px(12.);
+pub const PAD_Y: Pixels = px(8.);
 
 // Monospace fonts with the symbols claude and codex draw (⏺ ⎿ ✳ ⏵) as
 // text. Families that are not installed are skipped.
@@ -180,7 +181,10 @@ mod tests {
     fn grid_fits_whole_cells_inside_the_padding() {
         let m = geometry().metrics;
         assert_eq!(
-            m.grid(size(px(20.) + px(8.4) * 80.5, px(12.) + px(18.) * 24.9)),
+            m.grid(size(
+                PAD_X * 2. + px(8.4) * 80.5,
+                PAD_Y * 2. + px(18.) * 24.9
+            )),
             (80, 24)
         );
         assert_eq!(m.grid(size(px(0.), px(0.))), (GRID_MIN_COLS, GRID_MIN_ROWS));

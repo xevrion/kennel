@@ -12,6 +12,7 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use gpui_kit::{Font, Hsla, StrikethroughStyle, TextRun, UnderlineStyle, px};
 
 use super::blocks;
+use super::find::Hit;
 use super::metrics::TermFont;
 use super::palette::{DIM_ALPHA, Palette};
 
@@ -109,6 +110,9 @@ struct Builder<'a> {
     font: &'a TermFont,
     overrides: &'a Colors,
     selection: Option<SelectionRange>,
+    // The find bar's current match on screen, drawn solid with its own text
+    // color so it reads whatever the text under it was.
+    current: &'a [Hit],
     default_bg: Hsla,
     out: GridLayout,
     open: Option<Segment>,
@@ -125,12 +129,14 @@ pub fn build(
     palette: &Palette,
     font: &TermFont,
     focused: bool,
+    current: &[Hit],
 ) -> GridLayout {
     let mut b = Builder {
         palette,
         font,
         overrides: content.colors,
         selection: content.selection,
+        current,
         default_bg: palette.background(),
         out: GridLayout::default(),
         open: None,
@@ -166,7 +172,7 @@ impl Builder<'_> {
         }
         let col = cell.point.column.0 as u16;
         let wide = flags.contains(Flags::WIDE_CHAR);
-        let (ink, bg) = self.style(cell);
+        let (ink, bg) = self.style(row, cell);
         self.background(row, col, if wide { 2 } else { 1 }, bg);
 
         let c = if flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
@@ -208,7 +214,7 @@ impl Builder<'_> {
         }
     }
 
-    fn style(&self, cell: &Indexed<&Cell>) -> (Ink, Hsla) {
+    fn style(&self, row: u16, cell: &Indexed<&Cell>) -> (Ink, Hsla) {
         let flags = cell.flags;
         let mut fg = self.color(cell.fg);
         let mut bg = self.color(cell.bg);
@@ -218,6 +224,13 @@ impl Builder<'_> {
         if flags.contains(Flags::INVERSE) {
             std::mem::swap(&mut fg, &mut bg);
         }
+        let col = cell.point.column.0 as u16;
+        if (self.current.iter()).any(|hit| hit.row == row && (hit.first..=hit.last).contains(&col))
+        {
+            fg = self.palette.find_current_fg;
+            bg = self.palette.find_current;
+        }
+        // A selection wins over a match: it is what a copy would take.
         if self.selection.is_some_and(|s| s.contains(cell.point)) {
             fg = self.palette.selection_fg;
             bg = self.palette.selection_bg;
@@ -396,7 +409,13 @@ mod tests {
 
     impl Fixture {
         fn layout(&self, focused: bool) -> GridLayout {
-            build(self.screen.content(), &self.palette, &self.font, focused)
+            build(
+                self.screen.content(),
+                &self.palette,
+                &self.font,
+                focused,
+                &[],
+            )
         }
     }
 
@@ -541,6 +560,25 @@ mod tests {
         assert_eq!(bgs, [(0, 5)]);
         assert_eq!(layout.bgs[0].color, f.palette.selection_bg);
         assert_eq!(layout.segments[0].runs[0].color, f.palette.selection_fg);
+    }
+
+    #[test]
+    fn the_current_match_is_solid_with_its_own_text() {
+        let f = fixture(20, 2, "say \x1b[31mhello\x1b[0m there");
+        let current = [Hit {
+            row: 0,
+            first: 4,
+            last: 8,
+            current: true,
+        }];
+        let layout = build(f.screen.content(), &f.palette, &f.font, true, &current);
+        let bgs: Vec<_> = layout.bgs.iter().map(|b| (b.col, b.cells)).collect();
+        assert_eq!(bgs, [(4, 5)]);
+        assert_eq!(layout.bgs[0].color, f.palette.find_current);
+        let runs = &layout.segments[0].runs;
+        assert_eq!(run_lens(&layout.segments[0]), [4, 6, 5]);
+        assert_eq!(runs[1].color, f.palette.find_current_fg);
+        assert_ne!(runs[1].color, f.ansi[1]);
     }
 
     #[test]
