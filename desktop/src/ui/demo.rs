@@ -378,6 +378,13 @@ impl Workspace {
                 }
             }
             "usage" => self.open_usage(window, cx),
+            // help-filter=alt_z types into the key sheet's filter
+            // (underscores for spaces); help-down moves its arrow keys.
+            "help-filter" => {
+                let filter = self.help_filter.clone();
+                filter.update(cx, |f, cx| f.set_value(arg.replace('_', " "), window, cx));
+            }
+            "help-down" => self.down(&crate::actions::Down, window, cx),
             // done=TEXT and slept=TEXT toast like a finished action and a
             // sleep (with its "wake them"); dismiss sends the newest away.
             "done" => self.done(arg.replace('_', " "), cx),

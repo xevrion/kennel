@@ -490,6 +490,11 @@ impl Workspace {
     }
 
     fn move_selection(&mut self, step: isize, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Help) = self.overlay {
+            self.step_help(step.signum(), cx);
+            cx.notify();
+            return;
+        }
         match &mut self.overlay {
             Some(Overlay::NewTab(dialog)) => dialog.step(step, &self.kennel.agents, cx),
             Some(Overlay::Picker(picker)) => picker.step(step),
@@ -536,9 +541,11 @@ impl Workspace {
                 self.answer(dialog, yes, window, cx);
             }
             Some(Overlay::Menu(menu)) => self.activate_menu(menu, window, cx),
-            Some(Overlay::Help | Overlay::Settings(_) | Overlay::Usage) => {
-                self.close_overlay(window, cx)
+            Some(Overlay::Help) => {
+                self.overlay = Some(Overlay::Help);
+                self.run_help(window, cx);
             }
+            Some(Overlay::Settings(_) | Overlay::Usage) => self.close_overlay(window, cx),
             Some(Overlay::Agent(form)) => self.submit_agent(form, window, cx),
             Some(Overlay::Env(form)) => self.submit_env(form, window, cx),
             None => {}
@@ -556,6 +563,15 @@ impl Workspace {
         {
             let query = picker.query.clone();
             query.update(cx, |query, cx| query.set_value("", window, cx));
+            return;
+        }
+        // The key sheet's filter clears before the sheet closes.
+        if let Some(Overlay::Help) = self.overlay
+            && !self.help_filter.read(cx).value().is_empty()
+        {
+            let filter = self.help_filter.clone();
+            filter.update(cx, |filter, cx| filter.set_value("", window, cx));
+            cx.notify();
             return;
         }
         if let Some(Overlay::Agent(_)) = &self.overlay {
