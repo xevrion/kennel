@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::agents::{self, Agent};
 use crate::paths::expand_home;
+use crate::platform;
 use crate::provider::Provider;
 use crate::state::TabSpec;
 
@@ -56,8 +57,16 @@ const INHERITED_PREFIXES: [&str; 6] = [
     "VTE_",
 ];
 
+// The two lists above hold what every system shares. Variables only one
+// system's terminals set go in platform::INHERITED_EXTRA and
+// INHERITED_PREFIXES_EXTRA instead.
 fn inherited(key: &str) -> bool {
-    INHERITED.contains(&key) || INHERITED_PREFIXES.iter().any(|p| key.starts_with(p))
+    INHERITED.contains(&key)
+        || platform::INHERITED_EXTRA.contains(&key)
+        || INHERITED_PREFIXES
+            .iter()
+            .chain(platform::INHERITED_PREFIXES_EXTRA)
+            .any(|p| key.starts_with(p))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,7 +95,7 @@ impl Launch {
 }
 
 pub fn home() -> PathBuf {
-    env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+    platform::home_dir()
 }
 
 // Where claude and codex keep their sessions. Claude reads CLAUDE_CONFIG_DIR
@@ -187,17 +196,12 @@ fn run_agent(agent: &Agent, cwd: &Path, fresh: bool, home: &Path) -> Launch {
 }
 
 pub fn spawn_error(program: &str, err: &str) -> String {
-    if !program.contains('/') && !on_path(program) {
+    if !program.contains('/') && platform::find_program(program).is_none() {
         return format!(
             "{program} isn't on your PATH. install it or add it to PATH, then press enter."
         );
     }
     format!("could not start {program}: {err}")
-}
-
-fn on_path(program: &str) -> bool {
-    env::var_os("PATH")
-        .is_some_and(|path| env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
 pub fn start(provider: Provider, cwd: &Path) -> (Launch, Option<String>) {
@@ -207,7 +211,11 @@ pub fn start(provider: Provider, cwd: &Path) -> (Launch, Option<String>) {
             (launch("claude", &["--session-id", &id], cwd), Some(id))
         }
         Provider::Codex => (launch("codex", &[], cwd), None),
-        Provider::Shell => (launch(&shell(env::var("SHELL").ok()), &[], cwd), None),
+        Provider::Shell => {
+            let (shell, args) = platform::default_shell();
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            (launch(&shell, &args, cwd), None)
+        }
     }
 }
 
@@ -304,11 +312,6 @@ fn launch(program: &str, args: &[&str], cwd: &Path) -> Launch {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
     }
-}
-
-fn shell(var: Option<String>) -> String {
-    var.filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/bin/sh".into())
 }
 
 pub fn is_session_id(id: &str) -> bool {
@@ -784,13 +787,10 @@ mod tests {
     }
 
     #[test]
-    fn shell_falls_back_to_sh() {
-        assert_eq!(shell(None), "/bin/sh");
-        assert_eq!(shell(Some(String::new())), "/bin/sh");
-        assert_eq!(shell(Some("/usr/bin/zsh".into())), "/usr/bin/zsh");
+    fn a_shell_tab_starts_the_system_shell_fresh() {
         let home = TempDir::new().unwrap();
         let (launch, id) = resume(Provider::Shell, Path::new("/w"), Some(A), home.path());
-        assert!(launch.args.is_empty());
+        assert_eq!((launch.program, launch.args), platform::default_shell());
         assert_eq!(id, None);
     }
 
