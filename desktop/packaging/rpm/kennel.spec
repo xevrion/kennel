@@ -53,6 +53,8 @@ install -Dm644 kennel.desktop %{buildroot}%{_datadir}/applications/kennel.deskto
 install -Dm644 io.github.xevrion.kennel.metainfo.xml \
     %{buildroot}%{_metainfodir}/io.github.xevrion.kennel.metainfo.xml
 install -Dm644 kennel.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/kennel.svg
+install -Dm644 kennel-symbolic.svg \
+    %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps/kennel-symbolic.svg
 for png in icons-png/kennel-*.png; do
     size=$(basename "$png" .png)
     size=${size#kennel-}
@@ -65,4 +67,5 @@ done
 %{_datadir}/applications/kennel.desktop
 %{_metainfodir}/io.github.xevrion.kennel.metainfo.xml
 %{_datadir}/icons/hicolor/scalable/apps/kennel.svg
+%{_datadir}/icons/hicolor/symbolic/apps/kennel-symbolic.svg
 %{_datadir}/icons/hicolor/*/apps/kennel.png

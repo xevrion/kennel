@@ -109,6 +109,8 @@ install -Dm644 "$tree/kennel.desktop" "$stage/usr/share/applications/kennel.desk
 install -Dm644 "$tree/io.github.xevrion.kennel.metainfo.xml" \
     "$stage/usr/share/metainfo/io.github.xevrion.kennel.metainfo.xml"
 install -Dm644 "$tree/kennel.svg" "$stage/usr/share/icons/hicolor/scalable/apps/kennel.svg"
+install -Dm644 "$tree/kennel-symbolic.svg" \
+    "$stage/usr/share/icons/hicolor/symbolic/apps/kennel-symbolic.svg"
 for png in "$tree"/icons-png/kennel-*.png; do
     size=$(basename "$png" .png)
     size=${size#kennel-}

@@ -28,7 +28,7 @@ rm -rf "${dist:?}/$name"
 mkdir -p "$dist/$name"
 install -m755 "$bin" "$dist/$name/kennel-desktop"
 strip "$dist/$name/kennel-desktop" 2>/dev/null || true
-install -m644 "$desktop/assets/kennel.svg" "$dist/$name/"
+install -m644 "$desktop/assets/kennel.svg" "$desktop/assets/kennel-symbolic.svg" "$dist/$name/"
 install -Dm644 -t "$dist/$name/icons-png" "$desktop/assets/icons-png"/kennel-*.png
 install -m755 "$desktop/packaging/install.sh" "$desktop/packaging/uninstall.sh" "$dist/$name/"
 install -m644 "$desktop/packaging/README.txt" \

@@ -10,6 +10,7 @@ rm -f "$bin_dir/kennel-desktop" \
     "$data/applications/kennel.desktop" \
     "$data/metainfo/io.github.xevrion.kennel.metainfo.xml" \
     "$data/icons/hicolor/scalable/apps/kennel.svg" \
+    "$data/icons/hicolor/symbolic/apps/kennel-symbolic.svg" \
     "$data"/icons/hicolor/*x*/apps/kennel.png
 if command -v update-desktop-database >/dev/null; then
     update-desktop-database -q "$data/applications" 2>/dev/null || true

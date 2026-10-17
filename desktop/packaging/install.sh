@@ -13,6 +13,7 @@ icons=$data/icons/hicolor
 if [ -x "$here/kennel-desktop" ]; then
     bin=$here/kennel-desktop
     icon=$here/kennel.svg
+    symbolic=$here/kennel-symbolic.svg
     pngs=$here/icons-png
 else
     desktop=$(cd "$here/.." && pwd)
@@ -25,6 +26,7 @@ else
     target=${CARGO_TARGET_DIR:-$desktop/../target}
     bin=$target/desktop/kennel-desktop
     icon=$desktop/assets/kennel.svg
+    symbolic=$desktop/assets/kennel-symbolic.svg
     pngs=$desktop/assets/icons-png
 fi
 
@@ -33,6 +35,8 @@ install -Dm755 "$bin" "$bin_dir/kennel-desktop"
 # xdg-icon-resource: it writes a minimal index.theme there, which shadows the
 # system one and has crashed GTK apps.
 install -Dm644 "$icon" "$icons/scalable/apps/kennel.svg"
+# The one-color version, for trays and panels that ask for kennel-symbolic.
+install -Dm644 "$symbolic" "$icons/symbolic/apps/kennel-symbolic.svg"
 # PNGs too: some launchers (Qt ones without the SVG plugin, docks) show a
 # missing-icon square for an SVG-only app.
 for png in "$pngs"/kennel-*.png; do
