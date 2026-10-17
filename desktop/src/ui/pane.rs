@@ -493,7 +493,7 @@ fn tab_heading(
         .truncate()
         .typ(Type::BodyStrong)
         .text_color(t.text_primary)
-        .tooltip(tooltip("rename", Some("alt+e")))
+        .tooltip(tooltip("double-click to rename", Some("alt+e")))
         .tooltip_show_delay(TOOLTIP_DELAY)
         .on_mouse_down(
             MouseButton::Left,
@@ -502,10 +502,6 @@ fn tab_heading(
                     return;
                 }
                 cx.stop_propagation();
-                // The name is edited in its row, so the row has to show.
-                if this.sidebar_mode(window) == SidebarMode::Hidden {
-                    this.set_sidebar(true, cx);
-                }
                 this.start_rename(Renaming::Tab(id), window, cx);
             }),
         )

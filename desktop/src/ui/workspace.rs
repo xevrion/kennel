@@ -351,13 +351,30 @@ impl Workspace {
         self.window.and_then(|w| w.is_active(cx)).unwrap_or(false)
     }
 
+    // A name is edited in its row, so a hidden sidebar floats out for a
+    // rename and goes again when it ends, leaving your choice as it was.
     pub(super) fn sidebar_mode(&self, window: &Window) -> SidebarMode {
-        let wide = window.viewport_size().width >= AUTO_SIDEBAR;
-        match (self.sidebar.pinned, wide) {
-            (Some(false), _) | (None, false) => SidebarMode::Hidden,
-            (Some(true), false) => SidebarMode::Floating,
-            (_, true) => SidebarMode::Docked,
+        if self.sidebar_hidden(window) {
+            return match self.rename {
+                Some(_) => SidebarMode::Floating,
+                None => SidebarMode::Hidden,
+            };
         }
+        let wide = window.viewport_size().width >= AUTO_SIDEBAR;
+        if wide {
+            SidebarMode::Docked
+        } else {
+            SidebarMode::Floating
+        }
+    }
+
+    // Hidden by alt+s, or by a narrow window when nothing pinned it.
+    fn sidebar_hidden(&self, window: &Window) -> bool {
+        let wide = window.viewport_size().width >= AUTO_SIDEBAR;
+        matches!(
+            (self.sidebar.pinned, wide),
+            (Some(false), _) | (None, false)
+        )
     }
 
     // Snaps or only fades instead of moving: when the system asks for
@@ -697,8 +714,16 @@ impl Workspace {
                     .when(self.motion.sidebar.target() > 0., |el| {
                         el.occlude().on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                this.sidebar.pinned = None;
+                            cx.listener(|this, _, window, cx| {
+                                // Out only for a rename, it takes the
+                                // rename with it and changes nothing else.
+                                if !this.sidebar_hidden(window) {
+                                    this.sidebar.pinned = None;
+                                }
+                                if this.rename.is_some() {
+                                    this.commit_rename(cx);
+                                    this.focus_active(window, cx);
+                                }
                                 cx.notify();
                             }),
                         )
