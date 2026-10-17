@@ -627,10 +627,11 @@ impl Workspace {
             t.bg_chrome
         };
         let hover = fill.blend(t.hover);
+        // Inset like the rows' actions, so it lines up with their close.
         let add = icon_button(("folder-add", index), IconName::Plus.path(), &t)
             .absolute()
             .top_0()
-            .right_0()
+            .right(px(S2))
             .invisible()
             .group_hover(group.clone(), |s| s.visible())
             .tooltip(tooltip("new tab in this folder", None))
