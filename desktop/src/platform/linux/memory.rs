@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fs;
 
-use crate::procs::{Reading, Sample};
+use crate::platform::{Reading, Sample};
 
 // The fields of /proc/PID/stat this module looks at.
 struct Stat {

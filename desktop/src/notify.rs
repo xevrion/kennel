@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 // Desktop notifications: what is said and when. Reaching the system's
 // notifications is platform::notify's.
+pub use crate::platform::Heard;
 pub use crate::platform::notify::{close, connect, heard, show, signals};
 
 // A tab that keeps flipping between working and idle gets one notification in
@@ -103,15 +104,6 @@ impl Shown {
             .find(|(_, last)| id != 0 && last.id == id)
             .map(|(tab, _)| *tab)
     }
-}
-
-// What the notification server tells kennel.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Heard {
-    Clicked(u32),
-    Closed(u32),
-    // The server stopped or started, so the ids kennel holds mean nothing.
-    Restarted,
 }
 
 #[cfg(test)]

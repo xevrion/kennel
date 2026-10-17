@@ -73,14 +73,15 @@ pub use imp::process;
 
 // What a tab's programs use, read off the UI thread.
 //
-// - `sample(roots)`: a `procs::Sample` for (tab id, pid) roots.
+// - `sample(roots)`: a `Sample` for (tab id, pid) roots.
 // - `alive(pid)`, for tests: whether a process is there and not a zombie.
 pub use imp::memory;
 
 // Desktop notifications.
 //
-// - `Bus`, from `connect()`; `show`, `close`, `signals` and `heard` as in
-//   notify.rs, which owns what is said and when.
+// - `Bus`, from `connect()`; `show`, `close`, `signals` and `heard` (which
+//   turns a signal into a `Heard`) as in notify.rs, which owns what is said
+//   and when.
 pub use imp::notify;
 
 // The primary selection, which middle click pastes: `read_primary` and
@@ -89,3 +90,34 @@ pub use imp::clipboard;
 
 // How the window opens: `window_options(saved_size)`.
 pub use imp::window;
+
+// What the systems' implementations hand back, the same on every system.
+// procs.rs and notify.rs re-export them for the rest of the app.
+
+// One tab's program and everything it started.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reading {
+    // In bytes: PSS where the kernel lets us read it, so libraries shared by
+    // several processes count once, else RSS.
+    pub bytes: Option<u64>,
+    // Whether sleeping the tab would kill something still at work: a job
+    // its shell runs or has stopped, or a command its agent started.
+    pub busy: Option<bool>,
+}
+
+#[derive(Debug, Default)]
+pub struct Sample {
+    // kennel's own process, without the tabs.
+    pub own: Option<u64>,
+    // (tab id, pid, reading) for each root asked about.
+    pub tabs: Vec<(u64, u32, Reading)>,
+}
+
+// What the notification server tells kennel.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Heard {
+    Clicked(u32),
+    Closed(u32),
+    // The server stopped or started, so the ids kennel holds mean nothing.
+    Restarted,
+}

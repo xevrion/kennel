@@ -8,25 +8,7 @@ use std::path::Path;
 use kennel::platform::{find_program, is_program, names_a_path};
 
 use crate::platform::memory;
-
-// One tab's program and everything it started.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Reading {
-    // In bytes: PSS where the kernel lets us read it, so libraries shared by
-    // several processes count once, else RSS.
-    pub bytes: Option<u64>,
-    // Whether sleeping the tab would kill something still at work: a job
-    // its shell runs or has stopped, or a command its agent started.
-    pub busy: Option<bool>,
-}
-
-#[derive(Debug, Default)]
-pub struct Sample {
-    // kennel's own process, without the tabs.
-    pub own: Option<u64>,
-    // (tab id, pid, reading) for each root asked about.
-    pub tabs: Vec<(u64, u32, Reading)>,
-}
+pub use crate::platform::{Reading, Sample};
 
 // Reads every root's process tree. It walks every process on the system, so
 // it runs off the UI thread. `roots` are (tab id, pid of the tab's program).
