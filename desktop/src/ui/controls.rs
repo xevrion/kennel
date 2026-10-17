@@ -764,6 +764,63 @@ pub fn start(text: &str, max: usize) -> String {
     out
 }
 
+// A small button in a row that wraps, an optional mark before its label:
+// a preset agent to add.
+pub fn chip(
+    id: impl Into<ElementId>,
+    label: String,
+    mark: Option<Div>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, pressed, strong) = (t.hover, t.pressed, t.border_strong);
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(S6))
+        .h(px(H_BUTTON_MD))
+        .px(px(S10))
+        .rounded(px(R_SM))
+        .border_1()
+        .border_color(t.border)
+        .typ(Type::Small)
+        .text_color(t.text_secondary)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover).border_color(strong))
+        .active(move |s| s.bg(pressed))
+        .children(mark)
+        .child(label)
+}
+
+// One step of a stepper, a segment tall, inside a well like a segmented
+// control's: the terminal font's minus and plus.
+pub fn step_button(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    enabled: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, pressed) = (t.hover, t.pressed);
+    let color = if enabled {
+        t.text_secondary
+    } else {
+        t.text_disabled
+    };
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(H_SEGMENT))
+        .rounded(px(R_SM))
+        .when(enabled, |el| {
+            el.cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
+        })
+        .child(icon(path, 14., color))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{middle, split_keys, start};

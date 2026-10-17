@@ -106,7 +106,20 @@ pub fn mini_window(p: &Palette, t: &Tokens, width: f32, height: f32) -> Div {
                         .child(bar(relative(0.2).into(), term.ansi[4]))
                         .child(bar(relative(0.26).into(), term.ansi[5])),
                 )
-                .child(line().child(bar(relative(0.56).into(), term.foreground))),
+                .child(line().child(bar(relative(0.56).into(), term.foreground)))
+                .child(line().child(bar(relative(0.34).into(), term.ansi[8])))
+                .child(
+                    line()
+                        .child(bar(px(6.).into(), term.ansi[2]))
+                        .child(bar(relative(0.18).into(), term.ansi[3]))
+                        .child(bar(relative(0.22).into(), term.ansi[6])),
+                )
+                // A prompt waiting, with the theme's cursor.
+                .child(
+                    line()
+                        .child(bar(px(6.).into(), term.ansi[2]))
+                        .child(div().flex_none().w(px(3.)).h(px(5.)).bg(term.cursor)),
+                ),
         );
     div()
         .flex()

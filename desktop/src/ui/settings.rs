@@ -1,34 +1,782 @@
+use std::time::{Duration, Instant};
+
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::{self, Agent, Program};
 use kennel::paths::tilde;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, dialog_title, icon, icon_button, key_button, keys, segment, segmented,
-    switch, tooltip,
+    Kind, Size, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state, focus_ring,
+    hint, icon, icon_button, input_frame, row, segment, segmented, step_button, switch, tooltip,
 };
 use super::marks;
-use super::theme::{self, MONO, Tokens};
+use super::palettes::{self, PALETTES, Palette};
+use super::style::{
+    H_BUTTON_MD, H_SEGMENTED, H_SETTING_ROW, R_MD, R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16,
+    S24, Type, TypeExt,
+};
+use super::swatch::mini_window;
+use super::theme::{self, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::assets;
-use crate::prefs::{FONT_MAX, FONT_MIN, SleepAfter, ThemeChoice};
+use crate::prefs::{
+    AccentChoice, FONT_MAX, FONT_MIN, Prefs, SleepAfter, THEME_DARK, THEME_LIGHT, ThemeChoice,
+};
+
+// The sheet: a nav down the left, the settings scrolling on the right.
+const NAV: f32 = 184.;
+const SHEET: f32 = 880.;
+const SHEET_HEIGHT: f32 = 720.;
+const NAV_ROW: f32 = 28.;
+// The dialog's corner (overlay.rs) less its 1 px edge: the nav's own.
+const CORNER: f32 = R_MD - 1.;
+// How far down the pane an empty filter's note sits.
+const EMPTY_TOP: f32 = 120.;
+// Theme cards: as many of this width as fit side by side, and how tall the
+// window in each one is.
+const CARD: f32 = 168.;
+const PREVIEW: f32 = 92.;
+const CARD_LABEL: f32 = 28.;
+// The accent swatches, and the hover groups their rings answer to.
+const SWATCH: f32 = 18.;
+const ACCENT_GROUPS: [&str; 6] = [
+    "accent-blue",
+    "accent-cyan",
+    "accent-green",
+    "accent-yellow",
+    "accent-red",
+    "accent-magenta",
+];
+// The font size between its steppers, wide enough for "32 px".
+const READOUT: f32 = 52.;
+// How wide "new tabs run" grows before it wraps.
+const PROGRAMS: f32 = 330.;
+// The switches, by the names flip knows them by.
+pub(super) const SWITCHES: [&str; 6] = [
+    "sidebar",
+    "asleep",
+    "confirm",
+    "keep-running",
+    "notify",
+    "claude-usage",
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Section {
+    Appearance,
+    Tabs,
+    Background,
+    Agents,
+}
+
+impl Section {
+    const ALL: [Section; 4] = [
+        Section::Appearance,
+        Section::Tabs,
+        Section::Background,
+        Section::Agents,
+    ];
+
+    // A section by its label, appearance when there is none such.
+    pub fn named(label: &str) -> Section {
+        Section::ALL
+            .into_iter()
+            .find(|s| s.label() == label)
+            .unwrap_or(Section::Appearance)
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Section::Appearance => "appearance",
+            Section::Tabs => "tabs",
+            Section::Background => "background",
+            Section::Agents => "agents",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Setting {
+    Mode,
+    Accent,
+    FontSize,
+    DarkThemes,
+    LightThemes,
+    NewTabsRun,
+    Sidebar,
+    HideAsleep,
+    ConfirmClose,
+    SleepIdle,
+    KeepRunning,
+    Notify,
+    ClaudeUsage,
+    Agents,
+}
+
+// One line of the page: where it lives, what it says, and the other words
+// someone might search it by.
+struct Entry {
+    setting: Setting,
+    section: Section,
+    label: &'static str,
+    description: &'static str,
+    keywords: &'static str,
+}
+
+const ENTRIES: &[Entry] = &[
+    Entry {
+        setting: Setting::Mode,
+        section: Section::Appearance,
+        label: "mode",
+        description: "system follows your desktop's light or dark setting",
+        keywords: "theme appearance dark light system",
+    },
+    Entry {
+        setting: Setting::Accent,
+        section: Section::Appearance,
+        label: "accent",
+        description: "the active tab, focus and buttons. the theme's own, or one of its colors",
+        keywords: "color colour highlight theme",
+    },
+    Entry {
+        setting: Setting::FontSize,
+        section: Section::Appearance,
+        label: "terminal font size",
+        description: "ctrl = bigger, ctrl - smaller, ctrl 0 resets",
+        keywords: "zoom text font size bigger smaller",
+    },
+    Entry {
+        setting: Setting::DarkThemes,
+        section: Section::Appearance,
+        label: "dark theme",
+        description: "",
+        keywords: "theme color colour palette appearance gallery",
+    },
+    Entry {
+        setting: Setting::LightThemes,
+        section: Section::Appearance,
+        label: "light theme",
+        description: "",
+        keywords: "theme color colour palette appearance gallery",
+    },
+    Entry {
+        setting: Setting::NewTabsRun,
+        section: Section::Tabs,
+        label: "new tabs run",
+        description: "what the new tab dialog starts on",
+        keywords: "claude codex shell agent program default alt+n",
+    },
+    Entry {
+        setting: Setting::Sidebar,
+        section: Section::Tabs,
+        label: "show the sidebar",
+        description: "alt+s, or the button at its top",
+        keywords: "sidebar hide panel",
+    },
+    Entry {
+        setting: Setting::HideAsleep,
+        section: Section::Tabs,
+        label: "hide sleeping tabs",
+        description: "alt+shift+h. the tab you're on always shows",
+        keywords: "asleep sidebar exited",
+    },
+    Entry {
+        setting: Setting::ConfirmClose,
+        section: Section::Tabs,
+        label: "ask before closing a running tab",
+        description: "",
+        keywords: "confirm close alt+w",
+    },
+    Entry {
+        setting: Setting::SleepIdle,
+        section: Section::Tabs,
+        label: "put idle tabs to sleep after",
+        description: "skips the tab you're on and any that are busy",
+        keywords: "asleep memory idle",
+    },
+    Entry {
+        setting: Setting::KeepRunning,
+        section: Section::Background,
+        label: "keep agents running when the window is closed",
+        description: "open kennel again to see them. alt+q quits",
+        keywords: "close window quit background",
+    },
+    Entry {
+        setting: Setting::Notify,
+        section: Section::Background,
+        label: "notify when a background tab finishes",
+        description: "or when it waits on you. click to jump to it",
+        keywords: "notification notifications desktop waiting",
+    },
+    Entry {
+        setting: Setting::ClaudeUsage,
+        section: Section::Background,
+        label: "show claude usage",
+        description: "alt+l. claude tabs started from now on tell kennel through its status line",
+        keywords: "limits usage status line cost context",
+    },
+    Entry {
+        setting: Setting::Agents,
+        section: Section::Agents,
+        label: "agents",
+        description: "any coding cli in a tab",
+        keywords: "cli command preset custom your own opencode aider gemini",
+    },
+];
+
+impl Entry {
+    fn matches(&self, query: &str) -> bool {
+        [self.label, self.description, self.keywords]
+            .iter()
+            .any(|text| text.contains(query))
+    }
+}
 
 // What the settings sheet keeps while it is open.
-pub struct SettingsPage {}
+pub struct SettingsPage {
+    pub(super) filter: Entity<InputState>,
+    // The settings pane; with it focused, the arrow keys walk the theme
+    // cards once tab or a click has put them there.
+    gallery: FocusHandle,
+    // The card the arrow keys are on.
+    cursor: Option<&'static str>,
+    // A theme is showing that isn't saved: enter keeps it, esc puts the
+    // saved one back, and so does closing the sheet.
+    previewing: bool,
+    scroll: ScrollHandle,
+    // The section a nav click went to and where that left the pane: the
+    // nav shows it until anything (the wheel, the scrollbar, the arrow keys)
+    // moves the pane from there.
+    jumped: Option<(Section, f32)>,
+    // A section to scroll to once the pane has been drawn as it now is.
+    opening_at: Option<Section>,
+    // Where each section starts and which row each card sits in, among the
+    // pane's children as last drawn, for the nav and the arrow keys.
+    starts: Vec<(Section, usize)>,
+    card_rows: Vec<(&'static str, usize)>,
+    columns: usize,
+    // Every theme's window in small, in PALETTES' order, and when the sheet
+    // opened, since they are only cached once its fade is over.
+    previews: Vec<Entity<ThemePreview>>,
+    opened_at: Instant,
+    _changes: Subscription,
+    _blur: Subscription,
+}
 
 impl SettingsPage {
-    pub fn new(_: &mut Window, _: &mut Context<Workspace>) -> SettingsPage {
-        SettingsPage {}
+    pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> SettingsPage {
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("search settings"));
+        let changes = cx.subscribe(&filter, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                if let Some(Overlay::Settings(page)) = &mut this.overlay {
+                    page.jumped = None;
+                    page.scroll.set_offset(point(px(0.), px(0.)));
+                }
+                cx.notify();
+            }
+        });
+        // A preview lasts while the cards have the keys: tab or a click
+        // elsewhere puts the saved theme back.
+        let gallery = cx.focus_handle();
+        let blur = cx.on_blur(&gallery, window, |this, window, cx| {
+            this.end_preview(window, cx)
+        });
+        SettingsPage {
+            filter,
+            gallery,
+            cursor: None,
+            previewing: false,
+            scroll: ScrollHandle::new(),
+            jumped: None,
+            opening_at: None,
+            starts: Vec::new(),
+            card_rows: Vec::new(),
+            columns: 3,
+            previews: PALETTES
+                .iter()
+                .map(|p| cx.new(|_| ThemePreview(p)))
+                .collect(),
+            opened_at: Instant::now(),
+            _changes: changes,
+            _blur: blur,
+        }
     }
+
+    pub fn focus(&self, cx: &App) -> FocusHandle {
+        self.filter.focus_handle(cx)
+    }
+
+    fn query(&self, cx: &App) -> String {
+        self.filter.read(cx).value().trim().to_lowercase()
+    }
+
+    fn preview(&self, p: &Palette) -> AnyElement {
+        let index = PALETTES.iter().position(|q| q.id == p.id).unwrap_or(0);
+        let preview = self.previews[index].clone();
+        if self.opened_at.elapsed() > FADED_IN {
+            preview
+                .cached(StyleRefinement::default().size_full())
+                .into_any_element()
+        } else {
+            preview.into_any_element()
+        }
+    }
+
+    // Scrolls a section's heading to the top of the pane, or as near as the
+    // page's end allows, by where it was last drawn.
+    fn jump(&mut self, section: Section) {
+        let Some(&(_, at)) = self.starts.iter().find(|(s, _)| *s == section) else {
+            return;
+        };
+        let Some(heading) = self.scroll.bounds_for_item(at) else {
+            return;
+        };
+        let max = f32::from(self.scroll.max_offset().y);
+        let y = f32::from(self.scroll.bounds().top() - heading.top())
+            .max(-max)
+            .min(0.);
+        self.scroll.set_offset(point(px(0.), px(y)));
+        self.jumped = Some((section, y));
+    }
+
+    // The section at the top of the pane: the last one whose heading has
+    // reached it, or the last of all once the page is scrolled to its end.
+    fn current(&self) -> Section {
+        if let Some(section) = self.opening_at {
+            return section;
+        }
+        let offset = self.scroll.offset().y;
+        if let Some((section, y)) = self.jumped
+            && (f32::from(offset) - y).abs() < 1.
+        {
+            return section;
+        }
+        let max = self.scroll.max_offset().y;
+        let last = self.starts.last().map(|(s, _)| *s);
+        if max > px(0.) && offset <= -max + px(1.) {
+            return last.unwrap_or(Section::Appearance);
+        }
+        let top = self.scroll.bounds().top() + px(S24 * 2.);
+        self.starts
+            .iter()
+            .take_while(|(_, at)| {
+                self.scroll
+                    .bounds_for_item(*at)
+                    .is_some_and(|b| b.top() + offset <= top)
+            })
+            .last()
+            .map_or(Section::Appearance, |(s, _)| *s)
+    }
+}
+
+// A theme's window in small as a view of its own, drawn cached: the 31 of
+// them are most of the sheet, and none of them changes while a busy tab's
+// spinner redraws the window around them. Each draws its own palette, never
+// the active theme, so nothing ever needs to tell one to draw again.
+//
+// A cached view keeps the opacity it was painted at, so none is cached until
+// the sheet's fade in (overlay.rs) is over: one cached mid-fade would stay
+// faint.
+struct ThemePreview(&'static Palette);
+
+const FADED_IN: Duration = Duration::from_millis(250);
+
+impl Render for ThemePreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        mini_window(self.0, theme::derived(self.0.id), 0., PREVIEW).size_full()
+    }
+}
+
+// The page as drawn: its rows, where each section starts among them, and
+// which row each theme card sits in.
+struct Blocks {
+    blocks: Vec<AnyElement>,
+    starts: Vec<(Section, usize)>,
+    card_rows: Vec<(&'static str, usize)>,
+}
+
+// The theme galleries as shown: the side in use first, each holding the
+// cards the filter leaves. Typing a theme's name finds its card.
+fn galleries(dark_now: bool, query: &str) -> Vec<(bool, Vec<&'static Palette>)> {
+    [dark_now, !dark_now]
+        .into_iter()
+        .map(|dark| {
+            let setting = if dark {
+                Setting::DarkThemes
+            } else {
+                Setting::LightThemes
+            };
+            let whole = query.is_empty()
+                || ENTRIES
+                    .iter()
+                    .any(|e| e.setting == setting && e.matches(query));
+            let cards: Vec<&'static Palette> = PALETTES
+                .iter()
+                .filter(|p| p.dark == dark)
+                .filter(|p| {
+                    whole || p.name.contains(query) || p.id.replace('-', " ").contains(query)
+                })
+                .collect();
+            (dark, cards)
+        })
+        .filter(|(_, cards)| !cards.is_empty())
+        .collect()
+}
+
+// The pick for one side, as theme::resolve reads it: a theme this version
+// doesn't have means kennel's own.
+fn picked(prefs: &Prefs, dark: bool) -> &'static Palette {
+    let (id, fallback) = if dark {
+        (&prefs.theme_dark, THEME_DARK)
+    } else {
+        (&prefs.theme_light, THEME_LIGHT)
+    };
+    palettes::by_id(id)
+        .or_else(|| palettes::by_id(fallback))
+        .unwrap_or(&PALETTES[0])
+}
+
+// Where an arrow key takes the cursor among the galleries, laid out
+// `columns` to a row: left and right run on through the cards, up and down
+// keep the column and cross from one gallery into the next.
+fn moved(galleries: &[Vec<&'static str>], columns: usize, at: &str, key: &str) -> &'static str {
+    let columns = columns.max(1);
+    let Some((g, i)) = galleries
+        .iter()
+        .enumerate()
+        .find_map(|(g, ids)| ids.iter().position(|id| *id == at).map(|i| (g, i)))
+    else {
+        return galleries
+            .first()
+            .and_then(|ids| ids.first())
+            .copied()
+            .unwrap_or(PALETTES[0].id);
+    };
+    let len = |g: usize| galleries[g].len();
+    let last_row = |g: usize| (len(g) - 1) / columns;
+    let (g, i) = match key {
+        "left" if i > 0 => (g, i - 1),
+        "left" if g > 0 => (g - 1, len(g - 1) - 1),
+        "right" if i + 1 < len(g) => (g, i + 1),
+        "right" if g + 1 < galleries.len() => (g + 1, 0),
+        "up" if i >= columns => (g, i - columns),
+        "up" if g > 0 => {
+            let row = last_row(g - 1) * columns;
+            (g - 1, (row + i % columns).min(len(g - 1) - 1))
+        }
+        "down" if i + columns < len(g) => (g, i + columns),
+        // A short last row below: its last card.
+        "down" if i / columns < last_row(g) => (g, len(g) - 1),
+        "down" if g + 1 < galleries.len() => (g + 1, (i % columns).min(len(g + 1) - 1)),
+        _ => (g, i),
+    };
+    galleries[g][i]
 }
 
 // A few things worth changing, each saved the moment it changes.
 impl Workspace {
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        // Every switch starts at rest: one flipped by its key while the sheet
+        // was closed would otherwise slide across as it opens.
+        self.fx.knobs.clear();
         let page = SettingsPage::new(window, cx);
         self.open_overlay(Overlay::Settings(page), window, cx);
+    }
+
+    // Opens settings at one section: "set up agents" on a card.
+    pub(super) fn open_settings_at(
+        &mut self,
+        section: Section,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.open_settings(window, cx);
+        if let Some(Overlay::Settings(page)) = &mut self.overlay {
+            page.opening_at = Some(section);
+        }
+    }
+
+    // A nav row scrolls to its section. One the filter hides empties the
+    // filter first, and is scrolled to once the whole page is back.
+    fn settings_nav(&mut self, section: Section, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return;
+        };
+        if page.starts.iter().any(|(s, _)| *s == section) {
+            page.jump(section);
+        } else {
+            page.opening_at = Some(section);
+            let filter = page.filter.clone();
+            filter.update(cx, |filter, cx| filter.set_value("", window, cx));
+        }
+        cx.notify();
+    }
+
+    // Puts the saved theme back if the gallery was showing another; called
+    // whenever the sheet closes or gives way to another dialog.
+    pub(super) fn end_preview(&mut self, window: &Window, cx: &mut App) {
+        if let Some(Overlay::Settings(page)) = &mut self.overlay
+            && page.previewing
+        {
+            page.previewing = false;
+            theme::apply(&self.prefs, window.appearance(), cx);
+            cx.refresh_windows();
+        }
+    }
+
+    // Esc: a preview goes back to the saved theme, then the filter empties;
+    // only after that does the sheet close.
+    pub(super) fn settings_escape(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
+        let in_use = theme::resolve(&self.prefs, window.appearance());
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return false;
+        };
+        if page.previewing {
+            // The cursor goes back to the theme in use, if the filter shows
+            // it, and the arrow keys carry on from there.
+            let shown = galleries(in_use.dark, &page.query(cx))
+                .iter()
+                .any(|(_, cards)| cards.iter().any(|p| p.id == in_use.id));
+            if shown {
+                page.cursor = Some(in_use.id);
+                page.reveal_cursor();
+            }
+            self.end_preview(window, cx);
+            cx.notify();
+            return true;
+        }
+        if !page.query(cx).is_empty() {
+            let filter = page.filter.clone();
+            filter.update(cx, |filter, cx| filter.set_value("", window, cx));
+            return true;
+        }
+        false
+    }
+
+    // Enter on a card keeps it. In the filter it does nothing, since what it
+    // found is already on the page; anywhere else it closes the sheet.
+    pub(super) fn settings_enter(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
+        let Some(Overlay::Settings(page)) = &self.overlay else {
+            return false;
+        };
+        if page.filter.focus_handle(cx).is_focused(window) {
+            return true;
+        }
+        match page.cursor {
+            Some(id) if page.gallery.is_focused(window) => {
+                self.pick_theme(id, window, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // Tab goes between the filter and the theme cards, when the filter
+    // leaves any.
+    pub(super) fn settings_tab(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let dark_now = theme::resolve(&self.prefs, window.appearance()).dark;
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return;
+        };
+        if page.gallery.is_focused(window) {
+            page.cursor = None;
+            let filter = page.filter.focus_handle(cx);
+            window.focus(&filter, cx);
+        } else {
+            let query = page.query(cx);
+            let shown = galleries(dark_now, &query);
+            let chosen = shown.first().map(|(dark, cards)| {
+                let pick = picked(&self.prefs, *dark).id;
+                if cards.iter().any(|p| p.id == pick) {
+                    pick
+                } else {
+                    cards[0].id
+                }
+            });
+            if chosen.is_none() {
+                return;
+            }
+            page.cursor = chosen;
+            page.reveal_cursor();
+            let gallery = page.gallery.clone();
+            window.focus(&gallery, cx);
+        }
+        cx.notify();
+    }
+
+    // Arrow keys on the gallery: the cursor moves and, on the side in use,
+    // the whole app shows the theme under it until enter keeps it or esc
+    // puts the saved one back. A card on the other side is its own preview:
+    // showing it everywhere would show a theme enter can't keep in use.
+    pub(super) fn gallery_key(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let in_use = theme::resolve(&self.prefs, window.appearance());
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return;
+        };
+        let Some(at) = page.cursor else {
+            return;
+        };
+        let query = page.query(cx);
+        let shown: Vec<Vec<&'static str>> = galleries(in_use.dark, &query)
+            .into_iter()
+            .map(|(_, cards)| cards.iter().map(|p| p.id).collect())
+            .collect();
+        let next = moved(&shown, page.columns, at, key);
+        if next == at {
+            return;
+        }
+        page.cursor = Some(next);
+        page.reveal_cursor();
+        let same_side = palettes::by_id(next).is_some_and(|p| p.dark == in_use.dark);
+        if same_side && next != in_use.id {
+            page.previewing = true;
+            theme::preview(next, cx);
+            cx.refresh_windows();
+        } else if page.previewing {
+            page.previewing = false;
+            theme::apply(&self.prefs, window.appearance(), cx);
+            cx.refresh_windows();
+        } else {
+            cx.notify();
+        }
+    }
+
+    // Saves a theme as its side's pick and shows what is now in use: the
+    // pick itself, unless the desktop is on the other side.
+    fn pick_theme(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(palette) = palettes::by_id(id) else {
+            return;
+        };
+        if palette.dark {
+            self.prefs.theme_dark = id.to_string();
+        } else {
+            self.prefs.theme_light = id.to_string();
+        }
+        self.apply_theme(window, cx);
+    }
+
+    // Shows and saves what the prefs now say. Whatever the gallery was
+    // previewing is over: the mode or accent clicked replaces it.
+    fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Settings(page)) = &mut self.overlay {
+            page.previewing = false;
+        }
+        theme::apply(&self.prefs, window.appearance(), cx);
+        self.save_prefs();
+        cx.refresh_windows();
+    }
+
+    // A switch flipped by a click (or a demo step), by its name.
+    pub(super) fn flip(
+        &mut self,
+        name: &'static str,
+        window: &Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match name {
+            "sidebar" => {
+                let shown = self.sidebar_mode(window) != SidebarMode::Hidden;
+                return self.set_sidebar(!shown, cx);
+            }
+            "asleep" => return self.set_hide_asleep(!self.kennel.hide_asleep, false, cx),
+            "confirm" => self.prefs.confirm_close = !self.prefs.confirm_close,
+            "keep-running" => self.prefs.keep_running = !self.prefs.keep_running,
+            "notify" => self.prefs.notify = !self.prefs.notify,
+            "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
+            _ => return,
+        }
+        self.save_prefs();
+        cx.notify();
+    }
+
+    // The nav's foot: what the keys do right now, kept in sight while the
+    // page scrolls, each also a button. Esc is always there; above it, what
+    // tab or enter or the arrows would do. It grows upward, so nothing else
+    // in the nav moves.
+    fn settings_footer(
+        &self,
+        query: &str,
+        gallery_focused: bool,
+        t: &Tokens,
+        window: &Window,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
+        let Some(Overlay::Settings(page)) = &self.overlay else {
+            return div();
+        };
+        let in_use = theme::resolve(&self.prefs, window.appearance());
+        let cursor = page
+            .cursor
+            .filter(|_| gallery_focused)
+            .and_then(palettes::by_id);
+        let keep = cx.listener(|this, _, window, cx| {
+            let cursor = match &this.overlay {
+                Some(Overlay::Settings(page)) => page.cursor,
+                _ => None,
+            };
+            if let Some(id) = cursor {
+                this.pick_theme(id, window, cx);
+            }
+        });
+        let above = if page.previewing {
+            Some(footer_action("settings-keep", "enter", "keep", t).on_click(keep))
+        } else if let Some(p) = cursor {
+            if p.dark != in_use.dark && picked(&self.prefs, p.dark).id != p.id {
+                let label = if p.dark {
+                    "keep for dark"
+                } else {
+                    "keep for light"
+                };
+                Some(footer_action("settings-keep", "enter", label, t).on_click(keep))
+            } else {
+                let label = if p.dark == in_use.dark {
+                    "preview"
+                } else {
+                    "browse"
+                };
+                Some(footer_hint("left+right", label, t).id("settings-arrows"))
+            }
+        } else if !galleries(in_use.dark, query).is_empty() {
+            Some(
+                footer_action("settings-browse", "tab", "browse themes", t)
+                    .on_click(cx.listener(|this, _, window, cx| this.settings_tab(window, cx))),
+            )
+        } else {
+            None
+        };
+        let esc = if page.previewing {
+            "go back"
+        } else if !query.is_empty() {
+            "clear search"
+        } else {
+            "done"
+        };
+        div().flex().flex_col().children(above).child(
+            footer_action("settings-esc", "esc", esc, t).on_click(cx.listener(
+                |this, _, window, cx| {
+                    if !this.settings_escape(window, cx) {
+                        this.close_overlay(window, cx);
+                    }
+                },
+            )),
+        )
     }
 
     pub(super) fn render_settings(
@@ -37,58 +785,545 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
-        let prefs = self.prefs.clone();
-        let shown = self.sidebar_mode(window) != SidebarMode::Hidden;
-        let file = tilde(
+        let viewport = window.viewport_size();
+        let width = (viewport.width - px(64.)).min(px(SHEET));
+        let height = (viewport.height * 0.8).min(px(SHEET_HEIGHT));
+        // The pane's width inside its padding, for how many cards fit a row.
+        let inner = f32::from(width) - NAV - 1. - 2. - 2. * S24;
+        let columns = (((inner + S12) / (CARD + S12)).floor() as usize).max(1);
+        let Some(Overlay::Settings(page)) = &self.overlay else {
+            return div().into_any_element();
+        };
+        let query = page.query(cx);
+        let filter_focused = page.filter.focus_handle(cx).is_focused(window);
+        let gallery_focused = page.gallery.is_focused(window);
+
+        let Blocks {
+            blocks,
+            starts,
+            card_rows,
+        } = self.settings_blocks(&query, columns, gallery_focused, &t, window, cx);
+        let empty = blocks.is_empty();
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return div().into_any_element();
+        };
+        // The nav reads where sections were last drawn; when the rows change
+        // (the filter), one more frame lets it catch up.
+        let settled = page.starts == starts;
+        if !settled {
+            window.request_animation_frame();
+        }
+        page.columns = columns;
+        page.starts = starts;
+        page.card_rows = card_rows;
+        // Opened at a section: scrolled there once the pane has been drawn
+        // with these rows, since the scroll handle measures from where it
+        // was last drawn.
+        if let Some(section) = page.opening_at {
+            if settled && page.scroll.bounds().size.height > px(0.) {
+                page.opening_at = None;
+                page.jump(section);
+            } else {
+                window.request_animation_frame();
+            }
+        }
+        let current = page.current();
+        let present: Vec<Section> = page.starts.iter().map(|(s, _)| *s).collect();
+        let scroll = page.scroll.clone();
+        let filter = page.filter.clone();
+        let gallery = page.gallery.clone();
+
+        let nav_rows = Section::ALL.map(|section| {
+            let selected = !empty && section == current;
+            let found = present.contains(&section);
+            row(("settings-nav", section as usize), selected, &t)
+                .h(px(NAV_ROW))
+                .px(px(S12))
+                .typ(if selected {
+                    Type::BodyStrong
+                } else {
+                    Type::Body
+                })
+                .text_color(if found {
+                    t.text_primary
+                } else {
+                    t.text_disabled
+                })
+                .when(selected, |el| el.child(accent_bar(NAV_ROW, &t)))
+                .child(section.label())
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.settings_nav(section, window, cx)),
+                )
+        });
+        let state_dir = self.kennel.state_dir().to_path_buf();
+        let saved_in = tilde(
             &self.kennel.state_dir().join("desktop.json"),
             &self.kennel.home,
         );
-
-        let themes = segments(
-            ThemeChoice::ALL.map(|choice| {
-                let segment = segment(
-                    ("theme", choice as usize),
-                    choice.label(),
-                    None,
-                    choice == prefs.theme,
+        let footer = self.settings_footer(&query, gallery_focused, &t, window, cx);
+        // The title, the search icon and the nav's labels share one line,
+        // 12 in from the nav's padding, as rows meet an edge everywhere else.
+        let nav = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(NAV))
+            .h_full()
+            .p(px(S12))
+            .bg(t.bg_chrome)
+            // The sheet clips its children square, so the nav rounds its
+            // own outer corners to stay inside the sheet's.
+            .rounded_tl(px(CORNER))
+            .rounded_bl(px(CORNER))
+            .border_r_1()
+            .border_color(t.divider)
+            .child(
+                div()
+                    .pl(px(S12))
+                    .pt(px(S4))
+                    .typ(Type::Display)
+                    .text_color(t.text_primary)
+                    .child("settings"),
+            )
+            .child(
+                input_frame(&t, filter_focused)
+                    .mt(px(S16))
+                    .h(px(NAV_ROW))
+                    // Less its edge.
+                    .px(px(S12 - 1.))
+                    .child(icon("icons/search.svg", 14., t.text_muted))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(bare_input(&filter, 13., 24.)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(S2))
+                    .mt(px(S12))
+                    .children(nav_rows),
+            )
+            .child(div().flex_1())
+            .child(footer)
+            .child(
+                button_sized(
+                    "settings-folder",
+                    "open config folder",
+                    Kind::Ghost,
+                    Size::Md,
                     &t,
-                );
-                segment.on_click(cx.listener(move |this, _, window, cx| {
-                    this.prefs.theme = choice;
-                    theme::apply(&this.prefs, window.appearance(), cx);
-                    this.save_prefs();
-                    cx.refresh_windows();
-                }))
-            }),
-            &t,
-        );
-        let size = prefs.font_size();
-        let font =
+                )
+                .px(px(S12))
+                .justify_start()
+                .tooltip(tooltip(format!("saved in {saved_in}"), None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(move |_, _, cx| cx.open_with_system(&state_dir)),
+            );
+
+        let body = if empty {
             div()
                 .flex()
-                .items_center()
-                .gap(px(4.))
-                .child(
-                    step_button("font-smaller", assets::MINUS.into(), size > FONT_MIN, &t)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_font_size(this.prefs.font_size() - 1., cx)
-                        })),
-                )
+                .flex_1()
+                .justify_center()
+                .pt(px(EMPTY_TOP))
+                .child(empty_state(
+                    "icons/search.svg",
+                    format!("no setting matches “{query}”"),
+                    "try a word like theme, sleep or agents",
+                    &t,
+                ))
+                .into_any_element()
+        } else {
+            div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .h_full()
                 .child(
                     div()
-                        .w(px(56.))
+                        .id("settings-pane")
+                        .track_focus(&gallery)
+                        .size_full()
                         .flex()
-                        .justify_center()
-                        .font_family(MONO)
-                        .text_color(t.text_primary)
-                        .child(format!("{size} px")),
+                        .flex_col()
+                        .px(px(S24))
+                        .pt(px(S4))
+                        .pb(px(S24))
+                        .overflow_y_scroll()
+                        .track_scroll(&scroll)
+                        .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                            let key = e.keystroke.key.as_str();
+                            if e.keystroke.modifiers.modified()
+                                || !matches!(key, "up" | "down" | "left" | "right")
+                            {
+                                return;
+                            }
+                            this.gallery_key(key, window, cx);
+                            cx.stop_propagation();
+                        }))
+                        .children(blocks),
                 )
-                .child(
-                    step_button("font-bigger", IconName::Plus.path(), size < FONT_MAX, &t)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_font_size(this.prefs.font_size() + 1., cx)
-                        })),
-                );
+                .vertical_scrollbar(&scroll)
+                .into_any_element()
+        };
+        // The knobs travel on the sidebar's clock, which only ticks while
+        // something asks for frames.
+        if self.fx.moving() {
+            window.request_animation_frame();
+        }
+        div()
+            .flex()
+            .w(width)
+            .h(height)
+            .child(nav)
+            .child(body)
+            .into_any_element()
+    }
+
+    // Every row the filter leaves, each a child of the scrolling pane.
+    fn settings_blocks(
+        &mut self,
+        query: &str,
+        columns: usize,
+        gallery_focused: bool,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Blocks {
+        let dark_now = theme::resolve(&self.prefs, window.appearance()).dark;
+        let shown = galleries(dark_now, query);
+        let mut blocks: Vec<AnyElement> = Vec::new();
+        let mut starts = Vec::new();
+        let mut card_rows = Vec::new();
+        for section in Section::ALL {
+            let mut entries: Vec<&Entry> = ENTRIES
+                .iter()
+                .filter(|e| e.section == section)
+                .filter(|e| match e.setting {
+                    Setting::DarkThemes => shown.iter().any(|(dark, _)| *dark),
+                    Setting::LightThemes => shown.iter().any(|(dark, _)| !*dark),
+                    _ => query.is_empty() || e.matches(query) || self.agent_matches(e, query),
+                })
+                .collect();
+            if entries.is_empty() {
+                continue;
+            }
+            // The gallery in use comes before the other one.
+            if !dark_now {
+                let dark = entries
+                    .iter()
+                    .position(|e| e.setting == Setting::DarkThemes);
+                let light = entries
+                    .iter()
+                    .position(|e| e.setting == Setting::LightThemes);
+                if let (Some(d), Some(l)) = (dark, light) {
+                    entries.swap(d, l);
+                }
+            }
+            starts.push((section, blocks.len()));
+            blocks.push(self.section_heading(section, blocks.is_empty(), t));
+            let mut first = true;
+            for entry in entries {
+                match entry.setting {
+                    Setting::DarkThemes | Setting::LightThemes => {
+                        let dark = entry.setting == Setting::DarkThemes;
+                        let Some((_, cards)) = shown.iter().find(|(d, _)| *d == dark) else {
+                            continue;
+                        };
+                        let header = self.gallery_header(entry, dark, dark_now, first, t);
+                        blocks.push(header.into_any_element());
+                        for (r, chunk) in cards.chunks(columns).enumerate() {
+                            for p in chunk {
+                                card_rows.push((p.id, blocks.len()));
+                            }
+                            let row = self.card_row(
+                                chunk,
+                                columns,
+                                r == 0,
+                                gallery_focused,
+                                dark_now,
+                                t,
+                                cx,
+                            );
+                            blocks.push(row.into_any_element());
+                        }
+                        first = false;
+                    }
+                    Setting::Agents => {
+                        for el in self.agent_rows(t, cx) {
+                            blocks.push(el);
+                        }
+                    }
+                    setting => {
+                        let control = self.control(setting, window, t, cx);
+                        blocks.push(
+                            setting_row(entry.label, entry.description, control, first, t)
+                                .into_any_element(),
+                        );
+                        first = false;
+                    }
+                }
+            }
+        }
+        Blocks {
+            blocks,
+            starts,
+            card_rows,
+        }
+    }
+
+    fn agent_matches(&self, entry: &Entry, query: &str) -> bool {
+        entry.setting == Setting::Agents
+            && self
+                .kennel
+                .agents
+                .iter()
+                .any(|a| a.name.to_lowercase().contains(query))
+    }
+
+    fn section_heading(&self, section: Section, first: bool, t: &Tokens) -> AnyElement {
+        let heading = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S6))
+            // Room above, inside the heading, so one scrolled to the top
+            // still has some.
+            .when(!first, |el| el.mt(px(S24)))
+            .pt(px(S16))
+            .pb(px(S4))
+            .typ(Type::Heading)
+            .text_color(t.text_primary)
+            .child(section.label());
+        if section != Section::Agents {
+            return heading.into_any_element();
+        }
+        let file = tilde(
+            &self.kennel.state_dir().join("agents.json"),
+            &self.kennel.home,
+        );
+        heading
+            .child(
+                div()
+                    .id("agents-file")
+                    .flex()
+                    .items_center()
+                    .child(icon("icons/info.svg", 14., t.text_muted))
+                    .tooltip(tooltip(
+                        format!("saved in {file}. edits there show up here"),
+                        None,
+                    ))
+                    .tooltip_show_delay(TOOLTIP_DELAY),
+            )
+            .into_any_element()
+    }
+
+    // The control on the right of a setting's row.
+    fn control(
+        &mut self,
+        setting: Setting,
+        window: &mut Window,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let calm = self.calm(cx);
+        let knob = |this: &mut Workspace, name: &'static str, on: bool| {
+            let at = this.fx.knob(name, on, calm);
+            switch(("switch", name_index(name)), on, at, t)
+                .on_click(cx.listener(move |this, _, window, cx| this.flip(name, window, cx)))
+                .into_any_element()
+        };
+        match setting {
+            Setting::Mode => mode_control(self.prefs.theme, t, cx),
+            Setting::Accent => self.accent_control(window, t, cx),
+            Setting::FontSize => self.font_control(t, cx),
+            Setting::NewTabsRun => self.programs_control(t, cx),
+            Setting::Sidebar => {
+                let shown = self.sidebar_mode(window) != SidebarMode::Hidden;
+                knob(self, "sidebar", shown)
+            }
+            Setting::HideAsleep => {
+                let on = self.kennel.hide_asleep;
+                knob(self, "asleep", on)
+            }
+            Setting::ConfirmClose => {
+                let on = self.prefs.confirm_close;
+                knob(self, "confirm", on)
+            }
+            Setting::KeepRunning => {
+                let on = self.prefs.keep_running;
+                knob(self, "keep-running", on)
+            }
+            Setting::Notify => {
+                let on = self.prefs.notify;
+                knob(self, "notify", on)
+            }
+            Setting::ClaudeUsage => {
+                let on = self.prefs.claude_usage;
+                knob(self, "claude-usage", on)
+            }
+            Setting::SleepIdle => segmented(
+                SleepAfter::ALL.map(|after| {
+                    segment(
+                        ("sleep-idle", after as usize),
+                        after.label(),
+                        None,
+                        after == self.prefs.sleep_idle,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.prefs.sleep_idle = after;
+                        this.save_prefs();
+                        this.sync_meter(cx);
+                        cx.notify();
+                    }))
+                }),
+                t,
+            )
+            .into_any_element(),
+            Setting::DarkThemes | Setting::LightThemes | Setting::Agents => {
+                div().into_any_element()
+            }
+        }
+    }
+
+    // The theme's own accent, then six of the theme's own colors. In system
+    // mode the first is half the dark pick's, half the light pick's, since
+    // it follows the desktop from one to the other.
+    fn accent_control(
+        &self,
+        window: &Window,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let palette = theme::resolve(&self.prefs, window.appearance());
+        let chosen = self.prefs.accent;
+        // The chosen swatch's ring; under the pointer, the others show it
+        // faintly, so a click's result shows before it.
+        let ring = |group: &'static str, on: bool| {
+            let ring = focus_ring(SWATCH / 2., t);
+            if on {
+                ring
+            } else {
+                ring.opacity(0.).group_hover(group, |s| s.opacity(0.5))
+            }
+        };
+        let edge = |el: Div| {
+            el.shadow(vec![BoxShadow {
+                color: t.border,
+                offset: point(px(0.), px(0.)),
+                blur_radius: px(0.),
+                spread_radius: px(1.),
+                inset: true,
+            }])
+        };
+        let dot = |color: Hsla| div().size(px(SWATCH)).rounded_full().bg(color);
+        let split = self.prefs.theme == ThemeChoice::System;
+        let own_accent = |dark: bool| theme::derived(picked(&self.prefs, dark).id).accent;
+        // A corner radius can't pass half a side, so the left half is a whole
+        // circle cut down the middle.
+        let own = div()
+            .id("accent-theme")
+            .group("accent-theme")
+            .relative()
+            .size(px(SWATCH))
+            .cursor_pointer()
+            .when(split, |el| {
+                el.child(dot(own_accent(false))).child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .w(px(SWATCH / 2.))
+                        .h_full()
+                        .overflow_hidden()
+                        .child(dot(own_accent(true))),
+                )
+            })
+            .when(!split, |el| {
+                el.child(dot(theme::derived(palette.id).accent))
+            })
+            .child(edge(div().absolute().inset_0().rounded_full()))
+            .child(ring("accent-theme", chosen.is_none()))
+            .tooltip(tooltip("the theme's own", None))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.prefs.accent = None;
+                this.apply_theme(window, cx);
+            }));
+        let colors = AccentChoice::ALL.map(|choice| {
+            let color = super::color::hex(palette.term.ansi[choice.ansi()]);
+            let group = ACCENT_GROUPS[choice as usize];
+            div()
+                .id(("accent", choice as usize))
+                .group(group)
+                .relative()
+                .size(px(SWATCH))
+                .cursor_pointer()
+                .child(edge(div().size_full().rounded_full().bg(color)))
+                .child(ring(group, chosen == Some(choice)))
+                .tooltip(tooltip(choice.label(), None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.prefs.accent = Some(choice);
+                    this.apply_theme(window, cx);
+                }))
+        });
+        div()
+            .flex()
+            .items_center()
+            .gap(px(S10 + S2))
+            .pr(px(S4))
+            .child(own)
+            .children(colors)
+            .into_any_element()
+    }
+
+    // The terminal font a step at a time, in one well like a segmented
+    // control; the keys do the same from anywhere.
+    fn font_control(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let size = self.prefs.font_size();
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(H_SEGMENTED))
+            .p(px(S2))
+            .rounded(px(R_SEGMENT))
+            .bg(t.bg_inset)
+            .border_1()
+            .border_color(t.divider)
+            .child(
+                step_button("font-smaller", assets::MINUS, size > FONT_MIN, t).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.set_font_size(this.prefs.font_size() - 1., cx)
+                    }),
+                ),
+            )
+            .child(
+                div()
+                    .w(px(READOUT))
+                    .flex()
+                    .justify_center()
+                    .typ(Type::Mono)
+                    .text_color(t.text_primary)
+                    .child(format!("{size} px")),
+            )
+            .child(
+                step_button("font-bigger", IconName::Plus.path(), size < FONT_MAX, t).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.set_font_size(this.prefs.font_size() + 1., cx)
+                    }),
+                ),
+            )
+            .into_any_element()
+    }
+
+    fn programs_control(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let default = self.default_program();
         let agents = &self.kennel.agents;
         let programs: Vec<Stateful<Div>> = Program::all(agents)
@@ -99,7 +1334,7 @@ impl Workspace {
                 let color = if chosen { t.text_primary } else { t.text_muted };
                 let mark = marks::program(&program, agents, color).into_any_element();
                 let label = program.label().to_string();
-                segment(("program", i), label, Some(mark), chosen, &t).on_click(cx.listener(
+                segment(("program", i), label, Some(mark), chosen, t).on_click(cx.listener(
                     move |this, _, _, cx| {
                         match &program {
                             Program::Builtin(provider) => {
@@ -114,207 +1349,141 @@ impl Workspace {
                 ))
             })
             .collect();
-        let providers = segments(programs, &t);
-        let agents_section = self.render_agents(&t, cx);
-        // The knobs stand where they are; Fx::knob is there to move them.
-        let switch = |id: &'static str, on: bool, t: &Tokens| switch(id, on, on as u8 as f32, t);
-        let sidebar = switch("sidebar-switch", shown, &t)
-            .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar(!shown, cx)));
-        let hide_asleep = self.kennel.hide_asleep;
-        let asleep = switch("asleep-switch", hide_asleep, &t).on_click(
-            cx.listener(move |this, _, _, cx| this.set_hide_asleep(!hide_asleep, false, cx)),
-        );
-        let confirm = switch("confirm-switch", prefs.confirm_close, &t).on_click(cx.listener(
-            |this, _, _, cx| {
-                this.prefs.confirm_close = !this.prefs.confirm_close;
-                this.save_prefs();
-                cx.notify();
-            },
-        ));
-        let notify =
-            switch("notify-switch", prefs.notify, &t).on_click(cx.listener(|this, _, _, cx| {
-                this.prefs.notify = !this.prefs.notify;
-                this.save_prefs();
-                cx.notify();
-            }));
-        let keep_running = switch("keep-running-switch", prefs.keep_running, &t).on_click(
-            cx.listener(|this, _, _, cx| {
-                this.prefs.keep_running = !this.prefs.keep_running;
-                this.save_prefs();
-                cx.notify();
-            }),
-        );
-        let claude_usage = switch("claude-usage-switch", prefs.claude_usage, &t).on_click(
-            cx.listener(|this, _, _, cx| {
-                this.prefs.claude_usage = !this.prefs.claude_usage;
-                this.save_prefs();
-                cx.notify();
-            }),
-        );
-        let sleep_idle = segments(
-            SleepAfter::ALL.map(|after| {
-                segment(
-                    ("sleep-idle", after as usize),
-                    after.label(),
-                    None,
-                    after == prefs.sleep_idle,
-                    &t,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.prefs.sleep_idle = after;
-                    this.save_prefs();
-                    this.sync_meter(cx);
-                    cx.notify();
-                }))
-            }),
-            &t,
-        );
+        // Wraps onto more rows once your agents make it wider than the room.
+        segmented(programs, t)
+            .max_w(px(PROGRAMS))
+            .into_any_element()
+    }
 
-        let page = div()
+    // A gallery's heading, drawn like a setting's row since the galleries are
+    // the page's main settings: "dark theme", the theme picked for it under
+    // that, and for the side not in use, when it is.
+    fn gallery_header(
+        &self,
+        entry: &Entry,
+        dark: bool,
+        dark_now: bool,
+        first: bool,
+        t: &Tokens,
+    ) -> Div {
+        let name = picked(&self.prefs, dark).name;
+        let description = if dark == dark_now {
+            name.to_string()
+        } else if self.prefs.theme == ThemeChoice::System {
+            format!("{name} · used when your desktop is {}", side(dark))
+        } else {
+            format!("{name} · used in {} mode", side(dark))
+        };
+        setting_row(entry.label, description, div().into_any_element(), first, t)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn card_row(
+        &self,
+        cards: &[&'static Palette],
+        columns: usize,
+        first: bool,
+        gallery_focused: bool,
+        dark_now: bool,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
+        let Some(Overlay::Settings(page)) = &self.overlay else {
+            return div();
+        };
+        let cursor = page.cursor.filter(|_| gallery_focused);
+        let system = self.prefs.theme == ThemeChoice::System;
+        div()
             .flex()
-            .flex_col()
             .flex_none()
-            .p(px(20.))
-            .child(dialog_title("settings"))
-            .child(setting("theme", None, themes, &t).mt(px(12.)))
-            .child(setting(
-                "terminal font",
-                Some(keys_hint(&t)),
-                font.into_any_element(),
-                &t,
-            ))
-            .child(setting("new tabs run", None, providers, &t))
-            .child(setting(
-                "show the sidebar",
-                Some(muted("alt+s, or the button at its top", &t)),
-                sidebar.into_any_element(),
-                &t,
-            ))
-            .child(setting(
-                "hide sleeping tabs in the sidebar",
-                Some(muted("alt+shift+h. the tab you're on always shows", &t)),
-                asleep.into_any_element(),
-                &t,
-            ))
-            .child(setting(
-                "ask before closing a running tab",
-                None,
-                confirm.into_any_element(),
-                &t,
-            ))
-            .child(setting(
-                "keep agents running when the window is closed",
-                Some(muted("open kennel again to see them. alt+q quits", &t)),
-                keep_running.into_any_element(),
-                &t,
-            ))
-            .child(setting(
-                "notify when a background tab finishes",
-                Some(muted("or when it waits on you. click to jump to it", &t)),
-                notify.into_any_element(),
-                &t,
-            ))
-            .child(setting(
-                "put idle tabs to sleep after",
-                Some(muted("skips the tab you're on and any that are busy", &t)),
-                sleep_idle,
-                &t,
-            ))
-            .child(setting(
-                "show claude usage",
-                Some(muted(
-                    "alt+l. claude tabs started from now on tell kennel through its status line",
-                    &t,
-                )),
-                claude_usage.into_any_element(),
-                &t,
-            ))
-            .child(agents_section);
-        // The page scrolls under the footer once your agents make it taller
-        // than the dialog may grow; the page itself never shrinks its rows.
-        let body = div()
-            .id("settings")
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .overflow_y_scroll()
-            .child(page);
-        let footer = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(20.))
-            .py(px(16.))
-            .border_t_1()
-            .border_color(t.border)
-            .child(
+            .gap(px(S12))
+            // Room for the rings, which sit up to 8 px outside the cards,
+            // inside the row: a row scrolled into sight shows its rings
+            // whole. The margins take the room back, so the cards still line
+            // up with the rows above and sit 12 apart.
+            .mx(px(-S8))
+            .when(!first, |el| el.mt(px(-S4)))
+            .p(px(S8))
+            .children(cards.iter().map(|&p| {
+                let id = p.id;
+                let chosen = picked(&self.prefs, p.dark).id == id;
+                let note = if p.dark == dark_now {
+                    format!("by {} · {} license", p.credit, p.license)
+                } else if system {
+                    format!("used when your desktop is {}", side(p.dark))
+                } else {
+                    format!("used in {} mode", side(p.dark))
+                };
+                let preview = page.preview(p);
+                let card = theme_card(p, preview, chosen, cursor == Some(p.id), note, t);
+                card.on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(Overlay::Settings(page)) = &mut this.overlay {
+                        page.cursor = Some(id);
+                        let gallery = page.gallery.clone();
+                        window.focus(&gallery, cx);
+                    }
+                    this.pick_theme(id, window, cx);
+                }))
+            }))
+            // Gaps in a short last row, as wide as a card with its edge and
+            // padding, so the cards there are no wider than the rest.
+            .children((cards.len()..columns).map(|_| {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .font_family(MONO)
-                    .text_size(px(11.))
-                    .text_color(t.text_muted)
-                    .child(format!("saved in {file}")),
-            )
-            .child(
-                key_button("settings-done", "done", "esc", Kind::Ghost, &t)
-                    .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
-            );
-        div()
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .child(body)
-            .child(footer.flex_none())
-            .into_any_element()
+                    .p(px(S4))
+                    .border_1()
+                    .border_color(transparent_black())
+            }))
     }
-}
 
-impl Workspace {
     // Your agents, each with a remove button, then the presets not added
     // yet and a way to add your own. Changes save to agents.json at once.
-    fn render_agents(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
-        let file = tilde(
-            &self.kennel.state_dir().join("agents.json"),
-            &self.kennel.home,
-        );
+    fn agent_rows(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
         let agents = &self.kennel.agents;
-        let rows = agents.iter().enumerate().map(|(i, agent)| {
-            let name = agent.name.clone();
-            let remove = icon_button(("agent-remove", i), IconName::Close.path(), t)
-                .tooltip(tooltip("remove", None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
-                .on_click(cx.listener(move |this, _, _, cx| this.remove_agent(&name, cx)));
-            let commands = match &agent.resume {
-                Some(resume) => format!("{}  ·  {resume}", agent.command),
-                None => agent.command.clone(),
-            };
-            let program = Program::Agent(agent.name.clone());
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .h(px(32.))
-                .child(marks::program(&program, agents, t.text_secondary))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(t.text_primary)
-                        .child(agent.name.clone()),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(MONO)
-                        .text_size(px(12.))
-                        .text_color(t.text_muted)
-                        .child(commands),
-                )
-                .child(remove)
-        });
+        let mut rows: Vec<AnyElement> = agents
+            .iter()
+            .enumerate()
+            .map(|(i, agent)| {
+                let name = agent.name.clone();
+                let remove = icon_button(("agent-remove", i), IconName::Close.path(), t)
+                    .tooltip(tooltip(format!("remove {name}"), None))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(move |this, _, _, cx| this.remove_agent(&name, cx)));
+                let commands = match &agent.resume {
+                    Some(resume) => format!("{}  ·  {resume}", agent.command),
+                    None => agent.command.clone(),
+                };
+                let program = Program::Agent(agent.name.clone());
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(S10))
+                    .min_h(px(H_SETTING_ROW))
+                    .py(px(S10))
+                    .when(i > 0, |el| el.border_t_1().border_color(t.divider))
+                    .child(marks::program(&program, agents, t.text_secondary))
+                    .child(
+                        div()
+                            .flex_none()
+                            .typ(Type::Body)
+                            .text_color(t.text_primary)
+                            .child(agent.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .typ(Type::Mono)
+                            .text_color(t.text_muted)
+                            .child(commands),
+                    )
+                    .child(remove)
+                    .into_any_element()
+            })
+            .collect();
         let presets: Vec<Stateful<Div>> = agents::presets()
             .into_iter()
             .filter(|p| self.kennel.agent(&p.name).is_none())
@@ -329,35 +1498,51 @@ impl Workspace {
                     .on_click(cx.listener(move |this, _, _, cx| this.add_agent(preset.clone(), cx)))
             })
             .collect();
-        let own = chip("agent-own", "your own...".into(), None, t)
-            .on_click(cx.listener(|this, _, window, cx| this.open_agent_form(window, cx)));
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .pt(px(16.))
-            .child(div().text_color(t.text_primary).child("agents"))
-            .child(muted_text(
-                format!("any coding CLI in a tab. saved in {file}"),
-                t,
-            ))
-            .child(div().mt(px(4.)).flex().flex_col().children(rows))
-            .child(
-                div()
-                    .mt(px(6.))
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(t.text_muted)
-                            .child("add"),
-                    )
-                    .children(presets)
-                    .child(own),
-            )
+        let own = chip(
+            "agent-own",
+            "your own…".into(),
+            Some(div().child(icon(IconName::Plus.path(), 12., t.text_secondary))),
+            t,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.open_agent_form(window, cx)));
+        let none = agents.is_empty();
+        rows.push(
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .gap(px(S10))
+                .py(px(S10))
+                .when(!none, |el| el.border_t_1().border_color(t.divider))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(S2))
+                        .child(
+                            div()
+                                .typ(Type::Body)
+                                .text_color(t.text_primary)
+                                .child(if none { "add an agent" } else { "add another" }),
+                        )
+                        .child(
+                            div().typ(Type::Small).text_color(t.text_muted).child(
+                                "any coding cli runs in a tab: a preset, or your own command",
+                            ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(S8))
+                        .children(presets)
+                        .child(own),
+                )
+                .into_any_element(),
+        );
+        rows
     }
 
     // Picks up hand edits to agents.json wherever agents are picked from.
@@ -390,101 +1575,297 @@ impl Workspace {
     }
 }
 
-// A small button in a row that wraps: a preset to add.
-fn chip(id: impl Into<ElementId>, label: String, mark: Option<Div>, t: &Tokens) -> Stateful<Div> {
-    let hover = t.hover;
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .h(px(26.))
-        .px(px(8.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(t.border)
-        .text_size(px(12.))
-        .text_color(t.text_secondary)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .children(mark)
-        .child(label)
+impl SettingsPage {
+    // Scrolls the card row the cursor is on into sight.
+    fn reveal_cursor(&self) {
+        let row = self
+            .card_rows
+            .iter()
+            .find(|(id, _)| Some(*id) == self.cursor)
+            .map(|(_, row)| *row);
+        if let Some(row) = row {
+            self.scroll.scroll_to_item(row);
+        }
+    }
 }
 
-fn muted_text(text: String, t: &Tokens) -> Div {
-    div()
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .text_color(t.text_muted)
-        .child(text)
+fn side(dark: bool) -> &'static str {
+    if dark { "dark" } else { "light" }
 }
 
-// A label on the left, its control on the right, a hint under the label.
-fn setting(name: &'static str, hint: Option<Div>, control: AnyElement, t: &Tokens) -> Div {
+// Element ids for the switches, by their names.
+fn name_index(name: &str) -> usize {
+    SWITCHES
+        .iter()
+        .position(|n| *n == name)
+        .unwrap_or(usize::MAX)
+}
+
+fn mode_control(mode: ThemeChoice, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+    let modes = [
+        (ThemeChoice::System, assets::MONITOR),
+        (ThemeChoice::Light, "icons/sun.svg"),
+        (ThemeChoice::Dark, "icons/moon.svg"),
+    ];
+    segmented(
+        modes.map(|(choice, path)| {
+            let chosen = choice == mode;
+            let color = if chosen { t.text_primary } else { t.text_muted };
+            let mark = icon(path, 14., color).into_any_element();
+            segment(
+                ("mode", choice as usize),
+                choice.label(),
+                Some(mark),
+                chosen,
+                t,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.prefs.theme = choice;
+                this.apply_theme(window, cx);
+            }))
+        }),
+        t,
+    )
+    .into_any_element()
+}
+
+// A label and its description on the left, the control on the right, a
+// hairline above every row but a section's first.
+fn setting_row(
+    label: &'static str,
+    description: impl Into<SharedString>,
+    control: AnyElement,
+    first: bool,
+    t: &Tokens,
+) -> Div {
+    let description: SharedString = description.into();
     div()
         .flex()
+        .flex_none()
         .items_center()
-        .gap(px(16.))
-        .min_h(px(52.))
-        .py(px(8.))
-        .border_b_1()
-        .border_color(t.border_subtle)
+        .gap(px(S16))
+        .min_h(px(H_SETTING_ROW))
+        .py(px(S10))
+        .when(!first, |el| el.border_t_1().border_color(t.divider))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .gap(px(2.))
-                .child(div().text_color(t.text_primary).child(name))
-                .children(hint),
+                .gap(px(S2))
+                .child(
+                    div()
+                        .typ(Type::Body)
+                        .text_color(t.text_primary)
+                        .child(label),
+                )
+                .when(!description.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .typ(Type::Small)
+                            .text_color(t.text_muted)
+                            .child(description),
+                    )
+                }),
         )
         .child(control)
 }
 
-fn muted(text: &'static str, t: &Tokens) -> Div {
-    div()
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .text_color(t.text_muted)
-        .child(text)
-}
-
-fn keys_hint(t: &Tokens) -> Div {
+// A key hint in the nav's foot, on a row as tall as a ghost button, its
+// keycap on the nav's 12 px line.
+fn footer_hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
     div()
         .flex()
+        .flex_none()
         .items_center()
-        .gap(px(6.))
-        .text_size(px(12.))
-        .text_color(t.text_muted)
-        .child(keys("ctrl+=", t))
-        .child(keys("ctrl+-", t))
-        .child(keys("ctrl+0", t))
+        .h(px(H_BUTTON_MD))
+        .px(px(S12))
+        .child(hint(combo, label, t))
 }
 
-// Wraps onto more rows once your agents make it wider than the room.
-fn segments(items: impl IntoIterator<Item = Stateful<Div>>, t: &Tokens) -> AnyElement {
-    segmented(items, t).max_w(px(330.)).into_any_element()
-}
-
-fn step_button(id: &'static str, path: SharedString, enabled: bool, t: &Tokens) -> Stateful<Div> {
-    let hover = t.hover;
-    let color = if enabled {
-        t.text_secondary
-    } else {
-        t.text_muted.opacity(0.5)
-    };
-    div()
+// One that is also a ghost button. Pressing it leaves the keys where they
+// were, so the theme cards keep them.
+fn footer_action(id: &'static str, combo: &str, label: &'static str, t: &Tokens) -> Stateful<Div> {
+    let (hover, pressed) = (t.hover, t.pressed);
+    footer_hint(combo, label, t)
         .id(id)
+        .rounded(px(R_SM))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+}
+
+// A theme as a card: the theme's own window in small, its name under it.
+// The one picked wears an accent ring and a check; the arrow keys' card a
+// focus ring.
+fn theme_card(
+    p: &'static Palette,
+    preview: AnyElement,
+    chosen: bool,
+    cursor: bool,
+    note: String,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (strong, hover, pressed) = (t.border_strong, t.hover, t.pressed);
+    div()
+        .id(SharedString::from(p.id))
+        .relative()
         .flex()
-        .items_center()
-        .justify_center()
-        .size(px(28.))
-        .rounded(px(6.))
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .p(px(S4))
+        .rounded(px(R_MD))
         .border_1()
         .border_color(t.border)
-        .when(enabled, |el| {
-            el.cursor_pointer().hover(move |s| s.bg(hover))
+        .cursor_pointer()
+        .hover(move |s| s.border_color(strong).bg(hover))
+        .active(move |s| s.bg(pressed))
+        // The window drawn once and reused (ThemePreview), under an edge in
+        // plain black or white, so a theme as light or as dark as the sheet
+        // still has one.
+        .child(
+            div()
+                .relative()
+                .flex_none()
+                .w_full()
+                .h(px(PREVIEW))
+                .child(preview)
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(R_SM))
+                        .border_1()
+                        .border_color(if t.dark { white() } else { black() }.opacity(0.1)),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .h(px(CARD_LABEL))
+                .px(px(S6))
+                .typ(Type::Small)
+                .when(chosen, |el| el.font_weight(FontWeight::MEDIUM))
+                .text_color(t.text_primary)
+                .child(div().truncate().child(p.name)),
+        )
+        .when(chosen, |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .top(px(-4.))
+                    .left(px(-4.))
+                    .right(px(-4.))
+                    .bottom(px(-4.))
+                    .rounded(px(R_MD + 4.))
+                    .border_2()
+                    .border_color(t.accent),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(S10))
+                    .right(px(S10))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(16.))
+                    .rounded_full()
+                    .bg(t.accent)
+                    .child(icon("icons/check.svg", 10., t.accent_fg)),
+            )
         })
-        .child(icon(path, 14., color))
+        .when(cursor && !chosen, |el| el.child(focus_ring(R_MD, t)))
+        // The arrow keys on the picked card: a focus ring around its accent
+        // ring, 2 px apart, so the keys' place always shows.
+        .when(cursor && chosen, |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .top(px(-S8))
+                    .left(px(-S8))
+                    .right(px(-S8))
+                    .bottom(px(-S8))
+                    .rounded(px(R_MD + S8))
+                    .border_2()
+                    .border_color(t.focus_ring),
+            )
+        })
+        .tooltip(tooltip(note, None))
+        .tooltip_show_delay(TOOLTIP_DELAY)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Prefs;
+    use super::{ENTRIES, PALETTES, Setting, THEME_DARK, THEME_LIGHT, galleries, moved, picked};
+
+    fn ids(n: usize, from: usize) -> Vec<&'static str> {
+        PALETTES[from..from + n].iter().map(|p| p.id).collect()
+    }
+
+    #[test]
+    fn arrow_keys_walk_the_galleries() {
+        // Five dark cards in rows of three, then four light ones.
+        let dark = ids(5, 0);
+        let light = ids(4, 20);
+        let shown = [dark.clone(), light.clone()];
+        let go = |at: &str, key: &str| moved(&shown, 3, at, key);
+        assert_eq!(go(dark[0], "left"), dark[0]);
+        assert_eq!(go(dark[0], "right"), dark[1]);
+        assert_eq!(go(dark[2], "right"), dark[3]);
+        assert_eq!(go(dark[1], "down"), dark[4]);
+        // The short last row: down from above its gap lands on its end.
+        assert_eq!(go(dark[2], "down"), dark[4]);
+        // Out of one gallery into the next, keeping the column.
+        assert_eq!(go(dark[4], "down"), light[1]);
+        assert_eq!(go(dark[4], "right"), light[0]);
+        assert_eq!(go(light[0], "left"), dark[4]);
+        assert_eq!(go(light[2], "up"), dark[4]);
+        assert_eq!(go(light[0], "up"), dark[3]);
+        assert_eq!(go(light[3], "down"), light[3]);
+        assert_eq!(go(light[3], "up"), light[0]);
+    }
+
+    #[test]
+    fn the_filter_finds_settings_and_themes() {
+        let all = galleries(true, "");
+        assert_eq!(all.len(), 2);
+        assert!(all[0].0, "the side in use comes first");
+        assert_eq!(all[0].1.len() + all[1].1.len(), PALETTES.len());
+        let nord = galleries(false, "nord");
+        assert_eq!(nord.len(), 1);
+        assert_eq!(nord[0].1[0].id, "nord");
+        // Rosé pine is found without its accent.
+        let rose = galleries(true, "rose pine");
+        assert_eq!(rose.iter().map(|(_, c)| c.len()).sum::<usize>(), 3);
+        assert_eq!(galleries(true, "theme")[0].1.len(), 20);
+        assert!(galleries(true, "notify").is_empty());
+        let found: Vec<_> = ENTRIES
+            .iter()
+            .filter(|e| e.matches("sleep"))
+            .map(|e| e.setting)
+            .collect();
+        assert_eq!(found, [Setting::HideAsleep, Setting::SleepIdle]);
+    }
+
+    #[test]
+    fn a_pick_this_version_lacks_reads_as_kennels_own() {
+        let prefs = Prefs {
+            theme_dark: "paper-2030".into(),
+            theme_light: "rose-pine-dawn".into(),
+            ..Prefs::default()
+        };
+        assert_eq!(picked(&prefs, true).id, THEME_DARK);
+        assert_eq!(picked(&prefs, false).id, "rose-pine-dawn");
+        let gone = Prefs {
+            theme_light: String::new(),
+            ..Prefs::default()
+        };
+        assert_eq!(picked(&gone, false).id, THEME_LIGHT);
+    }
 }

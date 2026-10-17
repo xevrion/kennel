@@ -4,6 +4,7 @@ use kennel::agents::Program;
 use super::confirm::ConfirmDialog;
 use super::new_tab::NewTab as NewTabDialog;
 use super::picker::Picker;
+use super::settings::Section;
 use super::switcher::Switcher;
 use super::tab_row::Renaming;
 use super::workspace::{Overlay, Workspace};
@@ -494,6 +495,8 @@ impl Workspace {
             Some(Overlay::Picker(picker)) => picker.step(step),
             Some(Overlay::Switcher(switcher)) => switcher.step(step),
             Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel, &self.branches),
+            // The theme cards take the arrow keys themselves.
+            Some(Overlay::Settings(_)) => return cx.propagate(),
             _ => return,
         }
         cx.notify();
@@ -509,6 +512,7 @@ impl Workspace {
             Some(Overlay::Picker(_)) => return self.toggle_inside(window, cx),
             Some(Overlay::NewTab(dialog)) => dialog.complete(&self.kennel.home, window, cx),
             Some(Overlay::Agent(form)) => form.next_field(window, cx),
+            Some(Overlay::Settings(_)) => return self.settings_tab(window, cx),
             _ => return,
         }
         cx.notify();
@@ -518,6 +522,9 @@ impl Workspace {
         if self.rename.is_some() {
             self.commit_rename(cx);
             self.focus_active(window, cx);
+            return;
+        }
+        if self.settings_enter(window, cx) {
             return;
         }
         match self.overlay.take() {
@@ -552,7 +559,10 @@ impl Workspace {
             return;
         }
         if let Some(Overlay::Agent(_)) = &self.overlay {
-            self.open_settings(window, cx);
+            self.open_settings_at(Section::Agents, window, cx);
+            return;
+        }
+        if self.settings_escape(window, cx) {
             return;
         }
         // A folder list or a submenu closes before what holds it.
