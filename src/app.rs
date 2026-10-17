@@ -442,6 +442,9 @@ impl App {
             self.active + 1
         };
         self.tabs.insert(index, tab);
+        // After a pinned tab it would land among the pinned ones, which it
+        // isn't; this takes it down to its own folder.
+        let index = folders::arrange(&mut self.tabs, &self.folders, index, |t| &mut t.spec);
         self.send_focus(false);
         self.active = index;
         index
