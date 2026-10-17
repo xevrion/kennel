@@ -219,7 +219,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::KeepAwake,
         section: Section::Background,
         label: "keep the computer awake while agents work",
-        description: "it won't suspend while a tab is working. the screen still locks",
+        description: "it won't go to sleep on its own while a tab works. the screen still locks, and closing the lid still sleeps",
         keywords: "suspend power laptop lid battery inhibit",
     },
     Entry {
