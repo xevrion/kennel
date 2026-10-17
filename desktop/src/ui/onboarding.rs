@@ -10,7 +10,9 @@
 // fx.rs, nothing asks for a frame once it has settled, and the few waits
 // (a tip's life, "all set") are one-shot timers.
 
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconNamed;
@@ -49,6 +51,10 @@ const CLICKED: Duration = Duration::from_millis(400);
 // waits at least this long after it.
 const TIP_LIFE: Duration = Duration::from_secs(30);
 const TIP_GAP: Duration = Duration::from_secs(180);
+// A tip counts as read, and never shows again, after this long with the
+// window active, or once you close it or open what it points to. One that
+// leaves sooner, unread, can come back the next time it applies.
+const TIP_READ: Duration = Duration::from_millis(1500);
 // "all set" shows this long before the list goes.
 const ALL_SET_HOLD: Duration = Duration::from_millis(1200);
 // On a new install the list arrives after the welcome's three chunks.
@@ -196,8 +202,8 @@ impl TipKind {
     }
 }
 
-// A tip and what it is about: a tab for waiting and finished, the earlier
-// sessions for sessions.
+// A tip and what it is about: a tab for waiting and finished, and for
+// sessions the new tab and how many earlier sessions its folder has.
 #[derive(Clone, Debug)]
 struct Tip {
     kind: TipKind,
@@ -230,7 +236,7 @@ impl Tip {
         let name = self.name.len();
         let text = match self.kind {
             TipKind::Waiting => format!("{} is waiting on you", self.name),
-            TipKind::Finished => format!("{} finished while you were away", self.name),
+            TipKind::Finished => format!("{} finished", self.name),
             TipKind::Asleep => "asleep tabs give their memory back".into(),
             TipKind::Folders => "group tabs into folders".into(),
             TipKind::Switcher => "jump straight to any tab".into(),
@@ -255,11 +261,16 @@ struct Shown {
 }
 
 impl Shown {
-    fn left(&self, now: Instant) -> Duration {
+    // How long it has been on screen with the window active.
+    fn had(&self, now: Instant) -> Duration {
         let now_lived = self
             .active_since
             .map_or(Duration::ZERO, |at| now.saturating_duration_since(at));
-        TIP_LIFE.saturating_sub(self.lived + now_lived)
+        self.lived + now_lived
+    }
+
+    fn left(&self, now: Instant) -> Duration {
+        TIP_LIFE.saturating_sub(self.had(now))
     }
 }
 
@@ -280,6 +291,11 @@ pub struct Guide {
     // 0 open to 1 folded down to its header: the rows' height and the
     // chevron's turn.
     fold: Spring,
+    // Folded for now, without saving it, because the tabs above ran out of
+    // room; and whether you opened it again anyway, after which it stays
+    // open for the rest of the run.
+    squeezed: bool,
+    kept_open: bool,
     // Whether the list has come in yet this run. Only the first window of
     // a new install plays its entrance; later it is just there.
     entered: bool,
@@ -294,6 +310,9 @@ pub struct Guide {
     echoes: HashMap<Lesson, Instant>,
     echoed: HashMap<Lesson, u8>,
     tip: Option<Shown>,
+    // The tip's height as last laid out, room below included, which the
+    // toasts stand on once it is known.
+    tip_px: Rc<Cell<Option<f32>>>,
     // A tip waiting for its moment: no dialog open, the sidebar showing,
     // and long enough since the last one.
     pending: Option<Tip>,
@@ -315,6 +334,8 @@ impl Guide {
             corner: Presence::new(RISE_TOAST, 0.),
             size: Spring::new(0., OPEN, 1.),
             fold: Spring::new(0., OPEN, 1.),
+            squeezed: false,
+            kept_open: false,
             entered: false,
             ticks: HashMap::new(),
             held: Vec::new(),
@@ -322,6 +343,7 @@ impl Guide {
             echoes: HashMap::new(),
             echoed: HashMap::new(),
             tip: None,
+            tip_px: Rc::default(),
             pending: None,
             last_tip: None,
             last_frame: None,
@@ -390,8 +412,8 @@ impl Workspace {
         2. + 2. * PAD + ROW + rows + MARGIN
     }
 
-    // A tip's height, near enough: its two lines as they wrap at the
-    // sidebar's width, and the room below it.
+    // A tip's height before it has been laid out, near enough: its two
+    // lines as they wrap at the sidebar's width, and the room below it.
     fn tip_height(&self, tip: &Tip) -> f32 {
         let width = f32::from(self.sidebar.width) - 2. * MARGIN - 2. - 2. * TIP_PAD_X;
         let (line, _) = tip.line();
@@ -405,9 +427,9 @@ impl Workspace {
         2. + 2. * TIP_PAD_Y + first + S4 + second.max(H_KEYCAP) + MARGIN
     }
 
-    // How much of the sidebar's bottom the list and a tip take, from state
-    // rather than layout, so the toasts above it sit right on the first
-    // frame.
+    // How much of the sidebar's bottom the list and a tip take. The list's
+    // comes from state, so the toasts above it sit right on the first
+    // frame; the tip's is its measured height once it has one.
     pub(super) fn corner_height(&self) -> Pixels {
         let g = &self.onboarding;
         let list = if g.list_drawn() {
@@ -419,7 +441,9 @@ impl Workspace {
             .tip
             .as_ref()
             .filter(|s| s.presence.visible())
-            .map_or(0., |s| self.tip_height(&s.tip));
+            .map_or(0., |s| {
+                g.tip_px.get().unwrap_or_else(|| self.tip_height(&s.tip))
+            });
         px(list + tip)
     }
 
@@ -436,6 +460,14 @@ impl Workspace {
             Overlay::Switcher(_) => self.end_tip(TipKind::Switcher),
             _ => {}
         }
+    }
+
+    // A session opened, from the picker, the welcome or the confirm about a
+    // live one: whichever way, that is what "reopen a session" teaches.
+    pub(super) fn onboarding_reopened(&mut self) {
+        let under_overlay = self.overlay.is_some();
+        self.learn(Lesson::Sessions, under_overlay);
+        self.end_tip(TipKind::Sessions);
     }
 
     // Looks at what changed since the last frame, and listens for the keys
@@ -643,6 +675,7 @@ impl Workspace {
             .filter(|s| spec.session.as_deref() != Some(s.id.as_str()))
             .count();
         (count > 0).then(|| Tip {
+            tab: Some(tab.id),
             name: spec.provider.label().to_string(),
             count,
             ..Tip::new(TipKind::Sessions)
@@ -673,7 +706,9 @@ impl Workspace {
                 TipKind::Finished => tab.is_none_or(|t| Some(t.id) == active || !t.unseen),
                 TipKind::Asleep => woke,
                 TipKind::Folders => !self.kennel.folders.is_empty(),
-                TipKind::Switcher | TipKind::Sessions => false,
+                // "in this folder" only holds while you are on its tab.
+                TipKind::Sessions => tab.is_none_or(|t| Some(t.id) != active),
+                TipKind::Switcher => false,
             }
     }
 
@@ -684,6 +719,7 @@ impl Workspace {
         }
         if let Some(shown) = g.tip.as_mut().filter(|s| s.tip.kind == kind) {
             shown.presence.hide(g.calm);
+            self.read_tip(kind);
         }
     }
 
@@ -691,8 +727,19 @@ impl Workspace {
         let calm = self.onboarding.calm;
         if let Some(shown) = &mut self.onboarding.tip {
             shown.presence.hide(calm);
+            let kind = shown.tip.kind;
+            self.read_tip(kind);
         }
         cx.notify();
+    }
+
+    // A tip has been read: it never shows again.
+    fn read_tip(&mut self, kind: TipKind) {
+        let o = &mut self.prefs.onboarding;
+        if !o.has_seen(kind.id()) {
+            o.seen.push(kind.id().to_string());
+            self.save_prefs();
+        }
     }
 
     // The list comes in, folds, says "all set" and leaves, by the state
@@ -710,8 +757,14 @@ impl Workspace {
             self.prefs.onboarding.list = ListState::Finished;
             self.save_prefs();
         }
+        if self.may_squeeze()
+            && let Some((content, room)) = tab_list_room(&self.sidebar.scroll)
+        {
+            let g = &mut self.onboarding;
+            g.squeezed = squeeze(g.squeezed, content, room);
+        }
         let showing = self.prefs.onboarding.list == ListState::Showing;
-        let folded = self.prefs.onboarding.folded;
+        let folded = self.prefs.onboarding.folded || self.onboarding.squeezed;
         let welcome = self.fx.welcome;
         let g = &mut self.onboarding;
         if showing && !g.corner.shown() {
@@ -750,6 +803,22 @@ impl Workspace {
         }
     }
 
+    // Whether the list may fold or open for the tabs' room now: it is
+    // showing open or squeezed, nothing about it is moving, and you have
+    // not folded or opened it by hand.
+    fn may_squeeze(&self) -> bool {
+        let g = &self.onboarding;
+        let o = &self.prefs.onboarding;
+        o.list == ListState::Showing
+            && !o.folded
+            && !g.kept_open
+            && g.all_set.is_none()
+            && g.corner.shown()
+            && !g.corner.moving()
+            && g.size.is_settled()
+            && g.fold.is_settled()
+    }
+
     // The tip on screen leaves when its reason ends or its time is up; one
     // waiting shows once nothing is in its way.
     fn sync_tip(&mut self, now: Instant, open: bool, active: bool, woke: bool, calm: bool) {
@@ -770,8 +839,13 @@ impl Workspace {
                 }
                 _ => {}
             }
+            let kind = shown.tip.kind;
+            let read = shown.had(now) >= TIP_READ;
             if over == Some(true) || shown.left(now).is_zero() {
                 shown.presence.hide(calm);
+            }
+            if read {
+                self.read_tip(kind);
             }
         }
         let dropped = self
@@ -795,13 +869,9 @@ impl Workspace {
     }
 
     fn show_tip(&mut self, tip: Tip, now: Instant, active: bool, calm: bool) {
-        let id = tip.kind.id().to_string();
-        if !self.prefs.onboarding.has_seen(&id) {
-            self.prefs.onboarding.seen.push(id);
-            self.save_prefs();
-        }
         let mut presence = Presence::new(RISE_TOAST, DROP_TOAST);
         presence.show(calm);
+        self.onboarding.tip_px.set(None);
         self.onboarding.tip = Some(Shown {
             tip,
             presence,
@@ -811,17 +881,21 @@ impl Workspace {
         self.onboarding.last_tip = Some(now);
     }
 
-    // One timer for the earliest wait: "all set" ending, a tip's life
-    // running out, the gap before a waiting tip, the list's entrance.
+    // One timer for the earliest wait: "all set" ending, a tip being read
+    // or its life running out, the gap before a waiting tip, the list's
+    // entrance.
     fn wake_for(&mut self, now: Instant, cx: &mut Context<Workspace>) {
         let g = &self.onboarding;
         let showing = self.prefs.onboarding.list == ListState::Showing;
+        let tip = g
+            .tip
+            .as_ref()
+            .filter(|s| s.presence.shown() && s.active_since.is_some());
+        let unread = tip.filter(|s| !self.prefs.onboarding.has_seen(s.tip.kind.id()));
         let waits = [
             g.all_set.filter(|_| showing).map(|at| at + ALL_SET_HOLD),
-            g.tip
-                .as_ref()
-                .filter(|s| s.presence.shown() && s.active_since.is_some())
-                .map(|s| now + s.left(now)),
+            unread.map(|s| now + TIP_READ.saturating_sub(s.had(now))),
+            tip.map(|s| now + s.left(now)),
             g.pending.as_ref().and(g.last_tip).map(|at| at + TIP_GAP),
             self.fx
                 .welcome
@@ -855,6 +929,8 @@ impl Workspace {
         o.folded = false;
         let g = &mut self.onboarding;
         g.entered = true;
+        g.squeezed = false;
+        g.kept_open = false;
         g.held.clear();
         g.ticks.clear();
         g.all_set = None;
@@ -875,10 +951,19 @@ impl Workspace {
         cx.notify();
     }
 
+    // A click on the header. Opening a list folded for room keeps it open
+    // and saves nothing, since you did not fold it.
     fn fold_getting_started(&mut self, cx: &mut Context<Workspace>) {
-        let o = &mut self.prefs.onboarding;
-        o.folded = !o.folded;
-        self.save_prefs();
+        let g = &mut self.onboarding;
+        if g.squeezed {
+            g.squeezed = false;
+            g.kept_open = true;
+        } else {
+            let o = &mut self.prefs.onboarding;
+            o.folded = !o.folded;
+            g.kept_open |= !o.folded;
+            self.save_prefs();
+        }
         cx.notify();
     }
 
@@ -890,8 +975,14 @@ impl Workspace {
             return None;
         }
         let t = theme::tokens(cx).clone();
+        let measured = tip.is_some();
         let tip = tip.map(|shown| self.render_tip(shown, &t, cx));
         let list = g.list_drawn().then(|| self.render_list_block(&t, cx));
+        let tip_px = g.tip_px.clone();
+        let squeezed = self
+            .may_squeeze()
+            .then(|| (self.sidebar.scroll.clone(), g.squeezed));
+        let me = cx.entity_id();
         Some(
             div()
                 .flex()
@@ -900,6 +991,23 @@ impl Workspace {
                 .px(px(MARGIN))
                 .children(tip)
                 .children(list)
+                // Once laid out: the tip's real height, for the toasts
+                // standing on it, and whether the tabs above now want the
+                // list folded or open. A change draws one more frame.
+                .when(measured || squeezed.is_some(), |el| {
+                    el.on_children_prepainted(move |bounds, window, _| {
+                        let height = bounds.first().map(|b| f32::from(b.size.height));
+                        let mut changed = measured && tip_px.replace(height) != height;
+                        if let Some((scroll, was)) = &squeezed
+                            && let Some((content, room)) = tab_list_room(scroll)
+                        {
+                            changed |= squeeze(*was, content, room) != *was;
+                        }
+                        if changed {
+                            window.on_next_frame(move |_, cx| cx.notify(me));
+                        }
+                    })
+                })
                 .into_any_element(),
         )
     }
@@ -1191,13 +1299,16 @@ impl Workspace {
                 .id("replay-getting-started")
                 .flex()
                 .items_center()
+                .gap(px(S6))
                 .h(px(ROW))
-                // The words line up with the mouse lines above.
+                // The icon lines up with the mouse lines above, and it and
+                // the brighter words set this apart from them as something
+                // to click.
                 .mx(px(S4))
                 .px(px(S8))
                 .rounded(px(R_SM))
                 .typ(Type::Small)
-                .text_color(t.text_secondary)
+                .text_color(t.text_primary)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
@@ -1205,6 +1316,7 @@ impl Workspace {
                     this.show_getting_started(cx);
                     this.close_overlay(window, cx);
                 }))
+                .child(icon(assets::LIST_CHECKS, 14., t.text_secondary))
                 .child("show getting started again"),
         )
     }
@@ -1261,6 +1373,7 @@ impl Workspace {
                     return;
                 };
                 // About a tab it is true of, so it stays; else the first.
+                // The sessions tip is about the tab you are on.
                 let active = self.kennel.tab().map(|t| t.id);
                 let first = self
                     .kennel
@@ -1277,6 +1390,7 @@ impl Workspace {
                         Tip::about(kind, tab.id, tab.name())
                     }
                     (TipKind::Sessions, _) => Tip {
+                        tab: active,
                         name: "claude".into(),
                         count: 3,
                         ..Tip::new(kind)
@@ -1300,11 +1414,31 @@ impl Workspace {
     }
 }
 
+// The tab list's height and the height it has to show it in, as last laid
+// out.
+fn tab_list_room(scroll: &ScrollHandle) -> Option<(f32, f32)> {
+    let content = scroll.bounds_for_item(0)?.size.height;
+    Some((f32::from(content), f32::from(scroll.bounds().size.height)))
+}
+
+// Whether the list should be folded for room: once the tabs overflow, and
+// until they would fit with its rows open again, so it never flips back and
+// forth at the edge.
+fn squeeze(squeezed: bool, content: f32, room: f32) -> bool {
+    if squeezed {
+        content + Lesson::ALL.len() as f32 * ROW > room
+    } else {
+        content > room + 0.5
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
 
-    use super::{ECHO, Guide, Lesson, Spring, TICK, TICK_DAMPING, TIP_NAME, Tip, TipKind};
+    use super::{
+        ECHO, Guide, Lesson, ROW, Spring, TICK, TICK_DAMPING, TIP_NAME, Tip, TipKind, squeeze,
+    };
     use crate::prefs::TIPS;
 
     const FRAME: f32 = 1. / 60.;
@@ -1329,6 +1463,8 @@ mod tests {
             waiting.line(),
             ("rate limiter is waiting on you".into(), 12)
         );
+        let finished = Tip::about(TipKind::Finished, 2, "api tests".into());
+        assert_eq!(finished.line(), ("api tests finished".into(), 9));
         let long = Tip::about(TipKind::Finished, 1, "a".repeat(40));
         assert!(long.name.chars().count() <= TIP_NAME);
         // Every tip has an id the prefs know, so a veteran never sees it.
@@ -1356,6 +1492,20 @@ mod tests {
         assert!(largest > 1.02 && largest < 1.08, "{largest}");
         assert!(t < 0.8, "{t}");
         assert!(guide.tick(Lesson::Next).is_none() && !guide.moving());
+    }
+
+    #[test]
+    fn the_list_folds_when_tabs_overflow_and_opens_once_they_would_fit() {
+        let rows = Lesson::ALL.len() as f32 * ROW;
+        // Open, with room to spare and then without.
+        assert!(!squeeze(false, 400., 406.));
+        assert!(squeeze(false, 430., 406.));
+        // Folded, the list gave the tabs its rows' room: it stays folded
+        // until they would fit with the rows back.
+        assert!(squeeze(true, 430., 406. + rows));
+        assert!(squeeze(true, 407., 406. + rows));
+        assert!(!squeeze(true, 406., 406. + rows));
+        assert!(!squeeze(false, 406., 406.));
     }
 
     #[test]

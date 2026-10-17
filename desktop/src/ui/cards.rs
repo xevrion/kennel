@@ -316,8 +316,8 @@ impl Workspace {
                         .typ(Type::Small)
                         .text_color(t.text_secondary)
                         .child(
-                            "kennel runs the agent clis on your PATH. install claude or codex, \
-                             or add another one.",
+                            "kennel runs the agents installed on your PATH. install claude or \
+                             codex, or add your own.",
                         ),
                 )
                 .child(
@@ -582,10 +582,6 @@ impl Workspace {
             return;
         }
         self.open(&session, window, cx);
-        // Its new row rings once, so the eye finds where it went.
-        if let Some(tab) = self.kennel.tab() {
-            self.fx.locate = Some((tab.id, Instant::now()));
-        }
     }
 
     // Up and down move through the recent sessions and enter opens the one
