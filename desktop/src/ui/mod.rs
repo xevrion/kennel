@@ -40,5 +40,6 @@ mod tabs;
 #[allow(dead_code)]
 pub mod theme;
 mod toasts;
+pub mod tray_model;
 mod usage;
 pub mod workspace;

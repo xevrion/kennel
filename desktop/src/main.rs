@@ -8,6 +8,7 @@ mod procs;
 mod pty;
 mod statusline;
 mod terminal;
+mod tray;
 mod ui;
 mod usage;
 
@@ -219,6 +220,7 @@ fn run(
             actions::bind(cx);
             terminal::bind(cx);
             let options = window_options(size(px(prefs.window_width), px(prefs.window_height)));
+            let tray = prefs.tray;
             // Not gpui_kit::open_window: its Root binds tab to focus the next
             // element, and tab belongs to the program in the terminal.
             let opened = match loaded {
@@ -242,6 +244,9 @@ fn run(
                     return;
                 }
             };
+            if let (Some(workspace), true) = (&workspace, tray) {
+                ui::tray_model::start(workspace, cx);
+            }
             if let (Some(workspace), Some(rings)) = (workspace.clone(), rings) {
                 cx.spawn(async move |cx| {
                     while let Ok(ring) = rings.recv().await {

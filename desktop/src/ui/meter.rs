@@ -147,9 +147,14 @@ impl Workspace {
     // Puts every idle tab in the background to sleep now, by the same rules
     // as the timer, after a fresh reading so a command started since the last
     // one is seen.
-    pub(super) fn sleep_idle_tabs(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn sleep_idle_tabs(&mut self, _: &mut Window, cx: &mut Context<Workspace>) {
+        self.sleep_idle_now(cx);
+    }
+
+    // The same with the window closed, from the tray.
+    pub(super) fn sleep_idle_now(&mut self, cx: &mut Context<Workspace>) {
         let roots = self.roots(cx);
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let sample = cx
                 .background_spawn(async move { procs::sample(&roots) })
                 .await;
