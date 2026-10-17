@@ -272,6 +272,9 @@ impl Workspace {
         });
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             this.hold_toasts(!window.is_window_active(), cx);
+            if !window.is_window_active() {
+                this.end_peek(cx);
+            }
         });
         self.watching_window = vec![appearance, visibility, bounds, activation];
         let entity = cx.weak_entity();
@@ -750,9 +753,12 @@ impl Workspace {
                     cx.notify();
                 }
             }))
-            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
-                this.peek_modifiers(e.modifiers, cx)
+            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
+                this.peek_modifiers(e.modifiers, window, cx)
             }))
             .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, cx| this.end_peek(cx)))
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.end_peek(cx)))
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.end_peek(cx)))
+            .on_scroll_wheel(cx.listener(|this, _, _, cx| this.end_peek(cx)))
     }
 }

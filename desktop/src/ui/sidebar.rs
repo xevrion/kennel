@@ -524,7 +524,15 @@ impl Workspace {
     // ctrl pressed on its own starts the wait for the tab numbers; any other
     // modifier, or letting go, puts them away at once. Nothing animates:
     // this is the keyboard's, and it is used too often to wait for.
-    pub(super) fn peek_modifiers(&mut self, modifiers: Modifiers, cx: &mut Context<Workspace>) {
+    //
+    // Only while the window has the keyboard: one that lost it hears no
+    // more about ctrl, so it would never see the key let go.
+    pub(super) fn peek_modifiers(
+        &mut self,
+        modifiers: Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         if modifiers != Modifiers::control() || self.overlay.is_some() {
             self.end_peek(cx);
             return;
@@ -532,17 +540,21 @@ impl Workspace {
         if self.sidebar.peek || self.sidebar.peek_wait.is_some() {
             return;
         }
-        self.sidebar.peek_wait = Some(cx.spawn(async |this, cx| {
+        self.sidebar.peek_wait = Some(cx.spawn_in(window, async |this, cx| {
             cx.background_executor().timer(PEEK_DELAY).await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.sidebar.peek_wait = None;
-                this.sidebar.peek = true;
-                cx.notify();
+                if window.is_window_active() {
+                    this.sidebar.peek = true;
+                    cx.notify();
+                }
             });
         }));
     }
 
-    // Any key, ctrl+1 included, ends the peek or the wait for it.
+    // Any key, ctrl+1 included, ends the peek or the wait for it, and so
+    // does the mouse: ctrl with a click opens a link, and a hand on the
+    // mouse isn't looking for keys.
     pub(super) fn end_peek(&mut self, cx: &mut Context<Workspace>) {
         self.sidebar.peek_wait = None;
         if std::mem::take(&mut self.sidebar.peek) {
