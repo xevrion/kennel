@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::assets::IconNamed;
+use gpui_kit::component::IconName;
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::{ActiveTheme, IconName};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::{Agent, Program};
@@ -12,26 +12,43 @@ use kennel::paths::{self, expand_home, tilde};
 use kennel::provider::Provider;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, accent_bar, bare_input, dialog_title, focus_glow, icon, icon_button,
-    key_button, keys, tooltip,
+    Kind, TOOLTIP_DELAY, bare_input, hint, icon, icon_button, input_frame, key_button, keycap,
+    popover_surface, section_label, switch, tooltip,
 };
+use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::marks;
-use super::theme::{self, MONO, Tokens};
+use super::style::{
+    H_INPUT, H_MENU_ITEM, R_SEGMENT, R_SM, S2, S4, S6, S8, S16, S20, Type, TypeExt,
+};
+use super::theme::{self, Elevation, MONO, Tokens};
 use super::workspace::{Overlay, Workspace};
+use crate::procs;
 
+// Rows the folder list shows at once, and how many recent folders it offers.
 const MATCH_ROWS: usize = 6;
+const RECENT: usize = 5;
 
 // Programs per row in the run choice; more wrap onto the next row.
-const PROGRAM_COLUMNS: usize = 4;
+const PROGRAM_COLUMNS: usize = 5;
+// The run choice's thumbs, taller than a segmented control's to hold a mark.
+const H_PROGRAM: f32 = 32.;
 
 pub struct NewTab {
     pub input: Entity<InputState>,
     pub program: Program,
+    // The folder text the dialog opened with. Tab on it offers the folders
+    // you were in lately instead of its subfolders.
+    start: String,
+    recent: Option<Vec<String>>,
     // Each is kept with the text it was made for, and shows only while the
     // input still holds that text: typing hides them without any bookkeeping.
     error: Option<(String, &'static str)>,
-    listed: Option<(String, Vec<String>)>,
+    listed: Option<Listed>,
     selected: usize,
+    // The programs whose command isn't on PATH, once looked up off the UI
+    // thread; they can't be picked.
+    missing: Vec<Program>,
+    checked: bool,
     // "in a new worktree": the tab starts in a new git worktree of the
     // folder, on a new branch named in `branch`.
     pub worktree: bool,
@@ -46,6 +63,14 @@ pub struct NewTab {
     refused: Option<(String, String)>,
     // While git makes the worktree, enter does nothing more.
     making: bool,
+}
+
+// The folder list under the field: subfolders tab completed, or the recent
+// folders, for the text it was made for.
+struct Listed {
+    text: String,
+    names: Vec<String>,
+    recent: bool,
 }
 
 // What the dialog shows about the folder's checkout.
@@ -74,7 +99,7 @@ impl NewTab {
         let input = cx.new(|cx| {
             let mut input = InputState::new(window, cx)
                 .placeholder("~/Coding/project")
-                .default_value(start);
+                .default_value(start.clone());
             show_end(&mut input, cx);
             input
         });
@@ -90,9 +115,13 @@ impl NewTab {
         NewTab {
             input,
             program: Program::Builtin(Provider::Claude),
+            start,
+            recent: None,
             error: None,
             listed: None,
             selected: 0,
+            missing: Vec::new(),
+            checked: false,
             worktree: false,
             branch,
             repo: None,
@@ -120,6 +149,11 @@ impl NewTab {
             .as_ref()
             .filter(|(refused, _)| *refused == branch)
             .map(|(_, message)| message.as_str())
+    }
+
+    // Recent folders are offered while the text is the one it opened with.
+    fn offers_recent(&self, cx: &App) -> bool {
+        self.recent.as_ref().is_some_and(|r| !r.is_empty()) && self.text(cx) == self.start
     }
 
     // On, the branch field takes the keys, its name selected so typing
@@ -151,12 +185,18 @@ impl NewTab {
         true
     }
 
-    fn matches(&self, cx: &App) -> Option<&[String]> {
+    fn listed(&self, cx: &App) -> Option<&Listed> {
         let text = self.text(cx);
         self.listed
             .as_ref()
-            .filter(|(listed, names)| *listed == text && !names.is_empty())
-            .map(|(_, names)| names.as_slice())
+            .filter(|listed| listed.text == text && !listed.names.is_empty())
+    }
+
+    // Esc closes the folder list before it closes the dialog.
+    pub fn close_list(&mut self, cx: &App) -> bool {
+        let open = self.listed(cx).is_some();
+        self.listed = None;
+        open
     }
 
     fn error(&self, cx: &App) -> Option<&'static str> {
@@ -168,37 +208,73 @@ impl NewTab {
     }
 
     // Up and down move through the folder list while it is open, and through
-    // the programs otherwise.
+    // the programs otherwise, past the ones that aren't installed.
     pub fn step(&mut self, step: isize, agents: &[Agent], cx: &App) {
-        if let Some(count) = self.matches(cx).map(<[String]>::len) {
+        if let Some(count) = self.listed(cx).map(|l| l.names.len()) {
             self.selected = (self.selected as isize + step).clamp(0, count as isize - 1) as usize;
             return;
         }
         let all = Program::all(agents);
-        let at = all.iter().position(|p| *p == self.program).unwrap_or(0) as isize;
-        let next = (at + step.signum()).rem_euclid(all.len() as isize);
-        self.program = all[next as usize].clone();
+        let n = all.len() as isize;
+        let mut at = all.iter().position(|p| *p == self.program).unwrap_or(0) as isize;
+        for _ in 0..n {
+            at = (at + step.signum()).rem_euclid(n);
+            if !self.missing.contains(&all[at as usize]) {
+                self.program = all[at as usize].clone();
+                return;
+            }
+        }
     }
 
     // Like a shell: the first tab completes as far as the folders agree and
-    // lists them, the next takes the highlighted one.
+    // lists them, the next takes the highlighted one. On the text the dialog
+    // opened with, the first tab lists recent folders instead.
     pub fn complete(&mut self, home: &Path, window: &mut Window, cx: &mut App) {
         if self.leave_branch(window, cx) {
             return;
         }
+        if self.listed(cx).is_some() {
+            self.take(self.selected, window, cx);
+            return;
+        }
         let text = self.text(cx);
-        if let Some(names) = self.matches(cx) {
-            let parent = text.rfind('/').map_or("", |i| &text[..=i]);
-            let next = format!("{parent}{}/", names[self.selected]);
-            self.set_text(next, window, cx);
-            self.listed = None;
+        if self.offers_recent(cx) {
+            let names = self.recent.clone().unwrap_or_default();
+            self.listed = Some(Listed {
+                text,
+                names,
+                recent: true,
+            });
+            self.selected = 0;
             return;
         }
         let (completed, names) = paths::complete_dir(&text, home);
         let text = completed.unwrap_or(text);
         self.set_text(text.clone(), window, cx);
-        self.listed = Some((text, names));
+        self.listed = Some(Listed {
+            text,
+            names,
+            recent: false,
+        });
         self.selected = 0;
+    }
+
+    // The list's row `index` goes into the field: a recent folder whole, a
+    // subfolder after the folder typed so far, ready for the next tab.
+    fn take(&mut self, index: usize, window: &mut Window, cx: &mut App) {
+        let Some(listed) = self.listed.take() else {
+            return;
+        };
+        let Some(name) = listed.names.get(index) else {
+            return;
+        };
+        let next = if listed.recent {
+            name.clone()
+        } else {
+            let parent = listed.text.rfind('/').map_or("", |i| &listed.text[..=i]);
+            format!("{parent}{name}/")
+        };
+        self.set_text(next, window, cx);
     }
 
     pub fn set_text(&self, text: String, window: &mut Window, cx: &mut App) {
@@ -208,38 +284,35 @@ impl NewTab {
         });
     }
 
-    // The rows are mono like the field; the count under them is UI text.
-    fn render_matches(&self, names: &[String], ui_font: SharedString, t: &Tokens) -> Div {
+    // Floats under the field, so the dialog keeps its height whatever it
+    // lists. The rows are mono like the field.
+    fn render_list(&self, listed: &Listed, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
         let first = self.selected.saturating_sub(MATCH_ROWS - 1);
-        let rest = names.len().saturating_sub(first + MATCH_ROWS);
-        div()
-            .mt(px(4.))
-            .flex()
-            .flex_col()
-            .p(px(4.))
-            .rounded(px(6.))
-            .bg(t.bg_pane)
-            .border_1()
-            .border_color(t.border)
-            .font_family(MONO)
-            .children(
-                names
-                    .iter()
-                    .enumerate()
-                    .skip(first)
-                    .take(MATCH_ROWS)
-                    .map(|(i, name)| completion_row(name, i == self.selected, t)),
-            )
+        let rest = listed.names.len().saturating_sub(first + MATCH_ROWS);
+        let rows = listed
+            .names
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(MATCH_ROWS)
+            .map(|(i, name)| list_row(i, name, listed.recent, i == self.selected, t, cx));
+        popover_surface(t)
+            .w_full()
+            // Over the dialog's own controls: they take no pointer under it.
+            .occlude()
+            .when(listed.recent, |el| {
+                el.child(section_label("recent", t).h(px(24.)).pl(px(S8)))
+            })
+            .children(rows)
             .when(rest > 0, |el| {
                 el.child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
+                        .gap(px(S6))
                         .h(px(24.))
-                        .px(px(12.))
-                        .font_family(ui_font)
-                        .text_size(px(12.))
+                        .px(px(S8))
+                        .typ(Type::Small)
                         .text_color(t.text_muted)
                         .child(icon(IconName::ChevronDown.path(), 12., t.text_muted))
                         .child(format!("{rest} more")),
@@ -254,33 +327,71 @@ fn show_end(input: &mut InputState, cx: &mut Context<InputState>) {
     input.set_scroll_offset(point(px(-1e6), px(0.)), cx);
 }
 
-fn completion_row(name: &str, selected: bool, t: &Tokens) -> Div {
+fn list_row(
+    index: usize,
+    name: &str,
+    recent: bool,
+    selected: bool,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    let hover = if selected { t.selected_hover } else { t.hover };
+    let text = if recent {
+        name.to_string()
+    } else {
+        format!("{name}/")
+    };
     div()
-        .relative()
+        .id(("folder-row", index))
         .flex()
+        .flex_none()
         .items_center()
-        .h(px(28.))
-        .px(px(12.))
-        .rounded(px(6.))
+        .h(px(H_MENU_ITEM))
+        .px(px(S8))
+        .rounded(px(R_SM))
+        .font_family(MONO)
+        .text_size(px(13.))
         .text_color(if selected {
             t.text_primary
         } else {
             t.text_secondary
         })
-        .when(selected, |el| el.bg(t.selected).child(accent_bar(28., t)))
-        .child(format!("{name}/"))
+        .cursor_pointer()
+        .when(selected, |el| el.bg(t.selected))
+        .hover(move |s| s.bg(hover))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis_start()
+                .child(text),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                dialog.selected = index;
+                dialog.take(index, window, cx);
+                let focus = dialog.input.focus_handle(cx);
+                window.focus(&focus, cx);
+                cx.notify();
+            }
+        }))
 }
 
 impl Workspace {
     pub(super) fn submit_new_tab(
         &mut self,
-        mut dialog: NewTab,
+        mut dialog: Box<NewTab>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
         if dialog.making {
             self.overlay = Some(Overlay::NewTab(dialog));
             return;
+        }
+        // Enter on a recent folder opens it.
+        if dialog.listed(cx).is_some_and(|l| l.recent) {
+            dialog.take(dialog.selected, window, cx);
         }
         let text = dialog.text(cx);
         let path = expand_home(text.trim(), &self.kennel.home);
@@ -304,7 +415,7 @@ impl Workspace {
     // the branch field.
     fn make_worktree(
         &mut self,
-        mut dialog: NewTab,
+        mut dialog: Box<NewTab>,
         dir: PathBuf,
         window: &mut Window,
         cx: &mut Context<Workspace>,
@@ -370,7 +481,7 @@ impl Workspace {
             }
             (Ok(()), false) => {
                 let at = tilde(&start, &self.kennel.home);
-                self.toast(format!("made worktree {at}"), false, cx);
+                self.done(format!("made worktree {at}"), cx);
             }
             (Err(message), true) => {
                 if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
@@ -442,6 +553,70 @@ impl Workspace {
         .detach();
     }
 
+    // Once per dialog, off the UI thread: which programs' commands aren't
+    // on PATH. A shell is always there.
+    fn look_for_programs(&mut self, cx: &mut Context<Workspace>) {
+        let commands: Vec<(Program, String)> = Program::all(&self.kennel.agents)
+            .into_iter()
+            .filter_map(|program| {
+                let command = match &program {
+                    Program::Builtin(Provider::Shell) => return None,
+                    Program::Builtin(provider) => provider.label().to_string(),
+                    Program::Agent(name) => self.kennel.agent(name)?.command.clone(),
+                };
+                Some((program, command))
+            })
+            .collect();
+        let Some(Overlay::NewTab(dialog)) = &mut self.overlay else {
+            return;
+        };
+        if dialog.checked {
+            return;
+        }
+        dialog.checked = true;
+        let opened = self.opened;
+        cx.spawn(async move |this, cx| {
+            let missing = cx
+                .background_spawn(async move {
+                    commands
+                        .into_iter()
+                        .filter(|(_, command)| !procs::installed(command))
+                        .map(|(program, _)| program)
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.opened != opened {
+                    return;
+                }
+                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                    dialog.missing = missing;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    // The folders of your other tabs, then of your latest sessions, without
+    // the one the dialog starts in.
+    fn recent_folders(&self, start: &str) -> Vec<String> {
+        let home = &self.kennel.home;
+        let tabs = self.kennel.tabs.iter().map(|tab| &tab.spec.cwd);
+        let sessions = self.sessions.iter().flatten().map(|s| &s.cwd);
+        let mut folders: Vec<String> = Vec::new();
+        for dir in tabs.chain(sessions) {
+            let text = tilde(dir, home);
+            if text != start && !folders.contains(&text) {
+                folders.push(text);
+            }
+            if folders.len() == RECENT {
+                break;
+            }
+        }
+        folders
+    }
+
     pub(super) fn render_new_tab(
         &mut self,
         window: &mut Window,
@@ -450,23 +625,37 @@ impl Workspace {
         let t = theme::tokens(cx).clone();
         let home = self.kennel.home.clone();
         self.look_for_repo(cx);
+        self.look_for_programs(cx);
+        let recent = match &self.overlay {
+            Some(Overlay::NewTab(dialog)) if dialog.recent.is_none() => {
+                Some(self.recent_folders(&dialog.start))
+            }
+            _ => None,
+        };
+        let calm = self.calm(cx);
+        let Some(Overlay::NewTab(dialog)) = &mut self.overlay else {
+            return Empty.into_any_element();
+        };
+        if recent.is_some() {
+            dialog.recent = recent;
+        }
+        let knob = self.fx.knob("worktree", dialog.worktree, calm);
         let Some(Overlay::NewTab(dialog)) = &self.overlay else {
             return Empty.into_any_element();
         };
         let focused = dialog.input.focus_handle(cx).is_focused(window);
-        let ui_font = cx.theme().font_family.clone();
-        let matches = dialog
-            .matches(cx)
-            .map(|names| dialog.render_matches(names, ui_font, &t));
         let error = dialog.error(cx);
-        let label_color = field_color(error.is_some(), focused, t.text_muted, &t);
-        let program = dialog.program.clone();
+        let list = dialog
+            .listed(cx)
+            .map(|listed| dialog.render_list(listed, &t, cx));
         let browse = icon_button("browse", IconName::FolderOpen.path(), &t)
+            .mr(px(-S6))
             .tooltip(tooltip("choose a folder", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
-        let field = field(error.is_some(), focused, &t)
-            .pr(px(4.))
+        let field = input_frame(&t, focused && error.is_none())
+            .when(error.is_some(), |el| el.border_color(t.danger))
+            .font_family(MONO)
             .child(
                 div()
                     .flex_1()
@@ -474,199 +663,192 @@ impl Workspace {
                     .child(bare_input(&dialog.input, 13., 30.)),
             )
             .child(browse);
+        let folder_hint = if dialog.offers_recent(cx) {
+            hint("tab", "recent folders", &t)
+        } else {
+            hint("tab", "complete", &t)
+        };
+        let folder = div()
+            .flex()
+            .flex_col()
+            .mt(px(S20))
+            .child(label_row("folder", folder_hint, &t))
+            .child(div().relative().child(field).children(list.map(|list| {
+                deferred(
+                    div()
+                        .absolute()
+                        .top(px(H_INPUT + S4))
+                        .left_0()
+                        .right_0()
+                        .child(list),
+                )
+            })))
+            .children(error.map(|message| field_error(message, &t)));
+        let program = dialog.program.clone();
+        let run = div()
+            .flex()
+            .flex_col()
+            .mt(px(S16))
+            .child(label_row("run", hint("up+down", "to switch", &t), &t))
+            .child(self.programs(&program, &dialog.missing, &t, cx));
         // Only inside a git checkout that isn't a submodule, unless it is
         // already on.
         let worktree = (dialog.worktree || dialog.repo().is_some_and(|repo| !repo.submodule))
-            .then(|| worktree_section(dialog, &home, &t, window, cx));
-        let body = div()
-            .flex()
-            .flex_col()
-            .p(px(20.))
-            .child(dialog_title("new tab"))
-            .child(label("folder", label_color).mt(px(16.)))
-            .child(field)
-            .children(matches)
-            .children(error.map(|message| {
-                div()
-                    .mt(px(4.))
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(t.danger)
-                    .child(message)
-            }))
-            .children(worktree)
-            .child(label("run", t.text_muted).mt(px(16.)))
-            .child(self.segments(&program, &t, cx));
-        let footer = div()
-            .flex()
-            .justify_end()
-            .gap(px(8.))
-            .px(px(20.))
-            .py(px(16.))
-            .border_t_1()
-            .border_color(t.border)
+            .then(|| worktree_section(dialog, knob, &home, &t, window, cx));
+        let footer = dialog_footer()
             .child(
                 key_button("new-cancel", "cancel", "esc", Kind::Ghost, &t)
                     .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
             )
             .child(
-                key_button("new-create", "create", "enter", Kind::Primary, &t).on_click(
-                    cx.listener(|this, _, window, cx| {
+                key_button("new-create", "open", "enter", Kind::Primary, &t).on_click(cx.listener(
+                    |this, _, window, cx| {
                         if let Some(Overlay::NewTab(dialog)) = this.overlay.take() {
                             this.submit_new_tab(dialog, window, cx);
                         }
-                    }),
-                ),
+                    },
+                )),
             );
-        div()
-            .flex()
-            .flex_col()
-            .child(body)
+        dialog_body("new tab", None, &t)
+            .child(folder)
+            .child(run)
+            .children(worktree)
             .child(footer)
             .into_any_element()
     }
 
     // The built-ins and your agents, in rows of equal cells.
-    fn segments(&self, chosen: &Program, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+    fn programs(
+        &self,
+        chosen: &Program,
+        missing: &[Program],
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
         let all = Program::all(&self.kennel.agents);
         let columns = all.len().min(PROGRAM_COLUMNS) as u16;
         let agents = &self.kennel.agents;
         let cells: Vec<Stateful<Div>> = all
             .iter()
             .enumerate()
-            .map(|(i, program)| segment(i, program, program == chosen, agents, t, cx))
+            .map(|(i, program)| {
+                let there = !missing.contains(program);
+                program_thumb(i, program, program == chosen, there, agents, t, cx)
+            })
             .collect();
         div()
-            .mt(px(6.))
             .grid()
             .grid_cols(columns)
-            .p(px(2.))
-            .gap(px(2.))
-            .rounded(px(6.))
-            .bg(t.bg_pane)
+            .p(px(S2))
+            .gap(px(S2))
+            .rounded(px(R_SEGMENT))
+            .bg(t.bg_inset)
             .border_1()
-            .border_color(t.border)
+            .border_color(t.divider)
             .children(cells)
     }
 }
 
-fn segment(
+// One of the run choice's thumbs: the segmented control's look at a taller
+// size, with the program's mark. One whose command isn't installed is drawn
+// disabled and says why.
+fn program_thumb(
     index: usize,
     program: &Program,
     chosen: bool,
+    there: bool,
     agents: &[Agent],
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
-    let hover = t.hover;
-    let color = if chosen { t.text_primary } else { t.text_muted };
+    let (hover, lit) = (t.hover, t.text_primary);
+    let color = match (there, chosen) {
+        (false, _) => t.text_disabled,
+        (true, true) => t.text_primary,
+        (true, false) => t.text_muted,
+    };
     let label = program.label().to_string();
+    let missing = format!("{label} isn't installed");
     let program = program.clone();
     div()
         .id(("program", index))
-        .relative()
+        .group("program")
         .flex()
         .min_w_0()
-        .h(px(26.))
-        .px(px(6.))
+        .h(px(H_PROGRAM))
+        .px(px(S8))
         .items_center()
         .justify_center()
-        .gap(px(6.))
-        .rounded(px(4.))
+        .gap(px(S6))
+        .rounded(px(R_SM))
+        .typ(Type::Body)
         .text_color(color)
-        .cursor_pointer()
         .when(chosen, |el| {
-            el.bg(t.selected).font_weight(FontWeight::MEDIUM).child(
-                div()
-                    .absolute()
-                    .bottom(px(1.))
-                    .w(px(16.))
-                    .h(px(2.))
-                    .rounded(px(1.))
-                    .bg(t.accent),
-            )
+            el.bg(t.bg_elevated)
+                .shadow(t.shadow(Elevation::Raised))
+                .font_weight(FontWeight::MEDIUM)
         })
-        .when(!chosen, |el| el.hover(move |s| s.bg(hover)))
         .child(marks::program(&program, agents, color))
         .child(div().min_w_0().truncate().child(label))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                dialog.program = program.clone();
-                cx.notify();
-            }
-        }))
+        .when(!there, |el| {
+            el.tooltip(tooltip(missing, None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+        })
+        .when(there && !chosen, |el| {
+            el.cursor_pointer()
+                .hover(move |s| s.bg(hover).text_color(lit))
+        })
+        .when(there, |el| {
+            el.on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                    dialog.program = program.clone();
+                    cx.notify();
+                }
+            }))
+        })
 }
 
-// A text field's frame: red with an error, accent and a glow with focus.
-fn field(error: bool, focused: bool, t: &Tokens) -> Div {
+// A field's label with what its keys do at the right.
+fn label_row(text: &'static str, aside: Div, t: &Tokens) -> Div {
     div()
         .flex()
-        .items_center()
-        .gap(px(4.))
-        .h(px(32.))
-        .pl(px(10.))
-        .pr(px(10.))
-        .rounded(px(6.))
-        .bg(t.bg_pane)
-        .border_1()
-        .border_color(field_color(error, focused, t.border, t))
-        .font_family(MONO)
-        .when(focused && !error, |el| el.shadow(focus_glow(t)))
+        .items_end()
+        .justify_between()
+        .mb(px(S6))
+        .child(field_label(text, t).mb_0())
+        .child(aside)
 }
 
-fn field_color(error: bool, focused: bool, idle: Hsla, t: &Tokens) -> Hsla {
-    match (error, focused) {
-        (true, _) => t.danger,
-        (false, true) => t.accent,
-        (false, false) => idle,
-    }
-}
-
-// "in a new worktree" with its key, and once it is on, the branch field and
-// a line saying where the worktree goes, or why git said no.
+// "in a new worktree" as a switch with its key, and once it is on, the
+// branch field and a line saying where the worktree goes, or why git said no.
 fn worktree_section(
     dialog: &NewTab,
+    knob: f32,
     home: &Path,
     t: &Tokens,
     window: &Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
     let on = dialog.worktree;
-    let check = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(14.))
-        .rounded(px(3.))
-        .border_1()
-        .border_color(if on { t.accent } else { t.border_strong })
-        .when(on, |el| {
-            el.bg(t.accent)
-                .child(icon(IconName::Check.path(), 10., t.accent_fg))
-        });
-    let hover = t.text_secondary;
     let toggle = div()
         .id("worktree-toggle")
         .flex()
         .items_center()
-        .gap(px(8.))
-        .mt(px(12.))
-        .h(px(20.))
+        .gap(px(S8))
+        .h(px(H_INPUT))
         .cursor_pointer()
-        .text_size(px(12.))
-        .text_color(if on { t.text_secondary } else { t.text_muted })
-        .hover(move |s| s.text_color(hover))
-        .child(check)
+        .typ(Type::Body)
+        .text_color(t.text_primary)
         .child(div().flex_1().child("in a new worktree"))
-        .child(keys("alt+b", t))
+        .child(keycap("alt+b", t))
+        .child(switch("worktree-switch", on, knob, t))
         .on_click(cx.listener(|this, _, window, cx| {
             if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
                 dialog.toggle_worktree(window, cx);
                 cx.notify();
             }
         }));
-    let section = div().flex().flex_col().child(toggle);
+    let section = div().flex().flex_col().mt(px(S8)).child(toggle);
     if !on {
         return section;
     }
@@ -679,7 +861,7 @@ fn worktree_section(
         (None, None) if dialog.repo.is_none() => (String::new(), false),
         (None, None) => ("that folder isn't in a git repository".into(), true),
         (None, Some(repo)) if repo.submodule => ("that folder is a submodule".into(), true),
-        (None, Some(_)) if dialog.making => ("git is making the worktree".into(), false),
+        (None, Some(_)) if dialog.making => ("git is making the worktree…".into(), false),
         (None, Some(repo)) => {
             let from = repo
                 .head
@@ -689,31 +871,30 @@ fn worktree_section(
             (format!("a new branch from {from}, in {at}"), false)
         }
     };
-    let field = field(bad, focused, t).child(div().flex_1().min_w_0().child(bare_input(
-        &dialog.branch,
-        13.,
-        30.,
-    )));
-    section
-        .child(label("branch", field_color(bad, focused, t.text_muted, t)).mt(px(12.)))
-        .child(field)
+    let field = input_frame(t, focused && !bad)
+        .when(bad, |el| el.border_color(t.danger))
+        .font_family(MONO)
         .child(
             div()
-                .mt(px(4.))
-                // Holds its line while the first lookup is out.
-                .min_h(px(16.))
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .text_color(if bad { t.danger } else { t.text_muted })
-                .child(note),
-        )
-}
-
-fn label(text: &'static str, color: Hsla) -> Div {
-    div()
-        .mb(px(6.))
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .text_color(color)
-        .child(text)
+                .flex_1()
+                .min_w_0()
+                .child(bare_input(&dialog.branch, 13., 30.)),
+        );
+    section.child(
+        div()
+            .flex()
+            .flex_col()
+            .mt(px(S8))
+            .child(field_label("branch", t))
+            .child(field)
+            .child(
+                div()
+                    .mt(px(S6))
+                    // Holds its line while the first lookup is out.
+                    .min_h(px(16.))
+                    .typ(Type::Small)
+                    .text_color(if bad { t.danger_text } else { t.text_muted })
+                    .child(note),
+            ),
+    )
 }

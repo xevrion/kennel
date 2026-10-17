@@ -32,7 +32,7 @@ use crate::prefs::{self, Prefs};
 const AUTO_SIDEBAR: Pixels = px(720.);
 
 pub enum Overlay {
-    NewTab(NewTab),
+    NewTab(Box<NewTab>),
     Picker(Picker),
     Switcher(Switcher),
     Confirm(ConfirmDialog),
