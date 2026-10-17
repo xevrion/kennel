@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- kennel-22.svg redrawn on the 16 px grid. -->
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M1.75 7.25 L8 2.25 L14.25 7.25" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="3.5"/>
+    <path d="M3.5 7.9 L8 4.4 L12.5 7.9 V14 H3.5 Z" fill="#f5f5f5" stroke="#000" stroke-opacity=".5" stroke-width="2" paint-order="stroke"/>
+    <path d="M1.75 7.25 L8 2.25 L14.25 7.25" fill="none" stroke="#f5f5f5" stroke-width="1.5"/>
+    <path d="M5.5 9.25 L7.25 11 L5.5 12.75 M8.75 12.75 H10.5" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="1.25"/>
+  </g>
+</svg>
