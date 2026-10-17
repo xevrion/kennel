@@ -21,6 +21,8 @@ use crate::wake_watch;
 const SETTLE: Duration = Duration::from_millis(600);
 // The screen rows read for a limit message.
 const SCREEN_ROWS: usize = 30;
+// After the machine wakes, the wait for the network before continuing.
+const AFTER_WAKE: Duration = Duration::from_secs(20);
 
 // The tabs stopped on the plan's usage limit (see resume_at.rs), and the
 // one timer for the next armed reset.
@@ -136,8 +138,9 @@ impl Workspace {
     }
 
     // A timer counts only the time the machine is awake, so after a sleep
-    // the clock is looked at again: what came due goes in now, and the
-    // timer is set afresh for the rest.
+    // the clock is looked at again: what came due goes in, and the timer is
+    // set afresh for the rest. Not at once: the network comes back after
+    // the wake, and continue sent before it would fail.
     fn watch_wakes(cx: &mut Context<Workspace>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             let Ok(mut wakes) = wake_watch::wakes().await else {
@@ -147,6 +150,7 @@ impl Workspace {
                 if !message.as_ref().is_ok_and(wake_watch::woke) {
                     continue;
                 }
+                cx.background_executor().timer(AFTER_WAKE).await;
                 if this.update(cx, |this, cx| this.continue_due(cx)).is_err() {
                     break;
                 }
