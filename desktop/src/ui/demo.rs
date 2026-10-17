@@ -385,6 +385,15 @@ impl Workspace {
                 filter.update(cx, |f, cx| f.set_value(arg.replace('_', " "), window, cx));
             }
             "help-down" => self.down(&crate::actions::Down, window, cx),
+            // menu-letter=c moves the open menu's highlight the way typing
+            // c does.
+            "menu-letter" => {
+                if let (Some(Overlay::Menu(menu)), Some(letter)) =
+                    (&mut self.overlay, arg.chars().next())
+                {
+                    menu.jump(letter, &self.kennel, &self.branches);
+                }
+            }
             // bad-folder=~/nope opens the new tab dialog, types a folder
             // that isn't there and presses enter.
             "bad-folder" => {

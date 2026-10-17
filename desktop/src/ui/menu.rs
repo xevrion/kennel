@@ -361,6 +361,38 @@ impl Menu {
         }
     }
 
+    // A letter moves the highlight to the next line starting with it,
+    // round to the first again, so "m" walks the moves. In an open submenu
+    // it walks the folders. False when no line starts with it.
+    pub fn jump(&mut self, letter: char, kennel: &Kennel, branches: &Branches) -> bool {
+        let sub = self.sub_open;
+        let (entries, at) = if sub {
+            (self.sub_entries(kennel), self.sub_selected)
+        } else {
+            (self.entries(kennel, branches), self.selected)
+        };
+        let starts = |i: usize| match entries[i] {
+            Some((item, true)) => item
+                .label(kennel, sub)
+                .chars()
+                .next()
+                .is_some_and(|c| c.to_lowercase().eq(letter.to_lowercase())),
+            _ => false,
+        };
+        let n = entries.len();
+        let from = at.map_or(0, |i| i + 1);
+        let Some(next) = (0..n).map(|k| (from + k) % n).find(|&i| starts(i)) else {
+            return false;
+        };
+        self.stop_crossing();
+        if sub {
+            self.sub_selected = Some(next);
+        } else {
+            self.selected = Some(next);
+        }
+        true
+    }
+
     // Esc and left close an open submenu before the menu.
     pub fn close_sub(&mut self) -> bool {
         self.stop_crossing();
@@ -662,7 +694,23 @@ impl Workspace {
             .id("menu")
             .key_context(format!("{OVERLAY} {MENU}").as_str())
             .track_focus(&self.overlay_focus)
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // Typing a line's first letter goes to it; enter then acts.
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                let mut chars = e.keystroke.key.chars();
+                let (Some(letter), None) = (chars.next(), chars.next()) else {
+                    return;
+                };
+                if e.keystroke.modifiers.modified() || !letter.is_alphabetic() {
+                    return;
+                }
+                if let Some(Overlay::Menu(menu)) = &mut this.overlay
+                    && menu.jump(letter, &this.kennel, &this.branches)
+                {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }));
         div()
             .id("menu-catcher")
             .absolute()
@@ -918,7 +966,46 @@ fn quote(word: &str) -> String {
 mod tests {
     use gpui_kit::{point, px};
 
-    use super::{Entry, Item, in_triangle, next_usable, quote};
+    use super::{Branches, Entry, Item, Kennel, Menu, in_triangle, next_usable, quote};
+    use kennel::provider::Provider;
+    use kennel::state::TabSpec;
+
+    #[test]
+    fn a_letter_walks_the_lines_that_start_with_it() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let shell = TabSpec {
+            name: None,
+            cwd: "/".into(),
+            provider: Provider::Shell,
+            session: None,
+            folder: None,
+            agent: None,
+        };
+        kennel.insert(shell, None);
+        let id = kennel.tabs[0].id;
+        let branches = Branches::default();
+        let mut menu = Menu::new(id, point(px(0.), px(0.)));
+        let label = |menu: &Menu, kennel: &Kennel| {
+            let entries = menu.entries(kennel, &branches);
+            let (item, _) = entries[menu.selected.unwrap()].unwrap();
+            item.label(kennel, false)
+        };
+        assert!(menu.jump('r', &kennel, &branches));
+        assert_eq!(label(&menu, &kennel), "rename");
+        // "m" goes down the moves; the disabled ones are passed by.
+        assert!(menu.jump('m', &kennel, &branches));
+        assert_eq!(label(&menu, &kennel), "move to a new folder…");
+        assert!(menu.jump('c', &kennel, &branches));
+        assert_eq!(label(&menu, &kennel), "copy folder path");
+        assert!(menu.jump('c', &kennel, &branches));
+        assert_eq!(label(&menu, &kennel), "close tab");
+        // Round to the first again.
+        assert!(menu.jump('C', &kennel, &branches));
+        assert_eq!(label(&menu, &kennel), "copy folder path");
+        assert!(!menu.jump('q', &kennel, &branches));
+        assert_eq!(label(&menu, &kennel), "copy folder path");
+    }
 
     #[test]
     fn heading_down_and_across_is_heading_for_the_submenu() {
