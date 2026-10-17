@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- kennel's mark in one color, for trays and panels: the pane stack on
+       the 16 px grid, with the prompt, cursor and status dot cut out of the
+       front pane. Plasma recolors it through Breeze's ColorScheme-Text class;
+       GTK recolors a symbolic icon by its fill. -->
+  <style id="current-color-scheme">.ColorScheme-Text { color: #232629; }</style>
+  <path class="ColorScheme-Text" fill="currentColor" fill-rule="evenodd" d="M5 2H14a1 1 0 0 1 1 1V11H14V3H5ZM3 4H12a1 1 0 0 1 1 1V13H12V5H3ZM2 6H10a1 1 0 0 1 1 1V14a1 1 0 0 1 -1 1H2a1 1 0 0 1 -1 -1V7a1 1 0 0 1 1 -1ZM7 8V10H9V8ZM3 9V10H4V11H5V12H4V13H3V14H4V13H5V12H6V11H5V10H4V9ZM7 13V14H10V13Z"/>
+</svg>
