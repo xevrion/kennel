@@ -796,7 +796,9 @@ impl Workspace {
         let t = theme::tokens(cx).clone();
         let viewport = window.viewport_size();
         let width = (viewport.width - px(64.)).min(px(SHEET));
-        let height = (viewport.height * 0.8).min(px(SHEET_HEIGHT));
+        // As tall as the sheet's frame (overlay.rs), so in a short window
+        // no strip is left empty under the pages.
+        let height = (viewport.height * 0.86).min(px(SHEET_HEIGHT));
         // The pane's width inside its padding, for how many cards fit a row.
         let inner = f32::from(width) - NAV - 1. - 2. - 2. * S24;
         let columns = (((inner + S12) / (CARD + S12)).floor() as usize).max(1);
