@@ -2,13 +2,16 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::launch::Launch;
 use kennel::paths::{expand_home, tilde};
 use kennel::provider::Provider;
 
-use super::controls::{Kind, key_button};
-use super::theme::{self, MONO, Tokens};
+use super::controls::{Tone, keycap, popover_surface, progress};
+use super::menu::Leaving;
+use super::style::{H_MENU_ITEM, R_SM, S2, S4, S6, S8, S16, Type, TypeExt};
+use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{OVERLAY, ShowUsage};
 use crate::app::Tab;
@@ -22,6 +25,8 @@ const CODEX_EVERY: Duration = Duration::from_secs(5 * 60);
 // Live numbers older than this say how old they are, like cached ones do.
 const FRESH: i64 = 5 * 60;
 const WIDTH: Pixels = px(320.);
+// Just under the sidebar's header, where the awake count sits.
+const AT: Point<Pixels> = point(px(8.), px(46.));
 
 // What kennel knows of Claude and Codex usage, by account: the folder
 // claude or codex keeps its config in (see kennel::launch::Roots).
@@ -197,6 +202,7 @@ impl Workspace {
         }
     }
 
+    // Opens at once; it only fades on the way out (render_popover_exit).
     pub(super) fn render_usage(
         &mut self,
         _: &mut Window,
@@ -206,6 +212,32 @@ impl Workspace {
         if !matches!(self.overlay, Some(Overlay::Usage)) {
             return Empty.into_any_element();
         }
+        self.fx.popover.show(true);
+        self.popover_out = Some(Leaving::Usage);
+        let popover = self.usage_popover(&t, true, cx);
+        div()
+            .id("usage-catcher")
+            .absolute()
+            .inset_0()
+            // A click outside only closes it. Without stopping it here, the
+            // awake count under the click still takes it as a click and
+            // opens the popover again on mouse up.
+            .on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                this.close_overlay(window, cx);
+                cx.stop_propagation();
+            }))
+            .child(deferred(popover))
+            .into_any_element()
+    }
+
+    // The popover in its place. `live` is the open one, which takes focus
+    // and clicks; otherwise it is fading out.
+    pub(super) fn usage_popover(
+        &self,
+        t: &Tokens,
+        live: bool,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
         let now = usage::now();
         let home = self.kennel.home.clone();
 
@@ -230,14 +262,14 @@ impl Workspace {
         {
             let label = named.then(|| tilde(dir, &home));
             let body = match limits {
-                Some(limits) => limits_rows(limits, now, &t),
+                Some(limits) => limits_rows(limits, now, t),
                 None if self.prefs.claude_usage => vec![note(
                     "nothing yet. it shows once a claude tab gets an answer",
-                    &t,
+                    t,
                 )],
-                None => vec![note("turn on \"show claude usage\" in settings", &t)],
+                None => vec![note("turn on “show claude usage” in settings", t)],
             };
-            sections.push(section("claude", label, None, body, &t));
+            sections.push(section("claude", label, None, body, t));
         }
 
         let mut codex: Vec<(&PathBuf, &Limits)> = self.usage.codex.iter().collect();
@@ -249,8 +281,8 @@ impl Workspace {
                 "codex",
                 label,
                 limits.plan.clone(),
-                limits_rows(limits, now, &t),
-                &t,
+                limits_rows(limits, now, t),
+                t,
             ));
         }
         if self.usage.asking > 0 && self.usage.codex.is_empty() {
@@ -258,61 +290,40 @@ impl Workspace {
                 "codex",
                 None,
                 None,
-                vec![note("asking codex...", &t)],
-                &t,
+                vec![note("asking codex…", t)],
+                t,
             ));
         }
-        sections.push(self.memory_section(&t, cx));
+        sections.push(self.memory_section(t, live, cx));
 
-        let popover = div()
-            .id("usage")
-            .key_context(OVERLAY)
-            .track_focus(&self.overlay_focus)
-            .occlude()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
+        let popover = popover_surface(t)
             .w(WIDTH)
-            .p(px(14.))
-            .rounded(px(8.))
-            .bg(t.bg_elevated)
-            .border_1()
-            .border_color(t.border)
-            .shadow(t.popover_shadow())
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .children(sections)
-            .with_animation(
-                ("usage", self.opened),
-                Animation::new(Duration::from_millis(120)).with_easing(ease_out_quint()),
-                |el, delta| el.opacity(delta),
-            );
-        div()
-            .id("usage-catcher")
-            .absolute()
-            .inset_0()
-            // A click outside only closes it. Without stopping it here, the
-            // awake count under the click still takes it as a click and
-            // opens the popover again on mouse up.
-            .on_any_mouse_down(cx.listener(|this, _, window, cx| {
-                this.close_overlay(window, cx);
-                cx.stop_propagation();
-            }))
-            .child(deferred(
-                // Top left, just under the header, whether it was the awake
-                // count or alt+l that opened it.
-                anchored()
-                    .position(point(px(8.), px(40.)))
-                    .snap_to_window_with_margin(px(8.))
-                    .child(popover),
-            ))
+            .p(px(S16))
+            .gap(px(S16))
+            .children(sections);
+        let popover = if live {
+            popover
+                .id("usage")
+                .key_context(OVERLAY)
+                .track_focus(&self.overlay_focus)
+                .occlude()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .into_any_element()
+        } else {
+            popover.into_any_element()
+        };
+        // Top left, just under the header, whether it was the awake count
+        // or alt+l that opened it.
+        anchored()
+            .position(AT)
+            .snap_to_window_with_margin(px(8.))
+            .child(popover)
             .into_any_element()
     }
 
-    // kennel's own memory and its tabs', with the button that sleeps idle
+    // kennel's own memory and its tabs', with the row that sleeps idle
     // tabs, which clicking the awake count used to do.
-    fn memory_section(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+    fn memory_section(&self, t: &Tokens, live: bool, cx: &mut Context<Workspace>) -> AnyElement {
         let kennel = self.meter_own().map(procs::size);
         let agents: u64 = self
             .kennel
@@ -330,6 +341,29 @@ impl Workspace {
         if running == 0 {
             return section("memory", None, None, rows, t);
         }
+        let hover = t.hover;
+        let sleep = div()
+            .id("usage-sleep")
+            .flex()
+            .items_center()
+            .gap(px(S8))
+            .h(px(H_MENU_ITEM))
+            .mx(px(-S8))
+            .mt(px(S4))
+            .px(px(S8))
+            .rounded(px(R_SM))
+            .typ(Type::Body)
+            .text_color(t.text_primary)
+            .child(div().flex_1().child("sleep idle tabs"))
+            .child(keycap("alt+shift+z", t))
+            .when(live, |el| {
+                el.cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.close_overlay(window, cx);
+                        this.sleep_idle_tabs(window, cx);
+                    }))
+            });
         rows.extend([
             figure(
                 &match running {
@@ -339,28 +373,13 @@ impl Workspace {
                 procs::size(agents),
                 t,
             ),
-            div()
-                .flex()
-                .mt(px(6.))
-                .child(
-                    key_button(
-                        "usage-sleep",
-                        "sleep idle tabs",
-                        "alt+shift+z",
-                        Kind::Ghost,
-                        t,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.close_overlay(window, cx);
-                        this.sleep_idle_tabs(window, cx);
-                    })),
-                )
-                .into_any_element(),
+            sleep.into_any_element(),
         ]);
         section("memory", None, None, rows, t)
     }
 }
 
+// A heading, with whose account and which plan beside it, over its rows.
 fn section(
     name: &'static str,
     label: Option<String>,
@@ -376,24 +395,21 @@ fn section(
     div()
         .flex()
         .flex_col()
-        .gap(px(6.))
+        .gap(px(S8))
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.text_primary)
-                        .child(name),
-                )
+                .gap(px(S8))
+                .typ(Type::Label)
+                .text_color(t.text_muted)
+                .child(div().flex_none().child(name))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_color(t.text_muted)
+                        .text_right()
                         .child(aside),
                 ),
         )
@@ -409,7 +425,7 @@ fn limits_rows(limits: &Limits, now: i64, t: &Tokens) -> Vec<AnyElement> {
     rows
 }
 
-// "5 h        20%, resets in 2 h" over a thin bar.
+// "5 h                20%" over a thin bar, and when it starts over under it.
 fn bar(limit: &Limit, now: i64, t: &Tokens) -> AnyElement {
     let reset = limit.window.resets_at.filter(|at| *at <= now).is_some();
     // A window that has started over since says so, not its old figure.
@@ -418,70 +434,73 @@ fn bar(limit: &Limit, now: i64, t: &Tokens) -> AnyElement {
     } else {
         limit.window.used.clamp(0., 100.)
     };
-    let fill = match used {
-        u if u >= 95. => t.danger,
-        u if u >= 80. => t.warn,
-        _ => t.accent,
+    let tone = match used {
+        u if u >= 90. => Tone::Danger,
+        u if u >= 70. => Tone::Warn,
+        _ => Tone::Neutral,
     };
-    let when = limit.window.resets_at.map(|at| usage::resets(at, now));
-    let figure = match (reset, when) {
-        (true, _) => "has reset".to_string(),
-        (false, Some(when)) => format!("{}%, {when}", used.round()),
-        (false, None) => format!("{}%", used.round()),
+    let when = match (reset, limit.window.resets_at) {
+        (true, _) => Some("has reset".to_string()),
+        (false, Some(at)) => Some(usage::resets(at, now)),
+        (false, None) => None,
     };
     div()
         .flex()
         .flex_col()
-        .gap(px(4.))
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(S8))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
+                        .typ(Type::Small)
                         .text_color(t.text_secondary)
                         .child(limit.name.clone()),
                 )
                 .child(
                     div()
                         .flex_none()
-                        .font_family(MONO)
-                        .text_size(px(11.))
-                        .text_color(t.text_muted)
-                        .child(figure),
+                        .typ(Type::Mono)
+                        .text_color(t.text_primary)
+                        .child(format!("{}%", used.round())),
                 ),
         )
         .child(
-            div().h(px(4.)).w_full().rounded(px(2.)).bg(t.border).child(
-                div()
-                    .h_full()
-                    .w(relative((used / 100.) as f32))
-                    .rounded(px(2.))
-                    .bg(fill),
-            ),
+            div()
+                .mt(px(S6))
+                .child(progress((used / 100.) as f32, tone, t)),
         )
+        .children(when.map(|when| {
+            div()
+                .mt(px(S4))
+                .typ(Type::Mono)
+                .text_color(t.text_muted)
+                .child(when)
+        }))
         .into_any_element()
 }
 
+// A name and its figure across one line.
 fn figure(name: &str, value: String, t: &Tokens) -> AnyElement {
     div()
         .flex()
         .items_center()
+        .gap(px(S8))
         .child(
             div()
                 .flex_1()
+                .typ(Type::Small)
                 .text_color(t.text_secondary)
                 .child(name.to_string()),
         )
         .child(
             div()
-                .font_family(MONO)
-                .text_size(px(11.))
-                .text_color(t.text_muted)
+                .typ(Type::Mono)
+                .text_color(t.text_primary)
                 .child(value),
         )
         .into_any_element()
@@ -489,6 +508,8 @@ fn figure(name: &str, value: String, t: &Tokens) -> AnyElement {
 
 fn note(text: &str, t: &Tokens) -> AnyElement {
     div()
+        .mt(px(-S2))
+        .typ(Type::Small)
         .text_color(t.text_muted)
         .child(text.to_string())
         .into_any_element()

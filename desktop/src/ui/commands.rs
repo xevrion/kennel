@@ -555,9 +555,10 @@ impl Workspace {
             self.open_settings(window, cx);
             return;
         }
-        // A folder list closes before what holds it.
+        // A folder list or a submenu closes before what holds it.
         let inner = match &mut self.overlay {
             Some(Overlay::NewTab(dialog)) => dialog.close_list(cx),
+            Some(Overlay::Menu(menu)) => menu.close_sub(),
             _ => false,
         };
         if inner {

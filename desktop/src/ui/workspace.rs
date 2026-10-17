@@ -10,7 +10,7 @@ use super::confirm::ConfirmDialog;
 use super::forms::{AgentForm, EnvForm};
 use super::fx::Fx;
 use super::marks::{SPIN_STEP, Shape};
-use super::menu::Menu;
+use super::menu::{Leaving, Menu};
 use super::meter::Meter;
 use super::motion::Motion;
 use super::new_tab::NewTab;
@@ -64,6 +64,8 @@ pub struct Workspace {
     pub(super) motion: Motion,
     // Everything else that moves: overlays, toasts, knobs, halos.
     pub(super) fx: Fx,
+    // The menu or usage popover last shown, kept to fade out once closed.
+    pub(super) popover_out: Option<Leaving>,
     pub(super) sessions: Option<Vec<Session>>,
     pub(super) scanning: bool,
     // The settings page's values; the sidebar width and window size live in
@@ -158,6 +160,7 @@ impl Workspace {
             sidebar: SidebarState::new(px(prefs.sidebar_width), prefs.sidebar),
             motion: Motion::new(window.gpu_specs().is_some_and(|g| g.is_software_emulated)),
             fx: Fx::new(),
+            popover_out: None,
             sessions: None,
             scanning: false,
             prefs,
@@ -576,6 +579,7 @@ impl Render for Workspace {
             .child(self.render_pane(mode, pane_width, window, cx))
             .children(floating)
             .children(toast)
+            .children(self.render_popover_exit(window, cx))
             .children(self.render_overlay(window, cx))
     }
 }
