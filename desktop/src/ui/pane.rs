@@ -54,14 +54,6 @@ impl Workspace {
             .and_then(Tab::view)
             .cloned()
             .map(|view| self.render_drop(view, &t, cx));
-        let toast = (mode == SidebarMode::Hidden && self.toast.is_some()).then(|| {
-            div()
-                .absolute()
-                .top(HEADER + px(12.))
-                .right(px(12.))
-                .max_w(px(320.))
-                .child(self.render_toast(&t, cx))
-        });
         div()
             .relative()
             .flex()
@@ -76,7 +68,6 @@ impl Workspace {
             .child(self.render_header(mode, window, &t, cx))
             .child(div().relative().flex_1().min_h_0().child(body))
             .children(drop)
-            .children(toast)
     }
 
     // Files dragged in from a file manager land anywhere on the pane of a

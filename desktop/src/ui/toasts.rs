@@ -4,7 +4,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::icon;
-use super::theme::Tokens;
+use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
 use crate::assets;
 
@@ -13,8 +13,8 @@ const SHOW_FOR: Duration = Duration::from_secs(4);
 const SHOW_ERROR_FOR: Duration = Duration::from_secs(12);
 const FADE_IN: Duration = Duration::from_millis(160);
 
-// One message at a time, in the sidebar above its footer, so it never covers
-// the agent's input box.
+// One message at a time, at the window's bottom left above the sidebar's
+// footer (Workspace::render places it).
 pub struct Toast {
     pub text: String,
     pub error: bool,
@@ -51,13 +51,13 @@ impl Workspace {
             .flex_none()
             .items_start()
             .gap(px(8.))
-            .mx(px(8.))
             .px(px(12.))
             .py(px(8.))
             .rounded(px(8.))
             .bg(t.bg_elevated)
             .border_1()
-            .border_color(t.border)
+            .border_color(t.border_float)
+            .shadow(t.shadow(Elevation::Popover))
             .text_size(px(12.))
             .line_height(px(16.))
             .text_color(color)

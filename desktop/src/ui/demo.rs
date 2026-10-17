@@ -142,7 +142,7 @@ impl Workspace {
                     self.start_rename(Renaming::Tab(id), window, cx);
                 }
             }
-            "settings" => self.open_overlay(Overlay::Settings, window, cx),
+            "settings" => self.open_settings(window, cx),
             "zoom" => {
                 if let Ok(size) = arg.parse() {
                     self.set_font_size(size, cx);

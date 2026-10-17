@@ -15,7 +15,8 @@ use super::meter::Meter;
 use super::motion::Motion;
 use super::new_tab::NewTab;
 use super::picker::Picker;
-use super::sidebar::{ResizeSidebar, SidebarState};
+use super::settings::SettingsPage;
+use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
 use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::theme;
@@ -37,7 +38,7 @@ pub enum Overlay {
     Confirm(ConfirmDialog),
     Help,
     Menu(Menu),
-    Settings,
+    Settings(SettingsPage),
     // Adding your own agent, from the settings.
     Agent(AgentForm),
     // A folder's environment, from its menu.
@@ -474,7 +475,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         self.commit_rename(cx);
-        if matches!(overlay, Overlay::Settings) {
+        if matches!(overlay, Overlay::Settings(_)) {
             self.reload_agents(cx);
         }
         self.opened += 1;
@@ -487,7 +488,7 @@ impl Workspace {
             Overlay::Confirm(_)
             | Overlay::Help
             | Overlay::Menu(_)
-            | Overlay::Settings
+            | Overlay::Settings(_)
             | Overlay::Usage => self.overlay_focus.clone(),
         };
         self.overlay = Some(overlay);
@@ -555,10 +556,26 @@ impl Render for Workspace {
         root.text_style().font_fallbacks = Some(FontFallbacks::from_fonts(vec![
             crate::assets::EMOJI_FAMILY.to_string(),
         ]));
+        // Toasts sit at the bottom left over everything but dialogs: above
+        // the sidebar's footer while it shows, else near the window's edge.
+        let toast = self.toast.is_some().then(|| {
+            let bottom = match drawn {
+                SidebarMode::Hidden => px(12.),
+                _ => FOOTER + px(8.),
+            };
+            div()
+                .absolute()
+                .left(px(8.))
+                .bottom(bottom)
+                .w(px(320.))
+                .max_w(window.viewport_size().width - px(16.))
+                .child(self.render_toast(&t, cx))
+        });
         self.register_actions(root, cx)
             .children(docked)
             .child(self.render_pane(mode, pane_width, window, cx))
             .children(floating)
+            .children(toast)
             .children(self.render_overlay(window, cx))
     }
 }

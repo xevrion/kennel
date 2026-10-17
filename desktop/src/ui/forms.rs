@@ -125,7 +125,7 @@ impl Workspace {
         match self.kennel.add_agent(agent) {
             Ok(()) => {
                 self.toast(format!("added {}", fit(&name, 24)), false, cx);
-                self.open_overlay(Overlay::Settings, window, cx);
+                self.open_settings(window, cx);
             }
             Err(err) => {
                 form.error = Some(err);
@@ -211,9 +211,8 @@ impl Workspace {
             .children(form.error.clone().map(|err| error(err, &t)));
         let footer = footer(&t)
             .child(
-                key_button("agent-cancel", "back", "esc", Kind::Ghost, &t).on_click(cx.listener(
-                    |this, _, window, cx| this.open_overlay(Overlay::Settings, window, cx),
-                )),
+                key_button("agent-cancel", "back", "esc", Kind::Ghost, &t)
+                    .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
             )
             .child(
                 key_button("agent-add", "add", "enter", Kind::Primary, &t).on_click(cx.listener(

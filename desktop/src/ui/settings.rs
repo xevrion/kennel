@@ -11,12 +11,26 @@ use super::controls::{
 };
 use super::marks;
 use super::theme::{self, MONO, Tokens};
-use super::workspace::{SidebarMode, Workspace};
+use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::assets;
 use crate::prefs::{FONT_MAX, FONT_MIN, SleepAfter, ThemeChoice};
 
+// What the settings sheet keeps while it is open.
+pub struct SettingsPage {}
+
+impl SettingsPage {
+    pub fn new(_: &mut Window, _: &mut Context<Workspace>) -> SettingsPage {
+        SettingsPage {}
+    }
+}
+
 // A few things worth changing, each saved the moment it changes.
 impl Workspace {
+    pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let page = SettingsPage::new(window, cx);
+        self.open_overlay(Overlay::Settings(page), window, cx);
+    }
+
     pub(super) fn render_settings(
         &mut self,
         window: &mut Window,

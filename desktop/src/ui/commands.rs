@@ -136,7 +136,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         if self.idle() {
-            self.open_overlay(Overlay::Settings, window, cx);
+            self.open_settings(window, cx);
         }
     }
 
@@ -522,7 +522,7 @@ impl Workspace {
                 self.answer(dialog, yes, window, cx);
             }
             Some(Overlay::Menu(menu)) => self.activate_menu(menu, window, cx),
-            Some(Overlay::Help | Overlay::Settings | Overlay::Usage) => {
+            Some(Overlay::Help | Overlay::Settings(_) | Overlay::Usage) => {
                 self.close_overlay(window, cx)
             }
             Some(Overlay::Agent(form)) => self.submit_agent(form, window, cx),
@@ -545,7 +545,7 @@ impl Workspace {
             return;
         }
         if let Some(Overlay::Agent(_)) = &self.overlay {
-            self.open_overlay(Overlay::Settings, window, cx);
+            self.open_settings(window, cx);
             return;
         }
         self.close_overlay(window, cx);

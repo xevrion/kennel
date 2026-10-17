@@ -62,7 +62,7 @@ impl Workspace {
             Overlay::Confirm(_) => Kind::Confirm,
             Overlay::Help => Kind::Help,
             Overlay::Menu(_) => Kind::Menu,
-            Overlay::Settings => Kind::Settings,
+            Overlay::Settings(_) => Kind::Settings,
             Overlay::Agent(_) => Kind::Agent,
             Overlay::Env(_) => Kind::Env,
         };

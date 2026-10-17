@@ -28,6 +28,9 @@ pub const LINE: Pixels = px(2.);
 const CUE: Pixels = px(24.);
 // The "3 asleep" line under the list while sleeping tabs are hidden.
 const ASLEEP: Pixels = px(24.);
+// The footer's height: three 32 px buttons, 2 px apart, 8 px padding. Toasts
+// sit just above it.
+pub const FOOTER: Pixels = px(116.);
 
 // The divider's drag payload; the root view resizes the sidebar as it moves.
 pub struct ResizeSidebar;
@@ -392,7 +395,6 @@ impl Workspace {
             .bg(t.bg_chrome)
             .child(self.render_sidebar_header(&t, cx))
             .child(self.render_list(cx))
-            .children(self.toast.is_some().then(|| self.render_toast(&t, cx)))
             .child(self.render_sidebar_footer(&t, cx));
         div()
             .flex()
@@ -695,7 +697,7 @@ impl Workspace {
         )
         .on_click(cx.listener(|this, _, window, cx| {
             if this.overlay.is_none() {
-                this.open_overlay(super::workspace::Overlay::Settings, window, cx);
+                this.open_settings(window, cx);
             }
         }));
         div()
