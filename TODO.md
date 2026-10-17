@@ -59,12 +59,9 @@ build. Options, none started:
 ## Ideas
 
 - Folders: a default start folder per folder, colors or emoji per folder.
-- Per-tab RAM in the row's tooltip.
-- Notification when a background agent finishes or needs you.
-- More providers: opencode (`opencode --session <id>`), gemini (resumes by
-  index, not id, so needs care), qwen. The provider table is the only place
-  that changes.
-- `kennel open <dir>` from a shell adds a tab to the running kennel.
+- Agents by exact session id, like claude and codex: opencode
+  (`opencode --session <id>`), gemini (resumes by index, so needs care).
+  Today they resume with their own "continue latest" flag.
 - macOS build (GPUI runs there), and later paid users. Linux and personal use
   for now; just avoid Linux-only calls where a portable one costs the same.
 
@@ -96,3 +93,9 @@ Kept from the original PRD, so new ideas stay small:
 - [x] One window only: a second launch focuses the open one (f0b58af)
 - [x] Desktop notification when a background tab finishes or waits on you,
       switch in settings (56f909b, f7900af, 0995269)
+- [x] Closing the window keeps agents running; `kennel-desktop open DIR`
+      adds a tab from a terminal (a24d60d, 8c6c03c)
+- [x] Any coding agent CLI as a tab, with presets; per-folder environment
+      for a second claude or codex account (08bda1a..925e51e)
+- [x] Memory per tab, auto-sleep for idle tabs, alt+shift+z sleeps them now
+      (43737f4..8495761, 1c5795f)
