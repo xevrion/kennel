@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use kennel::platform::{find_program, is_program};
+use kennel::platform::{find_program, is_program, names_a_path};
 
 use crate::platform::memory;
 
@@ -58,7 +58,7 @@ pub fn installed(command_line: &str) -> bool {
     let Some(program) = command_line.split_whitespace().next() else {
         return false;
     };
-    if program.contains('/') {
+    if names_a_path(program) {
         return Path::new(program).is_absolute() && is_program(Path::new(program));
     }
     find_program(program).is_some()

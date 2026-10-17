@@ -43,9 +43,12 @@ pub use imp::{home_dir, state_dir};
 // The shell a new shell tab runs, with the arguments it starts with.
 pub use imp::default_shell;
 
-// Whether a program is there to run: the path given, or a bare name looked up
-// on PATH the way the system would when it starts it.
-pub use imp::{find_program, is_program};
+// Whether a program is there to run. `names_a_path` tells a path ("./x",
+// "/usr/bin/x", and on Windows "C:\x" or "x\y") from a bare name; a path is
+// checked with `is_program` as it is, and only a bare name is looked up on
+// PATH by `find_program`, the way the system would when it starts it.
+// `find_program` never searches for a path and returns None for one.
+pub use imp::{find_program, is_program, names_a_path};
 
 // Variables from the terminal kennel was started in that must not reach a
 // tab, on top of the ones every system shares (see launch.rs).

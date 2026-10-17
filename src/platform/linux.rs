@@ -24,7 +24,14 @@ pub fn default_shell() -> (String, Vec<String>) {
     )
 }
 
+pub fn names_a_path(program: &str) -> bool {
+    program.contains('/')
+}
+
 pub fn find_program(name: &str) -> Option<PathBuf> {
+    if names_a_path(name) {
+        return None;
+    }
     super::search_path(&[name], env::var_os("PATH").as_deref(), is_program)
 }
 
@@ -49,5 +56,16 @@ mod tests {
         fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(is_program(&file));
         assert!(!is_program(tmp.path()));
+    }
+
+    #[test]
+    fn a_path_is_never_looked_up_on_path() {
+        assert!(names_a_path("./sh"));
+        assert!(names_a_path("/bin/sh"));
+        assert!(names_a_path("bin/sh"));
+        assert!(!names_a_path("sh"));
+        // Joined onto each PATH folder, "./sh" would turn up as /usr/bin/./sh.
+        assert_eq!(find_program("./sh"), None);
+        assert_eq!(find_program("bin/sh"), None);
     }
 }

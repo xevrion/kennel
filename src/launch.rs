@@ -196,7 +196,7 @@ fn run_agent(agent: &Agent, cwd: &Path, fresh: bool, home: &Path) -> Launch {
 }
 
 pub fn spawn_error(program: &str, err: &str) -> String {
-    if !program.contains('/') && platform::find_program(program).is_none() {
+    if !platform::names_a_path(program) && platform::find_program(program).is_none() {
         return format!(
             "{program} isn't on your PATH. install it or add it to PATH, then press enter."
         );
@@ -602,6 +602,11 @@ mod tests {
         assert_eq!(
             spawn_error("/bin/x", "boom"),
             "could not start /bin/x: boom"
+        );
+        // A relative path is a path too, not a name PATH could fix.
+        assert_eq!(
+            spawn_error("./kennel-no-such-program", "boom"),
+            "could not start ./kennel-no-such-program: boom"
         );
     }
 
