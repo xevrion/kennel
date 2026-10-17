@@ -6,6 +6,7 @@ use gpui_kit::*;
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::{Idle, Slept, Tab};
+use crate::attention::What;
 use crate::procs::{self, Reading, Sample};
 
 // Memory is read this often while the window shows. Hidden, only sleeping
@@ -189,6 +190,12 @@ impl Workspace {
                 tab.slept = Some(Slept { after, freed });
                 slept.push(freed);
                 ids.push(id);
+            }
+        }
+        // Slept on the timer, they go in the inbox and the away summary.
+        if !by_hand {
+            for &id in &ids {
+                self.attend(id, What::Slept, cx);
             }
         }
         if by_hand && ids.is_empty() {

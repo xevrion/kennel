@@ -471,6 +471,28 @@ impl Workspace {
                     self.submit_inbox(inbox, window, cx);
                 }
             }
+            // away-for=MIN: as if the window went to the back MIN minutes
+            // ago and just came back, which shows the "while you were away"
+            // summary. nap=N puts the tab at place N to sleep as the idle
+            // timer would.
+            "away-for" => {
+                let back = std::time::Duration::from_secs(60 * arg.parse().unwrap_or(0));
+                if let Some(since) = std::time::Instant::now().checked_sub(back) {
+                    self.attention.left_at(since);
+                }
+                self.focus_changed(true, cx);
+            }
+            "nap" => {
+                if let Some(tab) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.tabs.get_mut(i))
+                {
+                    tab.stop();
+                    let id = tab.id;
+                    self.attend(id, crate::attention::What::Slept, cx);
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }

@@ -1,6 +1,6 @@
 // What happened in your tabs while you looked elsewhere: the inbox's list of
-// finishes, questions, failures and exits, and the waiting and working
-// timers on the rows. Nothing in here touches a window, so all of it is
+// finishes, questions, failures and exits, the "while you were away"
+// summary, and the waiting and working timers on the rows. Nothing in here touches a window, so all of it is
 // tested on its own; ui/inbox.rs and ui/attend.rs draw it.
 
 use std::collections::VecDeque;
@@ -10,6 +10,8 @@ use kennel::term::Activity;
 
 // The inbox keeps this many events; older ones fall off.
 pub const KEEP: usize = 200;
+// Away this long, coming back gets a summary of what happened meanwhile.
+pub const AWAY: Duration = Duration::from_secs(10 * 60);
 const MINUTE: Duration = Duration::from_secs(60);
 
 // What a tab did.
@@ -63,6 +65,8 @@ pub struct Event {
 pub struct Attention {
     // Newest first.
     events: VecDeque<Event>,
+    // Since when the window has been out of focus, hidden or closed.
+    away: Option<Instant>,
 }
 
 impl Attention {
@@ -115,6 +119,72 @@ impl Attention {
         unread
             .chain(self.events.iter().filter(|e| e.read))
             .collect()
+    }
+
+    // The window lost focus, or was hidden or closed. Leaving again while
+    // away keeps the first time.
+    pub fn left(&mut self, now: Instant) {
+        self.away.get_or_insert(now);
+    }
+
+    // The window is back in front. Returns since when it was away, if that
+    // was long enough to be worth a summary.
+    pub fn back(&mut self, now: Instant) -> Option<Instant> {
+        let since = self.away.take()?;
+        (now.saturating_duration_since(since) >= AWAY).then_some(since)
+    }
+
+    // "3 finished, 1 waiting 40m, 2 slept": what happened since `since`,
+    // counted by tab, and how long the tabs waiting on you now (`waits`)
+    // have waited. None when nothing happened while you were away.
+    pub fn digest(&self, since: Instant, waits: &[Duration]) -> Option<String> {
+        let recent: Vec<&Event> = self.events.iter().filter(|e| e.at >= since).collect();
+        if recent.is_empty() {
+            return None;
+        }
+        let tabs = |pick: fn(What) -> bool| {
+            let mut ids: Vec<u64> = recent
+                .iter()
+                .filter(|e| pick(e.what))
+                .map(|e| e.tab)
+                .collect();
+            ids.sort_unstable();
+            ids.dedup();
+            ids.len()
+        };
+        let finished = tabs(|w| w == What::Finished);
+        let failed = tabs(|w| matches!(w, What::Failed) || matches!(w, What::Exited(c) if c != 0));
+        let exited = tabs(|w| w == What::Exited(0));
+        let slept = tabs(|w| w == What::Slept);
+        let mut parts = Vec::new();
+        if finished > 0 {
+            parts.push(format!("{finished} finished"));
+        }
+        if let Some(longest) = waits.iter().max() {
+            let wait = ago(*longest);
+            parts.push(match waits.len() {
+                1 => format!("1 waiting {wait}"),
+                n => format!("{n} waiting (longest {wait})"),
+            });
+        }
+        if failed > 0 {
+            parts.push(format!("{failed} failed"));
+        }
+        if exited > 0 {
+            parts.push(format!("{exited} exited"));
+        }
+        if slept > 0 {
+            parts.push(format!("{slept} slept"));
+        }
+        // Commas, not dots: the toast wraps this, and a line that starts
+        // with a dot reads as a list item.
+        (!parts.is_empty()).then(|| parts.join(", "))
+    }
+
+    // Debug builds' demo steps: as if the window had gone at `since`.
+    #[cfg(debug_assertions)]
+    pub fn left_at(&mut self, since: Instant) {
+        self.away = Some(since);
     }
 }
 
@@ -264,6 +334,50 @@ mod tests {
         assert_eq!(a.listed().len(), KEEP);
         assert_eq!(a.listed()[0].tab, KEEP as u64 + 49);
         assert_eq!(a.listed()[KEEP - 1].tab, 50);
+    }
+
+    #[test]
+    fn coming_back_after_ten_minutes_sums_up_by_tab() {
+        let t0 = Instant::now();
+        let wall = SystemTime::now();
+        let mut a = Attention::default();
+        a.record(9, What::Finished, false, t0, wall);
+        a.left(at(t0, 10));
+        // Leaving again while away keeps the first time.
+        a.left(at(t0, 20));
+        a.record(1, What::Finished, false, at(t0, 30), wall);
+        a.record(1, What::Finished, false, at(t0, 40), wall);
+        a.record(2, What::Finished, false, at(t0, 50), wall);
+        a.record(3, What::Exited(2), false, at(t0, 60), wall);
+        a.record(4, What::Slept, false, at(t0, 70), wall);
+        a.record(5, What::Slept, false, at(t0, 80), wall);
+        let since = a.back(at(t0, 10 + 600)).unwrap();
+        assert_eq!(since, at(t0, 10));
+        assert_eq!(
+            a.digest(since, &[secs(40 * 60)]).as_deref(),
+            Some("2 finished, 1 waiting 40m, 1 failed, 2 slept")
+        );
+        assert_eq!(
+            a.digest(since, &[secs(60), secs(3600)]).as_deref(),
+            Some("2 finished, 2 waiting (longest 1h), 1 failed, 2 slept")
+        );
+        // Back once: the next return starts over.
+        assert_eq!(a.back(at(t0, 2000)), None);
+    }
+
+    #[test]
+    fn a_short_absence_or_a_quiet_one_says_nothing() {
+        let t0 = Instant::now();
+        let wall = SystemTime::now();
+        let mut a = Attention::default();
+        a.left(t0);
+        a.record(1, What::Exited(0), false, at(t0, 5), wall);
+        assert_eq!(a.back(at(t0, 599)), None);
+        a.left(at(t0, 1000));
+        let since = a.back(at(t0, 1000 + 3600)).unwrap();
+        // Nothing happened since leaving, even with a tab still waiting.
+        assert_eq!(a.digest(since, &[secs(7200)]), None);
+        assert_eq!(a.digest(t0, &[]).as_deref(), Some("1 exited"));
     }
 
     #[test]

@@ -39,6 +39,8 @@ pub enum Note {
     Error,
     // Tabs were put to sleep.
     Slept,
+    // What happened while the window was away; stays as long as an error.
+    Away,
 }
 
 // The one thing a toast offers to do.
@@ -48,6 +50,8 @@ pub enum Act {
     Reopen { at: u64, cwd: PathBuf },
     // Wakes the tabs that were just put to sleep.
     Wake(Vec<u64>),
+    // Opens the inbox (alt+i).
+    Inbox,
 }
 
 impl Act {
@@ -55,6 +59,7 @@ impl Act {
         match self {
             Act::Reopen { .. } => "undo",
             Act::Wake(_) => "wake them",
+            Act::Inbox => "open",
         }
     }
 }
@@ -208,7 +213,8 @@ impl Workspace {
                     }
                 }
             }
-            None => {}
+            Some(Act::Inbox) if self.overlay.is_none() => self.open_inbox(window, cx),
+            Some(Act::Inbox) | None => {}
         }
     }
 
@@ -318,6 +324,7 @@ fn render_toast(
         Note::Info => ("icons/info.svg", t.text_muted),
         Note::Error => ("icons/circle-alert.svg", t.danger),
         Note::Slept => ("icons/moon.svg", t.text_muted),
+        Note::Away => ("icons/inbox.svg", t.text_muted),
     };
     let (first, rest) = split(&toast.text, toast.note == Note::Error);
     // A shortened path, or a lead cut short beside the action, shows whole
@@ -459,7 +466,7 @@ fn split(text: &str, error: bool) -> (&str, Option<&str>) {
 // Hovering the toast holds it, and so does the window being in the
 // background; leaving, or coming back (hold_toasts), starts the clock again.
 fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<()> {
-    let wait = if note == Note::Error {
+    let wait = if matches!(note, Note::Error | Note::Away) {
         SHOW_ERROR_FOR
     } else {
         SHOW_FOR

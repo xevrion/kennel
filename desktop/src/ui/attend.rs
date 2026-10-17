@@ -1,4 +1,4 @@
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::*;
 use kennel::term::Activity;
@@ -6,6 +6,7 @@ use kennel::term::Activity;
 use super::controls::{TOOLTIP_DELAY, tooltip};
 use super::style::{S8, Type, TypeExt};
 use super::theme::{MONO_11, Tokens};
+use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::app::Tab;
 use crate::attention::{self, What, next_minute, wall_of};
@@ -39,12 +40,35 @@ impl Workspace {
         self.attend(id, what, cx);
     }
 
-    // The window came to the front or went to the back. Back in front, the
-    // tab you are on counts as seen.
+    // The window came to the front or went to the back (or closed). Back
+    // after 10 minutes or more, one toast sums up what happened meanwhile,
+    // and the tab you are on counts as seen.
     pub(super) fn focus_changed(&mut self, active: bool, cx: &mut Context<Workspace>) {
-        if active && let Some(id) = self.kennel.tab().map(|t| t.id) {
+        let now = Instant::now();
+        if !active {
+            self.attention.left(now);
+            return;
+        }
+        if let Some(since) = self.attention.back(now) {
+            self.say_while_away(since, now, cx);
+        }
+        if let Some(id) = self.kennel.tab().map(|t| t.id) {
             self.attention.seen_tab(id);
-            cx.notify();
+        }
+        cx.notify();
+    }
+
+    fn say_while_away(&mut self, since: Instant, now: Instant, cx: &mut Context<Workspace>) {
+        let waits: Vec<Duration> = self
+            .kennel
+            .tabs
+            .iter()
+            .filter(|tab| tab.running() && tab.activity == Activity::Blocked)
+            .map(|tab| now.saturating_duration_since(tab.changed))
+            .collect();
+        if let Some(digest) = self.attention.digest(since, &waits) {
+            let text = format!("while you were away. {digest}");
+            self.notice(Note::Away, text, Some(Act::Inbox), cx);
         }
     }
 

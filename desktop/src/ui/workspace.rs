@@ -308,6 +308,7 @@ impl Workspace {
         }
         self.window = None;
         self.watching_window.clear();
+        self.attention.left(Instant::now());
         // Nothing is on screen to spin or animate.
         self.spin = None;
         self.set_meter_visible(false, cx);
