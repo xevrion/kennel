@@ -70,6 +70,27 @@ pub fn stop_group(child: &mut Child, grace: Duration) {
     let _ = child.wait();
 }
 
+// Whether the program a command line starts is there to run: its first word
+// as an executable file when it is a path, else found on PATH. It reads the
+// disk, so it runs off the UI thread. For the welcome screen and the new tab
+// dialog, which come after it.
+#[allow(dead_code)]
+pub fn installed(command_line: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    let runnable = |path: &Path| {
+        std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    let Some(program) = command_line.split_whitespace().next() else {
+        return false;
+    };
+    if program.contains('/') {
+        return Path::new(program).is_absolute() && runnable(Path::new(program));
+    }
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| runnable(&dir.join(program))))
+}
+
 // Whether a process is still there and not just waiting to be reaped.
 #[cfg(test)]
 pub fn alive(pid: u32) -> bool {
@@ -279,6 +300,20 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_programs_are_found_by_path_or_on_path() {
+        assert!(installed("sh -c 'exit 0'"));
+        assert!(installed("/bin/sh"));
+        assert!(!installed("kennel-no-such-program --flag"));
+        assert!(!installed(""));
+        // A relative path depends on where it runs from, so it never counts.
+        assert!(!installed("./sh"));
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("not-runnable");
+        std::fs::write(&file, "#!/bin/sh\n").unwrap();
+        assert!(!installed(file.to_str().unwrap()));
+    }
 
     #[test]
     fn sizes_read_like_a_person_would_say_them() {

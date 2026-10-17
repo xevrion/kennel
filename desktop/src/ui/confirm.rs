@@ -4,7 +4,7 @@ use kennel::paths::{folder_name, tilde};
 use kennel::sessions::LIVE;
 use kennel::text::fit;
 
-use super::controls::{Kind, dialog_title, focus_ring, key_button};
+use super::controls::{Kind, Size, dialog_title, focus_ring, key_button, key_button_with};
 use super::theme;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel};
@@ -139,9 +139,17 @@ impl Workspace {
         let no = key_button("confirm-no", copy.no, "n", Kind::Ghost, &t)
             .when(!yes_focused, |el| el.child(focus_ring(6., &t)))
             .on_click(cx.listener(|this, _, window, cx| this.choose(false, window, cx)));
-        let yes = key_button("confirm-yes", copy.yes, "y", Kind::Danger, &t)
-            .when(yes_focused, |el| el.child(focus_ring(6., &t)))
-            .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
+        let yes = key_button_with(
+            "confirm-yes",
+            copy.yes,
+            "y",
+            Kind::Danger,
+            Size::Lg,
+            yes_focused,
+            &t,
+        )
+        .when(yes_focused, |el| el.child(focus_ring(6., &t)))
+        .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
         div()
             .flex()
             .flex_col()

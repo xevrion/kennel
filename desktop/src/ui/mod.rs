@@ -8,6 +8,7 @@ mod cards;
 mod color;
 mod commands;
 mod confirm;
+#[allow(dead_code)]
 pub mod controls;
 #[cfg(debug_assertions)]
 pub mod demo;
@@ -31,6 +32,8 @@ mod sidebar;
 mod spring;
 #[allow(dead_code)]
 mod style;
+#[allow(dead_code)]
+mod swatch;
 mod switcher;
 mod tab_row;
 mod tabs;

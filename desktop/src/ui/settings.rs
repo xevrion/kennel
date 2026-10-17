@@ -6,7 +6,8 @@ use kennel::agents::{self, Agent, Program};
 use kennel::paths::tilde;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, dialog_title, icon, icon_button, key_button, keys, tooltip,
+    Kind, TOOLTIP_DELAY, dialog_title, icon, icon_button, key_button, keys, segment, segmented,
+    switch, tooltip,
 };
 use super::marks;
 use super::theme::{self, MONO, Tokens};
@@ -101,6 +102,8 @@ impl Workspace {
             .collect();
         let providers = segments(programs, &t);
         let agents_section = self.render_agents(&t, cx);
+        // The knobs stand where they are; Fx::knob is there to move them.
+        let switch = |id: &'static str, on: bool, t: &Tokens| switch(id, on, on as u8 as f32, t);
         let sidebar = switch("sidebar-switch", shown, &t)
             .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar(!shown, cx)));
         let hide_asleep = self.kennel.hide_asleep;
@@ -447,46 +450,7 @@ fn keys_hint(t: &Tokens) -> Div {
 
 // Wraps onto more rows once your agents make it wider than the room.
 fn segments(items: impl IntoIterator<Item = Stateful<Div>>, t: &Tokens) -> AnyElement {
-    div()
-        .flex()
-        .flex_wrap()
-        .max_w(px(330.))
-        .p(px(2.))
-        .gap(px(2.))
-        .rounded(px(6.))
-        .bg(t.bg_pane)
-        .border_1()
-        .border_color(t.border)
-        .children(items)
-        .into_any_element()
-}
-
-fn segment(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    mark: Option<AnyElement>,
-    chosen: bool,
-    t: &Tokens,
-) -> Stateful<Div> {
-    let hover = t.hover;
-    div()
-        .id(id)
-        .flex()
-        .h(px(24.))
-        .items_center()
-        .justify_center()
-        .gap(px(6.))
-        .px(px(10.))
-        .rounded(px(4.))
-        .text_size(px(12.))
-        .text_color(if chosen { t.text_primary } else { t.text_muted })
-        .cursor_pointer()
-        .when(chosen, |el| {
-            el.bg(t.selected).font_weight(FontWeight::MEDIUM)
-        })
-        .when(!chosen, |el| el.hover(move |s| s.bg(hover)))
-        .children(mark)
-        .child(label.into())
+    segmented(items, t).max_w(px(330.)).into_any_element()
 }
 
 fn step_button(id: &'static str, path: SharedString, enabled: bool, t: &Tokens) -> Stateful<Div> {
@@ -509,25 +473,4 @@ fn step_button(id: &'static str, path: SharedString, enabled: bool, t: &Tokens) 
             el.cursor_pointer().hover(move |s| s.bg(hover))
         })
         .child(icon(path, 14., color))
-}
-
-fn switch(id: &'static str, on: bool, t: &Tokens) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .w(px(34.))
-        .h(px(20.))
-        .px(px(3.))
-        .rounded_full()
-        .cursor_pointer()
-        .bg(if on { t.accent } else { t.border_strong })
-        .when(on, |el| el.justify_end())
-        .child(
-            div()
-                .size(px(14.))
-                .rounded_full()
-                .bg(if on { t.accent_fg } else { t.bg_elevated }),
-        )
 }
