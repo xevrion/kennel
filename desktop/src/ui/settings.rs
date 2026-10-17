@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -257,6 +259,10 @@ pub struct SettingsPage {
     starts: Vec<(Section, usize)>,
     card_rows: Vec<(&'static str, usize)>,
     columns: usize,
+    // Every theme's window in small, in PALETTES' order, and when the sheet
+    // opened, since they are only cached once its fade is over.
+    previews: Vec<Entity<ThemePreview>>,
+    opened_at: Instant,
     _changes: Subscription,
     _blur: Subscription,
 }
@@ -290,6 +296,11 @@ impl SettingsPage {
             starts: Vec::new(),
             card_rows: Vec::new(),
             columns: 3,
+            previews: PALETTES
+                .iter()
+                .map(|p| cx.new(|_| ThemePreview(p)))
+                .collect(),
+            opened_at: Instant::now(),
             _changes: changes,
             _blur: blur,
         }
@@ -301,6 +312,18 @@ impl SettingsPage {
 
     fn query(&self, cx: &App) -> String {
         self.filter.read(cx).value().trim().to_lowercase()
+    }
+
+    fn preview(&self, p: &Palette) -> AnyElement {
+        let index = PALETTES.iter().position(|q| q.id == p.id).unwrap_or(0);
+        let preview = self.previews[index].clone();
+        if self.opened_at.elapsed() > FADED_IN {
+            preview
+                .cached(StyleRefinement::default().size_full())
+                .into_any_element()
+        } else {
+            preview.into_any_element()
+        }
     }
 
     // Scrolls a section's heading to the top of the pane, or as near as the
@@ -347,6 +370,24 @@ impl SettingsPage {
             })
             .last()
             .map_or(Section::Appearance, |(s, _)| *s)
+    }
+}
+
+// A theme's window in small as a view of its own, drawn cached: the 31 of
+// them are most of the sheet, and none of them changes while a busy tab's
+// spinner redraws the window around them. Each draws its own palette, never
+// the active theme, so nothing ever needs to tell one to draw again.
+//
+// A cached view keeps the opacity it was painted at, so none is cached until
+// the sheet's fade in (overlay.rs) is over: one cached mid-fade would stay
+// faint.
+struct ThemePreview(&'static Palette);
+
+const FADED_IN: Duration = Duration::from_millis(250);
+
+impl Render for ThemePreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        mini_window(self.0, theme::derived(self.0.id), 0., PREVIEW).size_full()
     }
 }
 
@@ -1347,10 +1388,10 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
-        let cursor = match &self.overlay {
-            Some(Overlay::Settings(page)) if gallery_focused => page.cursor,
-            _ => None,
+        let Some(Overlay::Settings(page)) = &self.overlay else {
+            return div();
         };
+        let cursor = page.cursor.filter(|_| gallery_focused);
         let system = self.prefs.theme == ThemeChoice::System;
         div()
             .flex()
@@ -1373,16 +1414,16 @@ impl Workspace {
                 } else {
                     format!("used in {} mode", side(p.dark))
                 };
-                theme_card(p, chosen, cursor == Some(p.id), note, t).on_click(cx.listener(
-                    move |this, _, window, cx| {
-                        if let Some(Overlay::Settings(page)) = &mut this.overlay {
-                            page.cursor = Some(id);
-                            let gallery = page.gallery.clone();
-                            window.focus(&gallery, cx);
-                        }
-                        this.pick_theme(id, window, cx);
-                    },
-                ))
+                let preview = page.preview(p);
+                let card = theme_card(p, preview, chosen, cursor == Some(p.id), note, t);
+                card.on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(Overlay::Settings(page)) = &mut this.overlay {
+                        page.cursor = Some(id);
+                        let gallery = page.gallery.clone();
+                        window.focus(&gallery, cx);
+                    }
+                    this.pick_theme(id, window, cx);
+                }))
             }))
             // Gaps in a short last row, as wide as a card with its edge and
             // padding, so the cards there are no wider than the rest.
@@ -1661,12 +1702,12 @@ fn footer_action(id: &'static str, combo: &str, label: &'static str, t: &Tokens)
 // focus ring.
 fn theme_card(
     p: &'static Palette,
+    preview: AnyElement,
     chosen: bool,
     cursor: bool,
     note: String,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let own = theme::derived(p.id);
     let (strong, hover, pressed) = (t.border_strong, t.hover, t.pressed);
     div()
         .id(SharedString::from(p.id))
@@ -1682,13 +1723,24 @@ fn theme_card(
         .cursor_pointer()
         .hover(move |s| s.border_color(strong).bg(hover))
         .active(move |s| s.bg(pressed))
-        // An edge in plain black or white, so a theme as light or as dark as
-        // the sheet still has one.
+        // The window drawn once and reused (ThemePreview), under an edge in
+        // plain black or white, so a theme as light or as dark as the sheet
+        // still has one.
         .child(
-            mini_window(p, own, 0., PREVIEW)
+            div()
+                .relative()
+                .flex_none()
                 .w_full()
-                .border_1()
-                .border_color(if t.dark { white() } else { black() }.opacity(0.1)),
+                .h(px(PREVIEW))
+                .child(preview)
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(R_SM))
+                        .border_1()
+                        .border_color(if t.dark { white() } else { black() }.opacity(0.1)),
+                ),
         )
         .child(
             div()
