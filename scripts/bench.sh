@@ -7,7 +7,6 @@
 #   scripts/bench.sh                          # kennel-desktop on PATH, 5 shell tabs
 #   scripts/bench.sh --bin target/desktop/kennel-desktop --tabs 10
 #   scripts/bench.sh --other orca             # orca too: start it yourself first
-#   scripts/bench.sh --other orca --other-cmd orca
 #
 # kennel runs from a private state folder made for the run (a new
 # KENNEL_STATE_DIR), so your own kennel, its tabs and its window are left
@@ -18,13 +17,14 @@
 #
 # The other app is yours to set up: start it, open as many terminals in it
 # as --tabs, let it settle, and leave it idle while the script measures.
-# --other names its process (the oldest process with that name, or failing
-# that whose command line contains it) and measures it as it runs.
-# --other-cmd also starts it --runs times to time its first window, and
-# stops each copy it started; skip it if the app keeps a single instance.
+# --other is its exact process name, as `ps -e -o pid,comm` shows it (at
+# most 15 characters); the oldest process with that name and everything
+# under it are measured as they run. The script never starts or stops it,
+# so its first window is not timed. This part has not been tried against a
+# real app yet.
 #
 # How:
-#   first window  from just before the app starts until its window maps: on
+#   first window  from just before kennel starts until its window maps: on
 #                 X11 when xdotool sees a visible window with its pid, on
 #                 Wayland when its WAYLAND_DEBUG log shows the first buffer
 #                 attached to its toplevel surface. Median of --runs starts.
@@ -45,9 +45,7 @@ Options:
   --runs N          starts to time (default 3)
   --secs N          idle CPU window in seconds (default 60)
   --settle N        seconds to wait before measuring (default 10)
-  --other NAME      also measure this running app
-  --other-cmd CMD   also time CMD's first window (with --other)
-  --no-kennel       measure only the other app
+  --other NAME      also measure the running app with this process name
 EOF
 }
 
@@ -57,8 +55,6 @@ runs=3
 secs=60
 settle=10
 other=
-other_cmd=
-kennel=1
 while [ $# -gt 0 ]; do
 	case $1 in
 	--bin) bin=$2; shift 2 ;;
@@ -67,23 +63,25 @@ while [ $# -gt 0 ]; do
 	--secs) secs=$2; shift 2 ;;
 	--settle) settle=$2; shift 2 ;;
 	--other) other=$2; shift 2 ;;
-	--other-cmd) other_cmd=$2; shift 2 ;;
-	--no-kennel) kennel=; shift ;;
 	-h | --help) usage; exit 0 ;;
 	*) echo "bench.sh: unknown option $1" >&2; usage >&2; exit 1 ;;
 	esac
 done
-if [ -n "$other_cmd" ] && [ -z "$other" ]; then
-	echo "bench.sh: --other-cmd needs --other NAME too" >&2
+bin=${bin:-$(command -v kennel-desktop || true)}
+if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+	echo "bench.sh: no kennel-desktop on PATH, pass --bin" >&2
 	exit 1
 fi
-if [ -n "$kennel" ]; then
-	bin=${bin:-$(command -v kennel-desktop || true)}
-	if [ -z "$bin" ] || [ ! -x "$bin" ]; then
-		echo "bench.sh: no kennel-desktop on PATH, pass --bin" >&2
+bin=$(readlink -f "$bin")
+# Found before kennel's runs, so a missing app fails in a second, not after
+# minutes of measuring kennel.
+opid=
+if [ -n "$other" ]; then
+	opid=$(pgrep -o -x -- "$other" || true)
+	if [ -z "$opid" ]; then
+		echo "bench.sh: no running process called exactly $other (see ps -e -o pid,comm): start it, open $tabs terminals in it, then run this again" >&2
 		exit 1
 	fi
-	bin=$(readlink -f "$bin")
 fi
 if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
 	echo "bench.sh: no display (WAYLAND_DISPLAY or DISPLAY)" >&2
@@ -154,7 +152,13 @@ pss_kb() {
 mb() { awk -v kb="$1" 'BEGIN { printf "%.0f MB", kb / 1024 }'; }
 
 stop() {
-	local pid=$1 rest p
+	local pid=$1 rest p keep=()
+	# Forgotten first: once stopped, the pid is free for the kernel to hand
+	# to some other program, which the cleanup at exit must never signal.
+	for p in "${started[@]}"; do
+		[ "$p" = "$pid" ] || keep+=("$p")
+	done
+	started=("${keep[@]}")
 	kill -0 "$pid" 2>/dev/null || return 0
 	rest=$(tree "$pid")
 	kill -TERM "$pid" 2>/dev/null || true
@@ -280,75 +284,66 @@ mkdir -p "$work"
 display=${WAYLAND_DISPLAY:+Wayland $WAYLAND_DISPLAY}
 display=${display:-X11 $DISPLAY}
 
-k_start=- k_self=- k_tree=- k_cself=- k_ctree=- k_running=- k_gpu=-
-if [ -n "$kennel" ]; then
-	echo "kennel: timing $runs starts with $tabs restored tabs..." >&2
-	times=
-	for r in $(seq "$runs"); do
-		state=$tmp/s$r
-		mkdir -p "$state"
-		# Shell tabs, and no desktop notifications from the bench.
-		echo '{"provider":"shell","notify":false}' >"$state/desktop.json"
-		json_tabs "$tabs" >"$state/tabs.json"
-		start_timed env KENNEL_STATE_DIR="$state" "$bin" "$work"
-		stop "$app"
-		times="$times $elapsed"
-		sleep 1
-	done
-	k_start=$(echo "$times" | median)
-
-	# Restored tabs sleep until you open them, so the memory run starts with
-	# one tab and opens the rest from the command line, all running.
-	echo "kennel: $tabs running shell tabs, idle for $settle s + $secs s..." >&2
-	state=$tmp/sm
+echo "kennel: timing $runs starts with $tabs restored tabs..." >&2
+times=
+for r in $(seq "$runs"); do
+	state=$tmp/s$r
 	mkdir -p "$state"
+	# Shell tabs, and no desktop notifications from the bench.
 	echo '{"provider":"shell","notify":false}' >"$state/desktop.json"
-	json_tabs 1 >"$state/tabs.json"
-	KENNEL_STATE_DIR=$state "$bin" "$work" >/dev/null 2>&1 &
-	kpid=$!
-	started+=("$kpid")
-	sleep 3
-	for i in $(seq 2 "$tabs"); do
-		KENNEL_STATE_DIR=$state "$bin" open "$work" --shell --name "bench $i" >/dev/null 2>&1
-		sleep 0.3
-	done
-	sleep "$settle"
-	k_running=$(procs | awk -v p="$kpid" '$2 == p' | wc -l)
-	measure "$kpid"
-	k_self=$(mb "$m_self") k_tree="$(mb "$m_tree") ($m_procs processes)"
-	k_cself=$c_self k_ctree=$c_tree k_gpu=$m_gpu
-	stop "$kpid"
-fi
+	json_tabs "$tabs" >"$state/tabs.json"
+	start_timed env KENNEL_STATE_DIR="$state" "$bin" "$work"
+	stop "$app"
+	times="$times $elapsed"
+	sleep 1
+done
+k_start=$(echo "$times" | median)
 
-o_start=- o_self=- o_tree=- o_cself=- o_ctree=- o_gpu=-
+# Restored tabs sleep until you open them, so the memory run starts with
+# one tab and opens the rest from the command line, all running.
+echo "kennel: $tabs running shell tabs, idle for $settle s + $secs s..." >&2
+state=$tmp/sm
+mkdir -p "$state"
+echo '{"provider":"shell","notify":false}' >"$state/desktop.json"
+json_tabs 1 >"$state/tabs.json"
+KENNEL_STATE_DIR=$state "$bin" "$work" >/dev/null 2>&1 &
+kpid=$!
+started+=("$kpid")
+sleep 3
+for i in $(seq 2 "$tabs"); do
+	KENNEL_STATE_DIR=$state "$bin" open "$work" --shell --name "bench $i" >/dev/null 2>&1
+	sleep 0.3
+done
+sleep "$settle"
+k_running=$(procs | awk -v p="$kpid" '$2 == p' | wc -l)
+measure "$kpid"
+k_self=$(mb "$m_self") k_tree="$(mb "$m_tree") ($m_procs processes)"
+k_cself=$c_self k_ctree=$c_tree k_gpu=$m_gpu
+stop "$kpid"
+
+o_self=- o_tree=- o_cself=- o_ctree=- o_gpu=-
 if [ -n "$other" ]; then
-	if [ -n "$other_cmd" ]; then
-		echo "$other: timing $runs starts of: $other_cmd..." >&2
-		times=
-		for r in $(seq "$runs"); do
-			start_timed bash -c "exec $other_cmd"
-			stop "$app"
-			times="$times $elapsed"
-			sleep 2
-		done
-		o_start=$(echo "$times" | median)
-	fi
+	# Again, in case it was restarted while kennel was measured.
 	opid=$(pgrep -o -x -- "$other" || true)
-	# By command line, but never this script, whose own contains the name.
-	[ -z "$opid" ] && opid=$(pgrep -f -- "$other" | grep -vx "$$" | head -1 || true)
 	if [ -z "$opid" ]; then
-		echo "bench.sh: no running process called $other: start it, open $tabs terminals in it, then run this again" >&2
+		echo "bench.sh: $other is no longer running" >&2
 		exit 1
 	fi
 	echo "$other: measuring pid $opid as it runs, idle for $secs s..." >&2
 	measure "$opid"
+	# A process that quit during the window reads as 0 MB and 0 %, which
+	# would flatter it; say so instead of printing that.
+	if [ "$(cat "/proc/$opid/comm" 2>/dev/null)" != "$other" ] || [ "$m_self" -eq 0 ]; then
+		echo "bench.sh: $other (pid $opid) quit while it was measured, run this again" >&2
+		exit 1
+	fi
 	o_self=$(mb "$m_self") o_tree="$(mb "$m_tree") ($m_procs processes)"
 	o_cself=$c_self o_ctree=$c_tree o_gpu=$m_gpu
 fi
 
 echo
 echo "display: $display, shell: ${SHELL:-sh}, $(nproc) cores"
-[ -n "$kennel" ] && echo "kennel: $("$bin" --version 2>/dev/null || echo "$bin"), $k_running of $tabs tabs running"
+echo "kennel: $("$bin" --version 2>/dev/null || echo "$bin"), $k_running of $tabs tabs running"
 row() {
 	if [ -n "$other" ]; then
 		printf '%-30s %-28s %s\n' "$1" "$2" "$3"
@@ -357,7 +352,7 @@ row() {
 	fi
 }
 row "" "kennel" "$other"
-row "first window" "$k_start" "$o_start"
+row "first window" "$k_start" "not timed"
 row "memory, app alone (PSS)" "$k_self" "$o_self"
 row "memory, app and tabs (PSS)" "$k_tree" "$o_tree"
 row "video memory (nvidia-smi)" "$k_gpu" "$o_gpu"
