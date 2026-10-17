@@ -374,6 +374,13 @@ impl Workspace {
                     self.fx.copied = Some((id, Task::ready(())));
                 }
             }
+            // find-miss presses enter in the open find bar, which shakes
+            // when nothing matches.
+            "find-miss" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    view.update(cx, |view, cx| view.step_or_shake(true, window, cx));
+                }
+            }
             // drag-over-folder=N holds the active tab over folder N's
             // header, as a drag would, which a headless compositor can't.
             "drag-over-folder" => {

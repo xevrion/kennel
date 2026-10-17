@@ -8,6 +8,8 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::time::Instant;
 
+use gpui_kit::{App, Window};
+
 use super::marks::Shape;
 use super::sidebar::Dragged;
 use super::spring::Spring;
@@ -166,15 +168,25 @@ pub struct Motion {
     slow: f32,
 }
 
+// Debug builds only: KENNEL_SLOW=10 plays motion ten times slower, even on
+// software rendering, so a headless screenshot catches it halfway.
+pub fn slowed() -> Option<f32> {
+    std::env::var("KENNEL_SLOW")
+        .ok()
+        .and_then(|s| s.parse::<f32>().ok())
+        .filter(|s| cfg!(debug_assertions) && *s > 0.0)
+}
+
+// Whether motion snaps, for views outside the workspace: the same rule as
+// Workspace::calm, reduced motion or drawing on the cpu.
+pub fn calm(window: &Window, cx: &App) -> bool {
+    let software = window.gpu_specs().is_some_and(|g| g.is_software_emulated);
+    (software && slowed().is_none()) || cx.reduce_motion()
+}
+
 impl Motion {
     pub fn new(software: bool) -> Self {
-        // Debug builds only: KENNEL_SLOW=10 plays motion ten times slower,
-        // even on software rendering, so a headless screenshot catches it
-        // halfway.
-        let slow = std::env::var("KENNEL_SLOW")
-            .ok()
-            .and_then(|s| s.parse::<f32>().ok())
-            .filter(|s| cfg!(debug_assertions) && *s > 0.0);
+        let slow = slowed();
         Motion {
             software: software && slow.is_none(),
             sidebar: Spring::new(0.0, OPEN, 1.0),

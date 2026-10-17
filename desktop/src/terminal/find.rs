@@ -3,6 +3,9 @@
 // terminals it searches up from the bottom, so enter and up go to the next
 // older match, shift+enter and down to the next newer one.
 
+use std::f32::consts::TAU;
+use std::time::Instant;
+
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Line, Point};
 use alacritty_terminal::term::search::RegexSearch;
@@ -16,6 +19,7 @@ use super::TerminalView;
 use crate::ui::controls::{
     TOOLTIP_DELAY, bare_input, icon, icon_button, input_frame, popover_surface, tooltip,
 };
+use crate::ui::motion;
 use crate::ui::style::{H_ICON_BUTTON, S8, S12, Type, TypeExt};
 use crate::ui::theme;
 
@@ -24,6 +28,13 @@ pub const FIND_CONTEXT: &str = "Find";
 // The query field's width, and the counter's: "no matches" in mono.
 const FIELD: f32 = 220.;
 const COUNTER: f32 = 84.;
+
+// The shake when enter finds nothing, in seconds: how long it lasts, how
+// fast it dies down and one full swing, and how far it swings at most.
+const SHAKE: f32 = 0.28;
+const SHAKE_DECAY: f32 = 0.09;
+const SHAKE_PERIOD: f32 = 0.093;
+const SHAKE_PX: f32 = 4.;
 
 gpui_kit::actions!(terminal, [OpenFind, FindOlder, FindNewer, CloseFind]);
 
@@ -55,6 +66,8 @@ pub struct FindBar {
     // the current match can be found again where it went. None when that
     // is not known, and then its place in the list is kept instead.
     moved: Option<usize>,
+    // When enter last found nothing: the field shakes its head once.
+    shake: Option<Instant>,
     _changes: Subscription,
 }
 
@@ -89,6 +102,7 @@ impl TerminalView {
                 current: None,
                 stale: false,
                 moved: Some(0),
+                shake: None,
                 _changes: changes,
             });
             self.refind(true, cx);
@@ -115,12 +129,29 @@ impl TerminalView {
         }
     }
 
-    fn find_older(&mut self, _: &FindOlder, _: &mut Window, cx: &mut Context<Self>) {
-        self.step_find(true, cx);
+    fn find_older(&mut self, _: &FindOlder, window: &mut Window, cx: &mut Context<Self>) {
+        self.step_or_shake(true, window, cx);
     }
 
-    fn find_newer(&mut self, _: &FindNewer, _: &mut Window, cx: &mut Context<Self>) {
-        self.step_find(false, cx);
+    fn find_newer(&mut self, _: &FindNewer, window: &mut Window, cx: &mut Context<Self>) {
+        self.step_or_shake(false, window, cx);
+    }
+
+    // A step by key. With a query that matches nothing there is nowhere to
+    // go, and the field says so where you are looking: it shakes, once.
+    pub fn step_or_shake(&mut self, older: bool, window: &Window, cx: &mut Context<Self>) {
+        self.refresh_find(cx);
+        let calm = motion::calm(window, cx);
+        if let Some(find) = &mut self.find
+            && find.matches.is_empty()
+            && !find.query.is_empty()
+            && !calm
+        {
+            find.shake = Some(Instant::now());
+            cx.notify();
+            return;
+        }
+        self.step_find(older, cx);
     }
 
     // For the debug demo: opens the bar with `query` already typed.
@@ -259,6 +290,14 @@ impl TerminalView {
     ) -> Option<AnyElement> {
         let find = self.find.as_ref()?;
         let t = theme::tokens(cx).clone();
+        // Frames only while it shakes; played slower under KENNEL_SLOW.
+        let shake = find.shake.and_then(|at| {
+            let secs = at.elapsed().as_secs_f32() / motion::slowed().unwrap_or(1.);
+            shake_offset(secs)
+        });
+        if shake.is_some() {
+            window.request_animation_frame();
+        }
         let query = find.input.read(cx).value();
         let focused = find.input.focus_handle(cx).is_focused(window);
         let nothing = !query.is_empty() && find.matches.is_empty();
@@ -326,6 +365,8 @@ impl TerminalView {
                 // the bar's own edge 4 px away.
                 input_frame(&t, focused)
                     .shadow(Vec::new())
+                    .relative()
+                    .left(px(shake.unwrap_or(0.)))
                     .w(px(FIELD))
                     .h(px(28.))
                     .px(px(S8))
@@ -354,6 +395,15 @@ impl TerminalView {
             .child(close);
         Some(bar.into_any_element())
     }
+}
+
+// Where the shaking field is drawn `t` seconds in, in px from its place:
+// three quick half swings that die away, then None once it is still.
+fn shake_offset(t: f32) -> Option<f32> {
+    if !(0. ..SHAKE).contains(&t) {
+        return None;
+    }
+    Some(SHAKE_PX * (-t / SHAKE_DECAY).exp() * (TAU * t / SHAKE_PERIOD).sin())
 }
 
 // The last match that starts at or before `anchor`, or the first one when
@@ -460,7 +510,8 @@ mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
     use super::{
-        FIND_LIMIT, Hit, Line, Match, Point, SCROLLBACK, count, hits, nearest, pushed, step,
+        FIND_LIMIT, Hit, Line, Match, Point, SCROLLBACK, SHAKE, SHAKE_PX, count, hits, nearest,
+        pushed, shake_offset, step,
     };
     use alacritty_terminal::index::Column;
 
@@ -501,6 +552,20 @@ mod tests {
         );
         // The scrollback was cleared.
         assert_eq!(pushed((5, 900), (0, 0)), None);
+    }
+
+    #[test]
+    fn a_shake_swings_both_ways_and_dies_down() {
+        assert_eq!(shake_offset(0.), Some(0.));
+        let swings: Vec<f32> = (0..28)
+            .filter_map(|ms| shake_offset(ms as f32 / 100.))
+            .collect();
+        assert!(swings.iter().all(|x| x.abs() < SHAKE_PX));
+        assert!(swings.iter().any(|x| *x > 2.) && swings.iter().any(|x| *x < -1.));
+        // Nearly still by the end, and gone after it.
+        assert!(shake_offset(SHAKE - 0.001).unwrap().abs() < 0.2);
+        assert_eq!(shake_offset(SHAKE), None);
+        assert_eq!(shake_offset(-0.1), None);
     }
 
     #[test]
