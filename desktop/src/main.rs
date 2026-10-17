@@ -12,44 +12,106 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use gpui_kit::*;
+use kennel::provider::Provider;
 use kennel::state::{self, Lock};
 use kennel::{launch, paths};
 
 use crate::app::Kennel;
-use crate::doorbell::Doorbell;
+use crate::doorbell::{Answer, Doorbell, Open, Ring};
 use crate::prefs::Prefs;
 use crate::ui::locked::Locked;
-use crate::ui::workspace::Workspace;
+use crate::ui::workspace::{Workspace, window_options};
 
 const USAGE: &str = "\
 kennel-desktop: a sidebar of named tabs for your claude, codex and shell sessions
 
 usage: kennel-desktop [DIR]
+       kennel-desktop open [DIR] [--claude | --codex | --shell] [--name NAME]
 
-DIR is where new tabs start (default: the current folder).
-Tabs are shared with the kennel TUI, so only one of them runs at a time.";
+DIR is where new tabs start (default: the current folder). With kennel already
+running, `kennel-desktop DIR` opens a new tab there instead.
 
-fn main() -> ExitCode {
-    let mut dir = None;
-    for arg in std::env::args().skip(1) {
-        match arg.as_str() {
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return ExitCode::SUCCESS;
-            }
-            "-V" | "--version" => {
-                println!("kennel-desktop {}", env!("CARGO_PKG_VERSION"));
-                return ExitCode::SUCCESS;
-            }
-            _ if arg.starts_with('-') => {
-                eprintln!("kennel-desktop: unknown option {arg}\n\n{USAGE}");
-                return ExitCode::FAILURE;
-            }
-            _ => dir = Some(PathBuf::from(arg)),
+open adds a tab in DIR to the running kennel and shows its window, or starts
+kennel with that tab. It runs claude, codex or a shell (default: what the
+settings page picked), named NAME in the sidebar.
+
+Closing the window leaves running tabs running (a switch in settings); open
+kennel again to see them, alt+q to quit. Tabs are shared with the kennel TUI,
+so only one of them runs at a time.";
+
+// What the command line asks for.
+#[derive(Debug, Default, PartialEq)]
+struct Args {
+    dir: Option<PathBuf>,
+    // `open`: a new tab, whether kennel is running or not.
+    open: bool,
+    provider: Option<Provider>,
+    name: Option<String>,
+}
+
+enum Parsed {
+    Run(Args),
+    Help,
+    Version,
+}
+
+fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Parsed, String> {
+    let mut parsed = Args::default();
+    let mut args = args.into_iter().peekable();
+    if args.peek().is_some_and(|a| a == "open") {
+        args.next();
+        parsed.open = true;
+    }
+    while let Some(arg) = args.next() {
+        let provider = match arg.as_str() {
+            "-h" | "--help" => return Ok(Parsed::Help),
+            "-V" | "--version" => return Ok(Parsed::Version),
+            "--claude" => Some(Provider::Claude),
+            "--codex" => Some(Provider::Codex),
+            "--shell" => Some(Provider::Shell),
+            _ => None,
+        };
+        let name = match arg.strip_prefix("--name=") {
+            Some(name) => Some(name.to_string()),
+            None if arg == "--name" => Some(args.next().ok_or("--name needs a name")?),
+            None => None,
+        };
+        if (provider.is_some() || name.is_some()) && !parsed.open {
+            return Err(format!(
+                "{arg} goes with open: kennel-desktop open DIR {arg}"
+            ));
+        }
+        if provider.is_some() {
+            parsed.provider = provider;
+        } else if let Some(name) = name {
+            parsed.name = Some(name.trim().to_string()).filter(|n| !n.is_empty());
+        } else if arg.starts_with('-') {
+            return Err(format!("unknown option {arg}"));
+        } else if parsed.dir.replace(PathBuf::from(&arg)).is_some() {
+            return Err("one folder at a time".into());
         }
     }
+    Ok(Parsed::Run(parsed))
+}
+
+fn main() -> ExitCode {
+    let args = match parse_args(std::env::args().skip(1)) {
+        Ok(Parsed::Run(args)) => args,
+        Ok(Parsed::Help) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Ok(Parsed::Version) => {
+            println!("kennel-desktop {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        Err(err) => {
+            eprintln!("kennel-desktop: {err}\n\n{USAGE}");
+            return ExitCode::FAILURE;
+        }
+    };
     let home = launch::home();
-    let default_dir = match dir {
+    let default_dir = match &args.dir {
         Some(d) => paths::expand_home(&d.to_string_lossy(), &home),
         None => std::env::current_dir().unwrap_or_else(|_| home.clone()),
     };
@@ -58,6 +120,11 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let default_dir = default_dir.canonicalize().unwrap_or(default_dir);
+    let open = Open {
+        dir: default_dir.clone(),
+        provider: args.provider,
+        name: args.name.clone(),
+    };
 
     let state_dir = state::dir();
     let lock = match state::lock(&state_dir) {
@@ -70,13 +137,40 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // A kennel window that is already open comes to the front instead. DIR
-    // only says where a new window's tabs start, so it has nothing to do.
-    if lock.is_none() && doorbell::ring(&state_dir) {
-        // The compositor has the last word on raising it, so say what
-        // happened for anyone who ran this from a terminal.
-        eprintln!("kennel is already running, asked its window to come to the front");
-        return ExitCode::SUCCESS;
+    // A kennel that is already running shows its window instead, with a new
+    // tab in DIR if one was named.
+    let asks_for_tab = args.open || (lock.is_none() && args.dir.is_some());
+    if let (true, Err(err)) = (asks_for_tab, open.check()) {
+        eprintln!("kennel-desktop: {err}");
+        return ExitCode::FAILURE;
+    }
+    if lock.is_none() {
+        let ask = if asks_for_tab {
+            Ring::Open(open.clone())
+        } else {
+            Ring::Focus
+        };
+        // The compositor has the last word on raising the window, so say
+        // what happened for anyone who ran this from a terminal.
+        match doorbell::ring(&state_dir, &ask) {
+            Answer::Done => {
+                match ask {
+                    Ring::Focus => {
+                        eprintln!("kennel is already running, asked it to show its window")
+                    }
+                    Ring::Open(_) => eprintln!(
+                        "asked the running kennel to open a tab in {}",
+                        default_dir.display()
+                    ),
+                }
+                return ExitCode::SUCCESS;
+            }
+            Answer::Refused(why) => {
+                eprintln!("kennel-desktop: the running kennel said: {why}");
+                return ExitCode::FAILURE;
+            }
+            Answer::Silent => {}
+        }
     }
     let doorbell = lock.as_ref().and_then(|_| doorbell::listen(&state_dir));
     let prefs = prefs::load(&state_dir);
@@ -91,7 +185,7 @@ fn main() -> ExitCode {
             None
         }
     };
-    run(lock, doorbell, loaded, prefs);
+    run(lock, doorbell, loaded, prefs, args.open.then_some(open));
     ExitCode::SUCCESS
 }
 
@@ -101,9 +195,13 @@ fn run(
     doorbell: Option<Doorbell>,
     loaded: Option<(Kennel, Option<String>)>,
     prefs: Prefs,
+    open: Option<Open>,
 ) {
     let rings = doorbell.as_ref().map(|bell| bell.rings.clone());
+    // kennel decides when to quit: closing the last window can leave tabs
+    // running.
     gpui_kit::application()
+        .with_quit_mode(QuitMode::Explicit)
         .with_assets(assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
@@ -111,40 +209,50 @@ fn run(
             ui::theme::init(cx);
             actions::bind(cx);
             terminal::bind(cx);
+            let options = window_options(size(px(prefs.window_width), px(prefs.window_height)));
             // Not gpui_kit::open_window: its Root binds tab to focus the next
             // element, and tab belongs to the program in the terminal.
             let opened = match loaded {
                 Some((kennel, warning)) => cx
-                    .open_window(window_options(&prefs), |window, cx| {
-                        cx.new(|cx| Workspace::new(kennel, warning, prefs, window, cx))
+                    .open_window(options, |window, cx| {
+                        cx.new(|cx| Workspace::new(kennel, warning, prefs, open, window, cx))
                     })
-                    .map(|handle| {
-                        if let Some(rings) = rings {
-                            cx.spawn(async move |cx| {
-                                while rings.recv().await.is_ok() {
-                                    // On Wayland GPUI makes its own activation
-                                    // token, which niri only honors with
-                                    // debug { honor-xdg-activation-with-invalid-serial }.
-                                    let _ = handle.update(cx, |_, window, _| {
-                                        window.activate_window();
-                                    });
-                                }
-                            })
-                            .detach();
-                        }
-                    }),
+                    .and_then(|handle| handle.entity(cx))
+                    .map(Some),
                 None => cx
-                    .open_window(window_options(&prefs), |window, cx| {
-                        cx.new(|cx| Locked::new(window, cx))
-                    })
-                    .map(drop),
+                    .open_window(options, |window, cx| cx.new(|cx| Locked::new(window, cx)))
+                    .map(|_| None),
             };
-            if let Err(err) = opened {
-                eprintln!("kennel-desktop: could not open a window: {err}");
-                cx.quit();
+            let workspace = match opened {
+                Ok(workspace) => workspace,
+                Err(err) => {
+                    eprintln!("kennel-desktop: could not open a window: {err}");
+                    cx.quit();
+                    return;
+                }
+            };
+            if let (Some(workspace), Some(rings)) = (workspace.clone(), rings) {
+                cx.spawn(async move |cx| {
+                    while let Ok(ring) = rings.recv().await {
+                        cx.update(|cx| match ring {
+                            Ring::Focus => Workspace::reveal(&workspace, cx, |_, _, _| {}),
+                            Ring::Open(open) => {
+                                Workspace::reveal(&workspace, cx, move |this, window, cx| {
+                                    this.open_dir(open, window, cx)
+                                })
+                            }
+                        });
+                    }
+                })
+                .detach();
             }
-            cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
+            // This keeps the workspace alive with no window open, and quits
+            // once the last window closes with nothing left running.
+            cx.on_window_closed(move |cx, _| {
+                let keeps_running = workspace
+                    .as_ref()
+                    .is_some_and(|w| w.read(cx).keeps_running());
+                if cx.windows().is_empty() && !keeps_running {
                     cx.quit();
                 }
             })
@@ -155,21 +263,44 @@ fn run(
     drop(lock);
 }
 
-fn window_options(prefs: &Prefs) -> WindowOptions {
-    let min = size(px(640.), px(400.));
-    let saved = size(px(prefs.window_width), px(prefs.window_height));
-    WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: point(px(0.), px(0.)),
-            size: saved.max(&min),
-        })),
-        window_min_size: Some(min),
-        titlebar: Some(TitlebarOptions {
-            title: Some("kennel".into()),
-            ..Default::default()
-        }),
-        app_id: Some("kennel".into()),
-        window_decorations: Some(WindowDecorations::Server),
-        ..Default::default()
+#[cfg(test)]
+mod tests {
+    // Not super::*: that brings in GPUI's own test attribute.
+    use super::{Args, Parsed, PathBuf, Provider, parse_args};
+
+    fn parse(line: &str) -> Result<Args, String> {
+        match parse_args(line.split_whitespace().map(String::from))? {
+            Parsed::Run(args) => Ok(args),
+            _ => Err("not a run".into()),
+        }
+    }
+
+    #[test]
+    fn plain_and_open_forms_are_read() {
+        assert_eq!(parse(""), Ok(Args::default()));
+        let dir = parse("~/Coding").unwrap();
+        assert_eq!(dir.dir, Some(PathBuf::from("~/Coding")));
+        assert!(!dir.open);
+        let open = parse("open --codex --name api ~/Coding").unwrap();
+        assert!(open.open);
+        assert_eq!(open.provider, Some(Provider::Codex));
+        assert_eq!(open.name.as_deref(), Some("api"));
+        assert_eq!(open.dir, Some(PathBuf::from("~/Coding")));
+        let bare = parse("open --name=x").unwrap();
+        assert_eq!((bare.dir, bare.name.as_deref()), (None, Some("x")));
+        // Only the first word is the command: a folder can be called open.
+        assert_eq!(parse("open open").unwrap().dir, Some(PathBuf::from("open")));
+    }
+
+    #[test]
+    fn mistakes_are_refused() {
+        assert!(parse("--codex ~/a").is_err());
+        assert!(parse("open --name").is_err());
+        assert!(parse("open --vim").is_err());
+        assert!(parse("open a b").is_err());
+        assert!(matches!(
+            parse_args(["open".into(), "-h".into()]),
+            Ok(Parsed::Help)
+        ));
     }
 }

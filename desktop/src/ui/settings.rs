@@ -107,6 +107,13 @@ impl Workspace {
                 this.save_prefs();
                 cx.notify();
             }));
+        let keep_running = switch("keep-running-switch", prefs.keep_running, &t).on_click(
+            cx.listener(|this, _, _, cx| {
+                this.prefs.keep_running = !this.prefs.keep_running;
+                this.save_prefs();
+                cx.notify();
+            }),
+        );
 
         let body = div()
             .id("settings")
@@ -133,6 +140,12 @@ impl Workspace {
                 "ask before closing a running tab",
                 None,
                 confirm.into_any_element(),
+                &t,
+            ))
+            .child(setting(
+                "keep agents running when the window is closed",
+                Some(muted("open kennel again to see them. alt+q quits", &t)),
+                keep_running.into_any_element(),
                 &t,
             ))
             .child(setting(

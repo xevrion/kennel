@@ -34,6 +34,18 @@ impl News {
     }
 }
 
+// Said once when the window closes and its tabs keep running, so kennel never
+// goes on out of sight without a word.
+pub const STILL_RUNNING: &str = "kennel is still running";
+
+pub fn still_running(tabs: usize) -> String {
+    let tabs = match tabs {
+        1 => "1 tab keeps".to_string(),
+        n => format!("{n} tabs keep"),
+    };
+    format!("{tabs} going. click here or open kennel again to see them")
+}
+
 // You are looking at a tab when it is the active one and the window has
 // focus; news from any other tab is worth a notification.
 pub fn wanted(enabled: bool, tab: u64, active: Option<u64>, focused: bool) -> bool {
@@ -129,6 +141,19 @@ pub async fn show(bus: &Connection, replaces: u32, title: &str, body: &str) -> z
         )
         .await?;
     reply.body().deserialize()
+}
+
+// Takes a notification off the screen, once what it said is no longer true.
+pub async fn close(bus: &Connection, id: u32) -> zbus::Result<()> {
+    bus.call_method(
+        Some(SERVER),
+        PATH,
+        Some(SERVER),
+        "CloseNotification",
+        &(id,),
+    )
+    .await?;
+    Ok(())
 }
 
 // What the notification server tells kennel.
@@ -260,5 +285,11 @@ mod tests {
             News::Waiting.text(Provider::Codex),
             "codex is waiting on you"
         );
+    }
+
+    #[test]
+    fn the_still_running_text_counts_tabs() {
+        assert!(still_running(1).starts_with("1 tab keeps going"));
+        assert!(still_running(3).starts_with("3 tabs keep going"));
     }
 }

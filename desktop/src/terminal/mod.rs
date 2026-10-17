@@ -112,7 +112,9 @@ pub struct TerminalView {
     // again when it reopens.
     find: Option<find::FindBar>,
     last_query: String,
-    watching_focus: Vec<Subscription>,
+    // Focus is watched in one window; kennel can close its window and open
+    // a new one on the same tabs, and then it is watched again there.
+    watching_focus: Option<(WindowId, [Subscription; 3])>,
     flush: Option<Task<()>>,
     _pump: Task<()>,
 }
@@ -183,7 +185,7 @@ impl TerminalView {
             focus_reported: Cell::new(false),
             find: None,
             last_query: String::new(),
-            watching_focus: Vec::new(),
+            watching_focus: None,
             flush: None,
             _pump: pump,
         }
@@ -220,6 +222,15 @@ impl TerminalView {
         if self.focus_reported.replace(focused) != focused && self.screen.modes().focus {
             self.write(if focused { b"\x1b[I" } else { b"\x1b[O" }.to_vec());
         }
+    }
+
+    // The window closed while the program goes on. The find bar's input
+    // belongs to that window, so the bar closes and keeps its query for
+    // next time; the next window watches focus anew.
+    pub fn window_closed(&mut self, cx: &mut Context<TerminalView>) {
+        self.drop_find(cx);
+        self.watching_focus = None;
+        self.report_focus(false);
     }
 
     fn set_size(&mut self, size: GridSize) -> bool {
@@ -292,15 +303,22 @@ impl TerminalView {
     }
 
     fn watch_focus(&mut self, window: &mut Window, cx: &mut Context<TerminalView>) {
+        let id = window.window_handle().window_id();
+        if self.watching_focus.as_ref().is_some_and(|(w, _)| *w == id) {
+            return;
+        }
         let changed = |this: &mut TerminalView, window: &mut Window, cx: &mut Context<_>| {
             this.report_focus(this.focused(window));
             cx.notify();
         };
-        self.watching_focus = vec![
-            cx.on_focus(&self.focus, window, changed),
-            cx.on_blur(&self.focus, window, changed),
-            cx.observe_window_activation(window, changed),
-        ];
+        self.watching_focus = Some((
+            id,
+            [
+                cx.on_focus(&self.focus, window, changed),
+                cx.on_blur(&self.focus, window, changed),
+                cx.observe_window_activation(window, changed),
+            ],
+        ));
     }
 
     fn handle(&mut self, batch: Vec<PtyEvent>, cx: &mut Context<TerminalView>) {
@@ -408,9 +426,7 @@ impl TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
-        if self.watching_focus.is_empty() {
-            self.watch_focus(window, cx);
-        }
+        self.watch_focus(window, cx);
         // The find bar is the terminal's sibling, not its child: keys typed
         // into it must never bubble up to the terminal and on to the program.
         let terminal = div()

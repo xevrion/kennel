@@ -11,6 +11,7 @@ use kennel::text::fit;
 use super::theme;
 use super::workspace::Workspace;
 use crate::app::{Run, Status};
+use crate::doorbell::Open;
 use crate::notify::{self, Heard, News};
 use crate::terminal::{TerminalEvent, TerminalView};
 
@@ -36,8 +37,10 @@ impl Workspace {
         match spawned {
             Ok(view) => {
                 let id = tab.id;
-                let events = cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
-                    this.on_terminal(id, event, window, cx);
+                // Not tied to the window: a tab goes on with it closed, and
+                // its news must still arrive.
+                let events = cx.subscribe(&view, move |this, _, event, cx| {
+                    this.on_terminal(id, event, cx);
                 });
                 tab.launched(Run::new(view, events), Instant::now());
             }
@@ -51,13 +54,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn on_terminal(
-        &mut self,
-        id: u64,
-        event: &TerminalEvent,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) {
+    fn on_terminal(&mut self, id: u64, event: &TerminalEvent, cx: &mut Context<Workspace>) {
         match event {
             TerminalEvent::Started => {
                 if let Some(Status::Running(run)) = self.kennel.by_id_mut(id).map(|t| &mut t.status)
@@ -67,7 +64,7 @@ impl Workspace {
             }
             TerminalEvent::Activity(activity) => {
                 if let Some(news) = self.kennel.set_activity(id, *activity) {
-                    self.announce(id, news, window, cx);
+                    self.announce(id, news, cx);
                 }
             }
             TerminalEvent::Exited { code, last_lines } => {
@@ -76,7 +73,12 @@ impl Workspace {
                 // other tab's would pull focus out of the find bar, and the
                 // rest of a query would go to the program as keystrokes.
                 if self.kennel.tab().map(|t| t.id) == Some(id) {
-                    self.focus_active(window, cx);
+                    self.if_shown(cx, |this, window, cx| this.focus_active(window, cx));
+                }
+                // Out of sight with nothing left running, kennel has no
+                // reason to stay, and closing the window would have quit.
+                if !self.has_window() && self.kennel.running_count() == 0 {
+                    cx.quit();
                 }
             }
             TerminalEvent::GridChanged(size) => {
@@ -93,9 +95,10 @@ impl Workspace {
 
     // Tells the desktop when an agent finishes or needs you in a tab you are
     // not looking at: another tab, or any tab while the window is not focused.
-    fn announce(&mut self, id: u64, news: News, window: &Window, cx: &mut Context<Workspace>) {
+    fn announce(&mut self, id: u64, news: News, cx: &mut Context<Workspace>) {
         let active = self.kennel.tab().map(|t| t.id);
-        if !notify::wanted(self.prefs.notify, id, active, window.is_window_active()) {
+        let focused = self.window_active(cx);
+        if !notify::wanted(self.prefs.notify, id, active, focused) {
             return;
         }
         let (Some(bus), Some(tab)) = (self.bus.clone(), self.kennel.by_id(id)) else {
@@ -114,9 +117,10 @@ impl Workspace {
     }
 
     // Connects to the session bus for notifications, then follows clicks on
-    // them, and what the server drops, for as long as the window is open.
-    pub(super) fn listen_for_clicks(window: &mut Window, cx: &mut Context<Workspace>) -> Task<()> {
-        cx.spawn_in(window, async move |this, cx| {
+    // them, and what the server drops, for as long as kennel runs, window or
+    // not.
+    pub(super) fn listen_for_clicks(cx: &mut Context<Workspace>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
             let Ok(bus) = notify::connect().await else {
                 return;
             };
@@ -130,24 +134,38 @@ impl Workspace {
                 let Some(heard) = signal.ok().as_ref().and_then(notify::heard) else {
                     continue;
                 };
-                let _ = this.update_in(cx, |this, window, cx| match heard {
-                    Heard::Clicked(shown) => this.clicked(shown, window, cx),
-                    Heard::Closed(shown) => this.shown.closed(shown),
-                    Heard::Restarted => this.shown.forget(),
+                let _ = this.update(cx, |this, cx| match heard {
+                    Heard::Clicked(shown) => this.clicked(shown, cx),
+                    Heard::Closed(shown) => this.note_closed(shown),
+                    Heard::Restarted => {
+                        this.shown.forget();
+                        this.running_note = 0;
+                    }
                 });
             }
         })
     }
 
-    // A click on a notification brings the window up on its tab. Whether it
-    // really comes to the front is the compositor's call, see main.rs.
-    fn clicked(&mut self, shown: u32, window: &mut Window, cx: &mut Context<Workspace>) {
+    // A click on a notification brings the window up, on its tab if it was
+    // about one, and opens a new window if kennel was running without one.
+    // Whether it really comes to the front is the compositor's call.
+    fn clicked(&mut self, shown: u32, cx: &mut Context<Workspace>) {
         let tab = self.shown.tab_of(shown);
-        let Some(index) = tab.and_then(|tab| self.kennel.index_of(tab)) else {
+        if tab.is_none() && (shown == 0 || shown != self.running_note) {
             return;
-        };
-        window.activate_window();
-        self.show(index, window, cx);
+        }
+        self.in_window(cx, move |this, window, cx| {
+            if let Some(index) = tab.and_then(|tab| this.kennel.index_of(tab)) {
+                this.show(index, window, cx);
+            }
+        });
+    }
+
+    fn note_closed(&mut self, shown: u32) {
+        self.shown.closed(shown);
+        if shown == self.running_note {
+            self.running_note = 0;
+        }
     }
 
     // Switching never wakes a tab: a sleeping one shows its card until you
@@ -220,6 +238,28 @@ impl Workspace {
             session: None,
             folder: self.new_folder_for_tab(),
         };
+        self.add(spec, window, cx);
+    }
+
+    // A tab asked for from the command line, with `kennel-desktop open`. It
+    // goes outside any folder, since nothing says which one, and in front of
+    // whatever dialog was open.
+    pub fn open_dir(&mut self, open: Open, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.commit_rename(cx);
+        if self.overlay.is_some() {
+            self.close_overlay(window, cx);
+        }
+        let spec = TabSpec {
+            name: open.name,
+            cwd: open.dir,
+            provider: open.provider.unwrap_or(self.prefs.provider),
+            session: None,
+            folder: None,
+        };
+        self.add(spec, window, cx);
+    }
+
+    fn add(&mut self, spec: TabSpec, window: &mut Window, cx: &mut Context<Workspace>) {
         self.report_blur(cx);
         let index = self.kennel.insert(spec, None);
         self.start(index, true, window, cx);

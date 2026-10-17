@@ -20,6 +20,20 @@ cargo run -p kennel-desktop -- ~/Coding
 
 A plain `cargo build` at the repository root still builds only the TUI. Linux only for now.
 
+## From a terminal
+
+```sh
+kennel-desktop open                      # a new tab in the current folder
+kennel-desktop open ~/Coding/api --codex --name "api fix"
+kennel-desktop ~/Coding/api              # same as open, when kennel is running
+```
+
+`open [DIR]` adds a tab in DIR to the running kennel and shows its window, or starts kennel with that tab when none runs. `--claude`, `--codex` or `--shell` picks what it runs (default: "new tabs run" in settings) and `--name` names it in the sidebar. A DIR that is not a folder is refused with a message and exit code 1. Plain `kennel-desktop` with kennel already running just shows its window.
+
+## Closing the window
+
+Closing the window while tabs are running closes only the window: the agents keep working, finished and waiting notifications still come, and one notification says kennel is still running. Open kennel again from the app menu or a terminal, or click any kennel notification, and the window comes back exactly as it was, scrollback and all. Dialogs and the find bar close with the window. `alt+q` quits for real and stops every tab. With nothing running, closing the window quits, and kennel also quits by itself once the last running tab ends while the window is closed. Turn "keep agents running when the window is closed" off in settings to have closing the window ask to quit instead.
+
 ## Keys
 
 | key | |
@@ -39,10 +53,10 @@ A plain `cargo build` at the repository root still builds only the TUI. Linux on
 | `ctrl+shift+f` | find in the tab's scrollback: `enter` / `shift+enter` (or `up` / `down`) for the older / newer match, `esc` to close |
 | `ctrl+shift+c` / `ctrl+shift+v` | copy / paste |
 | `alt+/` | all keys |
-| `alt+q` | quit |
+| `alt+q` | quit: asks first, then stops every tab (closing the window keeps them running) |
 
 Everything else goes to the program in the tab. Right-click a tab for its menu, drag a tab to reorder, and drag the divider to resize the sidebar. Selecting text copies it to the primary selection, and middle-click pastes it. In programs that use the mouse, hold shift to select.
 
 ## Shared with the TUI
 
-The desktop app and the TUI read and write the same `~/.local/state/kennel/tabs.json`, so your tabs, names and sessions are the same in both. Only one of them runs at a time: opening the desktop app again brings its open window to the front (on niri this needs `honor-xdg-activation-with-invalid-serial` in its `debug` section, the same goes for clicking a notification), and otherwise whichever starts second says kennel is already running and changes nothing. The window size and sidebar width live next to it in `desktop.json`.
+The desktop app and the TUI read and write the same `~/.local/state/kennel/tabs.json`, so your tabs, names and sessions are the same in both. Only one of them runs at a time: opening the desktop app again brings its window to the front, or back if it was closed (on niri this needs `honor-xdg-activation-with-invalid-serial` in its `debug` section, the same goes for clicking a notification), and otherwise whichever starts second says kennel is already running and changes nothing. The window size and sidebar width live next to it in `desktop.json`.

@@ -18,6 +18,7 @@ use super::theme;
 use super::toasts::Toast;
 use crate::actions::CONTEXT;
 use crate::app::{Confirm, Kennel, Tab};
+use crate::doorbell::Open;
 use crate::notify;
 use crate::prefs::{self, Prefs};
 
@@ -66,43 +67,63 @@ pub struct Workspace {
     // there is no bus to reach.
     pub(super) bus: Option<zbus::Connection>,
     pub(super) shown: notify::Shown,
+    // The "kennel is still running" notification while it is up, else 0.
+    pub(super) running_note: u32,
+    // The window showing this workspace. None while kennel runs with its
+    // window closed; the workspace, its tabs and their terminals live on
+    // and the next window shows them again.
+    window: Option<WindowHandle<Workspace>>,
     title: String,
     window_size: Size<Pixels>,
     ticker: Option<Task<()>>,
     looking: Option<Task<()>>,
     spin: Option<Task<()>>,
     _clicks: Task<()>,
-    _appearance: Subscription,
-    _bounds: Subscription,
+    // The current window's appearance and bounds; each new window
+    // replaces them.
+    watching_window: Vec<Subscription>,
+    _closed: Subscription,
     _quit: Subscription,
 }
 
+// Where a window opens: at the size it last had, never below the minimum.
+pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
+    let min = size(px(640.), px(400.));
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds {
+            origin: point(px(0.), px(0.)),
+            size: saved.max(&min),
+        })),
+        window_min_size: Some(min),
+        titlebar: Some(TitlebarOptions {
+            title: Some("kennel".into()),
+            ..Default::default()
+        }),
+        app_id: Some("kennel".into()),
+        window_decorations: Some(WindowDecorations::Server),
+        ..Default::default()
+    }
+}
+
 impl Workspace {
+    // `open` is a tab asked for by `kennel-desktop open`; it starts instead
+    // of the tab that was active last time.
     pub fn new(
         kennel: Kennel,
         warning: Option<String>,
         prefs: Prefs,
+        open: Option<Open>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Workspace {
-        theme::choose(prefs.theme, window.appearance(), cx);
-        let appearance = cx.observe_window_appearance(window, |this, window, cx| {
-            theme::choose(this.prefs.theme, window.appearance(), cx);
-            cx.notify();
-        });
-        let bounds = cx.observe_window_bounds(window, |this, window, _| {
-            this.window_size = window.bounds().size;
-        });
         let quit = cx.on_app_quit(|this, _| {
             this.kennel.stop_all();
             this.save_prefs();
             async {}
         });
-        let entity = cx.entity().downgrade();
-        window.on_window_should_close(cx, move |window, cx| {
-            entity
-                .update(cx, |this, cx| this.should_close(window, cx))
-                .unwrap_or(true)
+        let entity = cx.weak_entity();
+        let closed = cx.on_window_closed(move |cx, id| {
+            let _ = entity.update(cx, |this, cx| this.window_closed(id, cx));
         });
         let mut workspace = Workspace {
             kennel,
@@ -120,28 +141,157 @@ impl Workspace {
             opened: 0,
             bus: None,
             shown: notify::Shown::default(),
+            running_note: 0,
+            window: None,
             title: String::new(),
             window_size: window.bounds().size,
             ticker: None,
             looking: None,
             spin: None,
-            _clicks: Self::listen_for_clicks(window, cx),
-            _appearance: appearance,
-            _bounds: bounds,
+            _clicks: Self::listen_for_clicks(cx),
+            watching_window: Vec::new(),
+            _closed: closed,
             _quit: quit,
         };
+        workspace.attach(window, cx);
         if let Some(warning) = warning {
             let home = format!("{}/", workspace.kennel.home.display());
             workspace.toast(warning.replace(&home, "~/"), true, cx);
         }
-        if !workspace.kennel.tabs.is_empty() {
-            workspace.start(workspace.kennel.active, false, window, cx);
+        match open {
+            Some(open) => workspace.open_dir(open, window, cx),
+            None if !workspace.kennel.tabs.is_empty() => {
+                workspace.start(workspace.kennel.active, false, window, cx)
+            }
+            None => {}
         }
         workspace.schedule_tick(cx);
         workspace.focus_active(window, cx);
         #[cfg(debug_assertions)]
         workspace.demo(window, cx);
         workspace
+    }
+
+    // Brings the window up and runs `f` in it. When the window was closed
+    // with tabs still running, a new one opens on this same workspace, so
+    // the tabs, their scrollback, the active tab and the sidebar are all as
+    // they were left.
+    pub fn reveal(
+        this: &Entity<Workspace>,
+        cx: &mut App,
+        f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+    ) {
+        let handle = match this.read(cx).window {
+            Some(handle) => handle,
+            None => {
+                let options = window_options(this.read(cx).window_size);
+                let opened = cx.open_window(options, |window, cx| {
+                    this.update(cx, |this, cx| {
+                        this.attach(window, cx);
+                        this.focus_active(window, cx);
+                    });
+                    this.clone()
+                });
+                match opened {
+                    Ok(handle) => handle,
+                    Err(err) => {
+                        eprintln!("kennel-desktop: could not open a window: {err}");
+                        return;
+                    }
+                }
+            }
+        };
+        let _ = handle.update(cx, |this, window, cx| {
+            // On Wayland GPUI makes its own activation token, which niri only
+            // honors with debug { honor-xdg-activation-with-invalid-serial }.
+            window.activate_window();
+            f(this, window, cx);
+        });
+    }
+
+    // Everything that belongs to one window, done again for each new one.
+    fn attach(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.window = window.window_handle().downcast();
+        self.window_size = window.bounds().size;
+        self.title.clear();
+        theme::choose(self.prefs.theme, window.appearance(), cx);
+        let appearance = cx.observe_window_appearance(window, |this, window, cx| {
+            theme::choose(this.prefs.theme, window.appearance(), cx);
+            cx.notify();
+        });
+        let bounds = cx.observe_window_bounds(window, |this, window, _| {
+            this.window_size = window.bounds().size;
+        });
+        self.watching_window = vec![appearance, bounds];
+        let entity = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            entity
+                .update(cx, |this, cx| this.should_close(window, cx))
+                .unwrap_or(true)
+        });
+        // Whatever it said is over now that the window is back.
+        let note = std::mem::take(&mut self.running_note);
+        if let (Some(bus), true) = (self.bus.clone(), note != 0) {
+            cx.background_spawn(async move {
+                let _ = notify::close(&bus, note).await;
+            })
+            .detach();
+        }
+    }
+
+    fn window_closed(&mut self, id: WindowId, cx: &mut Context<Workspace>) {
+        if self.window.is_none_or(|w| w.window_id() != id) {
+            return;
+        }
+        self.window = None;
+        self.watching_window.clear();
+        // Nothing is on screen to spin or animate.
+        self.spin = None;
+        // Text inputs belong to the window they were made in, so a rename
+        // is kept and dialogs close; the tabs themselves stay as they are.
+        self.commit_rename(cx);
+        self.overlay = None;
+        self.new_tab_folder = None;
+        for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
+            view.update(cx, |view, cx| view.window_closed(cx));
+        }
+    }
+
+    // Whether closing the window leaves kennel running instead of quitting.
+    pub fn keeps_running(&self) -> bool {
+        self.prefs.keep_running && self.kennel.running_count() > 0
+    }
+
+    // Runs `f` in the window once the current update is over, only if a
+    // window is open: nothing a terminal does opens one by itself.
+    pub(super) fn if_shown(
+        &self,
+        cx: &mut Context<Workspace>,
+        f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+    ) {
+        if let Some(handle) = self.window {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, f);
+            });
+        }
+    }
+
+    // Like reveal, from inside an update of the workspace.
+    pub(super) fn in_window(
+        &self,
+        cx: &mut Context<Workspace>,
+        f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+    ) {
+        let this = cx.entity();
+        cx.defer(move |cx| Workspace::reveal(&this, cx, f));
+    }
+
+    pub(super) fn has_window(&self) -> bool {
+        self.window.is_some()
+    }
+
+    pub(super) fn window_active(&self, cx: &mut App) -> bool {
+        self.window.and_then(|w| w.is_active(cx)).unwrap_or(false)
     }
 
     pub(super) fn sidebar_mode(&self, window: &Window) -> SidebarMode {
@@ -235,14 +385,35 @@ impl Workspace {
         }));
     }
 
+    // With tabs running, closing the window only closes the window, unless
+    // the settings say otherwise: the agents keep working and kennel says
+    // once that it is still there. alt+q is the way to stop everything.
     fn should_close(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> bool {
-        if self.kennel.running_count() == 0 {
+        let running = self.kennel.running_count();
+        if running == 0 || self.prefs.keep_running {
             // The window goes before the app's quit hook would run.
             self.save_prefs();
+            if running > 0 {
+                self.say_still_running(running, cx);
+            }
             return true;
         }
         self.confirm(Confirm::Quit, window, cx);
         false
+    }
+
+    fn say_still_running(&mut self, running: usize, cx: &mut Context<Workspace>) {
+        let Some(bus) = self.bus.clone() else {
+            return;
+        };
+        let replaces = self.running_note;
+        let body = notify::still_running(running);
+        cx.spawn(async move |this, cx| {
+            if let Ok(id) = notify::show(&bus, replaces, notify::STILL_RUNNING, &body).await {
+                let _ = this.update(cx, |this, _| this.running_note = id);
+            }
+        })
+        .detach();
     }
 
     pub(super) fn open_overlay(

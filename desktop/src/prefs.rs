@@ -54,6 +54,10 @@ pub struct Prefs {
     // Whether an agent finishing or waiting in a tab you are not looking at
     // sends a desktop notification.
     pub notify: bool,
+    // Whether closing the window while tabs run leaves them running, with
+    // kennel out of sight until it is opened again. Off, closing asks to
+    // quit like alt+q.
+    pub keep_running: bool,
 }
 
 impl Default for Prefs {
@@ -68,6 +72,7 @@ impl Default for Prefs {
             provider: Provider::Claude,
             confirm_close: true,
             notify: true,
+            keep_running: true,
         }
     }
 }
@@ -110,6 +115,7 @@ mod tests {
             provider: Provider::Codex,
             confirm_close: false,
             notify: false,
+            keep_running: false,
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
@@ -118,6 +124,7 @@ mod tests {
         assert_eq!(load(tmp.path()).sidebar_width, 320.);
         assert!(load(tmp.path()).confirm_close);
         assert!(load(tmp.path()).notify);
+        assert!(load(tmp.path()).keep_running);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

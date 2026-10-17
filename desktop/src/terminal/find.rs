@@ -96,11 +96,16 @@ impl TerminalView {
     }
 
     fn close_find(&mut self, _: &CloseFind, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_find(cx);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    // Closes the bar, keeping its query for the next time it opens.
+    pub(super) fn drop_find(&mut self, cx: &App) {
         if let Some(find) = self.find.take() {
             self.last_query = find.input.read(cx).value().to_string();
         }
-        window.focus(&self.focus, cx);
-        cx.notify();
     }
 
     fn find_older(&mut self, _: &FindOlder, _: &mut Window, cx: &mut Context<Self>) {
