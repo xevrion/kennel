@@ -36,7 +36,7 @@ impl ThemeChoice {
 // The window, the sidebar and the settings page, per machine, next to
 // tabs.json. Losing them costs nothing, so a missing or broken file just means
 // defaults, and a field the file lacks gets its default.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
     pub sidebar_width: f32,
@@ -47,8 +47,10 @@ pub struct Prefs {
     pub window_height: f32,
     pub font_size: f32,
     pub theme: ThemeChoice,
-    // What the new tab dialog starts on.
+    // What the new tab dialog starts on: one of your agents when `agent`
+    // names one, else `provider`.
     pub provider: Provider,
+    pub agent: Option<String>,
     // Whether closing a running tab asks first.
     pub confirm_close: bool,
     // Whether an agent finishing or waiting in a tab you are not looking at
@@ -70,6 +72,7 @@ impl Default for Prefs {
             font_size: FONT_DEFAULT,
             theme: ThemeChoice::System,
             provider: Provider::Claude,
+            agent: None,
             confirm_close: true,
             notify: true,
             keep_running: true,
@@ -113,6 +116,7 @@ mod tests {
             font_size: 16.,
             theme: ThemeChoice::Light,
             provider: Provider::Codex,
+            agent: Some("opencode".into()),
             confirm_close: false,
             notify: false,
             keep_running: false,

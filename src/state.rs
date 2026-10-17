@@ -25,6 +25,23 @@ pub struct TabSpec {
     // The id of the sidebar folder the tab sits in, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    // The name of the custom agent the tab runs (see agents.rs). Its
+    // provider stays "shell", so a kennel from before agents opens a shell
+    // in that folder instead of refusing the whole file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+}
+
+impl TabSpec {
+    // A plain shell: never anything to resume.
+    pub fn is_shell(&self) -> bool {
+        self.provider == Provider::Shell && self.agent.is_none()
+    }
+
+    // What runs in it: the agent's name or the provider's.
+    pub fn label(&self) -> &str {
+        self.agent.as_deref().unwrap_or(self.provider.label())
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -102,7 +119,7 @@ fn parse(text: &str) -> Result<State, String> {
     })
 }
 
-fn quarantine(path: &Path, reason: &str) -> String {
+pub(crate) fn quarantine(path: &Path, reason: &str) -> String {
     let bad = bad_path(path);
     match fs::rename(path, &bad) {
         Ok(()) => format!(
@@ -200,6 +217,7 @@ mod tests {
                     provider: Provider::Claude,
                     session: Some("da7e08a2-7f5e-4155-8d7d-ae2a7bee9911".into()),
                     folder: None,
+                    agent: None,
                 },
                 TabSpec {
                     name: None,
@@ -207,6 +225,7 @@ mod tests {
                     provider: Provider::Codex,
                     session: None,
                     folder: None,
+                    agent: None,
                 },
             ],
             folders: Vec::new(),
@@ -249,6 +268,22 @@ mod tests {
         let (state, msg) = load(tmp.path());
         assert_eq!((state.tabs[0].folder.as_ref(), msg), (None, None));
         assert!(state.folders.is_empty());
+    }
+
+    #[test]
+    fn an_agent_tab_is_a_shell_to_older_builds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = sample();
+        state.tabs[1].provider = Provider::Shell;
+        state.tabs[1].agent = Some("opencode".into());
+        assert!(!state.tabs[1].is_shell());
+        save(tmp.path(), &state).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["tabs"][1]["provider"], "shell");
+        assert_eq!(value["tabs"][1]["agent"], "opencode");
+        assert!(!text.contains("\"agent\": null"), "{text}");
+        assert_eq!(load(tmp.path()), (state, None));
     }
 
     #[test]

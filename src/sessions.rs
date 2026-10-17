@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 
-use crate::launch;
+use crate::launch::{self, Roots};
 use crate::provider::Provider;
 
 const CHUNK: usize = 64 * 1024;
@@ -34,6 +34,9 @@ pub struct Session {
     pub cwd: PathBuf,
     pub title: String,
     pub modified: SystemTime,
+    // The claude or codex directory it was found in, which says which
+    // account resumes it (see Roots).
+    pub config: PathBuf,
 }
 
 impl Session {
@@ -44,9 +47,20 @@ impl Session {
     }
 }
 
-pub fn scan(home: &Path) -> Vec<Session> {
-    let mut files = claude_files(&home.join(".claude/projects"));
-    walk_codex(&home.join(".codex/sessions"), &mut files);
+// Every account's sessions; two roots that share a directory read it once.
+pub fn scan(roots: &[Roots]) -> Vec<Session> {
+    let mut files = Vec::new();
+    let mut seen: Vec<&Path> = Vec::new();
+    for r in roots {
+        if !seen.contains(&r.claude.as_path()) {
+            seen.push(&r.claude);
+            files.extend(claude_files(&r.claude));
+        }
+        if !seen.contains(&r.codex.as_path()) {
+            seen.push(&r.codex);
+            walk_codex(&r.codex, &r.codex.join("sessions"), &mut files);
+        }
+    }
 
     let threads = thread::available_parallelism().map_or(4, |n| n.get().min(8));
     let per_thread = files.len().div_ceil(threads).max(1);
@@ -64,26 +78,28 @@ pub fn scan(home: &Path) -> Vec<Session> {
     sessions
 }
 
-pub fn title(home: &Path, provider: Provider, id: &str) -> Option<String> {
+pub fn title(roots: &Roots, provider: Provider, id: &str) -> Option<String> {
     if !launch::is_session_id(id) {
         return None;
     }
     let path = match provider {
-        Provider::Claude => launch::claude_transcript(home, id)?,
-        Provider::Codex => find_rollout(&home.join(".codex/sessions"), &format!("-{id}.jsonl"))?,
+        Provider::Claude => launch::claude_transcript(roots, id)?,
+        Provider::Codex => find_rollout(&roots.codex.join("sessions"), &format!("-{id}.jsonl"))?,
         Provider::Shell => return None,
     };
-    let session = read_session(&transcript(provider, path)?)?;
+    let config = roots.dir(provider)?.to_path_buf();
+    let session = read_session(&transcript(provider, &config, path)?)?;
     (session.title != UNTITLED).then_some(session.title)
 }
 
 struct Transcript {
     provider: Provider,
+    config: PathBuf,
     path: PathBuf,
     modified: SystemTime,
 }
 
-fn transcript(provider: Provider, path: PathBuf) -> Option<Transcript> {
+fn transcript(provider: Provider, config: &Path, path: PathBuf) -> Option<Transcript> {
     let meta = fs::metadata(&path).ok()?;
     if !meta.is_file() {
         return None;
@@ -91,30 +107,31 @@ fn transcript(provider: Provider, path: PathBuf) -> Option<Transcript> {
     let modified = meta.modified().ok()?;
     Some(Transcript {
         provider,
+        config: config.to_path_buf(),
         path,
         modified,
     })
 }
 
-fn claude_files(root: &Path) -> Vec<Transcript> {
+fn claude_files(config: &Path) -> Vec<Transcript> {
     let mut out = Vec::new();
-    for project in entries(root) {
+    for project in entries(&config.join("projects")) {
         for path in entries(&project) {
             if path.extension().is_some_and(|e| e == "jsonl") {
-                out.extend(transcript(Provider::Claude, path));
+                out.extend(transcript(Provider::Claude, config, path));
             }
         }
     }
     out
 }
 
-fn walk_codex(dir: &Path, out: &mut Vec<Transcript>) {
+fn walk_codex(config: &Path, dir: &Path, out: &mut Vec<Transcript>) {
     for path in entries(dir) {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if name.starts_with("rollout-") && name.ends_with(".jsonl") {
-            out.extend(transcript(Provider::Codex, path));
+            out.extend(transcript(Provider::Codex, config, path));
         } else if path.is_dir() {
-            walk_codex(&path, out);
+            walk_codex(config, &path, out);
         }
     }
 }
@@ -160,6 +177,7 @@ fn read_session(t: &Transcript) -> Option<Session> {
         cwd: PathBuf::from(cwd),
         title: clean(&title).unwrap_or_else(|| UNTITLED.into()),
         modified: t.modified,
+        config: t.config.clone(),
     })
 }
 
@@ -423,6 +441,49 @@ mod tests {
     use super::*;
 
     const CWD: &str = r#"{"type":"mode","cwd":"/work/app","sessionId":"x"}"#;
+
+    // Most tests keep one fake home with the default ~/.claude and ~/.codex.
+    fn scan(home: &Path) -> Vec<Session> {
+        super::scan(&[Roots::home(home)])
+    }
+
+    fn title(home: &Path, provider: Provider, id: &str) -> Option<String> {
+        super::title(&Roots::home(home), provider, id)
+    }
+
+    #[test]
+    fn a_second_account_is_scanned_once_and_remembered() {
+        let home = tempfile::tempdir().unwrap();
+        claude_session(home.path(), "aaaa-01", &[user("default account")], 20);
+        let work = home.path().join(".claude-work");
+        write(
+            &work.join("projects/-work-app/bbbb-02.jsonl"),
+            &[user("work account")],
+            10,
+        );
+        let default = Roots::home(home.path());
+        let other = Roots {
+            claude: work.clone(),
+            ..default.clone()
+        };
+        let found = super::scan(&[default.clone(), other.clone(), other.clone()]);
+        let homes: Vec<(&str, &Path)> = found
+            .iter()
+            .map(|s| (s.id.as_str(), s.config.as_path()))
+            .collect();
+        assert_eq!(
+            homes,
+            [
+                ("bbbb-02", work.as_path()),
+                ("aaaa-01", home.path().join(".claude").as_path())
+            ]
+        );
+        assert_eq!(
+            super::title(&other, Provider::Claude, "bbbb-02").as_deref(),
+            Some("work account")
+        );
+        assert_eq!(super::title(&default, Provider::Claude, "bbbb-02"), None);
+    }
 
     fn user(text: &str) -> String {
         serde_json::json!({

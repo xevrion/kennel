@@ -3,8 +3,9 @@ use std::sync::mpsc::SyncSender;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use kennel::agents::{self, Agent};
 use kennel::folders::{self, Folder};
-use kennel::launch;
+use kennel::launch::{self, Roots};
 use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
@@ -171,6 +172,9 @@ pub struct App {
     // keeps them, and keeps each folder's tabs together, so nothing is lost
     // when it saves.
     folders: Vec<Folder>,
+    // The desktop app's custom agents. The TUI can't add them, but runs the
+    // tabs that use them.
+    agents: Vec<Agent>,
     state_dir: PathBuf,
     events: SyncSender<Event>,
     next_id: u64,
@@ -190,6 +194,7 @@ impl App {
         events: SyncSender<Event>,
     ) -> App {
         let (saved, warning) = state::load(&state_dir);
+        let (agents, agents_warning) = agents::load(&state_dir);
         let mut app = App {
             tabs: Vec::new(),
             active: saved.active,
@@ -204,6 +209,7 @@ impl App {
             quit: false,
             sidebar: None,
             folders: saved.folders,
+            agents,
             state_dir,
             events,
             next_id: 1,
@@ -220,7 +226,7 @@ impl App {
             tab.title_due = Some(now);
             app.tabs.push(tab);
         }
-        if let Some(warning) = warning {
+        if let Some(warning) = warning.or(agents_warning) {
             app.error(warning);
         }
         if !app.tabs.is_empty() {
@@ -388,6 +394,7 @@ impl App {
             provider,
             session: None,
             folder: None,
+            agent: None,
         };
         let index = self.insert(spec, None);
         self.start(index, true);
@@ -408,6 +415,7 @@ impl App {
             provider: session.provider,
             session: Some(session.id.clone()),
             folder: None,
+            agent: None,
         };
         let index = self.insert(spec, Some(session.title.clone()));
         self.start(index, false);
@@ -456,10 +464,16 @@ impl App {
             self.touch();
             return;
         }
-        let (launch, session) = if fresh {
-            launch::start(tab.spec.provider, &cwd)
-        } else {
-            launch::resume(tab.spec.provider, &cwd, tab.spec.session.as_deref(), &home)
+        let vars = folders::env_of(&self.folders, tab.spec.folder.as_deref(), &home);
+        let (launch, session) = match launch::for_tab(&tab.spec, &self.agents, &vars, &home, fresh)
+        {
+            Ok(found) => found,
+            Err(message) => {
+                tab.status = Status::Failed(message);
+                self.save();
+                self.touch();
+                return;
+            }
         };
         tab.spec.session = session;
         match Proc::spawn(&launch, run, (pane.width, pane.height), events) {
@@ -538,10 +552,10 @@ impl App {
             return;
         }
         self.scanning = true;
-        let home = self.home.clone();
+        let roots = vec![Roots::new(&self.home, &[])];
         let events = self.events.clone();
         thread::spawn(move || {
-            let _ = events.send(Event::Sessions(sessions::scan(&home)));
+            let _ = events.send(Event::Sessions(sessions::scan(&roots)));
         });
     }
 
@@ -619,6 +633,9 @@ impl App {
         };
         let mut learned = false;
         for tab in &mut self.tabs {
+            // A folder can point claude or codex at another account.
+            let vars = folders::env_of(&self.folders, tab.spec.folder.as_deref(), home);
+            let roots = Roots::new(home, &vars);
             if let Some(proc) = tab.proc_mut()
                 && proc.screen.sync_deadline().is_some_and(|at| at <= now)
             {
@@ -632,14 +649,14 @@ impl App {
                 // the tab resumes, titles and de-duplicates the current one.
                 if live
                     && let Some(id) = &tab.spec.session
-                    && let latest = launch::claude_latest(home, id)
+                    && let latest = launch::claude_latest(&roots, id)
                     && &latest != id
                 {
                     tab.spec.session = Some(latest);
                     learned = true;
                 }
                 if let Some(id) = &tab.spec.session
-                    && let Some(title) = sessions::title(home, tab.spec.provider, id)
+                    && let Some(title) = sessions::title(&roots, tab.spec.provider, id)
                     && tab.title.as_ref() != Some(&title)
                 {
                     tab.title = Some(title);
@@ -649,7 +666,7 @@ impl App {
             if let Some(d) = &mut tab.discovery
                 && d.next <= now
             {
-                if let Some(id) = launch::discover_codex(home, &tab.spec.cwd, d.since, &taken) {
+                if let Some(id) = launch::discover_codex(&roots, &tab.spec.cwd, d.since, &taken) {
                     taken.push(id.clone());
                     tab.spec.session = Some(id);
                     tab.discovery = None;

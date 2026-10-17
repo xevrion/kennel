@@ -73,10 +73,10 @@ impl Workspace {
             return;
         }
         self.scanning = true;
-        let home = self.kennel.home.clone();
+        let accounts = self.kennel.accounts();
         cx.spawn(async move |this, cx| {
             let list = cx
-                .background_spawn(async move { sessions::scan(&home) })
+                .background_spawn(async move { sessions::scan(&accounts) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 // The highlight stays on its session while the rows under it move.

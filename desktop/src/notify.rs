@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use futures_lite::stream::{Or, or};
-use kennel::provider::Provider;
 use zbus::message::Type;
 use zbus::zvariant::Value;
 use zbus::{Connection, MatchRule, Message, MessageStream};
@@ -25,8 +24,8 @@ pub enum News {
 }
 
 impl News {
-    pub fn text(self, provider: Provider) -> String {
-        let who = provider.label();
+    // `who` is what runs in the tab: claude, codex, or an agent's name.
+    pub fn text(self, who: &str) -> String {
         match self {
             News::Finished => format!("{who} finished"),
             News::Waiting => format!("{who} is waiting on you"),
@@ -280,11 +279,8 @@ mod tests {
 
     #[test]
     fn the_text_names_the_program() {
-        assert_eq!(News::Finished.text(Provider::Claude), "claude finished");
-        assert_eq!(
-            News::Waiting.text(Provider::Codex),
-            "codex is waiting on you"
-        );
+        assert_eq!(News::Finished.text("claude"), "claude finished");
+        assert_eq!(News::Waiting.text("opencode"), "opencode is waiting on you");
     }
 
     #[test]

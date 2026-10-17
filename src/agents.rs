@@ -1,0 +1,317 @@
+//! Coding agents you add beyond claude, codex and the shell. kennel can't
+//! learn another CLI's session ids, so an agent is two command lines: one
+//! that starts a new session, and optionally one that picks up the latest
+//! session in the folder. They live in agents.json next to tabs.json, small
+//! enough to edit by hand:
+//!
+//! ```json
+//! { "agents": [ { "name": "opencode", "command": "opencode", "resume": "opencode --continue" } ] }
+//! ```
+
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::provider::Provider;
+use crate::state;
+
+const FILE: &str = "agents.json";
+const NAME_CHARS: usize = 24;
+
+// The icons an agent's mark can name; anything else is drawn as text.
+pub const ICONS: [&str; 5] = ["bot", "cpu", "star", "terminal", "globe"];
+pub const DEFAULT_ICON: &str = "bot";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Agent {
+    pub name: String,
+    pub command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<String>,
+    // One of ICONS, or up to two characters. None draws DEFAULT_ICON.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<String>,
+}
+
+impl Agent {
+    fn new(name: &str, command: &str, resume: Option<&str>, mark: Option<&str>) -> Agent {
+        Agent {
+            name: name.into(),
+            command: command.into(),
+            resume: resume.map(String::from),
+            mark: mark.map(String::from),
+        }
+    }
+}
+
+// What a tab runs, as the new tab dialog and the settings offer it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Program {
+    Builtin(Provider),
+    Agent(String),
+}
+
+impl Program {
+    pub fn label(&self) -> &str {
+        match self {
+            Program::Builtin(provider) => provider.label(),
+            Program::Agent(name) => name,
+        }
+    }
+
+    // The built-ins, then your agents, in the order you added them.
+    pub fn all(agents: &[Agent]) -> Vec<Program> {
+        Provider::ALL
+            .map(Program::Builtin)
+            .into_iter()
+            .chain(agents.iter().map(|a| Program::Agent(a.name.clone())))
+            .collect()
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Disk {
+    #[serde(default)]
+    agents: Vec<Agent>,
+}
+
+pub fn find<'a>(agents: &'a [Agent], name: &str) -> Option<&'a Agent> {
+    agents.iter().find(|a| a.name == name)
+}
+
+// A missing file is no agents. A broken one is moved aside like a broken
+// tabs.json, so saving from the settings page never writes over your edit.
+pub fn load(dir: &Path) -> (Vec<Agent>, Option<String>) {
+    let path = dir.join(FILE);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return (Vec::new(), None),
+        Err(err) => return (Vec::new(), Some(state::quarantine(&path, &err.to_string()))),
+    };
+    match serde_json::from_str::<Disk>(&text) {
+        Ok(disk) => (disk.agents, None),
+        Err(err) => (Vec::new(), Some(state::quarantine(&path, &err.to_string()))),
+    }
+}
+
+pub fn save(dir: &Path, agents: &[Agent]) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let disk = Disk {
+        agents: agents.to_vec(),
+    };
+    let mut json = serde_json::to_vec_pretty(&disk)?;
+    json.push(b'\n');
+    let tmp = dir.join(format!("{FILE}.tmp"));
+    fs::write(&tmp, json)?;
+    fs::rename(tmp, dir.join(FILE))
+}
+
+// Tidies an agent typed into the settings page, or says what is wrong with it.
+pub fn check(agent: Agent, others: &[Agent]) -> Result<Agent, &'static str> {
+    let name = agent.name.trim().to_string();
+    let command = agent.command.trim().to_string();
+    let resume = agent
+        .resume
+        .map(|r| r.trim().to_string())
+        .filter(|r| !r.is_empty());
+    let mark = agent
+        .mark
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty());
+    if name.is_empty() {
+        return Err("give it a name");
+    }
+    if name.chars().count() > NAME_CHARS || name.chars().any(char::is_control) {
+        return Err("keep the name short, up to 24 characters");
+    }
+    if Provider::ALL.iter().any(|p| p.label() == name) || find(others, &name).is_some() {
+        return Err("that name is taken");
+    }
+    match words(&command) {
+        None => return Err("the command has a quote that never closes"),
+        Some(words) if words.is_empty() => return Err("say which command starts it"),
+        Some(_) => {}
+    }
+    if resume.as_deref().is_some_and(|r| words(r).is_none()) {
+        return Err("the resume command has a quote that never closes");
+    }
+    if let Some(mark) = &mark
+        && !ICONS.contains(&mark.as_str())
+        && mark.chars().count() > 2
+    {
+        return Err("the mark is bot, cpu, star, terminal, globe or up to two characters");
+    }
+    Ok(Agent {
+        name,
+        command,
+        resume,
+        mark,
+    })
+}
+
+// Splits a command line into words like a shell would for a simple
+// command: spaces separate, quotes group, a backslash keeps the next
+// character. No variables, globs or pipes: the first word is the program.
+// None when a quote never closes.
+pub fn words(line: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut started = false;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' | '\t' | '\n' => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            '\'' => {
+                started = true;
+                loop {
+                    match chars.next()? {
+                        '\'' => break,
+                        c => word.push(c),
+                    }
+                }
+            }
+            '"' => {
+                started = true;
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        '\\' => word.push(chars.next()?),
+                        c => word.push(c),
+                    }
+                }
+            }
+            '\\' => {
+                started = true;
+                word.push(chars.next()?);
+            }
+            c => {
+                started = true;
+                word.push(c);
+            }
+        }
+    }
+    if started {
+        words.push(word);
+    }
+    Some(words)
+}
+
+// Agents whose start and resume commands were checked against their own
+// docs on 2026-10-17. Each resume picks up the latest session in the folder.
+pub fn presets() -> Vec<Agent> {
+    vec![
+        // https://opencode.ai/docs/cli/ : `opencode` starts the TUI,
+        // `--continue` / `-c` "Continue the last session".
+        Agent::new("opencode", "opencode", Some("opencode --continue"), None),
+        // https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/session-management.md :
+        // `--resume` / `-r` "loads the most recent session", per project.
+        Agent::new("gemini", "gemini", Some("gemini --resume"), Some("star")),
+        // https://aider.chat/docs/config/options.html : `--restore-chat-history`
+        // "Restore the previous chat history messages (default: False)".
+        Agent::new(
+            "aider",
+            "aider",
+            Some("aider --restore-chat-history"),
+            Some("terminal"),
+        ),
+        // https://cursor.com/docs/cli/overview : the binary is `agent`, and
+        // `agent resume` resumes the latest conversation.
+        Agent::new("cursor", "agent", Some("agent resume"), Some("cpu")),
+        // https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli :
+        // `copilot --continue` resumes the most recently closed local session.
+        Agent::new("copilot", "copilot", Some("copilot --continue"), None),
+        // https://github.com/QwenLM/qwen-code/blob/main/docs/users/common-workflow.md :
+        // `qwen --continue` continues the most recent conversation.
+        Agent::new("qwen", "qwen", Some("qwen --continue"), None),
+        // https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/usage.md :
+        // `pi --continue` from the same folder resumes its most recent session.
+        Agent::new("pi", "pi", Some("pi --continue"), Some("π")),
+        // https://github.com/charmbracelet/crush : `crush` starts it. Its README
+        // documents no flag to continue, so waking a tab starts a new session.
+        Agent::new("crush", "crush", None, None),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(name: &str, command: &str) -> Agent {
+        Agent::new(name, command, None, None)
+    }
+
+    #[test]
+    fn words_split_like_a_shell() {
+        let split = |s| words(s).unwrap();
+        assert_eq!(split("opencode --continue"), ["opencode", "--continue"]);
+        assert_eq!(split("  a   b "), ["a", "b"]);
+        assert_eq!(
+            split(r#"run "two words" 'it''s' x\ y"#),
+            ["run", "two words", "its", "x y"]
+        );
+        assert_eq!(split(r#"a "" b"#), ["a", "", "b"]);
+        assert_eq!(split(r#""say \"hi\"""#), [r#"say "hi""#]);
+        assert!(split("").is_empty());
+        assert_eq!(words("a 'open"), None);
+        assert_eq!(words(r"a \"), None);
+    }
+
+    #[test]
+    fn check_tidies_and_refuses() {
+        let typed = Agent::new(" oc ", " opencode ", Some("  "), Some(" "));
+        assert_eq!(check(typed, &[]), Ok(agent("oc", "opencode")));
+        assert!(check(agent("", "x"), &[]).is_err());
+        assert!(check(agent("claude", "x"), &[]).is_err());
+        assert!(check(agent("oc", "x"), &[agent("oc", "y")]).is_err());
+        assert!(check(agent("oc", "  "), &[]).is_err());
+        assert!(check(agent("oc", "x 'y"), &[]).is_err());
+        assert!(check(agent(&"n".repeat(25), "x"), &[]).is_err());
+        let marked = |mark| check(Agent::new("oc", "x", None, Some(mark)), &[]);
+        assert!(marked("cpu").is_ok());
+        assert!(marked("π").is_ok());
+        assert!(marked("abc").is_err());
+    }
+
+    #[test]
+    fn presets_are_valid_and_distinct() {
+        let mut taken = Vec::new();
+        for preset in presets() {
+            let checked = check(preset.clone(), &taken).unwrap();
+            assert_eq!(checked, preset);
+            taken.push(checked);
+        }
+    }
+
+    #[test]
+    fn load_save_and_broken_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(load(tmp.path()), (Vec::new(), None));
+        let agents = vec![presets()[0].clone(), agent("mine", "my-cli --fast")];
+        save(tmp.path(), &agents).unwrap();
+        assert_eq!(load(tmp.path()), (agents, None));
+
+        let hand = r#"{"agents":[{"name":"x","command":"x","future":1}]}"#;
+        fs::write(tmp.path().join(FILE), hand).unwrap();
+        assert_eq!(load(tmp.path()).0, [agent("x", "x")]);
+
+        fs::write(tmp.path().join(FILE), "{ nope").unwrap();
+        let (agents, msg) = load(tmp.path());
+        assert!(agents.is_empty());
+        assert!(msg.unwrap().contains("agents.json.bad"));
+        assert!(tmp.path().join("agents.json.bad").exists());
+    }
+
+    #[test]
+    fn programs_list_builtins_first() {
+        let all = Program::all(&[agent("oc", "opencode")]);
+        let labels: Vec<&str> = all.iter().map(Program::label).collect();
+        assert_eq!(labels, ["claude", "codex", "shell", "oc"]);
+    }
+}

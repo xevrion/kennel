@@ -14,6 +14,8 @@ pub const CARD: &str = "Card";
 pub const OVERLAY: &str = "Overlay";
 // Confirm dialogs, where y and n answer and left and right move the focus.
 pub const CONFIRM: &str = "Confirm";
+// The folder environment dialog, where enter makes a new line.
+pub const ENV: &str = "Env";
 
 gpui_kit::actions!(
     kennel,
@@ -102,6 +104,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", Submit, overlay),
         KeyBinding::new("escape", Cancel, overlay),
     ]);
+    cx.bind_keys([KeyBinding::new("ctrl-s", Submit, Some(ENV))]);
     let confirm = Some(CONFIRM);
     cx.bind_keys([
         KeyBinding::new("y", Yes, confirm),

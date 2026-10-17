@@ -16,6 +16,8 @@ enum Kind {
     Help,
     Menu,
     Settings,
+    Agent,
+    Env,
 }
 
 // Where and how wide each modal sits; tops are fractions of the window height.
@@ -29,7 +31,7 @@ struct Frame {
 impl Kind {
     fn frame(self) -> Frame {
         let (width, min_width, top, fade) = match self {
-            Kind::NewTab => (520., 400., 0.18, 140),
+            Kind::NewTab | Kind::Agent | Kind::Env => (520., 400., 0.18, 140),
             // The palette is the most used surface, so it gets the shortest fade.
             Kind::Picker => (680., 480., 0.12, 120),
             Kind::Switcher => (560., 400., 0.12, 120),
@@ -59,6 +61,8 @@ impl Workspace {
             Overlay::Help => Kind::Help,
             Overlay::Menu(_) => Kind::Menu,
             Overlay::Settings => Kind::Settings,
+            Overlay::Agent(_) => Kind::Agent,
+            Overlay::Env(_) => Kind::Env,
         };
         let content = match kind {
             Kind::NewTab => self.render_new_tab(window, cx),
@@ -67,6 +71,8 @@ impl Workspace {
             Kind::Confirm => self.render_confirm(window, cx),
             Kind::Help => self.render_help(window, cx),
             Kind::Settings => self.render_settings(window, cx),
+            Kind::Agent => self.render_agent_form(window, cx),
+            Kind::Env => self.render_env_form(window, cx),
             Kind::Menu => return Some(self.render_menu(window, cx)),
         };
         Some(self.modal(kind, content, window, cx))

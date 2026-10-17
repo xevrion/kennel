@@ -1,8 +1,12 @@
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use gpui_kit::assets::IconNamed;
+use gpui_kit::component::IconName;
 use gpui_kit::*;
+use kennel::agents::{self, Agent, Program};
 use kennel::provider::Provider;
+use kennel::state::TabSpec;
 use kennel::term::Activity;
 
 use super::controls::icon;
@@ -114,4 +118,52 @@ pub fn provider(provider: Provider, color: Hsla) -> Svg {
         Provider::Shell => assets::SHELL,
     };
     icon(path, 14., color)
+}
+
+// What runs in a tab, or would in a new one, in a 14 px box like the
+// provider marks. An agent that is gone from agents.json draws the default.
+pub fn program(program: &Program, agents: &[Agent], color: Hsla) -> Div {
+    let mark = match program {
+        Program::Builtin(p) => provider(*p, color).into_any_element(),
+        Program::Agent(name) => agent(agents::find(agents, name), color),
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(14.))
+        .child(mark)
+}
+
+pub fn tab(spec: &TabSpec, agents: &[Agent], color: Hsla) -> Div {
+    let chosen = match &spec.agent {
+        Some(name) => Program::Agent(name.clone()),
+        None => Program::Builtin(spec.provider),
+    };
+    program(&chosen, agents, color)
+}
+
+// One of a few icons by name, or the agent's own glyph drawn as text.
+fn agent(agent: Option<&Agent>, color: Hsla) -> AnyElement {
+    let mark = agent
+        .and_then(|a| a.mark.as_deref())
+        .unwrap_or(agents::DEFAULT_ICON);
+    let path = match mark {
+        "bot" => IconName::Bot,
+        "cpu" => IconName::Cpu,
+        "star" => IconName::Star,
+        "terminal" => IconName::SquareTerminal,
+        "globe" => IconName::Globe,
+        glyph => {
+            return div()
+                .text_size(px(12.))
+                .line_height(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color)
+                .child(glyph.to_string())
+                .into_any_element();
+        }
+    };
+    icon(path.path(), 14., color).into_any_element()
 }

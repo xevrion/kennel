@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use futures_lite::StreamExt;
 use gpui_kit::*;
+use kennel::agents::Program;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::state::TabSpec;
@@ -104,7 +105,7 @@ impl Workspace {
         let (Some(bus), Some(tab)) = (self.bus.clone(), self.kennel.by_id(id)) else {
             return;
         };
-        let (title, body) = (tab.name(), news.text(tab.spec.provider));
+        let (title, body) = (tab.name(), news.text(tab.spec.label()));
         let Some(replaces) = self.shown.claim(id, news, Instant::now()) else {
             return;
         };
@@ -206,7 +207,7 @@ impl Workspace {
         let Some(tab) = self.kennel.remove(id) else {
             return;
         };
-        let reopen = if tab.saved(&self.kennel.home) {
+        let reopen = if tab.saved(&self.kennel.roots(tab.spec.folder.as_deref())) {
             ". alt+g opens it again"
         } else {
             ""
@@ -227,16 +228,22 @@ impl Workspace {
     pub(super) fn create(
         &mut self,
         cwd: PathBuf,
-        provider: Provider,
+        program: Program,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        // An agent's tab is a shell to kennel builds from before agents.
+        let (provider, agent) = match program {
+            Program::Builtin(provider) => (provider, None),
+            Program::Agent(name) => (Provider::Shell, Some(name)),
+        };
         let spec = TabSpec {
             name: None,
             cwd,
             provider,
             session: None,
             folder: self.new_folder_for_tab(),
+            agent,
         };
         self.add(spec, window, cx);
     }
@@ -286,12 +293,14 @@ impl Workspace {
             self.show(index, window, cx);
             return;
         }
+        let wanted = self.new_folder_for_tab();
         let spec = TabSpec {
             name: None,
             cwd: session.cwd.clone(),
             provider: session.provider,
             session: Some(session.id.clone()),
-            folder: self.new_folder_for_tab(),
+            folder: self.kennel.folder_for(session, wanted),
+            agent: None,
         };
         self.report_blur(cx);
         let index = self.kennel.insert(spec, Some(session.title.clone()));

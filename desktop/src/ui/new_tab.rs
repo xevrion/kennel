@@ -5,6 +5,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::{ActiveTheme, IconName};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::agents::{Agent, Program};
 use kennel::paths::{self, expand_home, tilde};
 use kennel::provider::Provider;
 
@@ -18,9 +19,12 @@ use super::workspace::{Overlay, Workspace};
 
 const MATCH_ROWS: usize = 6;
 
+// Programs per row in the run choice; more wrap onto the next row.
+const PROGRAM_COLUMNS: usize = 4;
+
 pub struct NewTab {
     pub input: Entity<InputState>,
-    pub provider: Provider,
+    pub program: Program,
     // Each is kept with the text it was made for, and shows only while the
     // input still holds that text: typing hides them without any bookkeeping.
     error: Option<(String, &'static str)>,
@@ -40,7 +44,7 @@ impl NewTab {
         });
         NewTab {
             input,
-            provider: Provider::Claude,
+            program: Program::Builtin(Provider::Claude),
             error: None,
             listed: None,
             selected: 0,
@@ -69,14 +73,15 @@ impl NewTab {
 
     // Up and down move through the folder list while it is open, and through
     // the programs otherwise.
-    pub fn step(&mut self, step: isize, cx: &App) {
+    pub fn step(&mut self, step: isize, agents: &[Agent], cx: &App) {
         if let Some(count) = self.matches(cx).map(<[String]>::len) {
             self.selected = (self.selected as isize + step).clamp(0, count as isize - 1) as usize;
-        } else if step < 0 {
-            self.provider = self.provider.prev();
-        } else {
-            self.provider = self.provider.next();
+            return;
         }
+        let all = Program::all(agents);
+        let at = all.iter().position(|p| *p == self.program).unwrap_or(0) as isize;
+        let next = (at + step.signum()).rem_euclid(all.len() as isize);
+        self.program = all[next as usize].clone();
     }
 
     // Like a shell: the first tab completes as far as the folders agree and
@@ -178,7 +183,7 @@ impl Workspace {
         let path = expand_home(text.trim(), &self.kennel.home);
         if path.is_dir() {
             let path = path.canonicalize().unwrap_or(path);
-            self.create(path, dialog.provider, window, cx);
+            self.create(path, dialog.program, window, cx);
             return;
         }
         dialog.error = Some((text, "that folder doesn't exist"));
@@ -234,7 +239,7 @@ impl Workspace {
             (false, true) => t.accent,
             (false, false) => t.text_muted,
         };
-        let provider = dialog.provider;
+        let program = dialog.program.clone();
         let browse = icon_button("browse", IconName::FolderOpen.path(), &t)
             .tooltip(tooltip("choose a folder", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
@@ -280,7 +285,7 @@ impl Workspace {
                     .child(message)
             }))
             .child(label("run", t.text_muted).mt(px(16.)))
-            .child(self.segments(provider, &t, cx));
+            .child(self.segments(&program, &t, cx));
         let footer = div()
             .flex()
             .justify_end()
@@ -310,34 +315,49 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn segments(&self, chosen: Provider, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+    // The built-ins and your agents, in rows of equal cells.
+    fn segments(&self, chosen: &Program, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+        let all = Program::all(&self.kennel.agents);
+        let columns = all.len().min(PROGRAM_COLUMNS) as u16;
+        let agents = &self.kennel.agents;
+        let cells: Vec<Stateful<Div>> = all
+            .iter()
+            .enumerate()
+            .map(|(i, program)| segment(i, program, program == chosen, agents, t, cx))
+            .collect();
         div()
             .mt(px(6.))
-            .flex()
-            .h(px(32.))
+            .grid()
+            .grid_cols(columns)
             .p(px(2.))
             .gap(px(2.))
             .rounded(px(6.))
             .bg(t.bg_pane)
             .border_1()
             .border_color(t.border)
-            .children(Provider::ALL.map(|provider| segment(provider, provider == chosen, t, cx)))
+            .children(cells)
     }
 }
 
 fn segment(
-    provider: Provider,
+    index: usize,
+    program: &Program,
     chosen: bool,
+    agents: &[Agent],
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
     let hover = t.hover;
     let color = if chosen { t.text_primary } else { t.text_muted };
+    let label = program.label().to_string();
+    let program = program.clone();
     div()
-        .id(provider.label())
+        .id(("program", index))
         .relative()
         .flex()
-        .flex_1()
+        .min_w_0()
+        .h(px(26.))
+        .px(px(6.))
         .items_center()
         .justify_center()
         .gap(px(6.))
@@ -356,11 +376,11 @@ fn segment(
             )
         })
         .when(!chosen, |el| el.hover(move |s| s.bg(hover)))
-        .child(marks::provider(provider, color))
-        .child(provider.label())
+        .child(marks::program(&program, agents, color))
+        .child(div().min_w_0().truncate().child(label))
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                dialog.provider = provider;
+                dialog.program = program.clone();
                 cx.notify();
             }
         }))

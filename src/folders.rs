@@ -3,8 +3,12 @@
 //! same order, so a folder's tabs always sit next to each other and the next
 //! and previous tab keys walk the sidebar from top to bottom.
 
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
+use crate::paths::expand_home;
 use crate::state::TabSpec;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,6 +17,10 @@ pub struct Folder {
     pub name: String,
     #[serde(default)]
     pub collapsed: bool,
+    // Variables the folder's tabs start with, as typed: a second claude or
+    // codex account is CLAUDE_CONFIG_DIR or CODEX_HOME pointing elsewhere.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
 }
 
 impl Folder {
@@ -21,8 +29,72 @@ impl Folder {
             id: uuid::Uuid::new_v4().to_string(),
             name: name.to_string(),
             collapsed: false,
+            env: BTreeMap::new(),
         }
     }
+}
+
+// The folder environment dialog's text: one KEY=VALUE per line. Blank lines
+// and lines starting with # are skipped, and quotes around a value go.
+pub fn parse_env(text: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut env = BTreeMap::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let parsed = line.split_once('=').filter(|(key, _)| is_key(key.trim()));
+        let Some((key, value)) = parsed else {
+            return Err(format!(
+                "line {}: write KEY=VALUE, like CODEX_HOME=~/.codex-work",
+                i + 1
+            ));
+        };
+        env.insert(key.trim().to_string(), unquote(value.trim()).to_string());
+    }
+    Ok(env)
+}
+
+pub fn env_text(env: &BTreeMap<String, String>) -> String {
+    env.iter().map(|(k, v)| format!("{k}={v}\n")).collect()
+}
+
+fn is_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn unquote(value: &str) -> &str {
+    for quote in ['"', '\''] {
+        if let Some(inner) = value
+            .strip_prefix(quote)
+            .and_then(|v| v.strip_suffix(quote))
+        {
+            return inner;
+        }
+    }
+    value
+}
+
+// What a tab in `folder` starts with on top of kennel's own environment,
+// with a leading ~ expanded. Nothing else is: no $VARS.
+pub fn env_of(folders: &[Folder], folder: Option<&str>, home: &Path) -> Vec<(String, String)> {
+    folder
+        .and_then(|id| folders.iter().find(|f| f.id == id))
+        .map(|f| {
+            f.env
+                .iter()
+                .map(|(k, v)| {
+                    let value = expand_home(v, home).to_string_lossy().into_owned();
+                    (k.clone(), value)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 // The place of a tab's group in the sidebar: its folder's place, or after
@@ -110,15 +182,44 @@ mod tests {
             provider: Provider::Shell,
             session: None,
             folder: folder.map(String::from),
+            agent: None,
         }
     }
 
     fn folder(id: &str) -> Folder {
         Folder {
             id: id.into(),
-            name: id.into(),
-            collapsed: false,
+            ..Folder::new(id)
         }
+    }
+
+    #[test]
+    fn env_lines_parse_and_expand() {
+        let text = "\n# work account\nCLAUDE_CONFIG_DIR=~/.claude-work\n\
+            export CODEX_HOME=\"~/.codex-work\"\n  EMPTY=  \nA=b=c\n";
+        let env = parse_env(text).unwrap();
+        assert_eq!(
+            env_text(&env),
+            "A=b=c\nCLAUDE_CONFIG_DIR=~/.claude-work\nCODEX_HOME=~/.codex-work\nEMPTY=\n"
+        );
+        assert_eq!(parse_env(&env_text(&env)).unwrap(), env);
+        assert!(
+            parse_env("ok=1\nnot a var")
+                .unwrap_err()
+                .starts_with("line 2:")
+        );
+        assert!(parse_env("1X=y").is_err());
+        assert!(parse_env("=y").is_err());
+
+        let mut work = folder("work");
+        work.env = env;
+        let folders = [work, folder("plain")];
+        let home = Path::new("/home/me");
+        let vars = env_of(&folders, Some("work"), home);
+        assert!(vars.contains(&("CLAUDE_CONFIG_DIR".into(), "/home/me/.claude-work".into())));
+        assert!(vars.contains(&("A".into(), "b=c".into())));
+        assert!(env_of(&folders, Some("plain"), home).is_empty());
+        assert!(env_of(&folders, None, home).is_empty());
     }
 
     fn layout(tabs: &[TabSpec]) -> Vec<String> {

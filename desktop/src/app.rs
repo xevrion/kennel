@@ -2,9 +2,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use std::collections::BTreeMap;
+
 use gpui_kit::{Entity, Subscription};
+use kennel::agents::{self, Agent};
 use kennel::folders::{self, Folder, rank};
-use kennel::launch::{self, Launch};
+use kennel::launch::{self, Launch, Roots};
 use kennel::paths::{folder_name, tilde};
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
@@ -99,9 +102,9 @@ impl Tab {
 
     // Whether alt+g can bring the session back once the tab is closed. Claude
     // gets its id up front but writes nothing before the first prompt.
-    pub fn saved(&self, home: &Path) -> bool {
+    pub fn saved(&self, roots: &Roots) -> bool {
         match (self.spec.provider, &self.spec.session) {
-            (Provider::Claude, Some(id)) => launch::claude_transcript(home, id).is_some(),
+            (Provider::Claude, Some(id)) => launch::claude_transcript(roots, id).is_some(),
             (_, session) => session.is_some(),
         }
     }
@@ -141,6 +144,8 @@ pub enum Confirm {
 pub struct Kennel {
     pub tabs: Vec<Tab>,
     pub folders: Vec<Folder>,
+    // Your own coding agents, from agents.json (see kennel::agents).
+    pub agents: Vec<Agent>,
     pub active: usize,
     pub home: PathBuf,
     pub default_dir: PathBuf,
@@ -156,9 +161,11 @@ impl Kennel {
         default_dir: PathBuf,
     ) -> (Kennel, Option<String>) {
         let (saved, warning) = state::load(&state_dir);
+        let (agents, agents_warning) = agents::load(&state_dir);
         let mut kennel = Kennel {
             tabs: Vec::new(),
             folders: saved.folders,
+            agents,
             active: saved.active,
             home,
             default_dir,
@@ -174,7 +181,73 @@ impl Kennel {
             tab.title_due = Some(now);
             kennel.tabs.push(tab);
         }
-        (kennel, warning)
+        (kennel, warning.or(agents_warning))
+    }
+
+    // What a tab in `folder` starts with on top of kennel's environment.
+    pub fn vars(&self, folder: Option<&str>) -> Vec<(String, String)> {
+        folders::env_of(&self.folders, folder, &self.home)
+    }
+
+    // Where claude and codex keep sessions for tabs in `folder`.
+    pub fn roots(&self, folder: Option<&str>) -> Roots {
+        Roots::new(&self.home, &self.vars(folder))
+    }
+
+    // Every account the picker lists sessions from: kennel's own, then any
+    // a folder points to.
+    pub fn accounts(&self) -> Vec<Roots> {
+        let folders = self.folders.iter().filter(|f| !f.env.is_empty());
+        std::iter::once(self.roots(None))
+            .chain(folders.map(|f| self.roots(Some(&f.id))))
+            .collect()
+    }
+
+    // The folder a session from the picker opens in: `wanted` when its
+    // account is the session's, else the first place whose account is, so
+    // claude or codex finds the session to resume.
+    pub fn folder_for(&self, session: &Session, wanted: Option<String>) -> Option<String> {
+        let fits = |folder: Option<&str>| {
+            self.roots(folder).dir(session.provider) == Some(session.config.as_path())
+        };
+        if fits(wanted.as_deref()) {
+            return wanted;
+        }
+        if fits(None) {
+            return None;
+        }
+        self.folders
+            .iter()
+            .find(|f| fits(Some(&f.id)))
+            .map(|f| f.id.clone())
+            .or(wanted)
+    }
+
+    pub fn set_folder_env(&mut self, id: &str, env: BTreeMap<String, String>) {
+        if let Some(folder) = self.folder_mut(id) {
+            folder.env = env;
+        }
+    }
+
+    pub fn agent(&self, name: &str) -> Option<&Agent> {
+        agents::find(&self.agents, name)
+    }
+
+    pub fn add_agent(&mut self, agent: Agent) -> Result<(), String> {
+        let agent = agents::check(agent, &self.agents)?;
+        self.agents.push(agent);
+        self.save_agents()
+            .map_err(|e| format!("could not save agents: {e}"))
+    }
+
+    // Tabs that run it stay, and say so when they next start.
+    pub fn remove_agent(&mut self, name: &str) -> io::Result<()> {
+        self.agents.retain(|a| a.name != name);
+        self.save_agents()
+    }
+
+    fn save_agents(&self) -> io::Result<()> {
+        agents::save(&self.state_dir, &self.agents)
     }
 
     fn alloc_id(&mut self) -> u64 {
@@ -458,13 +531,17 @@ impl Kennel {
             ));
             return None;
         }
-        let (launch, session) = if fresh {
-            launch::start(tab.spec.provider, &cwd)
-        } else {
-            launch::resume(tab.spec.provider, &cwd, tab.spec.session.as_deref(), &home)
-        };
-        tab.spec.session = session;
-        Some(launch)
+        let vars = folders::env_of(&self.folders, tab.spec.folder.as_deref(), &home);
+        match launch::for_tab(&tab.spec, &self.agents, &vars, &home, fresh) {
+            Ok((launch, session)) => {
+                tab.spec.session = session;
+                Some(launch)
+            }
+            Err(message) => {
+                tab.status = Status::Failed(message);
+                None
+            }
+        }
     }
 
     // An agent that finishes while you look at another tab leaves it marked,
@@ -526,8 +603,13 @@ impl Kennel {
             .iter()
             .filter_map(|t| t.spec.session.clone())
             .collect();
+        let roots: Vec<Roots> = self
+            .tabs
+            .iter()
+            .map(|t| self.roots(t.spec.folder.as_deref()))
+            .collect();
         let mut jobs = Vec::new();
-        for tab in &mut self.tabs {
+        for (tab, roots) in self.tabs.iter_mut().zip(roots) {
             let title = tab.title_due.is_some_and(|at| at <= now);
             let live = tab.running() && tab.spec.provider == Provider::Claude;
             if title {
@@ -543,6 +625,7 @@ impl Kennel {
             if title || codex.is_some() {
                 jobs.push(Job {
                     tab: tab.id,
+                    roots,
                     provider: tab.spec.provider,
                     cwd: tab.spec.cwd.clone(),
                     session: tab.spec.session.clone(),
@@ -552,11 +635,7 @@ impl Kennel {
                 });
             }
         }
-        Lookups {
-            home: self.home.clone(),
-            taken,
-            jobs,
-        }
+        Lookups { taken, jobs }
     }
 
     // Returns whether a session id changed, which needs a save. A tab whose
@@ -611,7 +690,6 @@ fn placed(
 }
 
 pub struct Lookups {
-    home: PathBuf,
     // Every session id kennel already has, so two codex tabs never claim
     // the same rollout.
     taken: Vec<String>,
@@ -620,6 +698,8 @@ pub struct Lookups {
 
 struct Job {
     tab: u64,
+    // The tab's account: its folder may point claude or codex elsewhere.
+    roots: Roots,
     provider: Provider,
     cwd: PathBuf,
     session: Option<String>,
@@ -645,13 +725,13 @@ impl Lookups {
     }
 
     pub fn look_up(mut self) -> Vec<Found> {
-        let home = &self.home;
         let mut found = Vec::new();
         for job in self.jobs {
+            let roots = &job.roots;
             let mut session = None;
             let mut discovered = false;
             if let Some(since) = job.codex
-                && let Some(id) = launch::discover_codex(home, &job.cwd, since, &self.taken)
+                && let Some(id) = launch::discover_codex(roots, &job.cwd, since, &self.taken)
             {
                 self.taken.push(id.clone());
                 session = Some(id);
@@ -659,7 +739,7 @@ impl Lookups {
             }
             if job.follow
                 && let Some(id) = &job.session
-                && let latest = launch::claude_latest(home, id)
+                && let latest = launch::claude_latest(roots, id)
                 && &latest != id
             {
                 session = Some(latest);
@@ -668,7 +748,7 @@ impl Lookups {
                 .title
                 .then(|| session.as_ref().or(job.session.as_ref()))
                 .flatten()
-                .and_then(|id| sessions::title(home, job.provider, id));
+                .and_then(|id| sessions::title(roots, job.provider, id));
             found.push(Found {
                 tab: job.tab,
                 asked: job.session,
@@ -701,7 +781,62 @@ mod tests {
             provider: Provider::Shell,
             session: None,
             folder: None,
+            agent: None,
         }
+    }
+
+    fn session(provider: Provider, config: &str) -> Session {
+        Session {
+            provider,
+            id: "aaaa".into(),
+            cwd: "/".into(),
+            title: String::new(),
+            modified: SystemTime::now(),
+            config: config.into(),
+        }
+    }
+
+    #[test]
+    fn a_session_opens_where_its_account_is() {
+        let mut k = kennel(&[]);
+        let work = k.new_folder("work");
+        let mut env = BTreeMap::new();
+        env.insert(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "~/.claude-work".to_string(),
+        );
+        k.set_folder_env(&work, env);
+        let plain = k.new_folder("plain");
+        let default = k.roots(None);
+        assert_eq!(k.accounts().len(), 2);
+        assert_eq!(k.accounts()[1].claude, Path::new("/home/me/.claude-work"));
+
+        let theirs = session(Provider::Claude, "/home/me/.claude-work");
+        assert_eq!(k.folder_for(&theirs, None), Some(work.clone()));
+        assert_eq!(
+            k.folder_for(&theirs, Some(plain.clone())),
+            Some(work.clone())
+        );
+        let mine = session(Provider::Claude, &default.claude.to_string_lossy());
+        assert_eq!(k.folder_for(&mine, Some(plain.clone())), Some(plain));
+        assert_eq!(k.folder_for(&mine, Some(work.clone())), None);
+        // The work folder only moves claude; its codex is everyone's.
+        let codex = session(Provider::Codex, &default.codex.to_string_lossy());
+        assert_eq!(k.folder_for(&codex, Some(work.clone())), Some(work));
+    }
+
+    #[test]
+    fn a_tab_whose_agent_is_gone_fails_with_a_way_out() {
+        let mut k = kennel(&[]);
+        let mut tab = spec("x");
+        tab.cwd = "/".into();
+        tab.agent = Some("opencode".into());
+        k.insert(tab, None);
+        assert!(k.launch(0, false).is_none());
+        let Status::Failed(message) = &k.tabs[0].status else {
+            panic!("tab did not fail");
+        };
+        assert!(message.contains("no agent called opencode"), "{message}");
     }
 
     fn names(k: &Kennel) -> Vec<String> {

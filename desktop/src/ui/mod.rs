@@ -4,6 +4,7 @@ mod confirm;
 pub mod controls;
 #[cfg(debug_assertions)]
 pub mod demo;
+mod forms;
 mod help;
 pub mod locked;
 mod marks;

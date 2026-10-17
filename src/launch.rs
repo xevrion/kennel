@@ -9,7 +9,10 @@ use portable_pty::CommandBuilder;
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::agents::{self, Agent};
+use crate::paths::expand_home;
 use crate::provider::Provider;
+use crate::state::TabSpec;
 
 const TAIL_BYTES: u64 = 256 * 1024;
 const MAX_HOPS: usize = 64;
@@ -82,6 +85,103 @@ pub fn home() -> PathBuf {
     env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
+// Where claude and codex keep their sessions. Claude reads CLAUDE_CONFIG_DIR
+// ("Override the configuration directory (default: ~/.claude). All settings,
+// session history, and plugins are stored under this path", see
+// https://code.claude.com/docs/en/env-vars) and codex CODEX_HOME ("Codex
+// stores its local state under CODEX_HOME (defaults to ~/.codex)", see
+// https://learn.chatgpt.com/docs/config-file/config-advanced). A second
+// account is a second pair of these.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Roots {
+    pub claude: PathBuf,
+    pub codex: PathBuf,
+}
+
+impl Roots {
+    // The defaults, ~/.claude and ~/.codex.
+    pub fn home(home: &Path) -> Roots {
+        Roots::with(home, |_| None)
+    }
+
+    // A folder's variables first, then kennel's own environment.
+    pub fn new(home: &Path, vars: &[(String, String)]) -> Roots {
+        Roots::with(home, |key| {
+            vars.iter()
+                .rev()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+                .or_else(|| env::var(key).ok())
+        })
+    }
+
+    fn with(home: &Path, var: impl Fn(&str) -> Option<String>) -> Roots {
+        // An empty value is as good as unset to both CLIs.
+        let dir = |key: &str, default: &str| {
+            var(key)
+                .filter(|v| !v.is_empty())
+                .map_or_else(|| home.join(default), |v| expand_home(&v, home))
+        };
+        Roots {
+            claude: dir("CLAUDE_CONFIG_DIR", ".claude"),
+            codex: dir("CODEX_HOME", ".codex"),
+        }
+    }
+
+    pub fn dir(&self, provider: Provider) -> Option<&Path> {
+        match provider {
+            Provider::Claude => Some(&self.claude),
+            Provider::Codex => Some(&self.codex),
+            Provider::Shell => None,
+        }
+    }
+}
+
+// The command a tab starts or resumes with: its provider's, or its custom
+// agent's, with its folder's variables (`vars`) on top. Fails when the tab
+// names an agent that is no longer in agents.json.
+pub fn for_tab(
+    spec: &TabSpec,
+    agents: &[Agent],
+    vars: &[(String, String)],
+    home: &Path,
+    fresh: bool,
+) -> Result<(Launch, Option<String>), String> {
+    let (mut launch, session) = match &spec.agent {
+        Some(name) => {
+            let Some(agent) = agents::find(agents, name) else {
+                return Err(format!(
+                    "there is no agent called {name} any more. add it again in settings, or close this tab."
+                ));
+            };
+            (run_agent(agent, &spec.cwd, fresh, home), None)
+        }
+        None if fresh => start(spec.provider, &spec.cwd),
+        None => {
+            let roots = Roots::new(home, vars);
+            resume(spec.provider, &spec.cwd, spec.session.as_deref(), &roots)
+        }
+    };
+    launch.env.extend(vars.iter().cloned());
+    Ok((launch, session))
+}
+
+// Waking an agent's tab runs its resume command when it has one: kennel
+// has no session id to give it, only the folder.
+fn run_agent(agent: &Agent, cwd: &Path, fresh: bool, home: &Path) -> Launch {
+    let line = match &agent.resume {
+        Some(resume) if !fresh => resume,
+        _ => &agent.command,
+    };
+    let mut words = agents::words(line).unwrap_or_default().into_iter();
+    // agents::check refuses an empty command; a hand-edited file may not.
+    let program = words.next().unwrap_or_default();
+    let program = expand_home(&program, home).to_string_lossy().into_owned();
+    let args: Vec<String> = words.collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    launch(&program, &args, cwd)
+}
+
 pub fn spawn_error(program: &str, err: &str) -> String {
     if !program.contains('/') && !on_path(program) {
         return format!(
@@ -111,12 +211,12 @@ pub fn resume(
     provider: Provider,
     cwd: &Path,
     session: Option<&str>,
-    home: &Path,
+    roots: &Roots,
 ) -> (Launch, Option<String>) {
     match (provider, session) {
         (Provider::Claude, Some(id)) if is_session_id(id) => {
-            let latest = claude_latest(home, id);
-            let flag = match claude_transcript(home, &latest) {
+            let latest = claude_latest(roots, id);
+            let flag = match claude_transcript(roots, &latest) {
                 Some(_) => "--resume",
                 None => "--session-id",
             };
@@ -129,24 +229,24 @@ pub fn resume(
     }
 }
 
-pub fn claude_transcript(home: &Path, id: &str) -> Option<PathBuf> {
+pub fn claude_transcript(roots: &Roots, id: &str) -> Option<PathBuf> {
     if !is_session_id(id) {
         return None;
     }
     let name = format!("{id}.jsonl");
-    fs::read_dir(home.join(".claude").join("projects"))
+    fs::read_dir(roots.claude.join("projects"))
         .ok()?
         .flatten()
         .map(|entry| entry.path().join(&name))
         .find(|path| path.is_file())
 }
 
-pub fn claude_latest(home: &Path, id: &str) -> String {
+pub fn claude_latest(roots: &Roots, id: &str) -> String {
     let mut current = id.to_string();
     let mut seen = HashSet::new();
     for _ in 0..MAX_HOPS {
         seen.insert(current.clone());
-        let next = claude_transcript(home, &current).and_then(|path| continued_in(&path));
+        let next = claude_transcript(roots, &current).and_then(|path| continued_in(&path));
         match next {
             Some(next) if is_session_id(&next) && !seen.contains(&next) => current = next,
             _ => break,
@@ -156,7 +256,7 @@ pub fn claude_latest(home: &Path, id: &str) -> String {
 }
 
 pub fn discover_codex(
-    home: &Path,
+    roots: &Roots,
     cwd: &Path,
     since: SystemTime,
     taken: &[String],
@@ -173,7 +273,7 @@ pub fn discover_codex(
     // terminal is recent by mtime too, so the start time in its first line is
     // what proves it began after this tab did.
     let started = iso_utc(cutoff);
-    day_dirs(&home.join(".codex").join("sessions"), utc_date(first))
+    day_dirs(&roots.codex.join("sessions"), utc_date(first))
         .iter()
         .filter_map(|dir| fs::read_dir(dir).ok())
         .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
@@ -365,6 +465,112 @@ mod tests {
     const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
     const C: &str = "cccccccc-0000-4000-8000-000000000003";
     const D: &str = "dddddddd-0000-4000-8000-000000000004";
+
+    // The tests keep a whole fake home; these read it at its default roots.
+    fn claude_latest(home: &Path, id: &str) -> String {
+        super::claude_latest(&Roots::home(home), id)
+    }
+
+    fn claude_transcript(home: &Path, id: &str) -> Option<PathBuf> {
+        super::claude_transcript(&Roots::home(home), id)
+    }
+
+    fn resume(p: Provider, cwd: &Path, s: Option<&str>, home: &Path) -> (Launch, Option<String>) {
+        super::resume(p, cwd, s, &Roots::home(home))
+    }
+
+    fn discover_codex(home: &Path, cwd: &Path, t: SystemTime, taken: &[String]) -> Option<String> {
+        super::discover_codex(&Roots::home(home), cwd, t, taken)
+    }
+
+    fn spec(cwd: &Path, agent: Option<&str>) -> TabSpec {
+        TabSpec {
+            name: None,
+            cwd: cwd.into(),
+            provider: Provider::Shell,
+            session: None,
+            folder: None,
+            agent: agent.map(String::from),
+        }
+    }
+
+    #[test]
+    fn roots_follow_the_folder_then_kennel() {
+        let home = Path::new("/home/me");
+        let env = |key: &str| match key {
+            "CLAUDE_CONFIG_DIR" => Some("~/.claude-work".to_string()),
+            "CODEX_HOME" => Some(String::new()),
+            _ => None,
+        };
+        let roots = Roots::with(home, env);
+        assert_eq!(roots.claude, Path::new("/home/me/.claude-work"));
+        assert_eq!(roots.codex, Path::new("/home/me/.codex"));
+        assert_eq!(roots.dir(Provider::Shell), None);
+        let vars = [("CODEX_HOME".to_string(), "/srv/codex".to_string())];
+        assert_eq!(Roots::new(home, &vars).codex, Path::new("/srv/codex"));
+    }
+
+    #[test]
+    fn a_folders_claude_account_is_where_resume_looks() {
+        let home = TempDir::new().unwrap();
+        let work = home.path().join(".claude-work");
+        let dir = work.join("projects/-w");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{A}.jsonl")), user(A) + "\n").unwrap();
+        let mut tab = spec(Path::new("/w"), None);
+        tab.provider = Provider::Claude;
+        tab.session = Some(A.into());
+        let vars = [(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            work.to_string_lossy().into_owned(),
+        )];
+        let (launch, _) = for_tab(&tab, &[], &vars, home.path(), false).unwrap();
+        assert_eq!(launch.args, ["--resume", A]);
+        assert!(launch.env.contains(&vars[0]));
+        // Under the default account the same id has no transcript yet.
+        let (launch, _) = for_tab(&tab, &[], &[], home.path(), false).unwrap();
+        assert_eq!(launch.args, ["--session-id", A]);
+    }
+
+    #[test]
+    fn agents_start_resume_and_go_missing() {
+        let home = Path::new("/home/me");
+        let oc = Agent {
+            name: "oc".into(),
+            command: "opencode --model 'big one'".into(),
+            resume: Some("opencode --continue".into()),
+            mark: None,
+        };
+        let bare = Agent {
+            name: "bare".into(),
+            command: "~/bin/bare".into(),
+            resume: None,
+            mark: None,
+        };
+        let agents = [oc, bare];
+        let words = |agent, fresh| {
+            let (launch, session) = for_tab(
+                &spec(Path::new("/w"), Some(agent)),
+                &agents,
+                &[],
+                home,
+                fresh,
+            )
+            .unwrap();
+            assert_eq!(session, None);
+            assert_eq!(launch.cwd, Path::new("/w"));
+            let mut words = vec![launch.program];
+            words.extend(launch.args);
+            words
+        };
+        assert_eq!(words("oc", true), ["opencode", "--model", "big one"]);
+        assert_eq!(words("oc", false), ["opencode", "--continue"]);
+        assert_eq!(words("bare", false), ["/home/me/bin/bare"]);
+        let gone = for_tab(&spec(Path::new("/w"), Some("x")), &agents, &[], home, true);
+        assert!(gone.unwrap_err().starts_with("there is no agent called x"));
+        let shell = for_tab(&spec(Path::new("/w"), None), &agents, &[], home, true).unwrap();
+        assert!(shell.0.args.is_empty());
+    }
 
     fn write_claude(home: &Path, id: &str, lines: &[String]) {
         let dir = home.join(".claude/projects/-home-me-proj");

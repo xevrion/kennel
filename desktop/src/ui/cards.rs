@@ -3,7 +3,6 @@ use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
-use kennel::provider::Provider;
 
 use super::controls::{Kind, TOOLTIP_DELAY, button, icon, key_button, keys, tooltip};
 use super::marks::{self, Shape};
@@ -26,8 +25,12 @@ impl Workspace {
         };
         let id = tab.id;
         let status = Shape::describe(tab);
+        // An agent without a resume command starts over too.
+        let fresh = tab.spec.is_shell()
+            || (tab.spec.agent.as_deref())
+                .is_some_and(|name| self.kennel.agent(name).is_none_or(|a| a.resume.is_none()));
         let action = match &tab.status {
-            Status::Exited { .. } if tab.spec.provider == Provider::Shell => "start again",
+            Status::Exited { .. } if fresh => "start again",
             Status::Exited { .. } => "resume",
             Status::Failed(_) => "try again",
             _ => "wake",
@@ -98,8 +101,8 @@ impl Workspace {
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(t.text_muted)
-                    .child(marks::provider(tab.spec.provider, t.text_muted))
-                    .child(tab.spec.provider.label()),
+                    .child(marks::tab(&tab.spec, &self.kennel.agents, t.text_muted))
+                    .child(tab.spec.label().to_string()),
             )
             .when_some(detail, |el, detail| {
                 el.child(div().mt(px(20.)).child(detail))

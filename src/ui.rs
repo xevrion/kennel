@@ -3,6 +3,7 @@ use std::time::SystemTime;
 use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
+use kennel::state::TabSpec;
 use kennel::term::Activity;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
@@ -161,7 +162,7 @@ fn sidebar(frame: &mut Frame, app: &App, area: Rect) {
             buf,
             mark_x,
             y,
-            tab.spec.provider.mark(),
+            mark(&tab.spec),
             1,
             if active { text() } else { muted() },
         );
@@ -303,12 +304,21 @@ fn pane_view(frame: &mut Frame, app: &App, pane: Rect) {
             }
         }
         Status::Running(_) => {
-            let line = format!("{}  starting {}", spinner(app), tab.spec.provider.label());
+            let line = format!("{}  starting {}", spinner(app), tab.spec.label());
             let y = pane.y + pane.height / 2;
             let x = pane.x + pane.width.saturating_sub(line.width() as u16) / 2;
             put(frame.buffer_mut(), x, y, &line, pane.width, muted());
         }
         _ => card(frame.buffer_mut(), app, tab, pane),
+    }
+}
+
+// A custom agent's tab (see kennel::agents) gets one plain mark here; the
+// desktop app draws each agent's own.
+fn mark(spec: &TabSpec) -> &'static str {
+    match spec.agent {
+        Some(_) => "*",
+        None => spec.provider.mark(),
     }
 }
 
@@ -342,7 +352,7 @@ fn card(buf: &mut Buffer, app: &App, tab: &Tab, pane: Rect) {
     };
     let x = pane.x + pane.width.saturating_sub(w) / 2;
     let width = usize::from(w);
-    let provider = format!("{} {}", tab.spec.provider.mark(), tab.spec.provider.label());
+    let provider = format!("{} {}", mark(&tab.spec), tab.spec.label());
     let mut rows: Vec<(String, Style)> = vec![
         (fit(&tab.name(), width), strong()),
         (fit(&tilde(&tab.spec.cwd, &app.home), width), muted()),
@@ -745,6 +755,7 @@ mod tests {
                 provider: Provider::Shell,
                 session: None,
                 folder: None,
+                agent: None,
             };
             app.tabs.push(Tab::new(100 + i as u64, spec));
         }

@@ -2,10 +2,12 @@ use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::agents::{self, Agent, Program};
 use kennel::paths::tilde;
-use kennel::provider::Provider;
 
-use super::controls::{Kind, dialog_title, icon, key_button, keys};
+use super::controls::{
+    Kind, TOOLTIP_DELAY, dialog_title, icon, icon_button, key_button, keys, tooltip,
+};
 use super::marks;
 use super::theme::{self, MONO, Tokens};
 use super::workspace::{SidebarMode, Workspace};
@@ -20,7 +22,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
-        let prefs = self.prefs;
+        let prefs = self.prefs.clone();
         let shown = self.sidebar_mode(window) != SidebarMode::Hidden;
         let file = tilde(
             &self.kennel.state_dir().join("desktop.json"),
@@ -72,26 +74,33 @@ impl Workspace {
                             this.set_font_size(this.prefs.font_size() + 1., cx)
                         })),
                 );
-        let providers = segments(
-            Provider::ALL.map(|provider| {
-                let chosen = provider == prefs.provider;
+        let default = self.default_program();
+        let agents = &self.kennel.agents;
+        let programs: Vec<Stateful<Div>> = Program::all(agents)
+            .into_iter()
+            .enumerate()
+            .map(|(i, program)| {
+                let chosen = program == default;
                 let color = if chosen { t.text_primary } else { t.text_muted };
-                let mark = marks::provider(provider, color).into_any_element();
-                segment(
-                    ("provider", provider as usize),
-                    provider.label(),
-                    Some(mark),
-                    chosen,
-                    &t,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.prefs.provider = provider;
-                    this.save_prefs();
-                    cx.notify();
-                }))
-            }),
-            &t,
-        );
+                let mark = marks::program(&program, agents, color).into_any_element();
+                let label = program.label().to_string();
+                segment(("program", i), label, Some(mark), chosen, &t).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        match &program {
+                            Program::Builtin(provider) => {
+                                this.prefs.provider = *provider;
+                                this.prefs.agent = None;
+                            }
+                            Program::Agent(name) => this.prefs.agent = Some(name.clone()),
+                        }
+                        this.save_prefs();
+                        cx.notify();
+                    },
+                ))
+            })
+            .collect();
+        let providers = segments(programs, &t);
+        let agents_section = self.render_agents(&t, cx);
         let sidebar = switch("sidebar-switch", shown, &t)
             .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar(!shown, cx)));
         let confirm = switch("confirm-switch", prefs.confirm_close, &t).on_click(cx.listener(
@@ -115,12 +124,11 @@ impl Workspace {
             }),
         );
 
-        let body = div()
-            .id("settings")
+        let page = div()
             .flex()
             .flex_col()
+            .flex_none()
             .p(px(20.))
-            .overflow_y_scroll()
             .child(dialog_title("settings"))
             .child(setting("theme", None, themes, &t).mt(px(12.)))
             .child(setting(
@@ -153,7 +161,17 @@ impl Workspace {
                 Some(muted("or when it waits on you. click to jump to it", &t)),
                 notify.into_any_element(),
                 &t,
-            ));
+            ))
+            .child(agents_section);
+        // The page scrolls under the footer once your agents make it taller
+        // than the dialog may grow; the page itself never shrinks its rows.
+        let body = div()
+            .id("settings")
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(page);
         let footer = div()
             .flex()
             .items_center()
@@ -179,10 +197,150 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
+            .min_h_0()
             .child(body)
-            .child(footer)
+            .child(footer.flex_none())
             .into_any_element()
     }
+}
+
+impl Workspace {
+    // Your agents, each with a remove button, then the presets not added
+    // yet and a way to add your own. Changes save to agents.json at once.
+    fn render_agents(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+        let file = tilde(
+            &self.kennel.state_dir().join("agents.json"),
+            &self.kennel.home,
+        );
+        let agents = &self.kennel.agents;
+        let rows = agents.iter().enumerate().map(|(i, agent)| {
+            let name = agent.name.clone();
+            let remove = icon_button(("agent-remove", i), IconName::Close.path(), t)
+                .tooltip(tooltip("remove", None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(cx.listener(move |this, _, _, cx| this.remove_agent(&name, cx)));
+            let commands = match &agent.resume {
+                Some(resume) => format!("{}  ·  {resume}", agent.command),
+                None => agent.command.clone(),
+            };
+            let program = Program::Agent(agent.name.clone());
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .h(px(32.))
+                .child(marks::program(&program, agents, t.text_secondary))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(t.text_primary)
+                        .child(agent.name.clone()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(MONO)
+                        .text_size(px(12.))
+                        .text_color(t.text_muted)
+                        .child(commands),
+                )
+                .child(remove)
+        });
+        let presets: Vec<Stateful<Div>> = agents::presets()
+            .into_iter()
+            .filter(|p| self.kennel.agent(&p.name).is_none())
+            .enumerate()
+            .map(|(i, preset)| {
+                let mark = marks::program(
+                    &Program::Agent(preset.name.clone()),
+                    std::slice::from_ref(&preset),
+                    t.text_secondary,
+                );
+                chip(("preset", i), preset.name.clone(), Some(mark), t)
+                    .on_click(cx.listener(move |this, _, _, cx| this.add_agent(preset.clone(), cx)))
+            })
+            .collect();
+        let own = chip("agent-own", "your own...".into(), None, t)
+            .on_click(cx.listener(|this, _, window, cx| this.open_agent_form(window, cx)));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .pt(px(16.))
+            .child(div().text_color(t.text_primary).child("agents"))
+            .child(muted_text(
+                format!("any coding CLI in a tab. saved in {file}"),
+                t,
+            ))
+            .child(div().mt(px(4.)).flex().flex_col().children(rows))
+            .child(
+                div()
+                    .mt(px(6.))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(t.text_muted)
+                            .child("add"),
+                    )
+                    .children(presets)
+                    .child(own),
+            )
+    }
+
+    pub(super) fn add_agent(&mut self, agent: Agent, cx: &mut Context<Workspace>) {
+        let name = agent.name.clone();
+        match self.kennel.add_agent(agent) {
+            Ok(()) => self.toast(format!("added {name}"), false, cx),
+            Err(err) => self.toast(err, true, cx),
+        }
+        cx.notify();
+    }
+
+    fn remove_agent(&mut self, name: &str, cx: &mut Context<Workspace>) {
+        if let Err(err) = self.kennel.remove_agent(name) {
+            self.toast(format!("could not save agents: {err}"), true, cx);
+        }
+        if self.prefs.agent.as_deref() == Some(name) {
+            self.prefs.agent = None;
+            self.save_prefs();
+        }
+        cx.notify();
+    }
+}
+
+// A small button in a row that wraps: a preset to add.
+fn chip(id: impl Into<ElementId>, label: String, mark: Option<Div>, t: &Tokens) -> Stateful<Div> {
+    let hover = t.hover;
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .h(px(26.))
+        .px(px(8.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(t.border)
+        .text_size(px(12.))
+        .text_color(t.text_secondary)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .children(mark)
+        .child(label)
+}
+
+fn muted_text(text: String, t: &Tokens) -> Div {
+    div()
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(t.text_muted)
+        .child(text)
 }
 
 // A label on the left, its control on the right, a hint under the label.
@@ -228,11 +386,12 @@ fn keys_hint(t: &Tokens) -> Div {
         .child(keys("ctrl+0", t))
 }
 
-fn segments<const N: usize>(items: [Stateful<Div>; N], t: &Tokens) -> AnyElement {
+// Wraps onto more rows once your agents make it wider than the room.
+fn segments(items: impl IntoIterator<Item = Stateful<Div>>, t: &Tokens) -> AnyElement {
     div()
         .flex()
-        .flex_none()
-        .h(px(30.))
+        .flex_wrap()
+        .max_w(px(330.))
         .p(px(2.))
         .gap(px(2.))
         .rounded(px(6.))
@@ -245,7 +404,7 @@ fn segments<const N: usize>(items: [Stateful<Div>; N], t: &Tokens) -> AnyElement
 
 fn segment(
     id: impl Into<ElementId>,
-    label: &'static str,
+    label: impl Into<SharedString>,
     mark: Option<AnyElement>,
     chosen: bool,
     t: &Tokens,
@@ -254,6 +413,7 @@ fn segment(
     div()
         .id(id)
         .flex()
+        .h(px(24.))
         .items_center()
         .justify_center()
         .gap(px(6.))
@@ -267,7 +427,7 @@ fn segment(
         })
         .when(!chosen, |el| el.hover(move |s| s.bg(hover)))
         .children(mark)
-        .child(label)
+        .child(label.into())
 }
 
 fn step_button(id: &'static str, path: SharedString, enabled: bool, t: &Tokens) -> Stateful<Div> {

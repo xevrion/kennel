@@ -235,7 +235,7 @@ impl Workspace {
             Some(input) => rename_input(input, 13., &t),
             None => name_label(tab, active, name_room, &t),
         };
-        let provider = tab.spec.provider;
+        let mark = marks::tab(&tab.spec, &self.kennel.agents, t.text_muted);
         let shape = Shape::of(tab);
         let close = div()
             .id(("row-close", id))
@@ -279,10 +279,7 @@ impl Workspace {
                     .h(px(18.))
                     .child(marks::status(shape, &t))
                     .child(name)
-                    .child(
-                        marks::provider(provider, t.text_muted)
-                            .group_hover(group, |s| s.invisible()),
-                    ),
+                    .child(mark.group_hover(group, |s| s.invisible())),
             )
             .child(
                 div()

@@ -1,4 +1,5 @@
 use gpui_kit::*;
+use kennel::agents::Program;
 
 use super::confirm::ConfirmDialog;
 use super::new_tab::NewTab as NewTabDialog;
@@ -58,8 +59,17 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        dialog.provider = self.prefs.provider;
+        dialog.program = self.default_program();
         self.open_overlay(Overlay::NewTab(dialog), window, cx);
+    }
+
+    // The settings' choice, or claude's default when it names an agent
+    // that is gone.
+    pub(super) fn default_program(&self) -> Program {
+        match &self.prefs.agent {
+            Some(name) if self.kennel.agent(name).is_some() => Program::Agent(name.clone()),
+            _ => Program::Builtin(self.prefs.provider),
+        }
     }
 
     pub(super) fn new_folder(
@@ -364,7 +374,7 @@ impl Workspace {
 
     fn move_selection(&mut self, step: isize, cx: &mut Context<Workspace>) {
         match &mut self.overlay {
-            Some(Overlay::NewTab(dialog)) => dialog.step(step, cx),
+            Some(Overlay::NewTab(dialog)) => dialog.step(step, &self.kennel.agents, cx),
             Some(Overlay::Picker(picker)) => picker.step(step),
             Some(Overlay::Switcher(switcher)) => switcher.step(step),
             Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel),
@@ -379,10 +389,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
-            dialog.complete(&self.kennel.home, window, cx);
-            cx.notify();
+        match &mut self.overlay {
+            Some(Overlay::NewTab(dialog)) => dialog.complete(&self.kennel.home, window, cx),
+            Some(Overlay::Agent(form)) => form.next_field(window, cx),
+            _ => return,
         }
+        cx.notify();
     }
 
     pub(super) fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -401,6 +413,8 @@ impl Workspace {
             }
             Some(Overlay::Menu(menu)) => self.activate_menu(menu, window, cx),
             Some(Overlay::Help | Overlay::Settings) => self.close_overlay(window, cx),
+            Some(Overlay::Agent(form)) => self.submit_agent(form, window, cx),
+            Some(Overlay::Env(form)) => self.submit_env(form, window, cx),
             None => {}
         }
     }
@@ -416,6 +430,10 @@ impl Workspace {
         {
             let query = picker.query.clone();
             query.update(cx, |query, cx| query.set_value("", window, cx));
+            return;
+        }
+        if let Some(Overlay::Agent(_)) = &self.overlay {
+            self.open_overlay(Overlay::Settings, window, cx);
             return;
         }
         self.close_overlay(window, cx);

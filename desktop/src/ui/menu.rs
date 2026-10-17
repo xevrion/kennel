@@ -3,7 +3,6 @@ use std::time::Duration;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::launch;
-use kennel::provider::Provider;
 use kennel::text::fit;
 
 use super::tab_row::Renaming;
@@ -28,6 +27,7 @@ enum Item {
     CopyResume,
     Close,
     NewTabHere,
+    Environment,
     Fold,
     Unfold,
     FolderUp,
@@ -52,6 +52,7 @@ impl Item {
             Item::CopyResume => "copy resume command".into(),
             Item::Close => "close tab".into(),
             Item::NewTabHere => "new tab in this folder".into(),
+            Item::Environment => "folder environment...".into(),
             Item::Fold => "collapse".into(),
             Item::Unfold => "expand".into(),
             Item::DeleteFolder => "delete folder".into(),
@@ -110,8 +111,13 @@ fn tab_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
         Some((Item::OpenFolder, tab.spec.cwd.is_dir())),
         Some((Item::CopyPath, true)),
     ]);
-    // A shell has no session to resume, ever.
-    if tab.spec.provider != Provider::Shell {
+    // A shell has no session to resume, ever, and an agent only with a
+    // resume command.
+    let resumes = match &tab.spec.agent {
+        Some(name) => kennel.agent(name).is_some_and(|a| a.resume.is_some()),
+        None => !tab.spec.is_shell(),
+    };
+    if resumes {
         entries.push(Some((Item::CopyResume, true)));
     }
     entries.extend([None, Some((Item::Close, true))]);
@@ -127,6 +133,7 @@ fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     vec![
         Some((Item::Rename, true)),
         Some((Item::NewTabHere, true)),
+        Some((Item::Environment, true)),
         Some((fold, true)),
         Some((Item::FolderUp, index > 0)),
         Some((Item::FolderDown, index + 1 < kennel.folders.len())),
@@ -279,6 +286,7 @@ impl Workspace {
         match item {
             Item::Rename => self.start_rename(Renaming::Folder(id), window, cx),
             Item::NewTabHere => self.open_new_tab_in(id, window, cx),
+            Item::Environment => self.open_env(id, window, cx),
             Item::Fold | Item::Unfold => {
                 self.kennel.toggle_folder(&id);
                 self.save(cx);
@@ -310,18 +318,23 @@ impl Workspace {
         cx.notify();
     }
 
-    // What you would type in another terminal to get this session back.
+    // What you would type in another terminal to get this session back,
+    // with the folder's variables in front.
     fn resume_command(&self, index: usize) -> String {
         let spec = &self.kennel.tabs[index].spec;
-        let (launch, _) = launch::resume(
-            spec.provider,
-            &spec.cwd,
-            spec.session.as_deref(),
-            &self.kennel.home,
-        );
-        let mut words = vec![launch.program];
-        words.extend(launch.args);
-        let command: Vec<String> = words.iter().map(|w| quote(w)).collect();
+        let vars = self.kennel.vars(spec.folder.as_deref());
+        let Ok((launch, _)) =
+            launch::for_tab(spec, &self.kennel.agents, &vars, &self.kennel.home, false)
+        else {
+            return String::new();
+        };
+        let mut words: Vec<String> = vars
+            .iter()
+            .map(|(k, v)| format!("{k}={}", quote(v)))
+            .collect();
+        words.push(quote(&launch.program));
+        words.extend(launch.args.iter().map(|w| quote(w)));
+        let command = words;
         format!(
             "cd {} && {}",
             quote(&spec.cwd.to_string_lossy()),

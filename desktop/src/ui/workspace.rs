@@ -6,6 +6,7 @@ use gpui_kit::*;
 use kennel::sessions::Session;
 
 use super::confirm::ConfirmDialog;
+use super::forms::{AgentForm, EnvForm};
 use super::marks::{SPIN_STEP, Shape};
 use super::menu::Menu;
 use super::motion::Motion;
@@ -33,6 +34,10 @@ pub enum Overlay {
     Help,
     Menu(Menu),
     Settings,
+    // Adding your own agent, from the settings.
+    Agent(AgentForm),
+    // A folder's environment, from its menu.
+    Env(EnvForm),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -340,7 +345,7 @@ impl Workspace {
             sidebar: self.sidebar.pinned,
             window_width: self.window_size.width.into(),
             window_height: self.window_size.height.into(),
-            ..self.prefs
+            ..self.prefs.clone()
         };
         let _ = prefs::save(self.kennel.state_dir(), &prefs);
     }
@@ -452,6 +457,8 @@ impl Workspace {
             Overlay::NewTab(dialog) => dialog.input.focus_handle(cx),
             Overlay::Picker(picker) => picker.query.focus_handle(cx),
             Overlay::Switcher(switcher) => switcher.query.focus_handle(cx),
+            Overlay::Agent(form) => form.focus(cx),
+            Overlay::Env(form) => form.input.focus_handle(cx),
             Overlay::Confirm(_) | Overlay::Help | Overlay::Menu(_) | Overlay::Settings => {
                 self.overlay_focus.clone()
             }

@@ -1,6 +1,5 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::provider::Provider;
 use kennel::sessions::LIVE;
 use kennel::text::fit;
 
@@ -20,6 +19,8 @@ pub struct ConfirmDialog {
 enum Loss {
     Nothing,
     Shell,
+    // A custom agent keeps its sessions its own way; alt+g can't list them.
+    Agent,
     Unsaved,
 }
 
@@ -37,8 +38,9 @@ impl ConfirmDialog {
         let yes_focused = !matches!(kind, Confirm::OpenLive(_));
         let loses = match &kind {
             Confirm::Close(id) => match kennel.by_id(*id) {
-                Some(tab) if tab.spec.provider == Provider::Shell => Loss::Shell,
-                Some(tab) if !tab.saved(&kennel.home) => Loss::Unsaved,
+                Some(tab) if tab.spec.is_shell() => Loss::Shell,
+                Some(tab) if tab.spec.agent.is_some() => Loss::Agent,
+                Some(tab) if !tab.saved(&kennel.roots(tab.spec.folder.as_deref())) => Loss::Unsaved,
                 _ => Loss::Nothing,
             },
             _ => Loss::Nothing,
@@ -69,6 +71,7 @@ impl ConfirmDialog {
                 let body = match self.loses {
                     Loss::Nothing => "the session stays on disk. reopen it any time with alt+g.",
                     Loss::Shell => "the shell and anything running in it stop.",
+                    Loss::Agent => "the agent stops. its history stays wherever it keeps it.",
                     Loss::Unsaved => {
                         "nothing was sent in this session yet, so there is nothing to reopen."
                     }

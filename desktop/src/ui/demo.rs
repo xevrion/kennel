@@ -1,6 +1,7 @@
 use std::time::SystemTime;
 
 use gpui_kit::*;
+use kennel::agents::{self, Program};
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::term::Activity;
@@ -157,6 +158,61 @@ impl Workspace {
                     self.start_rename(Renaming::Folder(id), window, cx);
                 }
             }
+            // presets=opencode:gemini adds those presets to agents.json.
+            "presets" => {
+                for name in arg.split(':') {
+                    if let Some(preset) = agents::presets().into_iter().find(|p| p.name == name) {
+                        self.add_agent(preset, cx);
+                    }
+                }
+            }
+            // program=N picks the Nth program in the new tab dialog.
+            "program" => {
+                let all = Program::all(&self.kennel.agents);
+                if let (Some(Overlay::NewTab(dialog)), Some(program)) = (
+                    &mut self.overlay,
+                    arg.parse::<usize>().ok().and_then(|i| all.get(i)),
+                ) {
+                    dialog.program = program.clone();
+                }
+            }
+            "agent-form" => self.open_agent_form(window, cx),
+            // agent-field=1:my-cli_--fast fills a field, underscores for spaces.
+            "agent-field" => {
+                if let (Some(Overlay::Agent(form)), Some((field, text))) =
+                    (&self.overlay, arg.split_once(':'))
+                {
+                    let field = field.parse().unwrap_or(0);
+                    form.set(field, &text.replace('_', " "), window, cx);
+                }
+            }
+            "agent-add" => {
+                if let Some(Overlay::Agent(form)) = self.overlay.take() {
+                    self.submit_agent(form, window, cx);
+                }
+            }
+            // env=0 opens the first folder's environment dialog.
+            "env" => {
+                if let Some(id) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.folders.get(i))
+                    .map(|f| f.id.clone())
+                {
+                    self.open_env(id, window, cx);
+                }
+            }
+            // env-text=A=1|B=~/x types lines, | between them.
+            "env-text" => {
+                if let Some(Overlay::Env(form)) = &self.overlay {
+                    form.set(&arg.replace('|', "\n"), window, cx);
+                }
+            }
+            "env-save" => {
+                if let Some(Overlay::Env(form)) = self.overlay.take() {
+                    self.submit_env(form, window, cx);
+                }
+            }
             "toast" => self.toast(arg.replace('_', " "), false, cx),
             "error" => self.toast(arg.replace('_', " "), true, cx),
             // Later than the window's own first appearance report.
@@ -232,5 +288,6 @@ fn fake_session() -> Session {
         cwd: "/tmp".into(),
         title: "T3code missing sessions".into(),
         modified: SystemTime::now(),
+        config: "/tmp/.claude".into(),
     }
 }
