@@ -8,7 +8,7 @@ use kennel::launch::Launch;
 use kennel::paths::{expand_home, tilde};
 use kennel::provider::Provider;
 
-use super::controls::{Tone, keycap, popover_surface, progress};
+use super::controls::{TOOLTIP_DELAY, Tone, icon, keycap, popover_surface, progress, tooltip};
 use super::menu::Leaving;
 use super::style::{H_MENU_ITEM, R_SM, S2, S4, S6, S8, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
@@ -365,17 +365,53 @@ impl Workspace {
                         this.sleep_idle_tabs(window, cx);
                     }))
             });
-        rows.extend([
-            figure(
-                &match running {
-                    1 => "1 running tab".to_string(),
-                    n => format!("{n} running tabs"),
-                },
-                procs::size(agents),
-                t,
-            ),
-            sleep.into_any_element(),
-        ]);
+        // The running tabs are a way to them: the quick switcher, which
+        // lists every tab with its state.
+        let name = match running {
+            1 => "1 running tab".to_string(),
+            n => format!("{n} running tabs"),
+        };
+        let tabs = div()
+            .id("usage-tabs")
+            .flex()
+            .items_center()
+            .gap(px(S8))
+            .h(px(H_MENU_ITEM))
+            .mx(px(-S8))
+            .my(px(-S6))
+            .px(px(S8))
+            .rounded(px(R_SM))
+            // The chevron follows the words, so the figure stays in line
+            // with the one above it.
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .items_center()
+                    .gap(px(S4))
+                    .typ(Type::Small)
+                    .text_color(t.text_secondary)
+                    .child(name)
+                    .child(icon("icons/chevron-right.svg", 12., t.text_muted)),
+            )
+            .child(
+                div()
+                    .typ(Type::Mono)
+                    .text_color(t.text_primary)
+                    .child(procs::size(agents)),
+            )
+            .when(live, |el| {
+                el.cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(pressed))
+                    .tooltip(tooltip("go to a tab", Some("ctrl+shift+k")))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.close_overlay(window, cx);
+                        this.open_switcher(window, cx);
+                    }))
+            });
+        rows.extend([tabs.into_any_element(), sleep.into_any_element()]);
         section("memory", None, None, rows, t)
     }
 }
