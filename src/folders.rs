@@ -1,7 +1,8 @@
 //! Folders group tabs in the sidebar. Pinned tabs come first, then the
-//! folders in their own order, and the tabs in no folder follow them. The tab list is kept in that
-//! same order, so a folder's tabs always sit next to each other and the next
-//! and previous tab keys walk the sidebar from top to bottom.
+//! folders in their own order, and the tabs in no folder follow them. The
+//! tab list is kept in that same order, so a folder's tabs always sit next
+//! to each other and the next and previous tab keys walk the sidebar from
+//! top to bottom.
 
 use std::collections::BTreeMap;
 use std::path::Path;
