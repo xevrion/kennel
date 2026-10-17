@@ -21,6 +21,9 @@ pub const GRACE: i64 = 30;
 const LINES: usize = 14;
 // A limit window at this many percent is used up; the CLIs round.
 const USED_UP: f64 = 99.5;
+// The longest a time without a date can be ahead: the session window is
+// five hours, so a later "tomorrow" is a stale message, not a new limit.
+const ROLLOVER: i64 = 6 * 3600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stall {
@@ -81,7 +84,7 @@ fn waits_itself(line: &str) -> bool {
 // The time after "resets", "reset at" or "try again at" in `text`, read in
 // local time: "3pm", "3:40pm", "3:40 PM", "15:40", optionally after a date
 // ("Oct 20, 2pm", "Oct 20th, 2026 3:40 PM"). A time without a date that has
-// passed today is tomorrow's.
+// passed today is tomorrow's, if that is a few hours away.
 pub fn reset_time(text: &str, now: i64) -> Option<i64> {
     let lower = text.to_lowercase();
     let after = ["resets at ", "reset at ", "resets ", "try again at "]
@@ -131,11 +134,14 @@ pub fn reset_time(text: &str, now: i64) -> Option<i64> {
         }
         None => {
             let at = to_unix(today.year, today.month, today.day, hour, minute)?;
-            if at <= now - 60 {
-                to_unix(today.year, today.month, today.day + 1, hour, minute)
-            } else {
-                Some(at)
+            if at > now - 60 {
+                return Some(at);
             }
+            // Passed today, it is tomorrow's only when that is within a
+            // session window ("resets 2am" read at 11pm). Otherwise it is an
+            // old message whose reset has come and gone, and still on screen.
+            let next = to_unix(today.year, today.month, today.day + 1, hour, minute)?;
+            (next - now <= ROLLOVER).then_some(next)
         }
     }
 }
@@ -346,7 +352,11 @@ mod tests {
             read("You've hit your session limit · resets 3pm"),
             at(18, 15, 0)
         );
-        assert_eq!(read("5-hour limit reached ∙ resets 12am"), at(19, 0, 0));
+        let evening = to_unix(2026, 10, 18, 20, 0).unwrap();
+        assert_eq!(
+            reset_time("5-hour limit reached ∙ resets 12am", evening),
+            at(19, 0, 0)
+        );
         assert_eq!(
             read("You've hit your weekly limit · resets Oct 20, 2pm (Europe/Berlin)"),
             at(20, 14, 0)
@@ -360,8 +370,11 @@ mod tests {
             at(21, 9, 5)
         );
         assert_eq!(read("Your limit will reset at 15:40."), at(18, 15, 40));
-        // Earlier today means tomorrow.
-        assert_eq!(read("resets 9am"), at(19, 9, 0));
+        // Earlier today is an old message, unless tomorrow is a few hours
+        // off: "resets 2am" late in the evening.
+        assert_eq!(read("resets 9am"), None);
+        let late = to_unix(2026, 10, 18, 23, 0).unwrap();
+        assert_eq!(reset_time("resets 2am", late), at(19, 2, 0));
         assert_eq!(read("resets soon"), None);
         assert_eq!(read("resets 13pm"), None);
         assert_eq!(read("nothing here"), None);
@@ -390,6 +403,14 @@ mod tests {
         // An old message whose time has passed says when, not that.
         let old = lines(&["You've hit your usage limit. try again at Oct 17th, 2026 3:40 PM."]);
         assert_eq!(read_screen(&old, now), Seen::Limit(None));
+        // So does one without a date: hit at 9, reset at 11:40, read at noon
+        // after a short turn you started by hand.
+        let stale = lines(&[
+            "  ⎿  You've hit your session limit · resets 11:40am",
+            "> continue",
+            "  ⎿  done",
+        ]);
+        assert_eq!(read_screen(&stale, now), Seen::Limit(None));
     }
 
     #[test]
