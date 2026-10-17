@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 
@@ -417,28 +418,33 @@ pub enum Activity {
     Blocked,
 }
 
-// Claude and codex report what they are doing with OSC 7501 ("state=working"
-// and so on); claude only does it after the terminal answers its "?" probe.
-pub fn activity(bytes: &[u8]) -> Option<Activity> {
-    let mut last = None;
+// Claude and codex report what they are doing with OSC 7501
+// ("state=working:app=claude-code" and so on); claude only does it after the
+// terminal answers its "?" probe. Each report is (state, id): claude keeps
+// one status per id, its own turn without one and one for each background
+// agent, and sends "state=clear:id=X" when that one is gone. Only reports
+// that have their terminator are read; the rest waits in ActivityScan's carry.
+fn reports(bytes: &[u8]) -> Vec<(String, String)> {
+    let mut found = Vec::new();
     let mut rest = bytes;
     while let Some(i) = find(rest, b"\x1b]7501;") {
         rest = &rest[i + 7..];
-        let end = rest
-            .iter()
-            .position(|&b| b == 0x07 || b == 0x1b)
-            .unwrap_or(rest.len());
+        let bel = rest.iter().position(|&b| b == 0x07);
+        let st = find(rest, b"\x1b\\");
+        let Some(end) = bel.into_iter().chain(st).min() else {
+            break;
+        };
         let body = String::from_utf8_lossy(&rest[..end]);
-        for field in body.split(':') {
-            last = match field {
-                "state=working" => Some(Activity::Working),
-                "state=blocked" => Some(Activity::Blocked),
-                "state=idle" | "state=clear" => Some(Activity::Idle),
-                _ => last,
-            };
-        }
+        let field = |key: &str| {
+            body.split(':')
+                .find_map(|f| f.strip_prefix(key))
+                .unwrap_or_default()
+                .to_string()
+        };
+        found.push((field("state="), field("id=")));
+        rest = &rest[end..];
     }
-    last
+    found
 }
 
 // A link on screen and the cells it covers: (row, first col, last col) for
@@ -522,22 +528,55 @@ fn ends_url(c: char) -> bool {
 // of claude's short status reports.
 const CARRY_MAX: usize = 256;
 
-// activity() for a stream read in chunks. The pty hands output over in
-// whatever pieces it likes, and a status report cut in two would be missed:
-// a missed "idle" leaves the tab spinning forever. The unfinished tail of each
-// chunk is kept and read again with the next one.
+// What a program in a tab says it is doing, read from its output as it
+// arrives. The pty hands output over in whatever pieces it likes, so the
+// unfinished tail of each chunk is kept and read again with the next one: a
+// report cut in two must neither be missed nor read half way.
 #[derive(Default)]
 pub struct ActivityScan {
     carry: Vec<u8>,
+    // Each id's last state; "" is the program's own.
+    states: BTreeMap<String, Activity>,
 }
 
 impl ActivityScan {
+    // The tab's activity after this output, when it held any report.
     pub fn feed(&mut self, bytes: &[u8]) -> Option<Activity> {
         let mut data = std::mem::take(&mut self.carry);
         data.extend_from_slice(bytes);
-        let found = activity(&data);
+        let found = reports(&data);
         self.carry = unfinished(&data).to_vec();
-        found
+        for (state, id) in &found {
+            let activity = match state.as_str() {
+                "working" => Activity::Working,
+                "blocked" => Activity::Blocked,
+                "idle" => Activity::Idle,
+                "clear" if id.is_empty() => {
+                    self.states.clear();
+                    continue;
+                }
+                "clear" => {
+                    self.states.remove(id);
+                    continue;
+                }
+                _ => continue,
+            };
+            self.states.insert(id.clone(), activity);
+        }
+        (!found.is_empty()).then(|| self.overall())
+    }
+
+    // Waiting on you beats working, which beats idle: a finished turn with a
+    // background agent still going is still working.
+    fn overall(&self) -> Activity {
+        let any = |a: Activity| self.states.values().any(|&s| s == a);
+        if any(Activity::Blocked) {
+            Activity::Blocked
+        } else if any(Activity::Working) {
+            Activity::Working
+        } else {
+            Activity::Idle
+        }
     }
 }
 
@@ -629,6 +668,44 @@ mod tests {
         assert_eq!(s.feed(b"\x1b[14t", &COLORS), b"\x1b[4;384;640t");
         s.set_cell_px(9, 19);
         assert_eq!(s.feed(b"\x1b[14t", &COLORS), b"\x1b[4;456;720t");
+    }
+
+    fn activity(bytes: &[u8]) -> Option<Activity> {
+        ActivityScan::default().feed(bytes)
+    }
+
+    #[test]
+    fn background_agents_keep_a_finished_turn_working() {
+        let mut scan = ActivityScan::default();
+        let report = |body: &str| format!("\x1b]7501;{body}\x07").into_bytes();
+        scan.feed(&report("state=working:app=claude-code"));
+        scan.feed(&report("state=working:app=claude-code:id=agent-1"));
+        assert_eq!(
+            scan.feed(&report("state=idle:app=claude-code")),
+            Some(Activity::Working)
+        );
+        assert_eq!(
+            scan.feed(&report("state=blocked:app=claude-code:id=agent-2")),
+            Some(Activity::Blocked)
+        );
+        scan.feed(&report("state=clear:id=agent-2"));
+        assert_eq!(
+            scan.feed(&report("state=clear:id=agent-1")),
+            Some(Activity::Idle)
+        );
+        scan.feed(&report("state=working:id=agent-3"));
+        assert_eq!(scan.feed(&report("state=clear")), Some(Activity::Idle));
+    }
+
+    #[test]
+    fn a_report_cut_inside_its_id_is_read_once_whole() {
+        let mut scan = ActivityScan::default();
+        assert_eq!(scan.feed(b"\x1b]7501;state=working:id=ab"), None);
+        assert_eq!(scan.feed(b"c\x07"), Some(Activity::Working));
+        assert_eq!(
+            scan.feed(b"\x1b]7501;state=clear:id=abc\x07"),
+            Some(Activity::Idle)
+        );
     }
 
     #[test]
