@@ -6,7 +6,7 @@ kennel as a native desktop app. It is the same sidebar of named tabs as the TUI,
 
 `packaging/install.sh` builds the app and installs it for your user, with an icon and an app menu entry: `~/.local/bin/kennel-desktop`, `~/.local/share/applications/kennel.desktop` and the icon in `~/.local/share/icons/hicolor`. No sudo. `packaging/uninstall.sh` takes it out again and leaves your tabs alone.
 
-To hand it to someone without Rust, `packaging/package.sh` makes `dist/kennel-desktop-<version>-linux-x86_64.tar.gz`: they unpack it and run `./install.sh`. The script prints the oldest glibc the build runs on (2.39 when built on Fedora 43, so Ubuntu 24.04 and newer).
+To hand it to someone without Rust, `packaging/package.sh` makes `dist/kennel-desktop-<version>-linux-x86_64.tar.xz` (about 20 MB): they unpack it with `tar xf` and run `./install.sh`. The script prints the oldest glibc the build runs on (2.39 when built on Fedora 43, so Ubuntu 24.04 and newer).
 
 ## Run
 
@@ -97,6 +97,41 @@ A sleeping tab gives all of that back, and waking it resumes the same session. S
 - its processes could be read (if not, kennel doesn't guess), and a new codex tab has found its session id, so waking resumes that session and not your last one.
 
 A tab put to sleep this way says so on its card, for example "slept after 1 h idle, frees 810 MB".
+
+## Numbers
+
+Measured on one laptop (Fedora 43, i7-14700HX, RTX 4060 Laptop on NVIDIA 580), release build from `packaging/package.sh`'s profile, 5 shell tabs running, with `scripts/bench.sh`. The window was on a headless compositor, not a real screen: weston with Xwayland for X11, KWin's virtual output for Wayland. kennel still drew on the NVIDIA GPU there (`nvidia-smi` lists it), but X11 frames reach that compositor through a CPU copy. Other builds were running on the machine at the same time.
+
+Five sessions on each, each timing several starts and then measuring 60 idle seconds:
+
+| | X11 | Wayland |
+|---|---|---|
+| first window (median of each session) | 0.45 to 1.2 s | 0.95 to 1.05 s |
+| memory, kennel and its 5 tabs (PSS) | 157 to 158 MB in the last 3 | 158 to 160 MB in the last 3 |
+| video memory (`nvidia-smi`, last 3) | 84 MiB | 85 MiB |
+| idle CPU, share of one core | 0.9 to 1.2 % | 0.6 to 0.7 % in 4 of 5 |
+
+- **Memory**: the 5 shells add 4 MB; the rest is kennel. Of 128 MB with one tab, about 60 MB is GPU driver libraries and buffers, 18 MB the binary itself, and 40 MB heap and other anonymous memory (terminal grids, scrollback, fonts, some of it the driver's). PSS counts a shared library once across every process using it, and drops when the system is short of memory and pages get reclaimed: the first two sessions, on a machine short of memory, read 127 and 106 MB on X11 and 43 and 152 MB on Wayland. The 43 MB session also used 3.3 % CPU, which looks like GPUI fell back to drawing in software; that is a guess, nothing recorded it. Compare apps on the same machine at the same time.
+- **Idle CPU**: on X11, GPUI (the UI library) wakes about 60 times a second even with nothing to draw; on Wayland it waits for the compositor. kennel itself wakes every 5 seconds to read each tab's memory from `/proc`, and only while the window is on screen.
+- **First window** counts from starting the process until the window maps. On Wayland it is timed from a `WAYLAND_DEBUG` log, which slows startup a little.
+- **Download**: the binary is 55 MB (already stripped; GPUI and the emoji font are most of it), and the release tarball is a 20 MB `.tar.xz`.
+
+To measure on your machine, and against another app:
+
+```sh
+scripts/bench.sh --bin target/desktop/kennel-desktop     # opens its own kennel, yours is left alone
+scripts/bench.sh --other orca                            # start orca first, with 5 terminals open
+scripts/bench.sh --help                                  # what it does, and how
+```
+
+**No network**: kennel opens no network connections. Under `strace -f -e trace=socket,connect` a session that opened settings, the session picker and four shell tabs (one of them from `kennel-desktop open`), then quit with `alt+q`, made only Unix sockets: the X11 display, the D-Bus session bus (portals and notifications), kennel's own socket in its state folder, and the system D-Bus, which the NVIDIA driver connects to. Not one `AF_INET` or `AF_INET6` socket. On Linux the build has no HTTP client: GPUI's is a stub that refuses every request, and the one gpui-kit pulls in is for WebAssembly only. Tabs are another matter: `claude` and `codex` talk to their servers, as they do anywhere. To check it yourself, open only shell tabs in this one:
+
+```sh
+KENNEL_STATE_DIR=$(mktemp -d) strace -f -e trace=socket,connect -o /tmp/kennel.trace kennel-desktop
+grep -c 'socket(AF_INET' /tmp/kennel.trace      # 0
+```
+
+**Your Claude and Codex config**: kennel reads `~/.claude/projects` and `~/.codex/sessions` (or `CLAUDE_CONFIG_DIR` and `CODEX_HOME`) to list sessions and title tabs, and writes nothing there: every file it writes is in its state folder (`tabs.json`, `desktop.json`, `agents.json`, `lock`, `desktop.sock`). The strace session above, with a fake `~/.claude` holding one session, shows the same: it opened that session file to read it, and wrote only in the state folder (plus the GPU driver's shader cache in `~/.cache`).
 
 ## Shared with the TUI
 
