@@ -35,7 +35,8 @@ install -m644 "$desktop/packaging/README.txt" \
     "$desktop/packaging/kennel.desktop" \
     "$desktop/packaging/io.github.xevrion.kennel.metainfo.xml" \
     "$desktop/assets/fonts/NotoColorEmoji-OFL.txt" \
-    "$root/LICENSE" "$root/THIRD_PARTY_LICENSES.md" "$dist/$name/"
+    "$root/LICENSE" "$root/THIRD_PARTY_LICENSES.md" "$root/THIRD_PARTY_NOTICES.txt" \
+    "$dist/$name/"
 # xz, not gzip: the binary is already stripped, and xz -9 packs it into a
 # quarter less (20.4 MB against 26.6 MB for 0.1.0). Every distro's tar
 # unpacks it. Sorted names, root ownership and one timestamp, so the archive

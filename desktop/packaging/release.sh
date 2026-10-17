@@ -56,7 +56,17 @@ for tool in ar tar xz gzip jq objdump rpmbuild sha256sum md5sum; do
     command -v "$tool" >/dev/null || die "needs $tool"
 done
 "$root/scripts/licenses.sh" --check ||
-    die "commit the regenerated THIRD_PARTY_LICENSES.md first"
+    die "commit the regenerated THIRD_PARTY_LICENSES.md and THIRD_PARTY_NOTICES.txt first"
+# Every license the binary is shipped under, as SPDX. The .deb and .rpm take
+# it from here; the PKGBUILDs carry it as a list, which has to match.
+license=$("$root/scripts/licenses.sh" --spdx)
+for pkg in kennel-bin kennel-git; do
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    listed=$(bash -c 'source "$1" && printf "%s AND " "${license[@]}"' _ \
+        "$packaging/aur/$pkg/PKGBUILD")
+    [ "${listed% AND }" = "$license" ] ||
+        die "aur/$pkg/PKGBUILD license=() should list $license"
+done
 
 # One build for every package.
 if [ -z "$bin" ]; then
@@ -98,8 +108,10 @@ for png in "$tree"/icons-png/kennel-*.png; do
 done
 doc=$stage/usr/share/doc/kennel
 install -d "$doc"
-gzip -9n <"$tree/THIRD_PARTY_LICENSES.md" >"$doc/THIRD_PARTY_LICENSES.md.gz"
-chmod 644 "$doc/THIRD_PARTY_LICENSES.md.gz"
+for file in THIRD_PARTY_LICENSES.md THIRD_PARTY_NOTICES.txt; do
+    gzip -9n <"$tree/$file" >"$doc/$file.gz"
+    chmod 644 "$doc/$file.gz"
+done
 # Debian wants every license in one machine-readable copyright file, with
 # each license text indented by a space and blank lines written as " .".
 indent() { sed 's/^$/./; s/^/ /' "$1"; }
@@ -109,12 +121,17 @@ indent() { sed 's/^$/./; s/^/ /' "$1"; }
     echo "Upstream-Contact: https://github.com/xevrion/kennel/issues"
     echo "Source: https://github.com/xevrion/kennel"
     echo "Comment: kennel-desktop also contains the Rust crates listed, with"
-    echo " their licenses, in /usr/share/doc/kennel/THIRD_PARTY_LICENSES.md.gz"
+    echo " their licenses, in /usr/share/doc/kennel/THIRD_PARTY_LICENSES.md.gz."
+    echo " Their license texts and copyright notices are in"
+    echo " /usr/share/doc/kennel/THIRD_PARTY_NOTICES.txt.gz."
     echo
     echo "Files: *"
     echo "Copyright: $(sed -n 's/^Copyright (c) //p' "$tree/LICENSE")"
     echo "License: MIT"
     indent "$tree/LICENSE"
+    echo "Comment: kennel's own code is MIT. The kennel-desktop binary, which"
+    echo " also contains the crates and the font, is distributed under"
+    echo " $license."
     echo
     echo "Files: desktop/assets/fonts/*"
     echo "Copyright: $(grep -m1 '^Copyright' "$tree/NotoColorEmoji-OFL.txt" | sed 's/^Copyright //')"
@@ -165,6 +182,7 @@ rpmbuild -bb --quiet \
     --define "_topdir $work/rpmbuild" \
     --define "_sourcedir $dist" \
     --define "kennel_version $version" \
+    --define "kennel_license $license" \
     --define "dist %{nil}" \
     --define "source_date_epoch_from_changelog 0" \
     "$packaging/rpm/kennel.spec"

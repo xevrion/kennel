@@ -1,6 +1,7 @@
 # Repackages the release tarball (package.sh) as an .rpm for Fedora, RHEL
 # and openSUSE. release.sh runs it as:
-#   rpmbuild -bb --define "kennel_version 0.1.0" --define "_sourcedir dist" kennel.spec
+#   rpmbuild -bb --define "kennel_version 0.1.0" --define "kennel_license MIT AND ..." \
+#       --define "_sourcedir dist" kennel.spec
 # The binary inside is already built and stripped, so there is nothing to
 # compile here. rpm works out the shared libraries it links from the binary;
 # the ones GPUI opens at runtime are listed by hand below.
@@ -14,9 +15,11 @@ Name:           kennel
 Version:        %{kennel_version}
 Release:        1%{?dist}
 Summary:        Named tabs for your Claude Code, Codex and shell sessions
-# kennel is MIT; the bundled emoji font is OFL-1.1. The Rust crates compiled
-# into the binary are listed in THIRD_PARTY_LICENSES.md.
-License:        MIT AND OFL-1.1
+# kennel is MIT and the bundled emoji font OFL-1.1; the Rust crates compiled
+# into the binary add the rest. release.sh passes the whole SPDX expression
+# from `scripts/licenses.sh --spdx`; the crates and their license texts are
+# in THIRD_PARTY_LICENSES.md and THIRD_PARTY_NOTICES.txt.
+License:        %{kennel_license}
 URL:            https://github.com/xevrion/kennel
 Source0:        https://github.com/xevrion/kennel/releases/download/v%{version}/%{tarball}.tar.xz
 ExclusiveArch:  x86_64 aarch64
@@ -54,7 +57,7 @@ for png in icons-png/kennel-*.png; do
 done
 
 %files
-%license LICENSE THIRD_PARTY_LICENSES.md NotoColorEmoji-OFL.txt
+%license LICENSE THIRD_PARTY_LICENSES.md THIRD_PARTY_NOTICES.txt NotoColorEmoji-OFL.txt
 %{_bindir}/kennel-desktop
 %{_datadir}/applications/kennel.desktop
 %{_metainfodir}/io.github.xevrion.kennel.metainfo.xml
