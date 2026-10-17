@@ -179,8 +179,6 @@ pub fn for_tab(
     Ok((launch, session))
 }
 
-// Waking an agent's tab runs its resume command when it has one: kennel
-// has no session id to give it, only the folder.
 // A new claude or codex session that starts on `task`, as its first prompt.
 // Both take the prompt as their last argument and stay interactive. It goes
 // after "--", so a task starting with "-" is not read as an option, and a
@@ -207,6 +205,8 @@ pub fn takes_task(spec: &TabSpec) -> bool {
     spec.agent.is_none() && matches!(spec.provider, Provider::Claude | Provider::Codex)
 }
 
+// Waking an agent's tab runs its resume command when it has one: kennel
+// has no session id to give it, only the folder.
 fn run_agent(agent: &Agent, cwd: &Path, fresh: bool, home: &Path) -> Launch {
     let line = match &agent.resume {
         Some(resume) if !fresh => resume,
