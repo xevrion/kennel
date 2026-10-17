@@ -95,10 +95,13 @@ carrying the files `desktop/packaging/release.sh` makes. Versions are plain
    It needs `rpmbuild`, `jq`, `ar` and `xz`, but not dpkg. The binary runs
    on the glibc it was built against or newer (2.39 from Fedora 43); the
    script prints it. Building inside an older distro reaches more people.
-   Before uploading, try the `.deb` in a throwaway container, for example
-   `podman run --rm -v ./dist:/d:ro,Z ubuntu:24.04` and
-   `apt-get update && apt-get install -y /d/kennel_X.Y.Z_amd64.deb`, and
-   `kennel-desktop --version` inside it.
+   Before uploading, try the `.deb` in a throwaway container:
+
+   ```sh
+   podman run --rm -it -v ./dist:/d:ro,Z ubuntu:24.04 bash
+   # then, inside it:
+   apt-get update && apt-get install -y /d/kennel_X.Y.Z_amd64.deb && kennel-desktop --version
+   ```
 3. **Commit the AUR update.** `release.sh` set `pkgver` and the tarball's
    checksum in `desktop/packaging/aur/kennel-bin/PKGBUILD` and rewrote its
    `.SRCINFO`. Commit both as "Release X.Y.Z".
@@ -123,7 +126,7 @@ carrying the files `desktop/packaging/release.sh` makes. Versions are plain
    cd kennel-bin
    makepkg --printsrcinfo > .SRCINFO   # trust this over the generated one
    makepkg -si && namcap PKGBUILD *.pkg.tar.zst
-   git commit -am "Update to X.Y.Z" && git push
+   git add PKGBUILD .SRCINFO && git commit -m "Update to X.Y.Z" && git push
    ```
 
    Off Arch, `desktop/packaging/aur/srcinfo.sh` writes a `.SRCINFO` from a
