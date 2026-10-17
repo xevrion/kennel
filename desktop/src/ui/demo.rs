@@ -253,6 +253,7 @@ impl Workspace {
                 }
             }
             "busy" => self.demo_activity(),
+            "sleep-idle" => self.sleep_idle_tabs(window, cx),
             "exited" => {
                 if let Some(id) = active {
                     self.kennel

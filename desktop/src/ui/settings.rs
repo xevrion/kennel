@@ -12,7 +12,7 @@ use super::marks;
 use super::theme::{self, MONO, Tokens};
 use super::workspace::{SidebarMode, Workspace};
 use crate::assets;
-use crate::prefs::{FONT_MAX, FONT_MIN, ThemeChoice};
+use crate::prefs::{FONT_MAX, FONT_MIN, SleepAfter, ThemeChoice};
 
 // A few things worth changing, each saved the moment it changes.
 impl Workspace {
@@ -123,6 +123,24 @@ impl Workspace {
                 cx.notify();
             }),
         );
+        let sleep_idle = segments(
+            SleepAfter::ALL.map(|after| {
+                segment(
+                    ("sleep-idle", after as usize),
+                    after.label(),
+                    None,
+                    after == prefs.sleep_idle,
+                    &t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.prefs.sleep_idle = after;
+                    this.save_prefs();
+                    this.sync_meter(window, cx);
+                    cx.notify();
+                }))
+            }),
+            &t,
+        );
 
         let page = div()
             .flex()
@@ -160,6 +178,12 @@ impl Workspace {
                 "notify when a background tab finishes",
                 Some(muted("or when it waits on you. click to jump to it", &t)),
                 notify.into_any_element(),
+                &t,
+            ))
+            .child(setting(
+                "put idle tabs to sleep after",
+                Some(muted("skips the tab you're on and any that are busy", &t)),
+                sleep_idle,
                 &t,
             ))
             .child(agents_section);

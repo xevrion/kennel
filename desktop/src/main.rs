@@ -4,6 +4,7 @@ mod assets;
 mod doorbell;
 mod notify;
 mod prefs;
+mod procs;
 mod pty;
 mod terminal;
 mod ui;

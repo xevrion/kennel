@@ -25,6 +25,7 @@ pub struct Pty {
     master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     exited: Arc<AtomicBool>,
+    pid: Option<u32>,
 }
 
 impl Pty {
@@ -37,6 +38,7 @@ impl Pty {
             .spawn_command(launch.command())
             .map_err(|e| launch::spawn_error(&launch.program, &e.to_string()))?;
         drop(pty.slave);
+        let pid = child.process_id();
 
         let master = pty.master;
         let mut killer = child.clone_killer();
@@ -76,8 +78,15 @@ impl Pty {
             master,
             killer,
             exited,
+            pid,
         };
         Ok((pty, received))
+    }
+
+    // The child's pid, for measuring it. None once it is reaped, when the
+    // number can belong to another process.
+    pub fn pid(&self) -> Option<u32> {
+        self.pid.filter(|_| !self.exited.load(Ordering::Acquire))
     }
 
     pub fn send(&self, bytes: Vec<u8>) {

@@ -1,6 +1,7 @@
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use kennel::provider::Provider;
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,49 @@ impl ThemeChoice {
     }
 }
 
+// How long a tab in the background sits idle before kennel puts it to
+// sleep. Waking resumes the session, so this only gives memory back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SleepAfter {
+    #[default]
+    #[serde(rename = "never")]
+    Never,
+    #[serde(rename = "15m")]
+    Minutes15,
+    #[serde(rename = "1h")]
+    Hour,
+    #[serde(rename = "4h")]
+    Hours4,
+}
+
+impl SleepAfter {
+    pub const ALL: [SleepAfter; 4] = [
+        SleepAfter::Never,
+        SleepAfter::Minutes15,
+        SleepAfter::Hour,
+        SleepAfter::Hours4,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SleepAfter::Never => "never",
+            SleepAfter::Minutes15 => "15 min",
+            SleepAfter::Hour => "1 hour",
+            SleepAfter::Hours4 => "4 hours",
+        }
+    }
+
+    pub fn after(self) -> Option<Duration> {
+        let minutes = match self {
+            SleepAfter::Never => return None,
+            SleepAfter::Minutes15 => 15,
+            SleepAfter::Hour => 60,
+            SleepAfter::Hours4 => 240,
+        };
+        Some(Duration::from_secs(minutes * 60))
+    }
+}
+
 // The window, the sidebar and the settings page, per machine, next to
 // tabs.json. Losing them costs nothing, so a missing or broken file just means
 // defaults, and a field the file lacks gets its default.
@@ -60,6 +104,7 @@ pub struct Prefs {
     // kennel out of sight until it is opened again. Off, closing asks to
     // quit like alt+q.
     pub keep_running: bool,
+    pub sleep_idle: SleepAfter,
 }
 
 impl Default for Prefs {
@@ -76,6 +121,7 @@ impl Default for Prefs {
             confirm_close: true,
             notify: true,
             keep_running: true,
+            sleep_idle: SleepAfter::Never,
         }
     }
 }
@@ -120,15 +166,20 @@ mod tests {
             confirm_close: false,
             notify: false,
             keep_running: false,
+            sleep_idle: SleepAfter::Hour,
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
         assert_eq!(load(tmp.path()), prefs);
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(text.contains(r#""sleep_idle": "1h""#), "{text}");
+        // A file from before the setting existed never sleeps anything.
         fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
         assert_eq!(load(tmp.path()).sidebar_width, 320.);
         assert!(load(tmp.path()).confirm_close);
         assert!(load(tmp.path()).notify);
         assert!(load(tmp.path()).keep_running);
+        assert_eq!(load(tmp.path()).sleep_idle, SleepAfter::Never);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

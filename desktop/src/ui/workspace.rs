@@ -9,6 +9,7 @@ use super::confirm::ConfirmDialog;
 use super::forms::{AgentForm, EnvForm};
 use super::marks::{SPIN_STEP, Shape};
 use super::menu::Menu;
+use super::meter::Meter;
 use super::motion::Motion;
 use super::new_tab::NewTab;
 use super::picker::Picker;
@@ -74,6 +75,7 @@ pub struct Workspace {
     pub(super) shown: notify::Shown,
     // The "kennel is still running" notification while it is up, else 0.
     pub(super) running_note: u32,
+    pub(super) meter: Meter,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -84,8 +86,8 @@ pub struct Workspace {
     looking: Option<Task<()>>,
     spin: Option<Task<()>>,
     _clicks: Task<()>,
-    // The current window's appearance and bounds; each new window
-    // replaces them.
+    // The current window's appearance, visibility and bounds; each new
+    // window replaces them.
     watching_window: Vec<Subscription>,
     _closed: Subscription,
     _quit: Subscription,
@@ -155,6 +157,7 @@ impl Workspace {
             bus: None,
             shown: notify::Shown::default(),
             running_note: 0,
+            meter: Meter::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -179,6 +182,7 @@ impl Workspace {
             None => {}
         }
         workspace.schedule_tick(cx);
+        workspace.sync_meter(window, cx);
         workspace.focus_active(window, cx);
         #[cfg(debug_assertions)]
         workspace.demo(window, cx);
@@ -232,10 +236,16 @@ impl Workspace {
             theme::choose(this.prefs.theme, window.appearance(), cx);
             cx.notify();
         });
+        // Shown again, the memory figures catch up at once.
+        let visibility = cx.observe_window_visibility(window, |this, visibility, window, cx| {
+            if visibility.is_visible() {
+                this.restart_meter(window, cx);
+            }
+        });
         let bounds = cx.observe_window_bounds(window, |this, window, _| {
             this.window_size = window.bounds().size;
         });
-        self.watching_window = vec![appearance, bounds];
+        self.watching_window = vec![appearance, visibility, bounds];
         let entity = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             entity
@@ -638,6 +648,7 @@ impl Workspace {
             .on_action(cx.listener(Self::move_up))
             .on_action(cx.listener(Self::rename_tab))
             .on_action(cx.listener(Self::sleep_tab))
+            .on_action(cx.listener(Self::sleep_idle))
             .on_action(cx.listener(Self::wake_tab))
             .on_action(cx.listener(Self::close_tab))
             .on_action(cx.listener(Self::toggle_sidebar))

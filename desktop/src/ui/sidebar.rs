@@ -431,12 +431,35 @@ impl Workspace {
                     .child("kennel"),
             )
             .when(total > 0, |el| {
+                // What the awake tabs cost, and a click puts the idle ones
+                // to sleep.
+                let memory = self
+                    .memory_summary(cx)
+                    .unwrap_or_else(|| format!("{awake} of {total} awake"));
+                let hover = t.hover;
                 el.child(
                     div()
-                        .mr(px(4.))
+                        .id("awake-count")
+                        .flex()
+                        .items_center()
+                        .h(px(24.))
+                        .px(px(4.))
+                        .rounded(px(4.))
                         .font_family(MONO)
                         .text_size(px(11.))
                         .text_color(t.text_muted)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .tooltip(tooltip(
+                            format!("{memory}. click to sleep idle tabs"),
+                            Some("alt+shift+z"),
+                        ))
+                        .tooltip_show_delay(TOOLTIP_DELAY)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if this.overlay.is_none() {
+                                this.sleep_idle_tabs(window, cx);
+                            }
+                        }))
                         .child(format!("{awake}/{total}")),
                 )
             })

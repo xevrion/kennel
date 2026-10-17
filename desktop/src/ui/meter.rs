@@ -1,0 +1,249 @@
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use gpui_kit::*;
+
+use super::workspace::Workspace;
+use crate::app::{Idle, Slept, Tab};
+use crate::procs::{self, Reading, Sample};
+
+// Memory is read this often while the window shows. Hidden, only sleeping
+// idle tabs still needs readings, and far less often.
+const EVERY: Duration = Duration::from_secs(5);
+const HIDDEN_EVERY: Duration = Duration::from_secs(60);
+// Sleeping idle tabs by hand still skips a tab that printed this recently:
+// an agent that reports no status may be at work.
+const QUIET_NOW: Duration = Duration::from_secs(10);
+
+// The last readings of every running tab's process tree and of kennel itself.
+#[derive(Default)]
+pub struct Meter {
+    own: Option<u64>,
+    // By tab id, with the pid they were read from: a tab woken since then
+    // runs a new process, and the old figure is not its.
+    tabs: HashMap<u64, (u32, Reading)>,
+    // What the window shows of them, so a reading that changes nothing on
+    // screen redraws nothing.
+    shown: Vec<String>,
+    task: Option<Task<()>>,
+}
+
+impl Workspace {
+    // A running tab's memory, from the last reading of its process.
+    pub(super) fn memory(&self, tab: &Tab, cx: &App) -> Option<u64> {
+        let pid = tab.view()?.read(cx).pid()?;
+        self.reading(tab.id, pid)?.bytes
+    }
+
+    fn reading(&self, tab: u64, pid: u32) -> Option<Reading> {
+        self.meter
+            .tabs
+            .get(&tab)
+            .filter(|(read_from, _)| *read_from == pid)
+            .map(|(_, reading)| *reading)
+    }
+
+    // "kennel 190 MB, agents 2.4 GB", for the awake counter's tooltip.
+    pub(super) fn memory_summary(&self, cx: &App) -> Option<String> {
+        let own = self.meter.own?;
+        let agents: u64 = self
+            .kennel
+            .tabs
+            .iter()
+            .filter_map(|tab| self.memory(tab, cx))
+            .sum();
+        Some(format!(
+            "kennel {}, agents {}",
+            procs::size(own),
+            procs::size(agents)
+        ))
+    }
+
+    // Starts reading memory when there is a reason to: the window shows, or
+    // idle tabs may need putting to sleep. Stops on its own otherwise.
+    pub(super) fn sync_meter(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.meter.task.is_none() && self.meter_wait(window).is_some() {
+            self.restart_meter(window, cx);
+        }
+    }
+
+    // Reads right away, then every so often.
+    pub(super) fn restart_meter(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.meter.task = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let due = this.update_in(cx, |this, window, cx| {
+                    let wait = this.meter_wait(window);
+                    if wait.is_none() {
+                        this.meter.task = None;
+                    }
+                    wait.map(|wait| (this.roots(cx), wait))
+                });
+                let Ok(Some((roots, wait))) = due else {
+                    break;
+                };
+                let sample = cx
+                    .background_spawn(async move { procs::sample(&roots) })
+                    .await;
+                let took =
+                    this.update_in(cx, |this, window, cx| this.took(sample, false, window, cx));
+                if took.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(wait).await;
+            }
+        }));
+    }
+
+    fn meter_wait(&self, window: &Window) -> Option<Duration> {
+        if window.is_visible() {
+            Some(EVERY)
+        } else if self.idle_limit().is_some() && self.kennel.running_count() > 0 {
+            Some(HIDDEN_EVERY)
+        } else {
+            None
+        }
+    }
+
+    fn idle_limit(&self) -> Option<Duration> {
+        // Debug builds only: KENNEL_DEMO_IDLE=SECS sleeps idle tabs after
+        // seconds instead, so a headless test need not wait an hour.
+        #[cfg(debug_assertions)]
+        if let Some(secs) = std::env::var("KENNEL_DEMO_IDLE")
+            .ok()
+            .and_then(|s| s.parse().ok())
+        {
+            return Some(Duration::from_secs(secs));
+        }
+        self.prefs.sleep_idle.after()
+    }
+
+    fn roots(&self, cx: &App) -> Vec<(u64, u32)> {
+        self.kennel
+            .tabs
+            .iter()
+            .filter_map(|tab| Some((tab.id, tab.view()?.read(cx).pid()?)))
+            .collect()
+    }
+
+    // Puts every idle tab in the background to sleep now, by the same rules
+    // as the timer, after a fresh reading so a command started since the last
+    // one is seen.
+    pub(super) fn sleep_idle_tabs(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let roots = self.roots(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let sample = cx
+                .background_spawn(async move { procs::sample(&roots) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| this.took(sample, true, window, cx));
+        })
+        .detach();
+    }
+
+    fn took(
+        &mut self,
+        sample: Sample,
+        by_hand: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.meter.own = sample.own;
+        self.meter.tabs = sample
+            .tabs
+            .into_iter()
+            .map(|(tab, pid, reading)| (tab, (pid, reading)))
+            .collect();
+        let limit = if by_hand {
+            Some(QUIET_NOW)
+        } else {
+            self.idle_limit()
+        };
+        let mut slept = Vec::new();
+        for (id, quiet) in limit.map(|l| self.sleepy(l, cx)).unwrap_or_default() {
+            let freed = self.kennel.by_id(id).and_then(|tab| self.memory(tab, cx));
+            self.sleep(id, window, cx);
+            if let Some(tab) = self.kennel.by_id_mut(id) {
+                // Asleep on a timer, it says the setting, not the few extra
+                // seconds until the timer looked.
+                let after = if by_hand {
+                    quiet
+                } else {
+                    limit.unwrap_or(quiet)
+                };
+                tab.slept = Some(Slept { after, freed });
+            }
+            slept.push(freed);
+        }
+        if by_hand {
+            self.toast(slept_toast(&slept), false, cx);
+        }
+        let shown = self.shown_memory(cx);
+        if shown != self.meter.shown {
+            self.meter.shown = shown;
+            cx.notify();
+        }
+    }
+
+    // The running tabs that may sleep for having been idle `limit` long, with
+    // how long each has been.
+    fn sleepy(&self, limit: Duration, cx: &App) -> Vec<(u64, Duration)> {
+        let now = Instant::now();
+        let k = &self.kennel;
+        k.tabs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, tab)| {
+                let view = tab.view()?.read(cx);
+                let reading = self.reading(tab.id, view.pid()?)?;
+                let idle = Idle {
+                    active: index == k.active,
+                    activity: tab.activity,
+                    quiet: now.saturating_duration_since(tab.quiet_since.max(view.last_output())),
+                    busy: reading.busy,
+                    resumable: tab.resumable(),
+                };
+                idle.may_sleep(limit).then_some((tab.id, idle.quiet))
+            })
+            .collect()
+    }
+
+    fn shown_memory(&self, cx: &App) -> Vec<String> {
+        let tabs = self.kennel.tabs.iter().map(|tab| {
+            let bytes = self.memory(tab, cx);
+            format!("{}:{}", tab.id, bytes.map(procs::size).unwrap_or_default())
+        });
+        self.memory_summary(cx).into_iter().chain(tabs).collect()
+    }
+}
+
+fn slept_toast(freed: &[Option<u64>]) -> String {
+    let tabs = match freed.len() {
+        0 => return "no idle tabs to sleep".into(),
+        1 => "1 idle tab".to_string(),
+        n => format!("{n} idle tabs"),
+    };
+    let bytes: Option<u64> = freed.iter().copied().sum();
+    match bytes {
+        Some(bytes) => format!("slept {tabs}, freed {}", procs::size(bytes)),
+        None => format!("slept {tabs}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slept_toast;
+
+    #[test]
+    fn the_toast_says_what_sleeping_freed() {
+        const MB: u64 = 1024 * 1024;
+        assert_eq!(slept_toast(&[]), "no idle tabs to sleep");
+        assert_eq!(
+            slept_toast(&[Some(812 * MB)]),
+            "slept 1 idle tab, freed 812 MB"
+        );
+        assert_eq!(
+            slept_toast(&[Some(812 * MB), Some(1600 * MB)]),
+            "slept 2 idle tabs, freed 2.4 GB"
+        );
+        assert_eq!(slept_toast(&[Some(812 * MB), None]), "slept 2 idle tabs");
+    }
+}

@@ -11,6 +11,7 @@ use super::theme::{self, MONO, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::CARD;
 use crate::app::Tab;
+use crate::procs;
 use crate::terminal::TerminalView;
 
 const HEADER: Pixels = px(40.);
@@ -99,7 +100,8 @@ impl Workspace {
             })
             .when_some(self.kennel.tab(), |el, tab| {
                 let width = self.pane_width(mode, window);
-                el.child(tab_heading(tab, &self.kennel.home, width, t))
+                let memory = self.memory(tab, cx).map(procs::size);
+                el.child(tab_heading(tab, &self.kennel.home, width, memory, t))
                     .child(self.tab_buttons(tab, t, cx))
             })
             .when(self.kennel.tab().is_none(), |el| el.child(div().flex_1()))
@@ -187,13 +189,22 @@ impl Workspace {
     }
 }
 
-// Name, path and status on one line; the path gives way first, shortened in
-// the middle so the folder at its end stays readable.
-fn tab_heading(tab: &Tab, home: &std::path::Path, pane: Pixels, t: &Tokens) -> Div {
+// Name, path, status and memory on one line; the path gives way first,
+// shortened in the middle so the folder at its end stays readable.
+fn tab_heading(
+    tab: &Tab,
+    home: &std::path::Path,
+    pane: Pixels,
+    memory: Option<String>,
+    t: &Tokens,
+) -> Div {
     let shape = Shape::of(tab);
     let name = tab.name();
     let name_width = (px(UI_13) * name.chars().count() as f32).min(NAME_MAX);
-    let room = pane - px(24. + 56. + 140. + 16.) - name_width;
+    let memory_width = memory
+        .as_ref()
+        .map_or(px(0.), |m| px(UI_13) * (m.len() + 2) as f32 + px(6.));
+    let room = pane - px(24. + 56. + 140. + 16.) - name_width - memory_width;
     let path_chars = (room / px(MONO_12)).floor().max(0.) as usize;
     div()
         .flex()
@@ -229,7 +240,8 @@ fn tab_heading(tab: &Tab, home: &std::path::Path, pane: Pixels, t: &Tokens) -> D
                 .text_size(px(12.))
                 .text_color(t.text_muted)
                 .child(marks::status(shape, t))
-                .child(Shape::describe(tab)),
+                .child(Shape::describe(tab))
+                .children(memory.map(|m| format!("· {m}"))),
         )
 }
 

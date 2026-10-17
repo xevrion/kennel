@@ -85,6 +85,9 @@ pub struct TerminalView {
     started: bool,
     activity: Activity,
     scan: ActivityScan,
+    // When the child last printed anything. An agent at work keeps drawing
+    // its spinner, so output is a sign of life even without a status report.
+    last_output: Instant,
     palette: Palette,
     // Whether the palette and colors came from the dark theme, to notice
     // when the desktop switches.
@@ -169,6 +172,7 @@ impl TerminalView {
             started: false,
             activity: Activity::Idle,
             scan: ActivityScan::default(),
+            last_output: Instant::now(),
             palette: Palette::new(&theme::tokens(cx).terminal),
             dark: theme::tokens(cx).dark,
             font: TermFont::new(FONT_FAMILY, font_size),
@@ -193,6 +197,14 @@ impl TerminalView {
 
     pub fn write(&self, bytes: Vec<u8>) {
         self.pty.send(bytes);
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.pty.pid()
+    }
+
+    pub fn last_output(&self) -> Instant {
+        self.last_output
     }
 
     pub fn resize(&mut self, size: GridSize, cx: &mut Context<TerminalView>) {
@@ -343,6 +355,7 @@ impl TerminalView {
     fn output(&mut self, bytes: &[u8], cx: &mut Context<TerminalView>) {
         // The text under the pointer may have moved; the next move finds it.
         self.hover_link = None;
+        self.last_output = Instant::now();
         if let Some(activity) = self.scan.feed(bytes)
             && activity != self.activity
         {

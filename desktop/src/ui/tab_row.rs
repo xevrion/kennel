@@ -18,6 +18,7 @@ use super::theme::{self, MONO, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
 use crate::app::Tab;
+use crate::procs;
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Renaming {
@@ -226,9 +227,15 @@ impl Workspace {
         } else {
             (None, t.hover)
         };
+        // A running tab's memory sits at the end of its path line, and the
+        // path gives way to it.
+        let memory = self.memory(tab, cx).map(procs::size);
+        let memory_room = memory
+            .as_ref()
+            .map_or(px(0.), |m| px(MONO_12) * m.len() as f32 + px(8.));
         // The list's side padding, the row's own and the path's indent.
         let row_room = self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - px(28. + 10.);
-        let path_chars = (row_room / px(MONO_12)).floor() as usize;
+        let path_chars = ((row_room - memory_room) / px(MONO_12)).floor() as usize;
         let path = short_path(&tab.spec.cwd, &self.kennel.home, path_chars.max(4));
         let name_room = row_room - px(22.);
         let name = match self.renaming(&Renaming::Tab(id)) {
@@ -283,16 +290,17 @@ impl Workspace {
             )
             .child(
                 div()
+                    .flex()
                     .h(px(16.))
                     .pl(px(16.))
-                    .pr(px(24.))
+                    .pr(px(if memory.is_some() { 0. } else { 24. }))
                     .font_family(MONO)
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(t.text_muted)
                     .whitespace_nowrap()
-                    .overflow_hidden()
-                    .child(path),
+                    .child(div().flex_1().min_w_0().overflow_hidden().child(path))
+                    .children(memory.map(|m| div().flex_none().ml(px(8.)).child(m))),
             )
             .child(close)
     }

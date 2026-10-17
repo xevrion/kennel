@@ -104,6 +104,18 @@ impl Workspace {
                     .child(marks::tab(&tab.spec, &self.kennel.agents, t.text_muted))
                     .child(tab.spec.label().to_string()),
             )
+            // Asleep without you asking: say so, so it doesn't look like a
+            // crash.
+            .when_some(tab.slept.map(|s| s.describe()), |el, slept| {
+                el.child(
+                    div()
+                        .mt(px(12.))
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(t.text_secondary)
+                        .child(slept),
+                )
+            })
             .when_some(detail, |el, detail| {
                 el.child(div().mt(px(20.)).child(detail))
             })

@@ -15,6 +15,7 @@ use kennel::state::{self, State, TabSpec};
 use kennel::term::Activity;
 
 use crate::notify::News;
+use crate::procs;
 use crate::terminal::{GridSize, TerminalView};
 
 // Claude rewrites its session title as the conversation goes.
@@ -53,6 +54,61 @@ pub struct Discovery {
     next: Instant,
 }
 
+// A tab kennel put to sleep for sitting idle, so its card can say why.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slept {
+    pub after: Duration,
+    // What its programs held, in bytes, if that was known.
+    pub freed: Option<u64>,
+}
+
+impl Slept {
+    pub fn describe(&self) -> String {
+        let after = format!("slept after {} idle", span(self.after));
+        match self.freed {
+            Some(bytes) => format!("{after}, frees {}", procs::size(bytes)),
+            None => after,
+        }
+    }
+}
+
+// "40 s", "15 min", "1 h", "1 h 20 min".
+fn span(time: Duration) -> String {
+    let secs = time.as_secs();
+    let (hours, minutes) = (secs / 3600, secs % 3600 / 60);
+    match secs {
+        0..60 => format!("{secs} s"),
+        60..3600 => format!("{minutes} min"),
+        _ if minutes == 0 => format!("{hours} h"),
+        _ => format!("{hours} h {minutes} min"),
+    }
+}
+
+// What deciding to sleep a running tab for being idle looks at.
+pub struct Idle {
+    pub active: bool,
+    pub activity: Activity,
+    // Since its status last changed, it last printed anything, or you last
+    // looked at it, whichever came last.
+    pub quiet: Duration,
+    // From the tab's process tree: None when it could not be read.
+    pub busy: Option<bool>,
+    pub resumable: bool,
+}
+
+impl Idle {
+    // Never the tab you are on, never an agent at work or waiting on you,
+    // never a shell running a command (a build or a server would die with
+    // it), and never on a guess: unknown counts as busy.
+    pub fn may_sleep(&self, limit: Duration) -> bool {
+        !self.active
+            && self.activity == Activity::Idle
+            && self.busy == Some(false)
+            && self.resumable
+            && self.quiet >= limit
+    }
+}
+
 pub struct Tab {
     pub id: u64,
     pub spec: TabSpec,
@@ -60,6 +116,10 @@ pub struct Tab {
     pub status: Status,
     pub activity: Activity,
     pub unseen: bool,
+    // When the tab last showed a sign of life other than output, which its
+    // terminal keeps: launched, a status change, or you leaving it.
+    pub quiet_since: Instant,
+    pub slept: Option<Slept>,
     discovery: Option<Discovery>,
     title_due: Option<Instant>,
 }
@@ -73,9 +133,18 @@ impl Tab {
             status: Status::Sleeping,
             activity: Activity::Idle,
             unseen: false,
+            quiet_since: Instant::now(),
+            slept: None,
             discovery: None,
             title_due: None,
         }
+    }
+
+    // Whether waking brings back this same session. A codex tab learns its
+    // id only after codex writes it; woken before that, it would resume
+    // whichever session was last.
+    pub fn resumable(&self) -> bool {
+        self.spec.provider != Provider::Codex || self.spec.session.is_some()
     }
 
     pub fn run(&self) -> Option<&Run> {
@@ -111,6 +180,8 @@ impl Tab {
 
     pub fn launched(&mut self, run: Run, now: Instant) {
         self.status = Status::Running(run);
+        self.quiet_since = now;
+        self.slept = None;
         self.title_due = Some(now);
         if self.spec.provider == Provider::Codex && self.spec.session.is_none() {
             self.discovery = Some(Discovery {
@@ -124,6 +195,7 @@ impl Tab {
     // Dropping the terminal view drops its pty, which kills the child.
     pub fn stop(&mut self) {
         self.status = Status::Sleeping;
+        self.slept = None;
         self.activity = Activity::Idle;
         self.discovery = None;
         self.title_due = None;
@@ -479,9 +551,18 @@ impl Kennel {
         if index >= self.tabs.len() || index == self.active {
             return false;
         }
+        self.left_active();
         self.active = index;
         self.tabs[index].unseen = false;
         true
+    }
+
+    // The tab you just left starts its idle time now, not from whenever it
+    // last printed while you were reading it.
+    fn left_active(&mut self) {
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.quiet_since = Instant::now();
+        }
     }
 
     // The tab `step` rows away from the active one, wrapping at the ends.
@@ -515,6 +596,7 @@ impl Kennel {
         let rank = rank(&self.folders, spec.folder.as_deref());
         let mut tab = Tab::new(id, spec);
         tab.title = title;
+        self.left_active();
         let index = match self.tab() {
             None => 0,
             Some(active) if active.spec.folder == tab.spec.folder => self.active + 1,
@@ -587,6 +669,9 @@ impl Kennel {
         };
         if news == Some(News::Finished) && Some(id) != active {
             tab.unseen = true;
+        }
+        if tab.activity != activity {
+            tab.quiet_since = Instant::now();
         }
         tab.activity = activity;
         news
@@ -1092,6 +1177,102 @@ mod tests {
         assert!(k.learn(vec![fresh], Instant::now()));
         assert_eq!(k.tabs[0].spec.session.as_deref(), Some("cleared"));
         assert_eq!(k.tabs[0].title.as_deref(), Some("fix the parser"));
+    }
+
+    #[test]
+    fn only_a_quiet_idle_background_tab_may_sleep() {
+        let hour = Duration::from_secs(3600);
+        let idle = || Idle {
+            active: false,
+            activity: Activity::Idle,
+            quiet: hour,
+            busy: Some(false),
+            resumable: true,
+        };
+        assert!(idle().may_sleep(hour));
+        assert!(!idle().may_sleep(hour + Duration::from_secs(1)));
+        let not = [
+            Idle {
+                active: true,
+                ..idle()
+            },
+            Idle {
+                activity: Activity::Working,
+                ..idle()
+            },
+            Idle {
+                activity: Activity::Blocked,
+                ..idle()
+            },
+            // A shell running `sleep 1000`, a build or a server.
+            Idle {
+                busy: Some(true),
+                ..idle()
+            },
+            // Its processes could not be read.
+            Idle {
+                busy: None,
+                ..idle()
+            },
+            Idle {
+                resumable: false,
+                ..idle()
+            },
+        ];
+        for idle in not {
+            assert!(!idle.may_sleep(Duration::ZERO));
+        }
+    }
+
+    #[test]
+    fn leaving_a_tab_or_a_status_change_restarts_its_idle_time() {
+        let mut k = kennel(&["a", "b"]);
+        let long_ago = Instant::now() - Duration::from_secs(60);
+        for tab in &mut k.tabs {
+            tab.quiet_since = long_ago;
+        }
+        let before = Instant::now();
+        k.focus(0);
+        assert!(k.tabs[1].quiet_since >= before);
+        assert_eq!(k.tabs[0].quiet_since, long_ago);
+        k.insert(spec("c"), None);
+        assert!(k.tabs[0].quiet_since >= before);
+        let b = k.tabs[2].id;
+        k.tabs[2].quiet_since = long_ago;
+        k.set_activity(b, Activity::Idle);
+        assert_eq!(k.tabs[2].quiet_since, long_ago);
+        k.set_activity(b, Activity::Working);
+        assert!(k.tabs[2].quiet_since >= before);
+    }
+
+    #[test]
+    fn a_new_codex_tab_waits_for_its_session_before_sleeping() {
+        let mut k = kennel(&["a"]);
+        assert!(k.tabs[0].resumable());
+        k.tabs[0].spec.provider = Provider::Codex;
+        assert!(!k.tabs[0].resumable());
+        k.tabs[0].spec.session = Some("019a".into());
+        assert!(k.tabs[0].resumable());
+    }
+
+    #[test]
+    fn a_slept_card_says_why_and_what_it_freed() {
+        let slept = |secs, freed| Slept {
+            after: Duration::from_secs(secs),
+            freed,
+        };
+        assert_eq!(
+            slept(3600, Some(812 * 1024 * 1024)).describe(),
+            "slept after 1 h idle, frees 812 MB"
+        );
+        assert_eq!(slept(900, None).describe(), "slept after 15 min idle");
+        assert_eq!(slept(5, None).describe(), "slept after 5 s idle");
+        assert_eq!(slept(4800, None).describe(), "slept after 1 h 20 min idle");
+        // Waking or sleeping by hand forgets it.
+        let mut k = kennel(&["a"]);
+        k.tabs[0].slept = Some(slept(900, None));
+        k.tabs[0].stop();
+        assert_eq!(k.tabs[0].slept, None);
     }
 
     #[test]

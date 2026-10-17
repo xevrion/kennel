@@ -9,6 +9,7 @@ mod help;
 pub mod locked;
 mod marks;
 mod menu;
+mod meter;
 mod motion;
 mod new_tab;
 mod overlay;

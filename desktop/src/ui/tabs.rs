@@ -49,6 +49,7 @@ impl Workspace {
         }
         self.save(cx);
         self.schedule_tick(cx);
+        self.sync_meter(window, cx);
         if index == self.kennel.active {
             self.focus_active(window, cx);
         }

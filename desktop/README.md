@@ -46,6 +46,7 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 | `alt+shift+j` / `alt+shift+k` | move the tab down / up |
 | `alt+e`, or double-click the name | rename the tab |
 | `alt+z` | sleep the tab |
+| `alt+shift+z`, or click the awake count (`2/5`) in the sidebar | sleep every idle tab but the one you're on |
 | `enter` | wake a sleeping tab |
 | `alt+w`, `ctrl+shift+w`, or middle-click the row | close the tab |
 | `alt+s` | show or hide the sidebar |
@@ -83,6 +84,19 @@ CODEX_HOME=~/.codex-work
 ```
 
 Everything kennel reads about sessions follows those two variables, from its own environment and from the folder: resuming, tab titles, finding a new codex session, and the picker, which lists every account's sessions and opens each one in a folder of its account.
+
+## Memory and idle tabs
+
+Each running tab shows how much memory its program and everything it started use: at the end of its row's second line and in the pane header next to its status. Hover the awake count at the top of the sidebar for kennel's own share and all the tabs together. The figures are PSS (shared libraries count once) read from `/proc` every 5 seconds, only while the window is on screen, so Linux only for now.
+
+A sleeping tab gives all of that back, and waking it resumes the same session. Settings can do it for you: "put idle tabs to sleep after" never (the default), 15 minutes, 1 hour or 4 hours. `alt+shift+z` does it now for every idle tab and says how much it freed. Either way kennel only sleeps a tab when all of this holds, so nothing you are waiting on is lost:
+
+- it is not the tab you are on, and it has been idle that long (10 seconds for `alt+shift+z`): no status change, no output, and you haven't looked at it;
+- its agent is idle, not working or waiting on you (a shell has no status, so it counts as idle);
+- the program in it is the terminal's foreground job, so a shell that is running a build, a server or `sleep 1000` keeps running;
+- its processes could be read (if not, kennel doesn't guess), and a new codex tab has found its session id, so waking resumes that session and not your last one.
+
+A tab put to sleep this way says so on its card, for example "slept after 1 h idle, frees 812 MB".
 
 ## Shared with the TUI
 

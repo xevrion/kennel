@@ -258,6 +258,17 @@ impl Workspace {
         }
     }
 
+    pub(super) fn sleep_idle(
+        &mut self,
+        _: &SleepIdle,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.idle() {
+            self.sleep_idle_tabs(window, cx);
+        }
+    }
+
     pub(super) fn wake_tab(
         &mut self,
         _: &WakeTab,
