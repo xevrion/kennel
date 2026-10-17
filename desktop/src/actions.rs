@@ -96,6 +96,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-shift-/", Help, root),
         KeyBinding::new("alt-?", Help, root),
         KeyBinding::new("alt-q", Quit, root),
+        // As in GNOME Terminal and Konsole. Not ctrl+q, which programs in a
+        // terminal take for themselves.
+        KeyBinding::new("ctrl-shift-q", Quit, root),
         // The tab waiting on you. Not ctrl+shift+u: input methods like IBus
         // keep it for typing unicode by its code.
         KeyBinding::new("alt-u", NeedsYou, root),
