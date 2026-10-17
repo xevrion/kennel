@@ -198,7 +198,8 @@ impl Workspace {
             tally = format!("{tally} · {}", counted(folders, "folder"));
         }
         // Only when it would go somewhere, so the hint itself is the news,
-        // with how many other tabs wait on you or finished unseen.
+        // with how many other tabs wait on you or finished unseen. The count
+        // follows the words, so the key still reads as key and what it does.
         let active = self.kennel.active;
         let needing = self
             .kennel
@@ -215,8 +216,8 @@ impl Workspace {
                 .typ(Type::Small)
                 .text_color(t.text_muted)
                 .child(keycap("alt+u", &t))
-                .child(badge(needing.to_string(), Tone::Warn, &t))
                 .child("needs you")
+                .child(badge(needing.to_string(), Tone::Warn, &t))
         });
         let enter = switcher
             .matches
