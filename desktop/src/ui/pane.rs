@@ -205,8 +205,17 @@ impl Workspace {
                     .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
                     .map(procs::size);
                 let usage = self.tab_usage(tab);
-                el.child(tab_heading(tab, &self.kennel.home, room, memory, usage, t))
-                    .child(self.tab_buttons(tab, t, cx))
+                let note = self.header_note(tab, mode, t);
+                el.child(tab_heading(
+                    tab,
+                    &self.kennel.home,
+                    room,
+                    memory,
+                    usage,
+                    note,
+                    t,
+                ))
+                .child(self.tab_buttons(tab, t, cx))
             })
             .when(tab.is_none(), |el| el.child(div().flex_1()))
             // Without server decorations the header doubles as the title bar.
@@ -333,8 +342,11 @@ fn tab_heading(
     room: Pixels,
     memory: Option<String>,
     usage: Option<String>,
+    note: Option<(AnyElement, Pixels)>,
     t: &Tokens,
 ) -> Div {
+    let (note, note_width) = note.unzip();
+    let note_width = note_width.map_or(px(0.), |w| w + px(S8));
     let name = tab.name();
     let path = tilde(&tab.spec.cwd, home);
     let says = says(tab, t);
@@ -348,7 +360,7 @@ fn tab_heading(
     let memory_width = memory
         .as_ref()
         .map_or(px(0.), |m| px(MONO_12) * m.len() as f32 + px(S8));
-    let path_room = room - name_width - px(S8) - says_width - memory_width;
+    let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
     let path_chars = (path_room / px(MONO_12)).floor().max(0.) as usize;
     let shown = start(&path, path_chars);
     let shortened = shown != path;
@@ -380,6 +392,7 @@ fn tab_heading(
                 .text_color(t.text_primary)
                 .child(name),
         )
+        .children(note)
         .child(
             div()
                 .id("pane-path")

@@ -52,6 +52,7 @@ gpui_kit::actions!(
         ZoomOut,
         ZoomReset,
         ShowUsage,
+        NoteTab,
     ]
 );
 
@@ -119,6 +120,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-=", ZoomIn, root),
         KeyBinding::new("ctrl--", ZoomOut, root),
         KeyBinding::new("ctrl-0", ZoomReset, root),
+        // Next to alt+e, which renames.
+        KeyBinding::new("alt-shift-e", NoteTab, root),
     ]);
     cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), SelectTab(n - 1), root)));
     cx.bind_keys([

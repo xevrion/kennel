@@ -15,6 +15,7 @@ use super::controls::{
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
+use super::pins::pin_mark;
 use super::sidebar::{
     DragFolder, DragTab, Dragged, Drop, FOLDER_ROW, Ghost, LINE, LIST_LEFT, LIST_RIGHT, NEST, ROW,
     ROW_X, RowDrag,
@@ -69,6 +70,8 @@ fn split_line(room: usize, branch: usize) -> (usize, usize) {
 pub enum Renaming {
     Tab(u64),
     Folder(String),
+    // A tab's note, edited the same way on the row's second line.
+    Note(u64),
 }
 
 // A tab's or folder's name turned into an input in place. Enter saves, esc
@@ -90,6 +93,7 @@ impl Workspace {
         let name = match &target {
             Renaming::Tab(id) => self.kennel.by_id(*id).map(Tab::name),
             Renaming::Folder(id) => self.kennel.folder(id).map(|f| f.name.clone()),
+            Renaming::Note(id) => self.note_text(*id),
         };
         let Some(name) = name else {
             return;
@@ -120,6 +124,7 @@ impl Workspace {
         match &rename.target {
             Renaming::Tab(id) => self.kennel.rename(*id, &text),
             Renaming::Folder(id) => self.kennel.rename_folder(id, &text),
+            Renaming::Note(id) => self.kennel.set_note(*id, &text),
         }
         self.save(cx);
         cx.notify();
@@ -240,7 +245,7 @@ impl Workspace {
             Some(Drop::Tab { line, folder, .. }) => {
                 Some((*line, if folder.is_some() { NEST } else { px(0.) }))
             }
-            Some(Drop::Folder { line, .. }) => Some((*line, px(0.))),
+            Some(Drop::Folder { line, .. } | Drop::Pinned { line, .. }) => Some((*line, px(0.))),
             _ => None,
         };
         // Drawn over the lifted row, which often covers the slot's edge.
@@ -269,7 +274,7 @@ impl Workspace {
         let active = index == self.kennel.active;
         let shape = Shape::of(tab);
         let asleep = shape == Shape::Sleeping;
-        let nested = tab.spec.folder.is_some();
+        let nested = tab.spec.folder.is_some() && !tab.spec.pinned;
         let indent = if nested { NEST } else { px(0.) };
         let group: SharedString = format!("row-{id}").into();
         // The active row is opaque: it is drawn over the rows it passes
@@ -331,6 +336,13 @@ impl Workspace {
                 path_chars.max(4),
             ))
         });
+        // A note says more than the path, so it takes the line.
+        let note = self.row_note(tab, muted);
+        let note_field = (!lifted).then(|| self.row_note_field(tab, cx)).flatten();
+        let (branch, path) = match note {
+            Some(_) => (None, None),
+            None => (branch, path),
+        };
         let renaming = self.renaming(&Renaming::Tab(id));
         // The field gets the whole line; the actions would cover its end.
         let actions = (!lifted && renaming.is_none())
@@ -409,6 +421,7 @@ impl Workspace {
                     .when_some(reserved, |el, actions_w| el.pr(actions_w - px(PAD_RIGHT)))
                     .child(glyph)
                     .child(name)
+                    .children(reserved.is_none().then(|| pin_mark(tab, muted)).flatten())
                     .children(mark),
             )
             .child(
@@ -428,13 +441,15 @@ impl Workspace {
                             .overflow_hidden()
                             .gap(px(BRANCH_GAP))
                             .children(branch)
-                            .children(path),
+                            .children(path)
+                            .children(note),
                     )
                     .children(
                         memory.map(|m| div().flex_none().ml(px(S8)).typ(Type::MonoSmall).child(m)),
                     ),
             )
             .children(actions)
+            .children(note_field)
             .children(located)
     }
 
@@ -723,7 +738,7 @@ fn name_label(tab: &Tab, active: bool, color: Hsla, room: Pixels) -> AnyElement 
 // The field a name turns into, drawn around it: its text stays exactly
 // where the name was, in the name's own type and weight, and the 24 px
 // frame spills over the line.
-fn rename_input(
+pub(super) fn rename_input(
     input: &Entity<InputState>,
     ty: Type,
     weight: FontWeight,

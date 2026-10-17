@@ -284,6 +284,9 @@ impl Workspace {
             session: None,
             folder: self.new_folder_for_tab(),
             agent,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         self.add(spec, window, cx);
     }
@@ -313,6 +316,9 @@ impl Workspace {
             session: None,
             folder: None,
             agent,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         self.add(spec, window, cx);
     }
@@ -353,6 +359,9 @@ impl Workspace {
             session: Some(session.id.clone()),
             folder: self.kennel.folder_for(session, wanted),
             agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         self.report_blur(cx);
         let listed = self.kennel.closed.len();

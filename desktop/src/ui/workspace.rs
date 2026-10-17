@@ -744,6 +744,7 @@ impl Workspace {
             .on_action(cx.listener(Self::yes))
             .on_action(cx.listener(Self::no))
             .on_action(cx.listener(Self::toggle_worktree))
+            .on_action(cx.listener(Self::note_tab))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
                     cx.stop_propagation();

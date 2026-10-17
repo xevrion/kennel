@@ -22,11 +22,13 @@ mod menu;
 mod meter;
 mod motion;
 mod new_tab;
+mod notes;
 mod overlay;
 #[allow(dead_code)]
 mod palettes;
 mod pane;
 mod picker;
+mod pins;
 mod settings;
 mod sidebar;
 mod spring;

@@ -756,6 +756,9 @@ mod tests {
                 session: None,
                 folder: None,
                 agent: None,
+                note: None,
+                pinned: false,
+                screen: None,
             };
             app.tabs.push(Tab::new(100 + i as u64, spec));
         }

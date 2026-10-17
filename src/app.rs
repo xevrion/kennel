@@ -398,6 +398,9 @@ impl App {
             session: None,
             folder: None,
             agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         let index = self.insert(spec, None);
         self.start(index, true);
@@ -419,6 +422,9 @@ impl App {
             session: Some(session.id.clone()),
             folder: None,
             agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         let index = self.insert(spec, Some(session.title.clone()));
         self.start(index, false);

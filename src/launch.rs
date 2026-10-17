@@ -495,6 +495,9 @@ mod tests {
             session: None,
             folder: None,
             agent: agent.map(String::from),
+            note: None,
+            pinned: false,
+            screen: None,
         }
     }
 

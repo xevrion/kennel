@@ -119,6 +119,11 @@ pub enum Drop {
     },
     // Dropped on a folder's header: the tab goes in at the end.
     IntoFolder(String),
+    // Among the pinned tabs: pinned there, before `before` or last.
+    Pinned {
+        before: Option<u64>,
+        line: Pixels,
+    },
     Folder {
         to: usize,
         line: Pixels,
@@ -220,7 +225,12 @@ impl Workspace {
             },
             _ => None,
         };
-        let mut rows = Vec::new();
+        let pinned = |i: usize| k.tabs[i].spec.pinned;
+        // The pinned tabs come first, above every folder.
+        let mut rows: Vec<Row> = (0..k.tabs.len())
+            .filter(|&i| pinned(i))
+            .map(Row::Tab)
+            .collect();
         for (index, folder) in k.folders.iter().enumerate() {
             rows.push(Row::Folder(index));
             if lifted == Some(folder.id.as_str()) {
@@ -229,19 +239,20 @@ impl Workspace {
             rows.extend(
                 (0..k.tabs.len())
                     .filter(|&i| k.tabs[i].spec.folder.as_deref() == Some(&folder.id))
-                    .filter(|&i| !k.hidden(i))
+                    .filter(|&i| !k.hidden(i) && !pinned(i))
                     .map(Row::Tab),
             );
         }
         rows.extend(
             (0..k.tabs.len())
                 .filter(|&i| k.tabs[i].spec.folder.is_none())
-                .filter(|&i| !k.hidden(i))
+                .filter(|&i| !k.hidden(i) && !pinned(i))
                 .map(Row::Tab),
         );
         let mut top = LIST_PAD;
-        // Whether the row above is a folder's tab, or anything of a folder's.
-        let (mut after_tab, mut after_folder) = (false, false);
+        // Whether the row above is a folder's tab, or anything of a folder's,
+        // or a pinned tab.
+        let (mut after_tab, mut after_folder, mut after_pin) = (false, false, false);
         rows.into_iter()
             .map(|row| {
                 let height = match row {
@@ -249,13 +260,15 @@ impl Workspace {
                     Row::Tab(_) => ROW,
                 };
                 // A group starts with more room above it: a folder's header
-                // after another folder's tabs, and the tabs in no folder
-                // after any folder, folded or not.
-                let nested = matches!(row, Row::Tab(i) if k.tabs[i].spec.folder.is_some());
+                // after another folder's tabs, the tabs in no folder after
+                // any folder, folded or not, and anything after the pins.
+                let pin = matches!(row, Row::Tab(i) if pinned(i));
+                let nested = matches!(row, Row::Tab(i) if k.tabs[i].spec.folder.is_some()) && !pin;
                 let starts_group = match row {
                     Row::Folder(_) => after_tab,
                     Row::Tab(_) => after_folder && !nested,
-                };
+                } || after_pin && !pin;
+                after_pin = pin;
                 after_tab = nested;
                 after_folder = nested || matches!(row, Row::Folder(_));
                 if starts_group {
@@ -397,6 +410,9 @@ impl Workspace {
         if tab.id == id {
             return None;
         }
+        if tab.spec.pinned {
+            return Some(self.pin_drop(id, i, middle, under));
+        }
         let folder = tab.spec.folder.clone();
         if middle < under.top + under.height / 2. {
             return Some(Drop::Tab {
@@ -462,6 +478,7 @@ impl Workspace {
                 k.would_place(*id, Some(folder.clone()), None)
             }
             (Dragged::Folder(id), Drop::Folder { to, .. }) => k.folder_index(id) != Some(*to),
+            (Dragged::Tab(id), Drop::Pinned { before, .. }) => k.would_pin(*id, *before),
             _ => false,
         }
     }
@@ -764,6 +781,7 @@ impl Workspace {
             (Dragged::Folder(id), Some(Drop::Folder { to, .. })) => {
                 self.kennel.move_folder(&id, to)
             }
+            (Dragged::Tab(id), Some(Drop::Pinned { before, .. })) => self.kennel.pin(id, before),
             _ => false,
         };
         if moved {
