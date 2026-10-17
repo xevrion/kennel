@@ -1,0 +1,91 @@
+//! Everything in the desktop app that depends on the operating system, behind
+//! one interface.
+//!
+//! The rest of the app calls what's re-exported here and never asks which
+//! system it runs on. Each system has a folder with one file per concern
+//! (`ipc.rs`, `process.rs`, ...), each providing the same items with the same
+//! signatures, so a port is a matter of filling those files, and the compiler
+//! lists exactly what's still missing. Helpers that Linux and macOS share
+//! (process groups, signals, unix sockets) live in `unix.rs`, used only by
+//! those two. No `cfg` on the target system belongs anywhere else; the core
+//! library has its own `kennel::platform` for what the TUI shares.
+//!
+//! | concern | Linux |
+//! |---|---|
+//! | ipc: the doorbell a second launch rings | a unix socket in the state folder |
+//! | process: groups, stopping them, the status line command | process groups, `killpg`, `sh -c` that dies with its parent |
+//! | memory: what a tab's programs use, and whether it is busy | `/proc` |
+//! | notify: desktop notifications | the freedesktop server on the session bus |
+//! | clipboard: the primary selection | gpui's |
+//! | window: how the window opens | server-side decorations, `app_id` kennel |
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod unix;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as imp;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as imp;
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as imp;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+compile_error!(
+    "kennel-desktop runs on Linux so far, with macOS and Windows on the way. A port means \
+     adding a folder next to linux/ that provides the same items."
+);
+
+// The doorbell's transport (see doorbell.rs, which owns the protocol).
+//
+// - `Stream`, readable and writable through `&Stream`, with
+//   `set_read_timeout` and `set_write_timeout`.
+// - `address(dir)`: where the kennel holding the lock on `dir` listens. It
+//   is also handed to claude tabs as KENNEL_SOCKET.
+// - `listen(address)`: clears what a crashed kennel left there and listens,
+//   or None. What it returns has `incoming()`, yielding one
+//   `io::Result<Stream>` per caller. `close(address)` clears it again on the
+//   way out.
+// - `connect(address)`: None when nobody listens.
+// - `path_bytes` and `path_from_bytes`: how a folder's path crosses the wire.
+pub use imp::ipc;
+
+// Child processes and their process groups.
+//
+// - `spawn_in_group(command)`: the command starts a group of its own, so
+//   `stop_group` reaches everything it starts.
+// - `stop_group(child, grace)`: asks the group to stop, then makes it, once
+//   the child is gone or `grace` is up, then reaps the child.
+// - `status_line_command(line)`: your own status line command, run the way
+//   claude would run it, in a group of its own, dying with the bridge.
+// - `exit_on_cancel()` and `stop_on_cancel(child)`: when claude cancels the
+//   bridge, the child's group is stopped and the bridge exits.
+// - `exe_path()`: the running binary, for the command claude runs.
+// - `make_executable(path)`, for tests that stand a script in for a program.
+pub use imp::process;
+
+// What a tab's programs use, read off the UI thread.
+//
+// - `sample(roots)`: a `procs::Sample` for (tab id, pid) roots.
+// - `alive(pid)`, for tests: whether a process is there and not a zombie.
+pub use imp::memory;
+
+// Desktop notifications.
+//
+// - `Bus`, from `connect()`; `show`, `close`, `signals` and `heard` as in
+//   notify.rs, which owns what is said and when.
+pub use imp::notify;
+
+// The primary selection, which middle click pastes: `read_primary` and
+// `write_primary`. Systems without one read None and write nothing.
+pub use imp::clipboard;
+
+// How the window opens: `window_options(saved_size)`.
+pub use imp::window;

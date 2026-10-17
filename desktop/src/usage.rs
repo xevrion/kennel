@@ -1,6 +1,5 @@
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
@@ -10,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::procs;
+use crate::platform::process;
 
 // Claude and Codex usage limits, read only the ways their own CLIs hand them
 // out. kennel never reads or sends a login token: Anthropic's terms keep
@@ -379,8 +378,9 @@ fn codex_answer(response: &Value, at: i64) -> Option<Limits> {
 // process group: `codex` is often npm's node wrapper, which starts the real
 // binary and does not pass SIGKILL on.
 pub fn ask_codex(program: &str, home: &Path, wait: Duration) -> Result<Limits, String> {
-    let mut child = Command::new(program)
-        .process_group(0)
+    let mut command = Command::new(program);
+    process::spawn_in_group(&mut command);
+    let mut child = command
         // Nothing this asks for runs a tool, so nothing needs approving, and
         // plugins have no business starting.
         .args([
@@ -397,7 +397,7 @@ pub fn ask_codex(program: &str, home: &Path, wait: Duration) -> Result<Limits, S
         .spawn()
         .map_err(|e| format!("could not start {program}: {e}"))?;
     let answer = converse(&mut child, wait);
-    procs::stop_group(&mut child, STOP_GRACE);
+    process::stop_group(&mut child, STOP_GRACE);
     answer
 }
 
@@ -799,7 +799,7 @@ exec sleep 30
 "#,
         )
         .unwrap();
-        make_executable(&script);
+        process::make_executable(&script);
         let home = tmp.path().join("work");
         let started = Instant::now();
         let limits = ask_codex(script.to_str().unwrap(), &home, Duration::from_secs(5)).unwrap();
@@ -809,7 +809,7 @@ exec sleep 30
         // One that never answers is given up on.
         let silent = tmp.path().join("silent");
         fs::write(&silent, "#!/bin/sh\nexec sleep 30\n").unwrap();
-        make_executable(&silent);
+        process::make_executable(&silent);
         let started = Instant::now();
         let err = ask_codex(silent.to_str().unwrap(), &home, Duration::from_millis(300));
         assert!(err.is_err());
@@ -839,7 +839,7 @@ wait
 "#,
         )
         .unwrap();
-        make_executable(&script);
+        process::make_executable(&script);
         let home = tmp.path().join("work");
         let started = Instant::now();
         let limits = ask_codex(script.to_str().unwrap(), &home, Duration::from_secs(5)).unwrap();
@@ -853,14 +853,9 @@ wait
         // Killed at once; whoever adopted it reaps it in a moment.
         let gone = (0..100).any(|_| {
             thread::sleep(Duration::from_millis(20));
-            !procs::alive(pid)
+            !crate::platform::memory::alive(pid)
         });
         assert!(gone, "the real server {pid} outlived its wrapper");
-    }
-
-    fn make_executable(path: &Path) {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[test]

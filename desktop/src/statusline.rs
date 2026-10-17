@@ -1,10 +1,8 @@
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{self, Command, ExitCode, Stdio};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::process::{ExitCode, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -13,7 +11,7 @@ use kennel::launch::Launch;
 use serde_json::{Map, Value, json};
 
 use crate::doorbell;
-use crate::procs;
+use crate::platform::process;
 use crate::usage::Report;
 
 // How kennel hears a claude tab's usage without touching your Claude
@@ -83,15 +81,9 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-// The program to put in the command. A binary replaced while kennel runs
-// reads as "path (deleted)", and the path then holds the new one.
+// The program to put in the command.
 pub fn exe() -> Option<PathBuf> {
-    let exe = env::current_exe().ok()?;
-    let text = exe.to_string_lossy();
-    Some(match text.strip_suffix(" (deleted)") {
-        Some(path) => PathBuf::from(path),
-        None => exe,
-    })
+    process::exe_path()
 }
 
 // Your own status line, the way claude would pick it without kennel: the
@@ -122,37 +114,14 @@ fn command_of(line: &Value) -> Option<&str> {
         .filter(|c| !c.trim().is_empty())
 }
 
-// The process group your status line command runs in, once it runs.
-static GROUP: AtomicI32 = AtomicI32::new(0);
-
-// claude cancelling this run: your command and all it started go with it.
-// Only async-signal-safe calls here.
-extern "C" fn cancelled(_: libc::c_int) {
-    let group = GROUP.load(Ordering::Relaxed);
-    // SAFETY: killpg and _exit are async-signal-safe.
-    unsafe {
-        if group > 0 {
-            libc::killpg(group, libc::SIGKILL);
-        }
-        libc::_exit(0);
-    }
-}
-
 // `kennel-desktop statusline`: never fails, so claude's status line is at
 // worst empty.
 pub fn run() -> ExitCode {
     if env::var_os(NESTED_VAR).is_some() {
         return ExitCode::SUCCESS;
     }
-    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-        // SAFETY: the handler only makes async-signal-safe calls.
-        unsafe {
-            libc::signal(
-                signal,
-                cancelled as extern "C" fn(libc::c_int) as libc::sighandler_t,
-            )
-        };
-    }
+    // claude cancelling this run: your command and all it started go with it.
+    process::exit_on_cancel();
     let Some(input) = read_stdin() else {
         return ExitCode::SUCCESS;
     };
@@ -213,38 +182,17 @@ fn project_dir(input: &[u8]) -> PathBuf {
         .unwrap_or_default()
 }
 
-// Runs your status line command with `sh -c`, with the same input and
+// Runs your status line command the way claude would (see
+// platform::process::status_line_command), with the same input and
 // environment (COLUMNS and LINES included), and returns what it printed once
-// its stdout closes. The status line docs only say the command "runs in a
-// shell"; sh is what the hooks docs name for hook commands on Linux, and the
-// status line runs under the same rules as hooks, so claude most likely uses
-// it too. Not confirmed for the status line itself.
+// its stdout closes.
 //
 // It runs in a process group of its own, so that everything it started can
 // be stopped together: one that keeps stdout open past `wait` is stopped
-// and shows nothing. It also dies with the bridge, the way it would have
-// died with claude's own cancel: claude cancels a run when the next update
-// comes, which now stops the bridge and not your command, and without this
-// slow status lines would pile up while claude streams.
-fn run_own(command: &str, input: &[u8], dir: &Path, wait: Duration) -> Vec<u8> {
-    let line = command;
-    let bridge = process::id();
-    let mut command = Command::new("sh");
-    command.process_group(0);
-    // SAFETY: between fork and exec only prctl, getppid and _exit run, all
-    // safe to call there.
-    unsafe {
-        command.pre_exec(move || {
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-            // The bridge was gone before prctl took hold.
-            if libc::getppid() as u32 != bridge {
-                libc::_exit(0);
-            }
-            Ok(())
-        });
-    }
+// and shows nothing. It also dies with the bridge.
+fn run_own(line: &str, input: &[u8], dir: &Path, wait: Duration) -> Vec<u8> {
+    let mut command = process::status_line_command(line);
     command
-        .args(["-c", line])
         .env(NESTED_VAR, "1")
         .env_remove(TAB_VAR)
         .env_remove(SOCKET_VAR)
@@ -257,7 +205,7 @@ fn run_own(command: &str, input: &[u8], dir: &Path, wait: Duration) -> Vec<u8> {
     let Ok(mut child) = command.spawn() else {
         return Vec::new();
     };
-    GROUP.store(child.id() as i32, Ordering::Relaxed);
+    process::stop_on_cancel(&child);
     // The child may print before it reads, or never read at all.
     if let Some(mut stdin) = child.stdin.take() {
         let input = input.to_vec();
@@ -282,7 +230,7 @@ fn run_own(command: &str, input: &[u8], dir: &Path, wait: Duration) -> Vec<u8> {
             out
         }
         Err(_) => {
-            procs::stop_group(&mut child, Duration::ZERO);
+            process::stop_group(&mut child, Duration::ZERO);
             Vec::new()
         }
     }
@@ -292,6 +240,7 @@ fn run_own(command: &str, input: &[u8], dir: &Path, wait: Duration) -> Vec<u8> {
 mod tests {
     use super::*;
     use kennel::provider::Provider;
+    use std::process::Command;
     use std::time::Instant;
 
     #[test]
@@ -432,7 +381,7 @@ mod tests {
             .unwrap();
         let gone = (0..100).any(|_| {
             thread::sleep(Duration::from_millis(20));
-            !procs::alive(pid)
+            !crate::platform::memory::alive(pid)
         });
         assert!(gone, "{pid}, started by the stopped command, still runs");
     }

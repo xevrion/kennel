@@ -1,17 +1,10 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use futures_lite::stream::{Or, or};
-use zbus::message::Type;
-use zbus::zvariant::Value;
-use zbus::{Connection, MatchRule, Message, MessageStream};
+// Desktop notifications: what is said and when. Reaching the system's
+// notifications is platform::notify's.
+pub use crate::platform::notify::{close, connect, heard, show, signals};
 
-// Desktop notifications, through the freedesktop notification server on the
-// session bus: https://specifications.freedesktop.org/notification-spec/
-const SERVER: &str = "org.freedesktop.Notifications";
-const PATH: &str = "/org/freedesktop/Notifications";
-// The action a click on the notification itself sends.
-const DEFAULT: &str = "default";
 // A tab that keeps flipping between working and idle gets one notification in
 // this long, not one per flip.
 const GAP: Duration = Duration::from_secs(5);
@@ -112,49 +105,6 @@ impl Shown {
     }
 }
 
-pub async fn connect() -> zbus::Result<Connection> {
-    Connection::session().await
-}
-
-// Shows a notification, or replaces the one with id `replaces`, and returns
-// its id.
-pub async fn show(bus: &Connection, replaces: u32, title: &str, body: &str) -> zbus::Result<u32> {
-    // Lets the server show kennel's name and icon from kennel.desktop.
-    let hints = HashMap::from([("desktop-entry", Value::from("kennel"))]);
-    let reply = bus
-        .call_method(
-            Some(SERVER),
-            PATH,
-            Some(SERVER),
-            "Notify",
-            &(
-                "kennel",
-                replaces,
-                "kennel",
-                title,
-                body,
-                vec![DEFAULT, "open"],
-                hints,
-                -1i32,
-            ),
-        )
-        .await?;
-    reply.body().deserialize()
-}
-
-// Takes a notification off the screen, once what it said is no longer true.
-pub async fn close(bus: &Connection, id: u32) -> zbus::Result<()> {
-    bus.call_method(
-        Some(SERVER),
-        PATH,
-        Some(SERVER),
-        "CloseNotification",
-        &(id,),
-    )
-    .await?;
-    Ok(())
-}
-
 // What the notification server tells kennel.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Heard {
@@ -162,43 +112,6 @@ pub enum Heard {
     Closed(u32),
     // The server stopped or started, so the ids kennel holds mean nothing.
     Restarted,
-}
-
-// Every signal from the notification server, about any app's notifications,
-// and its comings and goings on the bus; heard picks out what matters.
-pub async fn signals(bus: &Connection) -> zbus::Result<Or<MessageStream, MessageStream>> {
-    let server = MatchRule::builder()
-        .msg_type(Type::Signal)
-        .interface(SERVER)?
-        .path(PATH)?
-        .build();
-    let owner = MatchRule::builder()
-        .msg_type(Type::Signal)
-        .sender("org.freedesktop.DBus")?
-        .interface("org.freedesktop.DBus")?
-        .member("NameOwnerChanged")?
-        .arg(0, SERVER)?
-        .build();
-    let server = MessageStream::for_match_rule(server, bus, None).await?;
-    let owner = MessageStream::for_match_rule(owner, bus, None).await?;
-    Ok(or(server, owner))
-}
-
-pub fn heard(signal: &Message) -> Option<Heard> {
-    let header = signal.header();
-    let body = signal.body();
-    match header.member()?.as_str() {
-        "ActionInvoked" => {
-            let (id, action): (u32, String) = body.deserialize().ok()?;
-            (action == DEFAULT).then_some(Heard::Clicked(id))
-        }
-        "NotificationClosed" => {
-            let (id, _reason): (u32, u32) = body.deserialize().ok()?;
-            Some(Heard::Closed(id))
-        }
-        "NameOwnerChanged" => Some(Heard::Restarted),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -248,25 +161,6 @@ mod tests {
         shown.forget();
         assert_eq!(shown.tab_of(43), None);
         assert_eq!(shown.claim(2, News::Waiting, now), Some(0));
-    }
-
-    #[test]
-    fn the_server_signals_are_read() {
-        let signal = |member: &str, body: &(u32, String)| {
-            Message::signal(PATH, SERVER, member)
-                .unwrap()
-                .build(body)
-                .unwrap()
-        };
-        let click = signal("ActionInvoked", &(5, DEFAULT.into()));
-        assert_eq!(heard(&click), Some(Heard::Clicked(5)));
-        let other = signal("ActionInvoked", &(5, "reply".into()));
-        assert_eq!(heard(&other), None);
-        let closed = Message::signal(PATH, SERVER, "NotificationClosed")
-            .unwrap()
-            .build(&(6u32, 2u32))
-            .unwrap();
-        assert_eq!(heard(&closed), Some(Heard::Closed(6)));
     }
 
     #[test]

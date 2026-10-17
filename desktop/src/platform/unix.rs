@@ -1,0 +1,117 @@
+//! What Linux and macOS do the same way: process groups and the signals that
+//! stop them, and the doorbell's unix socket.
+
+use std::ffi::OsStr;
+use std::fs;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+// Process groups.
+
+pub fn spawn_in_group(command: &mut Command) {
+    command.process_group(0);
+}
+
+// A wrapper like npm's `codex` script, or `sh -c`, passes a kill to nobody,
+// so killing only the child leaves the real work running. SIGTERM first so it
+// can tidy up, SIGKILL once the child is gone or `grace` is up, then the
+// child is reaped.
+pub fn stop_group(child: &mut Child, grace: Duration) {
+    let Ok(group) = i32::try_from(child.id()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return;
+    };
+    // SAFETY: killpg only sends a signal; the group is the child's own,
+    // which its pid names while the child is not reaped yet.
+    unsafe { libc::killpg(group, libc::SIGTERM) };
+    let deadline = Instant::now() + grace;
+    while Instant::now() < deadline && !matches!(child.try_wait(), Ok(Some(_))) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    // SAFETY: as above; a group keeps its id while anything in it lives.
+    // Something in it that ignored SIGTERM, or outlived the child, goes now.
+    unsafe { libc::killpg(group, libc::SIGKILL) };
+    let _ = child.wait();
+}
+
+// The process group stop_on_cancel names, once there is one.
+static GROUP: AtomicI32 = AtomicI32::new(0);
+
+// Being cancelled: the group goes, then this process. Only async-signal-safe
+// calls here.
+extern "C" fn cancelled(_: libc::c_int) {
+    let group = GROUP.load(Ordering::Relaxed);
+    // SAFETY: killpg and _exit are async-signal-safe.
+    unsafe {
+        if group > 0 {
+            libc::killpg(group, libc::SIGKILL);
+        }
+        libc::_exit(0);
+    }
+}
+
+pub fn exit_on_cancel() {
+    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        // SAFETY: the handler only makes async-signal-safe calls.
+        unsafe {
+            libc::signal(
+                signal,
+                cancelled as extern "C" fn(libc::c_int) as libc::sighandler_t,
+            )
+        };
+    }
+}
+
+// `child` must have been started with spawn_in_group.
+pub fn stop_on_cancel(child: &Child) {
+    GROUP.store(child.id() as i32, Ordering::Relaxed);
+}
+
+// For tests that stand a script in for a program.
+#[cfg(test)]
+pub fn make_executable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+// The doorbell's socket.
+
+pub type Listener = UnixListener;
+pub type Stream = UnixStream;
+
+const SOCKET: &str = "desktop.sock";
+
+pub fn address(dir: &Path) -> PathBuf {
+    dir.join(SOCKET)
+}
+
+// Only the instance holding the lock listens, so any socket already there is
+// a dead one.
+pub fn listen(address: &Path) -> Option<Listener> {
+    let _ = fs::remove_file(address);
+    UnixListener::bind(address).ok()
+}
+
+pub fn connect(address: &Path) -> Option<Stream> {
+    UnixStream::connect(address).ok()
+}
+
+pub fn close(address: &Path) {
+    let _ = fs::remove_file(address);
+}
+
+// A path is bytes here, and crosses the socket as they are.
+pub fn path_bytes(path: &Path) -> &[u8] {
+    path.as_os_str().as_bytes()
+}
+
+pub fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
+    Some(PathBuf::from(OsStr::from_bytes(bytes)))
+}
