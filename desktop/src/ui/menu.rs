@@ -16,6 +16,7 @@ enum Item {
     Rename,
     Sleep,
     Wake,
+    NewSession,
     MoveUp,
     MoveDown,
     // Into the folder at this place in the folder list.
@@ -42,6 +43,7 @@ impl Item {
             Item::Rename => "rename".into(),
             Item::Sleep => "sleep".into(),
             Item::Wake => "wake".into(),
+            Item::NewSession => "start a new session".into(),
             Item::MoveUp | Item::FolderUp => "move up".into(),
             Item::MoveDown | Item::FolderDown => "move down".into(),
             Item::MoveTo(i) => format!("move to {}", fit(folder(i), 24)),
@@ -86,13 +88,24 @@ fn tab_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     } else {
         Item::Wake
     };
-    let mut entries = vec![
-        Some((Item::Rename, true)),
-        Some((toggle, true)),
+    // A shell has no session to resume, ever, and an agent only with a
+    // resume command.
+    let agent = tab.spec.agent.as_deref();
+    let resumes = match agent {
+        Some(name) => kennel.agent(name).is_some_and(|a| a.resume.is_some()),
+        None => !tab.spec.is_shell(),
+    };
+    let mut entries = vec![Some((Item::Rename, true)), Some((toggle, true))];
+    // Waking an agent's tab always resumes, which a CLI with nothing to
+    // resume in that folder may refuse; this is the way out.
+    if agent.is_some() && resumes && !tab.running() {
+        entries.push(Some((Item::NewSession, true)));
+    }
+    entries.extend([
         Some((Item::MoveUp, kennel.can_move(index, false))),
         Some((Item::MoveDown, kennel.can_move(index, true))),
         None,
-    ];
+    ]);
     let current = tab.spec.folder.as_deref();
     entries.extend(
         kennel
@@ -111,12 +124,6 @@ fn tab_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
         Some((Item::OpenFolder, tab.spec.cwd.is_dir())),
         Some((Item::CopyPath, true)),
     ]);
-    // A shell has no session to resume, ever, and an agent only with a
-    // resume command.
-    let resumes = match &tab.spec.agent {
-        Some(name) => kennel.agent(name).is_some_and(|a| a.resume.is_some()),
-        None => !tab.spec.is_shell(),
-    };
     if resumes {
         entries.push(Some((Item::CopyResume, true)));
     }
@@ -235,6 +242,7 @@ impl Workspace {
             Item::Rename => self.start_rename(Renaming::Tab(id), window, cx),
             Item::Sleep => self.sleep(id, window, cx),
             Item::Wake => self.wake(id, window, cx),
+            Item::NewSession => self.start(index, true, window, cx),
             Item::MoveUp | Item::MoveDown => {
                 // move_tab moves the active tab, which this one may not be.
                 let active = self.kennel.tab().map(|t| t.id);
