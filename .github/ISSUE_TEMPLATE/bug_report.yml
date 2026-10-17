@@ -1,0 +1,47 @@
+name: Bug report
+description: Something behaves incorrectly
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. If an agent tab shows the wrong status, say which CLI and
+        version (`claude --version`, `codex --version`): kennel reads the status the CLI
+        itself reports, so the version matters.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: kennel version
+      description: The release you installed, or the commit you built.
+      placeholder: 0.1.0, or a1b2c3d
+
+  - type: input
+    id: system
+    attributes:
+      label: Distro, desktop and GPU
+      description: Your Linux distribution, compositor or desktop, and graphics driver.
+      placeholder: Fedora 43, niri (Wayland), Nvidia 580
+
+  - type: input
+    id: agents
+    attributes:
+      label: Agent CLIs involved
+      placeholder: claude 2.1.302, codex 0.163.0
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: |
+        Screenshots help a lot for visual problems. For crashes, run kennel-desktop from a
+        terminal and paste what it prints. Please leave out anything private from your
+        sessions.

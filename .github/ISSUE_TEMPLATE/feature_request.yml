@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest a feature or a change
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        kennel stays small on purpose: it runs the real agent CLIs and keeps them safe,
+        and leaves editing, reviewing and chatting to the tools built for that. Ideas
+        that make that core better are the most likely to land.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is missing
+      description: What can you not do today, or what keeps getting in your way?
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like
+      description: How it could work. A key, a menu item, a setting?
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything you already tried
