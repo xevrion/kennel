@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata, for software centers (GNOME Software, KDE Discover)
+     and for distributions that package kennel. The desktop file keeps its
+     short name, kennel.desktop, because the window's Wayland app_id and X11
+     WM_CLASS are "kennel" and installs made before this file existed use it;
+     <launchable> ties the two together. Validate with:
+       appstreamcli validate desktop/packaging/io.github.xevrion.kennel.metainfo.xml -->
+<component type="desktop-application">
+  <id>io.github.xevrion.kennel</id>
+  <name>kennel</name>
+  <summary>Named tabs for your Claude Code, Codex and shell sessions</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT AND OFL-1.1</project_license>
+
+  <developer id="io.github.xevrion">
+    <name>Yash Bavadiya</name>
+  </developer>
+
+  <description>
+    <p>
+      kennel keeps every coding agent you run in one window, as a sidebar of named tabs. Each
+      tab runs the real claude, codex, your shell or another agent CLI, exactly as it ships.
+      Close the window, reboot or crash, and every tab comes back with the same name, folder
+      and session, resumed by its exact session id.
+    </p>
+    <ul>
+      <li>Opens any Claude or Codex session already on disk, from any terminal and any date,
+        and searches inside them</li>
+      <li>Shows which agent is working, which is waiting on you and which has finished, as
+        reported by the CLIs themselves</li>
+      <li>Puts idle tabs to sleep to free their memory and wakes them into the same
+        session</li>
+      <li>Folders with their own environment, so one folder can use a second account</li>
+      <li>Git branches per tab, and new tabs in a fresh git worktree</li>
+    </ul>
+    <p>
+      kennel is native, built with Rust and GPUI. It writes nothing to your Claude or Codex
+      config, never reads login tokens, and opens no network connections of its own.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">kennel.desktop</launchable>
+
+  <provides>
+    <binary>kennel-desktop</binary>
+  </provides>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Folders of agent tabs: one working, one waiting on you, the rest asleep</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/xevrion/kennel/main/docs/hero.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The same tabs in the light theme</caption>
+      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/xevrion/kennel/main/docs/hero-light.png</image>
+    </screenshot>
+  </screenshots>
+
+  <url type="homepage">https://github.com/xevrion/kennel</url>
+  <url type="bugtracker">https://github.com/xevrion/kennel/issues</url>
+  <url type="vcs-browser">https://github.com/xevrion/kennel</url>
+  <url type="contribute">https://github.com/xevrion/kennel/blob/main/CONTRIBUTING.md</url>
+  <url type="help">https://github.com/xevrion/kennel/blob/main/desktop/README.md</url>
+
+  <categories>
+    <category>Development</category>
+  </categories>
+
+  <keywords>
+    <keyword>claude</keyword>
+    <keyword>codex</keyword>
+    <keyword>terminal</keyword>
+    <keyword>agent</keyword>
+    <keyword>sessions</keyword>
+  </keywords>
+
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </recommends>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="0.1.0" date="2026-10-18">
+      <description>
+        <p>The first public release of the kennel desktop app.</p>
+      </description>
+    </release>
+  </releases>
+</component>

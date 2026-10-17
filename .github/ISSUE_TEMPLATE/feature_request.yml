@@ -5,9 +5,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        kennel stays small on purpose: it runs the real agent CLIs and keeps them safe,
-        and leaves editing, reviewing and chatting to the tools built for that. Ideas
-        that make that core better are the most likely to land.
+        kennel stays small on purpose: it runs the real agent CLIs and keeps their sessions
+        safe, and leaves editing, reviewing and chatting to the tools built for that. Please
+        read [What kennel is not](https://github.com/xevrion/kennel/blob/main/TODO.md#what-kennel-is-not)
+        first. Ideas that make that core better are the most likely to land.
 
   - type: textarea
     id: problem
@@ -27,3 +28,11 @@ body:
     id: alternatives
     attributes:
       label: Anything you already tried
+
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: I read "What kennel is not", and this fits inside it
+          required: true
