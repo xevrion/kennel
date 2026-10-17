@@ -100,7 +100,7 @@ A tab put to sleep this way says so on its card, for example "slept after 1 h id
 
 ## Numbers
 
-Measured on one laptop (Fedora 43, i7-14700HX, RTX 4060 Laptop on NVIDIA 580), release build from `packaging/package.sh`'s profile, 5 shell tabs running, with `scripts/bench.sh`. The window was on a headless compositor, not a real screen: weston with Xwayland for X11, KWin's virtual output for Wayland. kennel still drew on the NVIDIA GPU there (`nvidia-smi` lists it), but X11 frames reach that compositor through a CPU copy. Other builds were running on the machine at the same time.
+Measured on one laptop (Fedora 43, i7-14700HX, RTX 4060 Laptop on NVIDIA 580), release build from `packaging/package.sh`'s profile, 5 shell tabs running, with `scripts/bench.sh`. The window was on a headless compositor, not a real screen: weston with Xwayland for X11, KWin's virtual output for Wayland. kennel still drew on the NVIDIA GPU there (`nvidia-smi` lists it), but how its frames reached that compositor was not checked, so a real screen may differ. Other builds were running on the machine at the same time.
 
 Five sessions on each, each timing several starts and then measuring 60 idle seconds:
 
@@ -124,12 +124,17 @@ scripts/bench.sh --other orca                            # start orca first, wit
 scripts/bench.sh --help                                  # what it does, and how
 ```
 
-**No network**: kennel opens no network connections. Under `strace -f -e trace=socket,connect` a session that opened settings, the session picker and four shell tabs (one of them from `kennel-desktop open`), then quit with `alt+q`, made only Unix sockets: the X11 display, the D-Bus session bus (portals and notifications), kennel's own socket in its state folder, and the system D-Bus, which the NVIDIA driver connects to. Not one `AF_INET` or `AF_INET6` socket. On Linux the build has no HTTP client: GPUI's is a stub that refuses every request, and the one gpui-kit pulls in is for WebAssembly only. Tabs are another matter: `claude` and `codex` talk to their servers, as they do anywhere. To check it yourself, open only shell tabs in this one:
+`--other` takes the other app's exact process name (`ps -e -o pid,comm` shows it) and measures it as it runs: memory and idle CPU, not its first window. That part has not been tried against a real app yet.
+
+**No network**: kennel opens no network connections. Under `strace -f -e trace=socket,connect` a session that opened settings, the session picker and four shell tabs (one of them from `kennel-desktop open`), then quit with `alt+q` and `y`, made only Unix sockets: the X11 display, the D-Bus session bus (portals and notifications), kennel's own socket in its state folder, and the system D-Bus, which the NVIDIA driver connects to. Not one `AF_INET` or `AF_INET6` socket. On Linux the build has no HTTP client: GPUI's is a stub that refuses every request, and the one gpui-kit pulls in is for WebAssembly only. Tabs are another matter: `claude` and `codex` talk to their servers, as they do anywhere. To check it yourself the way it was measured, open only shell tabs in this one; a plain bash and an empty home keep your shell's startup files (a prompt that runs `git fetch`, an auto-update) out of the trace:
 
 ```sh
-KENNEL_STATE_DIR=$(mktemp -d) strace -f -e trace=socket,connect -o /tmp/kennel.trace kennel-desktop
+SHELL=/bin/bash HOME=$(mktemp -d) KENNEL_STATE_DIR=$(mktemp -d) \
+  strace -f -e trace=socket,connect -o /tmp/kennel.trace kennel-desktop
 grep -c 'socket(AF_INET' /tmp/kennel.trace      # 0
 ```
+
+With your own shell, a line may come from something a tab started. `strace -ff -o /tmp/kennel.trace` writes one file per process; `grep -l 'socket(AF_INET' /tmp/kennel.trace.*` names the ones that opened a network socket, and the `execve` line in each says which program it ran (a file without one is kennel itself or one of its threads).
 
 **Your Claude and Codex config**: kennel reads `~/.claude/projects` and `~/.codex/sessions` (or `CLAUDE_CONFIG_DIR` and `CODEX_HOME`) to list sessions and title tabs, and writes nothing there: every file it writes is in its state folder (`tabs.json`, `desktop.json`, `agents.json`, `lock`, `desktop.sock`). The strace session above, with a fake `~/.claude` holding one session, shows the same: it opened that session file to read it, and wrote only in the state folder (plus the GPU driver's shader cache in `~/.cache`).
 
