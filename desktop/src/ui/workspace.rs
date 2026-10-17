@@ -19,6 +19,7 @@ use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::theme;
 use super::toasts::Toast;
+use super::usage::UsageState;
 use crate::actions::CONTEXT;
 use crate::app::{Confirm, Kennel, Tab};
 use crate::doorbell::Open;
@@ -40,6 +41,8 @@ pub enum Overlay {
     Agent(AgentForm),
     // A folder's environment, from its menu.
     Env(EnvForm),
+    // Usage limits and memory, a popover under the sidebar's header.
+    Usage,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -78,6 +81,7 @@ pub struct Workspace {
     pub(super) running_note: u32,
     pub(super) meter: Meter,
     pub(super) branches: Branches,
+    pub(super) usage: UsageState,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -161,6 +165,7 @@ impl Workspace {
             running_note: 0,
             meter: Meter::default(),
             branches: Branches::default(),
+            usage: UsageState::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -475,9 +480,11 @@ impl Workspace {
             Overlay::Switcher(switcher) => switcher.query.focus_handle(cx),
             Overlay::Agent(form) => form.focus(cx),
             Overlay::Env(form) => form.input.focus_handle(cx),
-            Overlay::Confirm(_) | Overlay::Help | Overlay::Menu(_) | Overlay::Settings => {
-                self.overlay_focus.clone()
-            }
+            Overlay::Confirm(_)
+            | Overlay::Help
+            | Overlay::Menu(_)
+            | Overlay::Settings
+            | Overlay::Usage => self.overlay_focus.clone(),
         };
         self.overlay = Some(overlay);
         window.focus(&focus, cx);
@@ -669,6 +676,7 @@ impl Workspace {
             .on_action(cx.listener(Self::zoom_in))
             .on_action(cx.listener(Self::zoom_out))
             .on_action(cx.listener(Self::zoom_reset))
+            .on_action(cx.listener(Self::show_usage))
             .on_action(cx.listener(Self::up))
             .on_action(cx.listener(Self::down))
             .on_action(cx.listener(Self::page_up))

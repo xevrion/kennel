@@ -437,8 +437,8 @@ impl Workspace {
                     .child("kennel"),
             )
             .when(total > 0, |el| {
-                // What the awake tabs cost, and a click puts the idle ones
-                // to sleep.
+                // What the awake tabs cost, and a click shows that with the
+                // usage limits, and a way to sleep the idle tabs.
                 let memory = self
                     .memory_summary(cx)
                     .unwrap_or_else(|| format!("{awake} of {total} awake"));
@@ -456,14 +456,11 @@ impl Workspace {
                         .text_color(t.text_muted)
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover))
-                        .tooltip(tooltip(
-                            format!("{memory}. click to sleep idle tabs"),
-                            Some("alt+shift+z"),
-                        ))
+                        .tooltip(tooltip(format!("{memory}. click for usage"), Some("alt+l")))
                         .tooltip_show_delay(TOOLTIP_DELAY)
                         .on_click(cx.listener(|this, _, window, cx| {
                             if this.overlay.is_none() {
-                                this.sleep_idle_tabs(window, cx);
+                                this.open_usage(window, cx);
                             }
                         }))
                         .child(format!("{awake}/{total}")),

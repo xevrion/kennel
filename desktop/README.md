@@ -47,7 +47,8 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 | `alt+shift+j` / `alt+shift+k` | move the tab down / up |
 | `alt+e`, or double-click the name | rename the tab |
 | `alt+z` | sleep the tab |
-| `alt+shift+z`, or click the awake count (`2/5`) in the sidebar | sleep every idle tab but the one you're on |
+| `alt+shift+z` | sleep every idle tab but the one you're on |
+| `alt+l`, or click the awake count (`2/5`) in the sidebar | Claude and Codex usage limits and memory, with a button to sleep idle tabs |
 | `enter` | wake a sleeping tab |
 | `alt+w`, `ctrl+shift+w`, or middle-click the row | close the tab |
 | `ctrl+shift+t` | reopen the tab you closed last, into the same session |
@@ -59,7 +60,7 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 | `alt+/` | all keys |
 | `alt+q` | quit: asks first, then stops every tab (closing the window keeps them running) |
 
-Everything else goes to the program in the tab. Right-click a tab for its menu, drag a tab to reorder, and drag the divider to resize the sidebar. Selecting text copies it to the primary selection, and middle-click pastes it. In programs that use the mouse, hold shift to select. Drop files from a file manager onto a running tab and their paths are pasted, the same way `ctrl+shift+v` pastes: one space apart, in single quotes when a path has spaces, quotes or other characters a shell would read, and a space after the last one. The pane outlines itself while files are over it. A file whose name has control characters (a newline, an escape) is left out with a note, since the program in the tab could read those as keys.
+Everything else goes to the program in the tab. The `alt` keys above never reach it, so in a shell `alt+u` (upcase word), `alt+e` and the others are kennel's; `esc` then the letter still sends them. Right-click a tab for its menu, drag a tab to reorder, and drag the divider to resize the sidebar. Selecting text copies it to the primary selection, and middle-click pastes it. In programs that use the mouse, hold shift to select. Drop files from a file manager onto a running tab and their paths are pasted, the same way `ctrl+shift+v` pastes: one space apart, in single quotes when a path has spaces, quotes or other characters a shell would read, and a space after the last one. The pane outlines itself while files are over it. A file whose name has control characters (a newline, an escape) is left out with a note, since the program in the tab could read those as keys.
 
 `alt+u` goes to a tab whose agent is waiting on you, the one that has waited longest first, and when none is, to a tab that finished while you were on another one and you haven't looked at yet. Press it again for the next one. A tab folded away in a collapsed folder still gets its row while you are on it. When nothing needs you it says so. In the quick switcher, a hint shows `alt+u` while some tab needs you.
 
@@ -106,9 +107,19 @@ CODEX_HOME=~/.codex-work
 
 Everything kennel reads about sessions follows those two variables, from its own environment and from the folder: resuming, tab titles, finding a new codex session, and the picker, which lists every account's sessions and opens each one in a folder of its account.
 
+## Usage limits
+
+`alt+l`, or a click on the awake count, shows how much of your Claude and Codex plan limits you have used and when each one resets, a block per account (see above), and memory. It closes with `esc` or a click anywhere else, and nothing of it stays on screen. kennel never reads or sends your Claude or Codex login; it shows only what the two CLIs hand out themselves:
+
+- **Claude** passes its 5 hour and weekly limits to its status line command, on Pro and Max plans and once a session has had its first answer. Claude tabs started by kennel get `--settings '{"statusLine": ...}'` on their command line, which runs `kennel-desktop statusline` as the status line of that one claude process. It tells kennel the numbers, then runs your own status line command (from the project's `.claude/settings.local.json` or `.claude/settings.json`, else your user `settings.json`) with the same input and prints what it prints, so claude's bottom bar looks as it did; with no status line of your own it prints nothing. Your settings files are never written. Until a claude tab has reported, kennel shows what Claude Code last cached for itself in `.claude.json` (only that one entry is read), with how old it is.
+- Hover a claude tab's status in the pane header for how full its context is and what the session cost so far, at list price.
+- **Codex**: when the popover opens, at most every 5 minutes, kennel asks `codex app-server` for the account's limits, the way Codex's own app does (no prompt, nothing goes to a model), and stops it after 15 seconds. If that fails, it shows the newest limits in Codex's session files, with their age.
+
+Turn "show claude usage" off in settings and new claude tabs start exactly as they did before. Two things to know with it on: claude hides some of its footer hints (like "esc to interrupt") whenever a status line is set, so if you had none, kennel's claude tabs lose them too; and a status line from managed settings, `disableAllHooks` or `allowManagedHooksOnly` being set, or a folder you haven't trusted yet keeps the bridge from running, so those tabs report nothing (the cached figures still show). Your own status line command runs with `sh -c`, as claude runs hook commands, so an inline command written for bash only may show nothing. The TUI doesn't run the bridge.
+
 ## Memory and idle tabs
 
-Each running tab shows how much memory its program and everything it started use, rounded to two digits ("810 MB", "2.4 GB"): at the end of its row's second line and in the pane header next to its status. Hover the awake count at the top of the sidebar for kennel's own share and all the tabs together. The figures are PSS (shared libraries count once) read from `/proc` every 5 seconds, only while the window is on screen, so Linux only for now. A daemon a program starts in a session of its own, like `claude daemon run`, outlives the tab, so it isn't counted.
+Each running tab shows how much memory its program and everything it started use, rounded to two digits ("810 MB", "2.4 GB"): at the end of its row's second line and in the pane header next to its status. Hover the awake count at the top of the sidebar for kennel's own share and all the tabs together, or click it (`alt+l`) to see them next to your usage limits. The figures are PSS (shared libraries count once) read from `/proc` every 5 seconds, only while the window is on screen, so Linux only for now. A daemon a program starts in a session of its own, like `claude daemon run`, outlives the tab, so it isn't counted.
 
 A sleeping tab gives all of that back, and waking it resumes the same session. Settings can do it for you: "put idle tabs to sleep after" never (the default), 15 minutes, 1 hour or 4 hours. `alt+shift+z` does it now for every idle tab and says how much it freed. Either way kennel only sleeps a tab when all of this holds, so nothing you are waiting on is lost:
 

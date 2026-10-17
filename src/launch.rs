@@ -21,7 +21,9 @@ const META_LIMIT: u64 = 1024 * 1024;
 // Markers that describe the terminal or agent session kennel was started from,
 // not the pane a tab runs in. Claude stops saving its transcript when it sees
 // CLAUDE_CODE_CHILD_SESSION, which would make the tab impossible to resume.
-const INHERITED: [&str; 15] = [
+// KENNEL_TAB and KENNEL_SOCKET name the tab of an outer kennel desktop,
+// which sets them again on the claude tabs it starts itself.
+const INHERITED: [&str; 17] = [
     "TMUX",
     "TMUX_PANE",
     "TERM_PROGRAM",
@@ -37,6 +39,8 @@ const INHERITED: [&str; 15] = [
     "CLAUDE_CODE_MESSAGING_TOKEN",
     "CLAUDE_CODE_SESSION_ATTENDED",
     "CLAUDE_CODE_SESSION_ID",
+    "KENNEL_TAB",
+    "KENNEL_SOCKET",
 ];
 
 // The same for the terminal kennel itself runs in, by prefix. A shell that

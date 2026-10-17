@@ -1,0 +1,439 @@
+use std::env;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{self, Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use kennel::launch::Launch;
+use serde_json::{Map, Value, json};
+
+use crate::doorbell;
+use crate::procs;
+use crate::usage::Report;
+
+// How kennel hears a claude tab's usage without touching your Claude
+// config. Claude tabs kennel starts get
+//
+//   claude --settings '{"statusLine":{"type":"command","command":"kennel-desktop statusline"}}'
+//
+// which layers over your settings for that one process: "Values you set here
+// override the same keys in your settings.json files for this session. Keys
+// you omit keep their file-based values" (https://code.claude.com/docs/en/cli-reference),
+// and the command line ranks above user and project settings, below only
+// managed ones (https://code.claude.com/docs/en/settings). Claude then
+// writes its status JSON to `kennel-desktop statusline`, which passes the
+// few numbers kennel shows to the running kennel and runs your own status
+// line command with the same input, so the bar at the bottom of claude
+// looks the same as without kennel. With no status line of your own it
+// prints nothing.
+
+pub const ARG: &str = "statusline";
+// Set by kennel on the claude tabs it starts: which tab, and where the
+// running kennel listens.
+pub const TAB_VAR: &str = "KENNEL_TAB";
+pub const SOCKET_VAR: &str = "KENNEL_SOCKET";
+// Set while your own status line command runs, so a status line that is
+// itself kennel's bridge does not run itself again.
+const NESTED_VAR: &str = "KENNEL_STATUSLINE";
+// Claude cancels a status line run when the next update comes, so a slow
+// one is already lost; these only make sure the bridge never hangs.
+const STDIN_WAIT: Duration = Duration::from_secs(2);
+const OWN_WAIT: Duration = Duration::from_secs(10);
+// The status JSON is a few kilobytes; anything far past that is not it.
+const STDIN_MAX: u64 = 4 * 1024 * 1024;
+// What claude keeps of your status line object when the bridge stands in.
+const KEPT: [&str; 3] = ["padding", "refreshInterval", "hideVimModeIndicator"];
+
+// Adds the bridge to a claude tab's command. `own` is your status line
+// object, whose padding and refresh interval are kept.
+pub fn bridge(launch: &mut Launch, exe: &Path, tab: u64, socket: &Path, own: Option<&Value>) {
+    launch.args.push("--settings".into());
+    launch.args.push(settings(exe, own));
+    launch.env.push((TAB_VAR.into(), tab.to_string()));
+    launch
+        .env
+        .push((SOCKET_VAR.into(), socket.to_string_lossy().into_owned()));
+}
+
+fn settings(exe: &Path, own: Option<&Value>) -> String {
+    let mut line = Map::new();
+    line.insert("type".into(), "command".into());
+    line.insert(
+        "command".into(),
+        format!("{} {ARG}", quote(&exe.to_string_lossy())).into(),
+    );
+    if let Some(own) = own.and_then(Value::as_object) {
+        for key in KEPT {
+            if let Some(value) = own.get(key) {
+                line.insert(key.into(), value.clone());
+            }
+        }
+    }
+    json!({ "statusLine": line }).to_string()
+}
+
+// For sh: the path in single quotes, any single quote in it closed, escaped
+// and reopened.
+fn quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+// The program to put in the command. A binary replaced while kennel runs
+// reads as "path (deleted)", and the path then holds the new one.
+pub fn exe() -> Option<PathBuf> {
+    let exe = env::current_exe().ok()?;
+    let text = exe.to_string_lossy();
+    Some(match text.strip_suffix(" (deleted)") {
+        Some(path) => PathBuf::from(path),
+        None => exe,
+    })
+}
+
+// Your own status line, the way claude would pick it without kennel: the
+// project's local settings, then the project's shared ones, then your user
+// settings in `config` (~/.claude or CLAUDE_CONFIG_DIR). The first file that
+// sets statusLine decides, even to none. Managed settings outrank kennel's
+// --settings, so with one there the bridge never runs at all.
+pub fn own_status_line(config: &Path, project: &Path) -> Option<Value> {
+    let files = [
+        project.join(".claude/settings.local.json"),
+        project.join(".claude/settings.json"),
+        config.join("settings.json"),
+    ];
+    files
+        .iter()
+        .find_map(|file| {
+            let text = fs::read(file).ok()?;
+            let settings: Value = serde_json::from_slice(&text).ok()?;
+            settings.get("statusLine").cloned()
+        })?
+        .as_object()
+        .map(|line| Value::Object(line.clone()))
+}
+
+fn command_of(line: &Value) -> Option<&str> {
+    (line.get("type").and_then(Value::as_str) == Some("command"))
+        .then(|| line.get("command")?.as_str())?
+        .filter(|c| !c.trim().is_empty())
+}
+
+// The process group your status line command runs in, once it runs.
+static GROUP: AtomicI32 = AtomicI32::new(0);
+
+// claude cancelling this run: your command and all it started go with it.
+// Only async-signal-safe calls here.
+extern "C" fn cancelled(_: libc::c_int) {
+    let group = GROUP.load(Ordering::Relaxed);
+    // SAFETY: killpg and _exit are async-signal-safe.
+    unsafe {
+        if group > 0 {
+            libc::killpg(group, libc::SIGKILL);
+        }
+        libc::_exit(0);
+    }
+}
+
+// `kennel-desktop statusline`: never fails, so claude's status line is at
+// worst empty.
+pub fn run() -> ExitCode {
+    if env::var_os(NESTED_VAR).is_some() {
+        return ExitCode::SUCCESS;
+    }
+    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        // SAFETY: the handler only makes async-signal-safe calls.
+        unsafe {
+            libc::signal(
+                signal,
+                cancelled as extern "C" fn(libc::c_int) as libc::sighandler_t,
+            )
+        };
+    }
+    let Some(input) = read_stdin() else {
+        return ExitCode::SUCCESS;
+    };
+    tell_kennel(&input);
+    let config = config_dir();
+    let project = project_dir(&input);
+    if let Some(command) = own_status_line(&config, &project)
+        .as_ref()
+        .and_then(command_of)
+    {
+        let shown = run_own(command, &input, &project, OWN_WAIT);
+        let _ = io::stdout().write_all(&shown);
+    }
+    ExitCode::SUCCESS
+}
+
+// Claude writes the JSON and closes stdin; one that does neither in time
+// gets no status line from this run.
+fn read_stdin() -> Option<Vec<u8>> {
+    let (done, read) = mpsc::channel();
+    thread::spawn(move || {
+        let mut input = Vec::new();
+        let _ = io::stdin().take(STDIN_MAX).read_to_end(&mut input);
+        let _ = done.send(input);
+    });
+    read.recv_timeout(STDIN_WAIT).ok()
+}
+
+fn tell_kennel(input: &[u8]) {
+    let tab = env::var(TAB_VAR).ok().and_then(|t| t.parse().ok());
+    let (Some(tab), Some(socket)) = (tab, env::var_os(SOCKET_VAR)) else {
+        return;
+    };
+    let config = env::var("CLAUDE_CONFIG_DIR").ok();
+    if let Some(report) = Report::from_status(input, tab, config) {
+        doorbell::report(Path::new(&socket), &report);
+    }
+}
+
+fn config_dir() -> PathBuf {
+    match env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => kennel::launch::home().join(".claude"),
+    }
+}
+
+// Where claude was started, which is where its project settings live.
+fn project_dir(input: &[u8]) -> PathBuf {
+    let json: Option<Value> = serde_json::from_slice(input).ok();
+    json.as_ref()
+        .and_then(|j| {
+            j.pointer("/workspace/project_dir")
+                .or_else(|| j.get("cwd"))
+                .and_then(Value::as_str)
+        })
+        .map(PathBuf::from)
+        .or_else(|| env::current_dir().ok())
+        .unwrap_or_default()
+}
+
+// Runs your status line command with `sh -c`, with the same input and
+// environment (COLUMNS and LINES included), and returns what it printed once
+// its stdout closes. The status line docs only say the command "runs in a
+// shell"; sh is what the hooks docs name for hook commands on Linux, and the
+// status line runs under the same rules as hooks, so claude most likely uses
+// it too. Not confirmed for the status line itself.
+//
+// It runs in a process group of its own, so that everything it started can
+// be stopped together: one that keeps stdout open past `wait` is stopped
+// and shows nothing. It also dies with the bridge, the way it would have
+// died with claude's own cancel: claude cancels a run when the next update
+// comes, which now stops the bridge and not your command, and without this
+// slow status lines would pile up while claude streams.
+fn run_own(command: &str, input: &[u8], dir: &Path, wait: Duration) -> Vec<u8> {
+    let line = command;
+    let bridge = process::id();
+    let mut command = Command::new("sh");
+    command.process_group(0);
+    // SAFETY: between fork and exec only prctl, getppid and _exit run, all
+    // safe to call there.
+    unsafe {
+        command.pre_exec(move || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            // The bridge was gone before prctl took hold.
+            if libc::getppid() as u32 != bridge {
+                libc::_exit(0);
+            }
+            Ok(())
+        });
+    }
+    command
+        .args(["-c", line])
+        .env(NESTED_VAR, "1")
+        .env_remove(TAB_VAR)
+        .env_remove(SOCKET_VAR)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if dir.is_dir() {
+        command.current_dir(dir);
+    }
+    let Ok(mut child) = command.spawn() else {
+        return Vec::new();
+    };
+    GROUP.store(child.id() as i32, Ordering::Relaxed);
+    // The child may print before it reads, or never read at all.
+    if let Some(mut stdin) = child.stdin.take() {
+        let input = input.to_vec();
+        thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
+    let (done, printed) = mpsc::channel();
+    if let Some(mut stdout) = child.stdout.take() {
+        thread::spawn(move || {
+            let mut out = Vec::new();
+            let _ = stdout.read_to_end(&mut out);
+            let _ = done.send(out);
+        });
+    }
+    match printed.recv_timeout(wait) {
+        Ok(out) => {
+            // Reaped if it is done. If it closed stdout and goes on, it is
+            // stopped when the bridge exits; what it sent to the background
+            // is left to finish.
+            let _ = child.try_wait();
+            out
+        }
+        Err(_) => {
+            procs::stop_group(&mut child, Duration::ZERO);
+            Vec::new()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kennel::provider::Provider;
+    use std::time::Instant;
+
+    #[test]
+    fn the_bridge_rides_on_the_claude_command() {
+        let (mut launch, _) = kennel::launch::start(Provider::Claude, Path::new("/tmp"));
+        let own = json!({"type": "command", "command": "x", "padding": 2, "refreshInterval": 5});
+        bridge(
+            &mut launch,
+            Path::new("/opt/it's here/kennel-desktop"),
+            4,
+            Path::new("/run/k.sock"),
+            Some(&own),
+        );
+        let at = launch.args.iter().position(|a| a == "--settings").unwrap();
+        let settings: Value = serde_json::from_str(&launch.args[at + 1]).unwrap();
+        assert_eq!(
+            settings,
+            json!({"statusLine": {
+                "type": "command",
+                "command": r"'/opt/it'\''s here/kennel-desktop' statusline",
+                "padding": 2,
+                "refreshInterval": 5,
+            }})
+        );
+        assert!(launch.env.contains(&(TAB_VAR.into(), "4".into())));
+        assert!(
+            launch
+                .env
+                .contains(&(SOCKET_VAR.into(), "/run/k.sock".into()))
+        );
+        // The quoting holds in a real shell.
+        let command = settings["statusLine"]["command"].as_str().unwrap();
+        let echoed = Command::new("sh")
+            .args([
+                "-c",
+                &format!("printf %s {}", command.trim_end_matches(" statusline")),
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(echoed.stdout, b"/opt/it's here/kennel-desktop");
+    }
+
+    #[test]
+    fn your_status_line_is_found_like_claude_finds_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (config, project) = (tmp.path().join("config"), tmp.path().join("api"));
+        fs::create_dir_all(project.join(".claude")).unwrap();
+        fs::create_dir_all(&config).unwrap();
+        assert_eq!(own_status_line(&config, &project), None);
+        let line =
+            |cmd: &str| json!({"statusLine": {"type": "command", "command": cmd}}).to_string();
+        fs::write(config.join("settings.json"), line("user")).unwrap();
+        let found = own_status_line(&config, &project).unwrap();
+        assert_eq!(command_of(&found), Some("user"));
+        // A project file without the key changes nothing; one with it wins.
+        fs::write(project.join(".claude/settings.json"), r#"{"model":"x"}"#).unwrap();
+        assert_eq!(
+            command_of(&own_status_line(&config, &project).unwrap()),
+            Some("user")
+        );
+        fs::write(project.join(".claude/settings.json"), line("shared")).unwrap();
+        fs::write(project.join(".claude/settings.local.json"), line("local")).unwrap();
+        assert_eq!(
+            command_of(&own_status_line(&config, &project).unwrap()),
+            Some("local")
+        );
+        // A broken file is skipped, as claude would not have read it either.
+        fs::write(project.join(".claude/settings.local.json"), "{ broken").unwrap();
+        assert_eq!(
+            command_of(&own_status_line(&config, &project).unwrap()),
+            Some("shared")
+        );
+        assert_eq!(command_of(&json!({"type": "static", "command": "x"})), None);
+        assert_eq!(
+            command_of(&json!({"type": "command", "command": "  "})),
+            None
+        );
+    }
+
+    #[test]
+    fn your_command_gets_the_same_input_and_its_output_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = run_own(
+            r#"read -r line; printf 'got %s in %s nested=%s' "$line" "$(basename "$PWD")" "$KENNEL_STATUSLINE""#,
+            b"{\"a\":1}\n",
+            tmp.path(),
+            OWN_WAIT,
+        );
+        let base = tmp.path().file_name().unwrap().to_string_lossy();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!("got {{\"a\":1}} in {base} nested=1")
+        );
+        // Printing without reading, and printing several lines with color.
+        let out = run_own(
+            r"printf '\033[32mone\033[0m\ntwo\n'",
+            &[b'x'; 300_000],
+            tmp.path(),
+            OWN_WAIT,
+        );
+        assert_eq!(out, b"\x1b[32mone\x1b[0m\ntwo\n");
+        assert_eq!(run_own("exit 3", b"", tmp.path(), OWN_WAIT), b"");
+    }
+
+    #[test]
+    fn a_slow_command_never_holds_claude_up() {
+        let tmp = tempfile::tempdir().unwrap();
+        let started = Instant::now();
+        // Done printing, then busy with something else: shown at once.
+        let out = run_own("printf done; exec >&-; sleep 3", b"", tmp.path(), OWN_WAIT);
+        assert_eq!(out, b"done");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        // Never done printing: stopped at the deadline.
+        let out = run_own(
+            "printf partial; exec sleep 30",
+            b"",
+            tmp.path(),
+            Duration::from_millis(300),
+        );
+        assert_eq!(out, b"");
+        assert!(started.elapsed() < Duration::from_secs(4));
+    }
+
+    #[test]
+    fn a_stopped_command_takes_what_it_started_along() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = run_own(
+            "sleep 30 & echo $! > started; printf partial; wait",
+            b"",
+            tmp.path(),
+            Duration::from_millis(300),
+        );
+        assert_eq!(out, b"");
+        let pid: u32 = fs::read_to_string(tmp.path().join("started"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let gone = (0..100).any(|_| {
+            thread::sleep(Duration::from_millis(20));
+            !procs::alive(pid)
+        });
+        assert!(gone, "{pid}, started by the stopped command, still runs");
+    }
+}

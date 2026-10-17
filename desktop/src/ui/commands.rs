@@ -522,7 +522,9 @@ impl Workspace {
                 self.answer(dialog, yes, window, cx);
             }
             Some(Overlay::Menu(menu)) => self.activate_menu(menu, window, cx),
-            Some(Overlay::Help | Overlay::Settings) => self.close_overlay(window, cx),
+            Some(Overlay::Help | Overlay::Settings | Overlay::Usage) => {
+                self.close_overlay(window, cx)
+            }
             Some(Overlay::Agent(form)) => self.submit_agent(form, window, cx),
             Some(Overlay::Env(form)) => self.submit_env(form, window, cx),
             None => {}

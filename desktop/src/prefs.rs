@@ -107,6 +107,10 @@ pub struct Prefs {
     pub sleep_idle: SleepAfter,
     // Whether sleeping and exited tabs leave the sidebar (alt+shift+h).
     pub hide_asleep: bool,
+    // Whether claude tabs started from now on report their usage limits,
+    // context and cost to kennel through claude's status line (see
+    // statusline.rs). Your own status line still shows either way.
+    pub claude_usage: bool,
 }
 
 impl Default for Prefs {
@@ -125,6 +129,7 @@ impl Default for Prefs {
             keep_running: true,
             sleep_idle: SleepAfter::Never,
             hide_asleep: false,
+            claude_usage: true,
         }
     }
 }
@@ -171,6 +176,7 @@ mod tests {
             keep_running: false,
             sleep_idle: SleepAfter::Hour,
             hide_asleep: true,
+            claude_usage: false,
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
@@ -185,6 +191,7 @@ mod tests {
         assert!(load(tmp.path()).keep_running);
         assert_eq!(load(tmp.path()).sleep_idle, SleepAfter::Never);
         assert!(!load(tmp.path()).hide_asleep);
+        assert!(load(tmp.path()).claude_usage);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

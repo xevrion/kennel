@@ -24,4 +24,5 @@ mod tab_row;
 mod tabs;
 pub mod theme;
 mod toasts;
+mod usage;
 pub mod workspace;

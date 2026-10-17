@@ -6,8 +6,10 @@ mod notify;
 mod prefs;
 mod procs;
 mod pty;
+mod statusline;
 mod terminal;
 mod ui;
+mod usage;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -96,6 +98,11 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Parsed, String> 
 }
 
 fn main() -> ExitCode {
+    // What claude tabs run as their status line; it starts no window and
+    // takes no lock, and must be quick.
+    if std::env::args().nth(1).as_deref() == Some(statusline::ARG) {
+        return statusline::run();
+    }
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(Parsed::Run(args)) => args,
         Ok(Parsed::Help) => {
@@ -163,6 +170,7 @@ fn main() -> ExitCode {
                         "asked the running kennel to open a tab in {}",
                         default_dir.display()
                     ),
+                    Ring::Usage(_) => {}
                 }
                 return ExitCode::SUCCESS;
             }
@@ -241,6 +249,11 @@ fn run(
                                 Workspace::reveal(&workspace, cx, move |this, window, cx| {
                                     this.open_dir(open, window, cx)
                                 })
+                            }
+                            // Heard quietly: a status line never brings the
+                            // window up.
+                            Ring::Usage(report) => {
+                                workspace.update(cx, |this, cx| this.heard_usage(report, cx))
                             }
                         });
                     }

@@ -54,6 +54,8 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Option<AnyElement> {
         let kind = match self.overlay.as_ref()? {
+            // A popover, like the menu: no scrim, no dialog frame.
+            Overlay::Usage => return Some(self.render_usage(window, cx)),
             Overlay::NewTab(_) => Kind::NewTab,
             Overlay::Picker(_) => Kind::Picker,
             Overlay::Switcher(_) => Kind::Switcher,

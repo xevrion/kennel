@@ -47,6 +47,7 @@ gpui_kit::actions!(
         ZoomIn,
         ZoomOut,
         ZoomReset,
+        ShowUsage,
     ]
 );
 
@@ -96,6 +97,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-u", NeedsYou, root),
         // Like a browser: the tab closed last comes back. New tabs are alt+n.
         KeyBinding::new("ctrl-shift-t", ReopenTab, root),
+        // Plan limits, as in usage limits.
+        KeyBinding::new("alt-l", ShowUsage, root),
         KeyBinding::new("ctrl-shift-p", OpenSession, root),
         // Not ctrl+k: claude, codex and the shell all kill to the end of the
         // line with it, and alt+k is the previous tab.

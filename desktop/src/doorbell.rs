@@ -10,6 +10,8 @@ use std::time::Duration;
 use async_channel::Receiver;
 use kennel::provider::Provider;
 
+use crate::usage::Report;
+
 // Launching kennel again while it runs brings its window up, and
 // `kennel-desktop open DIR` adds a tab to it. The flock on tabs.json decides
 // which instance is first; this socket is only a doorbell the second one
@@ -19,9 +21,17 @@ use kennel::provider::Provider;
 // One line each way. The second instance sends `focus`, or
 // `open<TAB>PROVIDER<TAB>NAME<TAB>DIR` with PROVIDER and NAME left empty for
 // the defaults; the first answers `ok`, or `no` and why.
+//
+// A claude tab's status line command (see statusline.rs) also rings, with
+// `usage<TAB>JSON`, to say what claude reported. It never waits for the
+// answer.
 const SOCKET: &str = "desktop.sock";
 const FOCUS: &[u8] = b"focus";
 const OPEN: &[u8] = b"open";
+const USAGE: &[u8] = b"usage";
+// A status line run is cancelled when the next update comes; telling kennel
+// must not be what makes it slow.
+const REPORT_WAIT: Duration = Duration::from_millis(500);
 const ANSWER: &[u8] = b"ok\n";
 const REFUSED: &[u8] = b"no ";
 // A running kennel answers at once; one that does not is hung, and the second
@@ -31,10 +41,12 @@ const WAIT: Duration = Duration::from_secs(2);
 const LONGEST: u64 = 8192;
 
 // What the second instance asks for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Ring {
     Focus,
     Open(Open),
+    // From a claude tab's status line, not from a second instance.
+    Usage(Report),
 }
 
 // A new tab, from `kennel-desktop open`.
@@ -113,7 +125,7 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
                 .and_then(|r| r.ok_or_else(|| "kennel does not know that request".into()))
                 .and_then(|r| match &r {
                     Ring::Open(open) => open.check().map(|_| r),
-                    Ring::Focus => Ok(r),
+                    Ring::Focus | Ring::Usage(_) => Ok(r),
                 });
             match heard {
                 Ok(heard) => {
@@ -129,6 +141,21 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
         }
     });
     Some(Doorbell { path, rings })
+}
+
+// Where the running kennel listens, for the tabs it starts.
+pub fn socket(dir: &Path) -> PathBuf {
+    dir.join(SOCKET)
+}
+
+// Tells the running kennel what a claude tab's status line said, at once or
+// not at all: nobody listening, or a kennel too busy to read, is fine.
+pub fn report(socket: &Path, report: &Report) {
+    let Ok(mut stream) = UnixStream::connect(socket) else {
+        return;
+    };
+    let _ = stream.set_write_timeout(Some(REPORT_WAIT));
+    let _ = stream.write_all(&encode(&Ring::Usage(report.clone())));
 }
 
 // Asks the running kennel, if there is one, and says what it answered.
@@ -164,6 +191,14 @@ fn encode(what: &Ring) -> Vec<u8> {
             b"\n",
         ]
         .concat(),
+        // serde_json escapes newlines inside strings, so this stays one line.
+        Ring::Usage(report) => [
+            USAGE,
+            b"\t",
+            &serde_json::to_vec(report).unwrap_or_default(),
+            b"\n",
+        ]
+        .concat(),
     }
 }
 
@@ -175,6 +210,14 @@ fn parse(line: &[u8]) -> Result<Option<Ring>, String> {
     };
     if line == FOCUS {
         return Ok(Some(Ring::Focus));
+    }
+    if let Some(json) = line
+        .strip_prefix(USAGE)
+        .and_then(|rest| rest.strip_prefix(b"\t"))
+    {
+        return serde_json::from_slice(json)
+            .map(|report| Some(Ring::Usage(report)))
+            .map_err(|_| "the usage report is not one kennel reads".into());
     }
     let mut fields = line.splitn(4, |&b| b == b'\t');
     if fields.next() != Some(OPEN) {
@@ -304,6 +347,25 @@ mod tests {
         assert_eq!(open.provider, Some(Provider::Shell));
         assert_eq!(open.name, None);
         assert_eq!(open.dir, PathBuf::from("/a\tb"));
+    }
+
+    #[test]
+    fn a_usage_report_arrives_without_waiting_for_an_answer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sent = Report {
+            tab: 3,
+            config: Some("/home/me/.claude-work\nx".into()),
+            context: Some(12.5),
+            ..Report::default()
+        };
+        // Nobody listening: nothing happens, quickly.
+        report(&socket(tmp.path()), &sent);
+        let bell = listen(tmp.path()).unwrap();
+        report(&socket(tmp.path()), &sent);
+        let heard = bell.rings.recv_blocking().unwrap();
+        assert_eq!(heard, Ring::Usage(sent));
+        assert!(parse(b"usage\t{not json\n").is_err());
+        assert_eq!(parse(b"usagex\n"), Ok(None));
     }
 
     #[test]

@@ -26,11 +26,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let Some(launch) = self.kennel.launch(index, fresh) else {
+        let Some(mut launch) = self.kennel.launch(index, fresh) else {
             self.save(cx);
             cx.notify();
             return;
         };
+        self.add_usage_bridge(index, &mut launch);
         let colors = theme::tokens(cx).terminal.query;
         let font = self.font_size();
         let spawned = TerminalView::spawn(&launch, self.kennel.grid, colors, font, cx);

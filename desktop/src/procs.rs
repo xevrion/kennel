@@ -2,6 +2,10 @@
 // something, read from /proc. Linux only for now: elsewhere every reading is
 // None, which callers take as "unknown", so no tab is ever slept on a guess.
 
+use std::process::Child;
+use std::thread;
+use std::time::{Duration, Instant};
+
 // One tab's program and everything it started.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
@@ -40,6 +44,40 @@ pub fn size(bytes: u64) -> String {
     } else {
         format!("{:.0} GB", mb / 1024.0)
     }
+}
+
+// Stops a child spawned with process_group(0) and whatever it started that
+// is still in its group: a wrapper like npm's `codex` script, or `sh -c`,
+// passes a kill to nobody, so killing only the child leaves the real work
+// running. SIGTERM first so it can tidy up, SIGKILL once the child is gone
+// or `grace` is up, then the child is reaped.
+pub fn stop_group(child: &mut Child, grace: Duration) {
+    let Ok(group) = i32::try_from(child.id()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return;
+    };
+    // SAFETY: killpg only sends a signal; the group is the child's own,
+    // which its pid names while the child is not reaped yet.
+    unsafe { libc::killpg(group, libc::SIGTERM) };
+    let deadline = Instant::now() + grace;
+    while Instant::now() < deadline && !matches!(child.try_wait(), Ok(Some(_))) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    // SAFETY: as above; a group keeps its id while anything in it lives.
+    // Something in it that ignored SIGTERM, or outlived the child, goes now.
+    unsafe { libc::killpg(group, libc::SIGKILL) };
+    let _ = child.wait();
+}
+
+// Whether a process is still there and not just waiting to be reaped.
+#[cfg(test)]
+pub fn alive(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .is_some_and(|state| state != "Z")
+    })
 }
 
 #[cfg(not(target_os = "linux"))]

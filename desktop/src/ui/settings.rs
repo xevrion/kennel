@@ -127,6 +127,13 @@ impl Workspace {
                 cx.notify();
             }),
         );
+        let claude_usage = switch("claude-usage-switch", prefs.claude_usage, &t).on_click(
+            cx.listener(|this, _, _, cx| {
+                this.prefs.claude_usage = !this.prefs.claude_usage;
+                this.save_prefs();
+                cx.notify();
+            }),
+        );
         let sleep_idle = segments(
             SleepAfter::ALL.map(|after| {
                 segment(
@@ -194,6 +201,15 @@ impl Workspace {
                 "put idle tabs to sleep after",
                 Some(muted("skips the tab you're on and any that are busy", &t)),
                 sleep_idle,
+                &t,
+            ))
+            .child(setting(
+                "show claude usage",
+                Some(muted(
+                    "alt+l. claude tabs started from now on tell kennel through its status line",
+                    &t,
+                )),
+                claude_usage.into_any_element(),
                 &t,
             ))
             .child(agents_section);

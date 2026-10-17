@@ -148,7 +148,8 @@ impl Workspace {
             .when_some(self.kennel.tab(), |el, tab| {
                 let width = self.pane_width(mode, window);
                 let memory = self.memory(tab, cx).map(procs::size);
-                el.child(tab_heading(tab, &self.kennel.home, width, memory, t))
+                let usage = self.tab_usage(tab);
+                el.child(tab_heading(tab, &self.kennel.home, width, memory, usage, t))
                     .child(self.tab_buttons(tab, t, cx))
             })
             .when(self.kennel.tab().is_none(), |el| el.child(div().flex_1()))
@@ -237,12 +238,14 @@ impl Workspace {
 }
 
 // Name, path, status and memory on one line; the path gives way first,
-// shortened in the middle so the folder at its end stays readable.
+// shortened in the middle so the folder at its end stays readable. A claude
+// tab's context and cost (`usage`) only show when you hover its status.
 fn tab_heading(
     tab: &Tab,
     home: &std::path::Path,
     pane: Pixels,
     memory: Option<String>,
+    usage: Option<String>,
     t: &Tokens,
 ) -> Div {
     let shape = Shape::of(tab);
@@ -279,6 +282,7 @@ fn tab_heading(
         )
         .child(
             div()
+                .id("pane-status")
                 .flex()
                 .flex_none()
                 .items_center()
@@ -288,7 +292,11 @@ fn tab_heading(
                 .text_color(t.text_muted)
                 .child(marks::status(shape, t))
                 .child(Shape::describe(tab))
-                .children(memory.map(|m| format!("· {m}"))),
+                .children(memory.map(|m| format!("· {m}")))
+                .when_some(usage, |el, usage| {
+                    el.tooltip(tooltip(usage, None))
+                        .tooltip_show_delay(TOOLTIP_DELAY)
+                }),
         )
 }
 

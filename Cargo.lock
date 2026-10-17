@@ -3580,6 +3580,7 @@ dependencies = [
  "futures-lite",
  "gpui-kit",
  "kennel",
+ "libc",
  "portable-pty",
  "serde",
  "serde_json",
