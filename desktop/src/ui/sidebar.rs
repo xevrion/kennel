@@ -43,9 +43,12 @@ const ASLEEP: Pixels = px(24.);
 // The footer's one row: the jump field and three icon buttons, 8 px
 // padding. Toasts sit just above it.
 pub const FOOTER: Pixels = px(44.);
-// The jump field shows its keys only from this sidebar width on; narrower,
-// they move to its tooltip so the words never get cut.
-const JUMP_KEYS_FROM: Pixels = px(310.);
+// The jump field says "jump to a tab" from the first width on and just
+// "jump" under it, so its keys still fit at the default width (with 5 px
+// to spare). Under that there is no room for the keys either, and they
+// move to its tooltip so the words never get cut.
+const JUMP_WORDS_FROM: Pixels = px(310.);
+const JUMP_KEYS_FROM: Pixels = DEFAULT_WIDTH;
 // Below this the header has room for the awake count's number only.
 const AWAKE_WORD_FROM: Pixels = px(232.);
 
@@ -522,7 +525,7 @@ impl Workspace {
             .when(total > 0, |el| {
                 // How many tabs cost memory right now; a click shows what
                 // they cost, the usage limits and a way to sleep idle tabs.
-                let hover = t.hover;
+                let (hover, pressed) = (t.hover, t.pressed);
                 el.child(
                     div()
                         .id("awake-count")
@@ -538,6 +541,7 @@ impl Workspace {
                         .text_color(t.text_muted)
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover))
+                        .active(move |s| s.bg(pressed))
                         .tooltip(tooltip(
                             format!("{awake} of {total} tabs awake · usage"),
                             Some("alt+l"),
@@ -770,8 +774,14 @@ impl Workspace {
     // One row: a field that jumps to a tab (the switcher), then sessions,
     // settings and the keys. New tab lives in the header.
     fn render_sidebar_footer(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
-        let (hover, edge) = (t.hover, t.border);
-        let with_keys = self.sidebar.width >= JUMP_KEYS_FROM;
+        let (hover, pressed, edge) = (t.hover, t.pressed, t.border);
+        let width = self.sidebar.width;
+        let with_keys = width >= JUMP_KEYS_FROM;
+        let label = if width >= JUMP_WORDS_FROM {
+            "jump to a tab"
+        } else {
+            "jump"
+        };
         let jump = div()
             .id("footer-jump")
             .flex()
@@ -789,8 +799,12 @@ impl Workspace {
             .border_color(t.divider)
             .cursor_pointer()
             .hover(move |s| s.bg(hover).border_color(edge))
-            .tooltip(tooltip("jump to a tab", Some("ctrl+shift+k")))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .active(move |s| s.bg(pressed))
+            // Only while the field cannot say it all itself.
+            .when(!with_keys, |el| {
+                el.tooltip(tooltip("jump to a tab", Some("ctrl+shift+k")))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+            })
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
                     this.open_switcher(window, cx);
@@ -804,7 +818,7 @@ impl Workspace {
                     .truncate()
                     .typ(Type::Small)
                     .text_color(t.text_muted)
-                    .child("jump to a tab"),
+                    .child(label),
             )
             .when(with_keys, |el| el.child(keycap("ctrl+shift+k", t)));
         let sessions = icon_button("footer-sessions", assets::HISTORY, t)
