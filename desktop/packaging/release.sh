@@ -44,6 +44,14 @@ die() {
     exit 1
 }
 
+# A release is built from a commit, never from uncommitted changes. The AUR
+# folder is left out: this script rewrites kennel-bin itself, so a second run
+# finds it changed. KENNEL_ALLOW_DIRTY=1 skips the check, for testing only.
+if [ -z "${KENNEL_ALLOW_DIRTY:-}" ]; then
+    git -C "$root" diff --quiet HEAD -- . ':(exclude)desktop/packaging/aur' ||
+        die "commit or stash your changes first"
+fi
+
 # rpm and pacman both refuse a dash in the version, and a pre-release would
 # need its own naming in each format; plain x.y.z only.
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version $version is not x.y.z"

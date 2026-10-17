@@ -84,9 +84,10 @@ carrying the files `desktop/packaging/release.sh` makes. Versions are plain
    dependencies changed, run `scripts/licenses.sh`. Run the checks from
    "Before you open a pull request" and commit.
 2. **Build the packages** from a clean checkout of that commit:
-   `desktop/packaging/release.sh`. It refuses to run while
-   `THIRD_PARTY_LICENSES.md` or `THIRD_PARTY_NOTICES.txt` is out of date or
-   the binary reports another version, and leaves in `dist/`:
+   `desktop/packaging/release.sh`. It refuses to run with uncommitted
+   changes, while `THIRD_PARTY_LICENSES.md` or `THIRD_PARTY_NOTICES.txt` is
+   out of date, or when the binary reports another version, and leaves in
+   `dist/`:
    - `kennel-desktop-X.Y.Z-linux-x86_64.tar.xz`
    - `kennel_X.Y.Z_amd64.deb`
    - `kennel-X.Y.Z-1.x86_64.rpm`
