@@ -7,10 +7,12 @@ use gpui_kit::{Image, ImageFormat};
 const ICON: &str = include_str!("../../assets/kennel.svg");
 
 // The icon as an image `size` points wide on a screen at `scale`. GPUI
-// rasterizes an SVG image at the size its svg tag gives and then scales the
-// pixels without smoothing, so the tag gets exactly the device pixels the
-// mark covers: every pixel of the drawing lands on one of the screen's, at
-// 1x, 1.25x or 2x alike. One image per size is kept for the app's life.
+// rasterizes an SVG image at twice the size on its svg tag and draws it with
+// linear sampling. Tagging it with exactly the device pixels the mark covers
+// makes that a 2:1 downscale, which linear sampling turns into an even
+// average of each 2x2 block, at 1x, 1.25x or 2x alike. A bigger ratio, like
+// the old 4:1, skips pixels and the dot turns into a bar. One image per size
+// is kept for the app's life.
 pub(super) fn mark(size: f32, scale: f32) -> Arc<Image> {
     static IMAGES: Mutex<Vec<(u32, Arc<Image>)>> = Mutex::new(Vec::new());
     let raster = device_pixels(size, scale);
