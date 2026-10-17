@@ -276,8 +276,10 @@ impl Workspace {
         let group: SharedString = format!("row-{id}").into();
         // The active row is opaque: it is drawn over the rows it passes
         // while it glides to a new place. A tab waiting on you gets a warm
-        // wash, unless it is the one you are on.
-        let wash = t.warn.opacity(if t.dark { 0.07 } else { 0.06 });
+        // wash, unless it is the one you are on. Lighter on dark, where the
+        // pale warn lifts the row more than it warms it: kept below hover,
+        // so it never reads as a second selection.
+        let wash = t.warn.opacity(if t.dark { 0.04 } else { 0.06 });
         let (fill, hover) = if active {
             (
                 t.bg_chrome.blend(t.selected),
