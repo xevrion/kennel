@@ -76,16 +76,18 @@ sudo. `uninstall.sh` next to it takes it out again and leaves your tabs alone. k
 [releases page](https://github.com/xevrion/kennel/releases) will carry prebuilt packages, so
 you won't need Rust:
 
-| | |
+| system | package |
 |---|---|
 | any distro | `kennel-desktop-<version>-linux-x86_64.tar.xz`: unpack it and run `./install.sh` |
 | Debian, Ubuntu | `kennel_<version>_amd64.deb`: `sudo apt install ./kennel_<version>_amd64.deb` |
-| Fedora, openSUSE | `kennel-<version>-1.x86_64.rpm`: `sudo dnf install ./kennel-<version>-1.x86_64.rpm` |
-| Arch | `kennel-bin` (the release build) or `kennel-git` (built from `main`) on the AUR |
+| Fedora | `kennel-<version>-1.x86_64.rpm`: `sudo dnf install ./kennel-<version>-1.x86_64.rpm` |
+| openSUSE | the same `.rpm`: `sudo zypper install --allow-unsigned-rpm ./kennel-<version>-1.x86_64.rpm` |
+| Arch | `kennel-bin` (the release build) and `kennel-git` (built from `main`) will be on the AUR |
 
 The prebuilt ones need glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13 and later) and
-a Vulkan driver. `SHA256SUMS` on each release lists their checksums. Your tabs live in
-`~/.local/state/kennel` whichever way you install, so switching later keeps them.
+a Vulkan driver. `SHA256SUMS` on each release lists their checksums. If you used `install.sh`
+before, run `uninstall.sh` first so the package's copy is the one that starts. Your tabs live
+in `~/.local/state/kennel` either way.
 
 ## What you get
 
