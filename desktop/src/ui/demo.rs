@@ -335,10 +335,26 @@ impl Workspace {
                 }
             }
             "sleep-idle" => self.sleep_idle_tabs(window, cx),
+            // exited ends the active tab with an error, exited=N the tab at
+            // place N.
             "exited" => {
-                if let Some(id) = active {
+                let id = match arg.parse::<usize>() {
+                    Ok(i) => self.kennel.tabs.get(i).map(|t| t.id),
+                    Err(_) => active,
+                };
+                if let Some(id) = id {
                     self.kennel
                         .exited(id, 1, vec!["error: lost connection".into()]);
+                }
+            }
+            // locate=N rings the tab at place N, as a jump from the switcher.
+            "locate" => {
+                if let Some(tab) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.tabs.get(i))
+                {
+                    self.fx.locate = Some((tab.id, std::time::Instant::now()));
                 }
             }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
