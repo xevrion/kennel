@@ -431,7 +431,7 @@ fn tab_heading(
 
 fn window_controls(t: &Tokens) -> Div {
     let button = |id: &'static str, path: IconName, area: WindowControlArea| {
-        let hover = t.hover;
+        let (hover, pressed) = (t.hover, t.pressed);
         div()
             .id(id)
             .flex()
@@ -440,6 +440,7 @@ fn window_controls(t: &Tokens) -> Div {
             .size(px(28.))
             .rounded(px(R_SM))
             .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
             .window_control_area(area)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(icon(path.path(), 14., t.text_secondary))

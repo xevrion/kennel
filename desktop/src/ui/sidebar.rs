@@ -709,7 +709,7 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
-        let hover = t.hover;
+        let (hover, pressed) = (t.hover, t.pressed);
         div()
             .id("asleep")
             .absolute()
@@ -726,6 +726,7 @@ impl Workspace {
             .text_color(t.text_muted)
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
             .when(self.motion.asleep.value < 1., |el| {
                 el.opacity(self.motion.asleep.value)
             })
@@ -910,6 +911,8 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
     } else {
         IconName::ChevronUp
     };
+    // Opaque, so the rows it covers never show through its fills.
+    let (hover, pressed) = (t.bg_chrome.blend(t.hover), t.bg_chrome.blend(t.pressed));
     div()
         .id(if down { "more-below" } else { "more-above" })
         .absolute()
@@ -927,6 +930,8 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
         .typ(Type::Small)
         .text_color(t.text_muted)
         .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
         .child(icon(chevron.path(), 12., t.text_muted))
         .child(format!("{count} more"))
         .on_click(cx.listener(move |this, _, _, cx| {

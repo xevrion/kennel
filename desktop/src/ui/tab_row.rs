@@ -278,16 +278,20 @@ impl Workspace {
         // pale warn lifts the row more than it warms it: kept below hover,
         // so it never reads as a second selection.
         let wash = t.warn.opacity(if t.dark { 0.04 } else { 0.06 });
-        let (fill, hover) = if active {
-            (
-                t.bg_chrome.blend(t.selected),
-                t.bg_chrome.blend(t.selected_hover),
-            )
+        // A press answers at once: the pressed fill, or on the active row
+        // its hover fill, which is already the strongest it has.
+        let (fill, hover, pressed) = if active {
+            let hover = t.bg_chrome.blend(t.selected_hover);
+            (t.bg_chrome.blend(t.selected), hover, hover)
         } else if shape == Shape::Waiting {
             let fill = t.bg_chrome.blend(wash);
-            (fill, fill.blend(t.hover))
+            (fill, fill.blend(t.hover), fill.blend(t.pressed))
         } else {
-            (t.bg_chrome, t.bg_chrome.blend(t.hover))
+            (
+                t.bg_chrome,
+                t.bg_chrome.blend(t.hover),
+                t.bg_chrome.blend(t.pressed),
+            )
         };
         let (text, muted) = if asleep {
             (t.asleep_text, t.asleep_muted)
@@ -399,6 +403,7 @@ impl Workspace {
             .rounded(px(R_SM))
             .bg(fill)
             .hover(move |s| s.bg(hover))
+            .when(!lifted, |el| el.active(move |s| s.bg(pressed)))
             .when(active, |el| el.child(accent_bar(H_TAB_ROW, &t)))
             .child(
                 div()
@@ -626,7 +631,7 @@ impl Workspace {
         } else {
             t.bg_chrome
         };
-        let hover = fill.blend(t.hover);
+        let (hover, pressed) = (fill.blend(t.hover), fill.blend(t.pressed));
         // Inset like the rows' actions, so it lines up with their close.
         let add = icon_button(("folder-add", index), IconName::Plus.path(), &t)
             .absolute()
@@ -665,6 +670,7 @@ impl Workspace {
             .cursor_pointer()
             .bg(fill)
             .hover(move |s| s.bg(hover))
+            .when(!lifted, |el| el.active(move |s| s.bg(pressed)))
             .child(chevron)
             .child(name)
             .children(summary.map(|shape| marks::status_with(shape, halo, &t)))
