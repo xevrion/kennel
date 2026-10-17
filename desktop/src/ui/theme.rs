@@ -65,6 +65,8 @@ pub struct Tokens {
     pub pressed: Hsla,
     pub selected: Hsla,
     pub selected_hover: Hsla,
+    // A press on a selected row that already shows selected_hover.
+    pub selected_pressed: Hsla,
     pub selection_ui: Hsla,
     pub scrollbar_thumb: Hsla,
     pub scrollbar_thumb_hover: Hsla,
@@ -497,6 +499,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         pressed: a(0.10, 0.08),
         selected: a(0.11, 0.12),
         selected_hover: a(0.15, 0.15),
+        selected_pressed: a(0.20, 0.19),
         selection_ui: accent.opacity(pick(0.30, 0.22)),
         scrollbar_thumb: a(0.14, 0.18),
         scrollbar_thumb_hover: a(0.24, 0.30),

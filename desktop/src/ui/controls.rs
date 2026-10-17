@@ -456,10 +456,10 @@ pub fn icon_button(
 // it with accent_bar for the keyboard cursor.
 pub fn row(id: impl Into<ElementId>, selected: bool, t: &Tokens) -> Stateful<Div> {
     let hover = if selected { t.selected_hover } else { t.hover };
-    // A press deepens the fill; on the selected row, pressed would be
-    // lighter than its rest, so it keeps its hover.
+    // A press deepens the fill, one step past the hover the pointer has
+    // already brought.
     let pressed = if selected {
-        t.selected_hover
+        t.selected_pressed
     } else {
         t.pressed
     };
