@@ -290,6 +290,9 @@ impl Workspace {
             this.focus_changed(window.is_window_active(), cx);
         });
         self.watching_window = vec![appearance, visibility, bounds, activation];
+        // The observer only hears changes: a window that opens already
+        // active would never end the time away the closed one started.
+        self.focus_changed(window.is_window_active(), cx);
         let entity = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             entity
