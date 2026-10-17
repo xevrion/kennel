@@ -36,7 +36,13 @@ kennel-desktop ~/Coding/api              # same as open, when kennel is running
 
 ## Closing the window
 
-Closing the window while tabs are running, from the compositor or from kennel's own close button, closes only the window: the agents keep working, finished and waiting notifications still come, and one notification says kennel is still running. Open kennel again from the app menu or a terminal, or click any kennel notification, and the window comes back exactly as it was, scrollback and all. Dialogs and the find bar close with the window. `alt+q` quits for real and stops every tab. With nothing running, closing the window quits, and kennel also quits by itself once the last running tab ends while the window is closed. Turn "keep agents running when the window is closed" off in settings to have closing the window ask to quit instead.
+Closing the window while tabs are running, from the compositor or from kennel's own close button, closes only the window: the agents keep working, finished and waiting notifications still come, and one notification says kennel is still running. Open kennel again from the app menu or a terminal, or click any kennel notification, and the window comes back exactly as it was, scrollback and all. Dialogs and the find bar close with the window. `alt+q` or `ctrl+shift+q` quits for real and stops every tab, asking first while tabs run.
+
+On a panel with a tray (KDE, waybar, Noctalia, or GNOME with the AppIndicator extension), kennel sits in the tray while it runs. Its menu shows the window, lists the tabs waiting on you (click one to go there), starts a new tab, sleeps idle tabs, and quits. The icon gets an amber dot while a tab waits on you. Turn the tray off in settings. With nothing running, closing the window quits, and kennel also quits by itself once the last running tab ends while the window is closed. Turn "keep agents running when the window is closed" off in settings to have closing the window ask to quit instead.
+
+## First run
+
+A new install opens on a welcome that lists your newest Claude and Codex sessions, with the newest one selected so `enter` reopens it. A small "getting started" list at the bottom of the sidebar names the five keys that matter and ticks each one off as you use it, then folds away. A few one-time tips explain the status marks the first time you meet them, never more than one at a time; turn them off in settings › tabs. Bring the list back from the key sheet (`alt+/`) or settings. People who used kennel before the list existed don't see it.
 
 ## Keys
 
@@ -47,9 +53,9 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 | `ctrl+shift+k` | go to a tab or folder: type a few letters of its name, folder or path |
 | `alt+u` | go to the tab that needs you (see below) |
 | `alt+j` / `alt+k`, `ctrl+tab` / `ctrl+shift+tab` | next / previous tab |
-| `ctrl+1` … `ctrl+9` | jump to a tab (`ctrl+9` is the last one) |
+| `ctrl+1` … `ctrl+9` | jump to a tab (`ctrl+9` is the last one); hold `ctrl` a moment to see each tab's number |
 | `alt+shift+j` / `alt+shift+k` | move the tab down / up |
-| `alt+e`, or double-click the name | rename the tab |
+| `alt+e`, or double-click the tab or its name over the pane | rename the tab |
 | `alt+z` | sleep the tab |
 | `alt+shift+z` | sleep every idle tab but the one you're on |
 | `alt+l`, or click the awake count (`2/5`) in the sidebar | Claude and Codex usage limits and memory, with a button to sleep idle tabs |
@@ -61,10 +67,10 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 | `shift+pgup` / `shift+pgdn`, or the wheel | scroll back |
 | `ctrl+shift+f` | find in the tab's scrollback: `enter` / `shift+enter` (or `up` / `down`) for the older / newer match, `esc` to close |
 | `ctrl+shift+c` / `ctrl+shift+v` | copy / paste |
-| `alt+/` | all keys |
-| `alt+q` | quit: asks first, then stops every tab (closing the window keeps them running) |
+| `alt+/` | all keys: type to filter, `enter` runs the selected one |
+| `alt+q`, `ctrl+shift+q` | quit: asks first, then stops every tab (closing the window keeps them running) |
 
-Everything else goes to the program in the tab. The `alt` keys above never reach it, so in a shell `alt+u` (upcase word), `alt+e` and the others are kennel's; `esc` then the letter still sends them. Right-click a tab for its menu, drag a tab to reorder, and drag the divider to resize the sidebar. Selecting text copies it to the primary selection, and middle-click pastes it. In programs that use the mouse, hold shift to select. Drop files from a file manager onto a running tab and their paths are pasted, the same way `ctrl+shift+v` pastes: one space apart, in single quotes when a path has spaces, quotes or other characters a shell would read, and a space after the last one. The pane outlines itself while files are over it. A file whose name has control characters (a newline, an escape) is left out with a note, since the program in the tab could read those as keys.
+Everything else goes to the program in the tab. The `alt` keys above never reach it, so in a shell `alt+u` (upcase word), `alt+e` and the others are kennel's; `esc` then the letter still sends them. Right-click a tab for its menu, drag a tab to reorder, and drag the divider to resize the sidebar. Hold a dragged tab over a folded folder to open it; it folds again if the tab lands elsewhere. Click the path over the pane to copy it. While you are scrolled back in a terminal, a "new output" pill shows when lines arrive below; click it to go back to the bottom. Selecting text copies it to the primary selection, and middle-click pastes it. In programs that use the mouse, hold shift to select. Drop files from a file manager onto a running tab and their paths are pasted, the same way `ctrl+shift+v` pastes: one space apart, in single quotes when a path has spaces, quotes or other characters a shell would read, and a space after the last one. The pane outlines itself while files are over it. A file whose name has control characters (a newline, an escape) is left out with a note, since the program in the tab could read those as keys.
 
 `alt+u` goes to a tab whose agent is waiting on you, the one that has waited longest first, and when none is, to a tab that finished while you were on another one and you haven't looked at yet. Press it again for the next one. A tab folded away in a collapsed folder still gets its row while you are on it. When nothing needs you it says so. In the quick switcher, a hint shows `alt+u` while some tab needs you.
 

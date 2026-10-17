@@ -114,7 +114,7 @@ const VIEW: [Line; 7] = [
 const APP: [Line; 3] = [
     Line::new("settings", &["ctrl+,"], &[&Settings]),
     Line::new("this list", &["alt+/"], &[]),
-    Line::new("quit", &["alt+q"], &[]),
+    Line::new("quit", &["alt+q", "ctrl+shift+q"], &[]),
 ];
 
 // The groups in the order they are drawn: the first fills column one, the
@@ -586,7 +586,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 26);
+        assert_eq!(found("  ").len(), 27);
     }
 
     #[test]

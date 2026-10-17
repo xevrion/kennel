@@ -61,11 +61,12 @@ const REPEAT_EVERY: Duration = Duration::from_millis(80);
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 7] = [
+pub(super) const SWITCHES: [&str; 8] = [
     "sidebar",
     "asleep",
     "confirm",
     "keep-running",
+    "tray",
     "notify",
     "claude-usage",
     "tips",
@@ -119,6 +120,7 @@ enum Setting {
     ConfirmClose,
     SleepIdle,
     KeepRunning,
+    Tray,
     Notify,
     ClaudeUsage,
     Agents,
@@ -227,6 +229,13 @@ const ENTRIES: &[Entry] = &[
         label: "keep agents running when the window is closed",
         description: "open kennel again to see them. alt+q quits",
         keywords: "close window quit background",
+    },
+    Entry {
+        setting: Setting::Tray,
+        section: Section::Background,
+        label: "show kennel in the tray",
+        description: "where the panel has one: what waits on you, new tab, quit. from the next start",
+        keywords: "tray panel system tray indicator status icon menu bar quit",
     },
     Entry {
         setting: Setting::Notify,
@@ -724,6 +733,7 @@ impl Workspace {
             "asleep" => return self.set_hide_asleep(!self.kennel.hide_asleep, false, cx),
             "confirm" => self.prefs.confirm_close = !self.prefs.confirm_close,
             "keep-running" => self.prefs.keep_running = !self.prefs.keep_running,
+            "tray" => self.prefs.tray = !self.prefs.tray,
             "notify" => self.prefs.notify = !self.prefs.notify,
             "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
             "tips" => self.prefs.onboarding.tips = !self.prefs.onboarding.tips,
@@ -1186,6 +1196,10 @@ impl Workspace {
             Setting::KeepRunning => {
                 let on = self.prefs.keep_running;
                 knob(self, "keep-running", on)
+            }
+            Setting::Tray => {
+                let on = self.prefs.tray;
+                knob(self, "tray", on)
             }
             Setting::Notify => {
                 let on = self.prefs.notify;

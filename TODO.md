@@ -5,11 +5,12 @@ as they land; move a line to "done" with its commit.
 
 ## Next up
 
-- [ ] **Onboarding and interaction polish** (in progress): a first-run welcome
+- [x] **Onboarding and interaction polish** (landed 2026-10-18): a first-run welcome
       that reopens your newest session, a "getting started" list that ticks
       itself off, one-time tips, keys that light up when you use the mouse,
       press states and small confirmations everywhere.
-- [ ] **Tray icon on every OS**: show kennel, the tabs waiting on you, new tab,
+- [ ] **Tray icon on every OS** (Linux landed 2026-10-18; macOS and Windows
+      come with the port): show kennel, the tabs waiting on you, new tab,
       sleep idle tabs, and quit kennel (with a confirm while agents work); a
       dot on the icon when something waits. Without a tray, a visible "quit
       kennel" and ctrl+q (cmd+q on macOS). Linux first.
