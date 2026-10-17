@@ -21,13 +21,15 @@ as they land; move a line to "done" with its commit.
 - [ ] **Custom shortcuts**: platform default keymaps plus a user keymap file
       that overrides them and reloads live; the key sheet and keycaps show the
       keys actually bound. A rebind screen in settings later.
-- [ ] **New app icon**: professional, at the level of Zed's and Orca's; replace
-      kennel.svg, the PNGs and the welcome mark once a concept is picked.
+- [ ] **New app icon** (in progress): the "pane stack" concept, three
+      cascading terminal panes with a status dot, on a graphite squircle.
+      Replace kennel.svg, the PNGs and the welcome mark, with a hand-tuned
+      16 px version.
 - [ ] **Packaging for launch** (in progress): .deb, .rpm, AUR (kennel-bin,
       kennel-git), AppStream metadata, release script, third-party licenses,
       issue and PR templates, `--version`.
-- [ ] **Pick features from the researched list** and build them in waves.
-- [ ] **Images in any session** (idea): image paths in output preview on hover
+- [ ] **Build the roadmap below** in waves, most important first.
+- [ ] **Images in any session** (roadmap wave A): image paths in output preview on hover
       and open in a quick-look viewer; `[Image #N]` in a Claude tab opens the
       pasted image from the session file (read-only); an images strip per tab.
       Inline images inside Claude's own chat need the CLI to send them.
@@ -67,6 +69,216 @@ as they land; move a line to "done" with its commit.
       "already running" screen.
 - [ ] Pressing ctrl alone over a link should underline it without moving the
       mouse.
+
+## Roadmap
+
+Picked on 2026-10-18 from a researched list of 97 features. Effort: S is a
+day or less, M a few days, L a week or more. Built in waves, most important
+first.
+
+### Wave A, building now
+
+- [ ] **Continue when the limit resets** (M): When your 5-hour limit runs out,
+      kennel types 'continue' into the stalled tabs the minute it resets.
+- [ ] **Send when the agent is free** (M): Write your next instruction now;
+      kennel types it in when the agent finishes.
+- [ ] **Start a tab with a task** (S): Type the task in the new tab dialog and
+      the agent starts on it right away.
+- [ ] **Waiting and working timers** (S): See 'waiting 12 min' on a row and
+      know which agent to unblock first.
+- [ ] **Inbox of what happened** (M): One list of every finish, question and
+      failure across tabs since you last looked.
+- [ ] **While you were away** (S): Come back to '3 finished, 1 waiting 40 min,
+      2 slept' instead of scanning the sidebar.
+- [ ] **Keep the laptop awake while agents work** (S): Your laptop won't
+      suspend in the middle of an agent's long task.
+- [ ] **Last screen of sleeping tabs** (M): A sleeping tab shows where it
+      stopped instead of a blank card.
+- [ ] **Images in any session** (M): Preview images an agent reads, writes or
+      you pasted, without opening a photo viewer.
+- [ ] **Note on a tab** (S): After a restart, a one-line note tells you what
+      you were doing in each tab.
+- [ ] **Pin tabs** (S): Keep the tabs you use most at the top, above folders.
+- [ ] **Click src/foo.rs:42 to open it** (M): File paths the agent prints open
+      in your editor at that line.
+
+### Wave B, attention and agents
+
+- [ ] **Tray icon** (M): A tray icon with the waiting count and a menu of tabs
+      that need you.
+- [ ] **Usage always in view, with alerts** (M): See how close you are to your
+      limit without opening anything, and get warned at 80%.
+- [ ] **Context nearly full** (S): A tab whose context is almost full gets a
+      badge, so you can /compact on your terms.
+- [ ] **Cost and time per session** (M): See which agent is burning through
+      your plan.
+- [ ] **Presets for claude and codex** (M): Make 'claude opus, high effort' a
+      tab type that still resumes by exact id.
+- [ ] **Worktree setup** (M): A new worktree gets its .env and dependencies,
+      so the agent's first build works.
+- [ ] **Change count on each row** (M): See '+120 -30, 4 files' and a dirty
+      dot next to the branch, so you know what an agent left behind.
+- [ ] **Status from bells and notification escapes** (M): opencode, gemini,
+      aider and your own scripts get a needs-you mark without any hook.
+- [ ] **Notifications that say which tab** (S): A notification names the tab,
+      folder and how long it has waited, not just 'waiting for input'.
+- [ ] **Reminder after a long wait** (S): Get a second nudge when a question
+      has waited too long.
+- [ ] **Toasts for background tabs** (S): Notice a tab that needs you even
+      while kennel itself is in front.
+- [ ] **Sound on finish or waiting** (M): Hear when an agent is done, even
+      with the window buried.
+- [ ] **Mute per folder or tab, quiet hours** (M): Silence one noisy folder
+      without turning every notification off.
+- [ ] **Snooze a tab** (M): Hide a tab from alt+u and notifications until a
+      time you pick.
+- [ ] **Mark unread, with a reason** (S): Flag a tab to come back to, and tell
+      'waiting on CI' apart from 'stalled'.
+- [ ] **Filter the sidebar by status or agent** (S): Show only the tabs
+      waiting on you, or only codex tabs.
+- [ ] **Count on the app icon** (S): See '2 need you' on the dock or taskbar
+      while the window is closed.
+- [ ] **No 'done' during a background build** (S): No false 'finished' while
+      the agent's background test run is still going.
+- [ ] **Background agent count** (S): See '+2 agents' when Claude runs
+      background agents in a tab.
+- [ ] **Command palette** (M): Find any action by typing, with its key shown
+      next to it.
+
+### Wave C, sessions, git and organizing
+
+- [ ] **Preview in the session picker** (M): See a session's first prompt and
+      last few turns before you open it.
+- [ ] **Picker filters and sort** (M): Cut hundreds of sessions down to this
+      folder, one agent or one account with a single key.
+- [ ] **Search live tabs and old sessions together** (M): One query finds text
+      in what your tabs printed and in every past session.
+- [ ] **Copy session id and transcript path** (S): Hand a session to a bug
+      report or another terminal without hunting for its file.
+- [ ] **Fork a session into a new tab** (M): Try a second approach from the
+      same point without losing the first.
+- [ ] **Exact resume for more agents** (L): opencode, gemini and others wake
+      into their own session, not just the latest one in the folder.
+- [ ] **Continue in another agent or account** (M): Move a task from claude to
+      codex, or to your second account, without retyping the context.
+- [ ] **Saved prompts** (S): Reuse 'run the tests and fix them' or '/compact'
+      in any tab with two keys.
+- [ ] **One task, several agents** (M): Send the same task to claude and
+      codex, or two models, in separate worktrees and compare.
+- [ ] **Copy the last answer** (S): Copy the agent's latest reply as clean
+      text, without box drawing or wrapped lines.
+- [ ] **Pick the account per tab** (M): Start one tab on your work account
+      without moving it to another folder.
+- [ ] **Branch a worktree from any ref** (S): Start a worktree from
+      origin/main or any branch, not only what the folder has checked out.
+- [ ] **Worktree cleanup view** (M): See every worktree with its size, state
+      and age, and remove the ones you tick.
+- [ ] **Open in your editor** (S): Open the tab's folder in VS Code, Zed or
+      $EDITOR from the tab menu.
+- [ ] **Ports per tab** (M): See ':3000' on the row of the tab whose dev
+      server holds it, and click to open it.
+- [ ] **Select several tabs** (M): Sleep, close, move or mark read many tabs
+      at once.
+- [ ] **Undo sidebar actions** (M): Take back a wrong drag, a folder delete or
+      a bulk sleep.
+- [ ] **Done shelf** (M): Move finished work out of the way without closing
+      it.
+- [ ] **Status labels** (M): Mark tabs as todo, in progress, in review or
+      done, and group by that.
+- [ ] **Folder emoji, color and defaults** (S): Tell your work account folder
+      from your personal one at a glance.
+- [ ] **Tab templates** (M): Open your usual set of tabs (claude, codex, a dev
+      server) for a project in one step.
+- [ ] **Start command for shell tabs** (M): A shell tab running your dev
+      server offers to start it again after a restart.
+- [ ] **Name shell tabs by what runs** (S): Shell tabs show 'bun run dev' or
+      'nvim' instead of 'shell'.
+
+### Wave D, terminal and power users
+
+- [ ] **Keyboard hints** (M): Grab a path, hash or URL from the screen without
+      the mouse.
+- [ ] **Find with case, regex and a count** (S): Find shows '3 of 12' and can
+      match case or a regex.
+- [ ] **Reset terminal** (S): Fix a tab stuck in mouse mode after a program
+      crashed, without restarting it.
+- [ ] **Kitty keyboard protocol** (M): Programs can tell ctrl+enter, ctrl+i
+      and tab, and other key combos apart.
+- [ ] **Import your Ghostty look** (M): Bring your Ghostty theme, font and
+      cursor over in one click.
+- [ ] **Leader key** (M): Give alt+u and alt+e back to your shell.
+- [ ] **Links that open a session** (S): A link in your notes opens that exact
+      session in kennel.
+- [ ] **Peek at a tab** (M): See a background tab's screen without switching
+      to it.
+
+### Later
+
+- [ ] **One-line rows** (S): Fit twice as many tabs in the sidebar.
+- [ ] **'New output below' pill** (S): While you read back, a small pill tells
+      you the agent kept going.
+- [ ] **Earlier sessions of a tab** (S): Get back to the session a tab ran
+      before you typed /clear.
+
+### Not decided yet
+
+- Send a prompt to several tabs: Run /compact on every idle agent, or git pull
+  in every worktree, safely.
+- Copy from programs (OSC 52): Copy commands inside codex, nvim or tmux-aware
+  tools reach your clipboard.
+- Jump between turns and prompts: Jump back to where the agent's last turn
+  began, or to the previous shell prompt.
+- Open scrollback in your editor: Search or save a tab's whole output with
+  less or your editor.
+- Follow the shell's cd: A shell tab's path and branch update when you cd
+  somewhere else.
+- Show where a link goes: See the real URL behind a link before you click it.
+- Images and multi-part emoji: fastfetch logos and image previews show as
+  images, and flags or skin tones as one emoji.
+- Escape sequence inspector: A debug panel that shows why a tab's status is
+  stuck.
+- Minimum contrast: Claude's dim gray and diff colors stay readable on every
+  theme.
+- Follow the system's dark or light mode: kennel and the agents inside it
+  switch with your desktop.
+- Ghostty-like text and window: Text looks as crisp as in Ghostty, including
+  Claude's boxes and spinners, with an optional see-through window.
+- Sleep tabs when memory runs low: When your machine is short on memory, idle
+  tabs go to sleep before things freeze.
+- Agents survive a kennel crash or upgrade: Updating or crashing kennel no
+  longer kills agents in the middle of their work.
+- Processes of a tab: See what a tab is running and stop one runaway process
+  without killing the agent.
+- kennel-desktop status and next: Show '2 waiting' in waybar, or jump to the
+  waiting tab from a compositor key.
+- Send to a tab from scripts: Scripts can type into a tab or read its screen.
+- Run a command on news: Get a phone push with ntfy when an agent waits, using
+  your own command.
+- Scheduled prompts: Start an agent with a prompt at a set time.
+- Agents that drive other tabs: A lead agent starts workers in other tabs and
+  waits for them.
+- Phone companion: Check and answer agents from your phone.
+- Tabs on another machine: A folder whose tabs run on a server and resume by
+  session id.
+- Two tabs side by side: Watch an agent and its dev server at the same time.
+
+### Decided against for now
+
+- Comment on diff lines: Leave comments on lines of the diff and send them to
+  the agent as one prompt.
+- Export a session to Markdown: Save a readable you-and-agent transcript to
+  share with a teammate.
+- Shell command finished: A shell tab tells you when a long build or test run
+  ends.
+- PR and CI state on rows: See a branch's PR number and whether its checks
+  passed.
+- Push and open a PR: Open a pull request for a worktree's branch from the tab
+  menu.
+- Transcript age and disk use: Know that Claude is about to clean up an old
+  session before it is gone, and see what takes disk space.
+- Review a tab's changes: See what the agent changed without leaving kennel.
+- Warn when two agents share a checkout: Know when two awake agents are
+  editing the same working tree.
 
 ## Terminal engine
 
