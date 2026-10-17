@@ -238,7 +238,8 @@ impl Workspace {
                     .child(bare_input(&filter, 13., 24.)),
             );
         // One meaning per key: esc clears a filter before it closes, and
-        // enter shows only while there is a line for it to run.
+        // enter shows only while there is a line for it to run. Hidden, it
+        // keeps its width, so the field never shifts under your typing.
         let esc = if query.is_empty() { "close" } else { "clear" };
         let title = div()
             .flex()
@@ -270,7 +271,7 @@ impl Workspace {
                     .flex_none()
                     .items_center()
                     .gap(px(S16))
-                    .children(selected.map(|_| hint("enter", "run", &t)))
+                    .child(hint("enter", "run", &t).when(selected.is_none(), |el| el.opacity(0.)))
                     .child(hint("esc", esc, &t)),
             );
         let groups: Vec<Option<Div>> = GROUPS
