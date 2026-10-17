@@ -3,7 +3,8 @@
 // the state folder's screens/ (kennel::still), and its card shows it dimmed
 // behind it, so you see where it stopped. Waking it deletes the file: from
 // then on the live terminal is the truth, and a crash leaves no stale one.
-// Closing the tab deletes it too, and files no tab names go at start.
+// Closing the tab deletes it too, and files no tab names go at start. The
+// settings page turns it off, which deletes them all.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -172,16 +173,32 @@ impl Workspace {
         self.after_writes(name, cx, move || still::remove(&dir, &file));
     }
 
+    // The settings switch. Turned off, every saved screen is deleted at
+    // once: they hold whatever the tabs printed.
+    pub(super) fn set_keep_screens(&mut self, on: bool, cx: &mut Context<Workspace>) {
+        self.prefs.keep_screens = on;
+        self.save_prefs();
+        if !on {
+            self.screens.kept.clear();
+            self.prune_screens(cx);
+        }
+        cx.notify();
+    }
+
     // At start: files no tab names any more, from tabs closed while kennel
     // could not tidy up, or by an older kennel or the TUI. With keeping
-    // screens turned off in desktop.json, every one goes.
-    pub(super) fn prune_screens(&self, cx: &mut Context<Workspace>) {
+    // screens turned off, every one goes, after any still being written.
+    pub(super) fn prune_screens(&mut self, cx: &mut Context<Workspace>) {
         let keep: Vec<String> = (self.kennel.tabs.iter())
             .filter(|_| self.prefs.keep_screens)
             .filter_map(|t| t.spec.screen.clone())
             .collect();
+        let pending: Vec<Task<()>> = self.screens.writes.drain().map(|(_, t)| t).collect();
         let dir = self.kennel.state_dir().to_path_buf();
         cx.background_spawn(async move {
+            for write in pending {
+                write.await;
+            }
             still::prune(&dir, keep.iter().map(String::as_str));
         })
         .detach();

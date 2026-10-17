@@ -56,13 +56,14 @@ const READOUT: f32 = 52.;
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 6] = [
+pub(super) const SWITCHES: [&str; 7] = [
     "sidebar",
     "asleep",
     "confirm",
     "keep-running",
     "notify",
     "claude-usage",
+    "keep-screens",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -116,6 +117,7 @@ enum Setting {
     Notify,
     ClaudeUsage,
     Agents,
+    KeepScreens,
 }
 
 // One line of the page: where it lives, what it says, and the other words
@@ -198,6 +200,13 @@ const ENTRIES: &[Entry] = &[
         label: "put idle tabs to sleep after",
         description: "skips the tab you're on and any that are busy",
         keywords: "asleep memory idle",
+    },
+    Entry {
+        setting: Setting::KeepScreens,
+        section: Section::Tabs,
+        label: "show where sleeping tabs stopped",
+        description: "keeps each one's last screen on disk until it wakes or closes",
+        keywords: "asleep screen card disk privacy",
     },
     Entry {
         setting: Setting::KeepRunning,
@@ -701,6 +710,7 @@ impl Workspace {
             "keep-running" => self.prefs.keep_running = !self.prefs.keep_running,
             "notify" => self.prefs.notify = !self.prefs.notify,
             "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
+            "keep-screens" => return self.set_keep_screens(!self.prefs.keep_screens, cx),
             _ => return,
         }
         self.save_prefs();
@@ -1166,6 +1176,10 @@ impl Workspace {
             Setting::ClaudeUsage => {
                 let on = self.prefs.claude_usage;
                 knob(self, "claude-usage", on)
+            }
+            Setting::KeepScreens => {
+                let on = self.prefs.keep_screens;
+                knob(self, "keep-screens", on)
             }
             Setting::SleepIdle => segmented(
                 SleepAfter::ALL.map(|after| {
@@ -1851,7 +1865,14 @@ mod tests {
             .filter(|e| e.matches("sleep"))
             .map(|e| e.setting)
             .collect();
-        assert_eq!(found, [Setting::HideAsleep, Setting::SleepIdle]);
+        assert_eq!(
+            found,
+            [
+                Setting::HideAsleep,
+                Setting::SleepIdle,
+                Setting::KeepScreens
+            ]
+        );
     }
 
     #[test]
