@@ -10,6 +10,7 @@ use super::menu::Menu;
 use super::tab_row::Renaming;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Status};
+use crate::prefs::{AccentChoice, ThemeChoice};
 
 // Debug builds only: KENNEL_DEMO=help,toast and so on opens the window in a
 // given state. Screenshots in a headless compositor use it to reach states
@@ -254,12 +255,32 @@ impl Workspace {
                     cx.background_executor()
                         .timer(std::time::Duration::from_secs(1))
                         .await;
-                    let _ = this.update(cx, |_, cx| {
-                        super::theme::follow(WindowAppearance::Light, cx);
+                    let _ = this.update(cx, |this, cx| {
+                        super::theme::apply(&this.prefs, WindowAppearance::Light, cx);
                         cx.refresh_windows();
                     });
                 })
                 .detach(),
+            // theme=nord shows a theme the way the gallery previews it,
+            // without saving it.
+            "theme" => {
+                super::theme::preview(arg, cx);
+                cx.refresh_windows();
+            }
+            // accent=green, or accent=theme for the theme's own.
+            "accent" => {
+                self.prefs.accent = AccentChoice::ALL.into_iter().find(|a| a.label() == arg);
+                super::theme::apply(&self.prefs, window.appearance(), cx);
+                cx.refresh_windows();
+            }
+            // mode=system, dark or light, like the settings' segments.
+            "mode" => {
+                if let Some(mode) = ThemeChoice::ALL.into_iter().find(|m| m.label() == arg) {
+                    self.prefs.theme = mode;
+                    super::theme::apply(&self.prefs, window.appearance(), cx);
+                    cx.refresh_windows();
+                }
+            }
             "hide-asleep" => self.set_hide_asleep(true, false, cx),
             // drop=/a/b:/c d pastes those paths the way a drop on the pane
             // does, for when a real drag can't be made.

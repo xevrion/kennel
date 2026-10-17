@@ -1,33 +1,66 @@
+use std::sync::OnceLock;
+
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::*;
 use kennel::term::{Colors, Rgb};
 
-use crate::prefs::ThemeChoice;
+use super::color::{best_on, black, chroma, contrast, ensure, hex, hue_dist, mix, oklab, white};
+use super::palettes::{self, PALETTES, Palette};
+use crate::prefs::{AccentChoice, Prefs, THEME_DARK, THEME_LIGHT, ThemeChoice};
 
 // The color roles from the design spec. Views use these and nothing else;
-// gpui-component's own widgets get the same values through apply().
+// gpui-component's own widgets get the same values through apply(). Every one
+// is derived from a palette (see derive), so any theme looks designed.
 #[derive(Clone)]
 pub struct Tokens {
+    // The palette these came from, so views that cache colors (the terminal)
+    // can tell when the theme changed.
+    pub id: &'static str,
     pub dark: bool,
     pub bg_chrome: Hsla,
     pub bg_pane: Hsla,
     pub bg_elevated: Hsla,
+    // Input wells and the palette's search row.
+    pub bg_inset: Hsla,
     pub bg_scrim: Hsla,
+    // Hairlines inside a surface and between regions.
+    pub divider: Hsla,
+    // The old name for divider, until every view uses that.
     pub border_subtle: Hsla,
     pub border: Hsla,
     pub border_strong: Hsla,
+    // The edge of menus, popovers and dialogs.
+    pub border_float: Hsla,
     pub text_primary: Hsla,
     pub text_secondary: Hsla,
     pub text_muted: Hsla,
     pub text_placeholder: Hsla,
+    pub text_disabled: Hsla,
+    // Fills, bars and rings.
     pub accent: Hsla,
+    // The accent used as text, readable on the pane and on popovers.
+    pub accent_text: Hsla,
     pub accent_hover: Hsla,
+    pub accent_pressed: Hsla,
     pub accent_fg: Hsla,
+    pub accent_soft: Hsla,
     pub focus_ring: Hsla,
+    // The status color of a tab whose agent is working: the accent, unless
+    // it would read as waiting or as an error.
+    pub working: Hsla,
     pub ok: Hsla,
+    pub ok_text: Hsla,
+    pub ok_soft: Hsla,
     pub warn: Hsla,
+    pub warn_text: Hsla,
+    pub warn_soft: Hsla,
     pub danger: Hsla,
+    pub danger_text: Hsla,
+    pub danger_soft: Hsla,
     pub danger_fg: Hsla,
+    // A sleeping tab's name and second line, dimmed by color, never opacity.
+    pub asleep_text: Hsla,
+    pub asleep_muted: Hsla,
     pub hover: Hsla,
     pub pressed: Hsla,
     pub selected: Hsla,
@@ -35,6 +68,8 @@ pub struct Tokens {
     pub selection_ui: Hsla,
     pub scrollbar_thumb: Hsla,
     pub scrollbar_thumb_hover: Hsla,
+    // Black in dark themes, the theme's own ink in light ones.
+    pub shadow: Hsla,
     pub terminal: TerminalColors,
 }
 
@@ -47,6 +82,10 @@ pub struct TerminalColors {
     pub selection_bg: Hsla,
     pub selection_fg: Hsla,
     pub ansi: [Hsla; 16],
+    // Find matches, and the current one with its text.
+    pub find_match: Hsla,
+    pub find_current: Hsla,
+    pub find_current_fg: Hsla,
     // The same foreground and background as bytes, for answering the
     // programs' color queries (codex tints its input box with them).
     pub query: Colors,
@@ -63,15 +102,57 @@ pub const MONO: &str = "JetBrains Mono";
 pub const MONO_12: f32 = 7.2;
 pub const UI_13: f32 = 7.;
 
+// How far a surface sits above the pane: cards, then menus and popovers, then
+// dialogs and the palettes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Elevation {
+    Raised,
+    Popover,
+    Modal,
+}
+
 impl Tokens {
-    // Dialogs, the palette, menus, toasts and the dragged row.
-    pub fn popover_shadow(&self) -> Vec<BoxShadow> {
-        let (far, near) = if self.dark {
-            (hex(0x00000073), hex(0x0000004d))
-        } else {
-            (hex(0x4c4f6926), hex(0x4c4f691a))
+    pub fn shadow(&self, level: Elevation) -> Vec<BoxShadow> {
+        let ink = |alpha: f32| self.shadow.opacity(alpha);
+        // A 1 px light edge along the top of floating surfaces in the dark,
+        // the way light catches a raised edge.
+        let rim = |alpha: f32| BoxShadow {
+            inset: true,
+            ..shadow(white().opacity(alpha), 1., 0.)
         };
-        vec![shadow(far, 12., 32.), shadow(near, 2., 6.)]
+        let dark = self.dark;
+        let pick = |dk: f32, lt: f32| if dark { dk } else { lt };
+        match level {
+            Elevation::Raised => vec![
+                shadow(ink(pick(0.30, 0.06)), 1., 2.),
+                shadow(ink(pick(0.20, 0.06)), 2., 8.),
+            ],
+            Elevation::Popover => {
+                let mut layers = vec![
+                    shadow(ink(pick(0.40, 0.12)), 8., 24.),
+                    shadow(ink(pick(0.25, 0.08)), 2., 6.),
+                ];
+                if dark {
+                    layers.push(rim(0.05));
+                }
+                layers
+            }
+            Elevation::Modal => {
+                let mut layers = vec![
+                    shadow(ink(pick(0.50, 0.16)), 24., 64.),
+                    shadow(ink(pick(0.30, 0.08)), 4., 12.),
+                ];
+                if dark {
+                    layers.push(rim(0.06));
+                }
+                layers
+            }
+        }
+    }
+
+    // The old name for the modal shadow, until every caller names its level.
+    pub fn popover_shadow(&self) -> Vec<BoxShadow> {
+        self.shadow(Elevation::Modal)
     }
 }
 
@@ -85,9 +166,15 @@ fn shadow(color: Hsla, y: f32, blur: f32) -> BoxShadow {
     }
 }
 
-pub fn init(cx: &mut App) {
+// The accent of your own, kept apart from the tokens so a preview of another
+// theme still wears it.
+struct Accent(Option<AccentChoice>);
+
+impl Global for Accent {}
+
+pub fn init(prefs: &Prefs, cx: &mut App) {
     let appearance = cx.window_appearance();
-    follow(appearance, cx);
+    apply(prefs, appearance, cx);
     let family = ui_font(cx);
     Theme::global_mut(cx).font_family = family;
 }
@@ -113,31 +200,70 @@ fn ui_font(cx: &App) -> SharedString {
         .map_or(system.clone(), |family| family.to_string().into())
 }
 
-// Called again when the desktop switches between light and dark.
-pub fn follow(appearance: WindowAppearance, cx: &mut App) {
-    let tokens = match appearance {
-        WindowAppearance::Light | WindowAppearance::VibrantLight => light(),
-        WindowAppearance::Dark | WindowAppearance::VibrantDark => dark(),
+// The palette the settings pick for this desktop: the mode decides dark or
+// light (system follows the desktop), then that side's theme. A theme id this
+// version doesn't have means kennel's own.
+pub fn resolve(prefs: &Prefs, appearance: WindowAppearance) -> &'static Palette {
+    let dark = match prefs.theme {
+        ThemeChoice::System => matches!(
+            appearance,
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        ),
+        ThemeChoice::Dark => true,
+        ThemeChoice::Light => false,
     };
-    apply(&tokens, cx);
+    let (id, fallback) = if dark {
+        (&prefs.theme_dark, THEME_DARK)
+    } else {
+        (&prefs.theme_light, THEME_LIGHT)
+    };
+    palettes::by_id(id)
+        .or_else(|| palettes::by_id(fallback))
+        .unwrap_or(&PALETTES[0])
+}
+
+// Called at startup, when the desktop switches between light and dark, and
+// when a setting changes. The caller refreshes the windows.
+pub fn apply(prefs: &Prefs, appearance: WindowAppearance, cx: &mut App) {
+    cx.set_global(Accent(prefs.accent));
+    set(resolve(prefs, appearance), prefs.accent, cx);
+}
+
+// Shows a theme without saving it, keeping your accent: the gallery's arrow
+// keys and the theme= demo step. apply puts the saved one back.
+pub fn preview(id: &str, cx: &mut App) {
+    let Some(palette) = palettes::by_id(id) else {
+        return;
+    };
+    let accent = cx.try_global::<Accent>().and_then(|a| a.0);
+    set(palette, accent, cx);
+}
+
+fn set(palette: &'static Palette, accent: Option<AccentChoice>, cx: &mut App) {
+    let tokens = match accent {
+        None => derived(palette.id).clone(),
+        Some(_) => derive(palette, accent),
+    };
+    push(&tokens, cx);
     cx.set_global(tokens);
 }
 
-// The settings page's choice wins over the desktop's.
-pub fn choose(choice: ThemeChoice, appearance: WindowAppearance, cx: &mut App) {
-    let appearance = match choice {
-        ThemeChoice::System => appearance,
-        ThemeChoice::Dark => WindowAppearance::Dark,
-        ThemeChoice::Light => WindowAppearance::Light,
-    };
-    follow(appearance, cx);
+// A theme's tokens with its own accent, derived the first time they are
+// asked for and kept, so a gallery of every theme costs nothing per frame.
+// An unknown id gets kennel dark's.
+pub fn derived(id: &str) -> &'static Tokens {
+    static DERIVED: [OnceLock<Tokens>; PALETTES.len()] =
+        [const { OnceLock::new() }; PALETTES.len()];
+    let index = PALETTES.iter().position(|p| p.id == id).unwrap_or(0);
+    DERIVED[index].get_or_init(|| derive(&PALETTES[index], None))
 }
 
 pub fn tokens(cx: &App) -> &Tokens {
     cx.global::<Tokens>()
 }
 
-fn apply(t: &Tokens, cx: &mut App) {
+// Hands the values to gpui-component, whose inputs and scrollbars kennel uses.
+fn push(t: &Tokens, cx: &mut App) {
     let mode = if t.dark {
         ThemeMode::Dark
     } else {
@@ -147,9 +273,11 @@ fn apply(t: &Tokens, cx: &mut App) {
     Theme::update(cx, |theme| {
         theme.background = t.bg_pane;
         theme.sidebar = t.bg_chrome;
+        theme.sidebar_border = t.divider;
         theme.popover = t.bg_elevated;
+        theme.popover_foreground = t.text_primary;
         theme.border = t.border;
-        theme.input = t.border;
+        theme.input = t.border_strong;
         theme.window_border = t.border;
         theme.foreground = t.text_primary;
         // kennel draws its own muted text; gpui-component's inputs use this
@@ -157,7 +285,9 @@ fn apply(t: &Tokens, cx: &mut App) {
         theme.muted_foreground = t.text_placeholder;
         theme.primary = t.accent;
         theme.primary_hover = t.accent_hover;
+        theme.primary_active = t.accent_pressed;
         theme.primary_foreground = t.accent_fg;
+        theme.link = t.accent_text;
         theme.ring = t.focus_ring;
         theme.list_hover = t.hover;
         theme.list_active = t.selected;
@@ -166,128 +296,475 @@ fn apply(t: &Tokens, cx: &mut App) {
         theme.success = t.ok;
         theme.warning = t.warn;
         theme.danger = t.danger;
+        theme.danger_foreground = t.danger_fg;
         theme.overlay = t.bg_scrim;
         theme.caret = t.text_primary;
         theme.scrollbar = transparent_black();
         theme.scrollbar_thumb = t.scrollbar_thumb;
         theme.scrollbar_thumb_hover = t.scrollbar_thumb_hover;
         theme.radius = px(6.);
-        theme.radius_lg = px(10.);
+        theme.radius_lg = px(12.);
         theme.font_size = px(13.);
         theme.mono_font_family = MONO.into();
         theme.mono_font_size = px(12.);
     });
 }
 
-fn hex(rgba_hex: u32) -> Hsla {
-    rgba(rgba_hex).into()
+fn bytes(c: Hsla) -> Rgb {
+    let c = c.to_rgb();
+    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+    Rgb {
+        r: byte(c.r),
+        g: byte(c.g),
+        b: byte(c.b),
+    }
 }
 
-fn solid(rgb_hex: u32) -> Hsla {
-    rgb(rgb_hex).into()
-}
-
-fn bytes(rgb_hex: u32) -> Rgb {
-    let [_, r, g, b] = rgb_hex.to_be_bytes();
-    Rgb { r, g, b }
-}
-
+// kennel's own themes, for tests.
+#[cfg(test)]
 pub fn dark() -> Tokens {
+    derived(THEME_DARK).clone()
+}
+
+#[cfg(test)]
+pub fn light() -> Tokens {
+    derived(THEME_LIGHT).clone()
+}
+
+// Every token from a palette's few colors. Surfaces come from mixing the
+// foreground into the background, text and status colors are pushed lighter
+// or darker until they read on every surface they sit on, and the rest is
+// the foreground or accent at an alpha so it works on any surface. The design
+// was checked with a reference script that does the same line for line;
+// change the two together.
+pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
+    let dark = p.dark;
+    let (bg, fg) = (hex(p.bg), hex(p.fg));
+    let pick = |dk: f32, lt: f32| if dark { dk } else { lt };
+    let a = |dk: f32, lt: f32| fg.opacity(pick(dk, lt));
+
+    // The chrome is one quiet step from the pane: too close and it gets one,
+    // too far and it is pulled back.
+    let pane = bg;
+    let alt = hex(p.bg_alt);
+    let [bg_l, bg_a, bg_b] = oklab(bg);
+    let step = oklab(alt)[0] - bg_l;
+    let chrome = if step.abs() < 0.012 {
+        super::color::from_oklab([bg_l - 0.025, bg_a, bg_b])
+    } else if step.abs() > 0.05 {
+        mix(bg, alt, 0.05 / step.abs())
+    } else {
+        alt
+    };
+    let (elevated, inset) = if dark {
+        let base = if oklab(pane)[0] >= oklab(chrome)[0] {
+            pane
+        } else {
+            chrome
+        };
+        let elevated = mix(base, fg, 0.06);
+        (elevated, mix(elevated, black(), 0.18))
+    } else {
+        let elevated = mix(bg, white(), 0.7);
+        (elevated, mix(elevated, fg, 0.04))
+    };
+    let surfaces = [chrome, pane, elevated];
+    let reading = [pane, elevated];
+
+    let text_primary = ensure(fg, &surfaces, 4.5, dark);
+    let text_secondary = ensure(
+        hex(p.fg_muted_aa.unwrap_or(p.fg_muted)),
+        &surfaces,
+        4.5,
+        dark,
+    );
+    let text_muted = ensure(mix(text_secondary, pane, 0.25), &surfaces, 4.5, dark);
+    let text_placeholder = ensure(
+        mix(text_secondary, pane, 0.45),
+        &[inset, elevated],
+        3.,
+        dark,
+    );
+
+    let own = match accent {
+        Some(choice) => p.term.ansi[choice.ansi()],
+        None => p.accent,
+    };
+    let accent = ensure(hex(own), &surfaces, 3., dark);
+    let accent_text = ensure(hex(own), &reading, 4.5, dark);
+    let accent_fg = match hex(p.accent_fg) {
+        given if contrast(given, accent) >= 4.5 => given,
+        _ => best_on(accent, &[bg, white(), black()]),
+    };
+
+    let status = |rgb: u32| {
+        let c = hex(rgb);
+        let fill = ensure(c, &surfaces, 3., dark);
+        (
+            fill,
+            ensure(c, &reading, 4.5, dark),
+            fill.opacity(pick(0.14, 0.12)),
+        )
+    };
+    let (ok, ok_text, ok_soft) = status(p.ok);
+    let (warn, warn_text, warn_soft) = status(p.warn);
+    let (danger, danger_text, danger_soft) = status(p.danger);
+    // White or the background on a danger fill, black when neither reads.
+    let danger_fg = match best_on(danger, &[white(), bg]) {
+        fg if contrast(fg, danger) >= 4.5 => fg,
+        _ => best_on(danger, &[white(), bg, black()]),
+    };
+    // Working and waiting on you must never read as the same thing.
+    let working = if hue_dist(accent, warn) < 30.
+        || hue_dist(accent, danger) < 20.
+        || chroma(accent) < 0.04
+    {
+        ensure(hex(p.term.ansi[4]), &surfaces, 3., dark)
+    } else {
+        accent
+    };
+
+    // A selection too faint to see takes on the accent, more of it in small
+    // steps until it shows.
+    let mut selection_bg = hex(p.term.selection_bg);
+    if contrast(selection_bg, bg) < 1.5 {
+        let mut share = 0.28;
+        selection_bg = mix(bg, accent, share);
+        while contrast(selection_bg, bg) < 1.5 && share < 0.6 {
+            share += 0.04;
+            selection_bg = mix(bg, accent, share);
+        }
+    }
+    let selection_fg = match hex(p.term.selection_fg) {
+        given if contrast(given, selection_bg) >= 4.5 => given,
+        _ => best_on(selection_bg, &[fg, white(), black()]),
+    };
+    let term_fg = hex(p.term.foreground);
+
     Tokens {
-        dark: true,
-        bg_chrome: solid(0x181825),
-        bg_pane: solid(0x1e1e2e),
-        bg_elevated: solid(0x24243a),
-        bg_scrim: hex(0x11111b99),
-        border_subtle: solid(0x262638),
-        border: solid(0x313244),
-        border_strong: solid(0x45475a),
-        text_primary: solid(0xcdd6f4),
-        text_secondary: solid(0xa6adc8),
-        text_muted: solid(0x868ba5),
-        text_placeholder: solid(0x6c7086),
-        // Mauve, not catppuccin's pink: next to the red danger color the pink
-        // read as the same hue.
-        accent: solid(0xcba6f7),
-        accent_hover: solid(0xd6b8f9),
-        accent_fg: solid(0x1e1e2e),
-        focus_ring: hex(0xcba6f7a6),
-        ok: solid(0xa6e3a1),
-        warn: solid(0xf9e2af),
-        danger: solid(0xf38ba8),
-        danger_fg: solid(0x1e1e2e),
-        hover: hex(0xcdd6f40a),
-        pressed: hex(0xcdd6f412),
-        selected: hex(0xcdd6f414),
-        selected_hover: hex(0xcdd6f41c),
-        selection_ui: hex(0xcba6f740),
-        scrollbar_thumb: hex(0xcdd6f41f),
-        scrollbar_thumb_hover: hex(0xcdd6f433),
+        id: p.id,
+        dark,
+        bg_chrome: chrome,
+        bg_pane: pane,
+        bg_elevated: elevated,
+        bg_inset: inset,
+        bg_scrim: if dark {
+            black().opacity(0.5)
+        } else {
+            mix(fg, black(), 0.5).opacity(0.25)
+        },
+        divider: a(0.08, 0.10),
+        border_subtle: a(0.08, 0.10),
+        border: a(0.12, 0.15),
+        border_strong: a(0.20, 0.25),
+        border_float: a(0.14, 0.16),
+        text_primary,
+        text_secondary,
+        text_muted,
+        text_placeholder,
+        text_disabled: mix(fg, elevated, 0.6),
+        accent,
+        accent_text,
+        accent_hover: if dark {
+            mix(accent, fg, 0.15)
+        } else {
+            mix(accent, black(), 0.10)
+        },
+        accent_pressed: if dark {
+            mix(accent, bg, 0.12)
+        } else {
+            mix(accent, black(), 0.18)
+        },
+        accent_fg,
+        accent_soft: accent.opacity(pick(0.16, 0.12)),
+        focus_ring: accent.opacity(pick(0.60, 0.55)),
+        working,
+        ok,
+        ok_text,
+        ok_soft,
+        warn,
+        warn_text,
+        warn_soft,
+        danger,
+        danger_text,
+        danger_soft,
+        danger_fg,
+        asleep_text: ensure(mix(chrome, fg, 0.55), &[chrome], 3., dark),
+        asleep_muted: ensure(mix(chrome, text_muted, 0.6), &[chrome], 2.5, dark),
+        hover: a(0.06, 0.05),
+        pressed: a(0.10, 0.08),
+        selected: a(0.11, 0.12),
+        selected_hover: a(0.15, 0.15),
+        selection_ui: accent.opacity(pick(0.30, 0.22)),
+        scrollbar_thumb: a(0.14, 0.18),
+        scrollbar_thumb_hover: a(0.24, 0.30),
+        shadow: if dark {
+            black()
+        } else {
+            mix(fg, black(), 0.55)
+        },
         terminal: TerminalColors {
-            background: solid(0x1e1e2e),
-            foreground: solid(0xcdd6f4),
-            cursor: solid(0xf5e0dc),
-            cursor_text: solid(0x11111b),
-            selection_bg: solid(0x353749),
-            selection_fg: solid(0xcdd6f4),
-            ansi: [
-                0x45475a, 0xf38ba8, 0xa6e3a1, 0xf9e2af, 0x89b4fa, 0xf5c2e7, 0x94e2d5, 0xa6adc8,
-                0x585b70, 0xf38ba8, 0xa6e3a1, 0xf9e2af, 0x89b4fa, 0xf5c2e7, 0x94e2d5, 0xbac2de,
-            ]
-            .map(solid),
+            background: bg,
+            foreground: term_fg,
+            cursor: hex(p.term.cursor),
+            cursor_text: hex(p.term.cursor_text),
+            selection_bg,
+            selection_fg,
+            ansi: p.term.ansi.map(hex),
+            find_match: warn.opacity(pick(0.30, 0.40)),
+            find_current: warn,
+            find_current_fg: best_on(warn, &[bg, black(), white()]),
             query: Colors {
-                fg: bytes(0xcdd6f4),
-                bg: bytes(0x1e1e2e),
+                fg: bytes(term_fg),
+                bg: bytes(bg),
             },
         },
     }
 }
 
-pub fn light() -> Tokens {
-    Tokens {
-        dark: false,
-        bg_chrome: solid(0xe6e9ef),
-        bg_pane: solid(0xeff1f5),
-        bg_elevated: solid(0xffffff),
-        bg_scrim: hex(0x4c4f6933),
-        border_subtle: solid(0xdce0e8),
-        border: solid(0xccd0da),
-        border_strong: solid(0xbcc0cc),
-        text_primary: solid(0x2b2d42),
-        text_secondary: solid(0x4c4f69),
-        text_muted: solid(0x62657c),
-        text_placeholder: solid(0x8c8fa1),
-        accent: solid(0x7c2fd6),
-        accent_hover: solid(0x8a42dd),
-        accent_fg: solid(0xffffff),
-        focus_ring: hex(0x7c2fd699),
-        ok: solid(0x2f8a1e),
-        warn: solid(0x9a6010),
-        danger: solid(0xc4123a),
-        danger_fg: solid(0xffffff),
-        hover: hex(0x4c4f690a),
-        pressed: hex(0x4c4f6912),
-        selected: hex(0x4c4f6914),
-        selected_hover: hex(0x4c4f691c),
-        selection_ui: hex(0x7c2fd633),
-        scrollbar_thumb: hex(0x4c4f692e),
-        scrollbar_thumb_hover: hex(0x4c4f694d),
-        terminal: TerminalColors {
-            background: solid(0xeff1f5),
-            foreground: solid(0x4c4f69),
-            cursor: solid(0xdc8a78),
-            cursor_text: solid(0xeff1f5),
-            selection_bg: solid(0xd8dae1),
-            selection_fg: solid(0x4c4f69),
-            ansi: [
-                0x5c5f77, 0xd20f39, 0x40a02b, 0xdf8e1d, 0x1e66f5, 0xea76cb, 0x179299, 0xacb0be,
-                0x6c6f85, 0xd20f39, 0x40a02b, 0xdf8e1d, 0x1e66f5, 0xea76cb, 0x179299, 0xbcc0cc,
-            ]
-            .map(solid),
-            query: Colors {
-                fg: bytes(0x4c4f69),
-                bg: bytes(0xeff1f5),
-            },
-        },
+#[cfg(test)]
+mod tests {
+    // Not super::*: that brings in GPUI's own test attribute.
+    use super::super::color::{contrast, hex, hue_dist, oklab, over};
+    use super::{
+        AccentChoice, Hsla, PALETTES, Prefs, THEME_DARK, THEME_LIGHT, ThemeChoice,
+        WindowAppearance, derive, derived, light, palettes, resolve,
+    };
+
+    fn rgb_of(c: Hsla) -> [i32; 3] {
+        let c = c.to_rgb();
+        [c.r, c.g, c.b].map(|v| (v * 255.).round() as i32)
+    }
+
+    fn parse(text: &str) -> [i32; 3] {
+        let v = u32::from_str_radix(text.trim_start_matches('#'), 16).unwrap();
+        let [_, r, g, b] = v.to_be_bytes();
+        [r, g, b].map(i32::from)
+    }
+
+    #[test]
+    fn every_theme_meets_the_contrast_rules() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            let id = p.id;
+            let check = |what: &str, c: Hsla, surfaces: &[Hsla], min: f32| {
+                for &s in surfaces {
+                    let ratio = contrast(c, s);
+                    assert!(ratio >= min - 1e-3, "{id}: {what} {ratio:.2} < {min}");
+                }
+            };
+            let main = [t.bg_chrome, t.bg_pane, t.bg_elevated];
+            let reading = [t.bg_pane, t.bg_elevated];
+            check("text_primary", t.text_primary, &main, 4.5);
+            check("text_secondary", t.text_secondary, &main, 4.5);
+            check("text_muted", t.text_muted, &main, 4.5);
+            check(
+                "text_placeholder",
+                t.text_placeholder,
+                &[t.bg_inset, t.bg_elevated],
+                3.,
+            );
+            for (what, c) in [
+                ("accent", t.accent),
+                ("ok", t.ok),
+                ("warn", t.warn),
+                ("danger", t.danger),
+                ("working", t.working),
+            ] {
+                check(what, c, &main, 3.);
+            }
+            for (what, c) in [
+                ("accent_text", t.accent_text),
+                ("danger_text", t.danger_text),
+                ("ok_text", t.ok_text),
+                ("warn_text", t.warn_text),
+            ] {
+                check(what, c, &reading, 4.5);
+            }
+            check("accent_fg", t.accent_fg, &[t.accent], 4.5);
+            check("danger_fg", t.danger_fg, &[t.danger], 4.5);
+            let term = &t.terminal;
+            check(
+                "find_current_fg",
+                term.find_current_fg,
+                &[term.find_current],
+                4.5,
+            );
+            check("asleep_text", t.asleep_text, &[t.bg_chrome], 3.);
+            check("selection_fg", term.selection_fg, &[term.selection_bg], 4.5);
+            check("selection_bg", term.selection_bg, &[term.background], 1.5);
+            // The selected row still shows on the chrome.
+            assert!(
+                contrast(over(t.selected, t.bg_chrome), t.bg_chrome) > 1.1,
+                "{id}"
+            );
+        }
+    }
+
+    // The values the design was checked with (tokens.json from the reference
+    // script), for three themes that exercise each branch: kennel dark,
+    // nord's chrome lighter than its pane, gruvbox light's blue working.
+    #[test]
+    fn tokens_match_the_reference_script() {
+        let keys = [
+            "bg_chrome",
+            "bg_elevated",
+            "bg_inset",
+            "text_secondary",
+            "text_muted",
+            "text_placeholder",
+            "accent",
+            "accent_fg",
+            "ok",
+            "warn",
+            "danger",
+            "working",
+            "asleep_text",
+            "term_selection_bg",
+        ];
+        let expected: [(&str, [&str; 14]); 3] = [
+            (
+                "kennel-dark",
+                [
+                    "#181825", "#272738", "#1b1c29", "#a6adc8", "#8a8fa8", "#6d7187", "#cba6f7",
+                    "#1e1e2e", "#a6e3a1", "#f9e2af", "#f38ba8", "#cba6f7", "#74798f", "#45475a",
+                ],
+            ),
+            (
+                "nord",
+                [
+                    "#3a4150", "#424959", "#313642", "#b5bbc6", "#b2b9c5", "#8f96a2", "#88c0d0",
+                    "#2e3440", "#a3be8c", "#ebcb8b", "#da7981", "#88c0d0", "#8d93a1", "#4c566a",
+                ],
+            ),
+            (
+                "gruvbox-light",
+                [
+                    "#f2e5bc", "#fefbee", "#f5f2e6", "#6e6258", "#6f6453", "#958a73", "#af3a03",
+                    "#ffffff", "#79740e", "#b57614", "#9d0006", "#458588", "#88816f", "#e7b78d",
+                ],
+            ),
+        ];
+        for (id, values) in expected {
+            let t = derive(palettes::by_id(id).unwrap(), None);
+            let got = [
+                t.bg_chrome,
+                t.bg_elevated,
+                t.bg_inset,
+                t.text_secondary,
+                t.text_muted,
+                t.text_placeholder,
+                t.accent,
+                t.accent_fg,
+                t.ok,
+                t.warn,
+                t.danger,
+                t.working,
+                t.asleep_text,
+                t.terminal.selection_bg,
+            ];
+            for ((key, want), c) in keys.iter().zip(values).zip(got) {
+                let (want, got) = (parse(want), rgb_of(c));
+                let off = (0..3).map(|i| (want[i] - got[i]).abs()).max().unwrap();
+                assert!(off <= 1, "{id} {key}: want {want:?}, got {got:?}");
+            }
+        }
+    }
+
+    // kennel's own themes keep today's look where the derivation does not
+    // mean to change it.
+    #[test]
+    fn kennel_light_keeps_its_colors_and_gains_a_visible_selection() {
+        let t = light();
+        assert_eq!(t.id, THEME_LIGHT);
+        assert!(!t.dark);
+        for (c, want) in [
+            (t.bg_chrome, "#e6e9ef"),
+            (t.text_primary, "#2b2d42"),
+            (t.text_secondary, "#4c4f69"),
+            (t.accent, "#7c2fd6"),
+            (t.working, "#7c2fd6"),
+            (t.danger, "#c4123a"),
+            (t.terminal.selection_bg, "#ccc0f0"),
+        ] {
+            let (want, got) = (parse(want), rgb_of(c));
+            assert!(
+                (0..3).all(|i| (want[i] - got[i]).abs() <= 1),
+                "{want:?} {got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn palette_ids_are_unique_and_kebab_case() {
+        let mut seen = std::collections::HashSet::new();
+        for p in PALETTES {
+            assert!(seen.insert(p.id), "{} twice", p.id);
+            let kebab = !p.id.starts_with('-')
+                && !p.id.ends_with('-')
+                && !p.id.contains("--")
+                && p.id
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+            assert!(kebab, "{}", p.id);
+        }
+        assert_eq!(PALETTES.len(), 31);
+        assert_eq!(PALETTES.iter().filter(|p| p.dark).count(), 20);
+        assert_eq!(PALETTES[0].id, THEME_DARK);
+        assert!(palettes::by_id(THEME_LIGHT).is_some());
+    }
+
+    #[test]
+    fn working_never_looks_like_waiting() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            let apart = hue_dist(t.working, t.warn);
+            assert!(apart >= 30., "{}: {apart:.0} degrees", p.id);
+        }
+        // Gruvbox light's orange accent hands working to its blue.
+        let gruvbox = palettes::by_id("gruvbox-light").unwrap();
+        let t = derive(gruvbox, None);
+        assert!(t.working != t.accent);
+    }
+
+    #[test]
+    fn an_accent_of_your_own_comes_from_the_theme() {
+        let nord = palettes::by_id("nord").unwrap();
+        let own = derive(nord, None);
+        let green = derive(nord, Some(AccentChoice::Green));
+        assert!(own.accent != green.accent);
+        let want = oklab(hex(nord.term.ansi[2]));
+        let got = oklab(green.accent);
+        // Only its lightness may move, to stay readable.
+        assert!((want[1] - got[1]).abs() < 0.01 && (want[2] - got[2]).abs() < 0.01);
+    }
+
+    #[test]
+    fn unknown_themes_fall_back_to_kennels_own() {
+        let prefs = Prefs {
+            theme: ThemeChoice::System,
+            theme_dark: "gone".into(),
+            theme_light: "solarized-light".into(),
+            ..Prefs::default()
+        };
+        assert_eq!(resolve(&prefs, WindowAppearance::Dark).id, THEME_DARK);
+        assert_eq!(
+            resolve(&prefs, WindowAppearance::Light).id,
+            "solarized-light"
+        );
+        let light = Prefs {
+            theme: ThemeChoice::Light,
+            theme_light: "gone".into(),
+            ..prefs.clone()
+        };
+        assert_eq!(resolve(&light, WindowAppearance::Dark).id, THEME_LIGHT);
+        let dark = Prefs {
+            theme: ThemeChoice::Dark,
+            theme_dark: "nord".into(),
+            ..prefs
+        };
+        assert_eq!(resolve(&dark, WindowAppearance::Light).id, "nord");
+        assert_eq!(derived("gone").id, THEME_DARK);
+        assert_eq!(derived("nord").id, "nord");
     }
 }

@@ -239,10 +239,10 @@ impl Workspace {
         self.window = window.window_handle().downcast();
         self.window_size = window.bounds().size;
         self.title.clear();
-        theme::choose(self.prefs.theme, window.appearance(), cx);
+        theme::apply(&self.prefs, window.appearance(), cx);
         let appearance = cx.observe_window_appearance(window, |this, window, cx| {
-            theme::choose(this.prefs.theme, window.appearance(), cx);
-            cx.notify();
+            theme::apply(&this.prefs, window.appearance(), cx);
+            cx.refresh_windows();
         });
         self.set_meter_visible(window.is_visible(), cx);
         let visibility = cx.observe_window_visibility(window, |this, visibility, _, cx| {

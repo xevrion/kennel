@@ -3,6 +3,7 @@ use gpui_kit::*;
 
 use super::controls::{Kind, key_button};
 use super::theme;
+use crate::prefs::Prefs;
 
 gpui_kit::actions!(locked, [Dismiss]);
 
@@ -14,14 +15,15 @@ pub struct Locked {
 }
 
 impl Locked {
-    pub fn new(window: &mut Window, cx: &mut Context<Locked>) -> Locked {
+    // In your theme, read from the settings file; nothing here writes it.
+    pub fn new(prefs: Prefs, window: &mut Window, cx: &mut Context<Locked>) -> Locked {
         cx.bind_keys([
             KeyBinding::new("enter", Dismiss, Some("Locked")),
             KeyBinding::new("escape", Dismiss, Some("Locked")),
         ]);
-        theme::follow(window.appearance(), cx);
-        let appearance = cx.observe_window_appearance(window, |_, window, cx| {
-            theme::follow(window.appearance(), cx);
+        theme::apply(&prefs, window.appearance(), cx);
+        let appearance = cx.observe_window_appearance(window, move |_, window, cx| {
+            theme::apply(&prefs, window.appearance(), cx);
             cx.notify();
         });
         let focus = cx.focus_handle();

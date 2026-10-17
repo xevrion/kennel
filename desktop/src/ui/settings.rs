@@ -40,7 +40,7 @@ impl Workspace {
                 );
                 segment.on_click(cx.listener(move |this, _, window, cx| {
                     this.prefs.theme = choice;
-                    theme::choose(choice, window.appearance(), cx);
+                    theme::apply(&this.prefs, window.appearance(), cx);
                     this.save_prefs();
                     cx.refresh_windows();
                 }))

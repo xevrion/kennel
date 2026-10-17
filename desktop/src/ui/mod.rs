@@ -1,5 +1,11 @@
+// The design system (colors, themes, the style numbers, motion and the shared
+// controls) lands before the views built on it, so parts of it go unused
+// until they are: the allows below go once every view is on it.
+
 mod branches;
 mod cards;
+#[allow(dead_code)]
+mod color;
 mod commands;
 mod confirm;
 pub mod controls;
@@ -14,6 +20,8 @@ mod meter;
 mod motion;
 mod new_tab;
 mod overlay;
+#[allow(dead_code)]
+mod palettes;
 mod pane;
 mod picker;
 mod settings;
@@ -22,6 +30,7 @@ mod spring;
 mod switcher;
 mod tab_row;
 mod tabs;
+#[allow(dead_code)]
 pub mod theme;
 mod toasts;
 mod usage;

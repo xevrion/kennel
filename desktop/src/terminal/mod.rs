@@ -90,9 +90,9 @@ pub struct TerminalView {
     // its spinner, so output is a sign of life even without a status report.
     last_output: Instant,
     palette: Palette,
-    // Whether the palette and colors came from the dark theme, to notice
-    // when the desktop switches.
-    dark: bool,
+    // The theme the palette and colors came from, to notice when another
+    // one is picked or the desktop switches between light and dark.
+    theme: &'static str,
     font: TermFont,
     metrics: Option<(f32, Metrics)>,
     geometry: Option<Geometry>,
@@ -175,7 +175,7 @@ impl TerminalView {
             scan: ActivityScan::default(),
             last_output: Instant::now(),
             palette: Palette::new(&theme::tokens(cx).terminal),
-            dark: theme::tokens(cx).dark,
+            theme: theme::tokens(cx).id,
             font: TermFont::new(FONT_FAMILY, font_size),
             metrics: None,
             geometry: None,
@@ -268,8 +268,9 @@ impl TerminalView {
         cx: &mut Context<TerminalView>,
     ) -> Geometry {
         let tokens = theme::tokens(cx);
-        if tokens.dark != self.dark {
-            self.dark = tokens.dark;
+        // An accent of your own can change the selection, nothing else here.
+        if tokens.id != self.theme || tokens.terminal.selection_bg != self.palette.selection_bg {
+            self.theme = tokens.id;
             self.palette = Palette::new(&tokens.terminal);
             self.colors = tokens.terminal.query;
         }

@@ -12,6 +12,9 @@ pub const FONT_DEFAULT: f32 = 14.;
 pub const FONT_MIN: f32 = 8.;
 pub const FONT_MAX: f32 = 32.;
 
+pub const THEME_DARK: &str = "kennel-dark";
+pub const THEME_LIGHT: &str = "kennel-light";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeChoice {
@@ -32,6 +35,62 @@ impl ThemeChoice {
             ThemeChoice::Light => "light",
         }
     }
+}
+
+// An accent of your own instead of the theme's: one of the active theme's
+// ANSI colors, so it always fits the theme, in light and in dark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccentChoice {
+    Blue,
+    Cyan,
+    Green,
+    Yellow,
+    Red,
+    Magenta,
+}
+
+impl AccentChoice {
+    pub const ALL: [AccentChoice; 6] = [
+        AccentChoice::Blue,
+        AccentChoice::Cyan,
+        AccentChoice::Green,
+        AccentChoice::Yellow,
+        AccentChoice::Red,
+        AccentChoice::Magenta,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AccentChoice::Blue => "blue",
+            AccentChoice::Cyan => "cyan",
+            AccentChoice::Green => "green",
+            AccentChoice::Yellow => "yellow",
+            AccentChoice::Red => "red",
+            AccentChoice::Magenta => "magenta",
+        }
+    }
+
+    // Its place among the 16 ANSI colors.
+    pub fn ansi(self) -> usize {
+        match self {
+            AccentChoice::Blue => 4,
+            AccentChoice::Cyan => 6,
+            AccentChoice::Green => 2,
+            AccentChoice::Yellow => 3,
+            AccentChoice::Red => 1,
+            AccentChoice::Magenta => 5,
+        }
+    }
+}
+
+// An accent this version doesn't know reads as the theme's own, instead of
+// throwing away the whole file.
+fn lenient_accent<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<AccentChoice>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|v| serde_json::from_value(v).ok()))
 }
 
 // How long a tab in the background sits idle before kennel puts it to
@@ -90,7 +149,16 @@ pub struct Prefs {
     pub window_width: f32,
     pub window_height: f32,
     pub font_size: f32,
+    // The mode: follow the desktop, or always dark or light. The file has
+    // always called it "theme".
     pub theme: ThemeChoice,
+    // The theme ids used in dark and in light mode (palettes.rs). An id this
+    // version doesn't have falls back to kennel's own when applied.
+    pub theme_dark: String,
+    pub theme_light: String,
+    // None keeps the theme's own accent.
+    #[serde(deserialize_with = "lenient_accent")]
+    pub accent: Option<AccentChoice>,
     // What the new tab dialog starts on: one of your agents when `agent`
     // names one, else `provider`.
     pub provider: Provider,
@@ -122,6 +190,9 @@ impl Default for Prefs {
             window_height: 800.,
             font_size: FONT_DEFAULT,
             theme: ThemeChoice::System,
+            theme_dark: THEME_DARK.into(),
+            theme_light: THEME_LIGHT.into(),
+            accent: None,
             provider: Provider::Claude,
             agent: None,
             confirm_close: true,
@@ -194,6 +265,41 @@ mod tests {
         assert!(load(tmp.path()).claude_usage);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
+    }
+
+    #[test]
+    fn theme_picks_round_trip_and_old_files_keep_their_look() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A file from before themes: the mode it named, kennel's own themes.
+        fs::write(tmp.path().join(FILE), r#"{"theme": "dark"}"#).unwrap();
+        let old = load(tmp.path());
+        assert_eq!(old.theme, ThemeChoice::Dark);
+        assert_eq!(old.theme_dark, THEME_DARK);
+        assert_eq!(old.theme_light, THEME_LIGHT);
+        assert_eq!(old.accent, None);
+        let prefs = Prefs {
+            theme: ThemeChoice::System,
+            theme_dark: "nord".into(),
+            theme_light: "gruvbox-light".into(),
+            accent: Some(AccentChoice::Cyan),
+            ..Prefs::default()
+        };
+        save(tmp.path(), &prefs).unwrap();
+        assert_eq!(load(tmp.path()), prefs);
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(text.contains(r#""accent": "cyan""#), "{text}");
+        // Ids and accents from a later version load as they are, or as the
+        // theme's own accent, and never cost the rest of the file.
+        fs::write(
+            tmp.path().join(FILE),
+            r#"{"theme": "light", "theme_light": "paper-2030", "accent": "teal", "font_size": 16}"#,
+        )
+        .unwrap();
+        let newer = load(tmp.path());
+        assert_eq!(newer.theme, ThemeChoice::Light);
+        assert_eq!(newer.theme_light, "paper-2030");
+        assert_eq!(newer.accent, None);
+        assert_eq!(newer.font_size, 16.);
     }
 
     #[test]

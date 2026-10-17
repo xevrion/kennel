@@ -215,7 +215,7 @@ fn run(
         .run(move |cx| {
             gpui_kit::init(cx);
             assets::load_fonts(cx);
-            ui::theme::init(cx);
+            ui::theme::init(&prefs, cx);
             actions::bind(cx);
             terminal::bind(cx);
             let options = window_options(size(px(prefs.window_width), px(prefs.window_height)));
@@ -229,7 +229,9 @@ fn run(
                     .and_then(|handle| handle.entity(cx))
                     .map(Some),
                 None => cx
-                    .open_window(options, |window, cx| cx.new(|cx| Locked::new(window, cx)))
+                    .open_window(options, |window, cx| {
+                        cx.new(|cx| Locked::new(prefs, window, cx))
+                    })
                     .map(|_| None),
             };
             let workspace = match opened {
