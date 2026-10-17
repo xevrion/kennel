@@ -3,6 +3,8 @@
 
 use std::ffi::OsStr;
 use std::fs;
+use std::io;
+use std::ops::{Deref, DerefMut};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
@@ -14,15 +16,37 @@ use std::time::{Duration, Instant};
 
 // Process groups.
 
-pub fn spawn_in_group(command: &mut Command) {
+// A child that leads a process group of its own, whose id is the child's
+// pid, so the group needs nothing kept beside the child.
+pub struct Group {
+    child: Child,
+}
+
+impl Deref for Group {
+    type Target = Child;
+
+    fn deref(&self) -> &Child {
+        &self.child
+    }
+}
+
+impl DerefMut for Group {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.child
+    }
+}
+
+pub fn spawn_in_group(command: &mut Command) -> io::Result<Group> {
     command.process_group(0);
+    command.spawn().map(|child| Group { child })
 }
 
 // A wrapper like npm's `codex` script, or `sh -c`, passes a kill to nobody,
 // so killing only the child leaves the real work running. SIGTERM first so it
 // can tidy up, SIGKILL once the child is gone or `grace` is up, then the
 // child is reaped.
-pub fn stop_group(child: &mut Child, grace: Duration) {
+pub fn stop_group(group: &mut Group, grace: Duration) {
+    let child = &mut group.child;
     let Ok(group) = i32::try_from(child.id()) else {
         let _ = child.kill();
         let _ = child.wait();
@@ -69,9 +93,8 @@ pub fn exit_on_cancel() {
     }
 }
 
-// `child` must have been started with spawn_in_group.
-pub fn stop_on_cancel(child: &Child) {
-    GROUP.store(child.id() as i32, Ordering::Relaxed);
+pub fn stop_on_cancel(group: &Group) {
+    GROUP.store(group.child.id() as i32, Ordering::Relaxed);
 }
 
 // For tests that stand a script in for a program.

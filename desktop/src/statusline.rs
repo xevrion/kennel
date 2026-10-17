@@ -202,7 +202,7 @@ fn run_own(line: &str, input: &[u8], dir: &Path, wait: Duration) -> Vec<u8> {
     if dir.is_dir() {
         command.current_dir(dir);
     }
-    let Ok(mut child) = command.spawn() else {
+    let Ok(mut child) = process::spawn_in_group(&mut command) else {
         return Vec::new();
     };
     process::stop_on_cancel(&child);

@@ -379,8 +379,7 @@ fn codex_answer(response: &Value, at: i64) -> Option<Limits> {
 // binary and does not pass SIGKILL on.
 pub fn ask_codex(program: &str, home: &Path, wait: Duration) -> Result<Limits, String> {
     let mut command = Command::new(program);
-    process::spawn_in_group(&mut command);
-    let mut child = command
+    command
         // Nothing this asks for runs a tool, so nothing needs approving, and
         // plugins have no business starting.
         .args([
@@ -393,8 +392,8 @@ pub fn ask_codex(program: &str, home: &Path, wait: Duration) -> Result<Limits, S
         .env("CODEX_HOME", home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+        .stderr(Stdio::null());
+    let mut child = process::spawn_in_group(&mut command)
         .map_err(|e| format!("could not start {program}: {e}"))?;
     let answer = converse(&mut child, wait);
     process::stop_group(&mut child, STOP_GRACE);

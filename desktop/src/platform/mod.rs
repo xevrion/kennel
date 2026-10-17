@@ -62,14 +62,22 @@ pub use imp::ipc;
 
 // Child processes and their process groups.
 //
-// - `spawn_in_group(command)`: the command starts a group of its own, so
-//   `stop_group` reaches everything it starts.
-// - `stop_group(child, grace)`: asks the group to stop, then makes it, once
+// - A group, which `spawn_in_group` returns: a started child and whatever
+//   its system needs to stop everything the child starts. It derefs to the
+//   `Child`. On unix the
+//   group's id is the child's pid, so there is nothing beside it; on Windows
+//   it is where the job object the child is assigned to lives. Dropping a
+//   group leaves its processes running on unix, which statusline.rs counts
+//   on for what your command sends to the background.
+// - `spawn_in_group(command) -> io::Result<Group>`: starts the command in a
+//   group of its own, so `stop_group` reaches everything it starts.
+// - `stop_group(group, grace)`: asks the group to stop, then makes it, once
 //   the child is gone or `grace` is up, then reaps the child.
 // - `status_line_command(line)`: your own status line command, run the way
-//   claude would run it, in a group of its own, dying with the bridge.
-// - `exit_on_cancel()` and `stop_on_cancel(child)`: when claude cancels the
-//   bridge, the child's group is stopped and the bridge exits.
+//   claude would run it, dying with the bridge. Start it with
+//   `spawn_in_group`.
+// - `exit_on_cancel()` and `stop_on_cancel(group)`: when claude cancels the
+//   bridge, the group is stopped and the bridge exits.
 // - `exe_path()`: the running binary, for the command claude runs.
 // - `make_executable(path)`, for tests that stand a script in for a program.
 pub use imp::process;

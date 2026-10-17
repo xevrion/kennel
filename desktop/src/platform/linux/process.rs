@@ -19,11 +19,11 @@ pub use crate::platform::unix::{exit_on_cancel, spawn_in_group, stop_group, stop
 // It dies with the bridge, the way it would have died with claude's own
 // cancel: claude cancels a run when the next update comes, which now stops
 // the bridge and not your command, and without this slow status lines would
-// pile up while claude streams.
+// pile up while claude streams. spawn_in_group puts it in a group of its own
+// before this runs, whatever order they are set up in.
 pub fn status_line_command(line: &str) -> Command {
     let bridge = process::id();
     let mut command = Command::new("sh");
-    spawn_in_group(&mut command);
     // SAFETY: between fork and exec only prctl, getppid and _exit run, all
     // safe to call there.
     unsafe {
