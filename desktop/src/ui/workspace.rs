@@ -58,6 +58,8 @@ pub enum SidebarMode {
 pub struct Workspace {
     pub(super) kennel: Kennel,
     pub(super) overlay: Option<Overlay>,
+    // A dialog closed but still fading out; see overlay.rs.
+    pub(super) leaving: Option<Overlay>,
     pub(super) rename: Option<Rename>,
     pub(super) toast: Option<Toast>,
     pub(super) sidebar: SidebarState,
@@ -75,7 +77,8 @@ pub struct Workspace {
     pub(super) card_focus: FocusHandle,
     // Holds focus for the overlays that have no input of their own.
     pub(super) overlay_focus: FocusHandle,
-    // Counts overlays opened, so each one replays its fade.
+    // Counts overlays opened, so work started for one can tell it is still
+    // the one open.
     pub(super) opened: u64,
     // The session bus for desktop notifications, once connected; None if
     // there is no bus to reach.
@@ -153,6 +156,7 @@ impl Workspace {
         let mut workspace = Workspace {
             kennel,
             overlay: None,
+            leaving: None,
             rename: None,
             toast: None,
             sidebar: SidebarState::new(px(prefs.sidebar_width), prefs.sidebar),
@@ -286,6 +290,7 @@ impl Workspace {
         // is kept and dialogs close; the tabs themselves stay as they are.
         self.commit_rename(cx);
         self.overlay = None;
+        self.leaving = None;
         self.new_tab_folder = None;
         for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
             view.update(cx, |view, cx| view.window_closed(cx));
@@ -491,13 +496,14 @@ impl Workspace {
             | Overlay::Settings(_)
             | Overlay::Usage => self.overlay_focus.clone(),
         };
+        self.present(&overlay, cx);
         self.overlay = Some(overlay);
         window.focus(&focus, cx);
         cx.notify();
     }
 
     pub(super) fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        self.overlay = None;
+        self.dismiss(cx);
         self.new_tab_folder = None;
         self.focus_active(window, cx);
         cx.notify();

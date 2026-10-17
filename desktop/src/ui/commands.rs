@@ -596,11 +596,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        // Back in its place for a moment, so it fades out like any dialog.
+        let kind = dialog.kind.clone();
+        self.overlay = Some(Overlay::Confirm(dialog));
         self.close_overlay(window, cx);
         if !yes {
             return;
         }
-        match dialog.kind {
+        match kind {
             Confirm::Close(id) => self.close(id, window, cx),
             Confirm::Quit => cx.quit(),
             Confirm::OpenLive(session) => self.open(&session, window, cx),

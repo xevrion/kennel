@@ -341,6 +341,8 @@ impl Workspace {
                         .exited(id, 1, vec!["error: lost connection".into()]);
                 }
             }
+            // Closes the open overlay the way esc does, so a dialog fades out.
+            "dismiss" => self.close_overlay(window, cx),
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }
