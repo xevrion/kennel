@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- kennel at 24 px, drawn on the pixel grid. Like the 16 px one, the
+       status dot moves to the top right so the prompt can stand tall. -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="1" x2="0" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3b3b43"/>
+      <stop offset="1" stop-color="#16161a"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="1" x2="0" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.18"/>
+      <stop offset="0.5" stop-color="#fff" stop-opacity="0.03"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="10" x2="0" y2="21" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e3e3e9"/>
+    </linearGradient>
+    <clipPath id="inside"><rect x="1" y="1" width="22" height="22" rx="5.5"/></clipPath>
+  </defs>
+  <rect x="1" y="1" width="22" height="22" rx="5.5" fill="url(#plate)"/>
+  <!-- Back, middle and front pane; the plate-colored rects are the gaps. -->
+  <g clip-path="url(#inside)">
+    <rect x="7" y="4" width="13" height="11" rx="1.5" fill="#5c5c66"/>
+    <rect x="4" y="6" width="15" height="13" rx="2.5" fill="url(#plate)"/>
+    <rect x="5" y="7" width="13" height="11" rx="1.5" fill="#9c9ca6"/>
+    <rect x="2" y="9" width="15" height="13" rx="2.5" fill="url(#plate)"/>
+  </g>
+  <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="none" stroke="url(#rim)"/>
+  <rect x="3" y="10" width="13" height="11" rx="1.5" fill="url(#front)"/>
+  <rect x="12" y="12" width="2" height="2" fill="#ffa61c"/>
+  <path d="M5 13h1v1h-1zM6 14h1v1h-1zM7 15h1v1h-1zM6 16h1v1h-1zM5 17h1v1h-1zM9 17h3v1h-3z" fill="#17171b"/>
+</svg>
