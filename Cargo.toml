@@ -48,7 +48,10 @@ strip = true
 debug = false
 
 # Release builds of kennel-desktop. Fat LTO over GPUI needs more memory and
-# time than it is worth while the app is in development.
+# time than it is worth while the app is in development, and thin LTO saved
+# only 20 KB of 55 MB. strip = true
+# comes from release: a panic still names the file and line it happened at,
+# only a RUST_BACKTRACE trace loses function names.
 [profile.desktop]
 inherits = "release"
 lto = false
