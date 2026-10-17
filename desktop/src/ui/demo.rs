@@ -349,6 +349,12 @@ impl Workspace {
                     self.answer(dialog, arg == "y", window, cx);
                 }
             }
+            // Opens the picker's selected row, as enter does.
+            "pick" => {
+                if let Some(Overlay::Picker(picker)) = self.overlay.take() {
+                    self.submit_picker(picker, window, cx);
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }

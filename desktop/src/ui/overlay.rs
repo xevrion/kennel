@@ -135,10 +135,11 @@ impl Workspace {
     // fading out goes at once.
     pub(super) fn present(&mut self, next: &Overlay, cx: &App) {
         let calm = self.calm(cx);
-        let over_modal = self
-            .overlay
-            .as_ref()
-            .is_some_and(|open| Kind::of(open).pace() != Pace::Popover);
+        let over_modal = match &self.overlay {
+            Some(open) => Kind::of(open).pace() != Pace::Popover,
+            // Taken out by whatever is opening `next`, its scrim still up.
+            None => self.fx.overlay.shown() && self.fx.overlay.opacity() > 0.,
+        };
         self.leaving = None;
         match Kind::of(next).pace() {
             Pace::Dialog if !over_modal => {
@@ -163,6 +164,13 @@ impl Workspace {
             }
             _ => self.fx.overlay.hide(true),
         }
+    }
+
+    // A dialog taken out to act on goes the way esc would take it: back in
+    // its place for a moment, then dismissed, so it fades.
+    pub(super) fn leave(&mut self, closing: Overlay, cx: &App) {
+        self.overlay = Some(closing);
+        self.dismiss(cx);
     }
 
     pub(super) fn render_overlay(
@@ -253,7 +261,10 @@ impl Workspace {
             .w(modal_width(frame.width, window))
             .max_h(room)
             .when(frame.sheet, |el| el.h(px(720.).min(size.height * 0.86)))
-            .child(content);
+            .child(content)
+            // On its way out its own controls take no hover and no clicks,
+            // so a second click cannot act on a dialog that has closed.
+            .when(!live, |el| el.child(div().absolute().inset_0().occlude()));
         div()
             .id("scrim")
             .absolute()

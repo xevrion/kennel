@@ -125,6 +125,8 @@ impl Workspace {
         match self.kennel.add_agent(agent) {
             Ok(()) => {
                 self.toast(format!("added {}", fit(&name, 24)), false, cx);
+                // Back in its place, so settings takes over its scrim.
+                self.overlay = Some(Overlay::Agent(form));
                 self.open_settings(window, cx);
             }
             Err(err) => {
@@ -161,6 +163,8 @@ impl Workspace {
                 let count = env.len();
                 self.kennel.set_folder_env(&form.folder, env);
                 self.save(cx);
+                // Back in its place, so it fades out like any dialog.
+                self.overlay = Some(Overlay::Env(form));
                 self.close_overlay(window, cx);
                 let saved = match count {
                     0 => "folder environment cleared".to_string(),

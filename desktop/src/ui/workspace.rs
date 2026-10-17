@@ -291,6 +291,7 @@ impl Workspace {
         self.commit_rename(cx);
         self.overlay = None;
         self.leaving = None;
+        self.fx.overlay.hide(true);
         self.new_tab_folder = None;
         for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
             view.update(cx, |view, cx| view.window_closed(cx));

@@ -435,6 +435,8 @@ impl Workspace {
         };
         // Probably still open in another terminal: two writers corrupt it.
         if self.kennel.with_session(&session.id).is_none() && session.is_live() {
+            // Back in its place, so the confirm takes over its scrim.
+            self.overlay = Some(Overlay::Picker(picker));
             self.confirm(Confirm::OpenLive(session), window, cx);
             return;
         }
