@@ -35,7 +35,7 @@ desktop/             the desktop app (GPUI), where new features go
     demo.rs          KENNEL_DEMO steps for headless testing (debug builds)
   packaging/         install.sh, release.sh (.tar.xz, .deb, .rpm), AUR, AppStream
 scripts/bench.sh     memory, CPU and startup numbers for the README
-scripts/licenses.sh  THIRD_PARTY_LICENSES.md from Cargo.lock
+scripts/licenses.sh  THIRD_PARTY_LICENSES.md and NOTICES.txt from Cargo.lock
 ```
 
 ## Build and check

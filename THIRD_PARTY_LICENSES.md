@@ -7,8 +7,10 @@ for x86_64-unknown-linux-gnu; do not edit it by hand.
 
 Where a crate offers a choice of licenses (`MIT OR Apache-2.0`), kennel
 uses it under one of the permissive licenses that `deny.toml` allows.
-Each crate's full license text and copyright notice are in its source, at
-the repository listed and on crates.io.
+The license texts and copyright notices these crates publish are in
+[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), which every kennel
+package ships next to this file. Taken together, the binary is distributed
+under `MIT AND 0BSD AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MPL-2.0 AND Unicode-3.0 AND Zlib AND OFL-1.1`.
 
 ## Fonts
 
