@@ -22,9 +22,16 @@ kennel = { path = "..", default-features = false }
 # To stop a status line or codex app-server with everything it started.
 # Already in the tree through kennel and GPUI.
 libc = "0.2"
+# Decodes the bundled tray icons. Already in the tree through GPUI.
+png = "0.18"
 portable-pty = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The tray icon, as a StatusNotifierItem. Pure Rust over the same zbus, with
+# no GTK and no tokio.
+ksni = { version = "0.3.6", default-features = false, features = ["async-io"] }
 # For desktop notifications. GPUI already builds zbus with these features (its
 # portals use it), so this adds no crate. GPUI's own notification call cannot
 # replace an earlier notification, which a tab that keeps finishing needs.

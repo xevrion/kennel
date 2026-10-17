@@ -147,9 +147,14 @@ impl Workspace {
     // Puts every idle tab in the background to sleep now, by the same rules
     // as the timer, after a fresh reading so a command started since the last
     // one is seen.
-    pub(super) fn sleep_idle_tabs(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn sleep_idle_tabs(&mut self, _: &mut Window, cx: &mut Context<Workspace>) {
+        self.sleep_idle_now(cx);
+    }
+
+    // The same with the window closed, from the tray.
+    pub(super) fn sleep_idle_now(&mut self, cx: &mut Context<Workspace>) {
         let roots = self.roots(cx);
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let sample = cx
                 .background_spawn(async move { procs::sample(&roots) })
                 .await;
@@ -191,9 +196,12 @@ impl Workspace {
                 ids.push(id);
             }
         }
-        if by_hand && ids.is_empty() {
+        // From the tray with the window closed, a toast would wait for the
+        // window and say it hours late. The tray's menu shows the result.
+        let say = by_hand && self.has_window();
+        if say && ids.is_empty() {
             self.toast(slept_toast(&slept), false, cx);
-        } else if by_hand {
+        } else if say {
             self.notice(Note::Slept, slept_toast(&slept), Some(Act::Wake(ids)), cx);
         }
         // Branches change as rarely as memory does, and only matter on screen.

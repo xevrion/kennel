@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- kennel-attention-22.svg redrawn on the 16 px grid. -->
+  <defs>
+    <mask id="clear">
+      <rect width="16" height="16" fill="#fff"/>
+      <circle cx="12.25" cy="12.25" r="4" fill="#000"/>
+    </mask>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round" mask="url(#clear)">
+    <path d="M1.75 7.25 L8 2.25 L14.25 7.25" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="3.5"/>
+    <path d="M3.5 7.9 L8 4.4 L12.5 7.9 V14 H3.5 Z" fill="#f5f5f5" stroke="#000" stroke-opacity=".5" stroke-width="2" paint-order="stroke"/>
+    <path d="M1.75 7.25 L8 2.25 L14.25 7.25" fill="none" stroke="#f5f5f5" stroke-width="1.5"/>
+    <path d="M5.5 9.25 L7.25 11 L5.5 12.75" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="1.25"/>
+  </g>
+  <circle cx="12.25" cy="12.25" r="2.75" fill="#f59e0b" stroke="#000" stroke-opacity=".5" stroke-width="1.5" paint-order="stroke"/>
+</svg>
