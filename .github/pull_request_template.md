@@ -13,9 +13,23 @@ How you know it works. For anything visual, include a screenshot.
 For anything touching tabs.json or desktop.json, say how an older file still loads.
 -->
 
-- [ ] `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and
-      `cargo test --workspace` pass, run from `desktop/`
-- [ ] Nothing new writes to `~/.claude` or `~/.codex`, reads a login token, or opens a network
-      connection
+## Checklist
+
+From [CONTRIBUTING.md](https://github.com/xevrion/kennel/blob/main/CONTRIBUTING.md#before-you-open-a-pull-request):
+
+- [ ] From `desktop/`: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`,
+      `cargo test --workspace` and `cargo deny --manifest-path ../Cargo.toml --workspace check`
+      pass
+- [ ] Old state files still load: new fields in `tabs.json` or `desktop.json` are optional, and
+      nothing an older kennel wrote gets thrown away
+- [ ] Nothing new writes to `~/.claude`, `~/.codex` or another tool's config, reads a login
+      token, or opens a network connection
 - [ ] `desktop/README.md` and the in-app key list (`alt+/`) cover anything you can see or press
+- [ ] Comments say why, in plain words, and commit messages are one line
 - [ ] Screenshot attached, if anything visual changed
+
+## Contributor agreement
+
+- [ ] I agree to the [contributor agreement](https://github.com/xevrion/kennel/blob/main/CONTRIBUTING.md#contributor-agreement): I wrote
+      this or have the right to submit it, and I grant Yash Bavadiya the license it describes.
+      I keep the copyright to my contribution.
