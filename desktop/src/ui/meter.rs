@@ -25,6 +25,8 @@ pub struct Meter {
     // What the window shows of them, so a reading that changes nothing on
     // screen redraws nothing.
     shown: Vec<String>,
+    // Whether the window is open and on screen.
+    visible: bool,
     task: Option<Task<()>>,
 }
 
@@ -61,18 +63,30 @@ impl Workspace {
 
     // Starts reading memory when there is a reason to: the window shows, or
     // idle tabs may need putting to sleep. Stops on its own otherwise.
-    pub(super) fn sync_meter(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        if self.meter.task.is_none() && self.meter_wait(window).is_some() {
-            self.restart_meter(window, cx);
+    pub(super) fn sync_meter(&mut self, cx: &mut Context<Workspace>) {
+        if self.meter.task.is_none() && self.meter_wait().is_some() {
+            self.restart_meter(cx);
         }
     }
 
-    // Reads right away, then every so often.
-    pub(super) fn restart_meter(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        self.meter.task = Some(cx.spawn_in(window, async move |this, cx| {
+    // Whether the window is on screen; closed counts as hidden.
+    pub(super) fn set_meter_visible(&mut self, visible: bool, cx: &mut Context<Workspace>) {
+        self.meter.visible = visible;
+        if visible {
+            // Shown again, the memory figures catch up at once.
+            self.restart_meter(cx);
+        } else {
+            self.sync_meter(cx);
+        }
+    }
+
+    // Reads right away, then every so often. Not tied to the window: with
+    // the window closed, idle tabs still go to sleep.
+    pub(super) fn restart_meter(&mut self, cx: &mut Context<Workspace>) {
+        self.meter.task = Some(cx.spawn(async move |this, cx| {
             loop {
-                let due = this.update_in(cx, |this, window, cx| {
-                    let wait = this.meter_wait(window);
+                let due = this.update(cx, |this, cx| {
+                    let wait = this.meter_wait();
                     if wait.is_none() {
                         this.meter.task = None;
                     }
@@ -93,8 +107,8 @@ impl Workspace {
         }));
     }
 
-    fn meter_wait(&self, window: &Window) -> Option<Duration> {
-        if window.is_visible() {
+    fn meter_wait(&self) -> Option<Duration> {
+        if self.meter.visible {
             Some(EVERY)
         } else if self.idle_limit().is_some() && self.kennel.running_count() > 0 {
             Some(HIDDEN_EVERY)

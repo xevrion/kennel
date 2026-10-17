@@ -182,7 +182,6 @@ impl Workspace {
             None => {}
         }
         workspace.schedule_tick(cx);
-        workspace.sync_meter(window, cx);
         workspace.focus_active(window, cx);
         #[cfg(debug_assertions)]
         workspace.demo(window, cx);
@@ -236,11 +235,9 @@ impl Workspace {
             theme::choose(this.prefs.theme, window.appearance(), cx);
             cx.notify();
         });
-        // Shown again, the memory figures catch up at once.
-        let visibility = cx.observe_window_visibility(window, |this, visibility, window, cx| {
-            if visibility.is_visible() {
-                this.restart_meter(window, cx);
-            }
+        self.set_meter_visible(window.is_visible(), cx);
+        let visibility = cx.observe_window_visibility(window, |this, visibility, _, cx| {
+            this.set_meter_visible(visibility.is_visible(), cx);
         });
         let bounds = cx.observe_window_bounds(window, |this, window, _| {
             this.window_size = window.bounds().size;
@@ -270,6 +267,7 @@ impl Workspace {
         self.watching_window.clear();
         // Nothing is on screen to spin or animate.
         self.spin = None;
+        self.set_meter_visible(false, cx);
         // Text inputs belong to the window they were made in, so a rename
         // is kept and dialogs close; the tabs themselves stay as they are.
         self.commit_rename(cx);

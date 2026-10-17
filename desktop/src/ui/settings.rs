@@ -132,10 +132,10 @@ impl Workspace {
                     after == prefs.sleep_idle,
                     &t,
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
+                .on_click(cx.listener(move |this, _, _, cx| {
                     this.prefs.sleep_idle = after;
                     this.save_prefs();
-                    this.sync_meter(window, cx);
+                    this.sync_meter(cx);
                     cx.notify();
                 }))
             }),

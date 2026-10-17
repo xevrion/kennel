@@ -49,7 +49,7 @@ impl Workspace {
         }
         self.save(cx);
         self.schedule_tick(cx);
-        self.sync_meter(window, cx);
+        self.sync_meter(cx);
         if index == self.kennel.active {
             self.focus_active(window, cx);
         }
@@ -257,12 +257,23 @@ impl Workspace {
         if self.overlay.is_some() {
             self.close_overlay(window, cx);
         }
+        // No provider flag runs what "new tabs run" in settings picked,
+        // an agent included.
+        let program = match open.provider {
+            Some(provider) => Program::Builtin(provider),
+            None => self.default_program(),
+        };
+        let (provider, agent) = match program {
+            Program::Builtin(provider) => (provider, None),
+            Program::Agent(name) => (Provider::Shell, Some(name)),
+        };
         let spec = TabSpec {
             name: open.name,
             cwd: open.dir,
-            provider: open.provider.unwrap_or(self.prefs.provider),
+            provider,
             session: None,
             folder: None,
+            agent,
         };
         self.add(spec, window, cx);
     }
