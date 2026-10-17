@@ -41,7 +41,8 @@ folder: `KENNEL_STATE_DIR=/tmp/kennel-test cargo run`.
 ## Before you open a pull request
 
 - `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`
-  and `cargo test --workspace` pass (CI runs the same).
+  and `cargo test --workspace` pass, and so does
+  `cargo deny --manifest-path ../Cargo.toml --workspace check` (licenses).
 - Old state files still load: new fields in `tabs.json` or `desktop.json` are
   optional, and nothing an older kennel wrote gets thrown away.
 - kennel never writes to `~/.claude`, `~/.codex` or any other tool's config,
