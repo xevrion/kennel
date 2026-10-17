@@ -135,10 +135,11 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     if resumes {
         entries.push(Some((Item::CopyResume, true)));
     }
-    // Only for a folder in a git checkout, and removing only for one made
-    // with `git worktree add`, while nothing runs in it.
+    // Only for a folder in a git checkout that isn't a submodule, and
+    // removing only for one made with `git worktree add`, while nothing runs
+    // in it.
     let place = branches.of(tab);
-    if place.is_some() {
+    if place.is_some_and(|p| !p.submodule) {
         entries.push(Some((Item::NewWorktreeTab, true)));
     }
     entries.push(None);

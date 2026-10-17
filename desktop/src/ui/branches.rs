@@ -15,6 +15,8 @@ use crate::app::Tab;
 pub struct Place {
     pub head: Head,
     pub worktree: Option<Worktree>,
+    // A submodule gets no worktree menu items: see Checkout::is_submodule.
+    pub submodule: bool,
 }
 
 // A worktree made with `git worktree add`: its top folder and the clone it
@@ -45,11 +47,16 @@ impl Branches {
 fn place(dir: &Path) -> Option<Place> {
     let checkout = Checkout::find(dir)?;
     let head = checkout.head()?;
-    let worktree = checkout.is_linked().then(|| Worktree {
+    let submodule = checkout.is_submodule();
+    let worktree = (checkout.is_linked() && !submodule).then(|| Worktree {
         main: checkout.main(),
         top: checkout.top,
     });
-    Some(Place { head, worktree })
+    Some(Place {
+        head,
+        worktree,
+        submodule,
+    })
 }
 
 impl Workspace {

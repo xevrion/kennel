@@ -37,6 +37,11 @@ impl Checkout {
     // but still disk, so the desktop app calls it off the UI thread or once
     // per typed path.
     pub fn find(dir: &Path) -> Option<Checkout> {
+        // A relative path, or the empty one, would be read against kennel's
+        // own working folder and find whatever repo kennel was started in.
+        if !dir.is_absolute() {
+            return None;
+        }
         for top in dir.ancestors() {
             let dot = top.join(".git");
             let Ok(meta) = fs::metadata(&dot) else {
@@ -69,16 +74,35 @@ impl Checkout {
     // worktrees go next to the clone, so a worktree made from a worktree
     // lands beside its siblings and not inside another worktree's folder.
     pub fn main(&self) -> PathBuf {
-        let Ok(common) = fs::read_to_string(self.git_dir.join("commondir")) else {
+        if !self.is_linked() {
             return self.top.clone();
-        };
-        let common = normalize(&self.git_dir.join(common.trim()));
+        }
+        let common = self.common_dir();
         match common.file_name() {
             Some(name) if name == ".git" => common.parent().map(Path::to_path_buf),
             // A bare repository has no checkout of its own to sit beside.
             _ => None,
         }
         .unwrap_or_else(|| self.top.clone())
+    }
+
+    // Whether this is a submodule, or a worktree of one: its git folder sits
+    // inside the parent repository's `.git/modules`. A worktree beside it
+    // would land inside the parent's checkout and show up in its `git
+    // status`, so kennel makes none there.
+    pub fn is_submodule(&self) -> bool {
+        let common = self.common_dir();
+        common
+            .parent()
+            .is_some_and(|up| up.ancestors().any(|dir| dir.ends_with(".git")))
+    }
+
+    // The git folder shared by a clone and all its worktrees.
+    fn common_dir(&self) -> PathBuf {
+        match fs::read_to_string(self.git_dir.join("commondir")) {
+            Ok(common) => normalize(&self.git_dir.join(common.trim())),
+            Err(_) => self.git_dir.clone(),
+        }
     }
 }
 
@@ -194,7 +218,8 @@ pub fn add_worktree(from: &Path, branch: &str, path: &Path) -> Result<(), String
 }
 
 // `git worktree remove PATH`, without --force: git refuses a worktree with
-// changes or untracked files, and says so.
+// changes or untracked files, and says so. Ignored files (`.env`, build
+// output) don't stop it and go with the folder, which the confirm says.
 pub fn remove_worktree(main: &Path, path: &Path) -> Result<(), String> {
     let mut git = git(main);
     git.args(["worktree", "remove"]).arg(path);
@@ -288,6 +313,7 @@ mod tests {
         let checkout = Checkout::find(&repo.join("src")).unwrap();
         assert_eq!(checkout.top, repo);
         assert!(!checkout.is_linked());
+        assert!(!checkout.is_submodule());
         assert_eq!(checkout.main(), repo);
         assert_eq!(head(tmp.path()), None);
     }
@@ -308,6 +334,7 @@ mod tests {
         assert_eq!(checkout.git_dir, admin);
         assert_eq!(checkout.head(), Some(Head::Branch("fix".into())));
         assert!(checkout.is_linked());
+        assert!(!checkout.is_submodule());
         assert_eq!(checkout.main(), repo);
 
         fs::write(
@@ -316,6 +343,39 @@ mod tests {
         )
         .unwrap();
         assert_eq!(head(&tree), Some(Head::Detached("0123456".into())));
+    }
+
+    #[test]
+    fn a_submodule_and_its_worktrees_are_known() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("app");
+        let module = repo.join(".git/modules/lib");
+        let admin = module.join("worktrees/fix");
+        fs::create_dir_all(&admin).unwrap();
+        fs::write(module.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(admin.join("HEAD"), "ref: refs/heads/fix\n").unwrap();
+        fs::write(admin.join("commondir"), "../..\n").unwrap();
+        let sub = repo.join("lib");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join(".git"), "gitdir: ../.git/modules/lib\n").unwrap();
+        let tree = tmp.path().join("fix");
+        fs::create_dir_all(&tree).unwrap();
+        fs::write(tree.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+
+        let checkout = Checkout::find(&sub).unwrap();
+        assert_eq!(checkout.head(), Some(Head::Branch("main".into())));
+        assert!(checkout.is_submodule());
+        assert!(!checkout.is_linked());
+        assert!(Checkout::find(&tree).unwrap().is_submodule());
+        // The parent repository itself is a plain clone.
+        fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        assert!(!Checkout::find(&repo).unwrap().is_submodule());
+    }
+
+    #[test]
+    fn only_absolute_paths_are_looked_up() {
+        assert_eq!(Checkout::find(Path::new("")), None);
+        assert_eq!(Checkout::find(Path::new("src")), None);
     }
 
     #[test]

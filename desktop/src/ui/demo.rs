@@ -82,6 +82,17 @@ impl Workspace {
                     self.open_worktree_tab(id, window, cx);
                 }
             }
+            // The confirm "remove worktree..." opens for the active tab.
+            "remove-worktree" => {
+                let worktree = self
+                    .kennel
+                    .tab()
+                    .and_then(|tab| self.branches.of(tab)?.worktree.clone());
+                if let Some(worktree) = worktree {
+                    let (top, main) = (worktree.top, worktree.main);
+                    self.confirm(Confirm::RemoveWorktree { top, main }, window, cx);
+                }
+            }
             "create" => {
                 if let Some(Overlay::NewTab(dialog)) = self.overlay.take() {
                     self.submit_new_tab(dialog, window, cx);

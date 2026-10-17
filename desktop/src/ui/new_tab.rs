@@ -36,8 +36,12 @@ pub struct NewTab {
     // folder, on a new branch named in `branch`.
     pub worktree: bool,
     pub branch: Entity<InputState>,
-    // The checkout the folder text is in, looked up once per text.
+    // The checkout the folder text is in, kept with the text it was looked
+    // up for. The lookup runs off the UI thread, one at a time, since on a
+    // network mount every stat can wait; the last answer shows until the
+    // next one is in.
     repo: Option<(String, Option<Repo>)>,
+    looking: bool,
     // What git or the branch check said, kept with the branch it was for.
     refused: Option<(String, String)>,
     // While git makes the worktree, enter does nothing more.
@@ -49,6 +53,19 @@ struct Repo {
     // The clone, which new worktrees go beside.
     main: PathBuf,
     head: Option<Head>,
+    // No worktrees for a submodule: see Checkout::is_submodule.
+    submodule: bool,
+}
+
+impl Repo {
+    fn find(dir: &Path) -> Option<Repo> {
+        let checkout = Checkout::find(dir)?;
+        Some(Repo {
+            main: checkout.main(),
+            head: checkout.head(),
+            submodule: checkout.is_submodule(),
+        })
+    }
 }
 
 impl NewTab {
@@ -79,6 +96,7 @@ impl NewTab {
             worktree: false,
             branch,
             repo: None,
+            looking: false,
             refused: None,
             making: false,
         }
@@ -90,22 +108,6 @@ impl NewTab {
 
     fn branch_text(&self, cx: &App) -> String {
         self.branch.read(cx).value().trim().to_string()
-    }
-
-    // Finds the checkout the folder text is in when the text has changed.
-    // Only a few stats on a path you typed, so it runs right here, once per
-    // text, and not on every frame.
-    fn look_for_repo(&mut self, home: &Path, cx: &App) {
-        let text = self.text(cx);
-        if self.repo.as_ref().is_some_and(|(seen, _)| *seen == text) {
-            return;
-        }
-        let dir = expand_home(text.trim(), home);
-        let repo = Checkout::find(&dir).map(|checkout| Repo {
-            main: checkout.main(),
-            head: checkout.head(),
-        });
-        self.repo = Some((text, repo));
     }
 
     fn repo(&self) -> Option<&Repo> {
@@ -310,6 +312,7 @@ impl Workspace {
         let branch = dialog.branch_text(cx);
         let made = match Checkout::find(&dir) {
             None => Err("that folder isn't in a git repository"),
+            Some(checkout) if checkout.is_submodule() => Err("that folder is a submodule"),
             Some(checkout) => git::check_branch(&branch).map(|()| checkout),
         };
         let checkout = match made {
@@ -408,6 +411,37 @@ impl Workspace {
         }
     }
 
+    // Starts looking for the checkout the folder text is in when the text
+    // has changed since the last answer and no lookup is running. A text
+    // typed meanwhile gets its own lookup once this one is back.
+    fn look_for_repo(&mut self, cx: &mut Context<Workspace>) {
+        let Some(Overlay::NewTab(dialog)) = &mut self.overlay else {
+            return;
+        };
+        let text = dialog.text(cx);
+        if dialog.looking || dialog.repo.as_ref().is_some_and(|(seen, _)| *seen == text) {
+            return;
+        }
+        dialog.looking = true;
+        let dir = expand_home(text.trim(), &self.kennel.home);
+        let opened = self.opened;
+        cx.spawn(async move |this, cx| {
+            let repo = cx.background_spawn(async move { Repo::find(&dir) }).await;
+            let _ = this.update(cx, |this, cx| {
+                // Not for a dialog closed, or closed and opened again.
+                if this.opened != opened {
+                    return;
+                }
+                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                    dialog.looking = false;
+                    dialog.repo = Some((text, repo));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn render_new_tab(
         &mut self,
         window: &mut Window,
@@ -415,9 +449,7 @@ impl Workspace {
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         let home = self.kennel.home.clone();
-        if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
-            dialog.look_for_repo(&home, cx);
-        }
+        self.look_for_repo(cx);
         let Some(Overlay::NewTab(dialog)) = &self.overlay else {
             return Empty.into_any_element();
         };
@@ -442,8 +474,9 @@ impl Workspace {
                     .child(bare_input(&dialog.input, 13., 30.)),
             )
             .child(browse);
-        // Only inside a git checkout, unless it is already on.
-        let worktree = (dialog.worktree || dialog.repo().is_some())
+        // Only inside a git checkout that isn't a submodule, unless it is
+        // already on.
+        let worktree = (dialog.worktree || dialog.repo().is_some_and(|repo| !repo.submodule))
             .then(|| worktree_section(dialog, &home, &t, window, cx));
         let body = div()
             .flex()
@@ -642,7 +675,10 @@ fn worktree_section(
     let branch = dialog.branch_text(cx);
     let (note, bad) = match (refused, dialog.repo()) {
         (Some(message), _) => (message.to_string(), true),
+        // The first lookup isn't back yet.
+        (None, None) if dialog.repo.is_none() => (String::new(), false),
         (None, None) => ("that folder isn't in a git repository".into(), true),
+        (None, Some(repo)) if repo.submodule => ("that folder is a submodule".into(), true),
         (None, Some(_)) if dialog.making => ("git is making the worktree".into(), false),
         (None, Some(repo)) => {
             let from = repo
@@ -664,6 +700,8 @@ fn worktree_section(
         .child(
             div()
                 .mt(px(4.))
+                // Holds its line while the first lookup is out.
+                .min_h(px(16.))
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .text_color(if bad { t.danger } else { t.text_muted })
