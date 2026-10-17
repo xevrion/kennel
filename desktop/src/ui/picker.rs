@@ -770,7 +770,7 @@ impl Row<'_> {
                     .truncate()
                     .typ(Type::Body)
                     .text_color(t.text_primary)
-                    .child(emphasized(self.label, marks)),
+                    .child(emphasized(self.label, marks, None)),
             )
             .children(tag);
         let line = div()

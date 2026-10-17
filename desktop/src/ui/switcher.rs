@@ -15,7 +15,7 @@ use super::overlay::{
     search_row, switcher_width,
 };
 use super::sidebar::Row;
-use super::style::{H_LIST_ROW, INSET_X, R_SM, S8, Type, TypeExt};
+use super::style::{H_LIST_ROW, INSET_X, R_SM, S8, S12, Type, TypeExt};
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 
@@ -74,7 +74,16 @@ impl Workspace {
         };
         let query = switcher.query.read(cx).value().to_string();
         switcher.matches = ranked(&candidates, &query);
-        switcher.selected = 0;
+        // With nothing typed the list opens on a folder's header; enter is
+        // more likely meant for the first tab under it.
+        switcher.selected = match query.trim().is_empty() {
+            true => switcher
+                .matches
+                .iter()
+                .position(|row| matches!(row, Row::Tab(_)))
+                .unwrap_or(0),
+            false => 0,
+        };
         switcher.scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
 
@@ -163,9 +172,10 @@ impl Workspace {
             let empty = empty_state(
                 IconName::Plus.path(),
                 "no tabs yet",
-                "alt+n opens a new tab",
+                "open one to jump between them",
                 &t,
-            );
+            )
+            .child(div().mt(px(S12)).child(hint("alt+n", "new tab", &t)));
             palette_empty(empty, &t)
         } else {
             let title = format!("nothing matches “{query}”");
@@ -283,6 +293,14 @@ impl Workspace {
                 (mark, folder.name.clone(), Type::BodyStrong, Some(tag), None)
             }
         };
+        // The tab you are on says so, as the picker's open sessions do.
+        let current = (row == Row::Tab(self.kennel.active)).then(|| {
+            div()
+                .flex_none()
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child("current")
+        });
         let marks = join(
             look.words
                 .iter()
@@ -325,9 +343,10 @@ impl Workspace {
                                 .truncate()
                                 .typ(weight)
                                 .text_color(t.text_primary)
-                                .child(emphasized(name, marks)),
+                                .child(emphasized(name, marks, Some(t.accent_text))),
                         )
-                        .children(tag.map(|tag| tag.overflow_hidden())),
+                        .children(tag.map(|tag| tag.overflow_hidden()))
+                        .children(current),
                 )
                 .children(path.map(|path| {
                     div()

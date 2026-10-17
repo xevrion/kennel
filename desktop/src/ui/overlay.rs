@@ -370,10 +370,16 @@ pub(super) fn palette_footer(
     )
 }
 
-// `text` with the parts in `marks` set in 600, the same color: what the
-// query matched, so the eye finds why a row is there.
-pub(super) fn emphasized(text: String, marks: Vec<Range<usize>>) -> StyledText {
+// `text` with the parts in `marks` set in 600: what the query matched, so
+// the eye finds why a row is there. Whole words read in the same color;
+// single letters scattered by a fuzzy match need `color` to show at all.
+pub(super) fn emphasized(
+    text: String,
+    marks: Vec<Range<usize>>,
+    color: Option<Hsla>,
+) -> StyledText {
     let bold = HighlightStyle {
+        color,
         font_weight: Some(FontWeight::SEMIBOLD),
         ..Default::default()
     };
