@@ -795,6 +795,13 @@ mod tests {
     fn a_shell_tab_starts_the_system_shell_fresh() {
         let home = TempDir::new().unwrap();
         let (launch, id) = resume(Provider::Shell, Path::new("/w"), Some(A), home.path());
+        // Whatever the system's shell starts with, never the session.
+        assert!(
+            !launch
+                .args
+                .iter()
+                .any(|a| a.contains(A) || a.contains("resume"))
+        );
         assert_eq!((launch.program, launch.args), platform::default_shell());
         assert_eq!(id, None);
     }
