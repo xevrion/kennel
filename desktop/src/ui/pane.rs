@@ -34,8 +34,10 @@ const CARD_TOP: f32 = 0.28;
 const WELCOME_TOP: f32 = 0.24;
 // How long the header says "copied" where the path was.
 const COPIED: Duration = Duration::from_millis(1200);
-// Room for the check and "copied" when the path is shorter than they are.
-const COPIED_W: f32 = 64.;
+// The width of the check and "copied". A path narrower than that says it
+// with the check alone, so the path keeps its width.
+const COPIED_W: f32 = 56.;
+const CHECK: f32 = 12.;
 // The path's hover fill reaches this far past its text on either side,
 // pulled back by as much so the text stays where it was.
 const PATH_PAD: f32 = S4;
@@ -509,7 +511,9 @@ fn tab_heading(
         )
         .child(name);
     // The path keeps its width while it says "copied", so nothing after it
-    // moves; the words sit over it.
+    // moves; the words sit over it. Only `~` is narrower than the check,
+    // and grows by a few px to fit it.
+    let word = px(MONO_12) * shown.chars().count() as f32 >= px(COPIED_W);
     let (hover, pressed) = (t.hover, t.pressed);
     let copy = div()
         .id("pane-path")
@@ -542,7 +546,7 @@ fn tab_heading(
         .on_click(cx.listener(move |this, _, _, cx| this.copy_path(id, cx)))
         .child(shown)
         .when(copied, |el| {
-            el.min_w(px(COPIED_W)).child(
+            el.min_w(px(CHECK + 2. * PATH_PAD)).child(
                 // A px up: the sans words sit lower in their line than
                 // the mono path did, off the name's baseline.
                 div()
@@ -557,8 +561,8 @@ fn tab_heading(
                     .gap(px(S4))
                     .typ(Type::Small)
                     .text_color(t.text_secondary)
-                    .child(icon("icons/check.svg", 12., t.ok))
-                    .child("copied"),
+                    .child(icon("icons/check.svg", CHECK, t.ok))
+                    .when(word, |el| el.child("copied")),
             )
         });
     // Name and path in sans and mono, on one baseline.
