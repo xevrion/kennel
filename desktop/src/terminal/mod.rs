@@ -210,6 +210,12 @@ impl TerminalView {
         self.last_output
     }
 
+    // How far the view is scrolled back, and how many lines of scrollback
+    // there are.
+    pub fn scroll_state(&self) -> (usize, usize) {
+        self.scroll_mark()
+    }
+
     pub fn resize(&mut self, size: GridSize, cx: &mut Context<TerminalView>) {
         if self.set_size(size) {
             cx.notify();

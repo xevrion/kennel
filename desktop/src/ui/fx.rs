@@ -23,6 +23,8 @@ const HALO_ALPHA: f32 = 0.4;
 const STILL_ALPHA: f32 = 0.25;
 // The welcome's three chunks have all arrived by then.
 const WELCOME: Duration = Duration::from_millis(2 * STAGGER.as_millis() as u64 + 450);
+// How far the "new output" pill rises into place.
+const NEW_OUTPUT_RISE: f32 = 4.;
 
 // Something that appears and goes: fades in while rising `rise` px into
 // place, fades out while sinking `drop` px. Interrupting either way turns it
@@ -156,6 +158,20 @@ pub struct Fx {
     // The tab whose path the pane header just copied, while it says so; the
     // task puts the path back and is dropped when a new copy replaces it.
     pub copied: Option<(TabId, Task<()>)>,
+    // The "new output" pill over a terminal scrolled back while lines
+    // arrive under it, and what that terminal looked like last frame.
+    pub new_output: Presence,
+    pub scrollback: Option<Scrollback>,
+}
+
+// The active terminal while it is scrolled back: where it stood at the last
+// frame, and whether lines have arrived below the view since it went back.
+pub struct Scrollback {
+    pub tab: TabId,
+    pub offset: usize,
+    pub history: usize,
+    pub output: Instant,
+    pub news: bool,
 }
 
 impl Fx {
@@ -171,6 +187,8 @@ impl Fx {
             recent: Presence::new(0., 0.),
             calm: false,
             copied: None,
+            new_output: Presence::new(NEW_OUTPUT_RISE, 0.),
+            scrollback: None,
         }
     }
 
@@ -199,6 +217,7 @@ impl Fx {
         self.welcome = self
             .welcome
             .filter(|at| !calm && now.duration_since(*at) < WELCOME);
+        self.new_output.step(dt);
     }
 
     // Whether another frame is needed.
@@ -211,6 +230,7 @@ impl Fx {
             || !self.pulses.is_empty()
             || self.locate.is_some()
             || self.welcome.is_some()
+            || self.new_output.moving()
     }
 
     fn halo_for(&self) -> Duration {

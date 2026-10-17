@@ -374,6 +374,21 @@ impl Workspace {
                     self.fx.copied = Some((id, Task::ready(())));
                 }
             }
+            // new-output fills the active shell's scrollback, scrolls back
+            // a page and prints more under it, as a busy agent would.
+            "new-output" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    view.read(cx).write(b"seq 1 300\r".to_vec());
+                    cx.spawn_in(window, async move |_, cx| {
+                        let later = std::time::Duration::from_millis(800);
+                        cx.background_executor().timer(later).await;
+                        view.update(cx, |view, cx| view.scroll(20, cx));
+                        cx.background_executor().timer(later).await;
+                        view.update(cx, |view, _| view.write(b"seq 1 40\r".to_vec()));
+                    })
+                    .detach();
+                }
+            }
             // find-miss presses enter in the open find bar, which shakes
             // when nothing matches.
             "find-miss" => {
