@@ -3,6 +3,7 @@ mod app;
 mod assets;
 mod doorbell;
 mod notify;
+mod platform;
 mod prefs;
 mod procs;
 mod pty;

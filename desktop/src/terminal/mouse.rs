@@ -3,13 +3,14 @@ use std::time::Duration;
 use alacritty_terminal::index::{Column, Line, Point as GridPoint};
 use alacritty_terminal::selection::SelectionType;
 use gpui_kit::{
-    ClipboardItem, Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ScrollWheelEvent, Task, TouchPhase, Window, px,
+    Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    ScrollWheelEvent, Task, TouchPhase, Window, px,
 };
 use kennel::keys::{self, KeyCode, KeyEvent, KeyModifiers};
 use kennel::term::{Link, Mouse};
 
 use super::TerminalView;
+use crate::platform::clipboard;
 
 // How often a drag held above or below the grid scrolls one more line.
 const AUTOSCROLL_EVERY: Duration = Duration::from_millis(50);
@@ -153,7 +154,7 @@ impl TerminalView {
                 cx.notify();
             }
             MouseButton::Middle => {
-                if let Some(text) = cx.read_from_primary().and_then(|item| item.text()) {
+                if let Some(text) = clipboard::read_primary(cx) {
                     self.paste_text(&text, cx);
                 }
             }
@@ -313,7 +314,7 @@ impl TerminalView {
     fn end_drag(&mut self, cx: &mut Context<TerminalView>) {
         self.drag = None;
         if let Some(text) = self.screen.selection_text() {
-            cx.write_to_primary(ClipboardItem::new_string(text));
+            clipboard::write_primary(cx, text);
         }
     }
 }

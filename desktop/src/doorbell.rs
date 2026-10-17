@@ -1,8 +1,4 @@
-use std::ffi::OsStr;
-use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -10,13 +6,14 @@ use std::time::Duration;
 use async_channel::Receiver;
 use kennel::provider::Provider;
 
+use crate::platform::ipc::{self, Stream};
 use crate::usage::Report;
 
 // Launching kennel again while it runs brings its window up, and
-// `kennel-desktop open DIR` adds a tab to it. The flock on tabs.json decides
-// which instance is first; this socket is only a doorbell the second one
-// rings, so a socket left behind by a crash never blocks a start, it just
-// goes unanswered.
+// `kennel-desktop open DIR` adds a tab to it. The lock on tabs.json decides
+// which instance is first; this socket (platform::ipc) is only a doorbell the
+// second one rings, so a socket left behind by a crash never blocks a start,
+// it just goes unanswered.
 //
 // One line each way. The second instance sends `focus`, or
 // `open<TAB>PROVIDER<TAB>NAME<TAB>DIR` with PROVIDER and NAME left empty for
@@ -25,7 +22,6 @@ use crate::usage::Report;
 // A claude tab's status line command (see statusline.rs) also rings, with
 // `usage<TAB>JSON`, to say what claude reported. It never waits for the
 // answer.
-const SOCKET: &str = "desktop.sock";
 const FOCUS: &[u8] = b"focus";
 const OPEN: &[u8] = b"open";
 const USAGE: &[u8] = b"usage";
@@ -66,10 +62,7 @@ impl Open {
         if !self.dir.is_absolute() || !self.dir.is_dir() {
             return Err(format!("{} is not a folder", self.dir.display()));
         }
-        if self
-            .dir
-            .as_os_str()
-            .as_bytes()
+        if ipc::path_bytes(&self.dir)
             .iter()
             .any(|b| b.is_ascii_control())
         {
@@ -96,23 +89,22 @@ pub enum Answer {
 }
 
 pub struct Doorbell {
-    path: PathBuf,
+    address: PathBuf,
     pub rings: Receiver<Ring>,
 }
 
 impl Drop for Doorbell {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        ipc::close(&self.address);
     }
 }
 
-// Only the instance holding the lock listens, so any socket already there is
-// a dead one. None when it cannot listen: the app still runs, and a second
+// Only the instance holding the lock listens, so whatever is already there
+// is dead. None when it cannot listen: the app still runs, and a second
 // launch falls back to the "already running" window.
 pub fn listen(dir: &Path) -> Option<Doorbell> {
-    let path = dir.join(SOCKET);
-    let _ = fs::remove_file(&path);
-    let listener = UnixListener::bind(&path).ok()?;
+    let address = ipc::address(dir);
+    let listener = ipc::listen(&address)?;
     let (ring, rings) = async_channel::unbounded();
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -140,18 +132,18 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
             }
         }
     });
-    Some(Doorbell { path, rings })
+    Some(Doorbell { address, rings })
 }
 
 // Where the running kennel listens, for the tabs it starts.
 pub fn socket(dir: &Path) -> PathBuf {
-    dir.join(SOCKET)
+    ipc::address(dir)
 }
 
 // Tells the running kennel what a claude tab's status line said, at once or
 // not at all: nobody listening, or a kennel too busy to read, is fine.
 pub fn report(socket: &Path, report: &Report) {
-    let Ok(mut stream) = UnixStream::connect(socket) else {
+    let Some(mut stream) = ipc::connect(socket) else {
         return;
     };
     let _ = stream.set_write_timeout(Some(REPORT_WAIT));
@@ -160,7 +152,7 @@ pub fn report(socket: &Path, report: &Report) {
 
 // Asks the running kennel, if there is one, and says what it answered.
 pub fn ring(dir: &Path, what: &Ring) -> Answer {
-    let Ok(mut stream) = UnixStream::connect(dir.join(SOCKET)) else {
+    let Some(mut stream) = ipc::connect(&ipc::address(dir)) else {
         return Answer::Silent;
     };
     let _ = stream.set_write_timeout(Some(WAIT));
@@ -187,7 +179,7 @@ fn encode(what: &Ring) -> Vec<u8> {
             b"\t",
             open.name.as_deref().unwrap_or("").as_bytes(),
             b"\t",
-            open.dir.as_os_str().as_bytes(),
+            ipc::path_bytes(&open.dir),
             b"\n",
         ]
         .concat(),
@@ -241,15 +233,16 @@ fn parse(line: &[u8]) -> Result<Option<Ring>, String> {
     if dir.is_empty() {
         return Err("the open request names no folder".into());
     }
+    let dir = ipc::path_from_bytes(dir).ok_or("the folder's path is not one this system reads")?;
     Ok(Some(Ring::Open(Open {
-        dir: PathBuf::from(OsStr::from_bytes(dir)),
+        dir,
         provider,
         name,
     })))
 }
 
 // One line, or nothing if the other side is silent for WAIT.
-fn read_line(stream: &UnixStream) -> Vec<u8> {
+fn read_line(stream: &Stream) -> Vec<u8> {
     let _ = stream.set_read_timeout(Some(WAIT));
     let mut line = Vec::new();
     let _ = BufReader::new(stream.take(LONGEST)).read_until(b'\n', &mut line);
@@ -258,6 +251,8 @@ fn read_line(stream: &UnixStream) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn open(dir: &Path) -> Open {
@@ -276,14 +271,14 @@ mod tests {
         assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Done);
         assert_eq!(bell.rings.try_recv(), Ok(Ring::Focus));
         drop(bell);
-        assert!(!tmp.path().join(SOCKET).exists());
+        assert!(!socket(tmp.path()).exists());
     }
 
     #[test]
     fn a_dead_socket_neither_answers_nor_blocks_the_next_start() {
         let tmp = tempfile::tempdir().unwrap();
         // What a crash leaves: the file, with nobody listening.
-        drop(UnixListener::bind(tmp.path().join(SOCKET)).unwrap());
+        drop(ipc::listen(&socket(tmp.path())).unwrap());
         assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Silent);
         let bell = listen(tmp.path()).unwrap();
         assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Done);
@@ -294,7 +289,7 @@ mod tests {
     fn anything_but_a_request_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let bell = listen(tmp.path()).unwrap();
-        let mut stream = UnixStream::connect(tmp.path().join(SOCKET)).unwrap();
+        let mut stream = ipc::connect(&socket(tmp.path())).unwrap();
         stream.write_all(b"hello\n").unwrap();
         assert!(read_line(&stream).starts_with(REFUSED));
         assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Done);

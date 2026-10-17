@@ -1,14 +1,14 @@
 use std::env;
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::folders::{self, Folder};
+use crate::platform;
 use crate::provider::Provider;
 
 const VERSION: u64 = 1;
@@ -51,7 +51,7 @@ pub struct State {
     pub folders: Vec<Folder>,
 }
 
-// Holding the open file holds the flock; dropping it releases the lock.
+// Holding the open file holds the lock; dropping it releases it.
 pub struct Lock {
     _file: File,
 }
@@ -68,23 +68,14 @@ struct Disk {
 }
 
 pub fn dir() -> PathBuf {
-    resolve_dir(
-        env::var_os("KENNEL_STATE_DIR"),
-        env::var_os("XDG_STATE_HOME"),
-        env::var_os("HOME"),
-    )
+    resolve_dir(env::var_os("KENNEL_STATE_DIR"), platform::state_dir)
 }
 
-fn resolve_dir(kennel: Option<OsString>, xdg: Option<OsString>, home: Option<OsString>) -> PathBuf {
-    if let Some(dir) = kennel.filter(|d| !d.is_empty()) {
-        return dir.into();
+fn resolve_dir(kennel: Option<OsString>, system: impl FnOnce() -> PathBuf) -> PathBuf {
+    match kennel.filter(|d| !d.is_empty()) {
+        Some(dir) => dir.into(),
+        None => system(),
     }
-    // The XDG spec says a relative XDG_STATE_HOME is invalid and must be ignored.
-    if let Some(xdg) = xdg.map(PathBuf::from).filter(|d| d.is_absolute()) {
-        return xdg.join("kennel");
-    }
-    let home = home.map(PathBuf::from).unwrap_or_default();
-    home.join(".local/state/kennel")
 }
 
 pub fn load(dir: &Path) -> (State, Option<String>) {
@@ -196,16 +187,12 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
         .create(true)
         .truncate(false)
         .open(dir.join("lock"))?;
-    // SAFETY: the descriptor belongs to `file`, which is open for the whole call.
-    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-    if rc == 0 {
-        return Ok(Some(Lock { _file: file }));
-    }
-    let err = io::Error::last_os_error();
-    if err.kind() == io::ErrorKind::WouldBlock {
-        Ok(None)
-    } else {
-        Err(err)
+    // On Linux and macOS this is flock(2), the same lock older kennels and the
+    // TUI take, so they still keep each other out.
+    match file.try_lock() {
+        Ok(()) => Ok(Some(Lock { _file: file })),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(err)) => Err(err),
     }
 }
 
@@ -444,24 +431,13 @@ mod tests {
         assert!(lock(tmp.path()).unwrap().is_some());
     }
 
+    // The system's own folder is platform::state_dir, tested there.
     #[test]
     fn dir_precedence() {
         let os = |s: &str| Some(OsString::from(s));
-        assert_eq!(
-            resolve_dir(os("/k"), os("/x"), os("/h")),
-            PathBuf::from("/k")
-        );
-        assert_eq!(
-            resolve_dir(None, os("/x"), os("/h")),
-            PathBuf::from("/x/kennel")
-        );
-        assert_eq!(
-            resolve_dir(os(""), os("rel"), os("/h")),
-            PathBuf::from("/h/.local/state/kennel")
-        );
-        assert_eq!(
-            resolve_dir(None, None, os("/h")),
-            PathBuf::from("/h/.local/state/kennel")
-        );
+        let system = || PathBuf::from("/h/.local/state/kennel");
+        assert_eq!(resolve_dir(os("/k"), system), PathBuf::from("/k"));
+        assert_eq!(resolve_dir(os(""), system), system());
+        assert_eq!(resolve_dir(None, system), system());
     }
 }

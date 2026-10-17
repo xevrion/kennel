@@ -89,7 +89,7 @@ pub struct Workspace {
     pub(super) opened: u64,
     // The session bus for desktop notifications, once connected; None if
     // there is no bus to reach.
-    pub(super) bus: Option<zbus::Connection>,
+    pub(super) bus: Option<notify::Bus>,
     pub(super) shown: notify::Shown,
     // The "kennel is still running" notification while it is up, else 0.
     pub(super) running_note: u32,
@@ -113,24 +113,8 @@ pub struct Workspace {
     _quit: Subscription,
 }
 
-// Where a window opens: at the size it last had, never below the minimum.
-pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
-    let min = size(px(640.), px(400.));
-    WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: point(px(0.), px(0.)),
-            size: saved.max(&min),
-        })),
-        window_min_size: Some(min),
-        titlebar: Some(TitlebarOptions {
-            title: Some("kennel".into()),
-            ..Default::default()
-        }),
-        app_id: Some("kennel".into()),
-        window_decorations: Some(WindowDecorations::Server),
-        ..Default::default()
-    }
-}
+// Where a window opens and how it is framed differ by system.
+pub use crate::platform::window::window_options;
 
 impl Workspace {
     // `open` is a tab asked for by `kennel-desktop open`; it starts instead
