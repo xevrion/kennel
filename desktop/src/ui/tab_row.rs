@@ -22,7 +22,7 @@ use super::sidebar::{
 use super::style::{
     H_ICON_BUTTON, H_TAB_ROW, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt,
 };
-use super::theme::{self, Elevation, MONO_12, Tokens, UI_13};
+use super::theme::{self, Elevation, MONO_11, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
 use crate::app::{Status, Tab};
@@ -33,8 +33,6 @@ use crate::procs;
 // glyph and its gap, under the name.
 const PAD_RIGHT: f32 = 10.;
 const LINE_2: f32 = marks::GLYPH + S8;
-// MonoSmall's advance, for the memory on the second line.
-const MONO_11: f32 = 6.6;
 // Branches too usual to be worth a place on the row.
 const USUAL: [&str; 2] = ["main", "master"];
 // A row action's width, hit area and all, and the strip they sit in: 24 px

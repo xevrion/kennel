@@ -98,8 +98,9 @@ impl Global for Tokens {}
 pub const MONO: &str = "JetBrains Mono";
 
 // Average advances, close enough to size text before layout: JetBrains Mono
-// at 12 px and the sans at 13 px.
+// at 12 and 11 px, and the sans at 13 px.
 pub const MONO_12: f32 = 7.2;
+pub const MONO_11: f32 = 6.6;
 pub const UI_13: f32 = 7.;
 
 // How far a surface sits above the pane: cards, then menus and popovers, then
