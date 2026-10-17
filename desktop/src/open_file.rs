@@ -1,6 +1,6 @@
 // Opening a file a tab printed, at its line, in your editor: the command
 // from the settings, else $VISUAL or $EDITOR, else the first editor kennel
-// knows on PATH, else the desktop's default app for the file. Nothing here
+// knows on PATH, else the file's folder in the file manager. Nothing here
 // runs on hover; only a click opens.
 
 use std::path::{Path, PathBuf};
@@ -36,7 +36,8 @@ pub enum How {
     Window { program: String, args: Vec<String> },
     // An editor that runs in a terminal: a new shell tab types this in.
     Tab { words: Vec<String> },
-    // The desktop's default app for the file, which can't be told a line.
+    // No editor found: the file's folder in the file manager. Never the
+    // file in its default app, which for a script may mean running it.
     Default,
 }
 
@@ -87,9 +88,17 @@ const KNOWN: &[(&[&str], bool, &[&str])] = &[
         &["--line", "{line}", "--column", "{col}", "{file}"],
     ),
     (
-        &["gedit", "gnome-text-editor", "emacs", "gvim"],
+        &["gedit", "gnome-text-editor", "emacs"],
         false,
         &["+{line}:{col}", "{file}"],
+    ),
+    // To vim, +42:7 is the command :42:7, which doesn't move to column 7.
+    (&["gvim"], false, &["+call cursor({line},{col})", "{file}"]),
+    // These hand what follows -- to nvim.
+    (
+        &["nvim-qt", "neovide"],
+        false,
+        &["--", "+call cursor({line},{col})", "{file}"],
     ),
     (&["emacsclient"], false, &["-n", "+{line}:{col}", "{file}"]),
     (
@@ -120,7 +129,7 @@ pub fn plan(
 ) -> Plan {
     let Some(template) = template(setting, visual, editor, on_path) else {
         return Plan {
-            name: "the default app".into(),
+            name: "your file manager".into(),
             how: How::Default,
         };
     };
@@ -143,7 +152,7 @@ pub fn plan(
 }
 
 // What the settings field shows when it is empty: the command kennel picked
-// on its own, placeholders and all, or None for the desktop's default app.
+// on its own, placeholders and all, or None when there is none.
 pub fn detected() -> Option<String> {
     let var = |key: &str| std::env::var(key).ok();
     let template = template(
@@ -230,9 +239,12 @@ fn base_name(program: &str) -> String {
 
 // What the hover card says a click does: "open in zed at line 42".
 pub fn describe(plan: &Plan, place: &Place) -> String {
-    let at = match (place.line, &plan.how) {
-        (_, How::Default) | (None, _) => String::new(),
-        (Some(line), _) => format!(" at line {line}"),
+    if plan.how == How::Default {
+        return "show in folder (no editor found)".into();
+    }
+    let at = match place.line {
+        None => String::new(),
+        Some(line) => format!(" at line {line}"),
     };
     let tab = if matches!(plan.how, How::Tab { .. }) {
         " in a new tab"
@@ -240,6 +252,18 @@ pub fn describe(plan: &Plan, place: &Place) -> String {
         ""
     };
     format!("open in {}{at}{tab}", plan.name)
+}
+
+// "main.rs:42", for saying what is being opened.
+pub fn short_place(place: &Place) -> String {
+    let name = place
+        .path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    match place.line {
+        Some(line) => format!("{name}:{line}"),
+        None => name,
+    }
 }
 
 pub fn on_path(program: &str) -> bool {
@@ -416,6 +440,21 @@ mod tests {
         let nvim = plan("nvim", None, None, |_| false, &p);
         assert_eq!(describe(&nvim, &p), "open in nvim at line 42 in a new tab");
         let default = plan("", None, None, |_| false, &p);
-        assert_eq!(describe(&default, &p), "open in the default app");
+        assert_eq!(describe(&default, &p), "show in folder (no editor found)");
+        assert_eq!(short_place(&p), "main.rs:42");
+    }
+
+    #[test]
+    fn graphical_vims_go_to_the_column_too() {
+        let p = place();
+        let how = |visual: &str| plan("", Some(visual), None, |_| false, &p).how;
+        assert_eq!(
+            how("gvim"),
+            window("gvim", &["+call cursor(42,7)", "/w/src/main.rs"])
+        );
+        assert_eq!(
+            how("neovide"),
+            window("neovide", &["--", "+call cursor(42,7)", "/w/src/main.rs"])
+        );
     }
 }
