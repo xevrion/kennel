@@ -1,4 +1,3 @@
-use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime};
 
 use gpui_kit::prelude::FluentBuilder;
@@ -8,6 +7,7 @@ use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::text::age;
 
+use super::app_mark;
 use super::controls::{
     Kind, TOOLTIP_DELAY, Tone, accent_bar, badge, hint, icon, key_button, middle, row,
     section_label, start, tooltip,
@@ -44,7 +44,6 @@ const LAST_LINES: usize = 8;
 // The age column on a recent session's row.
 const AGE: f32 = 40.;
 
-const MARK: &[u8] = include_bytes!("../../assets/kennel.svg");
 // The mark's size on the welcome.
 const MARK_SIZE: f32 = 40.;
 
@@ -300,7 +299,11 @@ impl Workspace {
             .flex()
             .flex_col()
             .items_center()
-            .child(img(mark()).size(px(MARK_SIZE)).flex_none())
+            .child(
+                img(app_mark::mark(MARK_SIZE, window.scale_factor()))
+                    .size(px(MARK_SIZE))
+                    .flex_none(),
+            )
             .child(
                 div()
                     .mt(px(S12))
@@ -521,25 +524,6 @@ impl Workspace {
             }
         }))
     }
-}
-
-// kennel's own mark, drawn in its own colors. An SVG image is rasterized at
-// its own size, 512 px for this file, and scaled down without smoothing, so
-// it is given twice the size it is drawn at: sharp on a HiDPI screen, an
-// even halving on any other.
-fn mark() -> Arc<Image> {
-    static IMAGE: OnceLock<Arc<Image>> = OnceLock::new();
-    IMAGE
-        .get_or_init(|| {
-            let raster = 2. * MARK_SIZE;
-            let svg = String::from_utf8_lossy(MARK).replacen(
-                "<svg ",
-                &format!("<svg width=\"{raster}\" height=\"{raster}\" "),
-                1,
-            );
-            Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
-        })
-        .clone()
 }
 
 // "claude" with a check when it is on PATH, "codex not found" when it is

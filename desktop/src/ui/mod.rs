@@ -2,6 +2,7 @@
 // controls) lands before the views built on it, so parts of it go unused
 // until they are: the allows below go once every view is on it.
 
+mod app_mark;
 mod branches;
 mod cards;
 #[allow(dead_code)]
