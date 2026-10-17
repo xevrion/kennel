@@ -102,7 +102,7 @@ const APP: [Line; 3] = [
 ];
 
 // The groups in the order they are drawn: the first fills column one, the
-// rest stack in column two.
+// rest stack in column two, and a filter lists what is left in one.
 const GROUPS: [(&str, &[Line]); 4] = [
     ("tabs", &TABS),
     ("folders", &FOLDERS),
@@ -142,7 +142,7 @@ impl Workspace {
     }
 
     // The lines the filter leaves that a click or enter can run, in the
-    // order the arrow keys walk them: down column one, then column two.
+    // order the arrow keys walk them: the order the groups are drawn in.
     fn help_tryable(&self, cx: &App) -> Vec<At> {
         let words = query_words(&self.help_query(cx));
         GROUPS
@@ -301,15 +301,25 @@ impl Workspace {
             .filter(|text| fits(&words, &text_words(text)))
             .collect();
         let found = !mouse.is_empty() || groups.iter().any(Option::is_some);
-        let mut groups = groups.into_iter();
-        let tabs = column(wide).children(groups.next().flatten());
-        let rest = column(wide)
-            .gap(px(S16))
-            .children(groups.flatten())
-            .when(!mouse.is_empty(), |el| el.child(mouse_lines(mouse, &t)));
+        let filtered = !words.is_empty();
+        let mouse = (!mouse.is_empty()).then(|| mouse_lines(mouse, &t));
+        let mut groups = groups.into_iter().flatten();
+        // Unfiltered, the tabs group fills column one and the rest stack in
+        // column two. Filtered, every match lists in column one, so the
+        // results start where the eye does, and the empty column two keeps
+        // column one's width.
+        let (first, second) = if filtered {
+            let first = column(wide).gap(px(S16)).children(groups).children(mouse);
+            (first, column(wide))
+        } else {
+            let first = column(wide).children(groups.next());
+            (
+                first,
+                column(wide).gap(px(S16)).children(groups).children(mouse),
+            )
+        };
         // Two columns fit a laptop screen; stacked, or in a window too short,
-        // the list scrolls. Lines stay in their own column while the filter
-        // narrows them, so nothing moves sideways as you type.
+        // the list scrolls.
         let body = if found {
             div()
                 .id("keys")
@@ -325,8 +335,8 @@ impl Workspace {
                         el.flex_col().gap(px(S16))
                     }
                 })
-                .child(tabs)
-                .child(rest)
+                .child(first)
+                .when(wide || !filtered, |el| el.child(second))
         } else {
             div()
                 .id("keys")
