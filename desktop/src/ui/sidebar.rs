@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
@@ -51,6 +51,10 @@ const JUMP_WORDS_FROM: Pixels = px(310.);
 const JUMP_KEYS_FROM: Pixels = DEFAULT_WIDTH;
 // Below this the header has room for the awake count's number only.
 const AWAKE_WORD_FROM: Pixels = px(232.);
+
+// How long ctrl is held on its own before the rows show their numbers: long
+// enough that ctrl+c and ctrl+1 never flash them.
+const PEEK_DELAY: Duration = Duration::from_millis(400);
 
 // The divider's drag payload; the root view resizes the sidebar as it moves.
 pub struct ResizeSidebar;
@@ -135,6 +139,10 @@ pub struct SidebarState {
     // it scrolls once for each and leaves the rest to you.
     revealed: Option<u64>,
     rang: Option<Instant>,
+    // ctrl held on its own: the rows show the numbers ctrl+1 to ctrl+9
+    // reach, once the wait for them is over.
+    pub peek: bool,
+    peek_wait: Option<Task<()>>,
 }
 
 impl SidebarState {
@@ -146,6 +154,8 @@ impl SidebarState {
             drag: None,
             revealed: None,
             rang: None,
+            peek: false,
+            peek_wait: None,
         }
     }
 
@@ -464,6 +474,45 @@ impl Workspace {
             (Dragged::Folder(id), Drop::Folder { to, .. }) => k.folder_index(id) != Some(*to),
             _ => false,
         }
+    }
+
+    // ctrl pressed on its own starts the wait for the tab numbers; any other
+    // modifier, or letting go, puts them away at once. Nothing animates:
+    // this is the keyboard's, and it is used too often to wait for.
+    pub(super) fn peek_modifiers(&mut self, modifiers: Modifiers, cx: &mut Context<Workspace>) {
+        if modifiers != Modifiers::control() || self.overlay.is_some() {
+            self.end_peek(cx);
+            return;
+        }
+        if self.sidebar.peek || self.sidebar.peek_wait.is_some() {
+            return;
+        }
+        self.sidebar.peek_wait = Some(cx.spawn(async |this, cx| {
+            cx.background_executor().timer(PEEK_DELAY).await;
+            let _ = this.update(cx, |this, cx| {
+                this.sidebar.peek_wait = None;
+                this.sidebar.peek = true;
+                cx.notify();
+            });
+        }));
+    }
+
+    // Any key, ctrl+1 included, ends the peek or the wait for it.
+    pub(super) fn end_peek(&mut self, cx: &mut Context<Workspace>) {
+        self.sidebar.peek_wait = None;
+        if std::mem::take(&mut self.sidebar.peek) {
+            cx.notify();
+        }
+    }
+
+    // The number ctrl+N takes you to the tab at `index` with, while ctrl is
+    // held: its place among the tabs with a row, or 9 for the last of them
+    // when it is past the eighth.
+    pub(super) fn peek_digit(&self, index: usize) -> Option<usize> {
+        if !self.sidebar.peek {
+            return None;
+        }
+        (1..=9).find(|&n| self.kennel.nth_visible(n - 1, n == 9) == Some(index))
     }
 
     pub(super) fn render_sidebar(

@@ -11,7 +11,7 @@ use kennel::text::{fit, short_path};
 
 use super::controls::{
     TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, badge, bare_input, focus_glow, icon,
-    icon_button, tooltip,
+    icon_button, keycap, tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -336,8 +336,11 @@ impl Workspace {
             ))
         });
         let renaming = self.renaming(&Renaming::Tab(id));
+        // While ctrl is held the row's number stands in for its mark and
+        // its actions.
+        let digit = (!lifted).then(|| self.peek_digit(index)).flatten();
         // The field gets the whole line; the actions would cover its end.
-        let actions = (!lifted && renaming.is_none())
+        let actions = (!lifted && renaming.is_none() && !self.sidebar.peek)
             .then(|| self.row_actions(tab, active, hover, group.clone(), &t, cx));
         // The active row always shows its actions, so its first line makes
         // room for them: the name ends in an ellipsis before them, and the
@@ -360,12 +363,10 @@ impl Workspace {
         };
         // Finished while you were elsewhere: the accent pip takes the
         // provider mark's place.
-        let mark = reserved.is_none().then(|| {
-            if tab.unseen {
-                marks::unseen(&t)
-            } else {
-                marks::tab(&tab.spec, &self.kennel.agents, muted)
-            }
+        let mark = reserved.is_none().then(|| match digit {
+            Some(n) => keycap(&n.to_string(), &t),
+            None if tab.unseen => marks::unseen(&t),
+            None => marks::tab(&tab.spec, &self.kennel.agents, muted),
         });
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
