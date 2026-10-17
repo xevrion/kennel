@@ -10,7 +10,7 @@ use super::controls::{
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty};
-use super::sidebar::AWAKE_WORD_FROM;
+use super::sidebar::DEFAULT_WIDTH;
 use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, H_SECTION, INSET_X, R_SM, S2, S4, S8};
 use super::style::{S6, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
@@ -26,6 +26,9 @@ const MAX_ROWS: f32 = 10.;
 const AGE: f32 = 48.;
 // The palettes' footer height (overlay.rs).
 const FOOTER: f32 = 36.;
+// The sidebar's header fits the new count, up to "99+", from its default
+// width on; narrower, a dot on the icon says there is news.
+const COUNT_FROM: Pixels = DEFAULT_WIDTH;
 const INBOX_ICON: &str = "icons/inbox.svg";
 
 // alt+i: every finish, question, failure and exit across tabs, unread
@@ -414,7 +417,7 @@ impl Workspace {
                 .into_any_element();
         }
         let what = format!("{unread} new in the inbox");
-        if self.sidebar.width < AWAKE_WORD_FROM {
+        if self.sidebar.width < COUNT_FROM {
             // At the face's top right corner, clear of the tray's outline.
             let dot = div()
                 .absolute()
