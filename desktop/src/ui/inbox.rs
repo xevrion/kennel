@@ -5,14 +5,14 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    TOOLTIP_DELAY, Tone, accent_bar, badge, divider, empty_state, hint, icon, icon_button,
-    section_label, tooltip,
+    TOOLTIP_DELAY, accent_bar, divider, empty_state, hint, icon, icon_button, section_label,
+    tooltip,
 };
 use super::marks::{self, Shape};
-use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_footer};
+use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty};
 use super::sidebar::AWAKE_WORD_FROM;
 use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, H_SECTION, INSET_X, R_SM, S2, S4, S8};
-use super::style::{Type, TypeExt};
+use super::style::{S6, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{MarkAllRead, ShowInbox};
@@ -24,6 +24,8 @@ const ROW: f32 = H_LIST_ROW;
 const MAX_ROWS: f32 = 10.;
 // The age column at a row's right end, wide enough for "1h 5m".
 const AGE: f32 = 48.;
+// The palettes' footer height (overlay.rs).
+const FOOTER: f32 = 36.;
 const INBOX_ICON: &str = "icons/inbox.svg";
 
 // alt+i: every finish, question, failure and exit across tabs, unread
@@ -201,7 +203,6 @@ impl Workspace {
         let selected = inbox.index(&listed);
         let scroll = inbox.scroll.clone();
         let lines = lines(unread, total);
-        let new = (unread > 0).then(|| badge(format!("{unread} new"), Tone::Accent, &t));
         let header = div()
             .flex()
             .flex_none()
@@ -218,8 +219,7 @@ impl Workspace {
                     .truncate()
                     .typ(Type::Title)
                     .child("inbox"),
-            )
-            .children(new);
+            );
         let body = if total == 0 {
             let empty = empty_state(
                 INBOX_ICON,
@@ -267,12 +267,7 @@ impl Workspace {
                     .vertical_scrollbar(&scroll),
             )
         };
-        let tally = match (unread, total) {
-            (0, 0) => String::new(),
-            (0, n) => format!("nothing new · {n} earlier"),
-            (u, n) if u == n => format!("{u} new"),
-            (u, n) => format!("{u} new · {} earlier", n - u),
-        };
+        let tally = tally(unread, total, &t);
         let hints = (total > 0)
             .then(|| hint("enter", "go to tab", &t))
             .into_iter()
@@ -285,7 +280,7 @@ impl Workspace {
             .min_h_0()
             .child(header)
             .child(body)
-            .child(palette_footer(tally, hints, &t))
+            .child(footer(tally, hints, &t))
             .into_any_element()
     }
 
@@ -460,6 +455,57 @@ impl Workspace {
             )
             .into_any_element()
     }
+}
+
+// "3 new · 12 earlier", with the digits in mono like the picker's count
+// (ux-spec PA3); the footer is the only place the inbox says how many.
+fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
+    let count = |n: usize, word: &'static str| {
+        div()
+            .flex()
+            .items_baseline()
+            .gap(px(S4))
+            .child(div().typ(Type::Mono).child(n.to_string()))
+            .child(word)
+            .into_any_element()
+    };
+    let mut parts = Vec::new();
+    if unread > 0 {
+        parts.push(count(unread, "new"));
+    } else if total > 0 {
+        parts.push("nothing new".into_any_element());
+    }
+    if total > unread {
+        parts.push(count(total - unread, "earlier"));
+    }
+    let mut row = div()
+        .flex()
+        .items_baseline()
+        .gap(px(S6))
+        .typ(Type::Small)
+        .text_color(t.text_muted);
+    for (i, part) in parts.into_iter().enumerate() {
+        if i > 0 {
+            row = row.child("·");
+        }
+        row = row.child(part);
+    }
+    row
+}
+
+// overlay.rs's palette_footer with a tally made of parts instead of one
+// string. Folds back into it once that takes an element (ux-spec PA3).
+fn footer(tally: Div, hints: impl IntoIterator<Item = AnyElement>, t: &Tokens) -> Div {
+    div().flex_none().child(divider(false, t)).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(S16))
+            .h(px(FOOTER))
+            .px(px(ROW_X))
+            .child(tally.flex_1().min_w_0().overflow_hidden())
+            .children(hints),
+    )
 }
 
 // The same vocabulary as the sidebar: the waiting ring, the exit crosses,
