@@ -182,6 +182,9 @@ impl TerminalView {
             self.autoscroll(geometry.outside(event.position), cx);
             return;
         }
+        // A tab, a folder or files from outside dragged across the pane
+        // move with the button held, but that press was never the program's.
+        let hovered = hovered && !cx.has_active_drag();
         let link = hovered
             .then(|| self.link_under(event.position, event.modifiers))
             .flatten();

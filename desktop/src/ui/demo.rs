@@ -228,6 +228,14 @@ impl Workspace {
                 })
                 .detach(),
             "hide-asleep" => self.set_hide_asleep(true, false, cx),
+            // drop=/a/b:/c d pastes those paths the way a drop on the pane
+            // does, for when a real drag can't be made.
+            "drop" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    let paths: Vec<std::path::PathBuf> = arg.split(':').map(Into::into).collect();
+                    view.update(cx, |view, cx| view.paste_paths(&paths, cx));
+                }
+            }
             "hide-sidebar" => self.sidebar.pinned = Some(false),
             "show-sidebar" => self.sidebar.pinned = Some(true),
             "focus" => {

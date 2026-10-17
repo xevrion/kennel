@@ -62,10 +62,13 @@ impl Workspace {
             .child(group("view", &VIEW, &t).mt(px(16.)))
             .child(
                 div()
+                    .flex()
+                    .flex_col()
                     .mt(px(16.))
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(t.text_muted)
+                    .child("drop files on a tab to paste their paths")
                     .child("shift+drag selects text when the app uses the mouse"),
             )
             .into_any_element()

@@ -9,6 +9,7 @@ mod mouse;
 mod palette;
 
 use std::cell::Cell;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
@@ -403,6 +404,15 @@ impl TerminalView {
         self.input(bytes, cx);
     }
 
+    // Files dropped on the pane arrive as their paths, pasted like
+    // ctrl+shift+v would, so claude and codex see a path they can attach
+    // (an image, an @ file) and a shell sees words it can use.
+    pub fn paste_paths(&mut self, paths: &[PathBuf], cx: &mut Context<TerminalView>) {
+        if !paths.is_empty() {
+            self.paste_text(&dropped(paths), cx);
+        }
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<TerminalView>) {
         let keystroke = &event.keystroke;
         if input::is_text(keystroke) {
@@ -477,5 +487,64 @@ fn event_len(event: &PtyEvent) -> usize {
     match event {
         PtyEvent::Output(bytes) => bytes.len(),
         PtyEvent::Exited(_) => 0,
+    }
+}
+
+// Dropped paths as a shell would want them typed: each quoted only when it
+// has to be, one space between them and one after, so the next drop or
+// word doesn't run into the last path.
+fn dropped(paths: &[PathBuf]) -> String {
+    let mut text = String::new();
+    for path in paths {
+        text.push_str(&quote(path));
+        text.push(' ');
+    }
+    text
+}
+
+// Single quotes keep everything as it is, spaces, $ and newlines included;
+// a quote inside closes them, adds an escaped quote and opens them again.
+// Letters of any script are plain words to a shell. `~` and `=` are not
+// left bare: at the start of a word zsh and bash would expand them.
+fn quote(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let plain = |c: char| c.is_alphanumeric() || "/._-+,:@%".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        return text.into_owned();
+    }
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    // Not super::*: gpui's own test attribute would come with it.
+    use super::{Path, PathBuf, dropped, quote};
+
+    #[test]
+    fn dropped_paths_are_quoted_only_when_needed() {
+        let paths: Vec<PathBuf> = [
+            "/home/me/shot.png",
+            "/home/me/My Shots/day 1.png",
+            "/tmp/it's here",
+            "/tmp/$HOME `x` *.rs",
+            "/tmp/naïve/日本",
+            "/tmp/~me=x",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+        assert_eq!(
+            dropped(&paths),
+            concat!(
+                "/home/me/shot.png ",
+                "'/home/me/My Shots/day 1.png' ",
+                r"'/tmp/it'\''s here' ",
+                "'/tmp/$HOME `x` *.rs' ",
+                "/tmp/naïve/日本 ",
+                "'/tmp/~me=x' ",
+            )
+        );
+        assert_eq!(quote(Path::new("")), "''");
+        assert_eq!(quote(Path::new("/a\nb")), "'/a\nb'");
     }
 }

@@ -48,6 +48,12 @@ impl Workspace {
                     .into_any_element()
             }
         };
+        let drop = self
+            .kennel
+            .tab()
+            .and_then(Tab::view)
+            .cloned()
+            .map(|view| self.render_drop(view, &t, cx));
         let toast = (mode == SidebarMode::Hidden && self.toast.is_some()).then(|| {
             div()
                 .absolute()
@@ -69,7 +75,32 @@ impl Workspace {
             .bg(t.bg_pane)
             .child(self.render_header(mode, window, &t, cx))
             .child(div().relative().flex_1().min_h_0().child(body))
+            .children(drop)
             .children(toast)
+    }
+
+    // Files dragged in from a file manager land anywhere on the pane of a
+    // running tab and are typed in as their paths. The pane says it takes
+    // them while they are over it; otherwise this layer is invisible and
+    // lets every click and key through to the terminal.
+    fn render_drop(
+        &self,
+        view: Entity<TerminalView>,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
+        let (accent, tint) = (t.accent, t.accent.opacity(0.06));
+        div()
+            .absolute()
+            .inset(px(6.))
+            .rounded(px(8.))
+            .drag_over::<ExternalPaths>(move |s, _, _, _| {
+                s.bg(tint).border(px(1.5)).border_color(accent)
+            })
+            .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
+                view.update(cx, |view, cx| view.paste_paths(paths.paths(), cx));
+                this.focus_active(window, cx);
+            }))
     }
 
     fn render_header(
