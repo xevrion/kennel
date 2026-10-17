@@ -538,21 +538,25 @@ impl Kennel {
     }
 
     // The folder goes and its tabs stay, as the first tabs in no folder.
-    // Returns how many tabs it held.
-    pub fn delete_folder(&mut self, id: &str) -> usize {
+    // Returns how many tabs it showed, and how many pinned tabs, drawn
+    // above it, were in it too and lose its settings.
+    pub fn delete_folder(&mut self, id: &str) -> (usize, usize) {
         let Some(index) = self.folder_index(id) else {
-            return 0;
+            return (0, 0);
         };
         self.folders.remove(index);
-        let mut held = 0;
+        let (mut held, mut pinned) = (0, 0);
         for tab in &mut self.tabs {
             if tab.spec.folder.as_deref() == Some(id) {
                 tab.spec.folder = None;
-                held += 1;
+                match tab.spec.pinned {
+                    true => pinned += 1,
+                    false => held += 1,
+                }
             }
         }
         self.arrange();
-        held
+        (held, pinned)
     }
 
     // Moves a folder, with its tabs, to place `to` among the folders.
@@ -1403,10 +1407,17 @@ mod tests {
         k.place(id_of(&k, "c"), Some(work.clone()), None);
         k.rename_folder(&work, "  ");
         assert_eq!(k.folder(&work).unwrap().name, "work");
-        assert_eq!(k.delete_folder(&work), 1);
+        assert_eq!(k.delete_folder(&work), (1, 0));
         assert_eq!(names(&k), ["c", "a", "b"]);
         assert_eq!(k.tabs[k.active].name(), "c");
         assert!(k.folders.is_empty());
+        // A pinned tab in it is counted apart: the folder never showed it.
+        let fun = k.new_folder("fun");
+        k.place(id_of(&k, "a"), Some(fun.clone()), None);
+        k.place(id_of(&k, "b"), Some(fun.clone()), None);
+        assert!(k.pin(id_of(&k, "b"), None));
+        assert_eq!(k.delete_folder(&fun), (1, 1));
+        assert!(k.tabs.iter().all(|t| t.spec.folder.is_none()));
     }
 
     #[test]

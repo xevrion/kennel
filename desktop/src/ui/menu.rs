@@ -611,14 +611,21 @@ impl Workspace {
             // Deleting a folder closes nothing, so it needs no question.
             Item::DeleteFolder => {
                 let name = self.kennel.folders[index].name.clone();
-                let held = self.kennel.delete_folder(&id);
+                let (held, pinned) = self.kennel.delete_folder(&id);
                 self.save(cx);
                 let tabs = match held {
                     0 => String::new(),
                     1 => ", its tab stays".into(),
                     n => format!(", its {n} tabs stay"),
                 };
-                self.done(format!("deleted {}{tabs}", fit(&name, 24)), cx);
+                // Pinned tabs drawn above it were in it too, and lose its
+                // settings without a sign.
+                let pins = match pinned {
+                    0 => String::new(),
+                    1 => ", 1 pinned tab leaves it".into(),
+                    n => format!(", {n} pinned tabs leave it"),
+                };
+                self.done(format!("deleted {}{tabs}{pins}", fit(&name, 24)), cx);
             }
             _ => {}
         }
