@@ -10,6 +10,7 @@ use super::controls::{
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
+use super::notes::HeaderNote;
 use super::style::{
     H_ICON_BUTTON, H_PANE_HEADER, INSET_X, MEMORY_WORTH_SHOWING, R_SM, S4, S6, S8, S24, Type,
     TypeExt,
@@ -345,11 +346,9 @@ fn tab_heading(
     room: Pixels,
     memory: Option<String>,
     usage: Option<String>,
-    note: Option<(AnyElement, Pixels)>,
+    note: Option<HeaderNote>,
     t: &Tokens,
 ) -> Div {
-    let (note, note_width) = note.unzip();
-    let note_width = note_width.map_or(px(0.), |w| w + px(S8));
     let name = tab.name();
     let path = tilde(&tab.spec.cwd, home);
     let says = says(tab, t);
@@ -364,8 +363,9 @@ fn tab_heading(
         .as_ref()
         .map_or(px(0.), |m| px(MONO_12) * m.len() as f32 + px(S8));
     // In a narrow pane the note gives way too, after the path.
-    let note_width =
-        note_width.min((room - name_width - px(S8) - says_width - memory_width).max(px(0.)));
+    let note_room = room - name_width - px(S8) - says_width - memory_width - px(S8);
+    let (note, note_width) = note.and_then(|n| n.fit(note_room)).unzip();
+    let note_width = note_width.map_or(px(0.), |w| w + px(S8));
     let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
     let path_chars = (path_room / px(MONO_12)).floor().max(0.) as usize;
     let shown = start(&path, path_chars);
