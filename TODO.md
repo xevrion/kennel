@@ -5,6 +5,13 @@ as they land; move a line to "done" with its commit.
 
 ## Next up
 
+- [ ] **Make the UI super polished, Orca-level or better.** Study Orca's UI
+      for reference, then go over every surface: animations that feel good
+      (springs, enter/exit, hover and press states), spacing and type
+      rhythm, empty states, dialogs, the picker, popovers, the sidebar.
+      Use the design skills (Emil's, Jakub's and others) and ask before
+      installing a new one.
+
 - [ ] Check on the real screen: a notification click and a second launch
       bring the window up. On niri this relies on
       `debug { honor-xdg-activation-with-invalid-serial }` in the niri
