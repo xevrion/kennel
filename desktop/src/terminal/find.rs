@@ -139,6 +139,7 @@ impl TerminalView {
 
     // A step by key. With a query that matches nothing there is nowhere to
     // go, and the field says so where you are looking: it shakes, once.
+    // Enter pressed again mid-shake lets it finish rather than restart.
     pub fn step_or_shake(&mut self, older: bool, window: &Window, cx: &mut Context<Self>) {
         self.refresh_find(cx);
         let calm = motion::calm(window, cx);
@@ -147,8 +148,10 @@ impl TerminalView {
             && !find.query.is_empty()
             && !calm
         {
-            find.shake = Some(Instant::now());
-            cx.notify();
+            if find.shake.and_then(shake_since).is_none() {
+                find.shake = Some(Instant::now());
+                cx.notify();
+            }
             return;
         }
         self.step_find(older, cx);
@@ -291,11 +294,8 @@ impl TerminalView {
     ) -> Option<AnyElement> {
         let find = self.find.as_ref()?;
         let t = theme::tokens(cx).clone();
-        // Frames only while it shakes; played slower under KENNEL_SLOW.
-        let shake = find.shake.and_then(|at| {
-            let secs = at.elapsed().as_secs_f32() / motion::slowed().unwrap_or(1.);
-            shake_offset(secs)
-        });
+        // Frames only while it shakes.
+        let shake = find.shake.and_then(shake_since);
         if shake.is_some() {
             window.request_animation_frame();
         }
@@ -405,6 +405,12 @@ fn shake_offset(t: f32) -> Option<f32> {
         return None;
     }
     Some(SHAKE_PX * (-t / SHAKE_DECAY).exp() * (TAU * t / SHAKE_PERIOD).sin())
+}
+
+// The same for a shake that started at `at`, played slower under
+// KENNEL_SLOW.
+fn shake_since(at: Instant) -> Option<f32> {
+    shake_offset(at.elapsed().as_secs_f32() / motion::slowed().unwrap_or(1.))
 }
 
 // The last match that starts at or before `anchor`, or the first one when
