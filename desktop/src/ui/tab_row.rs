@@ -351,8 +351,9 @@ impl Workspace {
             .then(|| self.row_actions(tab, active, hover, group.clone(), &t, cx));
         // The active row always shows its actions, so its first line makes
         // room for them: the name ends in an ellipsis before them, and the
-        // provider mark they would cover is left out.
-        let reserved = (active && actions.is_some()).then(|| {
+        // provider mark they would cover is left out. The room stays while
+        // ctrl swaps them for the row's number, so the name doesn't move.
+        let reserved = (active && !lifted && renaming.is_none()).then(|| {
             let buttons = if tab.running() || matches!(tab.status, Status::Sleeping) {
                 2.
             } else {
@@ -374,6 +375,18 @@ impl Workspace {
             Some(n) => keycap(&n.to_string(), &t),
             None if tab.unseen => marks::unseen(&t),
             None => marks::tab(&tab.spec, &self.kennel.agents, muted),
+        });
+        // On the active row the number sits where the actions were, lined
+        // up with the other rows' numbers.
+        let peeked = reserved.and(digit).map(|n| {
+            div()
+                .absolute()
+                .top(px(ACTIONS_TOP))
+                .right(px(PAD_RIGHT))
+                .h(px(ACTIONS_H))
+                .flex()
+                .items_center()
+                .child(keycap(&n.to_string(), &t))
         });
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
@@ -451,6 +464,7 @@ impl Workspace {
                     ),
             )
             .children(actions)
+            .children(peeked)
             .children(located)
     }
 
