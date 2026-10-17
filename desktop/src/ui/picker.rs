@@ -540,15 +540,16 @@ impl Workspace {
     }
 
     // The footer's count: "2 closed · 10 sessions", or searching inside,
-    // how many sessions said it ("8+" when more did than are listed).
+    // how many sessions said it ("8+" when more did than are listed). An
+    // empty list says so itself, so it has none.
     fn picker_count(&self, query: &str) -> String {
         let Some(Overlay::Picker(picker)) = &self.overlay else {
             return String::new();
         };
-        if self.sessions.is_none() {
+        if self.sessions.is_none() && !picker.matches.is_empty() {
             return "reading sessions…".into();
         }
-        if picker.inside && query.trim().is_empty() {
+        if picker.matches.is_empty() || (picker.inside && query.trim().is_empty()) {
             return String::new();
         }
         let of = |want: fn(&Item) -> bool| picker.matches.iter().filter(|i| want(i)).count();

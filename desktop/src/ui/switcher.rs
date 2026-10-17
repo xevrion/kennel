@@ -179,7 +179,11 @@ impl Workspace {
             .filter(|row| matches!(row, Row::Folder(_)))
             .count();
         let tabs = count - folders;
-        let mut tally = counted(tabs, "tab");
+        // An empty list says so itself.
+        let mut tally = match count {
+            0 => String::new(),
+            _ => counted(tabs, "tab"),
+        };
         if folders > 0 {
             tally = format!("{tally} · {}", counted(folders, "folder"));
         }

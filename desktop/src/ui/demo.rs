@@ -343,6 +343,12 @@ impl Workspace {
             }
             // Closes the open overlay the way esc does, so a dialog fades out.
             "dismiss" => self.close_overlay(window, cx),
+            // Answers the open confirm dialog, as y and n do.
+            "answer" => {
+                if let Some(Overlay::Confirm(dialog)) = self.overlay.take() {
+                    self.answer(dialog, arg == "y", window, cx);
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }
