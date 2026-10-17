@@ -348,7 +348,15 @@ impl Workspace {
             agent: None,
         };
         self.report_blur(cx);
+        let listed = self.kennel.closed.len();
         let index = self.kennel.insert(spec, Some(session.title.clone()));
+        // The session may have been on the recently closed list, under a
+        // name the query did not match; insert took it off.
+        if self.kennel.closed.len() != listed
+            && let Err(err) = self.kennel.save_closed()
+        {
+            self.toast(format!("could not save closed tabs: {err}"), true, cx);
+        }
         self.start(index, false, window, cx);
     }
 

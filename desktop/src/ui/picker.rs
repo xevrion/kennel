@@ -558,10 +558,13 @@ fn filter(list: &[Session], kennel: &Kennel, query: &str) -> Vec<Item> {
         );
         words.iter().all(|w| hay.contains(w.as_str()))
     };
+    // A closed tab matches on its own name and its session's title both: a
+    // renamed tab is still found by the title its plain session row shows.
     let closed: Vec<usize> = (0..kennel.closed.len())
         .filter(|&i| {
             let c = &kennel.closed[i];
-            fits(&c.name(), &c.tab.cwd, c.tab.label())
+            let label = format!("{} {}", c.name(), c.title.as_deref().unwrap_or(""));
+            fits(&label, &c.tab.cwd, c.tab.label())
         })
         .collect();
     let listed: Vec<&str> = closed
@@ -639,6 +642,14 @@ mod tests {
         );
         // Only sessions match: no headings at all.
         assert_eq!(filter(&list, &k, "docs"), [Item::Session(1)]);
+
+        // Renamed, it is still found by its session's title, so the plain
+        // session row never shows in its place.
+        k.closed[0].tab.name = Some("parser work".into());
+        assert_eq!(
+            filter(&list, &k, "fix the"),
+            [Item::Heading("recently closed"), Item::Closed(0)]
+        );
     }
 
     const LIST: [Item; 6] = [

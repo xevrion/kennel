@@ -611,8 +611,13 @@ impl Kennel {
     }
 
     // New tabs become active. One in the active tab's folder goes right
-    // after it, one in another folder at that folder's end.
+    // after it, one in another folder at that folder's end. A session that
+    // gets a tab, by whatever route, leaves the recently closed list, so
+    // ctrl+shift+t never lands on it; the caller saves that list.
     pub fn insert(&mut self, spec: TabSpec, title: Option<String>) -> usize {
+        if let Some(id) = spec.session.as_deref() {
+            self.closed.retain(|c| c.tab.session.as_deref() != Some(id));
+        }
         let id = self.alloc_id();
         let rank = rank(&self.folders, spec.folder.as_deref());
         let mut tab = Tab::new(id, spec);
@@ -1351,6 +1356,22 @@ mod tests {
         };
         assert_eq!(k.tabs[index].spec.folder, None);
         assert_eq!(k.tabs.len(), 3);
+    }
+
+    #[test]
+    fn a_session_opened_another_way_leaves_the_closed_list() {
+        let mut k = kennel(&["a"]);
+        let mut gone = spec("renamed");
+        gone.session = Some("s1".into());
+        closed::remember(&mut k.closed, Closed::new(gone.clone(), None));
+        let mut shell = spec("older");
+        shell.session = None;
+        closed::remember(&mut k.closed, Closed::new(shell, None));
+        // The picker's plain session row opens s1 with no name of its own.
+        gone.name = None;
+        k.insert(gone, Some("fix the parser".into()));
+        assert_eq!(k.closed.len(), 1);
+        assert_eq!(k.closed[0].tab.name.as_deref(), Some("older"));
     }
 
     #[test]
