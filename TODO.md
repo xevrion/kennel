@@ -26,9 +26,10 @@ as they land; move a line to "done" with its commit.
     modified ~30 and keep the event with the newest `timestamp`. Show "as of
     <date>": as of 2026-10-17 the newest record was from 2026-07-03, and
     sessions with no prompt sent carry none.
-  - Claude: 5 hour, weekly, and per-model weekly limits. Claude Code keeps
-    these on Anthropic's servers; needs a decision on whether kennel may use
-    the claude login token to ask for them.
+  - Claude: 5 hour, weekly, and per-model weekly limits live on Anthropic's
+    servers. Not with the claude login token: Anthropic's terms (Feb 2026)
+    keep subscription tokens to Claude Code and Claude.ai. Only something
+    the real `claude` itself prints or writes locally is fair game.
   - RAM: kennel itself, plus each running tab's process tree, from /proc.
 - [ ] **Ghostty-like terminal fidelity** (decide the approach first, see
       "Terminal engine" below).

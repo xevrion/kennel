@@ -1,7 +1,9 @@
-NotoColorEmoji.ttf is Noto Color Emoji (the CBDT build) from
-https://github.com/googlefonts/noto-emoji, 2D/fonts/NotoColorEmoji.ttf,
-version 2.057. kennel bundles it because GPUI draws CBDT color emoji but
-not the COLRv1 build most Linux distributions ship.
+KennelEmoji.ttf is a modified version of Noto Color Emoji (the CBDT build)
+from https://github.com/googlefonts/noto-emoji, 2D/fonts/NotoColorEmoji.ttf,
+version 2.057. make-kennel-emoji.py renamed its family to "Kennel Emoji" and
+mapped "m" to the space glyph; the emoji themselves are unchanged. kennel
+bundles it because GPUI draws CBDT color emoji but not the COLRv1 build most
+Linux distributions ship. Noto Color Emoji declares no Reserved Font Name.
 
 Copyright 2013 Google LLC
 
