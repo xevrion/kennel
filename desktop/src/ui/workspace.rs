@@ -560,6 +560,10 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         self.update_title(window);
         self.sidebar.forget_finished_drag(cx);
+        // A drag cancelled or let go outside the list folds what it opened.
+        if self.sidebar.drag.is_none() && self.fold_sprung(None) {
+            self.save(cx);
+        }
         let t = theme::tokens(cx).clone();
         let mode = self.sidebar_mode(window);
         let drawn = self.animate(mode, window, cx);

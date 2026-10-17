@@ -414,6 +414,16 @@ impl Workspace {
                     self.spring_load(cx);
                 }
             }
+            // drag-cancel ends that drag the way esc does; drag-drop lets
+            // go of it where it is held.
+            "drag-cancel" => {
+                HOLD_DRAG.store(false, std::sync::atomic::Ordering::Relaxed);
+                self.sidebar.cancel_drag(window, cx);
+            }
+            "drag-drop" => {
+                HOLD_DRAG.store(false, std::sync::atomic::Ordering::Relaxed);
+                self.drop_row(cx);
+            }
             // drop-over draws the pane as if files were dragged over it,
             // which a headless compositor can't do for real.
             "drop-over" => DROP_OVER.store(true, std::sync::atomic::Ordering::Relaxed),

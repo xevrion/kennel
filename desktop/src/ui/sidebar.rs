@@ -146,8 +146,11 @@ pub struct SidebarState {
     // reach, once the wait for them is over.
     pub peek: bool,
     peek_wait: Option<Task<()>>,
-    // The folded folder a dragged tab is held over, until it opens.
+    // The folded folder a dragged tab is held over, until it opens, and the
+    // folders that opened so, folded again when the drag ends unless the
+    // tab lands in one.
     spring: Option<(String, Task<()>)>,
+    sprung: Vec<String>,
 }
 
 impl SidebarState {
@@ -162,6 +165,7 @@ impl SidebarState {
             peek: false,
             peek_wait: None,
             spring: None,
+            sprung: Vec::new(),
         }
     }
 
@@ -510,15 +514,30 @@ impl Workspace {
                 let _ = this.update(cx, |this, cx| {
                     this.sidebar.spring = None;
                     let shut = this.kennel.folder(&folder).is_some_and(|f| f.collapsed);
+                    // Not saved: it folds again unless the tab lands in it.
                     if this.sidebar.drag.is_some() && shut {
                         this.kennel.toggle_folder(&folder);
-                        this.save(cx);
+                        this.sidebar.sprung.push(folder.clone());
                         cx.notify();
                     }
                 });
             });
             (id, open)
         });
+    }
+
+    // The drag is over: the folders it opened fold again, all but `kept`,
+    // where the tab landed. Returns whether any did.
+    pub(super) fn fold_sprung(&mut self, kept: Option<&str>) -> bool {
+        let mut folded = false;
+        for id in std::mem::take(&mut self.sidebar.sprung) {
+            let open = self.kennel.folder(&id).is_some_and(|f| !f.collapsed);
+            if open && kept != Some(id.as_str()) {
+                self.kennel.toggle_folder(&id);
+                folded = true;
+            }
+        }
+        folded
     }
 
     // ctrl pressed on its own starts the wait for the tab numbers; any other
@@ -857,11 +876,20 @@ impl Workspace {
 
     // Worked out from the rows as they were drawn during the drag, before the
     // drag is cleared and the lifted folder's tabs come back.
-    fn drop_row(&mut self, cx: &mut Context<Workspace>) {
+    pub(super) fn drop_row(&mut self, cx: &mut Context<Workspace>) {
         let rows = self.rows();
         let drop = self.drop_target(&rows);
         self.sidebar.spring = None;
+        let kept = match &drop {
+            Some(Drop::IntoFolder(id)) => Some(id.clone()),
+            Some(Drop::Tab { folder, .. }) => folder.clone(),
+            _ => None,
+        };
+        let folded = self.fold_sprung(kept.as_deref());
         let Some(drag) = self.sidebar.drag.take() else {
+            if folded {
+                self.save(cx);
+            }
             return;
         };
         if let Some(y) = drag.y {
@@ -882,7 +910,7 @@ impl Workspace {
             }
             _ => false,
         };
-        if moved {
+        if moved || folded {
             self.save(cx);
         }
         cx.notify();
