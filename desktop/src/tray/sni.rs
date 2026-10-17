@@ -128,9 +128,12 @@ impl ksni::Tray for Item {
     }
 }
 
+// dbusmenu has no section titles, so a heading is a greyed-out item.
 fn menu_item(entry: Entry) -> MenuItem<Item> {
-    let Entry::Item(label, command) = entry else {
-        return MenuItem::Separator;
+    let (label, command) = match entry {
+        Entry::Item(label, command) => (label, command),
+        Entry::Heading(label) => (label, None),
+        Entry::Separator => return MenuItem::Separator,
     };
     StandardItem {
         label: mnemonic_free(&label),
@@ -169,6 +172,7 @@ fn pixmaps(pngs: &[&[u8]]) -> Vec<Icon> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tray::Row;
 
     #[test]
     fn every_bundled_icon_decodes_at_its_size() {
@@ -201,7 +205,7 @@ mod tests {
     #[test]
     fn headings_are_greyed_and_separators_kept() {
         let model = TrayModel {
-            waiting: vec![super::super::Row {
+            waiting: vec![Row {
                 tab: 4,
                 label: "api_fix · codex".into(),
             }],

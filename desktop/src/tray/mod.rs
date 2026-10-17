@@ -66,9 +66,12 @@ pub enum TrayCommand {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {
-    // Picking it sends the command. Without one it is drawn greyed out: a
-    // heading, or an action with nothing to do.
+    // Picking it sends the command. Without one it is an action with nothing
+    // to do, drawn greyed out.
     Item(String, Option<TrayCommand>),
+    // The title over a group of tabs. Nothing happens when it is picked; a
+    // menu without section titles draws it like a greyed-out item.
+    Heading(String),
     Separator,
 }
 
@@ -100,7 +103,7 @@ impl TrayModel {
                 return;
             }
             room -= shown;
-            entries.push(item(heading, None));
+            entries.push(Entry::Heading(heading.into()));
             for row in &rows[..shown] {
                 entries.push(Entry::Item(
                     row.label.clone(),
@@ -169,6 +172,7 @@ mod tests {
             .map(|entry| match entry {
                 Entry::Item(label, Some(_)) => label,
                 Entry::Item(label, None) => format!("({label})"),
+                Entry::Heading(label) => format!("[{label}]"),
                 Entry::Separator => "--".into(),
             })
             .collect()
@@ -205,9 +209,9 @@ mod tests {
             [
                 "show kennel",
                 "--",
-                "(waiting on you)",
+                "[waiting on you]",
                 "tab 3 · claude",
-                "(finished)",
+                "[finished]",
                 "tab 7 · claude",
                 "tab 8 · claude",
                 "--",
@@ -238,12 +242,12 @@ mod tests {
         assert_eq!(
             labels(&model)[2..10],
             [
-                "(waiting on you)",
+                "[waiting on you]",
                 "tab 1 · claude",
                 "tab 2 · claude",
                 "tab 3 · claude",
                 "tab 4 · claude",
-                "(finished)",
+                "[finished]",
                 "tab 5 · claude",
                 "… 2 more"
             ]
@@ -261,7 +265,7 @@ mod tests {
             ..model
         };
         let shown = labels(&full);
-        assert!(!shown.contains(&"(finished)".to_string()));
+        assert!(!shown.contains(&"[finished]".to_string()));
         assert!(shown.contains(&"… 4 more".to_string()));
     }
 
