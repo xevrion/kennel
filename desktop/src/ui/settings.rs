@@ -15,7 +15,8 @@ use super::controls::{
 use super::marks;
 use super::palettes::{self, PALETTES, Palette};
 use super::style::{
-    H_SEGMENTED, H_SETTING_ROW, R_MD, R_SEGMENT, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt,
+    H_BUTTON_MD, H_SEGMENTED, H_SETTING_ROW, R_MD, R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16,
+    S24, Type, TypeExt,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Tokens};
@@ -30,6 +31,10 @@ const NAV: f32 = 184.;
 const SHEET: f32 = 880.;
 const SHEET_HEIGHT: f32 = 720.;
 const NAV_ROW: f32 = 28.;
+// The dialog's corner (overlay.rs) less its 1 px edge: the nav's own.
+const CORNER: f32 = R_MD - 1.;
+// How far down the pane an empty filter's note sits.
+const EMPTY_TOP: f32 = 120.;
 // Theme cards: as many of this width as fit side by side, and how tall the
 // window in each one is.
 const CARD: f32 = 168.;
@@ -229,8 +234,11 @@ pub struct SettingsPage {
     // saved one back, and so does closing the sheet.
     previewing: bool,
     scroll: ScrollHandle,
-    // The section a nav click went to, until the page is scrolled by hand.
-    jumped: Option<Section>,
+    // The section a nav click went to and where that left the pane: the
+    // nav shows it until anything (the wheel, the scrollbar, the arrow keys)
+    // moves the pane from there.
+    jumped: Option<(Section, f32)>,
+    // A section to scroll to once the pane has been drawn as it now is.
     opening_at: Option<Section>,
     // Where each section starts and which row each card sits in, among the
     // pane's children as last drawn, for the nav and the arrow keys.
@@ -238,6 +246,7 @@ pub struct SettingsPage {
     card_rows: Vec<(&'static str, usize)>,
     columns: usize,
     _changes: Subscription,
+    _blur: Subscription,
 }
 
 impl SettingsPage {
@@ -252,9 +261,15 @@ impl SettingsPage {
                 cx.notify();
             }
         });
+        // A preview lasts while the cards have the keys: tab or a click
+        // elsewhere puts the saved theme back.
+        let gallery = cx.focus_handle();
+        let blur = cx.on_blur(&gallery, window, |this, window, cx| {
+            this.end_preview(window, cx)
+        });
         SettingsPage {
             filter,
-            gallery: cx.focus_handle(),
+            gallery,
             cursor: None,
             previewing: false,
             scroll: ScrollHandle::new(),
@@ -264,6 +279,7 @@ impl SettingsPage {
             card_rows: Vec::new(),
             columns: 3,
             _changes: changes,
+            _blur: blur,
         }
     }
 
@@ -275,20 +291,35 @@ impl SettingsPage {
         self.filter.read(cx).value().trim().to_lowercase()
     }
 
+    // Scrolls a section's heading to the top of the pane, or as near as the
+    // page's end allows, by where it was last drawn.
     fn jump(&mut self, section: Section) {
-        if let Some(&(_, at)) = self.starts.iter().find(|(s, _)| *s == section) {
-            self.scroll.scroll_to_top_of_item(at);
-        }
-        self.jumped = Some(section);
+        let Some(&(_, at)) = self.starts.iter().find(|(s, _)| *s == section) else {
+            return;
+        };
+        let Some(heading) = self.scroll.bounds_for_item(at) else {
+            return;
+        };
+        let max = f32::from(self.scroll.max_offset().y);
+        let y = f32::from(self.scroll.bounds().top() - heading.top())
+            .max(-max)
+            .min(0.);
+        self.scroll.set_offset(point(px(0.), px(y)));
+        self.jumped = Some((section, y));
     }
 
     // The section at the top of the pane: the last one whose heading has
     // reached it, or the last of all once the page is scrolled to its end.
     fn current(&self) -> Section {
-        if let Some(section) = self.jumped {
+        if let Some(section) = self.opening_at {
             return section;
         }
         let offset = self.scroll.offset().y;
+        if let Some((section, y)) = self.jumped
+            && (f32::from(offset) - y).abs() < 1.
+        {
+            return section;
+        }
         let max = self.scroll.max_offset().y;
         let last = self.starts.last().map(|(s, _)| *s);
         if max > px(0.) && offset <= -max + px(1.) {
@@ -409,9 +440,24 @@ impl Workspace {
     ) {
         self.open_settings(window, cx);
         if let Some(Overlay::Settings(page)) = &mut self.overlay {
-            page.jumped = Some(section);
             page.opening_at = Some(section);
         }
+    }
+
+    // A nav row scrolls to its section. One the filter hides empties the
+    // filter first, and is scrolled to once the whole page is back.
+    fn settings_nav(&mut self, section: Section, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return;
+        };
+        if page.starts.iter().any(|(s, _)| *s == section) {
+            page.jump(section);
+        } else {
+            page.opening_at = Some(section);
+            let filter = page.filter.clone();
+            filter.update(cx, |filter, cx| filter.set_value("", window, cx));
+        }
+        cx.notify();
     }
 
     // Puts the saved theme back if the gallery was showing another; called
@@ -482,7 +528,7 @@ impl Workspace {
     }
 
     // Tab goes between the filter and the theme cards, when the filter
-    // leaves any. Leaving the cards puts back a theme they were showing.
+    // leaves any.
     pub(super) fn settings_tab(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         let dark_now = theme::resolve(&self.prefs, window.appearance()).dark;
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
@@ -492,7 +538,6 @@ impl Workspace {
             page.cursor = None;
             let filter = page.filter.focus_handle(cx);
             window.focus(&filter, cx);
-            self.end_preview(window, cx);
         } else {
             let query = page.query(cx);
             let shown = galleries(dark_now, &query);
@@ -605,6 +650,79 @@ impl Workspace {
         cx.notify();
     }
 
+    // The nav's foot: what the keys do right now, kept in sight while the
+    // page scrolls, each also a button. Esc is always there; above it, what
+    // tab or enter or the arrows would do. It grows upward, so nothing else
+    // in the nav moves.
+    fn settings_footer(
+        &self,
+        query: &str,
+        gallery_focused: bool,
+        t: &Tokens,
+        window: &Window,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
+        let Some(Overlay::Settings(page)) = &self.overlay else {
+            return div();
+        };
+        let in_use = theme::resolve(&self.prefs, window.appearance());
+        let cursor = page
+            .cursor
+            .filter(|_| gallery_focused)
+            .and_then(palettes::by_id);
+        let keep = cx.listener(|this, _, window, cx| {
+            let cursor = match &this.overlay {
+                Some(Overlay::Settings(page)) => page.cursor,
+                _ => None,
+            };
+            if let Some(id) = cursor {
+                this.pick_theme(id, window, cx);
+            }
+        });
+        let above = if page.previewing {
+            Some(footer_action("settings-keep", "enter", "keep", t).on_click(keep))
+        } else if let Some(p) = cursor {
+            if p.dark != in_use.dark && picked(&self.prefs, p.dark).id != p.id {
+                let label = if p.dark {
+                    "keep for dark"
+                } else {
+                    "keep for light"
+                };
+                Some(footer_action("settings-keep", "enter", label, t).on_click(keep))
+            } else {
+                let label = if p.dark == in_use.dark {
+                    "preview"
+                } else {
+                    "browse"
+                };
+                Some(footer_hint("left+right", label, t).id("settings-arrows"))
+            }
+        } else if !galleries(in_use.dark, query).is_empty() {
+            Some(
+                footer_action("settings-browse", "tab", "browse themes", t)
+                    .on_click(cx.listener(|this, _, window, cx| this.settings_tab(window, cx))),
+            )
+        } else {
+            None
+        };
+        let esc = if page.previewing {
+            "go back"
+        } else if !query.is_empty() {
+            "clear search"
+        } else {
+            "done"
+        };
+        div().flex().flex_col().children(above).child(
+            footer_action("settings-esc", "esc", esc, t).on_click(cx.listener(
+                |this, _, window, cx| {
+                    if !this.settings_escape(window, cx) {
+                        this.close_overlay(window, cx);
+                    }
+                },
+            )),
+        )
+    }
+
     pub(super) fn render_settings(
         &mut self,
         window: &mut Window,
@@ -635,16 +753,18 @@ impl Workspace {
         };
         // The nav reads where sections were last drawn; when the rows change
         // (the filter), one more frame lets it catch up.
-        if page.starts != starts {
+        let settled = page.starts == starts;
+        if !settled {
             window.request_animation_frame();
         }
         page.columns = columns;
         page.starts = starts;
         page.card_rows = card_rows;
-        // Opened at a section: scrolled there once the pane has been drawn,
-        // since the scroll handle measures from where it was last drawn.
+        // Opened at a section: scrolled there once the pane has been drawn
+        // with these rows, since the scroll handle measures from where it
+        // was last drawn.
         if let Some(section) = page.opening_at {
-            if page.scroll.bounds().size.height > px(0.) {
+            if settled && page.scroll.bounds().size.height > px(0.) {
                 page.opening_at = None;
                 page.jump(section);
             } else {
@@ -662,6 +782,7 @@ impl Workspace {
             let found = present.contains(&section);
             row(("settings-nav", section as usize), selected, &t)
                 .h(px(NAV_ROW))
+                .px(px(S12))
                 .typ(if selected {
                     Type::BodyStrong
                 } else {
@@ -674,18 +795,18 @@ impl Workspace {
                 })
                 .when(selected, |el| el.child(accent_bar(NAV_ROW, &t)))
                 .child(section.label())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(Overlay::Settings(page)) = &mut this.overlay {
-                        page.jump(section);
-                    }
-                    cx.notify();
-                }))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.settings_nav(section, window, cx)),
+                )
         });
         let state_dir = self.kennel.state_dir().to_path_buf();
         let saved_in = tilde(
             &self.kennel.state_dir().join("desktop.json"),
             &self.kennel.home,
         );
+        let footer = self.settings_footer(&query, gallery_focused, &t, window, cx);
+        // The title, the search icon and the nav's labels share one line,
+        // 12 in from the nav's padding, as rows meet an edge everywhere else.
         let nav = div()
             .flex()
             .flex_col()
@@ -694,11 +815,15 @@ impl Workspace {
             .h_full()
             .p(px(S12))
             .bg(t.bg_chrome)
+            // The sheet clips its children square, so the nav rounds its
+            // own outer corners to stay inside the sheet's.
+            .rounded_tl(px(CORNER))
+            .rounded_bl(px(CORNER))
             .border_r_1()
             .border_color(t.divider)
             .child(
                 div()
-                    .pl(px(S8))
+                    .pl(px(S12))
                     .pt(px(S4))
                     .typ(Type::Display)
                     .text_color(t.text_primary)
@@ -707,8 +832,9 @@ impl Workspace {
             .child(
                 input_frame(&t, filter_focused)
                     .mt(px(S16))
-                    .h(px(28.))
-                    .px(px(S8))
+                    .h(px(NAV_ROW))
+                    // Less its edge.
+                    .px(px(S12 - 1.))
                     .child(icon("icons/search.svg", 14., t.text_muted))
                     .child(
                         div()
@@ -726,6 +852,7 @@ impl Workspace {
                     .children(nav_rows),
             )
             .child(div().flex_1())
+            .child(footer)
             .child(
                 button_sized(
                     "settings-folder",
@@ -734,20 +861,19 @@ impl Workspace {
                     Size::Md,
                     &t,
                 )
-                .px(px(S8))
+                .px(px(S12))
                 .justify_start()
                 .tooltip(tooltip(format!("saved in {saved_in}"), None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(move |_, _, cx| cx.open_with_system(&state_dir)),
-            )
-            .child(div().mt(px(S8)).pl(px(S8)).child(hint("esc", "done", &t)));
+            );
 
         let body = if empty {
             div()
                 .flex()
                 .flex_1()
                 .justify_center()
-                .pt(px(120.))
+                .pt(px(EMPTY_TOP))
                 .child(empty_state(
                     "icons/search.svg",
                     format!("no setting matches “{query}”"),
@@ -773,13 +899,6 @@ impl Workspace {
                         .pb(px(S24))
                         .overflow_y_scroll()
                         .track_scroll(&scroll)
-                        .on_scroll_wheel(cx.listener(|this, _, _, cx| {
-                            if let Some(Overlay::Settings(page)) = &mut this.overlay
-                                && page.jumped.take().is_some()
-                            {
-                                cx.notify();
-                            }
-                        }))
                         .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                             let key = e.keystroke.key.as_str();
                             if e.keystroke.modifiers.modified()
@@ -1163,8 +1282,6 @@ impl Workspace {
     fn gallery_label(&self, dark: bool, dark_now: bool, t: &Tokens) -> Div {
         let side = if dark { "dark" } else { "light" };
         let name = picked(&self.prefs, dark).name;
-        let previewing = matches!(&self.overlay, Some(Overlay::Settings(page))
-            if page.previewing && page.cursor.and_then(palettes::by_id).is_some_and(|p| p.dark == dark));
         let note = if dark == dark_now {
             None
         } else if self.prefs.theme == ThemeChoice::System {
@@ -1172,25 +1289,15 @@ impl Workspace {
         } else {
             Some(format!("used in {side} mode"))
         };
-        let right = if previewing {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(S16))
-                .child(hint("enter", "keep", t))
-                .child(hint("esc", "go back", t))
-                .into_any_element()
-        } else {
-            div()
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .children(note)
-                .into_any_element()
-        };
         section_label(format!("{side} theme · {name}"), t)
             .pl(px(0.))
             .mt(px(S16))
-            .child(right)
+            .child(
+                div()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .children(note),
+            )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1484,6 +1591,31 @@ fn setting_row(
                 }),
         )
         .child(control)
+}
+
+// A key hint in the nav's foot, on a row as tall as a ghost button, its
+// keycap on the nav's 12 px line.
+fn footer_hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(H_BUTTON_MD))
+        .px(px(S12))
+        .child(hint(combo, label, t))
+}
+
+// One that is also a ghost button. Pressing it leaves the keys where they
+// were, so the theme cards keep them.
+fn footer_action(id: &'static str, combo: &str, label: &'static str, t: &Tokens) -> Stateful<Div> {
+    let (hover, pressed) = (t.hover, t.pressed);
+    footer_hint(combo, label, t)
+        .id(id)
+        .rounded(px(R_SM))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
 // A theme as a card: the theme's own window in small, its name under it.
