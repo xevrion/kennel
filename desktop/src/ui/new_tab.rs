@@ -351,7 +351,8 @@ fn list_row(
         format!("{name}/")
     };
     // Like a menu, the pointer moves the highlight, so only one row is ever
-    // lit and enter takes the one you see.
+    // lit and enter takes the one you see; a press deepens it.
+    let pressed = t.selected_hover;
     div()
         .id(("folder-row", index))
         .flex()
@@ -369,6 +370,7 @@ fn list_row(
         })
         .cursor_pointer()
         .when(selected, |el| el.bg(t.selected))
+        .active(move |s| s.bg(pressed))
         .on_mouse_move(cx.listener(move |this, _, _, cx| {
             if let Some(Overlay::NewTab(dialog)) = &mut this.overlay
                 && dialog.selected != index
@@ -804,7 +806,7 @@ fn program_thumb(
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
-    let (hover, lit) = (t.hover, t.text_primary);
+    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
     let color = match (there, chosen) {
         (false, _) => t.text_disabled,
         (true, true) => t.text_primary,
@@ -840,6 +842,7 @@ fn program_thumb(
         .when(there && !chosen, |el| {
             el.cursor_pointer()
                 .hover(move |s| s.bg(hover).text_color(lit))
+                .active(move |s| s.bg(pressed))
         })
         .when(there, |el| {
             el.on_click(cx.listener(move |this, _, _, cx| {

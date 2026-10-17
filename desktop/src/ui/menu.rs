@@ -790,10 +790,13 @@ fn draw_line(
     };
     // The highlighted line; "move to" stays lit while its submenu is open.
     let lit = line.selected || (item == Item::MoveMenu && sub_open);
-    let fill = if item.danger() {
-        t.danger_soft
+    // Lit, and pressed: the pointer lights the line it is on, so a press
+    // deepens that fill. A danger line's soft red has no pressed token of
+    // its own; it deepens by about as much as the neutral fills do.
+    let (fill, pressed) = if item.danger() {
+        (t.danger_soft, t.danger.opacity(0.22))
     } else {
-        t.selected
+        (t.selected, t.selected_hover)
     };
     let keys = line.keys;
     let id = if sub { "sub-item" } else { "menu-item" };
@@ -832,6 +835,7 @@ fn draw_line(
         return el.into_any_element();
     };
     el.cursor_pointer()
+        .active(move |s| s.bg(pressed))
         .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
             let Some(Overlay::Menu(menu)) = &mut this.overlay else {
                 return;

@@ -341,7 +341,7 @@ impl Workspace {
         if running == 0 {
             return section("memory", None, None, rows, t);
         }
-        let hover = t.hover;
+        let (hover, pressed) = (t.hover, t.pressed);
         let sleep = div()
             .id("usage-sleep")
             .flex()
@@ -359,6 +359,7 @@ impl Workspace {
             .when(live, |el| {
                 el.cursor_pointer()
                     .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(pressed))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_overlay(window, cx);
                         this.sleep_idle_tabs(window, cx);
