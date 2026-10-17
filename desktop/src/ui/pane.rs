@@ -159,7 +159,7 @@ impl Workspace {
             .tab()
             .and_then(Tab::run)
             .is_some_and(|r| r.started);
-        let provider = self.kennel.tab().map(|tab| tab.spec.provider.label());
+        let provider = self.kennel.tab().map(|tab| tab.spec.label());
         // Cached, so frames drawn for the sidebar (a spinner, a hover) reuse
         // the terminal's last paint instead of laying out its grid again. The
         // terminal pads itself.
