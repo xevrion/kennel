@@ -363,6 +363,9 @@ fn tab_heading(
     let memory_width = memory
         .as_ref()
         .map_or(px(0.), |m| px(MONO_12) * m.len() as f32 + px(S8));
+    // In a narrow pane the note gives way too, after the path.
+    let note_width =
+        note_width.min((room - name_width - px(S8) - says_width - memory_width).max(px(0.)));
     let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
     let path_chars = (path_room / px(MONO_12)).floor().max(0.) as usize;
     let shown = start(&path, path_chars);

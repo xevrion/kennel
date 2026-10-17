@@ -14,11 +14,13 @@ use super::tab_row::{Renaming, rename_input};
 use super::theme::{self, Tokens};
 use super::workspace::{SidebarMode, Workspace};
 use crate::actions::NoteTab;
-use crate::app::Tab;
+use crate::app::{Tab, tidy_note};
 use crate::assets::NOTE;
 
 // The longest a note is drawn in the pane header; the path gives way first.
 const HEADER_NOTE: f32 = 280.;
+// The least of it left in a narrow pane: a word and an ellipsis.
+const NOTE_MIN: f32 = 64.;
 // About how wide a character of Small text is, to size the header before
 // layout.
 const SMALL_ADVANCE: f32 = 6.5;
@@ -55,7 +57,7 @@ impl Workspace {
 
     // The row's second line while the tab has a note.
     pub(super) fn row_note(&self, tab: &Tab, color: Hsla) -> Option<AnyElement> {
-        let note = tab.spec.note.clone()?;
+        let note = shown_note(tab)?;
         Some(
             div()
                 .id(("row-note", tab.id))
@@ -112,11 +114,13 @@ impl Workspace {
                 .child(rename_input(input, Type::Small, FontWeight::NORMAL, t));
             return Some((field.into_any_element(), px(HEADER_NOTE + S4)));
         }
-        let note = tab.spec.note.clone()?;
+        let note = shown_note(tab)?;
         let width = px((SMALL_ADVANCE * note.chars().count() as f32).min(HEADER_NOTE));
+        // Shrinks in a narrow pane, once the path has given way.
         let el = div()
             .id("pane-note")
-            .flex_none()
+            .flex_shrink_1()
+            .min_w(px(NOTE_MIN))
             .max_w(px(HEADER_NOTE))
             .truncate()
             .typ(Type::Small)
@@ -130,7 +134,7 @@ impl Workspace {
     // On a sleeping or exited tab's card, under what and where it is: the
     // first thing you read about a tab after a restart.
     pub(super) fn card_note(&self, tab: &Tab, glyph: f32, t: &Tokens) -> Option<Div> {
-        let note = tab.spec.note.clone()?;
+        let note = shown_note(tab)?;
         Some(
             div()
                 .mt(px(S12))
@@ -142,11 +146,21 @@ impl Workspace {
                 .child(div().pt(px(S2)).child(icon(NOTE, 14., t.text_muted)))
                 .child(
                     div()
+                        .id("card-note")
                         .min_w_0()
+                        .line_clamp(2)
+                        .text_ellipsis()
                         .typ(Type::Body)
                         .text_color(t.text_secondary)
+                        .tooltip(tooltip(note.clone(), None))
+                        .tooltip_show_delay(TOOLTIP_DELAY)
                         .child(note),
                 ),
         )
     }
+}
+
+// A note as it is drawn: one line, however tabs.json was edited.
+fn shown_note(tab: &Tab) -> Option<String> {
+    tab.spec.note.as_deref().and_then(tidy_note)
 }

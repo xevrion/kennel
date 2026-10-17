@@ -656,8 +656,7 @@ impl Kennel {
     // An empty note clears it.
     pub fn set_note(&mut self, id: u64, text: &str) {
         if let Some(tab) = self.by_id_mut(id) {
-            let text = text.trim();
-            tab.spec.note = (!text.is_empty()).then(|| text.to_string());
+            tab.spec.note = tidy_note(text);
         }
     }
 
@@ -1004,6 +1003,22 @@ impl Kennel {
 // pinned.
 type Spot = (u64, Option<String>, bool);
 
+// The longest note kept, in characters: a line, not a page.
+pub const NOTE_MAX: usize = 200;
+
+// A note as one line of ordinary text: a pasted paragraph, or one with
+// line breaks from a hand-edited tabs.json, would make a card as tall as
+// it. None when nothing is left.
+pub fn tidy_note(text: &str) -> Option<String> {
+    let words: Vec<&str> = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let line: String = words.join(" ").chars().take(NOTE_MAX).collect();
+    let line = line.trim_end();
+    (!line.is_empty()).then(|| line.to_string())
+}
+
 // The tab order after taking the tab out and putting it back as `spot` says:
 // before `before` if that tab is in the same group, else at the group's end.
 fn placed(order: &[Spot], folders: &[Folder], spot: Spot, before: Option<u64>) -> Vec<Spot> {
@@ -1300,6 +1315,12 @@ mod tests {
         assert_eq!(k.tabs[0].spec.note.as_deref(), Some("waiting on ci"));
         k.set_note(a, "   ");
         assert_eq!(k.tabs[0].spec.note, None);
+        k.set_note(a, "two\nlines\t and\x07 a bell");
+        assert_eq!(k.tabs[0].spec.note.as_deref(), Some("two lines and a bell"));
+        k.set_note(a, &"ab ".repeat(100));
+        let long = k.tabs[0].spec.note.clone().unwrap();
+        assert_eq!(long.chars().count(), NOTE_MAX);
+        assert_eq!(tidy_note("\x1b\n"), None);
     }
 
     #[test]
