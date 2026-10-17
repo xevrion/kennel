@@ -205,6 +205,13 @@ impl Workspace {
         let elevated = t.bg_elevated;
         let top = *y - *grab;
         let body = match what {
+            // Under the folder it would drop into, which is drawn over it:
+            // only the card's edges show, not bits of its lines.
+            Dragged::Tab(_) if matches!(drop, Some(Drop::IntoFolder(_))) => div()
+                .id("lifted-into")
+                .left(LIST_LEFT)
+                .h(ROW)
+                .rounded(px(R_SM)),
             Dragged::Tab(id) => match self.kennel.index_of(*id) {
                 // The row keeps its own margin, so a folder's tab stays indented.
                 Some(index) => self
@@ -403,8 +410,11 @@ impl Workspace {
             .pr(px(PAD_RIGHT))
             .rounded(px(R_SM))
             .bg(fill)
-            .hover(move |s| s.bg(hover))
-            .when(!lifted, |el| el.active(move |s| s.bg(pressed)))
+            // The lifted copy sets its own hover, and only one is allowed.
+            .when(!lifted, |el| {
+                el.hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(pressed))
+            })
             .when(active, |el| el.child(accent_bar(H_TAB_ROW, &t)))
             .child(
                 div()
@@ -634,12 +644,15 @@ impl Workspace {
         };
         let (hover, pressed) = (fill.blend(t.hover), fill.blend(t.pressed));
         // Inset like the rows' actions, so it lines up with their close.
+        // Not while a tab is dragged in: the count has news then.
         let add = icon_button(("folder-add", index), IconName::Plus.path(), &t)
             .absolute()
             .top_0()
             .right(px(S2))
             .invisible()
-            .group_hover(group.clone(), |s| s.visible())
+            .when(!highlight, |el| {
+                el.group_hover(group.clone(), |s| s.visible())
+            })
             .tooltip(tooltip("new tab in this folder", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -647,15 +660,35 @@ impl Workspace {
                     this.open_new_tab_in(id.clone(), window, cx);
                 }
             }));
-        // Every tab in it sleeps out of sight: the count says they are
-        // there, quieter.
-        let count = badge(tabs.len().to_string(), Tone::Neutral, &t)
-            .when(self.kennel.folder_asleep(&folder.id), |el| {
-                el.text_color(t.asleep_muted)
-            })
-            .when(!lifted, |el| {
-                el.group_hover(group.clone(), |s| s.invisible())
-            });
+        // A tab dragged over the header: the count it would have with the
+        // tab dropped in, in the accent.
+        let count = if highlight {
+            let joining = match &self.sidebar.drag {
+                Some(RowDrag {
+                    what: Dragged::Tab(dragged),
+                    ..
+                }) => self
+                    .kennel
+                    .by_id(*dragged)
+                    .is_some_and(|tab| tab.spec.folder.as_deref() != Some(&folder.id)),
+                _ => false,
+            };
+            badge(
+                (tabs.len() + usize::from(joining)).to_string(),
+                Tone::Accent,
+                &t,
+            )
+        } else {
+            // Every tab in it sleeps out of sight: the count says they are
+            // there, quieter.
+            badge(tabs.len().to_string(), Tone::Neutral, &t)
+                .when(self.kennel.folder_asleep(&folder.id), |el| {
+                    el.text_color(t.asleep_muted)
+                })
+                .when(!lifted, |el| {
+                    el.group_hover(group.clone(), |s| s.invisible())
+                })
+        };
         div()
             .id(("folder", index))
             .group(group)
@@ -670,8 +703,11 @@ impl Workspace {
             .rounded(px(R_SM))
             .cursor_pointer()
             .bg(fill)
-            .hover(move |s| s.bg(hover))
-            .when(!lifted, |el| el.active(move |s| s.bg(pressed)))
+            // The lifted copy sets its own hover, and only one is allowed.
+            .when(!lifted, |el| {
+                el.hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(pressed))
+            })
             .child(chevron)
             .child(name)
             .children(summary.map(|shape| marks::status_with(shape, halo, &t)))

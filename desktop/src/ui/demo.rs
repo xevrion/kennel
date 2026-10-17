@@ -14,6 +14,8 @@ use crate::prefs::{AccentChoice, ThemeChoice};
 
 // The drop-over step's switch, read by the pane.
 pub static DROP_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// Set by drag-over-folder: the sidebar keeps a drag no pointer is making.
+pub static HOLD_DRAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 // Debug builds only: KENNEL_DEMO=help,toast and so on opens the window in a
 // given state. Screenshots in a headless compositor use it to reach states
@@ -370,6 +372,24 @@ impl Workspace {
                 if let Some(id) = active {
                     self.copy_path(id, cx);
                     self.fx.copied = Some((id, Task::ready(())));
+                }
+            }
+            // drag-over-folder=N holds the active tab over folder N's
+            // header, as a drag would, which a headless compositor can't.
+            "drag-over-folder" => {
+                let header = arg.parse::<usize>().ok().and_then(|f| {
+                    self.rows()
+                        .into_iter()
+                        .find(|p| p.row == super::sidebar::Row::Folder(f))
+                });
+                if let (Some(id), Some(header)) = (active, header) {
+                    HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
+                    self.sidebar.drag = Some(super::sidebar::RowDrag {
+                        what: super::sidebar::Dragged::Tab(id),
+                        grab: super::sidebar::ROW / 2.,
+                        y: Some(header.top + super::sidebar::FOLDER_ROW / 2.),
+                    });
+                    self.spring_load(cx);
                 }
             }
             // drop-over draws the pane as if files were dragged over it,

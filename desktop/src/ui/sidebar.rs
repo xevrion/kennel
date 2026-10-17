@@ -56,6 +56,9 @@ const AWAKE_WORD_FROM: Pixels = px(232.);
 // enough that ctrl+c and ctrl+1 never flash them.
 const PEEK_DELAY: Duration = Duration::from_millis(400);
 
+// How long a dragged tab rests on a folded folder before the folder opens.
+const SPRING_LOAD: Duration = Duration::from_millis(600);
+
 // The divider's drag payload; the root view resizes the sidebar as it moves.
 pub struct ResizeSidebar;
 
@@ -143,6 +146,8 @@ pub struct SidebarState {
     // reach, once the wait for them is over.
     pub peek: bool,
     peek_wait: Option<Task<()>>,
+    // The folded folder a dragged tab is held over, until it opens.
+    spring: Option<(String, Task<()>)>,
 }
 
 impl SidebarState {
@@ -156,6 +161,7 @@ impl SidebarState {
             rang: None,
             peek: false,
             peek_wait: None,
+            spring: None,
         }
     }
 
@@ -165,12 +171,19 @@ impl SidebarState {
 
     // A drag released outside the list never reaches its drop handler.
     pub fn forget_finished_drag(&mut self, cx: &App) {
+        // The demo's drag has no real one behind it.
+        #[cfg(debug_assertions)]
+        if super::demo::HOLD_DRAG.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         if self.drag.is_some() && !cx.has_active_drag() {
             self.drag = None;
+            self.spring = None;
         }
     }
 
     pub fn cancel_drag(&mut self, window: &mut Window, cx: &mut App) -> bool {
+        self.spring = None;
         self.drag.take().is_some() && cx.stop_active_drag(window)
     }
 
@@ -476,6 +489,38 @@ impl Workspace {
         }
     }
 
+    // A tab held over a folded folder's header opens the folder after a
+    // moment, so it can land among that folder's tabs; moving off first
+    // leaves it folded.
+    pub(super) fn spring_load(&mut self, cx: &mut Context<Workspace>) {
+        let rows = self.rows();
+        let over = match self.drop_target(&rows) {
+            Some(Drop::IntoFolder(id)) if self.kennel.folder(&id).is_some_and(|f| f.collapsed) => {
+                Some(id)
+            }
+            _ => None,
+        };
+        if over.as_deref() == self.sidebar.spring.as_ref().map(|(id, _)| id.as_str()) {
+            return;
+        }
+        self.sidebar.spring = over.map(|id| {
+            let folder = id.clone();
+            let open = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SPRING_LOAD).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.sidebar.spring = None;
+                    let shut = this.kennel.folder(&folder).is_some_and(|f| f.collapsed);
+                    if this.sidebar.drag.is_some() && shut {
+                        this.kennel.toggle_folder(&folder);
+                        this.save(cx);
+                        cx.notify();
+                    }
+                });
+            });
+            (id, open)
+        });
+    }
+
     // ctrl pressed on its own starts the wait for the tab numbers; any other
     // modifier, or letting go, puts them away at once. Nothing animates:
     // this is the keyboard's, and it is used too often to wait for.
@@ -652,6 +697,9 @@ impl Workspace {
         let mut tabs = Vec::new();
         let mut active = None;
         let mut headers = Vec::new();
+        // The folder a dragged tab would drop into is drawn over the tab,
+        // which covers its header otherwise: the tab goes in under it.
+        let mut target = None;
         for placed in &rows {
             let (offset, opacity) = self.motion.rows.at(&self.key(placed.row));
             let element = match placed.row {
@@ -671,6 +719,9 @@ impl Workspace {
                 .when(opacity < 1., |el| el.opacity(opacity))
                 .child(element);
             match placed.row {
+                Row::Folder(f) if into == Some(self.kennel.folders[f].id.as_str()) => {
+                    target = Some(row)
+                }
                 Row::Folder(_) => headers.push(row),
                 Row::Tab(i) if i == self.kennel.active => active = Some(row),
                 Row::Tab(_) => tabs.push(row),
@@ -696,7 +747,8 @@ impl Workspace {
             .children(active)
             .children(headers)
             .children(asleep)
-            .children(lifted);
+            .children(lifted)
+            .children(target);
         let track = |this: &mut Workspace, bounds: Bounds<Pixels>, y: Pixels| {
             let top = bounds.top() + this.sidebar.scroll.offset().y;
             if let Some(drag) = &mut this.sidebar.drag {
@@ -730,6 +782,7 @@ impl Workspace {
                     .track_scroll(&self.sidebar.scroll)
                     .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DragTab>, _, cx| {
                         if track(this, e.bounds, e.event.position.y) {
+                            this.spring_load(cx);
                             cx.notify();
                         }
                     }))
@@ -795,6 +848,7 @@ impl Workspace {
     fn drop_row(&mut self, cx: &mut Context<Workspace>) {
         let rows = self.rows();
         let drop = self.drop_target(&rows);
+        self.sidebar.spring = None;
         let Some(drag) = self.sidebar.drag.take() else {
             return;
         };
