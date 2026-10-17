@@ -89,7 +89,7 @@ pub struct Workspace {
     pub(super) opened: u64,
     // The session bus for desktop notifications, once connected; None if
     // there is no bus to reach.
-    pub(super) bus: Option<zbus::Connection>,
+    pub(super) bus: Option<notify::Bus>,
     pub(super) shown: notify::Shown,
     // The "kennel is still running" notification while it is up, else 0.
     pub(super) running_note: u32,
