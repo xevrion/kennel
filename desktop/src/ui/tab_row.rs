@@ -351,7 +351,7 @@ impl Workspace {
             None => row_room - px(22.),
         };
         let name = match renaming {
-            Some(input) => rename_input(input, &t),
+            Some(input) => rename_input(input, Type::Body, name_weight(tab, active), &t),
             None => name_label(tab, active, text, name_room),
         };
         // Finished while you were elsewhere: the accent pip takes the
@@ -590,18 +590,19 @@ impl Workspace {
                 icon(IconName::ChevronRight.path(), 12., t.text_muted)
                     .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2))),
             );
+        let weight = if unseen {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::MEDIUM
+        };
         let name = match self.renaming(&Renaming::Folder(id.clone())) {
-            Some(input) => rename_input(input, &t),
+            Some(input) => rename_input(input, Type::Small, weight, &t),
             None => div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
                 .typ(Type::Small)
-                .font_weight(if unseen {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::MEDIUM
-                })
+                .font_weight(weight)
                 .text_color(if unseen {
                     t.text_primary
                 } else {
@@ -686,16 +687,20 @@ fn summary(tabs: &[&Tab]) -> Option<Shape> {
     .find(|s| shapes.contains(s))
 }
 
-// Weight carries the hierarchy: unseen above active above the rest. The
-// full name shows in a tooltip, but only for names likely cut short.
-fn name_label(tab: &Tab, active: bool, color: Hsla, room: Pixels) -> AnyElement {
-    let weight = if tab.unseen {
+// Weight carries the hierarchy: unseen above active above the rest.
+fn name_weight(tab: &Tab, active: bool) -> FontWeight {
+    if tab.unseen {
         FontWeight::SEMIBOLD
     } else if active {
         FontWeight::MEDIUM
     } else {
         FontWeight::NORMAL
-    };
+    }
+}
+
+// The full name shows in a tooltip, but only for names likely cut short.
+fn name_label(tab: &Tab, active: bool, color: Hsla, room: Pixels) -> AnyElement {
+    let weight = name_weight(tab, active);
     let name = tab.name();
     let clipped = px(UI_13) * name.chars().count() as f32 > room;
     div()
@@ -715,8 +720,15 @@ fn name_label(tab: &Tab, active: bool, color: Hsla, room: Pixels) -> AnyElement 
 }
 
 // The field a name turns into, drawn around it: its text stays exactly
-// where the name was, and the 24 px frame spills over the 18 px line.
-fn rename_input(input: &Entity<InputState>, t: &Tokens) -> AnyElement {
+// where the name was, in the name's own type and weight, and the 24 px
+// frame spills over the line.
+fn rename_input(
+    input: &Entity<InputState>,
+    ty: Type,
+    weight: FontWeight,
+    t: &Tokens,
+) -> AnyElement {
+    let (size, line, _) = ty.metrics();
     div()
         .key_context(OVERLAY)
         .flex()
@@ -731,7 +743,8 @@ fn rename_input(input: &Entity<InputState>, t: &Tokens) -> AnyElement {
         .border_1()
         .border_color(t.accent)
         .shadow(focus_glow(t))
-        .child(bare_input(input, 13., 18.))
+        .font_weight(weight)
+        .child(bare_input(input, size, line))
         .into_any_element()
 }
 
