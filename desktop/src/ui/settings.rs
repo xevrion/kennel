@@ -204,7 +204,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Editor,
         section: Section::Tabs,
         label: "open files in",
-        description: "clicking src/foo.rs:42 in a tab. {file} {line} {col} are filled in",
+        description: "the command a click on src/foo.rs:42 runs. {file} {line} {col} are filled in",
         keywords: "editor path line click code zed nvim vim visual",
     },
     Entry {
