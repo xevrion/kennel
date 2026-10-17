@@ -36,7 +36,9 @@ impl Kind {
             Kind::Picker => (680., 480., 0.12, 120),
             Kind::Switcher => (560., 400., 0.12, 120),
             Kind::Confirm => (480., 360., 0.22, 140),
-            Kind::Help | Kind::Menu | Kind::Settings => (560., 400., 0.1, 140),
+            Kind::Help | Kind::Menu => (560., 400., 0.1, 140),
+            // The sheet draws its own height (settings.rs).
+            Kind::Settings => (880., 400., 0.07, 140),
         };
         Frame {
             width,

@@ -475,6 +475,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         self.commit_rename(cx);
+        self.end_preview(window, cx);
         if matches!(overlay, Overlay::Settings(_)) {
             self.reload_agents(cx);
         }
@@ -485,11 +486,10 @@ impl Workspace {
             Overlay::Switcher(switcher) => switcher.query.focus_handle(cx),
             Overlay::Agent(form) => form.focus(cx),
             Overlay::Env(form) => form.input.focus_handle(cx),
-            Overlay::Confirm(_)
-            | Overlay::Help
-            | Overlay::Menu(_)
-            | Overlay::Settings(_)
-            | Overlay::Usage => self.overlay_focus.clone(),
+            Overlay::Settings(page) => page.focus(cx),
+            Overlay::Confirm(_) | Overlay::Help | Overlay::Menu(_) | Overlay::Usage => {
+                self.overlay_focus.clone()
+            }
         };
         self.overlay = Some(overlay);
         window.focus(&focus, cx);
@@ -497,6 +497,7 @@ impl Workspace {
     }
 
     pub(super) fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.end_preview(window, cx);
         self.overlay = None;
         self.new_tab_folder = None;
         self.focus_active(window, cx);

@@ -341,6 +341,38 @@ impl Workspace {
                         .exited(id, 1, vec!["error: lost connection".into()]);
                 }
             }
+            // settings-at=agents opens the sheet at a section;
+            // settings-filter=dark_mode types into its filter.
+            "settings-at" => {
+                let section = super::settings::Section::named(arg);
+                self.open_settings_at(section, window, cx);
+            }
+            "settings-filter" => {
+                if let Some(Overlay::Settings(page)) = &self.overlay {
+                    let filter = page.filter.clone();
+                    filter.update(cx, |f, cx| f.set_value(arg.replace('_', " "), window, cx));
+                }
+            }
+            // gallery=tab puts the arrow keys on the theme cards; then
+            // gallery=right, left, up or down moves them, enter keeps, esc
+            // goes back.
+            "gallery" => match arg {
+                "tab" => self.settings_tab(window, cx),
+                "enter" => {
+                    self.settings_enter(window, cx);
+                }
+                "esc" => {
+                    self.settings_escape(window, cx);
+                }
+                key => self.gallery_key(key, window, cx),
+            },
+            // flip=notify flips a settings switch, as a click would.
+            "flip" => {
+                let name = super::settings::SWITCHES.into_iter().find(|n| *n == arg);
+                if let Some(name) = name {
+                    self.flip(name, window, cx);
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }
