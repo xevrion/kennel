@@ -26,6 +26,7 @@ pub enum ThemeChoice {
 }
 
 impl ThemeChoice {
+    #[cfg(debug_assertions)]
     pub const ALL: [ThemeChoice; 3] = [ThemeChoice::System, ThemeChoice::Dark, ThemeChoice::Light];
 
     pub fn label(self) -> &'static str {

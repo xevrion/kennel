@@ -82,6 +82,7 @@ impl Section {
     ];
 
     // A section by its label, appearance when there is none such.
+    #[cfg(debug_assertions)]
     pub fn named(label: &str) -> Section {
         Section::ALL
             .into_iter()

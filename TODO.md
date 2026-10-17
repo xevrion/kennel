@@ -5,12 +5,12 @@ as they land; move a line to "done" with its commit.
 
 ## Next up
 
-- [ ] **Make the UI super polished, Orca-level or better.** Study Orca's UI
-      for reference, then go over every surface: animations that feel good
-      (springs, enter/exit, hover and press states), spacing and type
-      rhythm, empty states, dialogs, the picker, popovers, the sidebar.
-      Use the design skills (Emil's, Jakub's and others) and ask before
-      installing a new one.
+- [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
+      the real esc key in dialogs, toast hover, theme switching while a busy
+      tab redraws.
+- [ ] Leftovers from the revamp review: gruvbox light's accent reads weak,
+      help has no scrollbar (only a fade), the picker footer count is not in
+      mono.
 
 - [ ] Check on the real screen: a notification click and a second launch
       bring the window up. On niri this relies on
@@ -108,3 +108,6 @@ Kept from the original PRD, so new ideas stay small:
 - [x] Search inside every session, tab in alt+g (06e9263)
 - [x] Claude and Codex usage limits and memory, alt+l, without a login token
       (a8dfba0)
+- [x] UI revamp: 31 themes with a dark and a light pick and an accent, a
+      live theme gallery, new status marks, shared controls, and every
+      surface redone (dfa3e95..ca912d7)
