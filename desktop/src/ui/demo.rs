@@ -385,6 +385,12 @@ impl Workspace {
                 filter.update(cx, |f, cx| f.set_value(arg.replace('_', " "), window, cx));
             }
             "help-down" => self.down(&crate::actions::Down, window, cx),
+            // scanning holds the picker in its first scan: no session list
+            // yet, and one counted as under way so none starts.
+            "scanning" => {
+                self.sessions = None;
+                self.scanning = true;
+            }
             // done=TEXT and slept=TEXT toast like a finished action and a
             // sleep (with its "wake them"); dismiss sends the newest away.
             "done" => self.done(arg.replace('_', " "), cx),

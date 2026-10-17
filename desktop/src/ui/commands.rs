@@ -665,7 +665,10 @@ impl Workspace {
         match kind {
             Confirm::Close(id) => self.close(id, window, cx),
             Confirm::Quit => cx.quit(),
-            Confirm::OpenLive(session) => self.open(&session, window, cx),
+            Confirm::OpenLive(session) => {
+                self.open(&session, window, cx);
+                self.locate_active();
+            }
             Confirm::RemoveWorktree { top, main } => self.remove_worktree(top, main, cx),
         }
     }

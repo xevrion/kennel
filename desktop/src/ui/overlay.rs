@@ -359,15 +359,37 @@ pub(super) fn palette_footer(
             .px(px(ROW_X))
             .child(
                 div()
+                    .flex()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
+                    .items_baseline()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
                     .typ(Type::Small)
                     .text_color(t.text_muted)
-                    .child(count),
+                    .children(digit_runs(&count).into_iter().map(|(run, digits)| {
+                        div()
+                            .flex_none()
+                            .when(digits, |el| el.typ(Type::Mono))
+                            .child(run)
+                    })),
             )
             .children(hints),
     )
+}
+
+// "12 sessions" as ("12", true), (" sessions", false): counts set their
+// digits in mono, so they hold still as they change.
+fn digit_runs(text: &str) -> Vec<(String, bool)> {
+    let mut runs: Vec<(String, bool)> = Vec::new();
+    for c in text.chars() {
+        let digit = c.is_ascii_digit();
+        match runs.last_mut() {
+            Some((run, d)) if *d == digit => run.push(c),
+            _ => runs.push((c.to_string(), digit)),
+        }
+    }
+    runs
 }
 
 // `text` with the parts in `marks` set in 600: what the query matched, so
@@ -429,7 +451,22 @@ pub(super) fn join(mut marks: Vec<Range<usize>>) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{join, word_marks};
+    use super::{digit_runs, join, word_marks};
+
+    #[test]
+    fn counts_split_into_digits_and_words() {
+        assert_eq!(
+            digit_runs("2 closed · 10 sessions"),
+            [
+                ("2".to_string(), true),
+                (" closed · ".into(), false),
+                ("10".into(), true),
+                (" sessions".into(), false),
+            ]
+        );
+        assert_eq!(digit_runs("8+ sessions")[0], ("8".to_string(), true));
+        assert!(digit_runs("").is_empty());
+    }
 
     #[test]
     fn words_are_found_anywhere_without_case() {
