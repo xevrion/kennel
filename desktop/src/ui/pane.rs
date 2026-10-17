@@ -98,9 +98,25 @@ impl Workspace {
                 s.bg(tint).border(px(1.5)).border_color(accent)
             })
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
-                view.update(cx, |view, cx| view.paste_paths(paths.paths(), cx));
+                this.paste_dropped(&view, paths.paths(), cx);
                 this.focus_active(window, cx);
             }))
+    }
+
+    pub(super) fn paste_dropped(
+        &mut self,
+        view: &Entity<TerminalView>,
+        paths: &[std::path::PathBuf],
+        cx: &mut Context<Workspace>,
+    ) {
+        let skipped = view.update(cx, |view, cx| view.paste_paths(paths, cx));
+        if skipped > 0 {
+            let text = match skipped {
+                1 => "Left out a file whose name has control characters".to_string(),
+                n => format!("Left out {n} files whose names have control characters"),
+            };
+            self.toast(text, false, cx);
+        }
     }
 
     fn render_header(

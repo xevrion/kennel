@@ -406,11 +406,14 @@ impl TerminalView {
 
     // Files dropped on the pane arrive as their paths, pasted like
     // ctrl+shift+v would, so claude and codex see a path they can attach
-    // (an image, an @ file) and a shell sees words it can use.
-    pub fn paste_paths(&mut self, paths: &[PathBuf], cx: &mut Context<TerminalView>) {
-        if !paths.is_empty() {
-            self.paste_text(&dropped(paths), cx);
+    // (an image, an @ file) and a shell sees words it can use. Returns how
+    // many were left out for having control characters in their names.
+    pub fn paste_paths(&mut self, paths: &[PathBuf], cx: &mut Context<TerminalView>) -> usize {
+        let (text, skipped) = dropped(paths);
+        if !text.is_empty() {
+            self.paste_text(&text, cx);
         }
+        skipped
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<TerminalView>) {
@@ -492,27 +495,41 @@ fn event_len(event: &PtyEvent) -> usize {
 
 // Dropped paths as a shell would want them typed: each quoted only when it
 // has to be, one space between them and one after, so the next drop or
-// word doesn't run into the last path.
-fn dropped(paths: &[PathBuf]) -> String {
+// word doesn't run into the last path. Also says how many paths it left out.
+fn dropped(paths: &[PathBuf]) -> (String, usize) {
     let mut text = String::new();
+    let mut skipped = 0;
     for path in paths {
-        text.push_str(&quote(path));
-        text.push(' ');
+        match quote(path) {
+            Some(quoted) => {
+                text.push_str(&quoted);
+                text.push(' ');
+            }
+            None => skipped += 1,
+        }
     }
-    text
+    (text, skipped)
 }
 
-// Single quotes keep everything as it is, spaces, $ and newlines included;
-// a quote inside closes them, adds an escaped quote and opens them again.
-// Letters of any script are plain words to a shell. `~` and `=` are not
-// left bare: at the start of a word zsh and bash would expand them.
-fn quote(path: &Path) -> String {
+// Single quotes keep everything as it is, spaces and $ included; a quote
+// inside closes them, adds an escaped quote and opens them again. Letters
+// of any script are plain words to a shell. `~` and `=` are not left bare:
+// at the start of a word zsh and bash would expand them.
+//
+// A name with control characters in it gets None. Without bracketed paste
+// the line editor reads those as keys even inside quotes (ctrl+u wipes the
+// line, a newline runs it), and a file's name is whatever whoever made it
+// chose, so a downloaded file could type a command of its own.
+fn quote(path: &Path) -> Option<String> {
     let text = path.to_string_lossy();
+    if text.chars().any(char::is_control) {
+        return None;
+    }
     let plain = |c: char| c.is_alphanumeric() || "/._-+,:@%".contains(c);
     if !text.is_empty() && text.chars().all(plain) {
-        return text.into_owned();
+        return Some(text.into_owned());
     }
-    format!("'{}'", text.replace('\'', r"'\''"))
+    Some(format!("'{}'", text.replace('\'', r"'\''")))
 }
 
 #[cfg(test)]
@@ -535,16 +552,32 @@ mod tests {
         .collect();
         assert_eq!(
             dropped(&paths),
-            concat!(
-                "/home/me/shot.png ",
-                "'/home/me/My Shots/day 1.png' ",
-                r"'/tmp/it'\''s here' ",
-                "'/tmp/$HOME `x` *.rs' ",
-                "/tmp/naïve/日本 ",
-                "'/tmp/~me=x' ",
+            (
+                concat!(
+                    "/home/me/shot.png ",
+                    "'/home/me/My Shots/day 1.png' ",
+                    r"'/tmp/it'\''s here' ",
+                    "'/tmp/$HOME `x` *.rs' ",
+                    "/tmp/naïve/日本 ",
+                    "'/tmp/~me=x' ",
+                )
+                .to_string(),
+                0
             )
         );
-        assert_eq!(quote(Path::new("")), "''");
-        assert_eq!(quote(Path::new("/a\nb")), "'/a\nb'");
+        assert_eq!(quote(Path::new("")).as_deref(), Some("''"));
+    }
+
+    #[test]
+    fn names_with_control_characters_are_not_pasted() {
+        // ctrl+u, a newline, escape, delete: each would act as a key.
+        for name in ["/a\nb", "/x\x15\nrm -rf ~\n", "/a\x1b[31mb", "/a\x7fb"] {
+            assert_eq!(quote(Path::new(name)), None, "{name:?}");
+        }
+        let paths: Vec<PathBuf> = ["/ok.png", "/x\x15\nrm -rf ~\n", "/also ok"]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        assert_eq!(dropped(&paths), ("/ok.png '/also ok' ".to_string(), 1));
     }
 }

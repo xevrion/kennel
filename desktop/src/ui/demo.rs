@@ -233,7 +233,7 @@ impl Workspace {
             "drop" => {
                 if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
                     let paths: Vec<std::path::PathBuf> = arg.split(':').map(Into::into).collect();
-                    view.update(cx, |view, cx| view.paste_paths(&paths, cx));
+                    self.paste_dropped(&view, &paths, cx);
                 }
             }
             "hide-sidebar" => self.sidebar.pinned = Some(false),
