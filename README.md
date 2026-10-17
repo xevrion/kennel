@@ -72,6 +72,21 @@ That builds the app and installs it for your user, with an icon and an app menu 
 sudo. `uninstall.sh` next to it takes it out again and leaves your tabs alone. kennel needs
 `claude` and/or `codex` on your `PATH` for agent tabs; shell tabs work without them.
 
+**Packages.** There is no release yet. Each release on the
+[releases page](https://github.com/xevrion/kennel/releases) will carry prebuilt packages, so
+you won't need Rust:
+
+| | |
+|---|---|
+| any distro | `kennel-desktop-<version>-linux-x86_64.tar.xz`: unpack it and run `./install.sh` |
+| Debian, Ubuntu | `kennel_<version>_amd64.deb`: `sudo apt install ./kennel_<version>_amd64.deb` |
+| Fedora, openSUSE | `kennel-<version>-1.x86_64.rpm`: `sudo dnf install ./kennel-<version>-1.x86_64.rpm` |
+| Arch | `kennel-bin` (the release build) or `kennel-git` (built from `main`) on the AUR |
+
+The prebuilt ones need glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13 and later) and
+a Vulkan driver. `SHA256SUMS` on each release lists their checksums. Your tabs live in
+`~/.local/state/kennel` whichever way you install, so switching later keeps them.
+
 ## What you get
 
 **Your sessions, all of them**

@@ -33,8 +33,9 @@ desktop/             the desktop app (GPUI), where new features go
     controls.rs      shared buttons, keycaps, inputs, switches, surfaces
     fx.rs, spring.rs presence springs and motion, stepped only while moving
     demo.rs          KENNEL_DEMO steps for headless testing (debug builds)
-  packaging/         install, uninstall and release tarball scripts
+  packaging/         install.sh, release.sh (.tar.xz, .deb, .rpm), AUR, AppStream
 scripts/bench.sh     memory, CPU and startup numbers for the README
+scripts/licenses.sh  THIRD_PARTY_LICENSES.md from Cargo.lock
 ```
 
 ## Build and check
