@@ -159,8 +159,10 @@ impl Workspace {
             return;
         }
         self.in_window(cx, move |this, window, cx| {
-            if let Some(index) = tab.and_then(|tab| this.kennel.index_of(tab)) {
+            if let Some((id, index)) = tab.and_then(|tab| Some((tab, this.kennel.index_of(tab)?))) {
                 this.show(index, window, cx);
+                // Coming from outside the window, the ring shows where it is.
+                this.fx.locate = Some((id, Instant::now()));
             }
         });
     }

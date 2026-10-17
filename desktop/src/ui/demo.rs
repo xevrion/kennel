@@ -362,6 +362,8 @@ impl Workspace {
             }
             // peek shows the tab numbers as if ctrl were held.
             "peek" => self.sidebar.peek = true,
+            // needs-you goes where alt+u goes.
+            "needs-you" => self.needs_you(&crate::actions::NeedsYou, window, cx),
             // drop-over draws the pane as if files were dragged over it,
             // which a headless compositor can't do for real.
             "drop-over" => DROP_OVER.store(true, std::sync::atomic::Ordering::Relaxed),
