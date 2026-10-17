@@ -11,13 +11,14 @@ use super::workspace::Workspace;
 // combos joined by " then ".
 type Keys = &'static [&'static str];
 
-const TABS: [(&str, Keys); 15] = [
+const TABS: [(&str, Keys); 16] = [
     ("new tab", &["alt+n"]),
     ("new tab in a git worktree", &["alt+n then alt+b"]),
     ("open a session", &["alt+g"]),
     ("there, search inside the sessions", &["tab"]),
     ("go to a tab or folder by name", &["ctrl+shift+k"]),
     ("go to the tab that needs you", &["alt+u"]),
+    ("inbox: what finished, asked or exited", &["alt+i"]),
     ("next and previous tab", &["alt+j", "alt+k"]),
     ("move the tab down and up", &["alt+shift+j", "alt+shift+k"]),
     ("jump to a tab", &["ctrl+1–9"]),

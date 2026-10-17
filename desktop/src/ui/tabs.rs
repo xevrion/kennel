@@ -13,6 +13,7 @@ use super::theme;
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::{Reopened, Run, Status};
+use crate::attention::What;
 use crate::doorbell::Open;
 use crate::notify::{self, Heard, News};
 use crate::terminal::{TerminalEvent, TerminalView};
@@ -28,6 +29,11 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         let Some(mut launch) = self.kennel.launch(index, fresh) else {
+            if let Some(tab) = self.kennel.tabs.get(index)
+                && matches!(tab.status, Status::Failed(_))
+            {
+                self.attend(tab.id, What::Failed, cx);
+            }
             self.save(cx);
             cx.notify();
             return;
@@ -47,7 +53,11 @@ impl Workspace {
                 });
                 tab.launched(Run::new(view, events), Instant::now());
             }
-            Err(err) => tab.status = Status::Failed(err),
+            Err(err) => {
+                tab.status = Status::Failed(err);
+                let id = tab.id;
+                self.attend(id, What::Failed, cx);
+            }
         }
         self.save(cx);
         self.schedule_tick(cx);
@@ -69,10 +79,12 @@ impl Workspace {
             TerminalEvent::Activity(activity) => {
                 if let Some(news) = self.kennel.set_activity(id, *activity) {
                     self.announce(id, news, cx);
+                    self.attend_news(id, news, cx);
                 }
             }
             TerminalEvent::Exited { code, last_lines } => {
                 self.kennel.exited(id, *code, last_lines.clone());
+                self.attend(id, What::Exited(*code), cx);
                 // Only the active tab's exit moves focus (to its card). Any
                 // other tab's would pull focus out of the find bar, and the
                 // rest of a query would go to the program as keystrokes.
@@ -179,6 +191,7 @@ impl Workspace {
         if !self.kennel.focus(index) {
             return;
         }
+        self.attention.seen_tab(self.kennel.tabs[index].id);
         // Tab switches move focus without the window losing it, so the
         // programs hear about it from kennel, like in the TUI.
         if let Some(view) = before {
@@ -211,6 +224,7 @@ impl Workspace {
         let Some(tab) = self.kennel.remove(id) else {
             return;
         };
+        self.attention.forget_tab(id);
         match self.kennel.remember_closed(&tab) {
             Ok(()) => {
                 let undo = self.kennel.closed.first().map(|closed| Act::Reopen {

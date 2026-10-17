@@ -560,6 +560,7 @@ impl Workspace {
                 )
             })
             .child(div().flex_1())
+            .child(self.render_inbox_button(t, cx))
             .child(
                 icon_button("sidebar-new-folder", assets::FOLDER_PLUS, t)
                     .tooltip(tooltip("new folder", Some("ctrl+shift+n")))

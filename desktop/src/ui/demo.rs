@@ -462,6 +462,15 @@ impl Workspace {
                     tab.changed = at;
                 }
             }
+            // inbox opens it as alt+i does; inbox-read marks everything read
+            // (r), inbox-go goes to the selected event's tab (enter).
+            "inbox" => self.open_inbox(window, cx),
+            "inbox-read" => self.mark_all_read(&crate::actions::MarkAllRead, window, cx),
+            "inbox-go" => {
+                if let Some(Overlay::Inbox(inbox)) = self.overlay.take() {
+                    self.submit_inbox(inbox, window, cx);
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }

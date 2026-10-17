@@ -6,10 +6,11 @@ use kennel::term::Activity;
 use super::controls::{TOOLTIP_DELAY, tooltip};
 use super::style::{S8, Type, TypeExt};
 use super::theme::{MONO_11, Tokens};
-use super::workspace::Workspace;
+use super::workspace::{Overlay, Workspace};
 use crate::app::Tab;
-use crate::attention::{self, next_minute, wall_of};
+use crate::attention::{self, What, next_minute, wall_of};
 use crate::clock::clock;
+use crate::notify::News;
 
 // Keeps the rows' timers ("waiting 12m", "4m") true without drawing every
 // frame: one timer, set for the next moment any of them turns over to a
@@ -21,15 +22,46 @@ pub struct Minute {
 }
 
 impl Workspace {
+    // Notes what a tab did for the inbox. What happens in the tab in front
+    // of you is listed as seen already.
+    pub(super) fn attend(&mut self, id: u64, what: What, cx: &mut Context<Workspace>) {
+        let looking = self.kennel.tab().map(|t| t.id) == Some(id) && self.window_active(cx);
+        let (now, wall) = (Instant::now(), SystemTime::now());
+        self.attention.record(id, what, looking, now, wall);
+        cx.notify();
+    }
+
+    pub(super) fn attend_news(&mut self, id: u64, news: News, cx: &mut Context<Workspace>) {
+        let what = match news {
+            News::Finished => What::Finished,
+            News::Waiting => What::Waiting,
+        };
+        self.attend(id, what, cx);
+    }
+
+    // The window came to the front or went to the back. Back in front, the
+    // tab you are on counts as seen.
+    pub(super) fn focus_changed(&mut self, active: bool, cx: &mut Context<Workspace>) {
+        if active && let Some(id) = self.kennel.tab().map(|t| t.id) {
+            self.attention.seen_tab(id);
+            cx.notify();
+        }
+    }
+
     // Called while drawing, like sync_spin: arms or drops the minute timer
-    // for what is on screen now.
+    // for what is on screen now. The inbox's ages count too while it is open.
     pub(super) fn sync_minute(&mut self, cx: &mut Context<Workspace>) {
+        let ages: Vec<Instant> = match self.overlay {
+            Some(Overlay::Inbox(_)) => self.attention.listed().iter().map(|e| e.at).collect(),
+            _ => Vec::new(),
+        };
         let starts = self
             .kennel
             .tabs
             .iter()
             .filter(|tab| timed(tab))
-            .map(|tab| tab.changed);
+            .map(|tab| tab.changed)
+            .chain(ages);
         let due = next_minute(starts, Instant::now());
         if due == self.minute.due {
             return;

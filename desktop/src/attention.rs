@@ -1,11 +1,122 @@
-// How long your tabs have waited on you or worked: the timers on the rows.
-// Nothing in here touches a window, so all of it is tested on its own.
+// What happened in your tabs while you looked elsewhere: the inbox's list of
+// finishes, questions, failures and exits, and the waiting and working
+// timers on the rows. Nothing in here touches a window, so all of it is
+// tested on its own; ui/inbox.rs and ui/attend.rs draw it.
 
+use std::collections::VecDeque;
 use std::time::{Duration, Instant, SystemTime};
 
 use kennel::term::Activity;
 
+// The inbox keeps this many events; older ones fall off.
+pub const KEEP: usize = 200;
 const MINUTE: Duration = Duration::from_secs(60);
+
+// What a tab did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum What {
+    // The agent finished a turn.
+    Finished,
+    // It asks you something, or waits for a permission.
+    Waiting,
+    // The program could not start.
+    Failed,
+    // The program ended, with this exit code.
+    Exited(u32),
+    // kennel put the tab to sleep for sitting idle.
+    Slept,
+}
+
+impl What {
+    // How an inbox row says it, after the tab's name.
+    pub fn label(self) -> String {
+        match self {
+            What::Finished => "finished".into(),
+            What::Waiting => "waiting on you".into(),
+            What::Failed => "couldn't start".into(),
+            What::Exited(0) => "exited".into(),
+            What::Exited(code) => format!("exited with code {code}"),
+            What::Slept => "slept for being idle".into(),
+        }
+    }
+
+    // A tab put to sleep is worth listing but asks nothing of you, so it
+    // never counts as new.
+    fn news(self) -> bool {
+        self != What::Slept
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub tab: u64,
+    pub what: What,
+    pub at: Instant,
+    // The same moment on the wall clock, for the tooltip's "at 14:02".
+    pub wall: SystemTime,
+    // Seen: you were looking at the tab when it happened, went to it
+    // since, or marked everything read.
+    pub read: bool,
+}
+
+#[derive(Default)]
+pub struct Attention {
+    // Newest first.
+    events: VecDeque<Event>,
+}
+
+impl Attention {
+    // `looking` is whether you had the tab in front of you when it happened.
+    // A tab that says the same thing again (a second question before you
+    // answered the first) moves its unread event up instead of adding one.
+    pub fn record(&mut self, tab: u64, what: What, looking: bool, at: Instant, wall: SystemTime) {
+        let read = looking || !what.news();
+        if !read
+            && let Some(same) = self.events.iter().position(|e| e.tab == tab && !e.read)
+            && self.events[same].what == what
+        {
+            self.events.remove(same);
+        }
+        self.events.push_front(Event {
+            tab,
+            what,
+            at,
+            wall,
+            read,
+        });
+        self.events.truncate(KEEP);
+    }
+
+    // You went to the tab: everything it said is seen.
+    pub fn seen_tab(&mut self, tab: u64) {
+        for event in self.events.iter_mut().filter(|e| e.tab == tab) {
+            event.read = true;
+        }
+    }
+
+    pub fn read_all(&mut self) {
+        for event in &mut self.events {
+            event.read = true;
+        }
+    }
+
+    // A closed tab can't be gone to, so its events leave with it.
+    pub fn forget_tab(&mut self, tab: u64) {
+        self.events.retain(|e| e.tab != tab);
+    }
+
+    pub fn unread(&self) -> usize {
+        self.events.iter().filter(|e| !e.read).count()
+    }
+
+    // Unread first, then the rest, each newest first: the inbox's order.
+    pub fn listed(&self) -> Vec<&Event> {
+        let unread = self.events.iter().filter(|e| !e.read);
+        unread
+            .chain(self.events.iter().filter(|e| e.read))
+            .collect()
+    }
+}
 
 // "now", "4m", "1h 5m", "3h", "2d": short enough for the end of a row.
 pub fn ago(time: Duration) -> String {
@@ -100,6 +211,59 @@ mod tests {
         assert_eq!(next_minute([a, b], now), Some(now + secs(10)));
         // Right on the minute, the next one is a whole minute away.
         assert_eq!(next_minute([now - secs(60)], now), Some(now + secs(60)));
+    }
+
+    fn at(base: Instant, s: u64) -> Instant {
+        base + secs(s)
+    }
+
+    #[test]
+    fn the_inbox_lists_unread_first_newest_first() {
+        let t0 = Instant::now();
+        let wall = SystemTime::now();
+        let mut a = Attention::default();
+        a.record(1, What::Finished, false, at(t0, 1), wall);
+        a.record(2, What::Waiting, true, at(t0, 2), wall);
+        a.record(3, What::Exited(1), false, at(t0, 3), wall);
+        a.record(4, What::Slept, false, at(t0, 4), wall);
+        assert_eq!(a.unread(), 2);
+        let order: Vec<u64> = a.listed().iter().map(|e| e.tab).collect();
+        assert_eq!(order, [3, 1, 4, 2]);
+        a.seen_tab(3);
+        assert_eq!(a.unread(), 1);
+        a.read_all();
+        assert_eq!(a.unread(), 0);
+        a.forget_tab(4);
+        assert_eq!(a.listed().len(), 3);
+    }
+
+    #[test]
+    fn a_repeated_question_moves_up_instead_of_piling_up() {
+        let t0 = Instant::now();
+        let wall = SystemTime::now();
+        let mut a = Attention::default();
+        a.record(1, What::Waiting, false, at(t0, 1), wall);
+        a.record(2, What::Finished, false, at(t0, 2), wall);
+        a.record(1, What::Waiting, false, at(t0, 3), wall);
+        assert_eq!(a.unread(), 2);
+        assert_eq!(a.listed()[0].tab, 1);
+        assert_eq!(a.listed()[0].at, at(t0, 3));
+        // Something else from the same tab is an event of its own.
+        a.record(1, What::Finished, false, at(t0, 4), wall);
+        assert_eq!(a.unread(), 3);
+    }
+
+    #[test]
+    fn the_inbox_keeps_the_newest_few_hundred() {
+        let t0 = Instant::now();
+        let wall = SystemTime::now();
+        let mut a = Attention::default();
+        for i in 0..(KEEP as u64 + 50) {
+            a.record(i, What::Finished, false, at(t0, i), wall);
+        }
+        assert_eq!(a.listed().len(), KEEP);
+        assert_eq!(a.listed()[0].tab, KEEP as u64 + 49);
+        assert_eq!(a.listed()[KEEP - 1].tab, 50);
     }
 
     #[test]

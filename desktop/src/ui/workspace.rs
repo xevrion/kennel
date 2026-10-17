@@ -11,6 +11,7 @@ use super::cards::Welcome;
 use super::confirm::ConfirmDialog;
 use super::forms::{AgentForm, EnvForm};
 use super::fx::Fx;
+use super::inbox::Inbox;
 use super::marks::{SPIN_STEP, Shape};
 use super::menu::{Leaving, Menu};
 use super::meter::Meter;
@@ -26,6 +27,7 @@ use super::toasts::Toasts;
 use super::usage::UsageState;
 use crate::actions::CONTEXT;
 use crate::app::{Confirm, Kennel, Tab};
+use crate::attention::Attention;
 use crate::doorbell::Open;
 use crate::notify;
 use crate::prefs::{self, Prefs};
@@ -49,6 +51,8 @@ pub enum Overlay {
     Env(EnvForm),
     // Usage limits and memory, a popover under the sidebar's header.
     Usage,
+    // What happened across tabs (alt+i).
+    Inbox(Inbox),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -99,6 +103,8 @@ pub struct Workspace {
     pub(super) usage: UsageState,
     // Redraws the rows' waiting and working timers once a minute.
     pub(super) minute: Minute,
+    // Every finish, question and exit, for the inbox.
+    pub(super) attention: Attention,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -189,6 +195,7 @@ impl Workspace {
             branches: Branches::default(),
             usage: UsageState::default(),
             minute: Minute::default(),
+            attention: Attention::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -276,6 +283,7 @@ impl Workspace {
         });
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             this.hold_toasts(!window.is_window_active(), cx);
+            this.focus_changed(window.is_window_active(), cx);
         });
         self.watching_window = vec![appearance, visibility, bounds, activation];
         let entity = cx.weak_entity();
@@ -513,6 +521,7 @@ impl Workspace {
             Overlay::Confirm(_) | Overlay::Help | Overlay::Menu(_) | Overlay::Usage => {
                 self.overlay_focus.clone()
             }
+            Overlay::Inbox(_) => self.overlay_focus.clone(),
         };
         self.present(&overlay, cx);
         self.overlay = Some(overlay);
@@ -749,6 +758,8 @@ impl Workspace {
             .on_action(cx.listener(Self::yes))
             .on_action(cx.listener(Self::no))
             .on_action(cx.listener(Self::toggle_worktree))
+            .on_action(cx.listener(Self::show_inbox))
+            .on_action(cx.listener(Self::mark_all_read))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
                     cx.stop_propagation();

@@ -17,6 +17,7 @@ mod forms;
 #[allow(dead_code)]
 mod fx;
 mod help;
+mod inbox;
 pub mod locked;
 mod marks;
 mod menu;

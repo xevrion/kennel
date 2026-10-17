@@ -1,0 +1,422 @@
+use std::time::{Instant, SystemTime};
+
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::controls::{
+    TOOLTIP_DELAY, Tone, accent_bar, badge, divider, empty_state, hint, icon, icon_button,
+    section_label, tooltip,
+};
+use super::marks::{self, Shape};
+use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_footer};
+use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, H_SECTION, INSET_X, R_SM, S2, S4, S8};
+use super::style::{Type, TypeExt};
+use super::theme::{self, Tokens};
+use super::workspace::{Overlay, Workspace};
+use crate::actions::{MarkAllRead, ShowInbox};
+use crate::attention::{Event, What, ago};
+use crate::clock::clock;
+
+const ROW: f32 = H_LIST_ROW;
+// Rows in view before the list scrolls.
+const MAX_ROWS: f32 = 10.;
+// The age column at a row's right end, wide enough for "1h 5m".
+const AGE: f32 = 48.;
+const INBOX_ICON: &str = "icons/inbox.svg";
+
+// alt+i: every finish, question, failure and exit across tabs, unread
+// first, each newest first. Kept in memory only (attention.rs).
+pub struct Inbox {
+    // Among the listed events.
+    selected: usize,
+    scroll: ScrollHandle,
+}
+
+impl Inbox {
+    fn new() -> Inbox {
+        Inbox {
+            selected: 0,
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    // Up and down keep the selected event in view; the pointer only
+    // selects what it is over, which is in view already.
+    pub fn step(&mut self, step: isize, unread: usize, total: usize) {
+        let last = total.saturating_sub(1) as isize;
+        self.selected = (self.selected as isize + step).clamp(0, last.max(0)) as usize;
+        let lines = lines(unread, total);
+        // A heading right above the first event comes into view with it.
+        match lines.iter().position(|l| *l == Line::Event(self.selected)) {
+            Some(1) => self.scroll.scroll_to_item(0),
+            Some(at) => self.scroll.scroll_to_item(at),
+            None => {}
+        }
+    }
+}
+
+// The list's lines: section headings and events, by their place among the
+// listed events.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Line {
+    Heading(&'static str),
+    Event(usize),
+}
+
+// "new" over the unread events and "earlier" over the rest, each only when
+// it has any.
+fn lines(unread: usize, total: usize) -> Vec<Line> {
+    let mut lines = Vec::new();
+    if unread > 0 {
+        lines.push(Line::Heading("new"));
+        lines.extend((0..unread).map(Line::Event));
+    }
+    if total > unread {
+        lines.push(Line::Heading("earlier"));
+        lines.extend((unread..total).map(Line::Event));
+    }
+    lines
+}
+
+impl Workspace {
+    // alt+i opens it, and closes it again.
+    pub(super) fn show_inbox(
+        &mut self,
+        _: &ShowInbox,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match &self.overlay {
+            Some(Overlay::Inbox(_)) => self.close_overlay(window, cx),
+            None => self.open_inbox(window, cx),
+            Some(_) => {}
+        }
+    }
+
+    pub(super) fn open_inbox(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_overlay(Overlay::Inbox(Inbox::new()), window, cx);
+    }
+
+    pub(super) fn mark_all_read(
+        &mut self,
+        _: &MarkAllRead,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(Overlay::Inbox(inbox)) = &mut self.overlay {
+            self.attention.read_all();
+            inbox.selected = 0;
+            cx.notify();
+        }
+    }
+
+    // Goes to the selected event's tab, ringing its row like the switcher.
+    pub(super) fn submit_inbox(
+        &mut self,
+        inbox: Inbox,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tab = self.attention.listed().get(inbox.selected).map(|e| e.tab);
+        let Some((id, index)) = tab.and_then(|id| Some((id, self.kennel.index_of(id)?))) else {
+            self.overlay = Some(Overlay::Inbox(inbox));
+            return;
+        };
+        self.close_overlay(window, cx);
+        self.show(index, window, cx);
+        // Already on it, show changes nothing, but you have looked now.
+        self.attention.seen_tab(id);
+        self.fx.locate = Some((id, Instant::now()));
+    }
+
+    pub(super) fn render_inbox(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme::tokens(cx).clone();
+        let Some(Overlay::Inbox(inbox)) = &mut self.overlay else {
+            return Empty.into_any_element();
+        };
+        let listed = self.attention.listed();
+        let unread = self.attention.unread();
+        let total = listed.len();
+        inbox.selected = inbox.selected.min(total.saturating_sub(1));
+        let selected = inbox.selected;
+        let scroll = inbox.scroll.clone();
+        let lines = lines(unread, total);
+        let new = (unread > 0).then(|| badge(format!("{unread} new"), Tone::Accent, &t));
+        let header = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(MARK_GAP))
+            .h(px(H_SEARCH))
+            .pl(px(16.))
+            .pr(px(ROW_X))
+            .child(icon(INBOX_ICON, 16., t.text_muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Title)
+                    .child("inbox"),
+            )
+            .children(new);
+        let body = if total == 0 {
+            let empty = empty_state(
+                INBOX_ICON,
+                "nothing yet",
+                "finishes, questions and exits from your tabs show up here",
+                &t,
+            );
+            palette_empty(empty, &t)
+        } else {
+            let now = Instant::now();
+            let wall_now = SystemTime::now();
+            let height = lines
+                .iter()
+                .map(|l| match l {
+                    Line::Heading(_) => H_SECTION,
+                    Line::Event(_) => ROW,
+                })
+                .sum::<f32>()
+                .min(ROW * MAX_ROWS + H_SECTION);
+            let rows: Vec<AnyElement> = lines
+                .iter()
+                .filter_map(|line| match *line {
+                    Line::Heading(text) => Some(section_label(text, &t).into_any_element()),
+                    Line::Event(ix) => {
+                        let event = listed.get(ix)?;
+                        let look = (ix == selected, now, wall_now);
+                        Some(self.inbox_row(ix, event, look, &t, cx))
+                    }
+                })
+                .collect();
+            div().flex_none().child(divider(false, &t)).child(
+                div()
+                    .relative()
+                    .p(px(LIST_PAD))
+                    .child(
+                        div()
+                            .id("inbox-list")
+                            .flex()
+                            .flex_col()
+                            .h(px(height))
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .children(rows),
+                    )
+                    .vertical_scrollbar(&scroll),
+            )
+        };
+        let tally = match (unread, total) {
+            (0, 0) => String::new(),
+            (0, n) => format!("nothing new · {n} earlier"),
+            (u, n) if u == n => format!("{u} new"),
+            (u, n) => format!("{u} new · {} earlier", n - u),
+        };
+        let hints = (total > 0)
+            .then(|| hint("enter", "go to tab", &t))
+            .into_iter()
+            .chain((unread > 0).then(|| hint("r", "mark all read", &t)))
+            .chain([hint("esc", "close", &t)])
+            .map(IntoElement::into_any_element);
+        div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(header)
+            .child(body)
+            .child(palette_footer(tally, hints, &t))
+            .into_any_element()
+    }
+
+    // The kind's glyph, the tab's name (in 600 while unread) and what
+    // happened, and how long ago, with the time of day in a tooltip.
+    fn inbox_row(
+        &self,
+        ix: usize,
+        event: &Event,
+        (selected, now, wall_now): (bool, Instant, SystemTime),
+        t: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let name = self
+            .kennel
+            .by_id(event.tab)
+            .map(|tab| tab.name())
+            .unwrap_or_default();
+        let weight = if event.read {
+            FontWeight::NORMAL
+        } else {
+            FontWeight::SEMIBOLD
+        };
+        let said = if event.read {
+            t.text_muted
+        } else {
+            t.text_secondary
+        };
+        let age = ago(now.saturating_duration_since(event.at));
+        let at = format!("at {}", clock(event.wall, wall_now));
+        div()
+            .id(("inbox", ix))
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(MARK_GAP))
+            .w_full()
+            .h(px(ROW))
+            .px(px(INSET_X))
+            .rounded(px(R_SM))
+            .cursor_pointer()
+            .when(selected, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .w(px(MARK))
+                    .child(glyph(event.what, t)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_baseline()
+                    .gap(px(S8))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .typ(Type::Body)
+                            .font_weight(weight)
+                            .text_color(t.text_primary)
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .typ(Type::Small)
+                            .text_color(said)
+                            .child(event.what.label()),
+                    ),
+            )
+            .child(
+                div()
+                    .id(("inbox-age", ix))
+                    .flex()
+                    .flex_none()
+                    .justify_end()
+                    .w(px(AGE))
+                    .typ(Type::Mono)
+                    .text_color(t.text_muted)
+                    .tooltip(tooltip(at, None))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .child(age),
+            )
+            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                if let Some(Overlay::Inbox(inbox)) = &mut this.overlay
+                    && inbox.selected != ix
+                {
+                    inbox.selected = ix;
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(Overlay::Inbox(mut inbox)) = this.overlay.take() {
+                    inbox.selected = ix;
+                    this.submit_inbox(inbox, window, cx);
+                }
+            }))
+            .into_any_element()
+    }
+
+    // In the sidebar's header: the inbox, with how many events are new in
+    // the accent's text color beside it while there are any.
+    pub(super) fn render_inbox_button(&self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
+        let unread = self.attention.unread();
+        let open = cx.listener(|this, _, window, cx| {
+            if this.overlay.is_none() {
+                this.open_inbox(window, cx);
+            }
+        });
+        if unread == 0 {
+            return icon_button("sidebar-inbox", INBOX_ICON, t)
+                .tooltip(tooltip("inbox", Some("alt+i")))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(open)
+                .into_any_element();
+        }
+        let (hover, pressed) = (t.hover, t.pressed);
+        let what = match unread {
+            1 => "1 new in the inbox".to_string(),
+            n => format!("{n} new in the inbox"),
+        };
+        div()
+            .id("sidebar-inbox")
+            .flex()
+            .flex_none()
+            .p(px(S2))
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .tooltip(tooltip(what, Some("alt+i")))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(open)
+            .group("sidebar-inbox")
+            .child(
+                div()
+                    .id("face")
+                    .flex()
+                    .items_center()
+                    .gap(px(S4))
+                    .h(px(H_ICON_BUTTON))
+                    .px(px(5.))
+                    .rounded(px(R_SM))
+                    .text_color(t.accent_text)
+                    .group_hover("sidebar-inbox", move |s| s.bg(hover))
+                    .group_active("sidebar-inbox", move |s| s.bg(pressed))
+                    .child(icon(INBOX_ICON, 14., t.accent_text))
+                    .child(div().typ(Type::MonoSmall).child(unread.to_string())),
+            )
+            .into_any_element()
+    }
+}
+
+// The same vocabulary as the sidebar: the waiting ring, the exit crosses,
+// the asleep ring; a finish gets a check.
+fn glyph(what: What, t: &Tokens) -> AnyElement {
+    match what {
+        What::Finished => icon("icons/check.svg", 12., t.ok).into_any_element(),
+        What::Waiting => marks::status(Shape::Waiting, t),
+        What::Failed => marks::status(Shape::Exited, t),
+        What::Exited(0) => marks::status(Shape::Ended, t),
+        What::Exited(_) => marks::status(Shape::Exited, t),
+        What::Slept => marks::status(Shape::Sleeping, t),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Line, lines};
+
+    #[test]
+    fn new_and_earlier_head_their_events() {
+        assert!(lines(0, 0).is_empty());
+        assert_eq!(
+            lines(1, 3),
+            [
+                Line::Heading("new"),
+                Line::Event(0),
+                Line::Heading("earlier"),
+                Line::Event(1),
+                Line::Event(2)
+            ]
+        );
+        assert_eq!(
+            lines(2, 2),
+            [Line::Heading("new"), Line::Event(0), Line::Event(1)]
+        );
+        assert_eq!(lines(0, 1), [Line::Heading("earlier"), Line::Event(0)]);
+    }
+}

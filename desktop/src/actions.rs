@@ -22,6 +22,8 @@ pub const ENV: &str = "Env";
 // The new tab dialog, where alt+b turns "in a new worktree" on and off. No
 // terminal has focus while it is open, so the key is free to take.
 pub const NEW_TAB: &str = "NewTab";
+// The inbox, which has no text field, so r is free to mark everything read.
+pub const INBOX: &str = "Inbox";
 
 gpui_kit::actions!(
     kennel,
@@ -52,8 +54,11 @@ gpui_kit::actions!(
         ZoomOut,
         ZoomReset,
         ShowUsage,
+        ShowInbox,
     ]
 );
+
+gpui_kit::actions!(inbox, [MarkAllRead]);
 
 gpui_kit::actions!(
     overlay,
@@ -119,6 +124,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-=", ZoomIn, root),
         KeyBinding::new("ctrl--", ZoomOut, root),
         KeyBinding::new("ctrl-0", ZoomReset, root),
+        // What happened in the other tabs: i for inbox.
+        KeyBinding::new("alt-i", ShowInbox, root),
     ]);
     cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), SelectTab(n - 1), root)));
     cx.bind_keys([
@@ -140,6 +147,7 @@ pub fn bind(cx: &mut App) {
     ]);
     cx.bind_keys([KeyBinding::new("ctrl-s", Submit, Some(ENV))]);
     cx.bind_keys([KeyBinding::new("alt-b", ToggleWorktree, Some(NEW_TAB))]);
+    cx.bind_keys([KeyBinding::new("r", MarkAllRead, Some(INBOX))]);
     cx.bind_keys([
         KeyBinding::new("left", Prev, Some(MENU)),
         KeyBinding::new("right", Next, Some(MENU)),

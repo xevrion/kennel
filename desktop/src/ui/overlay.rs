@@ -12,7 +12,7 @@ use super::fx::Presence;
 use super::style::{H_SEARCH, INSET_X, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
-use crate::actions::{CONFIRM, NEW_TAB, OVERLAY};
+use crate::actions::{CONFIRM, INBOX, NEW_TAB, OVERLAY};
 
 // Every modal keeps this far from the window's sides, and is never narrower
 // than MIN_WIDTH unless the window is.
@@ -49,6 +49,7 @@ enum Kind {
     Agent,
     Env,
     Usage,
+    Inbox,
 }
 
 // How an overlay comes and goes.
@@ -85,12 +86,13 @@ impl Kind {
             Overlay::Agent(_) => Kind::Agent,
             Overlay::Env(_) => Kind::Env,
             Overlay::Usage => Kind::Usage,
+            Overlay::Inbox(_) => Kind::Inbox,
         }
     }
 
     fn pace(self) -> Pace {
         match self {
-            Kind::Picker | Kind::Switcher | Kind::Help => Pace::Instant,
+            Kind::Picker | Kind::Switcher | Kind::Help | Kind::Inbox => Pace::Instant,
             Kind::NewTab | Kind::Confirm | Kind::Settings | Kind::Agent | Kind::Env => Pace::Dialog,
             Kind::Menu | Kind::Usage => Pace::Popover,
         }
@@ -99,7 +101,7 @@ impl Kind {
     fn frame(self) -> Frame {
         let (width, top) = match self {
             Kind::Picker => (680., 0.12),
-            Kind::Switcher => (560., 0.12),
+            Kind::Switcher | Kind::Inbox => (560., 0.12),
             Kind::Help => (880., 0.1),
             Kind::NewTab => (520., 0.18),
             Kind::Confirm => (440., 0.22),
@@ -224,6 +226,7 @@ impl Workspace {
             Kind::Settings => self.render_settings(window, cx),
             Kind::Agent => self.render_agent_form(window, cx),
             Kind::Env => self.render_env_form(window, cx),
+            Kind::Inbox => self.render_inbox(cx),
             Kind::Menu | Kind::Usage => Empty.into_any_element(),
         }
     }
@@ -244,9 +247,13 @@ impl Workspace {
         let context = match kind {
             Kind::Confirm => format!("{OVERLAY} {CONFIRM}"),
             Kind::NewTab => format!("{OVERLAY} {NEW_TAB}"),
+            Kind::Inbox => format!("{OVERLAY} {INBOX}"),
             _ => OVERLAY.to_string(),
         };
-        let own_focus = matches!(kind, Kind::Confirm | Kind::Help | Kind::Settings);
+        let own_focus = matches!(
+            kind,
+            Kind::Confirm | Kind::Help | Kind::Settings | Kind::Inbox
+        );
         let top = size.height * frame.top;
         let room = size.height - top - px(BOTTOM);
         let presence = &self.fx.overlay;
