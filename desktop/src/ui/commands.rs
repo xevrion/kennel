@@ -496,8 +496,8 @@ impl Workspace {
             Some(Overlay::Switcher(switcher)) => switcher.step(step),
             Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel, &self.branches),
             Some(Overlay::Inbox(inbox)) => {
-                let total = self.attention.listed().len();
-                inbox.step(step, self.attention.unread(), total)
+                let listed = self.attention.listed();
+                inbox.step(step, &listed, self.attention.unread())
             }
             // The theme cards take the arrow keys themselves.
             Some(Overlay::Settings(_)) => return cx.propagate(),

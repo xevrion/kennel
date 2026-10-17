@@ -51,6 +51,9 @@ impl What {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
+    // Stays the event's own while others arrive and the list reorders, so
+    // the inbox's selection keeps pointing at the row you picked.
+    pub serial: u64,
     pub tab: u64,
     pub what: What,
     pub at: Instant,
@@ -67,6 +70,8 @@ pub struct Attention {
     events: VecDeque<Event>,
     // Since when the window has been out of focus, hidden or closed.
     away: Option<Instant>,
+    // The next event's serial.
+    next: u64,
 }
 
 impl Attention {
@@ -81,7 +86,10 @@ impl Attention {
         {
             self.events.remove(same);
         }
+        let serial = self.next;
+        self.next += 1;
         self.events.push_front(Event {
+            serial,
             tab,
             what,
             at,

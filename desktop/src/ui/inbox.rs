@@ -28,27 +28,58 @@ const INBOX_ICON: &str = "icons/inbox.svg";
 // alt+i: every finish, question, failure and exit across tabs, unread
 // first, each newest first. Kept in memory only (attention.rs).
 pub struct Inbox {
-    // Among the listed events.
-    selected: usize,
+    // The selected event by its serial, not its place: events arrive at the
+    // top while the inbox is open, and enter must still go where you chose.
+    // None until the first render picks the first row.
+    selected: Option<u64>,
+    // Its place when last seen, kept for when the event itself goes (moved
+    // up by a newer one like it, or its tab closed).
+    at: usize,
     scroll: ScrollHandle,
 }
 
 impl Inbox {
     fn new() -> Inbox {
         Inbox {
-            selected: 0,
+            selected: None,
+            at: 0,
             scroll: ScrollHandle::new(),
         }
     }
 
+    // The selected event's place among the listed ones. One that went is
+    // followed by whichever event now sits where it was.
+    fn index(&mut self, listed: &[&Event]) -> usize {
+        let found = self
+            .selected
+            .and_then(|serial| listed.iter().position(|e| e.serial == serial));
+        let ix = found.unwrap_or(self.at).min(listed.len().saturating_sub(1));
+        self.select(ix, listed);
+        ix
+    }
+
+    fn select(&mut self, ix: usize, listed: &[&Event]) {
+        self.at = ix;
+        self.selected = listed.get(ix).map(|e| e.serial);
+    }
+
+    // Back to the first row, scrolled to the top.
+    fn reset(&mut self) {
+        self.selected = None;
+        self.at = 0;
+        self.scroll.scroll_to_item(0);
+    }
+
     // Up and down keep the selected event in view; the pointer only
     // selects what it is over, which is in view already.
-    pub fn step(&mut self, step: isize, unread: usize, total: usize) {
+    pub fn step(&mut self, step: isize, listed: &[&Event], unread: usize) {
+        let total = listed.len();
         let last = total.saturating_sub(1) as isize;
-        self.selected = (self.selected as isize + step).clamp(0, last.max(0)) as usize;
+        let ix = (self.index(listed) as isize + step).clamp(0, last.max(0)) as usize;
+        self.select(ix, listed);
         let lines = lines(unread, total);
         // A heading right above the first event comes into view with it.
-        match lines.iter().position(|l| *l == Line::Event(self.selected)) {
+        match lines.iter().position(|l| *l == Line::Event(ix)) {
             Some(1) => self.scroll.scroll_to_item(0),
             Some(at) => self.scroll.scroll_to_item(at),
             None => {}
@@ -111,7 +142,7 @@ impl Workspace {
             for tab in &mut self.kennel.tabs {
                 tab.unseen = false;
             }
-            inbox.selected = 0;
+            inbox.reset();
             cx.notify();
         }
     }
@@ -119,11 +150,12 @@ impl Workspace {
     // Goes to the selected event's tab, ringing its row like the switcher.
     pub(super) fn submit_inbox(
         &mut self,
-        inbox: Inbox,
+        mut inbox: Inbox,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let tab = self.attention.listed().get(inbox.selected).map(|e| e.tab);
+        let listed = self.attention.listed();
+        let tab = listed.get(inbox.index(&listed)).map(|e| e.tab);
         let Some((id, index)) = tab.and_then(|id| Some((id, self.kennel.index_of(id)?))) else {
             self.overlay = Some(Overlay::Inbox(inbox));
             return;
@@ -143,8 +175,7 @@ impl Workspace {
         let listed = self.attention.listed();
         let unread = self.attention.unread();
         let total = listed.len();
-        inbox.selected = inbox.selected.min(total.saturating_sub(1));
-        let selected = inbox.selected;
+        let selected = inbox.index(&listed);
         let scroll = inbox.scroll.clone();
         let lines = lines(unread, total);
         let new = (unread > 0).then(|| badge(format!("{unread} new"), Tone::Accent, &t));
@@ -262,6 +293,7 @@ impl Workspace {
         };
         let age = ago(now.saturating_duration_since(event.at));
         let at = format!("at {}", clock(event.wall, wall_now));
+        let serial = event.serial;
         div()
             .id(("inbox", ix))
             .relative()
@@ -322,15 +354,15 @@ impl Workspace {
             )
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if let Some(Overlay::Inbox(inbox)) = &mut this.overlay
-                    && inbox.selected != ix
+                    && inbox.selected != Some(serial)
                 {
-                    inbox.selected = ix;
+                    inbox.selected = Some(serial);
                     cx.notify();
                 }
             }))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(Overlay::Inbox(mut inbox)) = this.overlay.take() {
-                    inbox.selected = ix;
+                    inbox.selected = Some(serial);
                     this.submit_inbox(inbox, window, cx);
                 }
             }))
@@ -403,7 +435,39 @@ fn glyph(what: What, t: &Tokens) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{Line, lines};
+    use super::{Inbox, Line, lines};
+    use crate::attention::{Event, What};
+    use std::time::{Instant, SystemTime};
+
+    fn event(serial: u64) -> Event {
+        Event {
+            serial,
+            tab: serial,
+            what: What::Finished,
+            at: Instant::now(),
+            wall: SystemTime::now(),
+            read: false,
+        }
+    }
+
+    #[test]
+    fn the_selection_stays_on_its_event_while_others_arrive() {
+        let (a, b, c, d) = (event(0), event(1), event(2), event(3));
+        let mut inbox = Inbox::new();
+        // Opened: the first row.
+        assert_eq!(inbox.index(&[&c, &b, &a]), 0);
+        inbox.step(1, &[&c, &b, &a], 3);
+        assert_eq!(inbox.selected, Some(1));
+        // A new event at the top pushes it down a row; it stays selected.
+        assert_eq!(inbox.index(&[&d, &c, &b, &a]), 2);
+        assert_eq!(inbox.selected, Some(1));
+        // Its event went: the one now in its place takes over.
+        assert_eq!(inbox.index(&[&d, &c, &a]), 2);
+        assert_eq!(inbox.selected, Some(0));
+        assert_eq!(inbox.index(&[&d]), 0);
+        assert_eq!(inbox.index(&[]), 0);
+        assert_eq!(inbox.selected, None);
+    }
 
     #[test]
     fn new_and_earlier_head_their_events() {
