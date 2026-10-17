@@ -10,18 +10,23 @@ use ksni::{Icon, MenuItem, Status, ToolTip, TrayMethods};
 use super::{Entry, TrayCommand, TrayModel, rgba};
 
 // Drawn for the pixel grid of each size by assets/tray/make.sh. The panel
-// picks the size closest to its own.
-const ICONS: [&[u8]; 4] = [
+// picks the size closest to its own; 44 and 48 px are 22 and 16 px panels at
+// 2x scale.
+const ICONS: [&[u8]; 6] = [
     include_bytes!("../../assets/tray/kennel-16.png"),
     include_bytes!("../../assets/tray/kennel-22.png"),
     include_bytes!("../../assets/tray/kennel-24.png"),
     include_bytes!("../../assets/tray/kennel-32.png"),
+    include_bytes!("../../assets/tray/kennel-44.png"),
+    include_bytes!("../../assets/tray/kennel-48.png"),
 ];
-const ATTENTION_ICONS: [&[u8]; 4] = [
+const ATTENTION_ICONS: [&[u8]; 6] = [
     include_bytes!("../../assets/tray/kennel-attention-16.png"),
     include_bytes!("../../assets/tray/kennel-attention-22.png"),
     include_bytes!("../../assets/tray/kennel-attention-24.png"),
     include_bytes!("../../assets/tray/kennel-attention-32.png"),
+    include_bytes!("../../assets/tray/kennel-attention-44.png"),
+    include_bytes!("../../assets/tray/kennel-attention-48.png"),
 ];
 
 pub struct Tray {
@@ -178,7 +183,10 @@ mod tests {
     fn every_bundled_icon_decodes_at_its_size() {
         for set in [&ICONS, &ATTENTION_ICONS] {
             let sizes: Vec<(i32, i32)> = pixmaps(set).iter().map(|i| (i.width, i.height)).collect();
-            assert_eq!(sizes, [(16, 16), (22, 22), (24, 24), (32, 32)]);
+            assert_eq!(
+                sizes,
+                [(16, 16), (22, 22), (24, 24), (32, 32), (44, 44), (48, 48)]
+            );
         }
     }
 
