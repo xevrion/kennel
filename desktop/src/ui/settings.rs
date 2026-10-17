@@ -152,7 +152,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::FontSize,
         section: Section::Appearance,
         label: "terminal font size",
-        description: "ctrl = bigger, ctrl - smaller, ctrl 0 resets",
+        description: "ctrl+= bigger, ctrl+- smaller, ctrl+0 resets",
         keywords: "zoom text font size bigger smaller",
     },
     Entry {
