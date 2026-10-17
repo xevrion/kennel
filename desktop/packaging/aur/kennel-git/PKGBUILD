@@ -1,8 +1,8 @@
 # Maintainer: Yash Bavadiya <krbavadiya11@gmail.com>
 #
-# Builds kennel desktop from the latest commit on main. The Rust version is
-# the one pinned in desktop/rust-toolchain.toml, which rustup installs in
-# prepare(); GPUI needs a newer Rust than some systems carry.
+# Builds kennel desktop from the latest commit on main, with Arch's rust or,
+# when rustup provides cargo, the version pinned in desktop/rust-toolchain.toml,
+# which prepare() installs.
 
 pkgname=kennel-git
 _pkgname=kennel
@@ -15,8 +15,6 @@ url="https://github.com/xevrion/kennel"
 license=('MIT' '0BSD' 'Apache-2.0' 'BSD-2-Clause' 'BSD-3-Clause' 'CC0-1.0' 'ISC' 'MPL-2.0'
     'Unicode-3.0' 'Zlib' 'OFL-1.1')
 depends=(
-    'fontconfig'
-    'freetype2'
     'gcc-libs'
     'glibc'
     'hicolor-icon-theme'
@@ -27,31 +25,33 @@ depends=(
     'vulkan-icd-loader'
     'wayland'
 )
-makedepends=('git' 'rustup' 'pkgconf')
+# fontconfig and freetype2 only for building: their -sys crates find them
+# with pkg-config, but the finished binary links neither.
+makedepends=('cargo' 'git' 'pkgconf' 'fontconfig' 'freetype2')
 provides=('kennel')
 conflicts=('kennel')
 options=('!lto' '!debug')
 source=("${_pkgname}::git+https://github.com/xevrion/kennel.git")
 sha256sums=('SKIP')
 
+# Version in Cargo.toml, then the count of every commit, so pkgver only goes
+# up, before and after tags alike.
 pkgver() {
     cd "${_pkgname}"
-    if git describe --tags --abbrev=0 >/dev/null 2>&1; then
-        git describe --long --tags --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
-    else
-        local version
-        version=$(grep -m1 '^version' desktop/Cargo.toml | cut -d'"' -f2)
-        printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
-    fi
+    printf '%s.r%s.g%s' "$(grep -m1 '^version' desktop/Cargo.toml | cut -d'"' -f2)" \
+        "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
 }
 
 prepare() {
     cd "${_pkgname}/desktop"
-    # The toolchain the repository pins, not the newest stable: rustup reads
-    # rust-toolchain.toml in this folder for every cargo call below.
-    local toolchain
-    toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
-    rustup toolchain install --profile minimal "$toolchain"
+    # With rustup, the toolchain the repository pins: rustup reads
+    # rust-toolchain.toml in this folder for every cargo call below. Arch's
+    # own rust package is newer than the pin and builds it as well.
+    if command -v rustup >/dev/null; then
+        local toolchain
+        toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+        rustup toolchain install --profile minimal "$toolchain"
+    fi
     cargo fetch --locked --target "$(rustc --print host-tuple)"
 }
 
