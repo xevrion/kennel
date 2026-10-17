@@ -49,8 +49,9 @@ pub const FOOTER: Pixels = px(44.);
 // move to its tooltip so the words never get cut.
 const JUMP_WORDS_FROM: Pixels = px(310.);
 const JUMP_KEYS_FROM: Pixels = DEFAULT_WIDTH;
-// Below this the header has room for the awake count's number only.
-const AWAKE_WORD_FROM: Pixels = px(232.);
+// Below this the header has room for the awake count's number only, and
+// the inbox's count shrinks to a dot.
+pub(super) const AWAKE_WORD_FROM: Pixels = px(232.);
 
 // The divider's drag payload; the root view resizes the sidebar as it moves.
 pub struct ResizeSidebar;

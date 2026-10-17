@@ -10,6 +10,7 @@ use super::controls::{
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_footer};
+use super::sidebar::AWAKE_WORD_FROM;
 use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, H_SECTION, INSET_X, R_SM, S2, S4, S8};
 use super::style::{Type, TypeExt};
 use super::theme::{self, Tokens};
@@ -370,7 +371,8 @@ impl Workspace {
     }
 
     // In the sidebar's header: the inbox, with how many events are new in
-    // the accent's text color beside it while there are any.
+    // the accent's text color beside it while there are any. A narrow
+    // sidebar has no room for the number, so a dot on the icon says it.
     pub(super) fn render_inbox_button(&self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let unread = self.attention.unread();
         let open = cx.listener(|this, _, window, cx| {
@@ -385,11 +387,29 @@ impl Workspace {
                 .on_click(open)
                 .into_any_element();
         }
-        let (hover, pressed) = (t.hover, t.pressed);
-        let what = match unread {
-            1 => "1 new in the inbox".to_string(),
-            n => format!("{n} new in the inbox"),
+        let what = format!("{unread} new in the inbox");
+        if self.sidebar.width < AWAKE_WORD_FROM {
+            // At the face's top right corner, clear of the tray's outline.
+            let dot = div()
+                .absolute()
+                .top(px(3.))
+                .right(px(3.))
+                .size(px(6.))
+                .rounded_full()
+                .bg(t.accent);
+            return icon_button("sidebar-inbox", INBOX_ICON, t)
+                .relative()
+                .child(dot)
+                .tooltip(tooltip(what, Some("alt+i")))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(open)
+                .into_any_element();
+        }
+        let count = match unread {
+            100.. => "99+".to_string(),
+            n => n.to_string(),
         };
+        let (hover, pressed) = (t.hover, t.pressed);
         div()
             .id("sidebar-inbox")
             .flex()
@@ -414,7 +434,7 @@ impl Workspace {
                     .group_hover("sidebar-inbox", move |s| s.bg(hover))
                     .group_active("sidebar-inbox", move |s| s.bg(pressed))
                     .child(icon(INBOX_ICON, 14., t.accent_text))
-                    .child(div().typ(Type::MonoSmall).child(unread.to_string())),
+                    .child(div().typ(Type::MonoSmall).child(count)),
             )
             .into_any_element()
     }
