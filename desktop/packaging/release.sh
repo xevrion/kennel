@@ -177,8 +177,13 @@ rm -f "$dist/$deb"
 
 # .rpm ------------------------------------------------------------------------
 # No %{dist} tag: one .rpm serves every rpm distro, not only the one that
-# built it.
-rpmbuild -bb --quiet \
+# built it. Like the tarball and .deb, it records the commit's time for the
+# build and every file, and no machine name, so rebuilding the same commit
+# with the same rpm gives the same .rpm.
+SOURCE_DATE_EPOCH=$mtime rpmbuild -bb --quiet \
+    --define "use_source_date_epoch_as_buildtime 1" \
+    --define "clamp_mtime_to_source_date_epoch 1" \
+    --define "_buildhost kennel" \
     --define "_topdir $work/rpmbuild" \
     --define "_sourcedir $dist" \
     --define "kennel_version $version" \

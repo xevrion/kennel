@@ -7,6 +7,9 @@
 # the ones GPUI opens at runtime are listed by hand below.
 
 %global debug_package %{nil}
+# package.sh stripped the binary already; stripping it again would change its
+# bytes, and the .rpm should carry the same binary as the tarball and .deb.
+%global __strip /bin/true
 # No /usr/lib/.build-id links: there is no debuginfo package to pair with.
 %global _build_id_links none
 %global tarball kennel-desktop-%{kennel_version}-linux-%{_arch}
