@@ -933,7 +933,7 @@ fn folder_use(dir: &Path, kennel: &Kennel, sessions: &[Session]) -> Option<Strin
 }
 
 // A field's label with what its keys do at the right.
-pub(super) fn label_row(text: &'static str, aside: Div, t: &Tokens) -> Div {
+fn label_row(text: &'static str, aside: Div, t: &Tokens) -> Div {
     div()
         .flex()
         .items_end()

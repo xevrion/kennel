@@ -6,8 +6,9 @@ use kennel::launch::{self, Launch};
 use kennel::provider::Provider;
 
 use super::controls::{bare_input, hint, input_frame};
-use super::new_tab::{NewTab, label_row};
-use super::style::{S16, Type, TypeExt};
+use super::forms::field_label;
+use super::new_tab::NewTab;
+use super::style::{S6, S16, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::FocusTask;
@@ -17,7 +18,7 @@ use crate::actions::FocusTask;
 // runs as usual and resumes as usual later, without it.
 
 pub fn input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
-    cx.new(|cx| InputState::new(window, cx).placeholder("what it starts on, right away"))
+    cx.new(|cx| InputState::new(window, cx).placeholder("first message, like fix the failing test"))
 }
 
 // Whether the program the dialog has picked takes a task.
@@ -85,7 +86,7 @@ pub(super) fn section(
     let usable = takes_task(&dialog.program);
     let focused = usable && dialog.task.focus_handle(cx).is_focused(window);
     let aside = if usable {
-        hint("alt+t", "optional", t)
+        hint("alt+t", "to jump here", t)
     } else {
         div()
             .typ(Type::Small)
@@ -100,10 +101,16 @@ pub(super) fn section(
                 .min_w_0()
                 .child(bare_input(&dialog.task, 13., 30.).disabled(!usable)),
         );
-    div()
+    // Greyed like the field, while the reason beside it stays readable.
+    let label = field_label("task, optional", t)
+        .mb_0()
+        .when(!usable, |el| el.opacity(0.5));
+    let row = div()
         .flex()
-        .flex_col()
-        .mt(px(S16))
-        .child(label_row("task", aside, t))
-        .child(field)
+        .items_end()
+        .justify_between()
+        .mb(px(S6))
+        .child(label)
+        .child(aside);
+    div().flex().flex_col().mt(px(S16)).child(row).child(field)
 }
