@@ -439,6 +439,9 @@ fn moved(galleries: &[Vec<&'static str>], columns: usize, at: &str, key: &str) -
 // A few things worth changing, each saved the moment it changes.
 impl Workspace {
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        // Every switch starts at rest: one flipped by its key while the sheet
+        // was closed would otherwise slide across as it opens.
+        self.fx.knobs.clear();
         let page = SettingsPage::new(window, cx);
         self.open_overlay(Overlay::Settings(page), window, cx);
     }
