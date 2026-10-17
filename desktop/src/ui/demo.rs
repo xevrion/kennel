@@ -490,7 +490,8 @@ impl Workspace {
                 {
                     tab.stop();
                     let id = tab.id;
-                    self.attend(id, crate::attention::What::Slept, cx);
+                    let idle = std::time::Duration::from_secs(3600);
+                    self.attend(id, crate::attention::What::Slept(idle), cx);
                 }
             }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),

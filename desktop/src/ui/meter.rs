@@ -195,7 +195,9 @@ impl Workspace {
         // Slept on the timer, they go in the inbox and the away summary.
         if !by_hand {
             for &id in &ids {
-                self.attend(id, What::Slept, cx);
+                let after = self.kennel.by_id(id).and_then(|t| t.slept.as_ref());
+                let idle = after.map_or(Duration::ZERO, |s| s.after);
+                self.attend(id, What::Slept(idle), cx);
             }
         }
         if by_hand && ids.is_empty() {

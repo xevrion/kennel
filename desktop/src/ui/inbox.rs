@@ -517,7 +517,7 @@ fn glyph(what: What, t: &Tokens) -> AnyElement {
         What::Failed => marks::status(Shape::Exited, t),
         What::Exited(0) => marks::status(Shape::Ended, t),
         What::Exited(_) => marks::status(Shape::Exited, t),
-        What::Slept => marks::status(Shape::Sleeping, t),
+        What::Slept(_) => marks::status(Shape::Sleeping, t),
     }
 }
 

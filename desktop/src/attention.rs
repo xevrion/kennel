@@ -25,8 +25,8 @@ pub enum What {
     Failed,
     // The program ended, with this exit code.
     Exited(u32),
-    // kennel put the tab to sleep for sitting idle.
-    Slept,
+    // kennel put the tab to sleep after sitting idle this long.
+    Slept(Duration),
 }
 
 impl What {
@@ -38,14 +38,15 @@ impl What {
             What::Failed => "couldn't start".into(),
             What::Exited(0) => "exited".into(),
             What::Exited(code) => format!("exited with code {code}"),
-            What::Slept => "slept for being idle".into(),
+            What::Slept(idle) if idle < MINUTE => "slept, idle".into(),
+            What::Slept(idle) => format!("slept after {} idle", ago(idle)),
         }
     }
 
     // A tab put to sleep is worth listing but asks nothing of you, so it
     // never counts as new.
     fn news(self) -> bool {
-        self != What::Slept
+        !matches!(self, What::Slept(_))
     }
 }
 
@@ -161,7 +162,7 @@ impl Attention {
         let finished = tabs(|w| w == What::Finished);
         let failed = tabs(|w| matches!(w, What::Failed) || matches!(w, What::Exited(c) if c != 0));
         let exited = tabs(|w| w == What::Exited(0));
-        let slept = tabs(|w| w == What::Slept);
+        let slept = tabs(|w| matches!(w, What::Slept(_)));
         let mut parts = Vec::new();
         if finished > 0 {
             parts.push(format!("{finished} finished"));
@@ -260,6 +261,13 @@ mod tests {
     }
 
     #[test]
+    fn a_slept_tab_says_after_how_long() {
+        assert_eq!(What::Slept(secs(3600)).label(), "slept after 1h idle");
+        assert_eq!(What::Slept(secs(30 * 60)).label(), "slept after 30m idle");
+        assert_eq!(What::Slept(secs(5)).label(), "slept, idle");
+    }
+
+    #[test]
     fn timers_say_waiting_or_how_long_it_works() {
         assert_eq!(
             timer(Activity::Blocked, secs(5)).as_deref(),
@@ -301,7 +309,7 @@ mod tests {
         a.record(1, What::Finished, false, at(t0, 1), wall);
         a.record(2, What::Waiting, true, at(t0, 2), wall);
         a.record(3, What::Exited(1), false, at(t0, 3), wall);
-        a.record(4, What::Slept, false, at(t0, 4), wall);
+        a.record(4, What::Slept(secs(3600)), false, at(t0, 4), wall);
         assert_eq!(a.unread(), 2);
         let order: Vec<u64> = a.listed().iter().map(|e| e.tab).collect();
         assert_eq!(order, [3, 1, 4, 2]);
@@ -385,8 +393,8 @@ mod tests {
         a.record(1, What::Finished, false, at(t0, 40), wall);
         a.record(2, What::Finished, false, at(t0, 50), wall);
         a.record(3, What::Exited(2), false, at(t0, 60), wall);
-        a.record(4, What::Slept, false, at(t0, 70), wall);
-        a.record(5, What::Slept, false, at(t0, 80), wall);
+        a.record(4, What::Slept(secs(3600)), false, at(t0, 70), wall);
+        a.record(5, What::Slept(secs(3600)), false, at(t0, 80), wall);
         let since = a.back(at(t0, 10 + 600)).unwrap();
         assert_eq!(since, at(t0, 10));
         assert_eq!(
