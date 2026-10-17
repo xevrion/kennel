@@ -227,6 +227,7 @@ impl Workspace {
                     });
                 })
                 .detach(),
+            "hide-asleep" => self.set_hide_asleep(true, false, cx),
             "hide-sidebar" => self.sidebar.pinned = Some(false),
             "show-sidebar" => self.sidebar.pinned = Some(true),
             "focus" => {

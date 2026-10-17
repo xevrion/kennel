@@ -466,6 +466,9 @@ impl Workspace {
                     .font_family(MONO)
                     .text_size(px(11.))
                     .text_color(t.text_muted)
+                    // Every tab in it sleeps out of sight: the count says
+                    // they are there, quieter.
+                    .when(self.kennel.folder_asleep(&folder.id), |el| el.opacity(0.45))
                     .group_hover(group, |s| s.invisible())
                     .child(tabs.len().to_string()),
             )

@@ -5,6 +5,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{TOOLTIP_DELAY, icon, icon_button, keys, tooltip};
+use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
 use super::theme::{self, MONO, Tokens};
 use super::workspace::{SidebarMode, Workspace};
@@ -25,6 +26,8 @@ pub const LIST_RIGHT: Pixels = px(10.);
 // The drop line's thickness.
 pub const LINE: Pixels = px(2.);
 const CUE: Pixels = px(24.);
+// The "3 asleep" line under the list while sleeping tabs are hidden.
+const ASLEEP: Pixels = px(24.);
 
 // The divider's drag payload; the root view resizes the sidebar as it moves.
 pub struct ResizeSidebar;
@@ -159,7 +162,8 @@ impl SidebarState {
 impl Workspace {
     // The list from top to bottom: each folder's header with its tabs under
     // it, then the tabs in no folder. A collapsed folder shows only the
-    // active tab, and a folder being dragged none.
+    // active tab, and a folder being dragged none. Hidden sleeping tabs
+    // have no row either.
     pub(super) fn rows(&self) -> Vec<Placed> {
         let k = &self.kennel;
         let lifted = match &self.sidebar.drag {
@@ -185,6 +189,7 @@ impl Workspace {
         rows.extend(
             (0..k.tabs.len())
                 .filter(|&i| k.tabs[i].spec.folder.is_none())
+                .filter(|&i| !k.hidden(i))
                 .map(Row::Tab),
         );
         let mut top = LIST_PAD;
@@ -228,6 +233,7 @@ impl Workspace {
             .iter()
             .any(|f| f.collapsed && !self.motion.shut.contains(&f.id));
         let response = (!calm).then_some(if folding { CLOSE } else { OPEN });
+        self.motion.show_asleep(k.hidden_asleep() > 0);
         let mut header: Option<(&str, f32)> = None;
         for placed in self.rows() {
             let top = f32::from(placed.top);
@@ -530,7 +536,17 @@ impl Workspace {
                 Row::Tab(_) => tabs.push(row),
             }
         }
-        let height = rows.last().map_or(LIST_PAD, Placed::bottom) + LIST_PAD;
+        let mut height = rows.last().map_or(LIST_PAD, Placed::bottom) + LIST_PAD;
+        // Under the last row as it is drawn, so it moves along while the
+        // rows glide.
+        let asleep = self.kennel.hidden_asleep();
+        let asleep = (asleep > 0).then(|| {
+            let top = rows.last().map_or(LIST_PAD, |p| {
+                p.bottom() + px(self.motion.rows.at(&self.key(p.row)).0) + ROW_GAP
+            });
+            height += ASLEEP + ROW_GAP;
+            self.render_asleep(asleep, top, &t, cx)
+        });
         let lifted = self.render_lifted(drop.as_ref(), cx);
         let content = div()
             .relative()
@@ -539,6 +555,7 @@ impl Workspace {
             .children(tabs)
             .children(active)
             .children(headers)
+            .children(asleep)
             .children(lifted);
         let track = |this: &mut Workspace, bounds: Bounds<Pixels>, y: Pixels| {
             let top = bounds.top() + this.sidebar.scroll.offset().y;
@@ -579,6 +596,46 @@ impl Workspace {
             .vertical_scrollbar(&self.sidebar.scroll)
             .when(above > 0, |el| el.child(more_cue(above, false, &t, cx)))
             .when(below > 0, |el| el.child(more_cue(below, true, &t, cx)))
+    }
+
+    // Quiet, with the sleeping tabs' own ring lined up under the rows' marks;
+    // a click brings them back.
+    fn render_asleep(
+        &self,
+        count: usize,
+        top: Pixels,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Stateful<Div> {
+        let hover = t.hover;
+        div()
+            .id("asleep")
+            .absolute()
+            .left(LIST_LEFT)
+            .right(LIST_RIGHT)
+            .top(top)
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .h(ASLEEP)
+            .pl(px(12.))
+            .rounded(px(6.))
+            .text_size(px(12.))
+            .text_color(t.text_muted)
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .when(self.motion.asleep.value < 1., |el| {
+                el.opacity(self.motion.asleep.value)
+            })
+            .tooltip(tooltip("show sleeping tabs", Some("alt+shift+h")))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.overlay.is_none() {
+                    this.set_hide_asleep(false, false, cx);
+                }
+            }))
+            .child(marks::status(Shape::Sleeping, t))
+            .child(format!("{count} asleep"))
     }
 
     // Worked out from the rows as they were drawn during the drag, before the

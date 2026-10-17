@@ -28,8 +28,9 @@ const FOLDERS: [(&str, &[&str]); 3] = [
     ("fold a folder open or shut", &["click its name"]),
 ];
 
-const VIEW: [(&str, &[&str]); 8] = [
+const VIEW: [(&str, &[&str]); 9] = [
     ("show or hide the sidebar", &["alt+s"]),
+    ("hide or show sleeping tabs", &["alt+shift+h"]),
     (
         "terminal font bigger, smaller, reset",
         &["ctrl+=", "ctrl+-", "ctrl+0"],

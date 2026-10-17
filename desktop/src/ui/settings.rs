@@ -103,6 +103,10 @@ impl Workspace {
         let agents_section = self.render_agents(&t, cx);
         let sidebar = switch("sidebar-switch", shown, &t)
             .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar(!shown, cx)));
+        let hide_asleep = self.kennel.hide_asleep;
+        let asleep = switch("asleep-switch", hide_asleep, &t).on_click(
+            cx.listener(move |this, _, _, cx| this.set_hide_asleep(!hide_asleep, false, cx)),
+        );
         let confirm = switch("confirm-switch", prefs.confirm_close, &t).on_click(cx.listener(
             |this, _, _, cx| {
                 this.prefs.confirm_close = !this.prefs.confirm_close;
@@ -160,6 +164,12 @@ impl Workspace {
                 "show the sidebar",
                 Some(muted("alt+s, or the button at its top", &t)),
                 sidebar.into_any_element(),
+                &t,
+            ))
+            .child(setting(
+                "hide sleeping tabs in the sidebar",
+                Some(muted("alt+shift+h. the tab you're on always shows", &t)),
+                asleep.into_any_element(),
                 &t,
             ))
             .child(setting(

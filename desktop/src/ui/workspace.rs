@@ -169,6 +169,7 @@ impl Workspace {
             _closed: closed,
             _quit: quit,
         };
+        workspace.kennel.hide_asleep = workspace.prefs.hide_asleep;
         workspace.attach(window, cx);
         if let Some(warning) = warning {
             let home = format!("{}/", workspace.kennel.home.display());
@@ -353,6 +354,7 @@ impl Workspace {
             sidebar: self.sidebar.pinned,
             window_width: self.window_size.width.into(),
             window_height: self.window_size.height.into(),
+            hide_asleep: self.kennel.hide_asleep,
             ..self.prefs.clone()
         };
         let _ = prefs::save(self.kennel.state_dir(), &prefs);
@@ -652,6 +654,7 @@ impl Workspace {
             .on_action(cx.listener(Self::wake_tab))
             .on_action(cx.listener(Self::close_tab))
             .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(cx.listener(Self::hide_sleeping))
             .on_action(cx.listener(Self::help))
             .on_action(cx.listener(Self::quit))
             .on_action(cx.listener(Self::close_window))

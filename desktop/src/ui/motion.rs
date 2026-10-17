@@ -153,6 +153,9 @@ pub struct Motion {
     // Folders whose tabs were hidden in the last layout: folded, or lifted
     // by a drag.
     pub shut: HashSet<String>,
+    // The "3 asleep" line under the list, 0 gone to 1 shown. It fades in
+    // like a new row and goes at once like one.
+    pub asleep: Spring,
     // What the sidebar was asked for last frame, see `slide`.
     pinned: Option<Option<bool>>,
     last: Option<Instant>,
@@ -175,6 +178,7 @@ impl Motion {
             rows: Flip::new(),
             chevrons: HashMap::new(),
             shut: HashSet::new(),
+            asleep: Spring::new(0.0, FADE, 1.0),
             pinned: None,
             last: None,
             slow: slow.unwrap_or(1.0),
@@ -193,6 +197,7 @@ impl Motion {
         self.last = Some(now);
         self.sidebar.step(dt);
         self.rows.step(dt);
+        self.asleep.step(dt);
         for chevron in self.chevrons.values_mut() {
             chevron.step(dt);
         }
@@ -202,6 +207,7 @@ impl Motion {
     pub fn moving(&mut self) -> bool {
         let moving = !self.sidebar.is_settled()
             || self.rows.moving()
+            || !self.asleep.is_settled()
             || self.chevrons.values().any(|c| !c.is_settled());
         if !moving {
             self.last = None;
@@ -240,6 +246,19 @@ impl Motion {
         }
         if response.is_none() || self.rows.still {
             chevron.snap();
+        }
+    }
+
+    // Called with the layout, before the rows finish: on the first layout
+    // the line is just there, like the rows.
+    pub fn show_asleep(&mut self, shown: bool) {
+        if !shown {
+            self.asleep = Spring::new(0.0, FADE, 1.0);
+            return;
+        }
+        self.asleep.set_target(1.0);
+        if self.rows.still {
+            self.asleep.snap();
         }
     }
 
@@ -372,6 +391,26 @@ mod tests {
         lay_out(&mut flip, &[(1, 4.0)], GO);
         lay_out(&mut flip, &[(1, 4.0), (2, 56.0)], GO);
         assert_eq!(flip.at(&2), (-EASE_IN, 0.0));
+    }
+
+    #[test]
+    fn the_asleep_line_fades_in_and_goes_at_once() {
+        let mut m = Motion::new(false);
+        // Already there when the list is first drawn.
+        m.show_asleep(true);
+        assert_eq!(m.asleep.value, 1.0);
+        m.rows.finish();
+        m.show_asleep(false);
+        assert_eq!(m.asleep.value, 0.0);
+        assert!(!m.moving());
+        // Back later, it fades in.
+        m.show_asleep(true);
+        assert!(m.moving());
+        assert_eq!(m.asleep.value, 0.0);
+        for _ in 0..60 {
+            m.asleep.step(1.0 / 60.0);
+        }
+        assert_eq!(m.asleep.value, 1.0);
     }
 
     #[test]

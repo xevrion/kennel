@@ -105,6 +105,8 @@ pub struct Prefs {
     // quit like alt+q.
     pub keep_running: bool,
     pub sleep_idle: SleepAfter,
+    // Whether sleeping and exited tabs leave the sidebar (alt+shift+h).
+    pub hide_asleep: bool,
 }
 
 impl Default for Prefs {
@@ -122,6 +124,7 @@ impl Default for Prefs {
             notify: true,
             keep_running: true,
             sleep_idle: SleepAfter::Never,
+            hide_asleep: false,
         }
     }
 }
@@ -167,6 +170,7 @@ mod tests {
             notify: false,
             keep_running: false,
             sleep_idle: SleepAfter::Hour,
+            hide_asleep: true,
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
@@ -180,6 +184,7 @@ mod tests {
         assert!(load(tmp.path()).notify);
         assert!(load(tmp.path()).keep_running);
         assert_eq!(load(tmp.path()).sleep_idle, SleepAfter::Never);
+        assert!(!load(tmp.path()).hide_asleep);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

@@ -52,6 +52,7 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 | `alt+w`, `ctrl+shift+w`, or middle-click the row | close the tab |
 | `ctrl+shift+t` | reopen the tab you closed last, into the same session |
 | `alt+s` | show or hide the sidebar |
+| `alt+shift+h`, or click "3 asleep" under the tabs | hide sleeping tabs in the sidebar, or show them again |
 | `shift+pgup` / `shift+pgdn`, or the wheel | scroll back |
 | `ctrl+shift+f` | find in the tab's scrollback: `enter` / `shift+enter` (or `up` / `down`) for the older / newer match, `esc` to close |
 | `ctrl+shift+c` / `ctrl+shift+v` | copy / paste |
@@ -103,6 +104,8 @@ A sleeping tab gives all of that back, and waking it resumes the same session. S
 - its processes could be read (if not, kennel doesn't guess), and a new codex tab has found its session id, so waking resumes that session and not your last one.
 
 A tab put to sleep this way says so on its card, for example "slept after 1 h idle, frees 810 MB".
+
+With many tabs asleep the sidebar gets long. `alt+shift+h` (or "hide sleeping tabs" in settings) takes sleeping and exited tabs out of it, and a quiet "3 asleep" under the last tab brings them back with a click. The tab you are on always keeps its row, a tab that couldn't start or that finished while you looked away stays too, and a folder whose tabs all sleep shows its count dimmed. `alt+j` / `alt+k` and `ctrl+1` … `ctrl+9` skip hidden tabs like they skip a folded folder's, and `ctrl+shift+k` still finds them. kennel remembers the choice in `desktop.json`.
 
 ## Numbers
 

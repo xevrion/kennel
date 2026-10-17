@@ -234,6 +234,9 @@ pub struct Kennel {
     // Tabs closed lately, newest first, from closed.json (see kennel::closed).
     pub closed: Vec<Closed>,
     pub active: usize,
+    // Sleeping and exited tabs have no row in the sidebar (alt+shift+h).
+    // A desktop setting, saved in desktop.json, not tabs.json.
+    pub hide_asleep: bool,
     pub home: PathBuf,
     pub default_dir: PathBuf,
     pub grid: GridSize,
@@ -256,6 +259,7 @@ impl Kennel {
             agents,
             closed,
             active: saved.active,
+            hide_asleep: false,
             home,
             default_dir,
             grid: GridSize::default(),
@@ -436,15 +440,47 @@ impl Kennel {
     }
 
     // A collapsed folder hides its tabs, except the active one: the tab you
-    // are looking at always has a row.
+    // are looking at always has a row. So does hiding sleeping tabs.
     pub fn hidden(&self, index: usize) -> bool {
-        index != self.active
-            && self.tabs[index]
-                .spec
-                .folder
-                .as_deref()
-                .and_then(|id| self.folder(id))
-                .is_some_and(|f| f.collapsed)
+        index != self.active && (self.folded(index) || self.hide_asleep && self.asleep(index))
+    }
+
+    fn folded(&self, index: usize) -> bool {
+        self.tabs[index]
+            .spec
+            .folder
+            .as_deref()
+            .and_then(|id| self.folder(id))
+            .is_some_and(|f| f.collapsed)
+    }
+
+    // What hiding sleeping tabs takes out of the sidebar: tabs that sleep or
+    // exited. A tab that failed to start says what to do about it, and one
+    // that finished while you looked away is still news, so both stay.
+    pub fn asleep(&self, index: usize) -> bool {
+        let tab = &self.tabs[index];
+        matches!(tab.status, Status::Sleeping | Status::Exited { .. }) && !tab.unseen
+    }
+
+    // How many rows hiding sleeping tabs takes away right now; tabs in a
+    // folded folder are out of sight anyway and don't count.
+    pub fn hidden_asleep(&self) -> usize {
+        if !self.hide_asleep {
+            return 0;
+        }
+        (0..self.tabs.len())
+            .filter(|&i| i != self.active && !self.folded(i) && self.asleep(i))
+            .count()
+    }
+
+    // A folder with tabs, every one of them hidden for sleeping.
+    pub fn folder_asleep(&self, id: &str) -> bool {
+        let mut tabs = (0..self.tabs.len())
+            .filter(|&i| self.tabs[i].spec.folder.as_deref() == Some(id))
+            .peekable();
+        self.hide_asleep
+            && tabs.peek().is_some()
+            && tabs.all(|i| i != self.active && self.asleep(i))
     }
 
     fn visible(&self) -> Vec<usize> {
@@ -1111,6 +1147,50 @@ mod tests {
         k.focus(0);
         assert!(!k.hidden(0) && k.hidden(1));
         assert_eq!(k.neighbor(1), Some(2));
+    }
+
+    #[test]
+    fn hiding_sleeping_tabs_keeps_the_active_one_and_the_news() {
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        let work = k.new_folder("work");
+        k.place(id_of(&k, "a"), Some(work.clone()), None);
+        k.focus(1);
+        // Nothing is hidden until asked, and asking hides every sleeping
+        // tab but the one you're on.
+        assert_eq!(k.hidden_asleep(), 0);
+        assert!(!k.folder_asleep(&work));
+        k.hide_asleep = true;
+        assert_eq!(
+            (0..4).map(|i| k.hidden(i)).collect::<Vec<_>>(),
+            [true, false, true, true]
+        );
+        assert_eq!(k.hidden_asleep(), 3);
+        assert!(k.folder_asleep(&work));
+        // alt+j and ctrl+1 skip them like they skip a folded folder.
+        assert_eq!(k.neighbor(1), None);
+        assert_eq!(k.nth_visible(0, false), Some(1));
+        // A failed start and an unseen finish keep their rows.
+        k.tabs[2].status = Status::Failed("gone".into());
+        k.tabs[3].status = Status::Exited {
+            code: 0,
+            last_lines: Vec::new(),
+        };
+        k.tabs[3].unseen = true;
+        assert!(!k.hidden(2) && !k.hidden(3));
+        assert_eq!(k.hidden_asleep(), 1);
+        assert_eq!(k.neighbor(1), Some(2));
+        // A folded folder's tabs are out of sight already: not counted, and
+        // an empty folder is not asleep.
+        k.toggle_folder(&work);
+        assert_eq!(k.hidden_asleep(), 0);
+        assert!(k.hidden(0));
+        let empty = k.new_folder("empty");
+        assert!(!k.folder_asleep(&empty));
+        // Going to a hidden tab shows it again, and its folder wakes up.
+        k.toggle_folder(&work);
+        k.focus(0);
+        assert!(!k.hidden(0) && k.hidden(1));
+        assert!(!k.folder_asleep(&work));
     }
 
     #[test]

@@ -360,6 +360,33 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn hide_sleeping(
+        &mut self,
+        _: &HideSleeping,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.idle() {
+            self.set_hide_asleep(!self.kennel.hide_asleep, true, cx);
+        }
+    }
+
+    // The rows glide away or ease back in; the toast says what happened,
+    // since with every tab awake nothing on screen changes.
+    pub(super) fn set_hide_asleep(&mut self, hide: bool, say: bool, cx: &mut Context<Workspace>) {
+        self.kennel.hide_asleep = hide;
+        self.save_prefs();
+        if say {
+            let text = if hide {
+                "sleeping tabs hidden. alt+shift+h shows them"
+            } else {
+                "sleeping tabs shown"
+            };
+            self.toast(text.into(), false, cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn help(&mut self, _: &Help, window: &mut Window, cx: &mut Context<Workspace>) {
         if self.idle() {
             self.open_overlay(Overlay::Help, window, cx);
