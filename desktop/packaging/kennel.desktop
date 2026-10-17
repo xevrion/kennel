@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=kennel
+GenericName=Agent Terminal
+Comment=Named tabs for your Claude Code, Codex and shell sessions
+Exec=kennel-desktop
+Icon=kennel
+Terminal=false
+Categories=Development;TerminalEmulator;
+Keywords=claude;codex;terminal;agent;sessions;
+StartupWMClass=kennel
+StartupNotify=true

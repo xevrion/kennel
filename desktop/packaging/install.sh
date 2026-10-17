@@ -44,24 +44,18 @@ if [ -f "$icons/index.theme" ] && command -v gtk-update-icon-cache >/dev/null; t
     gtk-update-icon-cache -q -t "$icons" 2>/dev/null || true
 fi
 
-# Full paths for both: launchers often don't have ~/.local/bin on PATH, and a
-# shell that read the icon theme before kennel was installed (Qt ones like
-# Noctalia keep it from startup) can't find a new icon by name.
+# The same entry the .deb, .rpm and AUR packages install, with full paths for
+# Exec and Icon: launchers often don't have ~/.local/bin on PATH, and a shell
+# that read the icon theme before kennel was installed (Qt ones like Noctalia
+# keep it from startup) can't find a new icon by name. The file keeps the
+# name kennel.desktop, which matches the window's app_id.
 mkdir -p "$data/applications"
-cat >"$data/applications/kennel.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=kennel
-GenericName=Agent Terminal
-Comment=Named tabs for your Claude Code, Codex and shell sessions
-Exec=$bin_dir/kennel-desktop
-Icon=$icons/256x256/apps/kennel.png
-Terminal=false
-Categories=Development;TerminalEmulator;
-Keywords=claude;codex;terminal;agent;sessions;
-StartupWMClass=kennel
-StartupNotify=true
-EOF
+sed -e "s|^Exec=.*|Exec=$bin_dir/kennel-desktop|" \
+    -e "s|^Icon=.*|Icon=$icons/256x256/apps/kennel.png|" \
+    "$here/kennel.desktop" >"$data/applications/kennel.desktop"
+# AppStream metadata, so software centers can show what kennel is.
+install -Dm644 "$here/io.github.xevrion.kennel.metainfo.xml" \
+    "$data/metainfo/io.github.xevrion.kennel.metainfo.xml"
 if command -v update-desktop-database >/dev/null; then
     update-desktop-database -q "$data/applications" 2>/dev/null || true
 fi
