@@ -65,7 +65,15 @@ Everything else goes to the program in the tab. Right-click a tab for its menu, 
 
 Closing a tab never deletes its session, so it can come back: `ctrl+shift+t` reopens the tab you closed last exactly as it was, with its name, folder and path, resuming the same session (`claude --resume <id>`, `codex resume <id>`), and pressing it again goes further back. The picker (`alt+g`) lists the last 20 closed tabs under "recently closed", shells and other agents included. A tab whose session is open again by then is switched to instead of opened twice, and opening its session another way takes it off the list. The list lives in `closed.json` next to `tabs.json`.
 
-In the new tab dialog, `up` / `down` pick what the tab runs. In the folder environment dialog `enter` starts a new line and `ctrl+s` saves; in the add-agent form `tab` moves to the next field.
+In the new tab dialog, `up` / `down` pick what the tab runs and `alt+b` turns "in a new worktree" on or off (see below). In the folder environment dialog `enter` starts a new line and `ctrl+s` saves; in the add-agent form `tab` moves to the next field.
+
+## Git branches and worktrees
+
+A tab whose folder is in a git checkout shows its branch on the second line of its row, before the path, and the path gives way when the sidebar is narrow. A detached checkout shows the commit's short sha. kennel reads the branch from the files git keeps (`.git/HEAD`, and for a worktree the folder its `.git` file points to) without running git, every few seconds while the window shows and when you switch tabs, so a `git switch` in a terminal shows up shortly after.
+
+To give a tab a checkout of its own, open the new tab dialog on a folder inside a git checkout and tick "in a new worktree" (`alt+b`). Name the branch or keep the short name it suggests. kennel runs `git worktree add -b BRANCH PATH HEAD` in that folder, so the new branch starts from whatever the folder has checked out; uncommitted changes stay where they are. The worktree goes in a folder beside the clone named after it, `~/Coding/api.worktrees/fix-login` for branch `fix/login` of `~/Coding/api`: outside the clone, so its `git status` stays clean, and easy to find. A worktree made from a worktree goes beside the clone too. The tab starts in the same subfolder you picked, and if git refuses (the branch exists, the folder isn't there), its message shows under the branch field. "new tab in a worktree of this folder" in a tab's menu opens the dialog the same way, running what that tab runs.
+
+kennel never deletes a worktree by itself: closing its tab leaves it on disk. For a tab in a worktree, "remove worktree..." in its menu runs `git worktree remove` after asking. git refuses while anything in it is modified or untracked, and kennel shows its message; the branch stays. It is greyed out while a tab in that worktree is running. Tabs in a removed worktree stay in the sidebar, and say so when they can't start.
 
 ## Other coding agents
 
