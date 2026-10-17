@@ -2,7 +2,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{chord, hint, keycap, section_label};
-use super::style::{INSET_X, S2, S6, S8, S12, S16, S20, S32, Type, TypeExt};
+use super::style::{INSET_X, S2, S4, S6, S8, S12, S16, S20, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 
@@ -55,13 +55,14 @@ const MOUSE: [&str; 4] = [
     "drag a tab onto a folder to put it there",
     "click a folder's name to fold it open or shut",
     "drop files on a tab to paste their paths",
-    "shift+drag selects text when the app uses the mouse",
+    "hold shift to select text in an app that uses the mouse",
 ];
 
 // Below this window width the two columns stack and the sheet scrolls.
 const TWO_COLUMNS: f32 = 760.;
 const ROW: f32 = 26.;
-// The fade over the bottom of the stacked sheet, hinting at more below.
+// The fade over the bottom of the sheet, hinting at more below when the
+// window is too short for it.
 const FADE: f32 = 16.;
 
 impl Workspace {
@@ -111,16 +112,19 @@ impl Workspace {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .pb(px(FADE))
             .map(|el| {
                 if wide {
                     el.gap(px(S32))
                 } else {
-                    el.flex_col().gap(px(S16)).pb(px(FADE))
+                    el.flex_col().gap(px(S16))
                 }
             })
             .child(tabs)
             .child(rest);
         let surface = t.bg_elevated;
+        // Side by side the sheet keeps 20 px under it, the fade's 16 and
+        // these 4; stacked, the list runs to the surface's edge.
         div()
             .relative()
             .flex()
@@ -128,25 +132,23 @@ impl Workspace {
             .min_h_0()
             .gap(px(S16))
             .pt(px(S20))
-            .pb(px(if wide { S20 } else { 0. }))
+            .pb(px(if wide { S4 } else { 0. }))
             .px(px(S12))
             .child(title)
             .child(body)
-            .when(!wide, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .h(px(FADE))
-                        .bg(linear_gradient(
-                            180.,
-                            linear_color_stop(surface.opacity(0.), 0.),
-                            linear_color_stop(surface, 1.),
-                        )),
-                )
-            })
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(px(FADE))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(surface.opacity(0.), 0.),
+                        linear_color_stop(surface, 1.),
+                    )),
+            )
             .into_any_element()
     }
 }
@@ -205,9 +207,15 @@ fn mouse(t: &Tokens) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(S2))
-        .px(px(INSET_X))
-        .typ(Type::Small)
-        .text_color(t.text_muted)
-        .children(MOUSE)
+        .child(section_label("mouse", t))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(S2))
+                .px(px(INSET_X))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .children(MOUSE),
+        )
 }
