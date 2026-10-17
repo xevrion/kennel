@@ -8,14 +8,14 @@ use kennel::agents::{self, Agent, Program};
 use kennel::paths::tilde;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, empty_state, focus_ring, hint,
-    icon, icon_button, input_frame, row, section_label, segment, segmented, switch, tooltip,
+    Kind, Size, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state, focus_ring,
+    hint, icon, icon_button, input_frame, row, section_label, segment, segmented, step_button,
+    switch, tooltip,
 };
 use super::marks;
 use super::palettes::{self, PALETTES, Palette};
 use super::style::{
-    H_SEGMENT, H_SEGMENTED, H_SETTING_ROW, R_MD, R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16,
-    S24, Type, TypeExt,
+    H_SEGMENTED, H_SETTING_ROW, R_MD, R_SEGMENT, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Tokens};
@@ -1078,7 +1078,7 @@ impl Workspace {
             .border_1()
             .border_color(t.divider)
             .child(
-                step_button("font-smaller", assets::MINUS.into(), size > FONT_MIN, t).on_click(
+                step_button("font-smaller", assets::MINUS, size > FONT_MIN, t).on_click(
                     cx.listener(|this, _, _, cx| {
                         this.set_font_size(this.prefs.font_size() - 1., cx)
                     }),
@@ -1522,47 +1522,6 @@ fn theme_card(
         .when(cursor && !chosen, |el| el.child(focus_ring(R_MD, t)))
         .tooltip(tooltip(note, None))
         .tooltip_show_delay(TOOLTIP_DELAY)
-}
-
-// A small button in a row that wraps: a preset to add.
-fn chip(id: impl Into<ElementId>, label: String, mark: Option<Div>, t: &Tokens) -> Stateful<Div> {
-    let (hover, strong) = (t.hover, t.border_strong);
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(S6))
-        .h(px(28.))
-        .px(px(S10))
-        .rounded(px(R_SM))
-        .border_1()
-        .border_color(t.border)
-        .typ(Type::Small)
-        .text_color(t.text_secondary)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover).border_color(strong))
-        .children(mark)
-        .child(label)
-}
-
-fn step_button(id: &'static str, path: SharedString, enabled: bool, t: &Tokens) -> Stateful<Div> {
-    let hover = t.hover;
-    let color = if enabled {
-        t.text_secondary
-    } else {
-        t.text_disabled
-    };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(H_SEGMENT))
-        .rounded(px(R_SM))
-        .when(enabled, |el| {
-            el.cursor_pointer().hover(move |s| s.bg(hover))
-        })
-        .child(icon(path, 14., color))
 }
 
 #[cfg(test)]
