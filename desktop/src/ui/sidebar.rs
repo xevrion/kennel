@@ -485,6 +485,7 @@ impl Workspace {
             .bg(t.bg_chrome)
             .child(self.render_sidebar_header(&t, cx))
             .child(self.render_list(cx))
+            .children(self.render_corner(cx))
             .child(self.render_sidebar_footer(&t, cx));
         div()
             .flex()

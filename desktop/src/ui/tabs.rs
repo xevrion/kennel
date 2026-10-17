@@ -341,10 +341,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        self.onboarding_reopened();
         if let Some(index) = self.kennel.with_session(&session.id) {
             self.show(index, window, cx);
             return;
         }
+        let first = self.kennel.tabs.is_empty();
         let wanted = self.new_folder_for_tab();
         let spec = TabSpec {
             name: None,
@@ -366,6 +368,11 @@ impl Workspace {
         }
         self.start(index, false, window, cx);
         self.read_branches(cx);
+        // The first tab's row rings once, so the eye finds the sidebar that
+        // just came in with it.
+        if first && let Some(tab) = self.kennel.tab() {
+            self.fx.locate = Some((tab.id, Instant::now()));
+        }
     }
 
     fn report_blur(&self, cx: &App) {

@@ -137,6 +137,84 @@ impl SleepAfter {
     }
 }
 
+// Where the getting started list at the bottom of the sidebar stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ListState {
+    #[default]
+    Showing,
+    // Put away with its x; the key sheet and the settings bring it back.
+    Hidden,
+    // Every item ticked.
+    Finished,
+}
+
+// A state this version doesn't know reads as finished: the list never
+// shows up uninvited.
+fn lenient_list<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<ListState, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or(ListState::Finished))
+}
+
+// The one-time tips, by the ids `seen` keeps.
+pub const TIPS: [&str; 6] = [
+    "waiting", "finished", "asleep", "folders", "switcher", "sessions",
+];
+
+// What someone new to kennel has learned so far: the getting started list
+// and the one-time tips. Ids this version doesn't know are kept as they are.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Onboarding {
+    #[serde(deserialize_with = "lenient_list")]
+    pub list: ListState,
+    // Folded down to its header.
+    pub folded: bool,
+    // The list's items ticked off.
+    pub done: Vec<String>,
+    // Whether a one-time tip shows when something new happens.
+    pub tips: bool,
+    // The tips already shown.
+    pub seen: Vec<String>,
+}
+
+impl Default for Onboarding {
+    fn default() -> Onboarding {
+        Onboarding::fresh()
+    }
+}
+
+impl Onboarding {
+    // A brand-new install: the list shows and every tip is still to come.
+    pub fn fresh() -> Onboarding {
+        Onboarding {
+            list: ListState::Showing,
+            folded: false,
+            done: Vec::new(),
+            tips: true,
+            seen: Vec::new(),
+        }
+    }
+
+    // Someone who used kennel before this existed: no list and none of
+    // today's tips, though a tip added later still shows once.
+    pub fn veteran() -> Onboarding {
+        Onboarding {
+            list: ListState::Finished,
+            seen: TIPS.iter().map(|id| id.to_string()).collect(),
+            ..Onboarding::fresh()
+        }
+    }
+
+    pub fn is_done(&self, id: &str) -> bool {
+        self.done.iter().any(|d| d == id)
+    }
+
+    pub fn has_seen(&self, id: &str) -> bool {
+        self.seen.iter().any(|s| s == id)
+    }
+}
+
 // The window, the sidebar and the settings page, per machine, next to
 // tabs.json. Losing them costs nothing, so a missing or broken file just means
 // defaults, and a field the file lacks gets its default.
@@ -183,6 +261,9 @@ pub struct Prefs {
     // Whether kennel puts an icon in the tray, where the panel has one. Read
     // at start.
     pub tray: bool,
+    // A file from before this field is someone who knows kennel already.
+    #[serde(default = "Onboarding::veteran")]
+    pub onboarding: Onboarding,
 }
 
 impl Default for Prefs {
@@ -206,6 +287,7 @@ impl Default for Prefs {
             hide_asleep: false,
             claude_usage: true,
             tray: true,
+            onboarding: Onboarding::fresh(),
         }
     }
 }
@@ -307,6 +389,41 @@ mod tests {
         assert_eq!(newer.theme_light, "paper-2030");
         assert_eq!(newer.accent, None);
         assert_eq!(newer.font_size, 16.);
+    }
+
+    #[test]
+    fn only_a_new_install_starts_out_learning() {
+        let tmp = tempfile::tempdir().unwrap();
+        // No file at all: everything is still to learn.
+        assert_eq!(load(tmp.path()).onboarding, Onboarding::fresh());
+        // A file from before onboarding: nothing shows.
+        fs::write(tmp.path().join(FILE), r#"{"theme":"dark"}"#).unwrap();
+        let old = load(tmp.path()).onboarding;
+        assert_eq!(old, Onboarding::veteran());
+        assert_eq!(old.list, ListState::Finished);
+        assert!(old.tips && TIPS.iter().all(|id| old.has_seen(id)));
+        // Ids and states from a later version are kept, or read as finished.
+        fs::write(
+            tmp.path().join(FILE),
+            r#"{"onboarding": {"list": "paused", "done": ["new-tab", "zoom"], "seen": ["themes"]}}"#,
+        )
+        .unwrap();
+        let newer = load(tmp.path());
+        assert_eq!(newer.onboarding.list, ListState::Finished);
+        assert!(newer.onboarding.is_done("zoom") && newer.onboarding.tips);
+        save(tmp.path(), &newer).unwrap();
+        let back = load(tmp.path()).onboarding;
+        assert_eq!(back.done, ["new-tab", "zoom"]);
+        assert_eq!(back.seen, ["themes"]);
+        let showing = Prefs {
+            onboarding: Onboarding {
+                folded: true,
+                ..Onboarding::fresh()
+            },
+            ..Prefs::default()
+        };
+        save(tmp.path(), &showing).unwrap();
+        assert_eq!(load(tmp.path()), showing);
     }
 
     #[test]

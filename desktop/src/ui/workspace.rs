@@ -15,6 +15,7 @@ use super::menu::{Leaving, Menu};
 use super::meter::Meter;
 use super::motion::Motion;
 use super::new_tab::NewTab;
+use super::onboarding::Guide;
 use super::picker::Picker;
 use super::settings::SettingsPage;
 use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
@@ -75,6 +76,8 @@ pub struct Workspace {
     pub(super) scanning: bool,
     // The window with no tabs.
     pub(super) welcome: Welcome,
+    // The getting started list, tips and echoes while kennel runs.
+    pub(super) onboarding: Guide,
     // The settings page's values; the sidebar width and window size live in
     // `sidebar` and `window_size` and join them when saved.
     pub(super) prefs: Prefs,
@@ -158,6 +161,7 @@ impl Workspace {
             sessions: None,
             scanning: false,
             welcome,
+            onboarding: Guide::new(),
             prefs,
             new_tab_folder: None,
             card_focus: cx.focus_handle(),
@@ -495,6 +499,7 @@ impl Workspace {
             }
         };
         self.present(&overlay, cx);
+        self.onboarding_saw(&overlay, cx);
         self.overlay = Some(overlay);
         window.focus(&focus, cx);
         cx.notify();
@@ -567,7 +572,7 @@ impl Render for Workspace {
         let toast = self.render_toasts(&t, window, cx).map(|stack| {
             let bottom = match drawn {
                 SidebarMode::Hidden => px(12.),
-                _ => FOOTER + px(8.),
+                _ => FOOTER + px(8.) + self.corner_height(),
             };
             let width = match drawn {
                 SidebarMode::Docked => TOASTS_WIDTH.min(self.sidebar.width - px(16.)),
@@ -581,6 +586,7 @@ impl Render for Workspace {
                 .max_w(window.viewport_size().width - px(16.))
                 .child(stack)
         });
+        let root = self.watch_lessons(root, window, cx);
         self.register_actions(root, cx)
             .children(docked)
             .child(self.render_pane(mode, pane_width, window, cx))
@@ -600,6 +606,7 @@ impl Workspace {
         let shown = mode != SidebarMode::Hidden;
         let dt = self.motion.tick();
         self.fx.step(dt, Instant::now(), calm);
+        self.onboarding.step(dt, Instant::now(), calm);
         self.motion.slide(shown, self.sidebar.pinned, calm);
         if shown {
             self.motion.shown_as = mode;
@@ -614,7 +621,7 @@ impl Workspace {
         } else {
             self.lay_out_rows(calm);
         }
-        if self.motion.moving() || self.fx.moving() {
+        if self.motion.moving() || self.fx.moving() || self.onboarding.moving() {
             window.request_animation_frame();
         } else {
             self.motion.rest();

@@ -22,6 +22,7 @@ mod menu;
 mod meter;
 mod motion;
 mod new_tab;
+mod onboarding;
 mod overlay;
 #[allow(dead_code)]
 mod palettes;

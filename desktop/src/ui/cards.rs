@@ -9,12 +9,13 @@ use kennel::sessions::Session;
 use kennel::text::age;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, Tone, accent_bar, badge, hint, icon, key_button, middle, row,
-    section_label, start, tooltip,
+    Kind, Size, TOOLTIP_DELAY, Tone, accent_bar, badge, button_sized, hint, icon, key_button,
+    keycap, middle, row, section_label, start, tooltip,
 };
 use super::marks::{self, Shape};
+use super::settings::Section;
 use super::style::{
-    H_LIST_ROW, R_LG, R_MD, S2, S4, S6, S8, S10, S12, S16, S24, S32, Type, TypeExt,
+    H_LIST_ROW, R_LG, R_MD, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, S32, Type, TypeExt,
 };
 use super::theme::{self, Elevation, MONO_12, Tokens};
 use super::workspace::{SidebarMode, Workspace};
@@ -22,21 +23,28 @@ use crate::actions::{RetryTab, WakeTab};
 use crate::app::{Confirm, Status, Tab};
 use crate::procs;
 
-// The card's width, its narrowest, and the welcome column's.
+// The card's width, its narrowest, and the welcome column's, which widens
+// for the recent sessions' titles.
 const CARD: f32 = 480.;
 const CARD_MIN: f32 = 320.;
 const WELCOME: f32 = 440.;
+const WELCOME_WIDE: f32 = 480.;
 // Their heights, near enough for the pane to place them before layout: the
-// welcome from its mark to a full recent list, a card, and what the last
-// output's well adds: its gap and padding, then a line at a time.
-pub(super) const WELCOME_HEIGHT: f32 = 520.;
+// welcome from its mark to a full recent list and the keys under it, a card,
+// and what the last output's well adds: its gap and padding, then a line at
+// a time.
+pub(super) const WELCOME_HEIGHT: f32 = 550.;
 const CARD_HEIGHT: f32 = 180.;
 const CARD_WELL: f32 = 42.;
 const CARD_LINE: f32 = 16.;
 // The status glyph and its gap, which the card's meta line hangs under.
 const GLYPH: f32 = 8.;
-// How many sessions the welcome offers to reopen.
+// How many sessions the welcome offers to reopen, and from how many on it
+// says how many there are in all.
 const RECENT: usize = 5;
+const COUNT_FROM: usize = 6;
+// The note under the agents when none is found.
+const NO_AGENTS: f32 = 360.;
 // How far each of the welcome's chunks rises into place the first time.
 const WELCOME_RISE: f32 = 6.;
 // Lines of an exited program's last output a card shows.
@@ -263,8 +271,17 @@ impl Workspace {
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         self.prepare_welcome(window, cx);
-        let width = px(WELCOME).min(self.pane_width(mode, window) - px(2. * S24));
-        let recent = self.render_recent(width, &t, cx);
+        // The newest session is chosen as soon as the list is there, so
+        // enter picks it up at once.
+        let listed = !self.recent().is_empty();
+        if listed && self.welcome.selected.is_none() {
+            self.welcome.selected = Some(0);
+        }
+        let column = if listed { WELCOME_WIDE } else { WELCOME };
+        let width = px(column).min(self.pane_width(mode, window) - px(2. * S24));
+        let recent = self
+            .render_recent(width, &t, cx)
+            .map(|list| div().w_full().child(list).child(recent_keys(&t)));
         // A list the welcome's first frame already has arrives with its
         // chunk; one the scan brings later fades in by itself.
         if recent.is_some() && !self.fx.recent.shown() {
@@ -283,6 +300,43 @@ impl Workspace {
         let found = self.welcome.agents;
         let agents = [("claude", 0), ("codex", 1)]
             .map(|(name, i)| agent_badge(name, found.map(|f| f[i]), &t));
+        // Neither agent on PATH and none of your own: say what kennel needs
+        // and where to add one, instead of leaving only a shell.
+        let none_found = found == Some([false, false]) && self.kennel.agents.is_empty();
+        let no_agents = none_found.then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(
+                    div()
+                        .mt(px(S8))
+                        .max_w(px(NO_AGENTS))
+                        .text_center()
+                        .typ(Type::Small)
+                        .text_color(t.text_secondary)
+                        .child(
+                            "kennel runs the agents installed on your PATH. install claude or \
+                             codex, or add your own.",
+                        ),
+                )
+                .child(
+                    div().mt(px(S12)).child(
+                        button_sized(
+                            "empty-agents",
+                            "add an agent",
+                            Kind::Secondary,
+                            Size::Md,
+                            &t,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if this.overlay.is_none() {
+                                this.open_settings_at(Section::Agents, window, cx);
+                            }
+                        })),
+                    ),
+                )
+        });
         let new = key_button("empty-new", "new tab", "alt+n", Kind::Primary, &t).on_click(
             cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
@@ -323,7 +377,8 @@ impl Workspace {
                     .gap(px(S8))
                     .when(found.is_none(), |el| el.opacity(0.))
                     .children(agents),
-            );
+            )
+            .children(no_agents);
         // The buttons carry their own keys; the hint is for the rest.
         let actions = div()
             .mt(px(S24))
@@ -393,17 +448,19 @@ impl Workspace {
     // and none for an agent that isn't installed, which could only fail to
     // start.
     fn recent(&self) -> Vec<&Session> {
-        let (Some(found), Some(list)) = (self.welcome.agents, self.sessions.as_deref()) else {
-            return Vec::new();
-        };
+        self.reopenable().take(RECENT).collect()
+    }
+
+    // Every session an installed agent could pick up again, newest first.
+    fn reopenable(&self) -> impl Iterator<Item = &Session> {
+        let found = self.welcome.agents;
+        let list = found.and(self.sessions.as_deref()).unwrap_or_default();
         list.iter()
-            .filter(|session| match session.provider {
-                Provider::Claude => found[0],
-                Provider::Codex => found[1],
-                Provider::Shell => true,
+            .filter(move |session| match (session.provider, found) {
+                (Provider::Claude, Some(found)) => found[0],
+                (Provider::Codex, Some(found)) => found[1],
+                _ => true,
             })
-            .take(RECENT)
-            .collect()
     }
 
     // The recent sessions in rows like the picker's. Nothing at all while
@@ -455,6 +512,38 @@ impl Workspace {
                 )
                 .on_click(cx.listener(move |this, _, window, cx| this.open_recent(i, window, cx)))
         });
+        // With more on disk than the list shows, the way to all of them.
+        let total = self.reopenable().count();
+        let (hover, pressed) = (t.hover, t.pressed);
+        let all = (total >= COUNT_FROM).then(|| {
+            div()
+                .id("recent-all")
+                .flex()
+                .items_center()
+                .gap(px(S6))
+                .h(px(24.))
+                .px(px(S6))
+                .rounded(px(R_SM))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.overlay.is_none() {
+                        this.open_picker(window, cx);
+                    }
+                }))
+                .child(keycap("alt+g", t))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(S4))
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child("all")
+                        .child(div().typ(Type::Mono).child(total.to_string())),
+                )
+        });
         // Raised a step off the pane, padded like the palette's list so the
         // rows' corners sit concentric inside it.
         Some(
@@ -470,7 +559,13 @@ impl Workspace {
                 .border_1()
                 .border_color(t.border)
                 .shadow(t.shadow(Elevation::Raised))
-                .child(section_label("recent", t).h(px(24.)))
+                // The count's last digit lines up with the ages below.
+                .child(
+                    section_label("recent", t)
+                        .h(px(24.))
+                        .pr(px(S6))
+                        .children(all),
+                )
                 .children(rows),
         )
     }
@@ -540,6 +635,33 @@ fn mark() -> Arc<Image> {
             Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
         })
         .clone()
+}
+
+// Under the recent sessions: the arrows choose one and enter reopens it.
+fn recent_keys(t: &Tokens) -> Div {
+    div()
+        .mt(px(S12))
+        .flex()
+        .justify_center()
+        .items_center()
+        .gap(px(S16))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S6))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(S4))
+                        .child(keycap("up", t))
+                        .child(keycap("down", t)),
+                )
+                .child("choose"),
+        )
+        .child(hint("enter", "reopen", t))
 }
 
 // "claude" with a check when it is on PATH, "codex not found" when it is
