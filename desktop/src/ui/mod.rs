@@ -31,7 +31,7 @@ mod settings;
 mod sidebar;
 mod spring;
 #[allow(dead_code)]
-mod style;
+pub mod style;
 #[allow(dead_code)]
 mod swatch;
 mod switcher;

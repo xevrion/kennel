@@ -116,6 +116,7 @@ pub struct TerminalView {
     // again when it reopens.
     find: Option<find::FindBar>,
     last_query: String,
+    bar: element::Bar,
     // Focus is watched in one window; kennel can close its window and open
     // a new one on the same tabs, and then it is watched again there.
     watching_focus: Option<(WindowId, [Subscription; 3])>,
@@ -190,6 +191,7 @@ impl TerminalView {
             focus_reported: Cell::new(false),
             find: None,
             last_query: String::new(),
+            bar: element::Bar::default(),
             watching_focus: None,
             flush: None,
             _pump: pump,
@@ -341,7 +343,7 @@ impl TerminalView {
             match event {
                 PtyEvent::Output(bytes) => self.output(&bytes, cx),
                 PtyEvent::Exited(code) => {
-                    let last_lines = self.screen.last_lines(6);
+                    let last_lines = self.screen.last_lines(8);
                     cx.emit(TerminalEvent::Exited { code, last_lines });
                 }
             }
@@ -470,7 +472,7 @@ impl Render for TerminalView {
             .relative()
             .size_full()
             .child(terminal)
-            .children(self.render_find(cx))
+            .children(self.render_find(window, cx))
     }
 }
 

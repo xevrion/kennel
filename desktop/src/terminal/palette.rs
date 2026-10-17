@@ -16,6 +16,9 @@ pub struct Palette {
     pub cursor_text: Hsla,
     pub selection_bg: Hsla,
     pub selection_fg: Hsla,
+    // The find bar's current match, solid, and its text.
+    pub find_current: Hsla,
+    pub find_current_fg: Hsla,
 }
 
 impl Palette {
@@ -32,6 +35,8 @@ impl Palette {
             cursor_text: theme.cursor_text,
             selection_bg: theme.selection_bg,
             selection_fg: theme.selection_fg,
+            find_current: theme.find_current,
+            find_current_fg: theme.find_current_fg,
         }
     }
 
