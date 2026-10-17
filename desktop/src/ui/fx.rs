@@ -159,19 +159,8 @@ pub struct Fx {
     // task puts the path back and is dropped when a new copy replaces it.
     pub copied: Option<(TabId, Task<()>)>,
     // The "new output" pill over a terminal scrolled back while lines
-    // arrive under it, and what that terminal looked like last frame.
+    // arrive under it.
     pub new_output: Presence,
-    pub scrollback: Option<Scrollback>,
-}
-
-// The active terminal while it is scrolled back: where it stood at the last
-// frame, and whether lines have arrived below the view since it went back.
-pub struct Scrollback {
-    pub tab: TabId,
-    pub offset: usize,
-    pub history: usize,
-    pub output: Instant,
-    pub news: bool,
 }
 
 impl Fx {
@@ -188,7 +177,6 @@ impl Fx {
             calm: false,
             copied: None,
             new_output: Presence::new(NEW_OUTPUT_RISE, 0.),
-            scrollback: None,
         }
     }
 

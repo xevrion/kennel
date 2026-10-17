@@ -259,6 +259,7 @@ impl TerminalView {
             .map(|found| found.start().line);
         if let Some(line) = line {
             self.screen.reveal(line);
+            self.caught_up();
         }
     }
 

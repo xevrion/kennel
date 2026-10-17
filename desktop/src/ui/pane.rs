@@ -5,13 +5,11 @@ use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
-use kennel::term::SCROLLBACK;
 
 use super::cards::{WELCOME_HEIGHT, card_height, missing_program};
 use super::controls::{
     TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, icon, icon_button, popover_surface, start, tooltip,
 };
-use super::fx::Scrollback;
 use super::marks::{self, Shape};
 use super::menu::Menu;
 use super::style::{
@@ -120,35 +118,11 @@ impl Workspace {
     }
 
     // Lines arriving below a terminal you have scrolled back in would go by
-    // unseen: a pill says so until you are back at the bottom. Lines pushed
-    // into the scrollback grow it; once it is full the view's offset rises
-    // instead, which a scroll of your own also does, so then it takes
-    // output since the last frame as well.
+    // unseen: a pill says so until you are back at the bottom.
     fn watch_output(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        let now = self.kennel.tab().and_then(|tab| {
-            let view = tab.view()?.read(cx);
-            let (offset, history) = view.scroll_state();
-            (offset > 0).then_some((tab.id, offset, history, view.last_output()))
-        });
-        self.fx.scrollback = now.map(|(tab, offset, history, output)| {
-            let news = match &self.fx.scrollback {
-                Some(last) if last.tab == tab => {
-                    let full = history >= SCROLLBACK;
-                    last.news
-                        || history > last.history
-                        || (full && offset > last.offset && output > last.output)
-                }
-                _ => false,
-            };
-            Scrollback {
-                tab,
-                offset,
-                history,
-                output,
-                news,
-            }
-        });
-        let news = self.fx.scrollback.as_ref().is_some_and(|s| s.news);
+        let news = (self.kennel.tab())
+            .and_then(Tab::view)
+            .is_some_and(|view| view.read(cx).news_below());
         if news != self.fx.new_output.shown() {
             let calm = self.calm(cx);
             if news {
@@ -189,10 +163,7 @@ impl Workspace {
                 .when(pill.shown(), |el| {
                     el.occlude().on_click(cx.listener(|this, _, window, cx| {
                         if let Some(view) = this.kennel.tab().and_then(Tab::view).cloned() {
-                            view.update(cx, |view, cx| {
-                                let (offset, _) = view.scroll_state();
-                                view.scroll(-(offset as i32), cx);
-                            });
+                            view.update(cx, |view, cx| view.scroll_to_bottom(cx));
                         }
                         this.focus_active(window, cx);
                     }))
