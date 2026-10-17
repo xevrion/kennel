@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  desktop:
+    # Ubuntu 24.04 has glibc 2.39, the floor the release tarball needs too.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: GPUI's system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libfontconfig-dev libfreetype-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
+            libx11-xcb-dev libxcb1-dev
+      # desktop/rust-toolchain.toml pins Rust 1.95; rustup installs it on first use.
+      - name: Toolchain
+        working-directory: desktop
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        working-directory: desktop
+        run: cargo fmt --all --check
+      - name: Clippy
+        working-directory: desktop
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        working-directory: desktop
+        run: cargo test --workspace
+
+  tui:
+    # The TUI alone still builds on stable Rust from the repo root.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test
+
+  deny:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          arguments: --workspace
