@@ -11,7 +11,7 @@ use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::actions::{
     CloseTab, HideSleeping, MoveTabDown, NeedsYou, NewFolder, NewTab, NextTab, OpenSession,
-    QuickSwitch, RenameTab, ReopenTab, Settings, ShowUsage, SleepIdle, SleepTab, ToggleSidebar,
+    QuickSwitch, RenameTab, ReopenTab, Settings, ShowUsage, SleepIdle, ToggleSidebar,
 };
 
 // The same keys as the TUI, so muscle memory carries over. Each action lists
@@ -22,7 +22,9 @@ type Keys = &'static [&'static str];
 // One line of the sheet: what it does, its keys, and what a click on it
 // runs, in order. A line whose keys only mean something in one place (the
 // picker, the new tab dialog, a sleeping tab's card, the find bar) runs
-// nothing and stays text, and so do quitting and this sheet itself.
+// nothing and stays text, and so do this sheet itself and the lines that
+// stop something at once with no way back: quitting, and sleeping a tab
+// that may be in the middle of a turn.
 struct Line {
     action: &'static str,
     keys: Keys,
@@ -58,7 +60,7 @@ const TABS: [Line; 15] = [
     ),
     Line::new("jump to a tab", &["ctrl+1–9"], &[]),
     Line::new("rename the tab", &["alt+e"], &[&RenameTab]),
-    Line::new("sleep the tab", &["alt+z"], &[&SleepTab]),
+    Line::new("sleep the tab", &["alt+z"], &[]),
     Line::new(
         "sleep every idle tab but this one",
         &["alt+shift+z"],
