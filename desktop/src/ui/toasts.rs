@@ -74,7 +74,9 @@ impl Workspace {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .line_clamp(if toast.error { 8 } else { 3 })
+                    // Room for two broken state files at once, each with
+                    // the place it was moved to.
+                    .line_clamp(if toast.error { 12 } else { 3 })
                     .child(toast.text.clone()),
             )
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {

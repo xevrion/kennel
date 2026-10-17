@@ -452,6 +452,9 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         self.commit_rename(cx);
+        if matches!(overlay, Overlay::Settings) {
+            self.reload_agents(cx);
+        }
         self.opened += 1;
         let focus = match &overlay {
             Overlay::NewTab(dialog) => dialog.input.focus_handle(cx),

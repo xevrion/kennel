@@ -293,6 +293,13 @@ impl Workspace {
             )
     }
 
+    // Picks up hand edits to agents.json wherever agents are picked from.
+    pub(super) fn reload_agents(&mut self, cx: &mut Context<Workspace>) {
+        if let Some(warning) = self.kennel.reload_agents() {
+            self.toast(warning, true, cx);
+        }
+    }
+
     pub(super) fn add_agent(&mut self, agent: Agent, cx: &mut Context<Workspace>) {
         let name = agent.name.clone();
         match self.kennel.add_agent(agent) {
@@ -304,7 +311,9 @@ impl Workspace {
 
     fn remove_agent(&mut self, name: &str, cx: &mut Context<Workspace>) {
         if let Err(err) = self.kennel.remove_agent(name) {
-            self.toast(format!("could not save agents: {err}"), true, cx);
+            self.toast(err, true, cx);
+            cx.notify();
+            return;
         }
         if self.prefs.agent.as_deref() == Some(name) {
             self.prefs.agent = None;

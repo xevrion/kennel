@@ -59,6 +59,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        self.reload_agents(cx);
         dialog.program = self.default_program();
         self.open_overlay(Overlay::NewTab(dialog), window, cx);
     }

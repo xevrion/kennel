@@ -181,7 +181,10 @@ impl Kennel {
             tab.title_due = Some(now);
             kennel.tabs.push(tab);
         }
-        (kennel, warning.or(agents_warning))
+        // Both files can be broken at once, and each warning says where its
+        // file went.
+        let warnings: Vec<String> = warning.into_iter().chain(agents_warning).collect();
+        (kennel, (!warnings.is_empty()).then(|| warnings.join("\n")))
     }
 
     // What a tab in `folder` starts with on top of kennel's environment.
@@ -233,21 +236,48 @@ impl Kennel {
         agents::find(&self.agents, name)
     }
 
+    // agents.json may have been edited by hand since kennel read it. A
+    // broken edit is moved aside and the list kennel last knew is written
+    // back, so tabs keep their agents; the message says where the edit went.
+    pub fn reload_agents(&mut self) -> Option<String> {
+        match agents::load(&self.state_dir) {
+            (agents, None) => {
+                self.agents = agents;
+                None
+            }
+            (_, Some(warning)) => {
+                let _ = agents::save(&self.state_dir, &self.agents);
+                Some(warning)
+            }
+        }
+    }
+
+    // Both start from the file, not the list read at start, so a change
+    // from settings never writes over a hand edit, and the list in memory
+    // only changes once the file has.
     pub fn add_agent(&mut self, agent: Agent) -> Result<(), String> {
-        let agent = agents::check(agent, &self.agents)?;
-        self.agents.push(agent);
-        self.save_agents()
-            .map_err(|e| format!("could not save agents: {e}"))
+        if let Some(warning) = self.reload_agents() {
+            return Err(warning);
+        }
+        let mut agents = self.agents.clone();
+        agents.push(agents::check(agent, &agents)?);
+        agents::save(&self.state_dir, &agents)
+            .map_err(|e| format!("could not save agents: {e}"))?;
+        self.agents = agents;
+        Ok(())
     }
 
     // Tabs that run it stay, and say so when they next start.
-    pub fn remove_agent(&mut self, name: &str) -> io::Result<()> {
-        self.agents.retain(|a| a.name != name);
-        self.save_agents()
-    }
-
-    fn save_agents(&self) -> io::Result<()> {
-        agents::save(&self.state_dir, &self.agents)
+    pub fn remove_agent(&mut self, name: &str) -> Result<(), String> {
+        if let Some(warning) = self.reload_agents() {
+            return Err(warning);
+        }
+        let mut agents = self.agents.clone();
+        agents.retain(|a| a.name != name);
+        agents::save(&self.state_dir, &agents)
+            .map_err(|e| format!("could not save agents: {e}"))?;
+        self.agents = agents;
+        Ok(())
     }
 
     fn alloc_id(&mut self) -> u64 {
@@ -764,6 +794,7 @@ impl Lookups {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn kennel(names: &[&str]) -> Kennel {
         let missing = PathBuf::from("/nonexistent/kennel-state");
@@ -1074,5 +1105,44 @@ mod tests {
             message,
             "~/gone isn't there any more. move it back and press enter, or close this tab."
         );
+    }
+
+    #[test]
+    fn agent_changes_keep_hand_edits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        let agent = |name: &str| Agent {
+            name: name.into(),
+            command: name.into(),
+            resume: None,
+            mark: None,
+        };
+        let names = |k: &Kennel| k.agents.iter().map(|a| a.name.clone()).collect::<Vec<_>>();
+        let (mut k, _) = Kennel::load(dir.clone(), "/home/me".into(), "/".into());
+        k.add_agent(agent("a")).unwrap();
+        // Written by hand while kennel runs.
+        agents::save(&dir, &[agent("a"), agent("hand")]).unwrap();
+        k.add_agent(agent("b")).unwrap();
+        assert_eq!(names(&k), ["a", "hand", "b"]);
+        assert_eq!(agents::load(&dir).0, k.agents);
+        k.remove_agent("a").unwrap();
+        assert_eq!(agents::load(&dir).0, [agent("hand"), agent("b")]);
+
+        // A broken edit is moved aside and the last good list written back.
+        fs::write(dir.join("agents.json"), "{ nope").unwrap();
+        let err = k.add_agent(agent("c")).unwrap_err();
+        assert!(err.contains("agents.json.bad"));
+        assert_eq!(agents::load(&dir), (k.agents.clone(), None));
+        assert_eq!(names(&k), ["hand", "b"]);
+    }
+
+    #[test]
+    fn both_broken_files_are_reported() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("tabs.json"), "{ nope").unwrap();
+        fs::write(tmp.path().join("agents.json"), "{ nope").unwrap();
+        let (_, warning) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        let warning = warning.unwrap();
+        assert!(warning.contains("tabs.json.bad") && warning.contains("agents.json.bad"));
     }
 }

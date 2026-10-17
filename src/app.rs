@@ -226,8 +226,11 @@ impl App {
             tab.title_due = Some(now);
             app.tabs.push(tab);
         }
-        if let Some(warning) = warning.or(agents_warning) {
-            app.error(warning);
+        // Both files can be broken at once, and each warning says where its
+        // file went.
+        let warnings: Vec<String> = warning.into_iter().chain(agents_warning).collect();
+        if !warnings.is_empty() {
+            app.error(warnings.join("; "));
         }
         if !app.tabs.is_empty() {
             app.wake(app.active);
