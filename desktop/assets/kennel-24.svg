@@ -9,7 +9,7 @@
     <linearGradient id="rim" x1="0" y1="1" x2="0" y2="23" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#fff" stop-opacity="0.18"/>
       <stop offset="0.5" stop-color="#fff" stop-opacity="0.03"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0.10"/>
     </linearGradient>
     <linearGradient id="front" x1="0" y1="10" x2="0" y2="21" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#ffffff"/>
