@@ -57,6 +57,33 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 
 Everything else goes to the program in the tab. Right-click a tab for its menu, drag a tab to reorder, and drag the divider to resize the sidebar. Selecting text copies it to the primary selection, and middle-click pastes it. In programs that use the mouse, hold shift to select.
 
+In the new tab dialog, `up` / `down` pick what the tab runs. In the folder environment dialog `enter` starts a new line and `ctrl+s` saves; in the add-agent form `tab` moves to the next field.
+
+## Other coding agents
+
+Besides claude, codex and your shell, a tab can run any coding agent CLI. Add one in settings (`ctrl+,`, under "agents"): pick a preset (opencode, gemini, aider, cursor, copilot, qwen, pi, crush) or add your own with a name, the command that starts a new session, an optional command that resumes, and a mark (`bot`, `cpu`, `star`, `terminal`, `globe`, or up to two characters). They show up in the new tab dialog next to the built-ins, and "new tabs run" in settings can start on one.
+
+kennel can't learn another CLI's session ids, so it resumes by folder: waking a tab runs the agent's resume command in the tab's folder, which for every preset picks up the latest session there (`opencode --continue`, `gemini --resume` and so on). An agent without one starts a new session each time. The picker (`alt+g`) still lists only claude and codex sessions. A command is split into words like a shell would (quotes work, variables and pipes don't), and the first word must be on your `PATH`.
+
+The agents live in `agents.json` next to `tabs.json`, small enough to edit by hand:
+
+```json
+{ "agents": [ { "name": "opencode", "command": "opencode", "resume": "opencode --continue" } ] }
+```
+
+A tab running an agent is saved with provider `shell` plus the agent's name, so an older kennel opens a shell in that folder instead of refusing the file. If you remove an agent, its tabs stay and say so when they next start.
+
+## Accounts per folder
+
+Right-click a folder and choose "folder environment..." to give its tabs extra variables, one `KEY=VALUE` per line (a leading `~` is your home, nothing else is expanded). Tabs in the folder start with them; running tabs keep theirs until they start again. That is how a folder becomes a second account:
+
+```sh
+CLAUDE_CONFIG_DIR=~/.claude-work
+CODEX_HOME=~/.codex-work
+```
+
+Everything kennel reads about sessions follows those two variables, from its own environment and from the folder: resuming, tab titles, finding a new codex session, and the picker, which lists every account's sessions and opens each one in a folder of its account.
+
 ## Shared with the TUI
 
-The desktop app and the TUI read and write the same `~/.local/state/kennel/tabs.json`, so your tabs, names and sessions are the same in both. Only one of them runs at a time: opening the desktop app again brings its window to the front, or back if it was closed (on niri this needs `honor-xdg-activation-with-invalid-serial` in its `debug` section, the same goes for clicking a notification), and otherwise whichever starts second says kennel is already running and changes nothing. The window size and sidebar width live next to it in `desktop.json`.
+The desktop app and the TUI read and write the same `~/.local/state/kennel/tabs.json`, so your tabs, names and sessions are the same in both. The TUI runs agent tabs and folder environments too, but adds neither. Only one of them runs at a time: opening the desktop app again brings its window to the front, or back if it was closed (on niri this needs `honor-xdg-activation-with-invalid-serial` in its `debug` section, the same goes for clicking a notification), and otherwise whichever starts second says kennel is already running and changes nothing. The window size and sidebar width live next to it in `desktop.json`.
