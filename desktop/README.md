@@ -1,6 +1,6 @@
-# kennel desktop
+# kennel guide
 
-kennel as a native desktop app. It is the same sidebar of named tabs as the TUI, each one running the real `claude`, `codex` or your shell, and it draws them with [GPUI](https://www.gpui.rs), the GPU UI framework Zed is built on. There is no browser engine inside: the terminal is emulated by `alacritty_terminal` and painted on the GPU. Keyboard and mouse both work.
+The full guide to kennel: a sidebar of named tabs, each one running the real `claude`, `codex`, your shell or another agent CLI, drawn with [GPUI](https://www.gpui.rs), the GPU UI framework Zed is built on. There is no browser engine inside: the terminal is emulated by `alacritty_terminal` and painted on the GPU. Keyboard and mouse both work.
 
 ## Install
 

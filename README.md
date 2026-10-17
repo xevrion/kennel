@@ -1,61 +1,203 @@
-# kennel
+<p align="center">
+  <img src="desktop/assets/kennel.svg" alt="kennel" width="96" height="96" />
+</p>
 
-kennel keeps your Claude Code, Codex and shell sessions in one terminal window, as a sidebar of named tabs. Each tab runs the real `claude` or `codex` exactly as it ships, and every tab comes back where you left it after a crash or a reboot.
+<h1 align="center">kennel</h1>
 
-I built it because after every restart I was opening fifteen terminal tabs, `cd`-ing into each project, typing `claude --resume`, and scrolling a picker trying to remember which session was which. kennel remembers that for you: which session lives in which folder, and what you called it.
+<h4 align="center">
+  <a href="#install">Install</a> |
+  <a href="#what-you-get">Features</a> |
+  <a href="#how-it-works">How it works</a> |
+  <a href="desktop/README.md">Full guide</a> |
+  <a href="CONTRIBUTING.md">Contributing</a>
+</h4>
+
+<div align="center">
+  <h3>
+    Your agents, exactly where you left them.<br />
+    Every Claude Code and Codex session in one native window, resumed by its exact id.
+  </h3>
+</div>
+
+<p align="center">
+  <a href="https://github.com/xevrion/kennel/stargazers"><img src="https://img.shields.io/github/stars/xevrion/kennel?style=flat&color=blue" alt="Stars" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT licensed" /></a>
+  <img src="https://img.shields.io/badge/platform-Linux-blue" alt="Linux" />
+  <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-orange" alt="Built with Rust and GPUI" />
+  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome" /></a>
+</p>
+
+<div align="center">
+  <img src="docs/hero.png" alt="kennel with two folders of agent tabs in the sidebar: one working, one waiting on you, the rest asleep" width="100%" />
+  <p align="center">
+    <sub>Folders of named tabs. A spinner means the agent is working, yellow means it is waiting
+    on you, and a hollow dot means asleep: stopped, using no memory, and one keypress from
+    resuming the same session.</sub>
+  </p>
+</div>
+
+kennel is a desktop app that keeps every coding agent you run in one window, as a sidebar of
+named tabs. Each tab runs the real `claude`, `codex`, your shell or any other agent CLI, exactly
+as it ships. Close the window, reboot, or crash, and every tab comes back: same name, same
+folder, same session, resumed with `claude --resume <id>` or `codex resume <id>`.
+
+It is native: Rust and [GPUI](https://www.gpui.rs), the GPU UI framework Zed is built on. There
+is no browser engine inside, no account, and no network connection of its own.
+
+## Why it exists
+
+After every restart I opened fifteen terminal tabs, `cd`-ed into each project, typed
+`claude --resume`, and scrolled a picker trying to remember which session was which. Then I'd
+find a session from last week I forgot existed.
+
+The agent IDEs I tried didn't fix that: they want you to start new sessions inside them, not
+bring back the ones you already have. kennel starts from the sessions on your disk. `alt+g`
+lists every Claude and Codex session you have, from any terminal, any date, and opens one in a
+tab in the right folder. From then on kennel remembers it for you.
+
+kennel is built inside kennel. It is what I use all day.
 
 ## Install
 
-```sh
-cargo install --path .
-```
-
-Linux only for now. It needs `claude` and/or `codex` on your `PATH`.
-
-## Use
+Linux only for now (X11 and Wayland). You need Rust (`rustup` picks the right version) and
+GPUI's system libraries, listed for Ubuntu and Fedora in
+[CONTRIBUTING.md](CONTRIBUTING.md#building). Then:
 
 ```sh
-kennel            # new tabs start in the current folder
-kennel ~/Coding   # or somewhere else
+git clone https://github.com/xevrion/kennel
+kennel/desktop/packaging/install.sh
 ```
 
-The first time, the window is empty. Press `alt+n` to open a tab in a folder, or `alt+g` to pick any Claude or Codex session you already have on disk, including ones you started in another terminal. There's no import step and no date limit; kennel just runs `claude --resume <id>` in the right folder.
+That builds the app and installs it for your user, with an icon and an app menu entry, no
+sudo. `uninstall.sh` next to it takes it out again and leaves your tabs alone. kennel needs
+`claude` and/or `codex` on your `PATH` for agent tabs; shell tabs work without them.
 
-| key | |
-|---|---|
-| `alt+n` | new tab |
-| `alt+g` | open an existing session |
-| `alt+j` / `alt+k` | next / previous tab |
-| `alt+shift+j` / `alt+shift+k` | move the tab down / up |
-| `alt+e` | rename the tab |
-| `alt+z` | sleep the tab (stops the agent, keeps the tab) |
-| `alt+w` | close the tab |
-| `alt+s` | show or hide the sidebar |
-| `shift+pgup` / `shift+pgdn` | scroll back |
-| `enter` | wake a sleeping tab |
-| `alt+/` | all keys |
-| `alt+q` | quit |
+## What you get
 
-Everything else goes straight to the program in the tab, so Claude's and Codex's own shortcuts keep working. kennel avoids `alt+1`…`alt+9` because Ghostty uses them to switch its own tabs, and it leaves `alt+o`, `alt+r`, `alt+p`, `alt+t` and `alt+up/down` to Claude and Codex.
+**Your sessions, all of them**
+- `alt+g` opens any Claude or Codex session on disk, including ones started in another
+  terminal. No import step, no date limit.
+- `tab` in there searches inside every session: what you said and what the agent answered,
+  without tool output. A few seconds the first time over gigabytes, milliseconds after.
+- Closed a tab by accident? `ctrl+shift+t` brings it back into the same session. The last 20
+  sit under "recently closed" in `alt+g`.
+
+**Never lose a session**
+- Every tab comes back after a restart, asleep, and wakes into the exact session when you
+  press enter. Fifteen tabs cost nothing until you use them.
+- If you ran `/clear`, kennel follows Claude's own pointer to the newest session.
+- Closing a tab never deletes anything. Transcripts belong to Claude and Codex.
+- Closing the window keeps agents running. kennel tells you when one finishes or needs you.
+
+**Know which agent needs you**
+- Each tab's dot shows what its agent is doing: working, waiting on you, finished, asleep.
+  Claude and Codex report that themselves; kennel doesn't guess from screen output.
+- `alt+u` jumps to the tab that has waited on you longest. Press it again for the next one.
+- A desktop notification when a tab in the background finishes or waits on you.
+
+**Light on your machine**
+- Memory per tab, and idle tabs can go to sleep on their own after 15 minutes, 1 hour or 4
+  hours. kennel never sleeps a tab that is working, waiting on you, or running a build.
+- `alt+shift+z` sleeps every idle tab now and says how much memory it freed.
+
+**Organized your way**
+- Folders, names, drag to reorder. A folder can have its own environment, so one folder can be
+  your work Claude account and another your personal one, side by side.
+- Each row shows the tab's git branch. Start a tab in a fresh git worktree from the new tab
+  dialog (`alt+n`, then `alt+b`).
+- Any agent CLI as a tab: presets for opencode, gemini, aider, cursor, copilot, qwen, pi and
+  crush, or add your own.
+- `alt+l` shows your Claude and Codex plan limits and when they reset, read from what the CLIs
+  report themselves.
+
+**A real terminal**
+- Find in scrollback, clickable links, color emoji, font zoom, a light and a dark theme.
+- Drop files on a tab to paste their paths, quoted for a shell.
+- `kennel-desktop open ~/Coding/api --codex` adds a tab from any terminal.
+
+Every key is in the app (`alt+/`) and in the [full guide](desktop/README.md).
+
+## What kennel doesn't do
+
+- **No hooks.** kennel never writes to `~/.claude` or `~/.codex`. Agent status comes from what
+  the CLIs already report, so your settings files stay yours.
+- **No login token.** kennel never reads or sends your Claude or Codex credentials. Usage limits
+  come from Claude's status line and `codex app-server`, the same way the CLIs show them.
+- **No network.** kennel's own code opens no network connections and sends no telemetry. The
+  agents in your tabs talk to their servers, as they do anywhere.
+- **No custom chat UI.** It runs the real CLI and passes the bytes through, so every Claude Code
+  and Codex feature works on day one.
 
 ## How it works
 
-kennel stores four things per tab in `~/.local/state/kennel/tabs.json`: an optional name, the folder, the program, and the session id. It writes that file on every change, so a crash or `kill -9` loses nothing.
+kennel stores a few things per tab in `~/.local/state/kennel/tabs.json`: a name, the folder,
+the program, and the session id. It writes that file on every change, so even `kill -9` loses
+nothing. On start, every tab comes back asleep and only the one you were on wakes.
 
-When kennel starts, every tab comes back asleep and only the one you were on starts. The others wake when you press enter on them, so restoring fifteen tabs costs nothing until you use them. Waking a Claude tab runs `claude --resume <id>`; if you ran `/clear` in it, kennel follows Claude's own pointer to the newest session. Codex tabs run `codex resume <id>`.
+For status, kennel listens for a small terminal escape sequence each tab's agent sends when it
+starts working, finishes, or waits on you, the way terminals learn the window title. Claude
+and Codex already send what kennel needs, so no plugin or hook is installed anywhere. Memory
+per tab is read from `/proc` (PSS, so shared libraries count once).
 
-A tab shows the name you gave it with `alt+e`. If you never named it, it shows the session's own title (Claude's `/rename` or auto title, or your first Codex prompt), and before there is one, the folder name. Renaming to an empty name brings the session's title back. A kennel name never changes anything inside Claude or Codex.
+The terminal is `alacritty_terminal`, drawn on the GPU by GPUI.
 
-The sidebar dot tells you what each tab is doing: green when it's running, a spinner while the agent works, yellow when it's waiting on you, hollow when asleep, and a cross when it exited. When an agent finishes while you're looking at another tab, its name turns bold until you go back to it.
+## Numbers
 
-kennel never deletes a transcript. Closing a tab only forgets the tab; the session stays on disk and `alt+g` opens it again.
+Measured with [`scripts/bench.sh`](scripts/bench.sh) on one laptop (Fedora 43, RTX 4060),
+release build, five shell tabs:
 
-## Notes
+| | |
+|---|---|
+| download | 20 MB `.tar.xz` (the binary is 55 MB) |
+| memory, kennel and its 5 tabs | about 160 MB (PSS) |
+| idle CPU | about 1 % of one core |
+| first window | about 1 second |
+| network connections | 0 |
 
-- kennel captures the mouse so you can click tabs, so selecting text needs shift+drag, like most terminal apps.
-- Only one kennel runs at a time, since two would fight over `tabs.json`.
-- Colors come from your terminal's theme. kennel never picks its own RGB values.
+How these were measured, what they leave out, and how to run the same script against another
+app are in the [full guide](desktop/README.md#numbers).
+
+## Run locally
+
+```sh
+cd desktop
+cargo run                                      # new tabs start in the current folder
+KENNEL_STATE_DIR=/tmp/kennel-test cargo run    # without touching your own tabs
+cargo test --workspace
+```
+
+Always build from `desktop/`, where `rust-toolchain.toml` picks the Rust version.
+
+## Contributing
+
+Bug reports, fixes and small features are welcome. kennel stays small on purpose, so open an
+issue before a bigger change. See [CONTRIBUTING.md](CONTRIBUTING.md) for the build, the
+checks, and the contributor agreement, and [SECURITY.md](SECURITY.md) to report a security
+problem privately.
+
+## Built with
+
+- [GPUI](https://www.gpui.rs) through [gpui-kit](https://crates.io/crates/gpui-kit), for the
+  window and everything in it
+- [alacritty_terminal](https://crates.io/crates/alacritty_terminal), for the terminal emulation
+- [Noto Color Emoji](https://github.com/googlefonts/noto-emoji), for emoji
+
+There is also an older terminal UI version of kennel at the repository root (`cargo run`). It
+shares tabs with the desktop app and still works, but new features land in the desktop app.
+
+## Star history
+
+<a href="https://star-history.com/#xevrion/kennel&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=xevrion/kennel&type=Date&theme=dark" />
+    <img alt="Star history" src="https://api.star-history.com/svg?repos=xevrion/kennel&type=Date" />
+  </picture>
+</a>
 
 ## License
 
-MIT
+[MIT](LICENSE). The bundled Noto Color Emoji font is under the
+[SIL Open Font License 1.1](desktop/assets/fonts/).
+
+kennel is an independent project, not affiliated with Anthropic or OpenAI. Claude Code and
+Codex are their trademarks.
