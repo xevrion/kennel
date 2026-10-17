@@ -111,8 +111,10 @@ impl ConfirmDialog {
             Confirm::RemoveWorktree { top, .. } => Wording {
                 title: format!("remove worktree “{}”?", fit(&folder_name(top), 30)),
                 body: format!(
-                    "git deletes {} and keeps its branch. it refuses while anything in it \
-                     is uncommitted. tabs in it stay, but can't start without the folder.",
+                    "git deletes {} and everything in it, ignored files like .env and \
+                     build output too. it refuses if a tracked file is changed or a file \
+                     is untracked. the branch stays. tabs in it stay, but can't start \
+                     without the folder.",
                     tilde(top, &kennel.home)
                 ),
                 no: "keep it",
