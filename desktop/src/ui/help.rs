@@ -11,7 +11,7 @@ use super::workspace::Workspace;
 // combos joined by " then ".
 type Keys = &'static [&'static str];
 
-const TABS: [(&str, Keys); 15] = [
+const TABS: [(&str, Keys); 16] = [
     ("new tab", &["alt+n"]),
     ("new tab in a git worktree", &["alt+n then alt+b"]),
     ("open a session", &["alt+g"]),
@@ -21,6 +21,7 @@ const TABS: [(&str, Keys); 15] = [
     ("next and previous tab", &["alt+j", "alt+k"]),
     ("move the tab down and up", &["alt+shift+j", "alt+shift+k"]),
     ("jump to a tab", &["ctrl+1–9"]),
+    ("hold to see each tab's number", &["ctrl"]),
     ("rename the tab", &["alt+e"]),
     ("sleep the tab", &["alt+z"]),
     ("sleep every idle tab but this one", &["alt+shift+z"]),
@@ -51,9 +52,13 @@ const APP: [(&str, Keys); 3] = [
 ];
 
 // What the mouse does that no key does.
-const MOUSE: [&str; 4] = [
+const MOUSE: [&str; 8] = [
     "drag a tab onto a folder to put it there",
+    "hold a dragged tab over a folded folder to open it",
     "click a folder's name to fold it open or shut",
+    "double-click a tab, or its name over the pane, to rename it",
+    "middle-click a tab to close it",
+    "click the path over the pane to copy it",
     "drop files on a tab to paste their paths",
     "hold shift to select text in an app that uses the mouse",
 ];
