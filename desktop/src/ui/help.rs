@@ -29,15 +29,30 @@ struct Line {
     action: &'static str,
     keys: Keys,
     run: &'static [&'static dyn Action],
+    // It acts on the open tab, so with none, as on a first run, it stays
+    // text rather than answer a click with nothing.
+    needs_tab: bool,
 }
 
 impl Line {
     const fn new(action: &'static str, keys: Keys, run: &'static [&'static dyn Action]) -> Line {
-        Line { action, keys, run }
+        Line {
+            action,
+            keys,
+            run,
+            needs_tab: false,
+        }
     }
 
-    fn tryable(&self) -> bool {
-        !self.run.is_empty()
+    const fn on_tab(action: &'static str, keys: Keys, run: &'static [&'static dyn Action]) -> Line {
+        Line {
+            needs_tab: true,
+            ..Line::new(action, keys, run)
+        }
+    }
+
+    fn tryable(&self, has_tab: bool) -> bool {
+        !self.run.is_empty() && (has_tab || !self.needs_tab)
     }
 }
 
@@ -52,14 +67,14 @@ const TABS: [Line; 15] = [
         &[&QuickSwitch],
     ),
     Line::new("go to the tab that needs you", &["alt+u"], &[&NeedsYou]),
-    Line::new("next and previous tab", &["alt+j", "alt+k"], &[&NextTab]),
-    Line::new(
+    Line::on_tab("next and previous tab", &["alt+j", "alt+k"], &[&NextTab]),
+    Line::on_tab(
         "move the tab down and up",
         &["alt+shift+j", "alt+shift+k"],
         &[&MoveTabDown],
     ),
     Line::new("jump to a tab", &["ctrl+1–9"], &[]),
-    Line::new("rename the tab", &["alt+e"], &[&RenameTab]),
+    Line::on_tab("rename the tab", &["alt+e"], &[&RenameTab]),
     Line::new("sleep the tab", &["alt+z"], &[]),
     Line::new(
         "sleep every idle tab but this one",
@@ -67,7 +82,7 @@ const TABS: [Line; 15] = [
         &[&SleepIdle],
     ),
     Line::new("wake a sleeping tab", &["enter"], &[]),
-    Line::new("close the tab", &["alt+w"], &[&CloseTab]),
+    Line::on_tab("close the tab", &["alt+w"], &[&CloseTab]),
     Line::new(
         "reopen the tab you closed",
         &["ctrl+shift+t"],
@@ -143,6 +158,7 @@ impl Workspace {
     // order the arrow keys walk them: the order the groups are drawn in.
     fn help_tryable(&self, cx: &App) -> Vec<At> {
         let words = query_words(&self.help_query(cx));
+        let has_tab = self.kennel.tab().is_some();
         GROUPS
             .iter()
             .enumerate()
@@ -151,7 +167,9 @@ impl Workspace {
                 lines
                     .iter()
                     .enumerate()
-                    .filter(move |(_, line)| line.tryable() && fits(words, &line_words(line)))
+                    .filter(move |(_, line)| {
+                        line.tryable(has_tab) && fits(words, &line_words(line))
+                    })
                     .map(move |(i, _)| (g, i))
             })
             .collect()
@@ -224,6 +242,7 @@ impl Workspace {
         let query = self.help_query(cx);
         let words = query_words(&query);
         let selected = self.help_selected(cx);
+        let has_tab = self.kennel.tab().is_some();
         let field = input_frame(&t, filter.focus_handle(cx).is_focused(window))
             .flex_none()
             .w(px(FILTER_WIDTH))
@@ -286,7 +305,7 @@ impl Workspace {
                     .filter(|(_, line)| fits(&words, &line_words(line)))
                     .map(|(i, line)| {
                         let lit = selected == Some((g, i));
-                        self.render_line(line, (g, i), lit, &t, cx)
+                        self.render_line(line, (g, i), lit, has_tab, &t, cx)
                     })
                     .collect();
                 (!shown.is_empty()).then(|| {
@@ -391,6 +410,7 @@ impl Workspace {
         line: &'static Line,
         at: At,
         lit: bool,
+        has_tab: bool,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
@@ -425,7 +445,7 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM));
-        if !line.tryable() {
+        if !line.tryable(has_tab) {
             return el
                 .child(words.child(line.action))
                 .child(keys)
@@ -565,5 +585,25 @@ mod tests {
     fn chords_are_found_by_either_key() {
         assert!(found("alt b").contains(&"new tab in a git worktree"));
         assert!(found("ctrl ,").contains(&"settings"));
+    }
+
+    fn tryable(has_tab: bool) -> Vec<&'static str> {
+        GROUPS
+            .iter()
+            .flat_map(|(_, lines)| lines.iter())
+            .filter(|line| line.tryable(has_tab))
+            .map(|line| line.action)
+            .collect()
+    }
+
+    #[test]
+    fn lines_that_act_on_the_tab_wait_for_one() {
+        let with = tryable(true);
+        let without = tryable(false);
+        assert!(with.contains(&"rename the tab") && with.contains(&"close the tab"));
+        assert!(!without.contains(&"rename the tab") && !without.contains(&"close the tab"));
+        assert!(without.contains(&"new tab") && without.contains(&"settings"));
+        // Sleeping a tab stops it at once, so it is never run from here.
+        assert!(!with.contains(&"sleep the tab"));
     }
 }
