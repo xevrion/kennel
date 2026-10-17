@@ -27,7 +27,20 @@ impl Workspace {
     // Notes what a tab did for the inbox. What happens in the tab in front
     // of you is listed as seen already.
     pub(super) fn attend(&mut self, id: u64, what: What, cx: &mut Context<Workspace>) {
-        let looking = self.kennel.tab().map(|t| t.id) == Some(id) && self.window_active(cx);
+        let active = self.window_active(cx);
+        self.attend_as(id, what, active, cx);
+    }
+
+    // The same from inside an update of the window, where asking the handle
+    // whether it is active fails: the caller passes what its window says.
+    pub(super) fn attend_as(
+        &mut self,
+        id: u64,
+        what: What,
+        window_active: bool,
+        cx: &mut Context<Workspace>,
+    ) {
+        let looking = self.kennel.tab().map(|t| t.id) == Some(id) && window_active;
         let (now, wall) = (Instant::now(), SystemTime::now());
         self.attention.record(id, what, looking, now, wall);
         cx.notify();

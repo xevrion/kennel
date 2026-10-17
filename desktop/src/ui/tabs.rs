@@ -32,7 +32,7 @@ impl Workspace {
             if let Some(tab) = self.kennel.tabs.get(index)
                 && matches!(tab.status, Status::Failed(_))
             {
-                self.attend(tab.id, What::Failed, cx);
+                self.attend_as(tab.id, What::Failed, window.is_window_active(), cx);
             }
             self.save(cx);
             cx.notify();
@@ -56,7 +56,7 @@ impl Workspace {
             Err(err) => {
                 tab.status = Status::Failed(err);
                 let id = tab.id;
-                self.attend(id, What::Failed, cx);
+                self.attend_as(id, What::Failed, window.is_window_active(), cx);
             }
         }
         self.save(cx);
