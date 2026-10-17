@@ -16,21 +16,12 @@ as they land; move a line to "done" with its commit.
       when the window loses focus. Need a zoomed screenshot to find which cells.
       Suspects: claude's own cursor/input box redrawing on focus-in, or the
       block cursor's glyph.
-- [ ] **Claude and Codex usage, and kennel's RAM, out of the way** (a small
-      popover from the sidebar header or footer, nothing always on screen).
-  - Codex: read `rate_limits` from `~/.codex/sessions` rollouts
-    (`payload.rate_limits.primary/secondary`: `used_percent`,
-    `window_minutes` 10080 weekly or 43200 monthly, `resets_at` unix secs,
-    `plan_type`). Local, no network. File mtime doesn't find the newest (the
-    T3 import touched old files), so read the tails of the most recently
-    modified ~30 and keep the event with the newest `timestamp`. Show "as of
-    <date>": as of 2026-10-17 the newest record was from 2026-07-03, and
-    sessions with no prompt sent carry none.
-  - Claude: 5 hour, weekly, and per-model weekly limits live on Anthropic's
-    servers. Not with the claude login token: Anthropic's terms (Feb 2026)
-    keep subscription tokens to Claude Code and Claude.ai. Only something
-    the real `claude` itself prints or writes locally is fair game.
-  - RAM: kennel itself, plus each running tab's process tree, from /proc.
+- [ ] Before launch, on the real screen (niri): drag a file from a file
+      manager onto a tab (only X11 drops were tested), click the awake count
+      twice (the popover should close, not reopen), and run
+      `scripts/bench.sh --other orca` against a real app.
+- [ ] The tab menu has the same outside-click catcher as the usage popover
+      had: clicking its own button while it is open may reopen it.
 - [ ] **Ghostty-like terminal fidelity** (decide the approach first, see
       "Terminal engine" below).
   - [ ] Images: kitty graphics protocol (fastfetch logos, image previews).
@@ -71,8 +62,9 @@ Kept from the original PRD, so new ideas stay small:
 
 - Not a custom Claude or Codex UI: no chat view, no message rendering. It runs
   the real CLI and passes bytes through.
-- Not an importer: it never copies transcripts, only reads a little of one to
-  show a title.
+- Not an importer: it never copies or writes transcripts. It reads them to
+  show titles and, while the picker is open, to search inside them, in
+  memory only.
 - Not tmux: no splits, no remote attach, no plugins, no config language.
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
@@ -99,3 +91,13 @@ Kept from the original PRD, so new ideas stay small:
       for a second claude or codex account (08bda1a..925e51e)
 - [x] Memory per tab, auto-sleep for idle tabs, alt+shift+z sleeps them now
       (43737f4..8495761, 1c5795f)
+- [x] scripts/bench.sh, a Numbers section, a 20 MB xz tarball
+      (e1274fe..e6c10f1)
+- [x] Reopen closed tabs, ctrl+shift+t and "recently closed" in alt+g; alt+u
+      goes to the tab that needs you (301e820..3261b85)
+- [x] Hide sleeping tabs, alt+shift+h; drop files on a tab to paste their
+      paths (1a6bdaf..294b941)
+- [x] Git branch on each row, new tab in a worktree (0f4f834..f8c07bd)
+- [x] Search inside every session, tab in alt+g (06e9263)
+- [x] Claude and Codex usage limits and memory, alt+l, without a login token
+      (a8dfba0)
