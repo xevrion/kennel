@@ -1,14 +1,19 @@
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{dialog_title, keys};
+use super::controls::{chord, hint, keycap, section_label};
+use super::style::{INSET_X, S2, S6, S8, S12, S16, S20, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 
-// The same keys as the TUI, so muscle memory carries over. Alternatives for
-// one action sit side by side.
-const TABS: [(&str, &[&str]); 15] = [
+// The same keys as the TUI, so muscle memory carries over. Each action lists
+// its keys: alternatives side by side, and a chord as one entry with its
+// combos joined by " then ".
+type Keys = &'static [&'static str];
+
+const TABS: [(&str, Keys); 15] = [
     ("new tab", &["alt+n"]),
-    ("new tab in a git worktree", &["alt+n, then alt+b"]),
+    ("new tab in a git worktree", &["alt+n then alt+b"]),
     ("open a session", &["alt+g"]),
     ("there, search inside the sessions", &["tab"]),
     ("go to a tab or folder by name", &["ctrl+shift+k"]),
@@ -24,13 +29,9 @@ const TABS: [(&str, &[&str]); 15] = [
     ("reopen the tab you closed", &["ctrl+shift+t"]),
 ];
 
-const FOLDERS: [(&str, &[&str]); 3] = [
-    ("new folder", &["ctrl+shift+n"]),
-    ("put a tab in a folder", &["drag it onto the folder"]),
-    ("fold a folder open or shut", &["click its name"]),
-];
+const FOLDERS: [(&str, Keys); 1] = [("new folder", &["ctrl+shift+n"])];
 
-const VIEW: [(&str, &[&str]); 10] = [
+const VIEW: [(&str, Keys); 7] = [
     ("show or hide the sidebar", &["alt+s"]),
     ("hide or show sleeping tabs", &["alt+shift+h"]),
     ("claude and codex usage, memory", &["alt+l"]),
@@ -41,76 +42,172 @@ const VIEW: [(&str, &[&str]); 10] = [
     ("scroll back", &["shift+pgup"]),
     ("find in the terminal", &["ctrl+shift+f"]),
     ("older and newer match", &["enter", "shift+enter"]),
+];
+
+const APP: [(&str, Keys); 3] = [
     ("settings", &["ctrl+,"]),
     ("this list", &["alt+/"]),
     ("quit", &["alt+q"]),
 ];
 
+// What the mouse does that no key does.
+const MOUSE: [&str; 4] = [
+    "drag a tab onto a folder to put it there",
+    "click a folder's name to fold it open or shut",
+    "drop files on a tab to paste their paths",
+    "shift+drag selects text when the app uses the mouse",
+];
+
+// Below this window width the two columns stack and the sheet scrolls.
+const TWO_COLUMNS: f32 = 760.;
+const ROW: f32 = 26.;
+// The fade over the bottom of the stacked sheet, hinting at more below.
+const FADE: f32 = 16.;
+
 impl Workspace {
     pub(super) fn render_help(
         &mut self,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
-        div()
-            .id("help")
+        let wide = window.viewport_size().width >= px(TWO_COLUMNS);
+        let title = div()
             .flex()
-            .flex_col()
-            .p(px(20.))
-            .overflow_y_scroll()
-            .child(dialog_title("keys"))
-            .child(group("tabs", &TABS, &t).mt(px(16.)))
-            .child(group("folders", &FOLDERS, &t).mt(px(16.)))
-            .child(group("view", &VIEW, &t).mt(px(16.)))
+            .flex_none()
+            .items_center()
+            .gap(px(S12))
+            .px(px(INSET_X))
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .mt(px(16.))
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(t.text_muted)
-                    .child("drop files on a tab to paste their paths")
-                    .child("shift+drag selects text when the app uses the mouse"),
+                    .flex_1()
+                    .min_w_0()
+                    .items_baseline()
+                    .gap(px(S8))
+                    .child(div().typ(Type::Title).child("keys"))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .typ(Type::Small)
+                            .text_color(t.text_muted)
+                            .child("everything kennel does from the keyboard"),
+                    ),
             )
+            .child(hint("esc", "close", &t));
+        let tabs = column(wide).child(group("tabs", &TABS, &t));
+        let rest = column(wide)
+            .gap(px(S16))
+            .child(group("folders", &FOLDERS, &t))
+            .child(group("view", &VIEW, &t))
+            .child(group("app", &APP, &t))
+            .child(mouse(&t));
+        // Two columns fit a laptop screen; stacked, or in a window too short,
+        // the list scrolls.
+        let body = div()
+            .id("keys")
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .map(|el| {
+                if wide {
+                    el.gap(px(S32))
+                } else {
+                    el.flex_col().gap(px(S16)).pb(px(FADE))
+                }
+            })
+            .child(tabs)
+            .child(rest);
+        let surface = t.bg_elevated;
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .gap(px(S16))
+            .pt(px(S20))
+            .pb(px(if wide { S20 } else { 0. }))
+            .px(px(S12))
+            .child(title)
+            .child(body)
+            .when(!wide, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(FADE))
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(surface.opacity(0.), 0.),
+                            linear_color_stop(surface, 1.),
+                        )),
+                )
+            })
             .into_any_element()
     }
 }
 
-fn group(name: &'static str, rows: &[(&'static str, &[&'static str])], t: &Tokens) -> Div {
+// Side by side the two columns share the width; stacked, each keeps its
+// height and the list scrolls.
+fn column(wide: bool) -> Div {
+    let column = div().flex().flex_col().min_w_0();
+    if wide {
+        column.flex_1()
+    } else {
+        column.flex_none()
+    }
+}
+
+fn group(name: &'static str, rows: &[(&'static str, Keys)], t: &Tokens) -> Div {
     div()
         .flex()
         .flex_col()
-        .child(
-            div()
-                .mb(px(4.))
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .text_color(t.text_muted)
-                .child(name),
-        )
-        .children(rows.iter().map(|(action, combos)| {
+        .child(section_label(name, t))
+        .children(rows.iter().map(|&(action, keys)| {
             div()
                 .flex()
                 .items_center()
-                .h(px(28.))
-                .child(div().flex_1().text_color(t.text_secondary).child(*action))
+                .justify_between()
+                .gap(px(S16))
+                .h(px(ROW))
+                .px(px(INSET_X))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .typ(Type::Body)
+                        .text_color(t.text_secondary)
+                        .child(action),
+                )
                 .child(
                     div()
                         .flex()
-                        .gap(px(12.))
-                        // Mouse gestures are words, not keycaps.
-                        .children(combos.iter().map(|combo| {
-                            if combo.contains(' ') {
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(t.text_muted)
-                                    .child(*combo)
+                        .flex_none()
+                        .items_center()
+                        .gap(px(S6))
+                        .children(keys.iter().map(|combo| {
+                            let steps: Vec<&str> = combo.split(" then ").collect();
+                            if steps.len() > 1 {
+                                chord(&steps, t)
                             } else {
-                                keys(combo, t)
+                                keycap(combo, t)
                             }
                         })),
                 )
         }))
+}
+
+fn mouse(t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(S2))
+        .px(px(INSET_X))
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .children(MOUSE)
 }
