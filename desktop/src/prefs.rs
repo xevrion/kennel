@@ -180,6 +180,9 @@ pub struct Prefs {
     // context and cost to kennel through claude's status line (see
     // statusline.rs). Your own status line still shows either way.
     pub claude_usage: bool,
+    // Whether a tab going to sleep leaves its last screen in the state
+    // folder, for its card to show (see kennel::still).
+    pub keep_screens: bool,
 }
 
 impl Default for Prefs {
@@ -202,6 +205,7 @@ impl Default for Prefs {
             sleep_idle: SleepAfter::Never,
             hide_asleep: false,
             claude_usage: true,
+            keep_screens: true,
         }
     }
 }
@@ -264,6 +268,7 @@ mod tests {
         assert_eq!(load(tmp.path()).sleep_idle, SleepAfter::Never);
         assert!(!load(tmp.path()).hide_asleep);
         assert!(load(tmp.path()).claude_usage);
+        assert!(load(tmp.path()).keep_screens);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

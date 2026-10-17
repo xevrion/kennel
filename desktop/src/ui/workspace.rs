@@ -16,6 +16,7 @@ use super::meter::Meter;
 use super::motion::Motion;
 use super::new_tab::NewTab;
 use super::picker::Picker;
+use super::screens::Screens;
 use super::settings::SettingsPage;
 use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
 use super::switcher::Switcher;
@@ -96,6 +97,8 @@ pub struct Workspace {
     pub(super) meter: Meter,
     pub(super) branches: Branches,
     pub(super) usage: UsageState,
+    // Sleeping tabs' last screens (screens.rs).
+    pub(super) screens: Screens,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -143,7 +146,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Workspace {
-        let quit = cx.on_app_quit(|this, _| {
+        let quit = cx.on_app_quit(|this, cx| {
+            this.keep_all_screens(cx);
             this.kennel.stop_all();
             this.save_prefs();
             // Left up, "kennel is still running" would outlive kennel in the
@@ -185,6 +189,7 @@ impl Workspace {
             meter: Meter::default(),
             branches: Branches::default(),
             usage: UsageState::default(),
+            screens: Screens::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -210,6 +215,7 @@ impl Workspace {
             None => {}
         }
         workspace.schedule_tick(cx);
+        workspace.prune_screens(cx);
         workspace.focus_active(window, cx);
         #[cfg(debug_assertions)]
         workspace.demo(window, cx);

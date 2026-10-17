@@ -29,6 +29,7 @@ mod palettes;
 mod pane;
 mod picker;
 mod pins;
+mod screens;
 mod settings;
 mod sidebar;
 mod spring;

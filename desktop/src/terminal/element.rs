@@ -71,7 +71,7 @@ impl IntoElement for TermElement {
     }
 }
 
-struct Line {
+pub(super) struct Line {
     origin: Point<Pixels>,
     shaped: ShapedLine,
 }
@@ -337,14 +337,14 @@ impl TermElement {
 }
 
 impl Line {
-    fn paint(&self, line_h: Pixels, window: &mut Window, cx: &mut App) {
+    pub(super) fn paint(&self, line_h: Pixels, window: &mut Window, cx: &mut App) {
         let _ = self
             .shaped
             .paint(self.origin, line_h, TextAlign::Left, None, window, cx);
     }
 }
 
-fn shape(text: &WindowTextSystem, segment: Segment, g: &Geometry, size: Pixels) -> Line {
+pub(super) fn shape(text: &WindowTextSystem, segment: Segment, g: &Geometry, size: Pixels) -> Line {
     let m = g.metrics;
     let force_width = segment.snap.then_some(m.cell_w);
     let shaped = text.shape_line(segment.text.into(), size, &segment.runs, force_width);
@@ -393,7 +393,7 @@ fn paint_cursor(cursor: &Cursor, line_h: Pixels, window: &mut Window, cx: &mut A
     }
 }
 
-fn paint_block(block: &BlockCell, g: &Geometry, window: &mut Window) {
+pub(super) fn paint_block(block: &BlockCell, g: &Geometry, window: &mut Window) {
     let Some(shape) = blocks::block(block.c) else {
         return;
     };

@@ -177,6 +177,7 @@ impl Workspace {
             // Stopped here, not through Workspace::sleep: that moves focus to
             // the active tab, which would pull it out of the find bar, and a
             // tab slept here is never the active one.
+            self.keep_screen(id, cx);
             if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.running()) {
                 tab.stop();
                 // Asleep on a timer, it says the setting, not the few extra

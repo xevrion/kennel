@@ -27,6 +27,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        self.drop_screen(index, cx);
         let Some(mut launch) = self.kennel.launch(index, fresh) else {
             self.save(cx);
             cx.notify();
@@ -200,6 +201,7 @@ impl Workspace {
     }
 
     pub(super) fn sleep(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.keep_screen(id, cx);
         if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.running()) {
             tab.stop();
             self.focus_active(window, cx);
@@ -211,6 +213,7 @@ impl Workspace {
         let Some(tab) = self.kennel.remove(id) else {
             return;
         };
+        self.discard_screen(&tab, cx);
         match self.kennel.remember_closed(&tab) {
             Ok(()) => {
                 let undo = self.kennel.closed.first().map(|closed| Act::Reopen {

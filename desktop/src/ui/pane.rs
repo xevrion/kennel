@@ -57,6 +57,8 @@ impl Workspace {
                 // sight: then it sits in the middle, or at the top.
                 let top = (height * share).min(((height - px(tall)) / 2.).max(px(S24)));
                 let empty = self.kennel.tab().is_none();
+                // A sleeping tab's last screen, dimmed behind its card.
+                let still = self.render_still(cx);
                 div()
                     .id("card")
                     .key_context(CARD)
@@ -73,6 +75,7 @@ impl Workspace {
                         true => self.welcome_keys(el, cx),
                         false => self.card_keys(el, cx),
                     })
+                    .children(still)
                     .child(content)
                     .into_any_element()
             }

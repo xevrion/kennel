@@ -1,0 +1,127 @@
+// A sleeping tab's last screen (kennel::still), drawn the way the live
+// terminal draws its grid, in the same place, font and colors, but with no
+// cursor, no pointer handling and nothing that moves. Waking the tab puts the
+// live terminal exactly where this was.
+
+use std::rc::Rc;
+
+use gpui_kit::*;
+use kennel::term::Screen;
+
+use super::element::{Line, paint_block, shape};
+use super::layout::{self, BgRect, BlockCell, Segment};
+use super::metrics::{FONT_FAMILY, Geometry, Metrics, PAD_X, PAD_Y, TermFont};
+use super::palette::Palette;
+use crate::ui::theme;
+
+pub struct StillElement {
+    screen: Rc<Screen>,
+    font: TermFont,
+}
+
+// The saved screen at the terminal's font size, filling its parent.
+pub fn still(screen: Rc<Screen>, font_size: Pixels) -> StillElement {
+    StillElement {
+        screen,
+        font: TermFont::new(FONT_FAMILY, font_size),
+    }
+}
+
+impl IntoElement for StillElement {
+    type Element = StillElement;
+
+    fn into_element(self) -> StillElement {
+        self
+    }
+}
+
+pub struct Prepaint {
+    geometry: Geometry,
+    bgs: Vec<BgRect>,
+    blocks: Vec<BlockCell>,
+    lines: Vec<Line>,
+}
+
+impl Element for StillElement {
+    type RequestLayoutState = ();
+    type PrepaintState = Prepaint;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let mut style = Style::default();
+        style.size.width = relative(1.).into();
+        style.size.height = relative(1.).into();
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Prepaint {
+        let palette = Palette::new(&theme::tokens(cx).terminal);
+        let metrics = Metrics::measure(window, &self.font);
+        let (cols, rows) = self.screen.size();
+        let scale = window.scale_factor();
+        let snap = |v: Pixels| (v * scale).round() / scale;
+        let geometry = Geometry {
+            origin: point(snap(bounds.origin.x + PAD_X), snap(bounds.origin.y + PAD_Y)),
+            metrics,
+            cols,
+            rows,
+        };
+        let grid = layout::build(self.screen.content(), &palette, &self.font, false, &[]);
+        let text = window.text_system().clone();
+        let size = self.font.size;
+        let lines = (grid.segments.into_iter())
+            .map(|segment: Segment| shape(&text, segment, &geometry, size))
+            .collect();
+        Prepaint {
+            geometry,
+            bgs: grid.bgs,
+            blocks: grid.blocks,
+            lines,
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        state: &mut Prepaint,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let g = state.geometry;
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for bg in &state.bgs {
+                window.paint_quad(fill(g.cell_bounds(bg.col, bg.row, bg.cells), bg.color));
+            }
+            for block in &state.blocks {
+                paint_block(block, &g, window);
+            }
+            for line in &state.lines {
+                line.paint(g.metrics.line_h, window, cx);
+            }
+        });
+    }
+}
