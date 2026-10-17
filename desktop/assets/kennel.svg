@@ -2,8 +2,8 @@
   <!-- kennel: three terminal panes stacked like the tabs in its sidebar, on
        a graphite squircle. The two behind are asleep (a hollow ring, their
        sidebar glyph); the front one has an amber status dot, a title, a
-       prompt and a cursor. kennel-16, -24 and -32.svg are this drawn again
-       on the pixel grid for those sizes. -->
+       prompt and a cursor. kennel-16, -24, -32 and -48.svg are this drawn
+       again on the pixel grid for those sizes. -->
   <!-- The welcome screen gives this file its size by adding width and
        height to the svg tag, so it must not have them. -->
   <defs>

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 // Every size scripts/icons.sh renders and the packages install.
 const SIZES: [u32; 8] = [16, 24, 32, 48, 64, 128, 256, 512];
 // The sizes drawn again on their own pixel grid.
-const HAND_TUNED: [u32; 3] = [16, 24, 32];
+const HAND_TUNED: [u32; 4] = [16, 24, 32, 48];
 
 fn assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("assets")

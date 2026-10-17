@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders the app icon's PNGs (desktop/assets/icons-png/kennel-<size>.png)
-# from its SVGs. 16, 24 and 32 px come from their own pixel-grid drawings,
+# from its SVGs. 16, 24, 32 and 48 px come from their own pixel-grid drawings,
 # every larger size from kennel.svg. Needs rsvg-convert (librsvg).
 set -euo pipefail
 

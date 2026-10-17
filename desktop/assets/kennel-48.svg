@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- kennel at 48 px, drawn on the pixel grid: the size launchers and docks
+       show most. Pane edges sit on whole pixels with 2 px gaps between them;
+       the panes behind are plain, and the amber dot is the front pane's
+       biggest, brightest detail. -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="2" x2="0" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3b3b43"/>
+      <stop offset="1" stop-color="#16161a"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="2" x2="0" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.2"/>
+      <stop offset="0.5" stop-color="#fff" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="20" x2="0" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e3e3e9"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="22" x2="0" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffc94a"/>
+      <stop offset="1" stop-color="#ff9a0a"/>
+    </linearGradient>
+    <clipPath id="inside"><rect x="2" y="2" width="44" height="44" rx="11"/></clipPath>
+  </defs>
+  <rect x="2" y="2" width="44" height="44" rx="11" fill="url(#plate)"/>
+  <!-- Back, middle and front pane; the plate-colored rects are the gaps. -->
+  <g clip-path="url(#inside)">
+    <rect x="16" y="10" width="26" height="20" rx="3" fill="#686872"/>
+    <rect x="9" y="13" width="30" height="24" rx="5" fill="url(#plate)"/>
+    <rect x="11" y="15" width="26" height="20" rx="3" fill="#a2a2ac"/>
+    <rect x="4" y="18" width="30" height="24" rx="5" fill="url(#plate)"/>
+  </g>
+  <rect x="2.5" y="2.5" width="43" height="43" rx="10.5" fill="none" stroke="url(#rim)"/>
+  <rect x="6" y="20" width="26" height="20" rx="3" fill="url(#front)"/>
+  <rect x="8" y="22" width="4" height="4" rx="1" fill="url(#amber)"/>
+  <rect x="14" y="23" width="9" height="2" fill="#c4c4cc"/>
+  <path d="M9 29h4v1h-4zM10 30h4v1h-4zM11 31h4v1h-4zM12 32h4v1h-4zM11 33h4v1h-4zM10 34h4v1h-4zM9 35h4v1h-4zM18 33h6v3h-6z" fill="#17171b"/>
+</svg>
