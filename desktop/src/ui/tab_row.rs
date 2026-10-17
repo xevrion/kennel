@@ -19,7 +19,9 @@ use super::sidebar::{
     DragFolder, DragTab, Dragged, Drop, FOLDER_ROW, Ghost, LINE, LIST_LEFT, LIST_RIGHT, NEST, ROW,
     ROW_X, RowDrag,
 };
-use super::style::{H_TAB_ROW, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt};
+use super::style::{
+    H_ICON_BUTTON, H_TAB_ROW, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt,
+};
 use super::theme::{self, Elevation, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
@@ -35,6 +37,11 @@ const LINE_2: f32 = marks::GLYPH + S8;
 const MONO_11: f32 = 6.6;
 // Branches too usual to be worth a place on the row.
 const USUAL: [&str; 2] = ["main", "master"];
+// A row action's width, hit area and all, and the strip they sit in: 24 px
+// high, centered on the first line.
+const ACTION: f32 = H_ICON_BUTTON + 4.;
+const ACTIONS_TOP: f32 = 3.;
+const ACTIONS_H: f32 = 24.;
 // The rename field: a 24 px frame with 5 px inside it.
 const RENAME_H: f32 = 24.;
 const RENAME_X: f32 = 5.;
@@ -137,7 +144,7 @@ impl Workspace {
         {
             return div().flex_none().h(ROW).into_any_element();
         }
-        let row = self.row_body(index, cx);
+        let row = self.row_body(index, false, cx);
         let weak = cx.entity().downgrade();
         row.on_mouse_down(
             MouseButton::Left,
@@ -203,7 +210,7 @@ impl Workspace {
             Dragged::Tab(id) => match self.kennel.index_of(*id) {
                 // The row keeps its own margin, so a folder's tab stays indented.
                 Some(index) => self
-                    .row_body(index, cx)
+                    .row_body(index, true, cx)
                     .left(LIST_LEFT)
                     .pl(px(ROW_X - 1.))
                     .pr(px(PAD_RIGHT - 1.)),
@@ -211,7 +218,7 @@ impl Workspace {
             },
             Dragged::Folder(id) => match self.kennel.folder_index(id) {
                 Some(index) => self
-                    .folder_body(index, false, cx)
+                    .folder_body(index, false, true, cx)
                     .left(LIST_LEFT)
                     .pl(px(ROW_X - 1.))
                     .pr(px(S6 - 1.)),
@@ -255,7 +262,9 @@ impl Workspace {
         out
     }
 
-    fn row_body(&self, index: usize, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    // `lifted` is the copy that follows the pointer in a drag: it carries no
+    // actions.
+    fn row_body(&self, index: usize, lifted: bool, cx: &mut Context<Workspace>) -> Stateful<Div> {
         let t = theme::tokens(cx).clone();
         let tab = &self.kennel.tabs[index];
         let id = tab.id;
@@ -322,23 +331,38 @@ impl Workspace {
                 path_chars.max(4),
             ))
         });
-        let name_room = row_room - px(22.);
         let renaming = self.renaming(&Renaming::Tab(id));
         // The field gets the whole line; the actions would cover its end.
-        let actions = renaming
-            .is_none()
-            .then(|| self.row_actions(tab, active, (fill, hover), group.clone(), &t, cx));
+        let actions = (!lifted && renaming.is_none())
+            .then(|| self.row_actions(tab, active, hover, group.clone(), &t, cx));
+        // The active row always shows its actions, so its first line makes
+        // room for them: the name ends in an ellipsis before them, and the
+        // provider mark they would cover is left out.
+        let reserved = (active && actions.is_some()).then(|| {
+            let buttons = if tab.running() || matches!(tab.status, Status::Sleeping) {
+                2.
+            } else {
+                1.
+            };
+            px(buttons * ACTION + S2)
+        });
+        let name_room = match reserved {
+            Some(actions_w) => row_room - (actions_w - px(PAD_RIGHT)),
+            None => row_room - px(22.),
+        };
         let name = match renaming {
             Some(input) => rename_input(input, &t),
             None => name_label(tab, active, text, name_room),
         };
         // Finished while you were elsewhere: the accent pip takes the
         // provider mark's place.
-        let mark = if tab.unseen {
-            marks::unseen(&t)
-        } else {
-            marks::tab(&tab.spec, &self.kennel.agents, muted)
-        };
+        let mark = reserved.is_none().then(|| {
+            if tab.unseen {
+                marks::unseen(&t)
+            } else {
+                marks::tab(&tab.spec, &self.kennel.agents, muted)
+            }
+        });
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
         let glyph = div()
@@ -382,9 +406,10 @@ impl Workspace {
                     .items_center()
                     .gap(px(S8))
                     .h(px(18.))
+                    .when_some(reserved, |el, actions_w| el.pr(actions_w - px(PAD_RIGHT)))
                     .child(glyph)
                     .child(name)
-                    .child(mark),
+                    .children(mark),
             )
             .child(
                 div()
@@ -414,13 +439,13 @@ impl Workspace {
     }
 
     // Sleep or wake, and close, over the right of the row while you point
-    // at it or it is the active one. A fade from the row's own fill (at
-    // rest, then hovered) keeps the text under them from showing through.
+    // at it or it is the active one. A fade from the row's hovered fill
+    // keeps the text under them from showing through.
     fn row_actions(
         &self,
         tab: &Tab,
         active: bool,
-        (fill, hover): (Hsla, Hsla),
+        hover: Hsla,
         group: SharedString,
         t: &Tokens,
         cx: &mut Context<Workspace>,
@@ -454,19 +479,25 @@ impl Workspace {
             .tooltip(tooltip("close tab", Some("alt+w")))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
+        // On the first line only, so the path's end and the memory on the
+        // second line always show.
         div()
             .absolute()
-            .top_0()
+            .top(px(ACTIONS_TOP))
             .right_0()
-            .bottom_0()
+            .h(px(ACTIONS_H))
             .flex()
             .items_center()
-            .pl(px(S20))
             .pr(px(S2))
-            .rounded_r(px(R_SM))
-            .bg(fade(if active { fill } else { hover }))
-            .when(!active, |el| el.invisible())
-            .group_hover(group, move |s| s.visible().bg(fade(hover)))
+            .rounded(px(R_SM))
+            // The active row keeps room for them, so nothing shows through
+            // and they need no fade.
+            .when(!active, |el| {
+                el.pl(px(S20))
+                    .bg(fade(hover))
+                    .invisible()
+                    .group_hover(group, |s| s.visible())
+            })
             .children(toggle)
             .child(close)
     }
@@ -490,7 +521,7 @@ impl Workspace {
         }
         let weak = cx.entity().downgrade();
         let (click, right, drag) = (id.clone(), id.clone(), id);
-        self.folder_body(index, highlight, cx)
+        self.folder_body(index, highlight, false, cx)
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 let target = Renaming::Folder(click.clone());
                 if this.rename.as_ref().is_some_and(|r| r.target == target) {
@@ -525,10 +556,12 @@ impl Workspace {
             .into_any_element()
     }
 
+    // `lifted` as for a tab's row: the copy in a drag has no add button.
     pub(super) fn folder_body(
         &self,
         index: usize,
         highlight: bool,
+        lifted: bool,
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
         let t = theme::tokens(cx).clone();
@@ -612,7 +645,9 @@ impl Workspace {
             .when(self.kennel.folder_asleep(&folder.id), |el| {
                 el.text_color(t.asleep_muted)
             })
-            .group_hover(group.clone(), |s| s.invisible());
+            .when(!lifted, |el| {
+                el.group_hover(group.clone(), |s| s.invisible())
+            });
         div()
             .id(("folder", index))
             .group(group)
@@ -632,7 +667,7 @@ impl Workspace {
             .child(name)
             .children(summary.map(|shape| marks::status_with(shape, halo, &t)))
             .child(count)
-            .child(add)
+            .when(!lifted, |el| el.child(add))
     }
 }
 
