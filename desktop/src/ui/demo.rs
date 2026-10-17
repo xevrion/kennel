@@ -98,6 +98,9 @@ impl Workspace {
                 }
             }
             "quit" => self.confirm(Confirm::Quit, window, cx),
+            // What kennel's own close button does, which a headless
+            // compositor cannot click.
+            "close-window" => window.dispatch_action(Box::new(crate::actions::CloseWindow), cx),
             "live" => self.confirm(Confirm::OpenLive(fake_session()), window, cx),
             "rename" => {
                 if let Some(id) = active {

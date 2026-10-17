@@ -87,7 +87,12 @@ fn main() -> ExitCode {
     let _lock = match state::lock(&state_dir) {
         Ok(Some(lock)) => lock,
         Ok(None) => {
-            eprintln!("kennel is already running");
+            // kennel-desktop keeps running with its window closed, so the
+            // other kennel may be nowhere on screen.
+            eprintln!(
+                "kennel is already running (kennel-desktop may be running with its window closed: \
+                 run kennel-desktop to show it, alt+q there to quit)"
+            );
             return ExitCode::FAILURE;
         }
         Err(err) => {

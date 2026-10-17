@@ -304,8 +304,23 @@ impl Workspace {
         }
     }
 
-    // Quitting is never blocked by an open dialog: the window's close button
-    // sends this too. Only the quit question itself is left alone.
+    // Kennel's own close button, drawn when the compositor leaves the
+    // decorations to the app. It decides like the compositor's close does,
+    // so running agents stay when the window goes.
+    pub(super) fn close_window(
+        &mut self,
+        _: &CloseWindow,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        // remove_window skips the should_close callback, so ask it here.
+        if self.should_close(window, cx) {
+            window.remove_window();
+        }
+    }
+
+    // Quitting is never blocked by an open dialog. Only the quit question
+    // itself is left alone.
     pub(super) fn quit(&mut self, _: &Quit, window: &mut Window, cx: &mut Context<Workspace>) {
         if let Some(Overlay::Confirm(dialog)) = &self.overlay
             && matches!(dialog.kind, Confirm::Quit)

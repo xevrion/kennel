@@ -119,7 +119,15 @@ impl Workspace {
         let quit = cx.on_app_quit(|this, _| {
             this.kennel.stop_all();
             this.save_prefs();
-            async {}
+            // Left up, "kennel is still running" would outlive kennel in the
+            // notification history.
+            let note = std::mem::take(&mut this.running_note);
+            let bus = this.bus.clone().filter(|_| note != 0);
+            async move {
+                if let Some(bus) = bus {
+                    let _ = notify::close(&bus, note).await;
+                }
+            }
         });
         let entity = cx.weak_entity();
         let closed = cx.on_window_closed(move |cx, id| {
@@ -388,7 +396,11 @@ impl Workspace {
     // With tabs running, closing the window only closes the window, unless
     // the settings say otherwise: the agents keep working and kennel says
     // once that it is still there. alt+q is the way to stop everything.
-    fn should_close(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> bool {
+    pub(super) fn should_close(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
         let running = self.kennel.running_count();
         if running == 0 || self.prefs.keep_running {
             // The window goes before the app's quit hook would run.
@@ -409,9 +421,21 @@ impl Workspace {
         let replaces = self.running_note;
         let body = notify::still_running(running);
         cx.spawn(async move |this, cx| {
-            if let Ok(id) = notify::show(&bus, replaces, notify::STILL_RUNNING, &body).await {
-                let _ = this.update(cx, |this, _| this.running_note = id);
-            }
+            let Ok(id) = notify::show(&bus, replaces, notify::STILL_RUNNING, &body).await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.window.is_none() {
+                    this.running_note = id;
+                    return;
+                }
+                // The window came back before the server answered, so the
+                // note is already out of date.
+                cx.background_spawn(async move {
+                    let _ = notify::close(&bus, id).await;
+                })
+                .detach();
+            });
         })
         .detach();
     }
@@ -609,6 +633,7 @@ impl Workspace {
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::help))
             .on_action(cx.listener(Self::quit))
+            .on_action(cx.listener(Self::close_window))
             .on_action(cx.listener(Self::new_folder))
             .on_action(cx.listener(Self::settings))
             .on_action(cx.listener(Self::zoom_in))

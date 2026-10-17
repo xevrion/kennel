@@ -32,6 +32,7 @@ gpui_kit::actions!(
         ToggleSidebar,
         Help,
         Quit,
+        CloseWindow,
         NewFolder,
         Settings,
         ZoomIn,

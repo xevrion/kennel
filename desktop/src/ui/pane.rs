@@ -275,6 +275,8 @@ fn window_controls(t: &Tokens) -> Div {
                 IconName::WindowClose,
                 WindowControlArea::Close,
             )
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::Quit), cx)),
+            .on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(crate::actions::CloseWindow), cx)
+            }),
         )
 }

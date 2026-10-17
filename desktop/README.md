@@ -32,7 +32,7 @@ kennel-desktop ~/Coding/api              # same as open, when kennel is running
 
 ## Closing the window
 
-Closing the window while tabs are running closes only the window: the agents keep working, finished and waiting notifications still come, and one notification says kennel is still running. Open kennel again from the app menu or a terminal, or click any kennel notification, and the window comes back exactly as it was, scrollback and all. Dialogs and the find bar close with the window. `alt+q` quits for real and stops every tab. With nothing running, closing the window quits, and kennel also quits by itself once the last running tab ends while the window is closed. Turn "keep agents running when the window is closed" off in settings to have closing the window ask to quit instead.
+Closing the window while tabs are running, from the compositor or from kennel's own close button, closes only the window: the agents keep working, finished and waiting notifications still come, and one notification says kennel is still running. Open kennel again from the app menu or a terminal, or click any kennel notification, and the window comes back exactly as it was, scrollback and all. Dialogs and the find bar close with the window. `alt+q` quits for real and stops every tab. With nothing running, closing the window quits, and kennel also quits by itself once the last running tab ends while the window is closed. Turn "keep agents running when the window is closed" off in settings to have closing the window ask to quit instead.
 
 ## Keys
 
