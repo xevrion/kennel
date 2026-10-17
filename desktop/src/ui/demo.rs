@@ -394,6 +394,8 @@ impl Workspace {
                     menu.jump(letter, &self.kennel, &self.branches);
                 }
             }
+            // copy-toast clicks the newest toast's "copy", as on an error.
+            "copy-toast" => self.copy_newest_toast(cx),
             // bad-folder=~/nope opens the new tab dialog, types a folder
             // that isn't there and presses enter.
             "bad-folder" => {
