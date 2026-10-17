@@ -5,6 +5,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::sessions::Session;
 
+use super::attend::Minute;
 use super::branches::Branches;
 use super::cards::Welcome;
 use super::confirm::ConfirmDialog;
@@ -96,6 +97,8 @@ pub struct Workspace {
     pub(super) meter: Meter,
     pub(super) branches: Branches,
     pub(super) usage: UsageState,
+    // Redraws the rows' waiting and working timers once a minute.
+    pub(super) minute: Minute,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -185,6 +188,7 @@ impl Workspace {
             meter: Meter::default(),
             branches: Branches::default(),
             usage: UsageState::default(),
+            minute: Minute::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -544,6 +548,7 @@ impl Render for Workspace {
         let mode = self.sidebar_mode(window);
         let drawn = self.animate(mode, window, cx);
         self.sync_spin(mode, cx);
+        self.sync_minute(cx);
         let sidebar = (drawn != SidebarMode::Hidden).then(|| self.render_sidebar(drawn, cx));
         let (docked, floating) = match drawn {
             SidebarMode::Floating => (None, sidebar.map(|s| self.float(s, &t, cx))),

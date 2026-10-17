@@ -446,6 +446,22 @@ impl Workspace {
                     self.flip(name, window, cx);
                 }
             }
+            // since=N:MIN says the tab at place N has been in its state for
+            // MIN minutes, for the rows' waiting and working timers.
+            "since" => {
+                let (place, minutes) = arg.split_once(':').unwrap_or((arg, "0"));
+                let back = std::time::Duration::from_secs(60 * minutes.parse().unwrap_or(0));
+                let at = std::time::Instant::now().checked_sub(back);
+                if let (Some(tab), Some(at)) = (
+                    place
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|i| self.kennel.tabs.get_mut(i)),
+                    at,
+                ) {
+                    tab.changed = at;
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }

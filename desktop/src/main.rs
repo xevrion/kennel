@@ -1,6 +1,8 @@
 mod actions;
 mod app;
 mod assets;
+mod attention;
+mod clock;
 mod doorbell;
 mod notify;
 mod prefs;
