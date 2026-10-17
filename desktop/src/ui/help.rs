@@ -130,8 +130,6 @@ const FILTER_WIDTH: f32 = 200.;
 const FILTER_HEIGHT: f32 = 28.;
 // Where a filter that matches nothing says so.
 const EMPTY_HEIGHT: f32 = 120.;
-// Hover groups: a line you can try brightens its words under the pointer.
-const LINE: &str = "key-line";
 
 // A line's place: its group in GROUPS, and its place in the group.
 type At = (usize, usize);
@@ -396,7 +394,6 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
-        let primary = t.text_primary;
         let keys = div()
             .flex()
             .flex_none()
@@ -414,7 +411,11 @@ impl Workspace {
             .min_w_0()
             .truncate()
             .typ(Type::Body)
-            .text_color(if lit { primary } else { t.text_secondary });
+            .text_color(if lit {
+                t.text_primary
+            } else {
+                t.text_secondary
+            });
         let el = div()
             .relative()
             .flex()
@@ -430,22 +431,25 @@ impl Workspace {
                 .child(keys)
                 .into_any_element();
         }
-        let (hover, pressed) = if lit {
-            (t.selected_hover, t.selected_hover)
-        } else {
-            (t.hover, t.pressed)
-        };
+        // Like a menu, the pointer moves the arrow keys' line, so only one
+        // line is ever lit and enter runs the one you see; a press deepens
+        // it.
+        let pressed = t.selected_hover;
         el.id(("key-line", at.0 * 100 + at.1))
-            .group(LINE)
             .cursor_pointer()
             .when(lit, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
-            .hover(move |s| s.bg(hover))
             .active(move |s| s.bg(pressed))
-            .child(
-                words
-                    .group_hover(LINE, move |s| s.text_color(primary))
-                    .child(line.action),
-            )
+            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                let query = this.help_query(cx);
+                let Some(index) = this.help_tryable(cx).iter().position(|&a| a == at) else {
+                    return;
+                };
+                if this.help_cursor != Some((query.clone(), index)) {
+                    this.help_cursor = Some((query, index));
+                    cx.notify();
+                }
+            }))
+            .child(words.child(line.action))
             .child(keys)
             .on_click(cx.listener(move |this, _, window, cx| this.try_line(line.run, window, cx)))
             .into_any_element()
