@@ -1,11 +1,13 @@
 //! The parts of kennel that don't depend on how it is drawn: providers, custom
 //! agents and their launch commands, the tab state file and its folders, the
-//! tabs closed lately, the session scan, key encoding and the terminal
+//! tabs closed lately, the session scan, git branches and worktrees, key encoding
+//! and the terminal
 //! emulator wrapper. The TUI and the desktop app share them.
 
 pub mod agents;
 pub mod closed;
 pub mod folders;
+pub mod git;
 pub mod keys;
 pub mod launch;
 pub mod paths;
