@@ -76,16 +76,14 @@ pub struct Attention {
 
 impl Attention {
     // `looking` is whether you had the tab in front of you when it happened.
-    // A tab that says the same thing again (a second question before you
-    // answered the first) moves its unread event up instead of adding one.
+    // A tab keeps one event of each kind: saying the same thing again (the
+    // next finished turn, a second question) moves it up instead of adding
+    // a row, so one busy tab can't bury the other tabs' history.
     pub fn record(&mut self, tab: u64, what: What, looking: bool, at: Instant, wall: SystemTime) {
         let read = looking || !what.news();
-        if !read
-            && let Some(same) = self.events.iter().position(|e| e.tab == tab && !e.read)
-            && self.events[same].what == what
-        {
-            self.events.remove(same);
-        }
+        self.events.retain(|e| {
+            e.tab != tab || std::mem::discriminant(&e.what) != std::mem::discriminant(&what)
+        });
         let serial = self.next;
         self.next += 1;
         self.events.push_front(Event {
@@ -329,6 +327,36 @@ mod tests {
         // Something else from the same tab is an event of its own.
         a.record(1, What::Finished, false, at(t0, 4), wall);
         assert_eq!(a.unread(), 3);
+        // Seen or not, the newest of a kind replaces the older one, and is
+        // new again when you weren't looking.
+        a.seen_tab(1);
+        a.record(1, What::Waiting, false, at(t0, 5), wall);
+        assert_eq!(a.listed().len(), 3);
+        assert_eq!(a.unread(), 2);
+        // Another exit code is still an exit.
+        a.record(3, What::Exited(0), false, at(t0, 6), wall);
+        a.record(3, What::Exited(2), false, at(t0, 7), wall);
+        assert_eq!(a.listed().len(), 4);
+        assert_eq!(a.listed()[0].what, What::Exited(2));
+    }
+
+    #[test]
+    fn a_busy_tab_keeps_one_event_of_each_kind() {
+        let t0 = Instant::now();
+        let wall = SystemTime::now();
+        let mut a = Attention::default();
+        a.record(9, What::Finished, false, t0, wall);
+        for i in 1..=30 {
+            let what = if i % 2 == 0 {
+                What::Finished
+            } else {
+                What::Waiting
+            };
+            a.record(1, what, true, at(t0, i), wall);
+        }
+        assert_eq!(a.listed().len(), 3);
+        // The other tab's history is still there.
+        assert_eq!(a.listed()[0].tab, 9);
     }
 
     #[test]
