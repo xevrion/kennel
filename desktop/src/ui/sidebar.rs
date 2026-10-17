@@ -125,6 +125,10 @@ pub struct SidebarState {
     pub pinned: Option<bool>,
     pub scroll: ScrollHandle,
     pub drag: Option<RowDrag>,
+    // The active tab and the switcher's ring the list last scrolled for, so
+    // it scrolls once for each and leaves the rest to you.
+    revealed: Option<u64>,
+    rang: Option<Instant>,
 }
 
 impl SidebarState {
@@ -134,6 +138,8 @@ impl SidebarState {
             pinned,
             scroll: ScrollHandle::new(),
             drag: None,
+            revealed: None,
+            rang: None,
         }
     }
 
@@ -162,6 +168,24 @@ impl SidebarState {
         let above = rows.iter().filter(|p| p.bottom() <= top + px(1.)).count();
         let below = rows.iter().filter(|p| p.top >= bottom - px(1.)).count();
         (above, below)
+    }
+
+    // Scrolls just enough to bring `row` a cue's height inside the visible
+    // part of the list, clear of the "3 more" lines.
+    fn reveal(&self, row: &Placed) {
+        let height = self.scroll.bounds().size.height;
+        let mut offset = self.scroll.offset();
+        let top = -offset.y;
+        if row.top < top + CUE {
+            offset.y = CUE - row.top;
+        } else if row.bottom() > top + height - CUE {
+            offset.y = height - CUE - row.bottom();
+        } else {
+            return;
+        }
+        // The list keeps the offset within its content when it lays out.
+        offset.y = offset.y.min(px(0.));
+        self.scroll.set_offset(offset);
     }
 
     fn scroll_page(&self, down: bool) {
@@ -258,7 +282,8 @@ impl Workspace {
         let response = (!calm).then_some(if folding { CLOSE } else { OPEN });
         self.motion.show_asleep(k.hidden_asleep() > 0);
         let mut header: Option<(&str, f32)> = None;
-        for placed in self.rows() {
+        let rows = self.rows();
+        for placed in &rows {
             let top = f32::from(placed.top);
             let key = self.key(placed.row);
             match placed.row {
@@ -292,6 +317,30 @@ impl Workspace {
             .filter(|f| shut_now(&f.id))
             .map(|f| f.id.clone())
             .collect();
+        // A new active tab, or the switcher's ring on a tab, brings that row
+        // into view once; the rest of the time the scrolling is yours.
+        // A ring fading out is not a new one.
+        let active = k.tabs.get(k.active).map(|tab| tab.id);
+        let rang = self
+            .fx
+            .locate
+            .filter(|(_, at)| self.sidebar.rang != Some(*at));
+        // Before its first paint the list has no height to scroll in.
+        let painted = self.sidebar.scroll.bounds().size.height > px(0.);
+        if !painted || (active == self.sidebar.revealed && rang.is_none()) {
+            return;
+        }
+        let target = rang.map(|(id, _)| id).or(active);
+        self.sidebar.revealed = active;
+        if let Some((_, at)) = rang {
+            self.sidebar.rang = Some(at);
+        }
+        let row = rows
+            .iter()
+            .find(|p| matches!(p.row, Row::Tab(i) if Some(k.tabs[i].id) == target));
+        if let Some(row) = row {
+            self.sidebar.reveal(row);
+        }
     }
 
     pub(super) fn drop_target(&self, rows: &[Placed]) -> Option<Drop> {
