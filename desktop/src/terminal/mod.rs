@@ -89,6 +89,9 @@ pub struct TerminalView {
     size: GridSize,
     focus: FocusHandle,
     started: bool,
+    // A line to type once the program has printed something, so a shell
+    // has read its rc files and a typeahead flush there can't eat it.
+    typeahead: Option<Vec<u8>>,
     activity: Activity,
     scan: ActivityScan,
     // When the child last printed anything. An agent at work keeps drawing
@@ -119,6 +122,7 @@ pub struct TerminalView {
     // it now; the card for a path resting there; what paths are relative to.
     pointer: Option<(Point<Pixels>, Modifiers)>,
     card: Option<spots::Card>,
+    hover_memo: std::cell::RefCell<Option<spots::HoverMemo>>,
     links: LinkContext,
     // What the child was last told about focus, so it hears each change once.
     focus_reported: Cell<bool>,
@@ -182,6 +186,7 @@ impl TerminalView {
             size,
             focus: cx.focus_handle(),
             started: false,
+            typeahead: None,
             activity: Activity::Idle,
             scan: ActivityScan::default(),
             last_output: Instant::now(),
@@ -200,6 +205,7 @@ impl TerminalView {
             click_link: None,
             pointer: None,
             card: None,
+            hover_memo: Default::default(),
             links: LinkContext::default(),
             focus_reported: Cell::new(false),
             find: None,
@@ -213,6 +219,15 @@ impl TerminalView {
 
     pub fn write(&self, bytes: Vec<u8>) {
         self.pty.send(bytes);
+    }
+
+    // Types `bytes` once the program is up (see typeahead).
+    pub fn write_once_started(&mut self, bytes: Vec<u8>) {
+        if self.started {
+            self.write(bytes);
+        } else {
+            self.typeahead = Some(bytes);
+        }
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -241,6 +256,8 @@ impl TerminalView {
 
     pub fn scroll(&mut self, lines: i32, cx: &mut Context<TerminalView>) {
         self.screen.scroll(lines);
+        // Other text is under a resting pointer now.
+        self.hover_after_output(cx);
         cx.notify();
     }
 
@@ -377,6 +394,7 @@ impl TerminalView {
     fn output(&mut self, bytes: &[u8], cx: &mut Context<TerminalView>) {
         // The text under the pointer may have moved; the next move finds it.
         self.hover_link = None;
+        self.stale_hover();
         self.last_output = Instant::now();
         if let Some(activity) = self.scan.feed(bytes)
             && activity != self.activity
@@ -388,6 +406,9 @@ impl TerminalView {
         self.pty.send(reply);
         if !self.started {
             self.started = true;
+            if let Some(line) = self.typeahead.take() {
+                self.write(line);
+            }
             cx.emit(TerminalEvent::Started);
         }
     }

@@ -13,7 +13,6 @@ use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::launch::Launch;
 use kennel::provider::Provider;
 use kennel::state::TabSpec;
 use kennel::text::fit;
@@ -48,13 +47,8 @@ const MARGIN: f32 = S40;
 // window, an icon stays an icon.
 const VECTOR_GROWTH: f32 = 3.;
 
+// alt+i, which opens it, is in actions.rs with kennel's other keys.
 pub fn bind(cx: &mut App) {
-    // Not taken by claude, codex or a shell's line editor.
-    cx.bind_keys([KeyBinding::new(
-        "alt-i",
-        LookAtImages,
-        Some(crate::actions::CONTEXT),
-    )]);
     let look = Some(LOOK_CONTEXT);
     cx.bind_keys([
         KeyBinding::new("escape", CloseLook, look),
@@ -76,6 +70,10 @@ pub struct QuickLook {
     focus: FocusHandle,
     presence: Presence,
     frame: Instant,
+    // The image a click opened it on; None for alt+i.
+    clicked: Option<Target>,
+    // The read of the transcript that drops pasted images it doesn't have.
+    _saved: Option<Task<()>>,
 }
 
 impl QuickLook {
@@ -91,7 +89,7 @@ impl QuickLook {
 impl Workspace {
     // What paths in a starting tab's output are relative to, and for a
     // claude tab where its pasted images are saved.
-    pub(super) fn link_context(&self, index: usize, launch: &Launch) -> LinkContext {
+    pub(super) fn link_context(&self, index: usize, cwd: &std::path::Path) -> LinkContext {
         let tab = &self.kennel.tabs[index];
         let claude = tab
             .spec
@@ -103,9 +101,24 @@ impl Workspace {
                 (roots.claude, session)
             });
         LinkContext {
-            cwd: launch.cwd.clone(),
+            cwd: cwd.to_path_buf(),
             home: self.kennel.home.clone(),
             claude,
+        }
+    }
+
+    // A tab's session id can be learned after it started; its pasted images
+    // are in that session's transcript.
+    pub(super) fn refresh_links(&self, cx: &mut App) {
+        for (index, tab) in self.kennel.tabs.iter().enumerate() {
+            let Some(view) = tab.view() else {
+                continue;
+            };
+            let cwd = view.read(cx).links().cwd.clone();
+            let links = self.link_context(index, &cwd);
+            if links.claude != view.read(cx).links().claude {
+                view.update(cx, |view, _| view.set_links(links));
+            }
         }
     }
 
@@ -131,13 +144,25 @@ impl Workspace {
                 let plan = open_file::plan_here(&self.prefs.editor, &place);
                 let cwd = view.read(cx).links().cwd.clone();
                 match plan.how {
+                    // A windowed editor can take a second or two to show;
+                    // the toast says the click was heard.
                     How::Window { program, args } => {
-                        if let Err(err) = open_file::spawn(&program, &args, &cwd) {
-                            self.toast(err, true, cx);
+                        match open_file::spawn(&program, &args, &cwd) {
+                            Ok(()) => {
+                                let at = open_file::short_place(&place);
+                                self.toast(format!("opening {at} in {}", plan.name), false, cx);
+                            }
+                            Err(err) => self.toast(err, true, cx),
                         }
                     }
                     How::Tab { words } => self.edit_in_tab(id, &plan.name, words, window, cx),
-                    How::Default => cx.open_with_system(&place.path),
+                    // Never the file itself: the desktop's default app for
+                    // a script or a .desktop file may run it.
+                    How::Default => {
+                        if let Some(folder) = place.path.parent() {
+                            cx.open_with_system(folder);
+                        }
+                    }
                 }
             }
             Target::Image(_) | Target::Pasted(_) => self.look_at(&view, Some(target), window, cx),
@@ -179,9 +204,11 @@ impl Workspace {
             folder: tab.spec.folder.clone(),
             agent: None,
         };
-        self.add(spec, window, cx);
-        if let Some(view) = self.kennel.tab().and_then(|t| t.view()) {
-            view.read(cx).write(format!("{line}\r").into_bytes());
+        let index = self.add(spec, window, cx);
+        if let Some(view) = self.kennel.tabs.get(index).and_then(|t| t.view()) {
+            view.update(cx, |view, _| {
+                view.write_once_started(format!("{line}\r").into_bytes())
+            });
         }
     }
 
@@ -214,6 +241,7 @@ impl Workspace {
             let view = view.read(cx);
             (view.images(), view.links().clone())
         };
+        let clicked = target.clone();
         let at = match target {
             Some(target) => match items.iter().position(|t| *t == target) {
                 Some(at) => at,
@@ -237,11 +265,61 @@ impl Workspace {
             focus: cx.focus_handle(),
             presence,
             frame: Instant::now(),
+            clicked,
+            _saved: None,
         };
         window.focus(&look.focus, cx);
         self.look = Some(look);
         self.load_look(cx);
+        self.keep_saved_pasted(cx);
         cx.notify();
+    }
+
+    // "[Image #9]" in the output with no image 9 in the transcript (not
+    // sent yet, or only quoted) is left out of the steps once a read of the
+    // transcript in the background says so. The one you clicked stays;
+    // alt+i moves on to the newest image that is there.
+    fn keep_saved_pasted(&mut self, cx: &mut Context<Workspace>) {
+        let Some(look) = &mut self.look else {
+            return;
+        };
+        let Some((claude, session)) = look.links.claude.clone() else {
+            return;
+        };
+        if !look.items.iter().any(|t| matches!(t, Target::Pasted(_))) {
+            return;
+        }
+        look._saved = Some(cx.spawn(async move |this, cx| {
+            let saved = cx
+                .background_spawn(async move { images::pasted_numbers(&claude, &session) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(look) = &mut this.look else {
+                    return;
+                };
+                let current = look.current().clone();
+                let clicked = look.clicked.clone();
+                look.items.retain(|t| match t {
+                    Target::Pasted(n) => saved.contains(n) || Some(t) == clicked.as_ref(),
+                    _ => true,
+                });
+                if look.items.is_empty() {
+                    this.look = None;
+                    images::release_full(cx);
+                    this.toast("no images in this tab's output yet".into(), false, cx);
+                    this.if_shown(cx, |this, window, cx| this.focus_active(window, cx));
+                    return;
+                }
+                let newest = look.items.len() - 1;
+                look.at = look
+                    .items
+                    .iter()
+                    .position(|t| *t == current)
+                    .unwrap_or(newest);
+                this.load_look(cx);
+                cx.notify();
+            });
+        }));
     }
 
     fn load_look(&mut self, cx: &mut Context<Workspace>) {
@@ -251,6 +329,8 @@ impl Workspace {
         let Some(source) = look.links.source(look.current()) else {
             return;
         };
+        // A pasted image that wasn't saved before may be by now.
+        images::forget_failures(cx);
         let this = cx.weak_entity();
         images::load(source, Fit::Full, cx, move |cx| {
             let _ = this.update(cx, |_, cx| cx.notify());
@@ -327,6 +407,7 @@ impl Workspace {
             _ => String::new(),
         };
         let dims = match &shown {
+            Some(Ok(p)) if p.no_text => format!("{} × {}, no text", p.width, p.height),
             Some(Ok(p)) => format!("{} × {}", p.width, p.height),
             _ => String::new(),
         };
@@ -385,7 +466,8 @@ impl Workspace {
                         cx.listener(|this, _, window, cx| this.close_look(&CloseLook, window, cx)),
                     ),
             );
-        let hints = [
+        // Stepping is only offered when there is somewhere to step to.
+        let step = (count > 1).then(|| {
             div()
                 .flex()
                 .flex_none()
@@ -395,10 +477,12 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child(keycap("left", &t))
                 .child(keycap("right", &t))
-                .child(if count > 1 { "step" } else { "only one" })
-                .into_any_element(),
-            super::controls::hint("esc", "close", &t).into_any_element(),
-        ];
+                .child("step")
+                .into_any_element()
+        });
+        let hints = step
+            .into_iter()
+            .chain([super::controls::hint("esc", "close", &t).into_any_element()]);
         let footer = palette_footer(format!("{} of {count}", at + 1), hints, &t);
         let surface = modal_surface(&t)
             .id("quicklook")
@@ -456,6 +540,7 @@ fn picture(shown: Option<&Loaded>, room: Size<Pixels>, t: &Tokens) -> AnyElement
             width,
             height,
             vector,
+            ..
         })) => {
             let (w, h) = (px(*width as f32), px(*height as f32));
             let most = if *vector { VECTOR_GROWTH } else { 1. };
@@ -468,7 +553,7 @@ fn picture(shown: Option<&Loaded>, room: Size<Pixels>, t: &Tokens) -> AnyElement
             .px(px(S24))
             .typ(Type::Small)
             .text_color(t.text_muted)
-            .child(format!("can't show this image: {err}"))
+            .child(err.clone())
             .into_any_element(),
         None => well(px(MIN_W), px(MIN_H))
             .typ(Type::Small)

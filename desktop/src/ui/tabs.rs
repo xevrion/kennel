@@ -36,7 +36,7 @@ impl Workspace {
         let colors = theme::tokens(cx).terminal.query;
         let font = self.font_size();
         let spawned = TerminalView::spawn(&launch, self.kennel.grid, colors, font, cx);
-        let links = self.link_context(index, &launch);
+        let links = self.link_context(index, &launch.cwd);
         let tab = &mut self.kennel.tabs[index];
         match spawned {
             Ok(view) => {
@@ -325,11 +325,18 @@ impl Workspace {
         self.add(spec, window, cx);
     }
 
-    pub(super) fn add(&mut self, spec: TabSpec, window: &mut Window, cx: &mut Context<Workspace>) {
+    // The new tab's index.
+    pub(super) fn add(
+        &mut self,
+        spec: TabSpec,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> usize {
         self.report_blur(cx);
         let index = self.kennel.insert(spec, None);
         self.start(index, true, window, cx);
         self.read_branches(cx);
+        index
     }
 
     // The folder a + button asked for, else the active tab's: a tab made

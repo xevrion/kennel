@@ -99,6 +99,8 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<TerminalView>,
     ) {
+        // A click that only brings the pane into focus opens nothing.
+        let was_focused = self.focus.is_focused(window);
         window.focus(&self.focus, cx);
         let Some(geometry) = self.geometry else {
             return;
@@ -112,7 +114,10 @@ impl TerminalView {
                 self.open_target(target, cx);
                 return;
             }
-            self.click_link = Some((target, event.position));
+            // The second click of a double click selects the word.
+            if was_focused && event.click_count == 1 {
+                self.click_link = Some((target, event.position));
+            }
         }
         if self.reports_mouse(event.modifiers) {
             if let Some(code) = button_code(event.button) {

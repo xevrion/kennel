@@ -4,10 +4,15 @@
 // holds a few of them, and takes each one off the GPU when it goes.
 //
 // A pasted image ("[Image #2]" in a claude tab) is read out of the session's
-// transcript, base64 and all, in memory. The transcript is only ever read.
+// transcript a line at a time, keeping only the one asked for. The
+// transcript is only ever read.
+//
+// Full size pictures decode one at a time, and only the newest one the quick
+// look asks for: holding right through twenty photos decodes two, not twenty.
 
-use std::collections::HashMap;
-use std::io::Cursor;
+use std::collections::HashSet;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Cursor};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -25,10 +30,12 @@ const FULL_SIDE: u32 = 2560;
 // How many of each are kept. Full size ones go when the quick look closes.
 const THUMBS: usize = 24;
 const FULLS: usize = 3;
+const FAILED: usize = 8;
 // Bigger files are not read at all.
 const MAX_FILE: u64 = 64 * 1024 * 1024;
-// Transcripts with pasted images in them run large; past this, give up.
-const MAX_TRANSCRIPT: u64 = 512 * 1024 * 1024;
+// An SVG is text that can say "draw that a million times"; real ones this
+// big are rare, and one hover must not take the memory every tab needs.
+const MAX_SVG: u64 = 4 * 1024 * 1024;
 
 // Where an image comes from. A file's modified time is part of it, so an
 // image the agent wrote again is decoded again.
@@ -77,6 +84,8 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub vector: bool,
+    // An SVG with text in it: kennel draws its shapes but not its words.
+    pub no_text: bool,
 }
 
 pub type Loaded = Result<Picture, String>;
@@ -88,6 +97,16 @@ pub struct Images {
     // Least recently used first.
     done: Vec<(Source, Fit, Loaded)>,
     loading: Vec<(Source, Fit, Vec<Waiter>)>,
+    // Pasted images that weren't in the transcript, held only while the
+    // card or quick look saying so is up.
+    failed: Vec<(Source, Fit, Loaded)>,
+    // The full size picture asked for while another one decodes; it starts
+    // when that one is done, unless something newer is asked for first.
+    wanted: Option<(Source, Vec<Waiter>)>,
+    full_running: bool,
+    // Goes up each time the quick look closes, so a full size picture that
+    // finishes after that is thrown away instead of kept.
+    generation: u64,
 }
 
 impl Global for Images {}
@@ -95,6 +114,13 @@ impl Global for Images {}
 // The image if it is decoded (or failed to), and marks it as just used.
 pub fn get(source: &Source, fit: Fit, cx: &mut App) -> Option<Loaded> {
     let images = cx.default_global::<Images>();
+    if let Some((_, _, failed)) = images
+        .failed
+        .iter()
+        .find(|(s, f, _)| s == source && *f == fit)
+    {
+        return Some(failed.clone());
+    }
     let at = images
         .done
         .iter()
@@ -106,10 +132,11 @@ pub fn get(source: &Source, fit: Fit, cx: &mut App) -> Option<Loaded> {
 }
 
 // Decodes the image in the background unless it is already there or on its
-// way; `then` runs once it is in.
+// way; `then` runs once it is in. Never right away: the caller may be in
+// the middle of updating the view `then` updates.
 pub fn load(source: Source, fit: Fit, cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
     if get(&source, fit, cx).is_some() {
-        then(cx);
+        cx.defer(then);
         return;
     }
     let images = cx.default_global::<Images>();
@@ -119,22 +146,49 @@ pub fn load(source: Source, fit: Fit, cx: &mut App, then: impl FnOnce(&mut App) 
         .find(|(s, f, _)| *s == source && *f == fit)
     {
         waiters.push(Box::new(then));
+        if fit == Fit::Full {
+            // Stepped back to the one decoding: nothing else is wanted.
+            images.wanted = None;
+        }
         return;
     }
-    images
-        .loading
-        .push((source.clone(), fit, vec![Box::new(then)]));
+    if fit == Fit::Thumb {
+        start(source, fit, vec![Box::new(then)], cx);
+        return;
+    }
+    match &mut images.wanted {
+        Some((wanted, waiters)) if *wanted == source => waiters.push(Box::new(then)),
+        _ => images.wanted = Some((source, vec![Box::new(then)])),
+    }
+    if !images.full_running {
+        next_full(cx);
+    }
+}
+
+// Starts the full size picture last asked for, if any.
+fn next_full(cx: &mut App) {
+    let images = cx.default_global::<Images>();
+    if let Some((source, waiters)) = images.wanted.take() {
+        images.full_running = true;
+        start(source, Fit::Full, waiters, cx);
+    }
+}
+
+fn start(source: Source, fit: Fit, waiters: Vec<Waiter>, cx: &mut App) {
+    let images = cx.default_global::<Images>();
+    let generation = images.generation;
+    images.loading.push((source.clone(), fit, waiters));
     cx.spawn(async move |cx| {
         let from = source.clone();
         let loaded = cx
             .background_spawn(async move { read(&from).and_then(|bytes| decode(&bytes, fit)) })
             .await;
-        cx.update(|cx| finish(source, fit, loaded, cx));
+        cx.update(|cx| finish(source, fit, generation, loaded, cx));
     })
     .detach();
 }
 
-fn finish(source: Source, fit: Fit, loaded: Loaded, cx: &mut App) {
+fn finish(source: Source, fit: Fit, generation: u64, loaded: Loaded, cx: &mut App) {
     let images = cx.default_global::<Images>();
     let waiters = match images
         .loading
@@ -144,7 +198,23 @@ fn finish(source: Source, fit: Fit, loaded: Loaded, cx: &mut App) {
         Some(at) => images.loading.remove(at).2,
         None => Vec::new(),
     };
-    images.done.push((source, fit, loaded));
+    if fit == Fit::Full {
+        images.full_running = false;
+        if generation != images.generation {
+            // The quick look closed while this decoded.
+            free(vec![loaded], cx);
+            next_full(cx);
+            return;
+        }
+    }
+    let pasted = matches!(source, Source::Pasted { .. });
+    if loaded.is_ok() || !pasted {
+        images.done.push((source, fit, loaded));
+    } else {
+        // Not kept: a pasted image claude hasn't saved yet may be there the
+        // next time it is asked for. The waiters still hear why.
+        images.failed.push((source, fit, loaded));
+    }
     let limit = |f: Fit| if f == Fit::Thumb { THUMBS } else { FULLS };
     let mut gone = Vec::new();
     for f in [Fit::Thumb, Fit::Full] {
@@ -155,20 +225,42 @@ fn finish(source: Source, fit: Fit, loaded: Loaded, cx: &mut App) {
             }
         }
     }
+    if images.failed.len() > FAILED {
+        // Errors only, nothing on the GPU to free.
+        let _ = images.failed.remove(0);
+    }
     free(gone, cx);
     for waiter in waiters {
         waiter(cx);
     }
+    if fit == Fit::Full {
+        next_full(cx);
+    }
 }
 
-// The full size images go, off the GPU too: the quick look closed.
+// The full size images go, off the GPU too: the quick look closed. One
+// still decoding is thrown away when it finishes.
 pub fn release_full(cx: &mut App) {
     let images = cx.default_global::<Images>();
+    images.generation += 1;
+    images.wanted = None;
+    images.loading.retain(|(_, f, _)| *f != Fit::Full);
     let (full, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut images.done)
         .into_iter()
         .partition(|(_, f, _)| *f == Fit::Full);
     images.done = kept;
+    images.failed.clear();
     free(full.into_iter().map(|(_, _, l)| l).collect(), cx);
+}
+
+// The card or quick look that showed why a pasted image wasn't there went
+// away; next time, look again.
+pub fn forget_failures(cx: &mut App) {
+    if let Some(images) = cx.try_global::<Images>()
+        && !images.failed.is_empty()
+    {
+        cx.global_mut::<Images>().failed.clear();
+    }
 }
 
 fn free(gone: Vec<Loaded>, cx: &mut App) {
@@ -181,17 +273,37 @@ fn free(gone: Vec<Loaded>, cx: &mut App) {
 fn read(source: &Source) -> Result<Vec<u8>, String> {
     match source {
         Source::File { path, .. } => {
-            let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
-            if size > MAX_FILE {
+            let size = std::fs::metadata(path).map_err(unreadable)?.len();
+            if size > MAX_FILE || (is_svg(path) && size > MAX_SVG) {
                 return Err("too big to preview".into());
             }
-            std::fs::read(path).map_err(|e| e.to_string())
+            std::fs::read(path).map_err(unreadable)
         }
-        Source::Pasted { claude, session, n } => pasted_bytes(claude, session, *n),
+        Source::Pasted { claude, session, n } => {
+            let data = pasted_image(transcript(claude, session)?, *n)
+                .ok_or("not in this session's transcript yet")?;
+            base64::engine::general_purpose::STANDARD
+                .decode(data.trim())
+                .map_err(|_| "the image in the transcript is broken".into())
+        }
     }
 }
 
-fn pasted_bytes(claude: &Path, session: &str, n: u32) -> Result<Vec<u8>, String> {
+fn unreadable(err: std::io::Error) -> String {
+    match err.kind() {
+        std::io::ErrorKind::NotFound => "the file is gone".into(),
+        std::io::ErrorKind::PermissionDenied => "you can't read this file".into(),
+        _ => format!("can't read it: {err}"),
+    }
+}
+
+fn is_svg(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("svgz"))
+}
+
+// The session's transcript, newest after any /clear, opened for reading.
+fn transcript(claude: &Path, session: &str) -> Result<BufReader<File>, String> {
     let roots = Roots {
         claude: claude.to_path_buf(),
         codex: PathBuf::new(),
@@ -199,32 +311,54 @@ fn pasted_bytes(claude: &Path, session: &str, n: u32) -> Result<Vec<u8>, String>
     let latest = launch::claude_latest(&roots, session);
     let path =
         launch::claude_transcript(&roots, &latest).ok_or("claude hasn't saved this session yet")?;
-    let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
-    if size > MAX_TRANSCRIPT {
-        return Err("the transcript is too big to look through".into());
-    }
-    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let data = pasted_images(&text)
-        .remove(&n)
-        .ok_or("claude saves a pasted image once you send the message")?;
-    base64::engine::general_purpose::STANDARD
-        .decode(data.trim())
-        .map_err(|e| format!("the image in the transcript is broken: {e}"))
+    File::open(&path).map(BufReader::new).map_err(unreadable)
 }
 
-// The images pasted into a claude session, by the number in "[Image #N]",
-// as their base64 text. A user message's markers pair with its image
-// blocks in order; a message whose markers don't add up counts on from the
-// last number. When a number comes back, the newest image has it.
-pub fn pasted_images(transcript: &str) -> HashMap<u32, String> {
-    let mut images = HashMap::new();
+// The numbers of the images pasted into a session that its transcript has.
+// Reads the whole transcript, so it runs in the background.
+pub fn pasted_numbers(claude: &Path, session: &str) -> HashSet<u32> {
+    let mut numbers = HashSet::new();
+    if let Ok(reader) = transcript(claude, session) {
+        each_pasted(reader, |n, _| {
+            numbers.insert(n);
+        });
+    }
+    numbers
+}
+
+// The base64 text of image `n` pasted into a session. When a number comes
+// back, the newest image has it.
+fn pasted_image(reader: impl BufRead, n: u32) -> Option<String> {
+    let mut found = None;
+    each_pasted(reader, |at, data| {
+        if at == n {
+            found = Some(data.to_string());
+        }
+    });
+    found
+}
+
+// Every image pasted into a claude session, by the number in "[Image #N]",
+// as its base64 text, oldest first. A user message's markers pair with its
+// image blocks in order; a message whose markers don't add up counts on from
+// the last number. One line is in memory at a time.
+fn each_pasted(mut reader: impl BufRead, mut found: impl FnMut(u32, &str)) {
     let mut next = 1;
-    for line in transcript.lines() {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let Ok(text) = std::str::from_utf8(&line) else {
+            continue;
+        };
         // Most lines have no image; skip them without parsing.
-        if !line.contains("\"image\"") || !line.contains("\"user\"") {
+        if !text.contains("\"image\"") || !text.contains("\"user\"") {
             continue;
         }
-        let Ok(entry) = serde_json::from_str::<Value>(line) else {
+        let Ok(entry) = serde_json::from_str::<Value>(text) else {
             continue;
         };
         if entry["type"] != "user" {
@@ -247,7 +381,7 @@ pub fn pasted_images(transcript: &str) -> HashMap<u32, String> {
                 }
                 Some("image") if block["source"]["type"] == "base64" => {
                     if let Some(d) = block["source"]["data"].as_str() {
-                        data.push(d.to_string());
+                        data.push(d);
                     }
                 }
                 _ => {}
@@ -255,15 +389,16 @@ pub fn pasted_images(transcript: &str) -> HashMap<u32, String> {
         }
         if markers.len() == data.len() {
             next = next.max(markers.iter().max().map_or(next, |m| m + 1));
-            images.extend(markers.into_iter().zip(data));
+            for (n, d) in markers.into_iter().zip(data) {
+                found(n, d);
+            }
         } else {
             for d in data {
-                images.insert(next, d);
+                found(next, d);
                 next += 1;
             }
         }
     }
-    images
 }
 
 // Decodes and shrinks to fit `fit`: PNG, JPEG, GIF (its first frame), WebP
@@ -274,13 +409,17 @@ pub fn decode(bytes: &[u8], fit: Fit) -> Loaded {
     if format.is_err() && looks_like_svg(bytes) {
         return svg(bytes, fit.side());
     }
+    let broken = |err: image::ImageError| match err {
+        image::ImageError::Limits(_) => "too big to preview".to_string(),
+        _ => "the image is broken".to_string(),
+    };
     let mut decoder = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|e| e.to_string())?
+        .map_err(|_| "not an image kennel can read".to_string())?
         .into_decoder()
         .map_err(|_| "not an image kennel can read".to_string())?;
-    let orientation = decoder.orientation().map_err(|e| e.to_string())?;
-    let mut image = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+    let orientation = decoder.orientation().map_err(broken)?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(broken)?;
     image.apply_orientation(orientation);
     let (width, height) = (image.width(), image.height());
     let (w, h) = shrink(width, height, fit.side());
@@ -297,6 +436,7 @@ pub fn decode(bytes: &[u8], fit: Fit) -> Loaded {
         width,
         height,
         vector: false,
+        no_text: false,
     })
 }
 
@@ -307,8 +447,10 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
 
 fn svg(bytes: &[u8], side: u32) -> Loaded {
     use resvg::{tiny_skia, usvg};
+    // Built without fonts, so text is left out; the card says so.
     let tree = usvg::Tree::from_data(bytes, &usvg::Options::default())
-        .map_err(|e| format!("not an svg kennel can draw: {e}"))?;
+        .map_err(|_| "not an svg kennel can draw".to_string())?;
+    let no_text = bytes.windows(5).any(|w| w == b"<text");
     let size = tree.size();
     let (width, height) = (size.width().ceil() as u32, size.height().ceil() as u32);
     // Drawn at the long side asked for, larger or smaller than written.
@@ -340,6 +482,7 @@ fn svg(bytes: &[u8], side: u32) -> Loaded {
         width,
         height,
         vector: true,
+        no_text,
     })
 }
 
@@ -391,6 +534,23 @@ mod tests {
     }
 
     #[test]
+    fn big_svgs_are_not_read_and_text_is_noted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("huge.svg");
+        std::fs::write(&path, vec![b' '; MAX_SVG as usize + 1]).unwrap();
+        assert_eq!(
+            read(&Source::file(&path)).unwrap_err(),
+            "too big to preview"
+        );
+        assert_eq!(
+            read(&Source::file(&dir.path().join("gone.png"))).unwrap_err(),
+            "the file is gone"
+        );
+        let labeled = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><text>hi</text><rect width="20" height="10"/></svg>"#;
+        assert!(decode(labeled, Fit::Thumb).unwrap().no_text);
+    }
+
+    #[test]
     fn junk_is_an_error_not_a_panic() {
         assert!(decode(b"not an image at all", Fit::Thumb).is_err());
         assert!(decode(&png(10, 10)[..40], Fit::Thumb).is_err());
@@ -431,12 +591,13 @@ mod tests {
             user(serde_json::json!([image_block("DDD")])),
         ]
         .join("\n");
-        let images = pasted_images(&transcript);
-        assert_eq!(images.len(), 4);
-        assert_eq!(images[&1], "AAA");
-        assert_eq!(images[&2], "BBB");
-        assert_eq!(images[&3], "CCC");
-        assert_eq!(images[&4], "DDD");
+        let image = |n| pasted_image(Cursor::new(transcript.as_bytes()), n);
+        assert_eq!(image(1).as_deref(), Some("AAA"));
+        assert_eq!(image(2).as_deref(), Some("BBB"));
+        assert_eq!(image(3).as_deref(), Some("CCC"));
+        assert_eq!(image(4).as_deref(), Some("DDD"));
+        assert_eq!(image(5), None);
+        assert_eq!(image(9), None);
     }
 
     #[test]
@@ -446,7 +607,10 @@ mod tests {
             user(serde_json::json!([image_block("NEW"), {"type": "text", "text": "[Image #1] again"}])),
         ]
         .join("\n");
-        assert_eq!(pasted_images(&transcript)[&1], "NEW");
+        assert_eq!(
+            pasted_image(Cursor::new(transcript.as_bytes()), 1).as_deref(),
+            Some("NEW")
+        );
     }
 
     #[test]
@@ -471,11 +635,15 @@ mod tests {
         let picture = read(&source).and_then(|b| decode(&b, Fit::Full)).unwrap();
         assert_eq!((picture.width, picture.height), (8, 8));
         let missing = Source::Pasted {
-            claude,
+            claude: claude.clone(),
             session: id.into(),
             n: 2,
         };
-        assert!(read(&missing).unwrap_err().contains("once you send"));
+        assert_eq!(
+            read(&missing).unwrap_err(),
+            "not in this session's transcript yet"
+        );
+        assert_eq!(pasted_numbers(&claude, id), HashSet::from([1]));
         assert_eq!(
             std::fs::metadata(&path).unwrap().modified().unwrap(),
             before

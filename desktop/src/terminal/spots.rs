@@ -63,6 +63,27 @@ impl LinkContext {
     }
 }
 
+// What was under the pointer when it was last looked at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MemoKey {
+    col: u16,
+    row: u16,
+    scrolled: usize,
+    size: (usize, usize),
+    control: bool,
+}
+
+// A path as printed, the folder the program was in, and the file it named.
+type Resolved = (Spot, Option<PathBuf>, Option<Target>);
+
+pub(super) struct HoverMemo {
+    key: MemoKey,
+    // False once output has changed the screen since.
+    fresh: bool,
+    found: Option<(Target, Link)>,
+    resolved: Option<Resolved>,
+}
+
 // The card for the target under the pointer, once the pointer has rested.
 pub struct Card {
     target: Target,
@@ -75,6 +96,7 @@ pub struct Card {
 impl TerminalView {
     pub fn set_links(&mut self, links: LinkContext) {
         self.links = links;
+        self.stale_hover();
     }
 
     pub fn links(&self) -> &LinkContext {
@@ -84,17 +106,60 @@ impl TerminalView {
     // What a click at `position` would open, and the cells to underline:
     // a URL first, as before, then a path or a pasted image. Like links,
     // always with ctrl held, and on a plain click whenever the program
-    // isn't using the mouse itself.
+    // isn't using the mouse itself. A bare path (no line) that isn't an
+    // image only with ctrl: ls and git status print them by the dozen, and
+    // a plain click on one is more often meant to select it. Shift always
+    // selects instead.
+    //
+    // Mouse moves come many times a cell, so the answer for a cell is kept
+    // until the pointer leaves it or output changes the screen.
     pub(super) fn target_under(
         &self,
         position: Point<Pixels>,
         mods: Modifiers,
     ) -> Option<(Target, Link)> {
+        use alacritty_terminal::grid::Dimensions;
         let geometry = self.geometry?;
+        if mods.shift && !mods.control {
+            return None;
+        }
         if !mods.control && self.reports_mouse(mods) {
             return None;
         }
         let (col, row, _) = geometry.cell(position);
+        let grid = self.screen.grid();
+        let key = MemoKey {
+            col,
+            row,
+            scrolled: self.screen.scrolled(),
+            size: (grid.columns(), grid.screen_lines()),
+            control: mods.control,
+        };
+        let mut memo = self.hover_memo.borrow_mut();
+        let same_cell = memo.as_ref().filter(|m| m.key == key);
+        if let Some(m) = same_cell.filter(|m| m.fresh) {
+            return m.found.clone();
+        }
+        // Output changed the screen under a resting pointer: the same path
+        // there needn't be looked up on disk again.
+        let mut last = same_cell.and_then(|m| m.resolved.clone());
+        let found = self.find_target(col, row, mods, &mut last);
+        *memo = Some(HoverMemo {
+            key,
+            fresh: true,
+            found: found.clone(),
+            resolved: last,
+        });
+        found
+    }
+
+    fn find_target(
+        &self,
+        col: u16,
+        row: u16,
+        mods: Modifiers,
+        last: &mut Option<Resolved>,
+    ) -> Option<(Target, Link)> {
         if let Some(link) = self.screen.link_at(col, row) {
             return Some((Target::Url(link.url.clone()), link));
         }
@@ -104,7 +169,23 @@ impl TerminalView {
                 .map(|f| (f.start, f.end, f.spot))
                 .collect()
         })?;
-        let target = self.resolve(spot)?;
+        if let Spot::File {
+            path, line: None, ..
+        } = &spot
+            && !mods.control
+            && !file_links::is_image(std::path::Path::new(path))
+        {
+            return None;
+        }
+        let now = self.pty.pid().and_then(crate::live_cwd::of);
+        let target = match last.as_ref() {
+            Some((s, cwd, target)) if *s == spot && *cwd == now => target.clone(),
+            _ => {
+                let target = self.resolve_in(spot.clone(), now.clone());
+                *last = Some((spot, now, target.clone()));
+                target
+            }
+        }?;
         Some((
             target,
             Link {
@@ -114,12 +195,23 @@ impl TerminalView {
         ))
     }
 
+    // The screen changed; what is under the pointer is looked at again.
+    pub(super) fn stale_hover(&self) {
+        if let Some(memo) = self.hover_memo.borrow_mut().as_mut() {
+            memo.fresh = false;
+        }
+    }
+
     // A spot as something to open, if it is: a path has to be a file, from
     // the folder the program is in now or the one the tab started in.
     fn resolve(&self, spot: Spot) -> Option<Target> {
+        let now = self.pty.pid().and_then(crate::live_cwd::of);
+        self.resolve_in(spot, now)
+    }
+
+    fn resolve_in(&self, spot: Spot, now: Option<PathBuf>) -> Option<Target> {
         match spot {
             Spot::File { path, line, col } => {
-                let now = self.pty.pid().and_then(crate::live_cwd::of);
                 let file = now
                     .iter()
                     .chain(std::iter::once(&self.links.cwd))
@@ -180,6 +272,8 @@ impl TerminalView {
             card.says = open_file::describe(&plan, place);
         }
         if let Some(source) = self.links.source(&card.target) {
+            // A pasted image that wasn't saved before may be by now.
+            images::forget_failures(cx);
             let view = cx.weak_entity();
             images::load(source, Fit::Thumb, cx, move |cx| {
                 let _ = view.update(cx, |_, cx| cx.notify());
@@ -253,21 +347,26 @@ impl TerminalView {
 
     #[cfg(debug_assertions)]
     pub fn demo_point(&mut self, text: &str, cx: &mut Context<TerminalView>) {
+        let (text, mods) = demo_mods(text);
         let Some(at) = self.demo_position(text) else {
             eprintln!("kennel-desktop: no {text:?} on screen");
             return;
         };
-        self.pointer = Some((at, Modifiers::default()));
-        let found = self.target_under(at, Modifiers::default());
+        self.pointer = Some((at, mods));
+        let found = self.target_under(at, mods);
+        if found.is_none() {
+            eprintln!("kennel-desktop: nothing to open at {text:?}");
+        }
         self.hover(found, cx);
         self.show_card(cx);
     }
 
     #[cfg(debug_assertions)]
     pub fn demo_click(&mut self, text: &str, cx: &mut Context<TerminalView>) {
+        let (text, mods) = demo_mods(text);
         let found = self
             .demo_position(text)
-            .and_then(|at| self.target_under(at, Modifiers::default()));
+            .and_then(|at| self.target_under(at, mods));
         match found {
             Some((target, _)) => self.open_target(target, cx),
             None => eprintln!("kennel-desktop: nothing to open at {text:?}"),
@@ -288,8 +387,8 @@ impl TerminalView {
         let end = geometry.cell_bounds(last.1, last.0, 1);
         let needs_ctrl = self.reports_mouse(Modifiers::default());
         let content = match &card.target {
-            Target::File(_) => {
-                let click = if needs_ctrl {
+            Target::File(place) => {
+                let click = if needs_ctrl || place.line.is_none() {
                     "ctrl+click to "
                 } else {
                     "click to "
@@ -339,6 +438,21 @@ impl TerminalView {
     }
 }
 
+// Debug builds: "ctrl+Cargo.toml" points or clicks with ctrl held.
+#[cfg(debug_assertions)]
+fn demo_mods(text: &str) -> (&str, Modifiers) {
+    match text.strip_prefix("ctrl+") {
+        Some(rest) => (
+            rest,
+            Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        ),
+        None => (text, Modifiers::default()),
+    }
+}
+
 // Inverted like a tooltip: it says what a click does.
 fn file_chip(text: String, t: &theme::Tokens) -> AnyElement {
     let shadow = t
@@ -366,28 +480,37 @@ fn thumb_card(
     open: &str,
     t: &theme::Tokens,
 ) -> AnyElement {
+    let failed = matches!(loaded, Some(Err(_)));
     let (picture, size) = match &loaded {
         Some(Ok(p)) => {
             let scale = (THUMB_W / p.width as f32)
                 .min(THUMB_H / p.height as f32)
                 .min(1.);
             let (w, h) = (p.width as f32 * scale, p.height as f32 * scale);
+            let size = format!("{} × {}", p.width, p.height);
             (
                 img(p.image.clone())
                     .w(px(w.max(1.)))
                     .h(px(h.max(1.)))
                     .rounded(px(R_SM))
                     .into_any_element(),
-                format!("{} × {}", p.width, p.height),
+                // kennel draws an SVG's shapes, not its words.
+                if p.no_text {
+                    format!("{size}, no text")
+                } else {
+                    size
+                },
             )
         }
+        // In line with the name under it, and nothing to click for.
         Some(Err(err)) => (
             div()
                 .w(px(THUMB_W))
-                .py(px(S8))
+                .px(px(S4))
+                .pt(px(S4))
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child(format!("can't preview this: {err}"))
+                .child(err.clone())
                 .into_any_element(),
             String::new(),
         ),
@@ -403,7 +526,12 @@ fn thumb_card(
     };
     popover_surface(t)
         .gap(px(S6))
-        .child(div().flex().justify_center().child(picture))
+        .child(
+            div()
+                .flex()
+                .when(!failed, |el| el.justify_center())
+                .child(picture),
+        )
         .child(
             div()
                 .flex()
@@ -431,13 +559,15 @@ fn thumb_card(
                     )
                 }),
         )
-        .child(
-            div()
-                .px(px(S4))
-                .pb(px(S2))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .child(format!("{open} to look closer")),
-        )
+        .when(!failed, |el| {
+            el.child(
+                div()
+                    .px(px(S4))
+                    .pb(px(S2))
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child(format!("{open} to look closer")),
+            )
+        })
         .into_any_element()
 }

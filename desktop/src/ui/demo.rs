@@ -448,7 +448,7 @@ impl Workspace {
             }
             // point=src/lib.rs:42 rests the pointer on that text in the tab
             // and shows its card; click=TEXT clicks it. Underscores are
-            // spaces. look opens the quick look on the newest image, and
+            // spaces, and a ctrl+ in front holds ctrl. look opens the quick look on the newest image, and
             // look-step=1 or -1 steps it.
             "point" | "click" => {
                 if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {

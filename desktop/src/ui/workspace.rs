@@ -448,6 +448,7 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 this.looking = None;
                 if this.kennel.learn(found, Instant::now()) {
+                    this.refresh_links(cx);
                     this.save(cx);
                 }
                 this.schedule_tick(cx);
