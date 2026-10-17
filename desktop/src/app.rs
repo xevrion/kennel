@@ -769,7 +769,11 @@ impl Kennel {
     // Remembers a tab that was just closed, so ctrl+shift+t or the picker
     // can bring it back as it was.
     pub fn remember_closed(&mut self, tab: &Tab) -> io::Result<()> {
-        let entry = Closed::new(tab.spec.clone(), tab.title.clone());
+        let mut spec = tab.spec.clone();
+        // Its saved screen goes with the tab: reopening starts it again
+        // at once, so the screen would never show.
+        spec.screen = None;
+        let entry = Closed::new(spec, tab.title.clone());
         closed::remember(&mut self.closed, entry);
         self.save_closed()
     }
@@ -1598,7 +1602,10 @@ mod tests {
         tab.provider = Provider::Claude;
         tab.session = Some("s1".into());
         tab.folder = Some(work.clone());
+        tab.screen = Some("abc".into());
         k.insert(tab.clone(), Some("fix the parser".into()));
+        // The saved screen is deleted on close, so its name isn't kept.
+        tab.screen = None;
         k.insert(spec("b"), None);
         let closed = k.remove(id_of(&k, "a")).unwrap();
         k.remember_closed(&closed).unwrap();
