@@ -16,7 +16,7 @@ use super::TerminalView;
 use crate::ui::controls::{
     TOOLTIP_DELAY, bare_input, icon, icon_button, input_frame, popover_surface, tooltip,
 };
-use crate::ui::style::{S8, S12, Type, TypeExt};
+use crate::ui::style::{H_ICON_BUTTON, S8, S12, Type, TypeExt};
 use crate::ui::theme;
 
 pub const FIND_CONTEXT: &str = "Find";
@@ -269,7 +269,19 @@ impl TerminalView {
         } else {
             count(find.current, find.matches.len())
         };
+        // With nothing to step through the arrows go quiet and do nothing.
+        let can_step = !find.matches.is_empty();
         let step = |id: &'static str, path: &'static str, label: &'static str, keys, older| {
+            if !can_step {
+                return div()
+                    .id(id)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(H_ICON_BUTTON + 4.))
+                    .child(icon(path, 14., t.text_disabled));
+            }
             icon_button(id, path, &t)
                 .tooltip(tooltip(label, Some(keys)))
                 .tooltip_show_delay(TOOLTIP_DELAY)
@@ -326,12 +338,13 @@ impl TerminalView {
                     ),
             )
             // Wide enough for "no matches", so stepping never moves the
-            // buttons.
+            // buttons, and set against them.
             .child(
                 div()
                     .flex_none()
                     .w(px(COUNTER))
-                    .text_center()
+                    .pr(px(S8))
+                    .text_right()
                     .typ(Type::Mono)
                     .text_color(if nothing { t.danger_text } else { t.text_muted })
                     .child(count),
