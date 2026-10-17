@@ -22,6 +22,9 @@ const MAX_WIDTH: Pixels = px(420.);
 pub const ROW: Pixels = px(H_TAB_ROW);
 pub const FOLDER_ROW: Pixels = px(H_FOLDER_ROW);
 pub const ROW_GAP: Pixels = px(S4);
+// Added to the gap where a new group starts, which indent alone does not
+// make clear at a glance.
+const GROUP_GAP: Pixels = px(S8);
 pub const LIST_PAD: Pixels = px(S4);
 // The list's left padding, and how much further in a folder's tabs sit.
 pub const LIST_LEFT: Pixels = px(S8);
@@ -234,12 +237,26 @@ impl Workspace {
                 .map(Row::Tab),
         );
         let mut top = LIST_PAD;
+        let mut nested = false;
         rows.into_iter()
             .map(|row| {
                 let height = match row {
                     Row::Folder(_) => FOLDER_ROW,
                     Row::Tab(_) => ROW,
                 };
+                // A group starts with more room above it: a folder's header
+                // after tabs, and the tabs in no folder after a folder's.
+                let starts_group = match row {
+                    Row::Folder(_) => nested,
+                    Row::Tab(i) => nested && k.tabs[i].spec.folder.is_none(),
+                };
+                nested = match row {
+                    Row::Folder(_) => false,
+                    Row::Tab(i) => k.tabs[i].spec.folder.is_some(),
+                };
+                if starts_group {
+                    top += GROUP_GAP;
+                }
                 let placed = Placed { row, top, height };
                 top += height + ROW_GAP;
                 placed
