@@ -11,8 +11,7 @@ use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::actions::{
     CloseTab, HideSleeping, MoveTabDown, NeedsYou, NewFolder, NewTab, NextTab, OpenSession,
-    QueueMessage, QuickSwitch, RenameTab, ReopenTab, Settings, ShowUsage, SleepIdle,
-    ToggleSidebar,
+    QueueMessage, QuickSwitch, RenameTab, ReopenTab, Settings, ShowUsage, SleepIdle, ToggleSidebar,
 };
 
 // The same keys as the TUI, so muscle memory carries over. Each action lists
