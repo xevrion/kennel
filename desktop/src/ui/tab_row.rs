@@ -15,7 +15,7 @@ use super::controls::{
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
-use super::pins::pin_mark;
+use super::pins::{PIN_MARK, pin_mark};
 use super::sidebar::{
     DragFolder, DragTab, Dragged, Drop, FOLDER_ROW, Ghost, LINE, LIST_LEFT, LIST_RIGHT, NEST, ROW,
     ROW_X, RowDrag,
@@ -336,13 +336,11 @@ impl Workspace {
                 path_chars.max(4),
             ))
         });
-        // A note says more than the path, so it takes the line.
+        // A note says more than the path, so it takes the path's place. The
+        // branch stays: it tells apart rows in one repo.
         let note = self.row_note(tab, muted);
         let note_field = (!lifted).then(|| self.row_note_field(tab, cx)).flatten();
-        let (branch, path) = match note {
-            Some(_) => (None, None),
-            None => (branch, path),
-        };
+        let path = if note.is_some() { None } else { path };
         let renaming = self.renaming(&Renaming::Tab(id));
         // The field gets the whole line; the actions would cover its end.
         let actions = (!lifted && renaming.is_none())
@@ -359,6 +357,10 @@ impl Workspace {
             px(buttons * ACTION + S2)
         });
         let name_room = match reserved {
+            // The pin stays on the active row, so the name ends before it.
+            Some(actions_w) if tab.spec.pinned => {
+                row_room - (actions_w - px(PAD_RIGHT)) - px(PIN_MARK + S8)
+            }
             Some(actions_w) => row_room - (actions_w - px(PAD_RIGHT)),
             None => row_room - px(22.),
         };
@@ -421,7 +423,7 @@ impl Workspace {
                     .when_some(reserved, |el, actions_w| el.pr(actions_w - px(PAD_RIGHT)))
                     .child(glyph)
                     .child(name)
-                    .children(reserved.is_none().then(|| pin_mark(tab, muted)).flatten())
+                    .children(pin_mark(tab, muted))
                     .children(mark),
             )
             .child(
