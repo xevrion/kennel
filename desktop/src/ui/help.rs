@@ -6,10 +6,11 @@ use super::workspace::Workspace;
 
 // The same keys as the TUI, so muscle memory carries over. Alternatives for
 // one action sit side by side.
-const TABS: [(&str, &[&str]); 14] = [
+const TABS: [(&str, &[&str]); 15] = [
     ("new tab", &["alt+n"]),
     ("new tab in a git worktree", &["alt+n, then alt+b"]),
     ("open a session", &["alt+g"]),
+    ("there, search inside the sessions", &["tab"]),
     ("go to a tab or folder by name", &["ctrl+shift+k"]),
     ("go to the tab that needs you", &["alt+u"]),
     ("next and previous tab", &["alt+j", "alt+k"]),

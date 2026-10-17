@@ -584,11 +584,14 @@ impl Workspace {
     // as soon as none is.
     fn sync_spin(&mut self, mode: SidebarMode, cx: &mut Context<Workspace>) {
         let spins = |tab: &Tab| Shape::of(tab).spins();
-        let picker = matches!(self.overlay, Some(Overlay::Picker(_)));
+        let picker_busy = match &self.overlay {
+            Some(Overlay::Picker(picker)) => self.scanning || picker.searching(),
+            _ => false,
+        };
         // The switcher lists every tab with its mark, like the sidebar.
         let listed =
             mode != SidebarMode::Hidden || matches!(self.overlay, Some(Overlay::Switcher(_)));
-        let visible = (picker && self.scanning)
+        let visible = picker_busy
             || self.kennel.tab().is_some_and(spins)
             || (listed && self.kennel.tabs.iter().any(spins));
         if visible == self.spin.is_some() {

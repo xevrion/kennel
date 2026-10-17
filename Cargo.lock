@@ -3561,6 +3561,7 @@ dependencies = [
  "alacritty_terminal",
  "crossterm",
  "libc",
+ "memchr",
  "portable-pty",
  "ratatui",
  "serde",

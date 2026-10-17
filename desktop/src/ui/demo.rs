@@ -102,9 +102,15 @@ impl Workspace {
             "query" => {
                 if let Some(Overlay::Picker(picker)) = &self.overlay {
                     let query = picker.query.clone();
-                    query.update(cx, |q, cx| q.set_value(arg.to_string(), window, cx));
+                    query.update(cx, |q, cx| q.set_value(arg.replace('_', " "), window, cx));
+                    // Setting the value is not typing: no change event comes.
+                    self.refilter(None, cx);
                 }
             }
+            "inside" => self.toggle_inside(window, cx),
+            // Reads the session list again under an open picker, as opening
+            // it does, to see rows follow their sessions when the order moves.
+            "rescan" => self.scan(cx),
             "switcher" => self.open_switcher(window, cx),
             "switch" => {
                 if let Some(Overlay::Switcher(switcher)) = &self.overlay {
@@ -344,5 +350,6 @@ fn fake_session() -> Session {
         title: "T3code missing sessions".into(),
         modified: SystemTime::now(),
         config: "/tmp/.claude".into(),
+        path: "/tmp/.claude/projects/-tmp/00000000-0000-4000-8000-000000000000.jsonl".into(),
     }
 }

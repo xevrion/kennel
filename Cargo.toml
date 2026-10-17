@@ -27,6 +27,8 @@ tui = ["dep:ratatui"]
 alacritty_terminal = "0.26"
 crossterm = "0.29"
 libc = "0.2"
+# Already in the tree through serde_json and alacritty_terminal.
+memchr = "2"
 portable-pty = "0.9"
 ratatui = { version = "0.30", optional = true }
 serde = { version = "1", features = ["derive"] }

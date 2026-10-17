@@ -39,7 +39,7 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 | key | |
 |---|---|
 | `alt+n` | new tab |
-| `alt+g`, `ctrl+shift+p` | open an existing session; tabs you closed lately are listed first |
+| `alt+g`, `ctrl+shift+p` | open an existing session; tabs you closed lately are listed first, and `tab` in there searches inside the sessions |
 | `ctrl+shift+k` | go to a tab or folder: type a few letters of its name, folder or path |
 | `alt+u` | go to the tab that needs you (see below) |
 | `alt+j` / `alt+k`, `ctrl+tab` / `ctrl+shift+tab` | next / previous tab |
@@ -74,6 +74,12 @@ A tab whose folder is in a git checkout shows its branch on the second line of i
 To give a tab a checkout of its own, open the new tab dialog on a folder inside a git checkout and tick "in a new worktree" (`alt+b`). Name the branch or keep the short name it suggests. kennel runs `git worktree add -b BRANCH PATH HEAD` in that folder, so the new branch starts from whatever the folder has checked out; uncommitted changes stay where they are. The worktree goes in a folder beside the clone named after it, `~/Coding/api.worktrees/fix-login` for branch `fix/login` of `~/Coding/api`: outside the clone, so its `git status` stays clean, and easy to find. A worktree made from a worktree goes beside the clone too. The tab starts in the same subfolder you picked, and if git refuses (the branch exists, the folder isn't there), its message shows under the branch field. "new tab in a worktree of this folder" in a tab's menu opens the dialog the same way, running what that tab runs. A submodule gets neither: a worktree beside it would land inside the parent repository.
 
 kennel never deletes a worktree by itself: closing its tab leaves it on disk. For a tab in a worktree, "remove worktree..." in its menu runs `git worktree remove` after asking. git refuses while a tracked file in it is modified or a file is untracked, and kennel shows its message; the branch stays. Ignored files don't stop it: a `.env`, `node_modules` or build output in the worktree is deleted with the folder, so copy out what you want to keep first. It is greyed out while a tab in that worktree is running. Tabs in a removed worktree stay in the sidebar, and say so when they can't start.
+
+## Searching inside sessions
+
+The picker (`alt+g`) filters by title and folder. Press `tab` in it, or click "search inside" at the bottom, to search what was said in every claude and codex session instead, for every account kennel knows (its own, and each folder's `CLAUDE_CONFIG_DIR` / `CODEX_HOME`). Each matching session gets a row with its title, folder and age and a line of the message around the match, newest first, and `enter` opens it like any other picker row. `tab` again goes back to titles.
+
+Only what you typed and what the agent wrote back is searched: tool calls and their output, thinking, pasted images and the lines claude adds to your messages are left out. The query is matched as written, ignoring case, so `fix the login` finds those three words in a row. The first search reads the transcripts, which can take a few seconds with gigabytes of them, and rows show up as they are found; the text stays in memory until the picker closes, so later searches take milliseconds. kennel never writes or caches any of it on disk. At most 200 sessions are listed, and only the last 256 MB of a transcript is read, so in a huge one the newest messages are the ones searched.
 
 ## Other coding agents
 

@@ -499,6 +499,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         match &mut self.overlay {
+            Some(Overlay::Picker(_)) => return self.toggle_inside(window, cx),
             Some(Overlay::NewTab(dialog)) => dialog.complete(&self.kennel.home, window, cx),
             Some(Overlay::Agent(form)) => form.next_field(window, cx),
             _ => return,

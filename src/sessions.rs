@@ -37,6 +37,8 @@ pub struct Session {
     // The claude or codex directory it was found in, which says which
     // account resumes it (see Roots).
     pub config: PathBuf,
+    // The transcript itself, for searching inside it.
+    pub path: PathBuf,
 }
 
 impl Session {
@@ -178,6 +180,7 @@ fn read_session(t: &Transcript) -> Option<Session> {
         title: clean(&title).unwrap_or_else(|| UNTITLED.into()),
         modified: t.modified,
         config: t.config.clone(),
+        path: t.path.clone(),
     })
 }
 
@@ -239,11 +242,13 @@ enum Content {
     Blocks(Vec<Block>),
 }
 
+// Only text blocks carry `text`; tool calls, tool output, thinking and images
+// keep theirs under other names, which are skipped unread.
 #[derive(Deserialize)]
-struct Block {
+pub(crate) struct Block {
     #[serde(rename = "type")]
-    kind: Option<String>,
-    text: Option<String>,
+    pub(crate) kind: Option<String>,
+    pub(crate) text: Option<String>,
 }
 
 fn claude(file: &mut File) -> Option<(String, String)> {
@@ -304,7 +309,7 @@ fn user_prompt(r: ClaudeRecord) -> Option<String> {
     }
 }
 
-fn typed(text: &str) -> Option<String> {
+pub(crate) fn typed(text: &str) -> Option<String> {
     let text = text.trim();
     // Skills and custom slash commands arrive wrapped in tags, but they do send a prompt.
     if text.starts_with("<command-message>") {
@@ -325,19 +330,19 @@ fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 }
 
 #[derive(Deserialize)]
-struct CodexRecord {
+pub(crate) struct CodexRecord {
     #[serde(rename = "type")]
-    kind: String,
-    payload: CodexPayload,
+    pub(crate) kind: String,
+    pub(crate) payload: CodexPayload,
 }
 
 #[derive(Deserialize)]
-struct CodexPayload {
+pub(crate) struct CodexPayload {
     #[serde(rename = "type")]
-    kind: Option<String>,
+    pub(crate) kind: Option<String>,
     id: Option<String>,
     cwd: Option<String>,
-    message: Option<String>,
+    pub(crate) message: Option<String>,
 }
 
 fn codex(file: &mut File) -> Option<(String, String, String)> {

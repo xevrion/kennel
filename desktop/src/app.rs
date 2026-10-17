@@ -1048,6 +1048,7 @@ mod tests {
             title: String::new(),
             modified: SystemTime::now(),
             config: config.into(),
+            path: "/".into(),
         }
     }
 
