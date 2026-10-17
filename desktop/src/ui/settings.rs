@@ -433,11 +433,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> bool {
+        let in_use = theme::resolve(&self.prefs, window.appearance());
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return false;
         };
         if page.previewing {
-            page.cursor = None;
+            // The cursor goes back to the theme in use, if the filter shows
+            // it, and the arrow keys carry on from there.
+            let shown = galleries(in_use.dark, &page.query(cx))
+                .iter()
+                .any(|(_, cards)| cards.iter().any(|p| p.id == in_use.id));
+            if shown {
+                page.cursor = Some(in_use.id);
+                page.reveal_cursor();
+            }
             self.end_preview(window, cx);
             cx.notify();
             return true;
@@ -450,7 +459,8 @@ impl Workspace {
         false
     }
 
-    // Enter on a card keeps it; anywhere else enter closes the sheet.
+    // Enter on a card keeps it. In the filter it does nothing, since what it
+    // found is already on the page; anywhere else it closes the sheet.
     pub(super) fn settings_enter(
         &mut self,
         window: &mut Window,
@@ -459,6 +469,9 @@ impl Workspace {
         let Some(Overlay::Settings(page)) = &self.overlay else {
             return false;
         };
+        if page.filter.focus_handle(cx).is_focused(window) {
+            return true;
+        }
         match page.cursor {
             Some(id) if page.gallery.is_focused(window) => {
                 self.pick_theme(id, window, cx);
@@ -468,7 +481,8 @@ impl Workspace {
         }
     }
 
-    // Tab goes between the filter and the theme cards.
+    // Tab goes between the filter and the theme cards, when the filter
+    // leaves any. Leaving the cards puts back a theme they were showing.
     pub(super) fn settings_tab(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         let dark_now = theme::resolve(&self.prefs, window.appearance()).dark;
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
@@ -478,6 +492,7 @@ impl Workspace {
             page.cursor = None;
             let filter = page.filter.focus_handle(cx);
             window.focus(&filter, cx);
+            self.end_preview(window, cx);
         } else {
             let query = page.query(cx);
             let shown = galleries(dark_now, &query);
@@ -489,6 +504,9 @@ impl Workspace {
                     cards[0].id
                 }
             });
+            if chosen.is_none() {
+                return;
+            }
             page.cursor = chosen;
             page.reveal_cursor();
             let gallery = page.gallery.clone();
@@ -497,15 +515,17 @@ impl Workspace {
         cx.notify();
     }
 
-    // Arrow keys on the gallery: the cursor moves and the whole app shows
-    // the theme under it, until enter keeps it or esc puts the saved one back.
+    // Arrow keys on the gallery: the cursor moves and, on the side in use,
+    // the whole app shows the theme under it until enter keeps it or esc
+    // puts the saved one back. A card on the other side is its own preview:
+    // showing it everywhere would show a theme enter can't keep in use.
     pub(super) fn gallery_key(
         &mut self,
         key: &str,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let dark_now = theme::resolve(&self.prefs, window.appearance()).dark;
+        let in_use = theme::resolve(&self.prefs, window.appearance());
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return;
         };
@@ -513,7 +533,7 @@ impl Workspace {
             return;
         };
         let query = page.query(cx);
-        let shown: Vec<Vec<&'static str>> = galleries(dark_now, &query)
+        let shown: Vec<Vec<&'static str>> = galleries(in_use.dark, &query)
             .into_iter()
             .map(|(_, cards)| cards.iter().map(|p| p.id).collect())
             .collect();
@@ -523,15 +543,18 @@ impl Workspace {
         }
         page.cursor = Some(next);
         page.reveal_cursor();
-        let in_use = theme::resolve(&self.prefs, window.appearance()).id;
-        if next == in_use {
-            page.previewing = false;
-            theme::apply(&self.prefs, window.appearance(), cx);
-        } else {
+        let same_side = palettes::by_id(next).is_some_and(|p| p.dark == in_use.dark);
+        if same_side && next != in_use.id {
             page.previewing = true;
             theme::preview(next, cx);
+            cx.refresh_windows();
+        } else if page.previewing {
+            page.previewing = false;
+            theme::apply(&self.prefs, window.appearance(), cx);
+            cx.refresh_windows();
+        } else {
+            cx.notify();
         }
-        cx.refresh_windows();
     }
 
     // Saves a theme as its side's pick and shows what is now in use: the
@@ -545,13 +568,15 @@ impl Workspace {
         } else {
             self.prefs.theme_light = id.to_string();
         }
-        if let Some(Overlay::Settings(page)) = &mut self.overlay {
-            page.previewing = false;
-        }
         self.apply_theme(window, cx);
     }
 
+    // Shows and saves what the prefs now say. Whatever the gallery was
+    // previewing is over: the mode or accent clicked replaces it.
     fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Settings(page)) = &mut self.overlay {
+            page.previewing = false;
+        }
         theme::apply(&self.prefs, window.appearance(), cx);
         self.save_prefs();
         cx.refresh_windows();
@@ -1188,10 +1213,13 @@ impl Workspace {
             .flex()
             .flex_none()
             .gap(px(S12))
-            .when(!first, |el| el.mt(px(S4)))
-            // Room for the rings, which sit outside the cards, inside the
-            // row: a row scrolled into sight shows its ring whole.
-            .p(px(S4))
+            // Room for the rings, which sit up to 8 px outside the cards,
+            // inside the row: a row scrolled into sight shows its rings
+            // whole. The margins take the room back, so the cards still line
+            // up with the rows above and sit 12 apart.
+            .mx(px(-S8))
+            .when(!first, |el| el.mt(px(-S4)))
+            .p(px(S8))
             .children(cards.iter().map(|&p| {
                 let id = p.id;
                 let chosen = picked(&self.prefs, p.dark).id == id;
@@ -1213,7 +1241,16 @@ impl Workspace {
                     },
                 ))
             }))
-            .children((cards.len()..columns).map(|_| div().flex_1().min_w_0()))
+            // Gaps in a short last row, as wide as a card with its edge and
+            // padding, so the cards there are no wider than the rest.
+            .children((cards.len()..columns).map(|_| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .p(px(S4))
+                    .border_1()
+                    .border_color(transparent_black())
+            }))
     }
 
     // Your agents, each with a remove button, then the presets not added
@@ -1520,6 +1557,21 @@ fn theme_card(
             )
         })
         .when(cursor && !chosen, |el| el.child(focus_ring(R_MD, t)))
+        // The arrow keys on the picked card: a focus ring around its accent
+        // ring, 2 px apart, so the keys' place always shows.
+        .when(cursor && chosen, |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .top(px(-S8))
+                    .left(px(-S8))
+                    .right(px(-S8))
+                    .bottom(px(-S8))
+                    .rounded(px(R_MD + S8))
+                    .border_2()
+                    .border_color(t.focus_ring),
+            )
+        })
         .tooltip(tooltip(note, None))
         .tooltip_show_delay(TOOLTIP_DELAY)
 }
