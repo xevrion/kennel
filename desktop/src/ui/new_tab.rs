@@ -1,5 +1,6 @@
+use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
@@ -13,7 +14,7 @@ use kennel::provider::Provider;
 
 use super::controls::{
     Kind, TOOLTIP_DELAY, bare_input, hint, icon, icon_button, input_frame, key_button, keycap,
-    popover_surface, section_label, switch, tooltip,
+    keycap_disabled, popover_surface, section_label, switch, tooltip,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::marks;
@@ -156,9 +157,18 @@ impl NewTab {
         self.recent.as_ref().is_some_and(|r| !r.is_empty()) && self.text(cx) == self.start
     }
 
+    // Only inside a git checkout that isn't a submodule, unless it is
+    // already on.
+    fn can_worktree(&self) -> bool {
+        self.worktree || self.repo().is_some_and(|repo| !repo.submodule)
+    }
+
     // On, the branch field takes the keys, its name selected so typing
     // replaces it; off, the folder field takes them back.
     pub fn toggle_worktree(&mut self, window: &mut Window, cx: &mut App) {
+        if !self.can_worktree() {
+            return;
+        }
         self.worktree = !self.worktree;
         if self.worktree {
             self.focus_branch(window, cx);
@@ -301,7 +311,7 @@ impl NewTab {
             // Over the dialog's own controls: they take no pointer under it.
             .occlude()
             .when(listed.recent, |el| {
-                el.child(section_label("recent", t).h(px(24.)).pl(px(S8)))
+                el.child(section_label("recent", t).h(px(24.)).pl(px(S6)))
             })
             .children(rows)
             .when(rest > 0, |el| {
@@ -311,7 +321,7 @@ impl NewTab {
                         .items_center()
                         .gap(px(S6))
                         .h(px(24.))
-                        .px(px(S8))
+                        .px(px(S6))
                         .typ(Type::Small)
                         .text_color(t.text_muted)
                         .child(icon(IconName::ChevronDown.path(), 12., t.text_muted))
@@ -335,19 +345,20 @@ fn list_row(
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
-    let hover = if selected { t.selected_hover } else { t.hover };
     let text = if recent {
         name.to_string()
     } else {
         format!("{name}/")
     };
+    // Like a menu, the pointer moves the highlight, so only one row is ever
+    // lit and enter takes the one you see.
     div()
         .id(("folder-row", index))
         .flex()
         .flex_none()
         .items_center()
         .h(px(H_MENU_ITEM))
-        .px(px(S8))
+        .px(px(S6))
         .rounded(px(R_SM))
         .font_family(MONO)
         .text_size(px(13.))
@@ -358,7 +369,14 @@ fn list_row(
         })
         .cursor_pointer()
         .when(selected, |el| el.bg(t.selected))
-        .hover(move |s| s.bg(hover))
+        .on_mouse_move(cx.listener(move |this, _, _, cx| {
+            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay
+                && dialog.selected != index
+            {
+                dialog.selected = index;
+                cx.notify();
+            }
+        }))
         .child(
             div()
                 .min_w_0()
@@ -389,8 +407,9 @@ impl Workspace {
             self.overlay = Some(Overlay::NewTab(dialog));
             return;
         }
-        // Enter on a recent folder opens it.
-        if dialog.listed(cx).is_some_and(|l| l.recent) {
+        // Enter with the list open opens the highlighted folder: a recent
+        // one, or the subfolder, which take() leaves as a whole path.
+        if dialog.listed(cx).is_some() {
             dialog.take(dialog.selected, window, cx);
         }
         let text = dialog.text(cx);
@@ -590,6 +609,14 @@ impl Workspace {
                     return;
                 }
                 if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                    // A default program that isn't installed could only
+                    // fail to start, so the first one that is takes its place.
+                    if missing.contains(&dialog.program) {
+                        let all = Program::all(&this.kennel.agents);
+                        if let Some(there) = all.into_iter().find(|p| !missing.contains(p)) {
+                            dialog.program = there;
+                        }
+                    }
                     dialog.missing = missing;
                     cx.notify();
                 }
@@ -598,14 +625,31 @@ impl Workspace {
         .detach();
     }
 
-    // The folders of your other tabs, then of your latest sessions, without
-    // the one the dialog starts in.
+    // The folders of your tabs and of your sessions, newest first, without
+    // the one the dialog starts in. A tab was last used when it last showed
+    // a sign of life, or when its session was last written, if that is later.
     fn recent_folders(&self, start: &str) -> Vec<String> {
         let home = &self.kennel.home;
-        let tabs = self.kennel.tabs.iter().map(|tab| &tab.spec.cwd);
-        let sessions = self.sessions.iter().flatten().map(|s| &s.cwd);
+        let (now, clock) = (Instant::now(), SystemTime::now());
+        let sessions = || self.sessions.iter().flatten();
+        let tabs = self.kennel.tabs.iter().map(|tab| {
+            let quiet = clock
+                .checked_sub(now.saturating_duration_since(tab.quiet_since))
+                .unwrap_or(UNIX_EPOCH);
+            let written = tab
+                .spec
+                .session
+                .as_ref()
+                .and_then(|id| sessions().find(|s| s.id == *id))
+                .map(|s| s.modified);
+            (&tab.spec.cwd, written.map_or(quiet, |w| w.max(quiet)))
+        });
+        let mut dirs: Vec<(&PathBuf, SystemTime)> = tabs
+            .chain(sessions().map(|s| (&s.cwd, s.modified)))
+            .collect();
+        dirs.sort_by_key(|(_, used)| Reverse(*used));
         let mut folders: Vec<String> = Vec::new();
-        for dir in tabs.chain(sessions) {
+        for (dir, _) in dirs {
             let text = tilde(dir, home);
             if text != start && !folders.contains(&text) {
                 folders.push(text);
@@ -691,10 +735,7 @@ impl Workspace {
             .mt(px(S16))
             .child(label_row("run", hint("up+down", "to switch", &t), &t))
             .child(self.programs(&program, &dialog.missing, &t, cx));
-        // Only inside a git checkout that isn't a submodule, unless it is
-        // already on.
-        let worktree = (dialog.worktree || dialog.repo().is_some_and(|repo| !repo.submodule))
-            .then(|| worktree_section(dialog, knob, &home, &t, window, cx));
+        let worktree = worktree_section(dialog, knob, &home, &t, window, cx);
         let footer = dialog_footer()
             .child(
                 key_button("new-cancel", "cancel", "esc", Kind::Ghost, &t)
@@ -712,7 +753,7 @@ impl Workspace {
         dialog_body("new tab", None, &t)
             .child(folder)
             .child(run)
-            .children(worktree)
+            .child(worktree)
             .child(footer)
             .into_any_element()
     }
@@ -821,6 +862,8 @@ fn label_row(text: &'static str, aside: Div, t: &Tokens) -> Div {
 
 // "in a new worktree" as a switch with its key, and once it is on, the
 // branch field and a line saying where the worktree goes, or why git said no.
+// The switch is always there, so the dialog keeps its height while the
+// folder changes; outside a checkout it is drawn disabled and says why.
 fn worktree_section(
     dialog: &NewTab,
     knob: f32,
@@ -830,24 +873,51 @@ fn worktree_section(
     cx: &mut Context<Workspace>,
 ) -> Div {
     let on = dialog.worktree;
+    let usable = dialog.can_worktree();
+    // Nothing to say until the first lookup is back.
+    let why = match (&dialog.repo, dialog.repo()) {
+        (None, _) => None,
+        (Some(_), None) => Some("that folder isn't in a git repository"),
+        (Some(_), Some(repo)) if repo.submodule => Some("that folder is a submodule"),
+        (Some(_), Some(_)) => None,
+    };
     let toggle = div()
         .id("worktree-toggle")
         .flex()
         .items_center()
         .gap(px(S8))
         .h(px(H_INPUT))
-        .cursor_pointer()
         .typ(Type::Body)
-        .text_color(t.text_primary)
+        .text_color(if usable {
+            t.text_primary
+        } else {
+            t.text_disabled
+        })
         .child(div().flex_1().child("in a new worktree"))
-        .child(keycap("alt+b", t))
-        .child(switch("worktree-switch", on, knob, t))
-        .on_click(cx.listener(|this, _, window, cx| {
-            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                dialog.toggle_worktree(window, cx);
-                cx.notify();
-            }
-        }));
+        .child(if usable {
+            keycap("alt+b", t)
+        } else {
+            keycap_disabled("alt+b", t)
+        })
+        .child(
+            switch("worktree-switch", on, knob, t)
+                .when(!usable, |el| el.opacity(0.4).cursor_default()),
+        );
+    let toggle = if usable {
+        toggle
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                    dialog.toggle_worktree(window, cx);
+                    cx.notify();
+                }
+            }))
+    } else {
+        toggle.when_some(why, |el, why| {
+            el.tooltip(tooltip(why, None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+        })
+    };
     let section = div().flex().flex_col().mt(px(S8)).child(toggle);
     if !on {
         return section;

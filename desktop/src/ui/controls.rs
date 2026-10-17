@@ -188,6 +188,12 @@ pub fn keycap(combo: &str, t: &Tokens) -> Div {
     )
 }
 
+// The keycap of something that can't be used now: no face, dimmed like its
+// label.
+pub fn keycap_disabled(combo: &str, t: &Tokens) -> Div {
+    cap(combo, None, None, t.text_disabled)
+}
+
 // The same as keycap; most call sites read better as keys.
 pub fn keys(combo: &str, t: &Tokens) -> Div {
     keycap(combo, t)
