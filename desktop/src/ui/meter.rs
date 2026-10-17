@@ -84,8 +84,7 @@ impl Workspace {
                 let sample = cx
                     .background_spawn(async move { procs::sample(&roots) })
                     .await;
-                let took =
-                    this.update_in(cx, |this, window, cx| this.took(sample, false, window, cx));
+                let took = this.update(cx, |this, cx| this.took(sample, false, cx));
                 if took.is_err() {
                     break;
                 }
@@ -134,18 +133,12 @@ impl Workspace {
             let sample = cx
                 .background_spawn(async move { procs::sample(&roots) })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| this.took(sample, true, window, cx));
+            let _ = this.update(cx, |this, cx| this.took(sample, true, cx));
         })
         .detach();
     }
 
-    fn took(
-        &mut self,
-        sample: Sample,
-        by_hand: bool,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) {
+    fn took(&mut self, sample: Sample, by_hand: bool, cx: &mut Context<Workspace>) {
         self.meter.own = sample.own;
         self.meter.tabs = sample
             .tabs
@@ -160,8 +153,11 @@ impl Workspace {
         let mut slept = Vec::new();
         for (id, quiet) in limit.map(|l| self.sleepy(l, cx)).unwrap_or_default() {
             let freed = self.kennel.by_id(id).and_then(|tab| self.memory(tab, cx));
-            self.sleep(id, window, cx);
-            if let Some(tab) = self.kennel.by_id_mut(id) {
+            // Stopped here, not through Workspace::sleep: that moves focus to
+            // the active tab, which would pull it out of the find bar, and a
+            // tab slept here is never the active one.
+            if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.running()) {
+                tab.stop();
                 // Asleep on a timer, it says the setting, not the few extra
                 // seconds until the timer looked.
                 let after = if by_hand {
@@ -170,14 +166,14 @@ impl Workspace {
                     limit.unwrap_or(quiet)
                 };
                 tab.slept = Some(Slept { after, freed });
+                slept.push(freed);
             }
-            slept.push(freed);
         }
         if by_hand {
             self.toast(slept_toast(&slept), false, cx);
         }
         let shown = self.shown_memory(cx);
-        if shown != self.meter.shown {
+        if shown != self.meter.shown || !slept.is_empty() {
             self.meter.shown = shown;
             cx.notify();
         }
