@@ -12,6 +12,8 @@ pub mod controls;
 #[cfg(debug_assertions)]
 pub mod demo;
 mod forms;
+#[allow(dead_code)]
+mod fx;
 mod help;
 pub mod locked;
 mod marks;
@@ -27,6 +29,8 @@ mod picker;
 mod settings;
 mod sidebar;
 mod spring;
+#[allow(dead_code)]
+mod style;
 mod switcher;
 mod tab_row;
 mod tabs;

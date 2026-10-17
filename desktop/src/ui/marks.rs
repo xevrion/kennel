@@ -1,5 +1,5 @@
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
@@ -100,7 +100,7 @@ fn dot(color: Hsla) -> Div {
 // A 270 degree arc turning once every 900 ms, in 12 steps. A smooth one
 // would redraw the whole window at the display's rate for as long as an agent
 // works; stepped, the workspace redraws every SPIN_STEP (see sync_spin).
-pub const SPIN_STEP: Duration = Duration::from_millis(75);
+pub use super::style::SPIN_STEP;
 const SPIN_STEPS: u128 = 12;
 
 pub fn spinner(color: Hsla) -> Svg {

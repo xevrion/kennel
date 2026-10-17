@@ -11,12 +11,10 @@ use super::spring::Spring;
 use super::workspace::SidebarMode;
 
 // Seconds of response, critically damped. Closing is quicker than opening,
-// and a fade is quicker still.
-pub const OPEN: f32 = 0.26;
-pub const CLOSE: f32 = 0.2;
-pub const FADE: f32 = 0.14;
-// How far above its place a new row starts.
-const EASE_IN: f32 = 6.0;
+// and a fade is quicker still. EASE_IN is how far above its place a new row
+// starts.
+use super::style::EASE_IN;
+pub use super::style::{CLOSE, FADE, OPEN};
 
 // How a row that was not drawn last frame arrives.
 #[derive(Clone, Copy)]
@@ -187,8 +185,9 @@ impl Motion {
 
     // Seconds since the last animated frame, real time so a slow machine
     // animates as long with fewer frames. The first frame after a rest counts
-    // as none, so motion starts from where it was asked for.
-    pub fn tick(&mut self) {
+    // as none, so motion starts from where it was asked for. Returns the
+    // seconds, for the rest of the window's motion (fx.rs) to keep pace.
+    pub fn tick(&mut self) -> f32 {
         let now = Instant::now();
         let dt = self
             .last
@@ -201,18 +200,21 @@ impl Motion {
         for chevron in self.chevrons.values_mut() {
             chevron.step(dt);
         }
+        dt
     }
 
     // Asks for the next frame while anything still moves.
-    pub fn moving(&mut self) -> bool {
-        let moving = !self.sidebar.is_settled()
+    pub fn moving(&self) -> bool {
+        !self.sidebar.is_settled()
             || self.rows.moving()
             || !self.asleep.is_settled()
-            || self.chevrons.values().any(|c| !c.is_settled());
-        if !moving {
-            self.last = None;
-        }
-        moving
+            || self.chevrons.values().any(|c| !c.is_settled())
+    }
+
+    // Nothing in the window moves any more: the next motion starts a new
+    // clock.
+    pub fn rest(&mut self) {
+        self.last = None;
     }
 
     // The sidebar heads for shown or hidden. It slides only when you asked

@@ -8,6 +8,7 @@ use kennel::sessions::Session;
 use super::branches::Branches;
 use super::confirm::ConfirmDialog;
 use super::forms::{AgentForm, EnvForm};
+use super::fx::Fx;
 use super::marks::{SPIN_STEP, Shape};
 use super::menu::Menu;
 use super::meter::Meter;
@@ -60,6 +61,8 @@ pub struct Workspace {
     pub(super) toast: Option<Toast>,
     pub(super) sidebar: SidebarState,
     pub(super) motion: Motion,
+    // Everything else that moves: overlays, toasts, knobs, halos.
+    pub(super) fx: Fx,
     pub(super) sessions: Option<Vec<Session>>,
     pub(super) scanning: bool,
     // The settings page's values; the sidebar width and window size live in
@@ -153,6 +156,7 @@ impl Workspace {
             toast: None,
             sidebar: SidebarState::new(px(prefs.sidebar_width), prefs.sidebar),
             motion: Motion::new(window.gpu_specs().is_some_and(|g| g.is_software_emulated)),
+            fx: Fx::new(),
             sessions: None,
             scanning: false,
             prefs,
@@ -566,7 +570,8 @@ impl Workspace {
     fn animate(&mut self, mode: SidebarMode, window: &mut Window, cx: &App) -> SidebarMode {
         let calm = self.calm(cx);
         let shown = mode != SidebarMode::Hidden;
-        self.motion.tick();
+        let dt = self.motion.tick();
+        self.fx.step(dt, Instant::now(), calm);
         self.motion.slide(shown, self.sidebar.pinned, calm);
         if shown {
             self.motion.shown_as = mode;
@@ -581,8 +586,10 @@ impl Workspace {
         } else {
             self.lay_out_rows(calm);
         }
-        if self.motion.moving() {
+        if self.motion.moving() || self.fx.moving() {
             window.request_animation_frame();
+        } else {
+            self.motion.rest();
         }
         drawn
     }

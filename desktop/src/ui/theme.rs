@@ -176,6 +176,7 @@ pub fn init(prefs: &Prefs, cx: &mut App) {
     let appearance = cx.window_appearance();
     apply(prefs, appearance, cx);
     let family = ui_font(cx);
+    super::style::set_sans(family.clone());
     Theme::global_mut(cx).font_family = family;
 }
 
