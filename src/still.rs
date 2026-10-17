@@ -134,10 +134,15 @@ pub fn capture(screen: &Screen) -> Vec<u8> {
             encode_row(&cells)
         })
         .collect();
-    // Past the limit, the rows at the top go first.
+    // Past the limit, the rows at the top are emptied first. They stay as
+    // blank rows, so the rest sit where they were on the terminal.
     let mut total: usize = rows.iter().map(|r| r.len() + 2).sum();
-    while total > MAX_BYTES && !rows.is_empty() {
-        total -= rows.remove(0).len() + 2;
+    for row in &mut rows {
+        if total <= MAX_BYTES {
+            break;
+        }
+        total -= row.len();
+        row.clear();
     }
     let mut out = format!("{MAGIC} {cols} {}\n", rows.len().max(1)).into_bytes();
     out.extend(rows.join(&b"\r\n"[..]));
@@ -352,6 +357,28 @@ mod tests {
         let after = restore(&file).unwrap();
         assert_eq!(after.size(), (MAX_COLS as u16, MAX_ROWS as u16));
         assert_eq!(after.last_lines(1), ["last"]);
+    }
+
+    #[test]
+    fn a_heavy_screen_empties_its_top_rows_in_place() {
+        // Every cell a different true color: far past the byte limit.
+        let mut text = String::new();
+        for y in 0..160 {
+            for x in 0..200 {
+                text.push_str(&format!("\x1b[48;2;{x};{y};7m#"));
+            }
+            text.push_str("\x1b[0m\r\n");
+        }
+        text.push_str("last");
+        let file = capture(&screen(200, 161, &text));
+        assert!(file.len() <= MAX_BYTES + 64);
+        let after = restore(&file).unwrap();
+        assert_eq!(after.size(), (200, 161));
+        let lines = after.last_lines(161);
+        assert_eq!(lines.len(), 161);
+        assert!(lines[0].is_empty());
+        assert_eq!(lines[159], "#".repeat(200));
+        assert_eq!(lines[160], "last");
     }
 
     #[test]
