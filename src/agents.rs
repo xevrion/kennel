@@ -1,8 +1,8 @@
 //! Coding agents you add beyond claude, codex and the shell. kennel can't
 //! learn another CLI's session ids, so an agent is two command lines: one
-//! that starts a new session, and optionally one that picks up the latest
-//! session in the folder. They live in agents.json next to tabs.json, small
-//! enough to edit by hand:
+//! that starts a new session, and optionally one that continues its latest
+//! session, run in the tab's folder. They live in agents.json next to
+//! tabs.json, small enough to edit by hand, even while kennel runs:
 //!
 //! ```json
 //! { "agents": [ { "name": "opencode", "command": "opencode", "resume": "opencode --continue" } ] }
@@ -204,7 +204,12 @@ pub fn words(line: &str) -> Option<Vec<String>> {
 }
 
 // Agents whose start and resume commands were checked against their own
-// docs on 2026-10-17. Each resume picks up the latest session in the folder.
+// docs on 2026-10-17. A resume runs the CLI's own continue-latest flag.
+// gemini and pi document it as per folder, aider keeps its history in a
+// file named by a relative path; opencode and qwen just say "last" or
+// "most recent". cursor and copilot get no resume: their
+// docs read as the latest session anywhere, which would wake a tab into
+// another folder's conversation.
 pub fn presets() -> Vec<Agent> {
     vec![
         // https://opencode.ai/docs/cli/ : `opencode` starts the TUI,
@@ -214,19 +219,21 @@ pub fn presets() -> Vec<Agent> {
         // `--resume` / `-r` "loads the most recent session", per project.
         Agent::new("gemini", "gemini", Some("gemini --resume"), Some("star")),
         // https://aider.chat/docs/config/options.html : `--restore-chat-history`
-        // "Restore the previous chat history messages (default: False)".
+        // "Restore the previous chat history messages (default: False)",
+        // from `--chat-history-file`, by default `.aider.chat.history.md`.
         Agent::new(
             "aider",
             "aider",
             Some("aider --restore-chat-history"),
             Some("terminal"),
         ),
-        // https://cursor.com/docs/cli/overview : the binary is `agent`, and
-        // `agent resume` resumes the latest conversation.
-        Agent::new("cursor", "agent", Some("agent resume"), Some("cpu")),
+        // https://cursor.com/docs/cli/overview : the binary is `agent`.
+        // `agent resume` "resumes the latest conversation", folder unsaid.
+        Agent::new("cursor", "agent", None, Some("cpu")),
         // https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli :
-        // `copilot --continue` resumes the most recently closed local session.
-        Agent::new("copilot", "copilot", Some("copilot --continue"), None),
+        // `copilot` starts it. `--continue` takes "the most recently closed
+        // local session", which reads as any folder's.
+        Agent::new("copilot", "copilot", None, None),
         // https://github.com/QwenLM/qwen-code/blob/main/docs/users/common-workflow.md :
         // `qwen --continue` continues the most recent conversation.
         Agent::new("qwen", "qwen", Some("qwen --continue"), None),
