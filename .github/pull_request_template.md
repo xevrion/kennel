@@ -20,6 +20,8 @@ From [CONTRIBUTING.md](https://github.com/xevrion/kennel/blob/main/CONTRIBUTING.
 - [ ] From `desktop/`: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`,
       `cargo test --workspace` and `cargo deny --manifest-path ../Cargo.toml --workspace check`
       pass
+- [ ] If `Cargo.lock` changed, `scripts/licenses.sh` regenerated `THIRD_PARTY_LICENSES.md` and
+      `THIRD_PARTY_NOTICES.txt`
 - [ ] Old state files still load: new fields in `tabs.json` or `desktop.json` are optional, and
       nothing an older kennel wrote gets thrown away
 - [ ] Nothing new writes to `~/.claude`, `~/.codex` or another tool's config, reads a login
