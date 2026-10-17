@@ -9,8 +9,7 @@ use kennel::paths::tilde;
 
 use super::controls::{
     Kind, Size, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state, focus_ring,
-    hint, icon, icon_button, input_frame, row, section_label, segment, segmented, step_button,
-    switch, tooltip,
+    hint, icon, icon_button, input_frame, row, segment, segmented, step_button, switch, tooltip,
 };
 use super::marks;
 use super::palettes::{self, PALETTES, Palette};
@@ -39,8 +38,21 @@ const EMPTY_TOP: f32 = 120.;
 // window in each one is.
 const CARD: f32 = 168.;
 const PREVIEW: f32 = 92.;
-// The accent swatches.
+const CARD_LABEL: f32 = 28.;
+// The accent swatches, and the hover groups their rings answer to.
 const SWATCH: f32 = 18.;
+const ACCENT_GROUPS: [&str; 6] = [
+    "accent-blue",
+    "accent-cyan",
+    "accent-green",
+    "accent-yellow",
+    "accent-red",
+    "accent-magenta",
+];
+// The font size between its steppers, wide enough for "32 px".
+const READOUT: f32 = 52.;
+// How wide "new tabs run" grows before it wraps.
+const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
 pub(super) const SWITCHES: [&str; 6] = [
     "sidebar",
@@ -978,7 +990,8 @@ impl Workspace {
                         let Some((_, cards)) = shown.iter().find(|(d, _)| *d == dark) else {
                             continue;
                         };
-                        blocks.push(self.gallery_label(dark, dark_now, t).into_any_element());
+                        let header = self.gallery_header(entry, dark, dark_now, first, t);
+                        blocks.push(header.into_any_element());
                         for (r, chunk) in cards.chunks(columns).enumerate() {
                             for p in chunk {
                                 card_rows.push((p.id, blocks.len()));
@@ -1134,8 +1147,9 @@ impl Workspace {
         }
     }
 
-    // The theme's own accent (half the dark pick's, half the light pick's,
-    // since it follows the theme), then six of the theme's own colors.
+    // The theme's own accent, then six of the theme's own colors. In system
+    // mode the first is half the dark pick's, half the light pick's, since
+    // it follows the desktop from one to the other.
     fn accent_control(
         &self,
         window: &Window,
@@ -1144,7 +1158,16 @@ impl Workspace {
     ) -> AnyElement {
         let palette = theme::resolve(&self.prefs, window.appearance());
         let chosen = self.prefs.accent;
-        let ring = |on: bool| on.then(|| focus_ring(SWATCH / 2., t));
+        // The chosen swatch's ring; under the pointer, the others show it
+        // faintly, so a click's result shows before it.
+        let ring = |group: &'static str, on: bool| {
+            let ring = focus_ring(SWATCH / 2., t);
+            if on {
+                ring
+            } else {
+                ring.opacity(0.).group_hover(group, |s| s.opacity(0.5))
+            }
+        };
         let edge = |el: Div| {
             el.shadow(vec![BoxShadow {
                 color: t.border,
@@ -1155,26 +1178,33 @@ impl Workspace {
             }])
         };
         let dot = |color: Hsla| div().size(px(SWATCH)).rounded_full().bg(color);
+        let split = self.prefs.theme == ThemeChoice::System;
+        let own_accent = |dark: bool| theme::derived(picked(&self.prefs, dark).id).accent;
         // A corner radius can't pass half a side, so the left half is a whole
         // circle cut down the middle.
         let own = div()
             .id("accent-theme")
+            .group("accent-theme")
             .relative()
             .size(px(SWATCH))
             .cursor_pointer()
-            .child(dot(theme::derived(picked(&self.prefs, false).id).accent))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w(px(SWATCH / 2.))
-                    .h_full()
-                    .overflow_hidden()
-                    .child(dot(theme::derived(picked(&self.prefs, true).id).accent)),
-            )
+            .when(split, |el| {
+                el.child(dot(own_accent(false))).child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .w(px(SWATCH / 2.))
+                        .h_full()
+                        .overflow_hidden()
+                        .child(dot(own_accent(true))),
+                )
+            })
+            .when(!split, |el| {
+                el.child(dot(theme::derived(palette.id).accent))
+            })
             .child(edge(div().absolute().inset_0().rounded_full()))
-            .children(ring(chosen.is_none()))
+            .child(ring("accent-theme", chosen.is_none()))
             .tooltip(tooltip("the theme's own", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1183,13 +1213,15 @@ impl Workspace {
             }));
         let colors = AccentChoice::ALL.map(|choice| {
             let color = super::color::hex(palette.term.ansi[choice.ansi()]);
+            let group = ACCENT_GROUPS[choice as usize];
             div()
                 .id(("accent", choice as usize))
+                .group(group)
                 .relative()
                 .size(px(SWATCH))
                 .cursor_pointer()
                 .child(edge(div().size_full().rounded_full().bg(color)))
-                .children(ring(chosen == Some(choice)))
+                .child(ring(group, chosen == Some(choice)))
                 .tooltip(tooltip(choice.label(), None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1230,7 +1262,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .w(px(52.))
+                    .w(px(READOUT))
                     .flex()
                     .justify_center()
                     .typ(Type::Mono)
@@ -1274,30 +1306,31 @@ impl Workspace {
             })
             .collect();
         // Wraps onto more rows once your agents make it wider than the room.
-        segmented(programs, t).max_w(px(330.)).into_any_element()
+        segmented(programs, t)
+            .max_w(px(PROGRAMS))
+            .into_any_element()
     }
 
-    // "dark theme · kennel dark", and on the right when it applies, what the
-    // keys do now or when this side is used.
-    fn gallery_label(&self, dark: bool, dark_now: bool, t: &Tokens) -> Div {
-        let side = if dark { "dark" } else { "light" };
+    // A gallery's heading, drawn like a setting's row since the galleries are
+    // the page's main settings: "dark theme", the theme picked for it under
+    // that, and for the side not in use, when it is.
+    fn gallery_header(
+        &self,
+        entry: &Entry,
+        dark: bool,
+        dark_now: bool,
+        first: bool,
+        t: &Tokens,
+    ) -> Div {
         let name = picked(&self.prefs, dark).name;
-        let note = if dark == dark_now {
-            None
+        let description = if dark == dark_now {
+            name.to_string()
         } else if self.prefs.theme == ThemeChoice::System {
-            Some(format!("used when your desktop is {side}"))
+            format!("{name} · used when your desktop is {}", side(dark))
         } else {
-            Some(format!("used in {side} mode"))
+            format!("{name} · used in {} mode", side(dark))
         };
-        section_label(format!("{side} theme · {name}"), t)
-            .pl(px(0.))
-            .mt(px(S16))
-            .child(
-                div()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .children(note),
-            )
+        setting_row(entry.label, description, div().into_any_element(), first, t)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1383,7 +1416,8 @@ impl Workspace {
                     .flex_none()
                     .items_center()
                     .gap(px(S10))
-                    .min_h(px(44.))
+                    .min_h(px(H_SETTING_ROW))
+                    .py(px(S10))
                     .when(i > 0, |el| el.border_t_1().border_color(t.divider))
                     .child(marks::program(&program, agents, t.text_secondary))
                     .child(
@@ -1555,11 +1589,12 @@ fn mode_control(mode: ThemeChoice, t: &Tokens, cx: &mut Context<Workspace>) -> A
 // hairline above every row but a section's first.
 fn setting_row(
     label: &'static str,
-    description: &'static str,
+    description: impl Into<SharedString>,
     control: AnyElement,
     first: bool,
     t: &Tokens,
 ) -> Div {
+    let description: SharedString = description.into();
     div()
         .flex()
         .flex_none()
@@ -1629,7 +1664,7 @@ fn theme_card(
     t: &Tokens,
 ) -> Stateful<Div> {
     let own = theme::derived(p.id);
-    let strong = t.border_strong;
+    let (strong, hover, pressed) = (t.border_strong, t.hover, t.pressed);
     div()
         .id(SharedString::from(p.id))
         .relative()
@@ -1642,7 +1677,8 @@ fn theme_card(
         .border_1()
         .border_color(t.border)
         .cursor_pointer()
-        .hover(move |s| s.border_color(strong))
+        .hover(move |s| s.border_color(strong).bg(hover))
+        .active(move |s| s.bg(pressed))
         // An edge in plain black or white, so a theme as light or as dark as
         // the sheet still has one.
         .child(
@@ -1655,10 +1691,10 @@ fn theme_card(
             div()
                 .flex()
                 .items_center()
-                .h(px(28.))
+                .h(px(CARD_LABEL))
                 .px(px(S6))
-                .typ(if chosen { Type::BodyStrong } else { Type::Body })
-                .text_size(px(12.))
+                .typ(Type::Small)
+                .when(chosen, |el| el.font_weight(FontWeight::MEDIUM))
                 .text_color(t.text_primary)
                 .child(div().truncate().child(p.name)),
         )
