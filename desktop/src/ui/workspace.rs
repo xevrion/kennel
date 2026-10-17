@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::sessions::Session;
@@ -99,6 +100,10 @@ pub struct Workspace {
     pub(super) meter: Meter,
     pub(super) branches: Branches,
     pub(super) usage: UsageState,
+    // The key sheet's filter, and the line its arrow keys are on with the
+    // filter text that was showing then; see help.rs.
+    pub(super) help_filter: Entity<InputState>,
+    pub(super) help_cursor: Option<(String, usize)>,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -173,6 +178,8 @@ impl Workspace {
             meter: Meter::default(),
             branches: Branches::default(),
             usage: UsageState::default(),
+            help_filter: cx.new(|cx| InputState::new(window, cx).placeholder("filter")),
+            help_cursor: None,
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -514,9 +521,15 @@ impl Workspace {
             Overlay::Agent(form) => form.focus(cx),
             Overlay::Env(form) => form.input.focus_handle(cx),
             Overlay::Settings(page) => page.focus(cx),
-            Overlay::Confirm(_) | Overlay::Help | Overlay::Menu(_) | Overlay::Usage => {
-                self.overlay_focus.clone()
+            // The key sheet opens on an empty filter, ready to type into. A
+            // fresh one each time, since an input belongs to the window it
+            // was made in and the window may have been closed since.
+            Overlay::Help => {
+                self.help_cursor = None;
+                self.help_filter = cx.new(|cx| InputState::new(window, cx).placeholder("filter"));
+                self.help_filter.focus_handle(cx)
             }
+            Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
         };
         self.present(&overlay, cx);
         self.onboarding_saw(&overlay, cx);

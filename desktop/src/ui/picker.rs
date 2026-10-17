@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
@@ -424,6 +424,7 @@ impl Workspace {
             Some(Item::Closed(at)) => {
                 self.close_overlay(window, cx);
                 self.reopen_closed(at, window, cx);
+                self.locate_active();
                 return;
             }
             Some(Item::Session(i)) => list.get(i).cloned(),
@@ -442,6 +443,15 @@ impl Workspace {
         }
         self.close_overlay(window, cx);
         self.open(&session, window, cx);
+        self.locate_active();
+    }
+
+    // A ring on the row of the tab a session landed in, new or already
+    // open, so the eye finds it in the sidebar.
+    pub(super) fn locate_active(&mut self) {
+        if let Some(id) = self.kennel.tab().map(|t| t.id) {
+            self.fx.locate = Some((id, Instant::now()));
+        }
     }
 
     pub(super) fn render_picker(
@@ -481,7 +491,11 @@ impl Workspace {
             .tooltip(tooltip(flip, Some("tab")))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
-        let spinner = busy.then(|| marks::spinner(t.text_muted).into_any_element());
+        // While the first scan has nothing to list, the list says so with a
+        // spinner of its own; one up here too would be twice.
+        let first_scan = self.sessions.is_none() && count == 0;
+        let spinner =
+            (busy && !first_scan).then(|| marks::spinner(t.text_muted).into_any_element());
         let header = search_row(
             &picker.query,
             spinner.into_iter().chain([scope.into_any_element()]),
@@ -609,7 +623,28 @@ impl Workspace {
         // what was said.
         let inside_icon = IconName::FileText.path();
         if self.sessions.is_none() {
-            busy("reading sessions…".into())
+            // The empty state's look, with the spinner in the icon's place.
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .text_center()
+                .child(marks::spinner(t.text_muted).size(px(16.)))
+                .child(
+                    div()
+                        .mt(px(S8))
+                        .typ(Type::Body)
+                        .text_color(t.text_primary)
+                        .child("looking for sessions…"),
+                )
+                .child(
+                    div()
+                        .mt(px(S2))
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child("claude and codex keep them on this machine"),
+                )
+                .into_any_element()
         } else if inside && query.is_empty() {
             let line = "type a word from the conversation";
             empty_state(inside_icon, "search inside every session", line, t).into_any_element()
@@ -669,6 +704,9 @@ impl Workspace {
             .max()
             .unwrap_or(0);
         let path_width = path_width.min(px((MONO_12 * longest as f32).ceil()));
+        // The row under the pointer is the selected one, so a press deepens
+        // the selected fill.
+        let pressed = t.selected_hover;
         range
             .filter_map(|ix| {
                 let selected = ix == picker.selected;
@@ -713,6 +751,7 @@ impl Workspace {
                 Some(
                     row.render(&t)
                         .id(("session", ix))
+                        .active(move |s| s.bg(pressed))
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                             if let Some(Overlay::Picker(picker)) = &mut this.overlay
                                 && picker.selected != ix

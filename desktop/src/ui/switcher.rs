@@ -8,14 +8,14 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
 
-use super::controls::{Tone, accent_bar, badge, empty_state, hint, icon, start};
+use super::controls::{Tone, accent_bar, badge, empty_state, hint, icon, keycap, start};
 use super::marks::{self, Shape};
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, emphasized, join, palette_empty, palette_footer, palette_list,
     search_row, switcher_width,
 };
 use super::sidebar::Row;
-use super::style::{H_LIST_ROW, INSET_X, R_SM, S8, S12, Type, TypeExt};
+use super::style::{H_LIST_ROW, INSET_X, R_SM, S6, S8, S12, Type, TypeExt};
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 
@@ -197,8 +197,28 @@ impl Workspace {
         if folders > 0 {
             tally = format!("{tally} · {}", counted(folders, "folder"));
         }
-        // Only when it would go somewhere, so the hint itself is the news.
-        let waiting = self.kennel.next_needing_you().is_some();
+        // Only when it would go somewhere, so the hint itself is the news,
+        // with how many other tabs wait on you or finished unseen. The count
+        // follows the words, so the key still reads as key and what it does.
+        let active = self.kennel.active;
+        let needing = self
+            .kennel
+            .needing_you()
+            .into_iter()
+            .filter(|&i| i != active)
+            .count();
+        let needs_you = (needing > 0).then(|| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S6))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(keycap("alt+u", &t))
+                .child("needs you")
+                .child(badge(needing.to_string(), Tone::Warn, &t))
+        });
         let enter = switcher
             .matches
             .get(switcher.selected)
@@ -206,8 +226,7 @@ impl Workspace {
                 Row::Tab(_) => "go to tab",
                 Row::Folder(_) => "open folder",
             });
-        let hints = waiting
-            .then(|| hint("alt+u", "needs you", &t))
+        let hints = needs_you
             .into_iter()
             .chain(enter.map(|label| hint("enter", label, &t)))
             .chain([hint("esc", "close", &t)])
@@ -238,6 +257,9 @@ impl Workspace {
         let path_chars = (path_width / px(MONO_12)).floor().max(6.) as usize;
         let query = switcher.query.read(cx).value().to_lowercase();
         let words: Vec<&str> = query.split_whitespace().collect();
+        // The row under the pointer is the selected one, so a press deepens
+        // the selected fill.
+        let pressed = t.selected_hover;
         range
             .filter_map(|ix| {
                 let row = *switcher.matches.get(ix)?;
@@ -251,6 +273,7 @@ impl Workspace {
                 let body = self.switcher_row(row, look, &t)?;
                 Some(
                     body.id(("switch", ix))
+                        .active(move |s| s.bg(pressed))
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                             if let Some(Overlay::Switcher(switcher)) = &mut this.overlay
                                 && switcher.selected != ix

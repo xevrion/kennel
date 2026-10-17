@@ -456,6 +456,13 @@ pub fn icon_button(
 // it with accent_bar for the keyboard cursor.
 pub fn row(id: impl Into<ElementId>, selected: bool, t: &Tokens) -> Stateful<Div> {
     let hover = if selected { t.selected_hover } else { t.hover };
+    // A press deepens the fill, one step past the hover the pointer has
+    // already brought.
+    let pressed = if selected {
+        t.selected_pressed
+    } else {
+        t.pressed
+    };
     div()
         .id(id)
         .relative()
@@ -469,6 +476,7 @@ pub fn row(id: impl Into<ElementId>, selected: bool, t: &Tokens) -> Stateful<Div
         .cursor_pointer()
         .when(selected, |el| el.bg(t.selected))
         .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
 }
 
 // A heading over a group of rows, lowercase. Add a right side (a badge, a

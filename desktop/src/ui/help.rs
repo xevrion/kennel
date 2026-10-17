@@ -1,63 +1,138 @@
+use gpui_kit::assets::IconNamed;
+use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{chord, hint, keycap, section_label};
-use super::style::{INSET_X, S2, S4, S6, S8, S12, S16, S20, S32, Type, TypeExt};
+use super::controls::{
+    accent_bar, bare_input, chord, empty_state, hint, icon, input_frame, keycap, section_label,
+};
+use super::style::{INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S20, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
+use crate::actions::{
+    CloseTab, HideSleeping, MoveTabDown, NeedsYou, NewFolder, NewTab, NextTab, OpenSession,
+    QuickSwitch, RenameTab, ReopenTab, Settings, ShowUsage, SleepIdle, ToggleSidebar,
+};
 
 // The same keys as the TUI, so muscle memory carries over. Each action lists
 // its keys: alternatives side by side, and a chord as one entry with its
 // combos joined by " then ".
 type Keys = &'static [&'static str];
 
-const TABS: [(&str, Keys); 16] = [
-    ("new tab", &["alt+n"]),
-    ("new tab in a git worktree", &["alt+n then alt+b"]),
-    ("open a session", &["alt+g"]),
-    ("there, search inside the sessions", &["tab"]),
-    ("go to a tab or folder by name", &["ctrl+shift+k"]),
-    ("go to the tab that needs you", &["alt+u"]),
-    ("next and previous tab", &["alt+j", "alt+k"]),
-    ("move the tab down and up", &["alt+shift+j", "alt+shift+k"]),
-    ("jump to a tab", &["ctrl+1–9"]),
-    ("hold to see each tab's number", &["ctrl"]),
-    ("rename the tab", &["alt+e"]),
-    ("sleep the tab", &["alt+z"]),
-    ("sleep every idle tab but this one", &["alt+shift+z"]),
-    ("wake a sleeping tab", &["enter"]),
-    ("close the tab", &["alt+w"]),
-    ("reopen the tab you closed", &["ctrl+shift+t"]),
+// One line of the sheet: what it does, its keys, and what a click on it
+// runs, in order. A line whose keys only mean something in one place (the
+// picker, the new tab dialog, a sleeping tab's card, the find bar) runs
+// nothing and stays text, and so do this sheet itself and the lines that
+// stop something at once with no way back: quitting, and sleeping a tab
+// that may be in the middle of a turn.
+struct Line {
+    action: &'static str,
+    keys: Keys,
+    run: &'static [&'static dyn Action],
+    // It acts on the open tab, so with none, as on a first run, it stays
+    // text rather than answer a click with nothing.
+    needs_tab: bool,
+}
+
+impl Line {
+    const fn new(action: &'static str, keys: Keys, run: &'static [&'static dyn Action]) -> Line {
+        Line {
+            action,
+            keys,
+            run,
+            needs_tab: false,
+        }
+    }
+
+    const fn on_tab(action: &'static str, keys: Keys, run: &'static [&'static dyn Action]) -> Line {
+        Line {
+            needs_tab: true,
+            ..Line::new(action, keys, run)
+        }
+    }
+
+    fn tryable(&self, has_tab: bool) -> bool {
+        !self.run.is_empty() && (has_tab || !self.needs_tab)
+    }
+}
+
+const TABS: [Line; 16] = [
+    Line::new("new tab", &["alt+n"], &[&NewTab]),
+    Line::new("new tab in a git worktree", &["alt+n then alt+b"], &[]),
+    Line::new("open a session", &["alt+g"], &[&OpenSession]),
+    Line::new("there, search inside the sessions", &["tab"], &[]),
+    Line::new(
+        "go to a tab or folder by name",
+        &["ctrl+shift+k"],
+        &[&QuickSwitch],
+    ),
+    Line::new("go to the tab that needs you", &["alt+u"], &[&NeedsYou]),
+    Line::on_tab("next and previous tab", &["alt+j", "alt+k"], &[&NextTab]),
+    Line::on_tab(
+        "move the tab down and up",
+        &["alt+shift+j", "alt+shift+k"],
+        &[&MoveTabDown],
+    ),
+    Line::new("jump to a tab", &["ctrl+1–9"], &[]),
+    Line::new("hold to see each tab's number", &["ctrl"], &[]),
+    Line::on_tab("rename the tab", &["alt+e"], &[&RenameTab]),
+    Line::new("sleep the tab", &["alt+z"], &[]),
+    Line::new(
+        "sleep every idle tab but this one",
+        &["alt+shift+z"],
+        &[&SleepIdle],
+    ),
+    Line::new("wake a sleeping tab", &["enter"], &[]),
+    Line::on_tab("close the tab", &["alt+w"], &[&CloseTab]),
+    Line::new(
+        "reopen the tab you closed",
+        &["ctrl+shift+t"],
+        &[&ReopenTab],
+    ),
 ];
 
-const FOLDERS: [(&str, Keys); 1] = [("new folder", &["ctrl+shift+n"])];
+const FOLDERS: [Line; 1] = [Line::new("new folder", &["ctrl+shift+n"], &[&NewFolder])];
 
-const VIEW: [(&str, Keys); 7] = [
-    ("show or hide the sidebar", &["alt+s"]),
-    ("hide or show sleeping tabs", &["alt+shift+h"]),
-    ("claude and codex usage, memory", &["alt+l"]),
-    (
+const VIEW: [Line; 7] = [
+    Line::new("show or hide the sidebar", &["alt+s"], &[&ToggleSidebar]),
+    Line::new(
+        "hide or show sleeping tabs",
+        &["alt+shift+h"],
+        &[&HideSleeping],
+    ),
+    Line::new("claude and codex usage, memory", &["alt+l"], &[&ShowUsage]),
+    Line::new(
         "terminal font bigger, smaller, reset",
         &["ctrl+=", "ctrl+-", "ctrl+0"],
+        &[],
     ),
-    ("scroll back", &["shift+pgup"]),
-    ("find in the terminal", &["ctrl+shift+f"]),
-    ("older and newer match", &["enter", "shift+enter"]),
+    Line::new("scroll back", &["shift+pgup"], &[]),
+    Line::new("find in the terminal", &["ctrl+shift+f"], &[]),
+    Line::new("older and newer match", &["enter", "shift+enter"], &[]),
 ];
 
-const APP: [(&str, Keys); 3] = [
-    ("settings", &["ctrl+,"]),
-    ("this list", &["alt+/"]),
-    ("quit", &["alt+q"]),
+const APP: [Line; 3] = [
+    Line::new("settings", &["ctrl+,"], &[&Settings]),
+    Line::new("this list", &["alt+/"], &[]),
+    Line::new("quit", &["alt+q"], &[]),
+];
+
+// The groups in the order they are drawn: the first fills column one, the
+// rest stack in column two, and a filter lists what is left in one.
+const GROUPS: [(&str, &[Line]); 4] = [
+    ("tabs", &TABS),
+    ("folders", &FOLDERS),
+    ("view", &VIEW),
+    ("app", &APP),
 ];
 
 // What the mouse does that no key does.
 const MOUSE: [&str; 8] = [
+    "middle-click a tab to close it",
     "drag a tab onto a folder to put it there",
     "hold a dragged tab over a folded folder to open it",
     "click a folder's name to fold it open or shut",
     "double-click a tab, or its name over the pane, to rename it",
-    "middle-click a tab to close it",
     "click the path over the pane to copy it",
     "drop files on a tab to paste their paths",
     "hold shift to select text in an app that uses the mouse",
@@ -69,8 +144,97 @@ const ROW: f32 = 26.;
 // The fade over the bottom of the sheet, hinting at more below when the
 // window is too short for it.
 const FADE: f32 = 16.;
+// The filter field in the title row.
+const FILTER_WIDTH: f32 = 200.;
+const FILTER_HEIGHT: f32 = 28.;
+// Where a filter that matches nothing says so.
+const EMPTY_HEIGHT: f32 = 120.;
+
+// A line's place: its group in GROUPS, and its place in the group.
+type At = (usize, usize);
 
 impl Workspace {
+    fn help_query(&self, cx: &App) -> String {
+        self.help_filter.read(cx).value().to_string()
+    }
+
+    // The lines the filter leaves that a click or enter can run, in the
+    // order the arrow keys walk them: the order the groups are drawn in.
+    fn help_tryable(&self, cx: &App) -> Vec<At> {
+        let words = query_words(&self.help_query(cx));
+        let has_tab = self.kennel.tab().is_some();
+        GROUPS
+            .iter()
+            .enumerate()
+            .flat_map(|(g, &(_, lines))| {
+                let words = &words;
+                lines
+                    .iter()
+                    .enumerate()
+                    .filter(move |(_, line)| {
+                        line.tryable(has_tab) && fits(words, &line_words(line))
+                    })
+                    .map(move |(i, _)| (g, i))
+            })
+            .collect()
+    }
+
+    // The line the arrow keys are on: the one they moved to while this
+    // filter showed, else with a filter typed the first line it leaves,
+    // else none, so enter only closes the sheet.
+    fn help_selected(&self, cx: &App) -> Option<At> {
+        let query = self.help_query(cx);
+        let tryable = self.help_tryable(cx);
+        let last = tryable.len().checked_sub(1)?;
+        match &self.help_cursor {
+            Some((seen, at)) if *seen == query => Some(tryable[(*at).min(last)]),
+            _ if !query.trim().is_empty() => Some(tryable[0]),
+            _ => None,
+        }
+    }
+
+    pub(super) fn step_help(&mut self, step: isize, cx: &App) {
+        let query = self.help_query(cx);
+        let tryable = self.help_tryable(cx);
+        let Some(last) = tryable.len().checked_sub(1) else {
+            return;
+        };
+        let at = self
+            .help_selected(cx)
+            .and_then(|at| tryable.iter().position(|&a| a == at));
+        let next = match at {
+            Some(at) => (at as isize + step).clamp(0, last as isize) as usize,
+            None if step > 0 => 0,
+            None => last,
+        };
+        self.help_cursor = Some((query, next));
+    }
+
+    // Enter on the key sheet: runs the line the arrow keys are on, or with
+    // none, closes the sheet.
+    pub(super) fn run_help(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        match self.help_selected(cx) {
+            Some((g, i)) => self.try_line(GROUPS[g].1[i].run, window, cx),
+            None => self.close_overlay(window, cx),
+        }
+    }
+
+    // The sheet closes and the line's actions run as if their keys were
+    // pressed. They are sent while the sheet still has the focus, from
+    // where they reach the window's own handlers whatever takes the focus
+    // next, and arrive once the sheet is gone.
+    fn try_line(
+        &mut self,
+        run: &'static [&'static dyn Action],
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        for action in run {
+            window.dispatch_action(action.boxed_clone(), cx);
+        }
+        self.close_overlay(window, cx);
+    }
+
     pub(super) fn render_help(
         &mut self,
         window: &mut Window,
@@ -78,6 +242,26 @@ impl Workspace {
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         let wide = window.viewport_size().width >= px(TWO_COLUMNS);
+        let filter = self.help_filter.clone();
+        let query = self.help_query(cx);
+        let words = query_words(&query);
+        let selected = self.help_selected(cx);
+        let has_tab = self.kennel.tab().is_some();
+        let field = input_frame(&t, filter.focus_handle(cx).is_focused(window))
+            .flex_none()
+            .w(px(FILTER_WIDTH))
+            .h(px(FILTER_HEIGHT))
+            .child(icon(IconName::Search.path(), 14., t.text_muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(bare_input(&filter, 13., 24.)),
+            );
+        // One meaning per key: esc clears a filter before it closes, and
+        // enter shows only while there is a line for it to run. Hidden, it
+        // keeps its width, so the field never shifts under your typing.
+        let esc = if query.is_empty() { "close" } else { "clear" };
         let title = div()
             .flex()
             .flex_none()
@@ -92,42 +276,111 @@ impl Workspace {
                     .items_baseline()
                     .gap(px(S8))
                     .child(div().typ(Type::Title).child("keys"))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .typ(Type::Small)
-                            .text_color(t.text_muted)
-                            .child("everything kennel does from the keyboard"),
-                    ),
+                    // Beside the filter in a narrow window it would only
+                    // show cut off; the title says enough there.
+                    .when(wide, |el| {
+                        el.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .typ(Type::Small)
+                                .text_color(t.text_muted)
+                                .child("everything kennel does from the keyboard"),
+                        )
+                    }),
             )
-            .child(hint("esc", "close", &t));
-        let tabs = column(wide).child(group("tabs", &TABS, &t));
-        let rest = column(wide)
-            .gap(px(S16))
-            .child(group("folders", &FOLDERS, &t))
-            .child(group("view", &VIEW, &t))
-            .child(group("app", &APP, &t))
-            .child(mouse(&t))
-            .children(self.render_replay(&t, cx));
+            .child(field)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(S16))
+                    .child(hint("enter", "run", &t).when(selected.is_none(), |el| el.opacity(0.)))
+                    .child(hint("esc", esc, &t)),
+            );
+        let groups: Vec<Option<Div>> = GROUPS
+            .iter()
+            .enumerate()
+            .map(|(g, &(name, lines))| {
+                let shown: Vec<AnyElement> = lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, line)| fits(&words, &line_words(line)))
+                    .map(|(i, line)| {
+                        let lit = selected == Some((g, i));
+                        self.render_line(line, (g, i), lit, has_tab, &t, cx)
+                    })
+                    .collect();
+                (!shown.is_empty()).then(|| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(section_label(name, &t))
+                        .children(shown)
+                })
+            })
+            .collect();
+        let mouse: Vec<&str> = MOUSE
+            .into_iter()
+            .filter(|text| fits(&words, &text_words(text)))
+            .collect();
+        let found = !mouse.is_empty() || groups.iter().any(Option::is_some);
+        let filtered = !words.is_empty();
+        let mouse = (!mouse.is_empty()).then(|| mouse_lines(mouse, &t));
+        let mut groups = groups.into_iter().flatten();
+        // Unfiltered, the tabs group fills column one and the rest stack in
+        // column two. Filtered, every match lists in column one, so the
+        // results start where the eye does, and the empty column two keeps
+        // column one's width.
+        let (first, second) = if filtered {
+            let first = column(wide).gap(px(S16)).children(groups).children(mouse);
+            (first, column(wide))
+        } else {
+            let first = column(wide).children(groups.next());
+            (
+                first,
+                column(wide)
+                    .gap(px(S16))
+                    .children(groups)
+                    .children(mouse)
+                    .children(self.render_replay(&t, cx)),
+            )
+        };
         // Two columns fit a laptop screen; stacked, or in a window too short,
         // the list scrolls.
-        let body = div()
-            .id("keys")
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .pb(px(FADE))
-            .map(|el| {
-                if wide {
-                    el.gap(px(S32))
-                } else {
-                    el.flex_col().gap(px(S16))
-                }
-            })
-            .child(tabs)
-            .child(rest);
+        let body = if found {
+            div()
+                .id("keys")
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .pb(px(FADE))
+                .map(|el| {
+                    if wide {
+                        el.gap(px(S32))
+                    } else {
+                        el.flex_col().gap(px(S16))
+                    }
+                })
+                .child(first)
+                .when(wide || !filtered, |el| el.child(second))
+        } else {
+            div()
+                .id("keys")
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .h(px(EMPTY_HEIGHT))
+                .child(empty_state(
+                    IconName::Search.path(),
+                    format!("no key does “{}”", query.trim()),
+                    "try a word like sleep or folder",
+                    &t,
+                ))
+        };
         let surface = t.bg_elevated;
         // Side by side the sheet keeps 20 px under it, the fade's 16 and
         // these 4; stacked, the list runs to the surface's edge.
@@ -157,6 +410,78 @@ impl Workspace {
             )
             .into_any_element()
     }
+
+    // A line and its keys. One that can be tried answers the pointer like a
+    // list row and runs on a click; `lit` is the arrow keys' line.
+    fn render_line(
+        &self,
+        line: &'static Line,
+        at: At,
+        lit: bool,
+        has_tab: bool,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let keys = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S6))
+            .children(line.keys.iter().map(|combo| {
+                let steps: Vec<&str> = combo.split(" then ").collect();
+                if steps.len() > 1 {
+                    chord(&steps, t)
+                } else {
+                    keycap(combo, t)
+                }
+            }));
+        let words = div()
+            .min_w_0()
+            .truncate()
+            .typ(Type::Body)
+            .text_color(if lit {
+                t.text_primary
+            } else {
+                t.text_secondary
+            });
+        let el = div()
+            .relative()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(S16))
+            .h(px(ROW))
+            .px(px(INSET_X))
+            .rounded(px(R_SM));
+        if !line.tryable(has_tab) {
+            return el
+                .child(words.child(line.action))
+                .child(keys)
+                .into_any_element();
+        }
+        // Like a menu, the pointer moves the arrow keys' line, so only one
+        // line is ever lit and enter runs the one you see; a press deepens
+        // it.
+        let pressed = t.selected_hover;
+        el.id(("key-line", at.0 * 100 + at.1))
+            .cursor_pointer()
+            .when(lit, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
+            .active(move |s| s.bg(pressed))
+            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                let query = this.help_query(cx);
+                let Some(index) = this.help_tryable(cx).iter().position(|&a| a == at) else {
+                    return;
+                };
+                if this.help_cursor != Some((query.clone(), index)) {
+                    this.help_cursor = Some((query, index));
+                    cx.notify();
+                }
+            }))
+            .child(words.child(line.action))
+            .child(keys)
+            .on_click(cx.listener(move |this, _, window, cx| this.try_line(line.run, window, cx)))
+            .into_any_element()
+    }
 }
 
 // Side by side the two columns share the width; stacked, each keeps its
@@ -170,46 +495,7 @@ fn column(wide: bool) -> Div {
     }
 }
 
-fn group(name: &'static str, rows: &[(&'static str, Keys)], t: &Tokens) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .child(section_label(name, t))
-        .children(rows.iter().map(|&(action, keys)| {
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(S16))
-                .h(px(ROW))
-                .px(px(INSET_X))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .typ(Type::Body)
-                        .text_color(t.text_secondary)
-                        .child(action),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(px(S6))
-                        .children(keys.iter().map(|combo| {
-                            let steps: Vec<&str> = combo.split(" then ").collect();
-                            if steps.len() > 1 {
-                                chord(&steps, t)
-                            } else {
-                                keycap(combo, t)
-                            }
-                        })),
-                )
-        }))
-}
-
-fn mouse(t: &Tokens) -> Div {
+fn mouse_lines(lines: Vec<&'static str>, t: &Tokens) -> Div {
     div()
         .flex()
         .flex_col()
@@ -222,6 +508,110 @@ fn mouse(t: &Tokens) -> Div {
                 .px(px(INSET_X))
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .children(MOUSE),
+                .children(lines),
         )
+}
+
+// The filter's words, lowercase. A plus between keys reads as a space, so
+// "alt+z" and "alt z" find the same line.
+fn query_words(query: &str) -> Vec<String> {
+    query
+        .to_lowercase()
+        .replace('+', " ")
+        .split_whitespace()
+        .map(String::from)
+        .collect()
+}
+
+// What a line can be found by: its words and the names of its keys.
+fn line_words(line: &Line) -> Vec<String> {
+    let mut words = text_words(line.action);
+    for combo in line.keys {
+        for step in combo.split(" then ") {
+            words.extend(step.split('+').filter(|k| !k.is_empty()).map(String::from));
+        }
+    }
+    words
+}
+
+fn text_words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split_whitespace()
+        .map(String::from)
+        .collect()
+}
+
+// Every word typed starts one of the line's words, so "sl" finds sleep and
+// "alt z" the lines on alt+z, but "z" alone does not find "lazy".
+fn fits(query: &[String], words: &[String]) -> bool {
+    query
+        .iter()
+        .all(|q| words.iter().any(|w| w.starts_with(q.as_str())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GROUPS, fits, line_words, query_words};
+
+    fn found(query: &str) -> Vec<&'static str> {
+        let words = query_words(query);
+        GROUPS
+            .iter()
+            .flat_map(|(_, lines)| lines.iter())
+            .filter(|line| fits(&words, &line_words(line)))
+            .map(|line| line.action)
+            .collect()
+    }
+
+    #[test]
+    fn the_filter_finds_words_and_keys() {
+        assert_eq!(
+            found("sleep"),
+            [
+                "sleep the tab",
+                "sleep every idle tab but this one",
+                "wake a sleeping tab",
+                "hide or show sleeping tabs",
+            ]
+        );
+        assert_eq!(
+            found("alt z"),
+            ["sleep the tab", "sleep every idle tab but this one"]
+        );
+        assert_eq!(found("alt+z"), found("alt z"));
+        assert_eq!(found("ALT+SHIFT+Z"), ["sleep every idle tab but this one"]);
+        assert_eq!(
+            found("folder"),
+            ["go to a tab or folder by name", "new folder"]
+        );
+        assert!(found("zzz").is_empty());
+        // Nothing typed leaves every line.
+        assert_eq!(found("  ").len(), 26);
+    }
+
+    #[test]
+    fn chords_are_found_by_either_key() {
+        assert!(found("alt b").contains(&"new tab in a git worktree"));
+        assert!(found("ctrl ,").contains(&"settings"));
+    }
+
+    fn tryable(has_tab: bool) -> Vec<&'static str> {
+        GROUPS
+            .iter()
+            .flat_map(|(_, lines)| lines.iter())
+            .filter(|line| line.tryable(has_tab))
+            .map(|line| line.action)
+            .collect()
+    }
+
+    #[test]
+    fn lines_that_act_on_the_tab_wait_for_one() {
+        let with = tryable(true);
+        let without = tryable(false);
+        assert!(with.contains(&"rename the tab") && with.contains(&"close the tab"));
+        assert!(!without.contains(&"rename the tab") && !without.contains(&"close the tab"));
+        assert!(without.contains(&"new tab") && without.contains(&"settings"));
+        // Sleeping a tab stops it at once, so it is never run from here.
+        assert!(!with.contains(&"sleep the tab"));
+    }
 }

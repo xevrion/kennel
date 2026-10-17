@@ -27,6 +27,8 @@ const CLOSE: f32 = 20.;
 // A lead line longer than this may be cut short beside an action; the
 // tooltip then holds the whole text.
 const LEAD_CHARS: usize = 18;
+// How long an error's "copy" reads "copied" once clicked.
+const COPIED: Duration = Duration::from_millis(1200);
 
 // What a toast is about, which picks its icon. Only the icon says error:
 // the text stays in the text colors.
@@ -70,6 +72,9 @@ pub struct Toast {
     // On its way out: drawn while it fades, but it takes no clicks.
     leaving: bool,
     _dismiss: Task<()>,
+    // An error's text was just copied: its action reads "copied" until
+    // the task puts "copy" back.
+    copied: Option<Task<()>>,
 }
 
 // The stack, oldest first, so the newest sits at the bottom where the eye
@@ -124,6 +129,7 @@ impl Workspace {
             hovered: false,
             leaving: false,
             _dismiss: dismiss_later(serial, note, cx),
+            copied: None,
         });
         let mut presence = Presence::new(RISE_TOAST, DROP_TOAST);
         presence.show(self.calm(cx));
@@ -182,6 +188,14 @@ impl Workspace {
         }
     }
 
+    #[cfg(debug_assertions)]
+    pub(super) fn copy_newest_toast(&mut self, cx: &mut Context<Workspace>) {
+        let newest = self.toasts.list.iter().rev().find(|t| !t.leaving);
+        if let Some(serial) = newest.map(|t| t.serial) {
+            self.copy_toast(serial, cx);
+        }
+    }
+
     fn act(&mut self, serial: u64, window: &mut Window, cx: &mut Context<Workspace>) {
         let act = self
             .toasts
@@ -210,6 +224,25 @@ impl Workspace {
             }
             None => {}
         }
+    }
+
+    // An error's whole text goes to the clipboard, to paste into an issue
+    // or a search. The toast stays, and says so where you clicked.
+    fn copy_toast(&mut self, serial: u64, cx: &mut Context<Workspace>) {
+        let Some(toast) = self.toasts.list.iter_mut().find(|t| t.serial == serial) else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(toast.text.clone()));
+        toast.copied = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COPIED).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(toast) = this.toasts.list.iter_mut().find(|t| t.serial == serial) {
+                    toast.copied = None;
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
     }
 
     // The stack, or None with nothing to say. Toasts whose fade out is over
@@ -319,14 +352,18 @@ fn render_toast(
         Note::Error => ("icons/circle-alert.svg", t.danger),
         Note::Slept => ("icons/moon.svg", t.text_muted),
     };
-    let (first, rest) = split(&toast.text, toast.note == Note::Error);
+    let error = toast.note == Note::Error;
+    let (first, rest) = split(&toast.text, error);
+    // An error with nothing else to offer offers its own text.
+    let copies = error && toast.act.is_none();
+    let has_action = toast.act.is_some() || copies;
     // A shortened path, or a lead cut short beside the action, shows whole
     // in the tooltip.
     let shortened = toast.text.split(' ').any(|word| {
         (word.starts_with("~/") || word.starts_with('/')) && word.chars().count() > PATH_CHARS
-    }) || (toast.act.is_some() && first.chars().count() > LEAD_CHARS);
+    }) || (has_action && first.chars().count() > LEAD_CHARS);
     let accent = t.accent_text;
-    let action = toast.act.as_ref().map(|act| {
+    let action_look = |label: &'static str| {
         div()
             .id("toast-act")
             .flex_none()
@@ -336,16 +373,38 @@ fn render_toast(
             .typ(Type::Small)
             .font_weight(FontWeight::MEDIUM)
             .text_color(accent)
-            .cursor_pointer()
-            .hover(|s| s.underline())
-            .child(act.label())
-            .when(!toast.leaving, |el| {
-                el.on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.act(serial, window, cx);
-                }))
-            })
-    });
+            .child(label)
+    };
+    let action = if let Some(act) = &toast.act {
+        Some(
+            action_look(act.label())
+                .cursor_pointer()
+                .hover(|s| s.underline())
+                .when(!toast.leaving, |el| {
+                    el.on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.act(serial, window, cx);
+                    }))
+                }),
+        )
+    } else if copies && toast.copied.is_some() {
+        // Done: said in place, in the quieter text color, for a moment.
+        Some(action_look("copied").text_color(t.text_secondary))
+    } else if copies {
+        Some(
+            action_look("copy")
+                .cursor_pointer()
+                .hover(|s| s.underline())
+                .when(!toast.leaving, |el| {
+                    el.on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.copy_toast(serial, cx);
+                    }))
+                }),
+        )
+    } else {
+        None
+    };
     // On hover a small round close button sits on the top left corner, half
     // over the edge, where it covers neither the text nor the action.
     let close = div()
@@ -372,8 +431,7 @@ fn render_toast(
                     this.dismiss_toast(serial, cx);
                 }))
         });
-    let lead =
-        prose(first, Type::Body, t.text_primary, t).when(toast.act.is_some(), |el| el.truncate());
+    let lead = prose(first, Type::Body, t.text_primary, t).when(has_action, |el| el.truncate());
     div()
         .id(("toast", serial))
         .group(TOAST)

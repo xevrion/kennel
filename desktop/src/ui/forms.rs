@@ -423,6 +423,8 @@ mod tests {
     fn keys_and_paths_are_found_in_running_text() {
         assert_eq!(Word::of("ctrl+shift+t,"), (Word::Keys, "ctrl+shift+t", ","));
         assert_eq!(Word::of("alt+g"), (Word::Keys, "alt+g", ""));
+        assert_eq!(Word::of("ctrl+-,"), (Word::Keys, "ctrl+-", ","));
+        assert_eq!(Word::of("ctrl+="), (Word::Keys, "ctrl+=", ""));
         assert_eq!(
             Word::of("~/Coding/kennel."),
             (Word::Path, "~/Coding/kennel", ".")

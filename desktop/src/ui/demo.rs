@@ -446,6 +446,41 @@ impl Workspace {
                 }
             }
             "usage" => self.open_usage(window, cx),
+            // help-filter=alt_z types into the key sheet's filter
+            // (underscores for spaces); help-down moves its arrow keys.
+            "help-filter" => {
+                let filter = self.help_filter.clone();
+                filter.update(cx, |f, cx| f.set_value(arg.replace('_', " "), window, cx));
+            }
+            "help-down" => self.down(&crate::actions::Down, window, cx),
+            // menu-letter=c moves the open menu's highlight the way typing
+            // c does.
+            "menu-letter" => {
+                if let (Some(Overlay::Menu(menu)), Some(letter)) =
+                    (&mut self.overlay, arg.chars().next())
+                {
+                    menu.jump(letter, &self.kennel, &self.branches);
+                }
+            }
+            // copy-toast clicks the newest toast's "copy", as on an error.
+            "copy-toast" => self.copy_newest_toast(cx),
+            // bad-folder=~/nope opens the new tab dialog, types a folder
+            // that isn't there and presses enter.
+            "bad-folder" => {
+                if !matches!(self.overlay, Some(Overlay::NewTab(_))) {
+                    self.open_new_tab(window, cx);
+                }
+                if let Some(Overlay::NewTab(dialog)) = self.overlay.take() {
+                    dialog.set_text(arg.to_string(), window, cx);
+                    self.submit_new_tab(dialog, window, cx);
+                }
+            }
+            // scanning holds the picker in its first scan: no session list
+            // yet, and one counted as under way so none starts.
+            "scanning" => {
+                self.sessions = None;
+                self.scanning = true;
+            }
             // done=TEXT and slept=TEXT toast like a finished action and a
             // sleep (with its "wake them"); dismiss sends the newest away.
             "done" => self.done(arg.replace('_', " "), cx),

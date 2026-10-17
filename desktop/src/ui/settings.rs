@@ -13,6 +13,7 @@ use super::controls::{
     Kind, Size, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state, focus_ring,
     hint, icon, icon_button, input_frame, row, segment, segmented, step_button, switch, tooltip,
 };
+use super::forms::prose;
 use super::marks;
 use super::palettes::{self, PALETTES, Palette};
 use super::style::{
@@ -53,6 +54,10 @@ const ACCENT_GROUPS: [&str; 6] = [
 ];
 // The font size between its steppers, wide enough for "32 px".
 const READOUT: f32 = 52.;
+// A stepper held down steps again after REPEAT_AFTER, then every
+// REPEAT_EVERY until it is let go or the size reaches its end.
+const REPEAT_AFTER: Duration = Duration::from_millis(400);
+const REPEAT_EVERY: Duration = Duration::from_millis(80);
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
@@ -150,7 +155,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::FontSize,
         section: Section::Appearance,
         label: "terminal font size",
-        description: "ctrl = bigger, ctrl - smaller, ctrl 0 resets",
+        description: "ctrl+= bigger, ctrl+- smaller, ctrl+0 resets",
         keywords: "zoom text font size bigger smaller",
     },
     Entry {
@@ -281,6 +286,8 @@ pub struct SettingsPage {
     // opened, since they are only cached once its fade is over.
     previews: Vec<Entity<ThemePreview>>,
     opened_at: Instant,
+    // A font size stepper held down, stepping on a timer until let go.
+    repeat: Option<Task<()>>,
     _changes: Subscription,
     _blur: Subscription,
 }
@@ -319,6 +326,7 @@ impl SettingsPage {
                 .map(|p| cx.new(|_| ThemePreview(p)))
                 .collect(),
             opened_at: Instant::now(),
+            repeat: None,
             _changes: changes,
             _blur: blur,
         }
@@ -806,7 +814,9 @@ impl Workspace {
         let t = theme::tokens(cx).clone();
         let viewport = window.viewport_size();
         let width = (viewport.width - px(64.)).min(px(SHEET));
-        let height = (viewport.height * 0.8).min(px(SHEET_HEIGHT));
+        // As tall as the sheet's frame (overlay.rs), so in a short window
+        // no strip is left empty under the pages.
+        let height = (viewport.height * 0.86).min(px(SHEET_HEIGHT));
         // The pane's width inside its padding, for how many cards fit a row.
         let inner = f32::from(width) - NAV - 1. - 2. - 2. * S24;
         let columns = (((inner + S12) / (CARD + S12)).floor() as usize).max(1);
@@ -1227,13 +1237,15 @@ impl Workspace {
         let palette = theme::resolve(&self.prefs, window.appearance());
         let chosen = self.prefs.accent;
         // The chosen swatch's ring; under the pointer, the others show it
-        // faintly, so a click's result shows before it.
+        // faintly, so a click's result shows before it, and pressed, whole.
         let ring = |group: &'static str, on: bool| {
-            let ring = focus_ring(SWATCH / 2., t);
+            let ring = focus_ring(SWATCH / 2., t).id("ring");
             if on {
                 ring
             } else {
-                ring.opacity(0.).group_hover(group, |s| s.opacity(0.5))
+                ring.opacity(0.)
+                    .group_hover(group, |s| s.opacity(0.5))
+                    .group_active(group, |s| s.opacity(1.))
             }
         };
         let edge = |el: Div| {
@@ -1307,10 +1319,58 @@ impl Workspace {
             .into_any_element()
     }
 
+    // A stepper pressed: one step at once, and more while it is held.
+    fn hold_font_step(&mut self, step: f32, cx: &mut Context<Workspace>) {
+        self.set_font_size(self.prefs.font_size() + step, cx);
+        let repeat = cx.spawn(async move |this, cx| {
+            let mut wait = REPEAT_AFTER;
+            loop {
+                cx.background_executor().timer(wait).await;
+                let stepped = this.update(cx, |this, cx| {
+                    let before = this.prefs.font_size();
+                    this.set_font_size(before + step, cx);
+                    this.prefs.font_size() != before
+                });
+                if !matches!(stepped, Ok(true)) {
+                    break;
+                }
+                wait = REPEAT_EVERY;
+            }
+        });
+        if let Some(Overlay::Settings(page)) = &mut self.overlay {
+            page.repeat = Some(repeat);
+        }
+    }
+
+    // Let go, on the stepper or anywhere else: no more steps.
+    fn release_font_step(&mut self) {
+        if let Some(Overlay::Settings(page)) = &mut self.overlay {
+            page.repeat = None;
+        }
+    }
+
     // The terminal font a step at a time, in one well like a segmented
-    // control; the keys do the same from anywhere.
+    // control; the keys do the same from anywhere. A stepper steps as it is
+    // pressed and keeps stepping while held.
     fn font_control(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let size = self.prefs.font_size();
+        let stepper = |id: &'static str, path: SharedString, step: f32, enabled: bool| {
+            step_button(id, path, enabled, t)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| this.hold_font_step(step, cx)),
+                )
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, _| this.release_font_step()),
+                )
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, _| this.release_font_step()),
+                )
+        };
+        let smaller = stepper("font-smaller", assets::MINUS.into(), -1., size > FONT_MIN);
+        let bigger = stepper("font-bigger", IconName::Plus.path(), 1., size < FONT_MAX);
         div()
             .flex()
             .flex_none()
@@ -1321,13 +1381,7 @@ impl Workspace {
             .bg(t.bg_inset)
             .border_1()
             .border_color(t.divider)
-            .child(
-                step_button("font-smaller", assets::MINUS, size > FONT_MIN, t).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.set_font_size(this.prefs.font_size() - 1., cx)
-                    }),
-                ),
-            )
+            .child(smaller)
             .child(
                 div()
                     .w(px(READOUT))
@@ -1337,13 +1391,7 @@ impl Workspace {
                     .text_color(t.text_primary)
                     .child(format!("{size} px")),
             )
-            .child(
-                step_button("font-bigger", IconName::Plus.path(), size < FONT_MAX, t).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.set_font_size(this.prefs.font_size() + 1., cx)
-                    }),
-                ),
-            )
+            .child(bigger)
             .into_any_element()
     }
 
@@ -1684,13 +1732,9 @@ fn setting_row(
                         .text_color(t.text_primary)
                         .child(label),
                 )
+                // Keys named in it are drawn as keycaps.
                 .when(!description.is_empty(), |el| {
-                    el.child(
-                        div()
-                            .typ(Type::Small)
-                            .text_color(t.text_muted)
-                            .child(description),
-                    )
+                    el.child(prose(&description, Type::Small, t.text_muted, t))
                 }),
         )
         .child(control)
