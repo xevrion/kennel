@@ -20,7 +20,7 @@ pub mod locked;
 mod marks;
 mod menu;
 mod meter;
-mod motion;
+pub mod motion;
 mod new_tab;
 mod onboarding;
 mod overlay;

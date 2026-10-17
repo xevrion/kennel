@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
@@ -51,6 +51,13 @@ const JUMP_WORDS_FROM: Pixels = px(310.);
 const JUMP_KEYS_FROM: Pixels = DEFAULT_WIDTH;
 // Below this the header has room for the awake count's number only.
 const AWAKE_WORD_FROM: Pixels = px(232.);
+
+// How long ctrl is held on its own before the rows show their numbers: long
+// enough that ctrl+c and ctrl+1 never flash them.
+const PEEK_DELAY: Duration = Duration::from_millis(400);
+
+// How long a dragged tab rests on a folded folder before the folder opens.
+const SPRING_LOAD: Duration = Duration::from_millis(600);
 
 // The divider's drag payload; the root view resizes the sidebar as it moves.
 pub struct ResizeSidebar;
@@ -135,6 +142,15 @@ pub struct SidebarState {
     // it scrolls once for each and leaves the rest to you.
     revealed: Option<u64>,
     rang: Option<Instant>,
+    // ctrl held on its own: the rows show the numbers ctrl+1 to ctrl+9
+    // reach, once the wait for them is over.
+    pub peek: bool,
+    peek_wait: Option<Task<()>>,
+    // The folded folder a dragged tab is held over, until it opens, and the
+    // folders that opened so, folded again when the drag ends unless the
+    // tab lands in one.
+    spring: Option<(String, Task<()>)>,
+    sprung: Vec<String>,
 }
 
 impl SidebarState {
@@ -146,6 +162,10 @@ impl SidebarState {
             drag: None,
             revealed: None,
             rang: None,
+            peek: false,
+            peek_wait: None,
+            spring: None,
+            sprung: Vec::new(),
         }
     }
 
@@ -155,12 +175,19 @@ impl SidebarState {
 
     // A drag released outside the list never reaches its drop handler.
     pub fn forget_finished_drag(&mut self, cx: &App) {
+        // The demo's drag has no real one behind it.
+        #[cfg(debug_assertions)]
+        if super::demo::HOLD_DRAG.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         if self.drag.is_some() && !cx.has_active_drag() {
             self.drag = None;
+            self.spring = None;
         }
     }
 
     pub fn cancel_drag(&mut self, window: &mut Window, cx: &mut App) -> bool {
+        self.spring = None;
         self.drag.take().is_some() && cx.stop_active_drag(window)
     }
 
@@ -466,6 +493,104 @@ impl Workspace {
         }
     }
 
+    // A tab held over a folded folder's header opens the folder after a
+    // moment, so it can land among that folder's tabs; moving off first
+    // leaves it folded.
+    pub(super) fn spring_load(&mut self, cx: &mut Context<Workspace>) {
+        let rows = self.rows();
+        let over = match self.drop_target(&rows) {
+            Some(Drop::IntoFolder(id)) if self.kennel.folder(&id).is_some_and(|f| f.collapsed) => {
+                Some(id)
+            }
+            _ => None,
+        };
+        if over.as_deref() == self.sidebar.spring.as_ref().map(|(id, _)| id.as_str()) {
+            return;
+        }
+        self.sidebar.spring = over.map(|id| {
+            let folder = id.clone();
+            let open = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SPRING_LOAD).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.sidebar.spring = None;
+                    let shut = this.kennel.folder(&folder).is_some_and(|f| f.collapsed);
+                    // Not saved: it folds again unless the tab lands in it.
+                    if this.sidebar.drag.is_some() && shut {
+                        this.kennel.toggle_folder(&folder);
+                        this.sidebar.sprung.push(folder.clone());
+                        cx.notify();
+                    }
+                });
+            });
+            (id, open)
+        });
+    }
+
+    // The drag is over: the folders it opened fold again, all but `kept`,
+    // where the tab landed. Returns whether any did.
+    pub(super) fn fold_sprung(&mut self, kept: Option<&str>) -> bool {
+        let mut folded = false;
+        for id in std::mem::take(&mut self.sidebar.sprung) {
+            let open = self.kennel.folder(&id).is_some_and(|f| !f.collapsed);
+            if open && kept != Some(id.as_str()) {
+                self.kennel.toggle_folder(&id);
+                folded = true;
+            }
+        }
+        folded
+    }
+
+    // ctrl pressed on its own starts the wait for the tab numbers; any other
+    // modifier, or letting go, puts them away at once. Nothing animates:
+    // this is the keyboard's, and it is used too often to wait for.
+    //
+    // Only while the window has the keyboard: one that lost it hears no
+    // more about ctrl, so it would never see the key let go.
+    pub(super) fn peek_modifiers(
+        &mut self,
+        modifiers: Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if modifiers != Modifiers::control() || self.overlay.is_some() {
+            self.end_peek(cx);
+            return;
+        }
+        if self.sidebar.peek || self.sidebar.peek_wait.is_some() {
+            return;
+        }
+        self.sidebar.peek_wait = Some(cx.spawn_in(window, async |this, cx| {
+            cx.background_executor().timer(PEEK_DELAY).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.sidebar.peek_wait = None;
+                if window.is_window_active() {
+                    this.sidebar.peek = true;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    // Any key, ctrl+1 included, ends the peek or the wait for it, and so
+    // does the mouse: ctrl with a click opens a link, and a hand on the
+    // mouse isn't looking for keys.
+    pub(super) fn end_peek(&mut self, cx: &mut Context<Workspace>) {
+        self.sidebar.peek_wait = None;
+        if std::mem::take(&mut self.sidebar.peek) {
+            cx.notify();
+        }
+    }
+
+    // The number ctrl+N takes you to the tab at `index` with, while ctrl is
+    // held: its place among the tabs with a row, or 9 for the last of them
+    // when it is past the eighth.
+    pub(super) fn peek_digit(&self, index: usize) -> Option<usize> {
+        if !self.sidebar.peek {
+            return None;
+        }
+        (1..=9).find(|&n| self.kennel.nth_visible(n - 1, n == 9) == Some(index))
+    }
+
     pub(super) fn render_sidebar(
         &self,
         mode: SidebarMode,
@@ -604,6 +729,9 @@ impl Workspace {
         let mut tabs = Vec::new();
         let mut active = None;
         let mut headers = Vec::new();
+        // The folder a dragged tab would drop into is drawn over the tab,
+        // which covers its header otherwise: the tab goes in under it.
+        let mut target = None;
         for placed in &rows {
             let (offset, opacity) = self.motion.rows.at(&self.key(placed.row));
             let element = match placed.row {
@@ -623,6 +751,9 @@ impl Workspace {
                 .when(opacity < 1., |el| el.opacity(opacity))
                 .child(element);
             match placed.row {
+                Row::Folder(f) if into == Some(self.kennel.folders[f].id.as_str()) => {
+                    target = Some(row)
+                }
                 Row::Folder(_) => headers.push(row),
                 Row::Tab(i) if i == self.kennel.active => active = Some(row),
                 Row::Tab(_) => tabs.push(row),
@@ -648,7 +779,8 @@ impl Workspace {
             .children(active)
             .children(headers)
             .children(asleep)
-            .children(lifted);
+            .children(lifted)
+            .children(target);
         let track = |this: &mut Workspace, bounds: Bounds<Pixels>, y: Pixels| {
             let top = bounds.top() + this.sidebar.scroll.offset().y;
             if let Some(drag) = &mut this.sidebar.drag {
@@ -682,6 +814,7 @@ impl Workspace {
                     .track_scroll(&self.sidebar.scroll)
                     .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DragTab>, _, cx| {
                         if track(this, e.bounds, e.event.position.y) {
+                            this.spring_load(cx);
                             cx.notify();
                         }
                     }))
@@ -710,7 +843,7 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
-        let hover = t.hover;
+        let (hover, pressed) = (t.hover, t.pressed);
         div()
             .id("asleep")
             .absolute()
@@ -727,6 +860,7 @@ impl Workspace {
             .text_color(t.text_muted)
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
             .when(self.motion.asleep.value < 1., |el| {
                 el.opacity(self.motion.asleep.value)
             })
@@ -743,10 +877,20 @@ impl Workspace {
 
     // Worked out from the rows as they were drawn during the drag, before the
     // drag is cleared and the lifted folder's tabs come back.
-    fn drop_row(&mut self, cx: &mut Context<Workspace>) {
+    pub(super) fn drop_row(&mut self, cx: &mut Context<Workspace>) {
         let rows = self.rows();
         let drop = self.drop_target(&rows);
+        self.sidebar.spring = None;
+        let kept = match &drop {
+            Some(Drop::IntoFolder(id)) => Some(id.clone()),
+            Some(Drop::Tab { folder, .. }) => folder.clone(),
+            _ => None,
+        };
+        let folded = self.fold_sprung(kept.as_deref());
         let Some(drag) = self.sidebar.drag.take() else {
+            if folded {
+                self.save(cx);
+            }
             return;
         };
         if let Some(y) = drag.y {
@@ -767,7 +911,7 @@ impl Workspace {
             }
             _ => false,
         };
-        if moved {
+        if moved || folded {
             self.save(cx);
         }
         cx.notify();
@@ -911,6 +1055,8 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
     } else {
         IconName::ChevronUp
     };
+    // Opaque, so the rows it covers never show through its fills.
+    let (hover, pressed) = (t.bg_chrome.blend(t.hover), t.bg_chrome.blend(t.pressed));
     div()
         .id(if down { "more-below" } else { "more-above" })
         .absolute()
@@ -928,6 +1074,8 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
         .typ(Type::Small)
         .text_color(t.text_muted)
         .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
         .child(icon(chevron.path(), 12., t.text_muted))
         .child(format!("{count} more"))
         .on_click(cx.listener(move |this, _, _, cx| {

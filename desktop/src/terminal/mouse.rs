@@ -299,6 +299,7 @@ impl TerminalView {
                 cx.background_executor().timer(AUTOSCROLL_EVERY).await;
                 let step = this.update(cx, |this, cx| {
                     this.screen.scroll(direction);
+                    this.caught_up();
                     this.extend_selection(cx);
                 });
                 if step.is_err() {

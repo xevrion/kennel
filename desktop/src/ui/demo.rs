@@ -14,6 +14,8 @@ use crate::prefs::{AccentChoice, ThemeChoice};
 
 // The drop-over step's switch, read by the pane.
 pub static DROP_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// Set by drag-over-folder: the sidebar keeps a drag no pointer is making.
+pub static HOLD_DRAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 // Debug builds only: KENNEL_DEMO=help,toast and so on opens the window in a
 // given state. Screenshots in a headless compositor use it to reach states
@@ -363,6 +365,68 @@ impl Workspace {
                 {
                     self.fx.locate = Some((tab.id, std::time::Instant::now()));
                 }
+            }
+            // peek shows the tab numbers as if ctrl were held.
+            "peek" => self.sidebar.peek = true,
+            // needs-you goes where alt+u goes.
+            "needs-you" => self.needs_you(&crate::actions::NeedsYou, window, cx),
+            // copied clicks the pane header's path, and holds the "copied"
+            // it says then until a screenshot catches it.
+            "copied" => {
+                if let Some(id) = active {
+                    self.copy_path(id, cx);
+                    self.fx.copied = Some((id, Task::ready(())));
+                }
+            }
+            // new-output fills the active shell's scrollback, scrolls back
+            // a page and prints more under it, as a busy agent would.
+            "new-output" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    view.read(cx).write(b"seq 1 300\r".to_vec());
+                    cx.spawn_in(window, async move |_, cx| {
+                        let later = std::time::Duration::from_millis(800);
+                        cx.background_executor().timer(later).await;
+                        view.update(cx, |view, cx| view.scroll(20, cx));
+                        cx.background_executor().timer(later).await;
+                        view.update(cx, |view, _| view.write(b"seq 1 40\r".to_vec()));
+                    })
+                    .detach();
+                }
+            }
+            // find-miss presses enter in the open find bar, which shakes
+            // when nothing matches.
+            "find-miss" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    view.update(cx, |view, cx| view.step_or_shake(true, window, cx));
+                }
+            }
+            // drag-over-folder=N holds the active tab over folder N's
+            // header, as a drag would, which a headless compositor can't.
+            "drag-over-folder" => {
+                let header = arg.parse::<usize>().ok().and_then(|f| {
+                    self.rows()
+                        .into_iter()
+                        .find(|p| p.row == super::sidebar::Row::Folder(f))
+                });
+                if let (Some(id), Some(header)) = (active, header) {
+                    HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
+                    self.sidebar.drag = Some(super::sidebar::RowDrag {
+                        what: super::sidebar::Dragged::Tab(id),
+                        grab: super::sidebar::ROW / 2.,
+                        y: Some(header.top + super::sidebar::FOLDER_ROW / 2.),
+                    });
+                    self.spring_load(cx);
+                }
+            }
+            // drag-cancel ends that drag the way esc does; drag-drop lets
+            // go of it where it is held.
+            "drag-cancel" => {
+                HOLD_DRAG.store(false, std::sync::atomic::Ordering::Relaxed);
+                self.sidebar.cancel_drag(window, cx);
+            }
+            "drag-drop" => {
+                HOLD_DRAG.store(false, std::sync::atomic::Ordering::Relaxed);
+                self.drop_row(cx);
             }
             // drop-over draws the pane as if files were dragged over it,
             // which a headless compositor can't do for real.

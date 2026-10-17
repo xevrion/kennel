@@ -11,7 +11,7 @@ use kennel::text::{fit, short_path};
 
 use super::controls::{
     TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, badge, bare_input, focus_glow, icon,
-    icon_button, tooltip,
+    icon_button, keycap, tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -205,6 +205,13 @@ impl Workspace {
         let elevated = t.bg_elevated;
         let top = *y - *grab;
         let body = match what {
+            // Under the folder it would drop into, which is drawn over it:
+            // only the card's edges show, not bits of its lines.
+            Dragged::Tab(_) if matches!(drop, Some(Drop::IntoFolder(_))) => div()
+                .id("lifted-into")
+                .left(LIST_LEFT)
+                .h(ROW)
+                .rounded(px(R_SM)),
             Dragged::Tab(id) => match self.kennel.index_of(*id) {
                 // The row keeps its own margin, so a folder's tab stays indented.
                 Some(index) => self
@@ -278,16 +285,20 @@ impl Workspace {
         // pale warn lifts the row more than it warms it: kept below hover,
         // so it never reads as a second selection.
         let wash = t.warn.opacity(if t.dark { 0.04 } else { 0.06 });
-        let (fill, hover) = if active {
-            (
-                t.bg_chrome.blend(t.selected),
-                t.bg_chrome.blend(t.selected_hover),
-            )
+        // A press answers at once: the pressed fill, or on the active row
+        // its hover fill, which is already the strongest it has.
+        let (fill, hover, pressed) = if active {
+            let hover = t.bg_chrome.blend(t.selected_hover);
+            (t.bg_chrome.blend(t.selected), hover, hover)
         } else if shape == Shape::Waiting {
             let fill = t.bg_chrome.blend(wash);
-            (fill, fill.blend(t.hover))
+            (fill, fill.blend(t.hover), fill.blend(t.pressed))
         } else {
-            (t.bg_chrome, t.bg_chrome.blend(t.hover))
+            (
+                t.bg_chrome,
+                t.bg_chrome.blend(t.hover),
+                t.bg_chrome.blend(t.pressed),
+            )
         };
         let (text, muted) = if asleep {
             (t.asleep_text, t.asleep_muted)
@@ -332,13 +343,17 @@ impl Workspace {
             ))
         });
         let renaming = self.renaming(&Renaming::Tab(id));
+        // While ctrl is held the row's number stands in for its mark and
+        // its actions.
+        let digit = (!lifted).then(|| self.peek_digit(index)).flatten();
         // The field gets the whole line; the actions would cover its end.
-        let actions = (!lifted && renaming.is_none())
+        let actions = (!lifted && renaming.is_none() && !self.sidebar.peek)
             .then(|| self.row_actions(tab, active, hover, group.clone(), &t, cx));
         // The active row always shows its actions, so its first line makes
         // room for them: the name ends in an ellipsis before them, and the
-        // provider mark they would cover is left out.
-        let reserved = (active && actions.is_some()).then(|| {
+        // provider mark they would cover is left out. The room stays while
+        // ctrl swaps them for the row's number, so the name doesn't move.
+        let reserved = (active && !lifted && renaming.is_none()).then(|| {
             let buttons = if tab.running() || matches!(tab.status, Status::Sleeping) {
                 2.
             } else {
@@ -356,12 +371,22 @@ impl Workspace {
         };
         // Finished while you were elsewhere: the accent pip takes the
         // provider mark's place.
-        let mark = reserved.is_none().then(|| {
-            if tab.unseen {
-                marks::unseen(&t)
-            } else {
-                marks::tab(&tab.spec, &self.kennel.agents, muted)
-            }
+        let mark = reserved.is_none().then(|| match digit {
+            Some(n) => keycap(&n.to_string(), &t),
+            None if tab.unseen => marks::unseen(&t),
+            None => marks::tab(&tab.spec, &self.kennel.agents, muted),
+        });
+        // On the active row the number sits where the actions were, lined
+        // up with the other rows' numbers.
+        let peeked = reserved.and(digit).map(|n| {
+            div()
+                .absolute()
+                .top(px(ACTIONS_TOP))
+                .right(px(PAD_RIGHT))
+                .h(px(ACTIONS_H))
+                .flex()
+                .items_center()
+                .child(keycap(&n.to_string(), &t))
         });
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
@@ -398,7 +423,11 @@ impl Workspace {
             .pr(px(PAD_RIGHT))
             .rounded(px(R_SM))
             .bg(fill)
-            .hover(move |s| s.bg(hover))
+            // The lifted copy sets its own hover, and only one is allowed.
+            .when(!lifted, |el| {
+                el.hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(pressed))
+            })
             .when(active, |el| el.child(accent_bar(H_TAB_ROW, &t)))
             .child(
                 div()
@@ -435,6 +464,7 @@ impl Workspace {
                     ),
             )
             .children(actions)
+            .children(peeked)
             .children(located)
     }
 
@@ -626,14 +656,17 @@ impl Workspace {
         } else {
             t.bg_chrome
         };
-        let hover = fill.blend(t.hover);
+        let (hover, pressed) = (fill.blend(t.hover), fill.blend(t.pressed));
         // Inset like the rows' actions, so it lines up with their close.
+        // Not while a tab is dragged in: the count has news then.
         let add = icon_button(("folder-add", index), IconName::Plus.path(), &t)
             .absolute()
             .top_0()
             .right(px(S2))
             .invisible()
-            .group_hover(group.clone(), |s| s.visible())
+            .when(!highlight, |el| {
+                el.group_hover(group.clone(), |s| s.visible())
+            })
             .tooltip(tooltip("new tab in this folder", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -641,15 +674,35 @@ impl Workspace {
                     this.open_new_tab_in(id.clone(), window, cx);
                 }
             }));
-        // Every tab in it sleeps out of sight: the count says they are
-        // there, quieter.
-        let count = badge(tabs.len().to_string(), Tone::Neutral, &t)
-            .when(self.kennel.folder_asleep(&folder.id), |el| {
-                el.text_color(t.asleep_muted)
-            })
-            .when(!lifted, |el| {
-                el.group_hover(group.clone(), |s| s.invisible())
-            });
+        // A tab dragged over the header: the count it would have with the
+        // tab dropped in, in the accent.
+        let count = if highlight {
+            let joining = match &self.sidebar.drag {
+                Some(RowDrag {
+                    what: Dragged::Tab(dragged),
+                    ..
+                }) => self
+                    .kennel
+                    .by_id(*dragged)
+                    .is_some_and(|tab| tab.spec.folder.as_deref() != Some(&folder.id)),
+                _ => false,
+            };
+            badge(
+                (tabs.len() + usize::from(joining)).to_string(),
+                Tone::Accent,
+                &t,
+            )
+        } else {
+            // Every tab in it sleeps out of sight: the count says they are
+            // there, quieter.
+            badge(tabs.len().to_string(), Tone::Neutral, &t)
+                .when(self.kennel.folder_asleep(&folder.id), |el| {
+                    el.text_color(t.asleep_muted)
+                })
+                .when(!lifted, |el| {
+                    el.group_hover(group.clone(), |s| s.invisible())
+                })
+        };
         div()
             .id(("folder", index))
             .group(group)
@@ -664,7 +717,11 @@ impl Workspace {
             .rounded(px(R_SM))
             .cursor_pointer()
             .bg(fill)
-            .hover(move |s| s.bg(hover))
+            // The lifted copy sets its own hover, and only one is allowed.
+            .when(!lifted, |el| {
+                el.hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(pressed))
+            })
             .child(chevron)
             .child(name)
             .children(summary.map(|shape| marks::status_with(shape, halo, &t)))

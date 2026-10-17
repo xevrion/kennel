@@ -213,7 +213,12 @@ impl Workspace {
             return;
         }
         match self.kennel.next_needing_you() {
-            Some(index) => self.show(index, window, cx),
+            Some(index) => {
+                let id = self.kennel.tabs[index].id;
+                self.show(index, window, cx);
+                // It can land anywhere in the list: the ring says where.
+                self.fx.locate = Some((id, std::time::Instant::now()));
+            }
             None if self.kennel.needing_you().is_empty() => {
                 self.toast("no tab needs you".into(), false, cx)
             }

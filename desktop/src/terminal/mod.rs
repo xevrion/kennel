@@ -89,6 +89,9 @@ pub struct TerminalView {
     // When the child last printed anything. An agent at work keeps drawing
     // its spinner, so output is a sign of life even without a status report.
     last_output: Instant,
+    // Lines arrived below the view while it was scrolled back, held still
+    // by alacritty, and you have not been back to the bottom since.
+    news_below: bool,
     palette: Palette,
     // The theme the palette and colors came from, to notice when another
     // one is picked or the desktop switches between light and dark.
@@ -175,6 +178,7 @@ impl TerminalView {
             activity: Activity::Idle,
             scan: ActivityScan::default(),
             last_output: Instant::now(),
+            news_below: false,
             palette: Palette::new(&theme::tokens(cx).terminal),
             theme: theme::tokens(cx).id,
             font: TermFont::new(FONT_FAMILY, font_size),
@@ -210,6 +214,17 @@ impl TerminalView {
         self.last_output
     }
 
+    // Whether lines have arrived below the view since you scrolled back.
+    pub fn news_below(&self) -> bool {
+        self.news_below && self.screen.scrolled() > 0
+    }
+
+    pub fn scroll_to_bottom(&mut self, cx: &mut Context<TerminalView>) {
+        self.screen.scroll_to_bottom();
+        self.news_below = false;
+        cx.notify();
+    }
+
     pub fn resize(&mut self, size: GridSize, cx: &mut Context<TerminalView>) {
         if self.set_size(size) {
             cx.notify();
@@ -228,7 +243,25 @@ impl TerminalView {
 
     pub fn scroll(&mut self, lines: i32, cx: &mut Context<TerminalView>) {
         self.screen.scroll(lines);
+        self.caught_up();
         cx.notify();
+    }
+
+    // Back at the bottom, everything that arrived has been seen.
+    fn caught_up(&mut self) {
+        if self.screen.scrolled() == 0 {
+            self.news_below = false;
+        }
+    }
+
+    // Output landed while the view stood `before` lines back. Scrolled back,
+    // alacritty raises the offset by the lines output pushes up, to hold the
+    // view still, so a rise means news below; a line redrawn in place, like
+    // a spinner or a status line, pushes nothing.
+    fn note_news(&mut self, before: usize) {
+        if before > 0 && self.screen.scrolled() > before {
+            self.news_below = true;
+        }
     }
 
     // The pane reports its own focus and the window's to the child. The
@@ -367,7 +400,9 @@ impl TerminalView {
             self.activity = activity;
             cx.emit(TerminalEvent::Activity(activity));
         }
+        let before = self.screen.scrolled();
         let reply = self.screen.feed(bytes, &self.colors);
+        self.note_news(before);
         self.pty.send(reply);
         if !self.started {
             self.started = true;
@@ -389,6 +424,7 @@ impl TerminalView {
                 // The held back output lands now.
                 let mark = this.scroll_mark();
                 this.screen.flush();
+                this.note_news(mark.0);
                 this.find_after_output(mark);
                 this.bar_after_output(mark);
                 cx.notify();
@@ -398,10 +434,9 @@ impl TerminalView {
 
     // Anything typed or pasted jumps back to the live screen.
     fn input(&mut self, bytes: Vec<u8>, cx: &mut Context<TerminalView>) {
-        self.screen.scroll_to_bottom();
         self.screen.clear_selection();
         self.pty.send(bytes);
-        cx.notify();
+        self.scroll_to_bottom(cx);
     }
 
     fn paste_text(&mut self, text: &str, cx: &mut Context<TerminalView>) {

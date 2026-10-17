@@ -260,6 +260,9 @@ impl Workspace {
         });
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             this.hold_toasts(!window.is_window_active(), cx);
+            if !window.is_window_active() {
+                this.end_peek(cx);
+            }
         });
         self.watching_window = vec![appearance, visibility, bounds, activation];
         let entity = cx.weak_entity();
@@ -336,13 +339,30 @@ impl Workspace {
         self.window.and_then(|w| w.is_active(cx)).unwrap_or(false)
     }
 
+    // A name is edited in its row, so a hidden sidebar floats out for a
+    // rename and goes again when it ends, leaving your choice as it was.
     pub(super) fn sidebar_mode(&self, window: &Window) -> SidebarMode {
-        let wide = window.viewport_size().width >= AUTO_SIDEBAR;
-        match (self.sidebar.pinned, wide) {
-            (Some(false), _) | (None, false) => SidebarMode::Hidden,
-            (Some(true), false) => SidebarMode::Floating,
-            (_, true) => SidebarMode::Docked,
+        if self.sidebar_hidden(window) {
+            return match self.rename {
+                Some(_) => SidebarMode::Floating,
+                None => SidebarMode::Hidden,
+            };
         }
+        let wide = window.viewport_size().width >= AUTO_SIDEBAR;
+        if wide {
+            SidebarMode::Docked
+        } else {
+            SidebarMode::Floating
+        }
+    }
+
+    // Hidden by alt+s, or by a narrow window when nothing pinned it.
+    fn sidebar_hidden(&self, window: &Window) -> bool {
+        let wide = window.viewport_size().width >= AUTO_SIDEBAR;
+        matches!(
+            (self.sidebar.pinned, wide),
+            (Some(false), _) | (None, false)
+        )
     }
 
     // Snaps or only fades instead of moving: when the system asks for
@@ -529,6 +549,10 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         self.update_title(window);
         self.sidebar.forget_finished_drag(cx);
+        // A drag cancelled or let go outside the list folds what it opened.
+        if self.sidebar.drag.is_none() && self.fold_sprung(None) {
+            self.save(cx);
+        }
         let t = theme::tokens(cx).clone();
         let mode = self.sidebar_mode(window);
         let drawn = self.animate(mode, window, cx);
@@ -685,8 +709,16 @@ impl Workspace {
                     .when(self.motion.sidebar.target() > 0., |el| {
                         el.occlude().on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _, _, cx| {
-                                this.sidebar.pinned = None;
+                            cx.listener(|this, _, window, cx| {
+                                // Out only for a rename, it takes the
+                                // rename with it and changes nothing else.
+                                if !this.sidebar_hidden(window) {
+                                    this.sidebar.pinned = None;
+                                }
+                                if this.rename.is_some() {
+                                    this.commit_rename(cx);
+                                    this.focus_active(window, cx);
+                                }
                                 cx.notify();
                             }),
                         )
@@ -741,5 +773,12 @@ impl Workspace {
                     cx.notify();
                 }
             }))
+            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
+                this.peek_modifiers(e.modifiers, window, cx)
+            }))
+            .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, cx| this.end_peek(cx)))
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.end_peek(cx)))
+            .on_mouse_move(cx.listener(|this, _, _, cx| this.end_peek(cx)))
+            .on_scroll_wheel(cx.listener(|this, _, _, cx| this.end_peek(cx)))
     }
 }
