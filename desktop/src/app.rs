@@ -637,13 +637,24 @@ impl Kennel {
         if self.tabs.is_empty() {
             return false;
         }
-        let moved = folders::step(&mut self.tabs, &self.folders, self.active, step > 0, |t| {
-            &mut t.spec
-        });
-        if let Some(to) = moved {
+        // Swapping past a tab that has no row (asleep and hidden, or in a
+        // folded folder) changes nothing you can see, so keep going until
+        // the tab passes one that shows, or changes folder.
+        let mut moved = false;
+        loop {
+            let from = self.active;
+            let Some(to) = folders::step(&mut self.tabs, &self.folders, from, step > 0, |t| {
+                &mut t.spec
+            }) else {
+                break;
+            };
             self.active = to;
+            moved = true;
+            if to == from || !self.hidden(from) {
+                break;
+            }
         }
-        moved.is_some()
+        moved
     }
 
     // New tabs become active. One in the active tab's folder goes right
@@ -1191,6 +1202,27 @@ mod tests {
         k.focus(0);
         assert!(!k.hidden(0) && k.hidden(1));
         assert!(!k.folder_asleep(&work));
+    }
+
+    #[test]
+    fn moving_a_tab_jumps_over_hidden_ones() {
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        k.hide_asleep = true;
+        // A failed start keeps its row like a running tab does.
+        k.tabs[0].status = Status::Failed("gone".into());
+        k.tabs[3].status = Status::Failed("gone".into());
+        k.focus(0);
+        // b and c sleep out of sight, so one press puts a below d.
+        assert!(k.move_tab(1));
+        assert_eq!(names(&k), ["b", "c", "d", "a"]);
+        assert_eq!(k.tabs[k.active].name(), "a");
+        // And one press back puts it above d again.
+        assert!(k.move_tab(-1));
+        assert_eq!(names(&k), ["b", "c", "a", "d"]);
+        // With nothing hidden it moves one place at a time.
+        k.hide_asleep = false;
+        assert!(k.move_tab(-1));
+        assert_eq!(names(&k), ["b", "a", "c", "d"]);
     }
 
     #[test]
