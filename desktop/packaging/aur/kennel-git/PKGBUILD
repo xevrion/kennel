@@ -1,0 +1,80 @@
+# Maintainer: Yash Bavadiya <krbavadiya11@gmail.com>
+#
+# Builds kennel desktop from the latest commit on main. The Rust version is
+# the one pinned in desktop/rust-toolchain.toml, which rustup installs in
+# prepare(); GPUI needs a newer Rust than some systems carry.
+
+pkgname=kennel-git
+_pkgname=kennel
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Named tabs for your Claude Code, Codex and shell sessions, restored after every restart (latest commit)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/xevrion/kennel"
+license=('MIT' 'OFL-1.1')
+depends=(
+    'fontconfig'
+    'freetype2'
+    'gcc-libs'
+    'glibc'
+    'hicolor-icon-theme'
+    'libxcb'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'vulkan-driver'
+    'vulkan-icd-loader'
+    'wayland'
+)
+makedepends=('git' 'rustup' 'pkgconf')
+provides=('kennel')
+conflicts=('kennel')
+options=('!lto' '!debug')
+source=("${_pkgname}::git+https://github.com/xevrion/kennel.git")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "${_pkgname}"
+    if git describe --tags --abbrev=0 >/dev/null 2>&1; then
+        git describe --long --tags --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+    else
+        local version
+        version=$(grep -m1 '^version' desktop/Cargo.toml | cut -d'"' -f2)
+        printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+    fi
+}
+
+prepare() {
+    cd "${_pkgname}/desktop"
+    # The toolchain the repository pins, not the newest stable: rustup reads
+    # rust-toolchain.toml in this folder for every cargo call below.
+    local toolchain
+    toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+    rustup toolchain install --profile minimal "$toolchain"
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd "${_pkgname}/desktop"
+    export CARGO_TARGET_DIR="${srcdir}/target"
+    cargo build --frozen --profile desktop -p kennel-desktop
+}
+
+package() {
+    cd "${_pkgname}"
+    local packaging=desktop/packaging
+
+    install -Dm755 "${srcdir}/target/desktop/kennel-desktop" "${pkgdir}/usr/bin/kennel-desktop"
+    install -Dm644 "${packaging}/kennel.desktop" "${pkgdir}/usr/share/applications/kennel.desktop"
+    install -Dm644 "${packaging}/io.github.xevrion.kennel.metainfo.xml" \
+        "${pkgdir}/usr/share/metainfo/io.github.xevrion.kennel.metainfo.xml"
+    install -Dm644 desktop/assets/kennel.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/kennel.svg"
+    local png size
+    for png in desktop/assets/icons-png/kennel-*.png; do
+        size=$(basename "$png" .png)
+        size=${size#kennel-}
+        install -Dm644 "$png" "${pkgdir}/usr/share/icons/hicolor/${size}x${size}/apps/kennel.png"
+    done
+
+    install -Dm644 -t "${pkgdir}/usr/share/licenses/${pkgname}" \
+        LICENSE THIRD_PARTY_LICENSES.md desktop/assets/fonts/NotoColorEmoji-OFL.txt
+}
