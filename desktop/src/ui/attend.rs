@@ -188,11 +188,17 @@ impl Workspace {
         let now = Instant::now();
         let label = attention::timer(tab.activity, now.saturating_duration_since(tab.changed))?;
         let width = px(MONO_11 * label.chars().count() as f32 + S8);
-        let wall_now = SystemTime::now();
-        let since = clock(wall_of(tab.changed, now, wall_now), wall_now);
-        let (color, tip) = match tab.activity {
-            Activity::Blocked => (t.warn_text, format!("waiting on you since {since}")),
-            _ => (muted, format!("working since {since}")),
+        let (color, doing) = match tab.activity {
+            Activity::Blocked => (t.warn_text, "waiting on you"),
+            _ => (muted, "working"),
+        };
+        // Worked out only when the tooltip shows: rows redraw with every
+        // spinner step while an agent works.
+        let changed = tab.changed;
+        let tip = move |window: &mut Window, cx: &mut App| {
+            let (now, wall_now) = (Instant::now(), SystemTime::now());
+            let since = clock(wall_of(changed, now, wall_now), wall_now);
+            tooltip(format!("{doing} since {since}"), None)(window, cx)
         };
         let timer = div()
             .id(("row-timer", tab.id))
@@ -200,7 +206,7 @@ impl Workspace {
             .ml(px(S8))
             .typ(Type::MonoSmall)
             .text_color(color)
-            .tooltip(tooltip(tip, None))
+            .tooltip(tip)
             .tooltip_show_delay(TOOLTIP_DELAY)
             .child(label);
         Some((timer, width))
