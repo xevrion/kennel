@@ -196,9 +196,12 @@ impl Workspace {
                 ids.push(id);
             }
         }
-        if by_hand && ids.is_empty() {
+        // From the tray with the window closed, a toast would wait for the
+        // window and say it hours late. The tray's menu shows the result.
+        let say = by_hand && self.has_window();
+        if say && ids.is_empty() {
             self.toast(slept_toast(&slept), false, cx);
-        } else if by_hand {
+        } else if say {
             self.notice(Note::Slept, slept_toast(&slept), Some(Act::Wake(ids)), cx);
         }
         // Branches change as rarely as memory does, and only matter on screen.
