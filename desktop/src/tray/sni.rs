@@ -53,6 +53,10 @@ impl Tray {
                     break;
                 }
             }
+            // `Tray` was dropped. ksni's service would outlive its handle and
+            // keep the icon up, so close its connection, which takes the
+            // icon off every panel.
+            handle.shutdown().await;
         })
         .detach();
         Tray { models }

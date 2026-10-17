@@ -21,7 +21,8 @@ compile_error!(
 
 // `Tray::start(model, commands, cx)` puts the icon up and returns at once;
 // `tray.show(model)` replaces what it shows. Without a tray to show in, both
-// do nothing anyone can see.
+// do nothing anyone can see. Dropping the `Tray` takes the icon down, so a
+// switch can turn it off and on again by keeping an `Option<Tray>`.
 pub use imp::Tray;
 
 // Rows for tabs that need you, before the rest go under "… n more".
