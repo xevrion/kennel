@@ -255,14 +255,18 @@ impl Workspace {
                     .items_baseline()
                     .gap(px(S8))
                     .child(div().typ(Type::Title).child("keys"))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .typ(Type::Small)
-                            .text_color(t.text_muted)
-                            .child("everything kennel does from the keyboard"),
-                    ),
+                    // Beside the filter in a narrow window it would only
+                    // show cut off; the title says enough there.
+                    .when(wide, |el| {
+                        el.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .typ(Type::Small)
+                                .text_color(t.text_muted)
+                                .child("everything kennel does from the keyboard"),
+                        )
+                    }),
             )
             .child(field)
             .child(
