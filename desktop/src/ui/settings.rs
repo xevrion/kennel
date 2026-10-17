@@ -746,7 +746,13 @@ impl Workspace {
             "notify" => self.prefs.notify = !self.prefs.notify,
             "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
             "tips" => self.prefs.onboarding.tips = !self.prefs.onboarding.tips,
-            "auto-continue" => self.prefs.auto_continue = !self.prefs.auto_continue,
+            "auto-continue" => {
+                self.prefs.auto_continue = !self.prefs.auto_continue;
+                if self.prefs.auto_continue {
+                    self.resume.stalls.arm_all();
+                    self.schedule_resume(cx);
+                }
+            }
             _ => return,
         }
         self.save_prefs();

@@ -293,6 +293,13 @@ impl Stalls {
         }
     }
 
+    // The setting was turned on: every tab already stopped gets it too.
+    pub fn arm_all(&mut self) {
+        for stall in self.stalls.values_mut() {
+            stall.armed = true;
+        }
+    }
+
     // The tab moved on (it works again, slept, closed): nothing to do.
     pub fn clear(&mut self, tab: u64) -> bool {
         self.stalls.remove(&tab).is_some()
@@ -486,5 +493,11 @@ mod tests {
         assert!(stalls.due(1000).is_empty());
         assert!(stalls.clear(3));
         assert!(!stalls.clear(3));
+        // Turning the setting on arms the tabs already stopped.
+        stalls.stalled(4, 300, false);
+        stalls.stalled(5, 400, false);
+        stalls.arm_all();
+        assert_eq!(stalls.next(), Some(300 + GRACE));
+        assert_eq!(stalls.due(1000), [4, 5]);
     }
 }
