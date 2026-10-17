@@ -1,5 +1,6 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::paths::{folder_name, tilde};
 use kennel::sessions::LIVE;
 use kennel::text::fit;
 
@@ -35,7 +36,7 @@ impl ConfirmDialog {
     // Focus starts on the action the user asked for, except where saying yes
     // risks their data.
     pub fn new(kind: Confirm, kennel: &Kennel) -> ConfirmDialog {
-        let yes_focused = !matches!(kind, Confirm::OpenLive(_));
+        let yes_focused = !matches!(kind, Confirm::OpenLive(_) | Confirm::RemoveWorktree { .. });
         let loses = match &kind {
             Confirm::Close(id) => match kennel.by_id(*id) {
                 Some(tab) if tab.spec.is_shell() => Loss::Shell,
@@ -106,6 +107,16 @@ impl ConfirmDialog {
                 ),
                 no: "cancel",
                 yes: "open anyway",
+            },
+            Confirm::RemoveWorktree { top, .. } => Wording {
+                title: format!("remove worktree “{}”?", fit(&folder_name(top), 30)),
+                body: format!(
+                    "git deletes {} and keeps its branch. it refuses while anything in it \
+                     is uncommitted. tabs in it stay, but can't start without the folder.",
+                    tilde(top, &kennel.home)
+                ),
+                no: "keep it",
+                yes: "remove",
             },
         }
     }

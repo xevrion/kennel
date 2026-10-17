@@ -5,11 +5,12 @@ use gpui_kit::*;
 use kennel::launch;
 use kennel::text::fit;
 
+use super::branches::Branches;
 use super::tab_row::Renaming;
 use super::theme::{self, MONO, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
-use crate::app::Kennel;
+use crate::app::{Confirm, Kennel};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Item {
@@ -26,6 +27,8 @@ enum Item {
     OpenFolder,
     CopyPath,
     CopyResume,
+    NewWorktreeTab,
+    RemoveWorktree,
     Close,
     NewTabHere,
     Environment,
@@ -52,6 +55,8 @@ impl Item {
             Item::OpenFolder => "open folder".into(),
             Item::CopyPath => "copy folder path".into(),
             Item::CopyResume => "copy resume command".into(),
+            Item::NewWorktreeTab => "new tab in a worktree of this folder".into(),
+            Item::RemoveWorktree => "remove worktree...".into(),
             Item::Close => "close tab".into(),
             Item::NewTabHere => "new tab in this folder".into(),
             Item::Environment => "folder environment...".into(),
@@ -74,14 +79,17 @@ impl Item {
     }
 
     fn danger(self) -> bool {
-        matches!(self, Item::Close | Item::DeleteFolder)
+        matches!(
+            self,
+            Item::Close | Item::DeleteFolder | Item::RemoveWorktree
+        )
     }
 }
 
 // None is a separator.
 type Entry = Option<(Item, bool)>;
 
-fn tab_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
+fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry> {
     let tab = &kennel.tabs[index];
     let toggle = if tab.running() {
         Item::Sleep
@@ -127,7 +135,21 @@ fn tab_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     if resumes {
         entries.push(Some((Item::CopyResume, true)));
     }
-    entries.extend([None, Some((Item::Close, true))]);
+    // Only for a folder in a git checkout, and removing only for one made
+    // with `git worktree add`, while nothing runs in it.
+    let place = branches.of(tab);
+    if place.is_some() {
+        entries.push(Some((Item::NewWorktreeTab, true)));
+    }
+    entries.push(None);
+    if let Some(worktree) = place.and_then(|p| p.worktree.as_ref()) {
+        let busy = kennel
+            .tabs
+            .iter()
+            .any(|t| t.running() && t.spec.cwd.starts_with(&worktree.top));
+        entries.push(Some((Item::RemoveWorktree, !busy)));
+    }
+    entries.push(Some((Item::Close, true)));
     entries
 }
 
@@ -180,9 +202,11 @@ impl Menu {
         }
     }
 
-    fn entries(&self, kennel: &Kennel) -> Vec<Entry> {
+    fn entries(&self, kennel: &Kennel, branches: &Branches) -> Vec<Entry> {
         match &self.target {
-            Target::Tab(id) => kennel.index_of(*id).map(|index| tab_entries(kennel, index)),
+            Target::Tab(id) => kennel
+                .index_of(*id)
+                .map(|index| tab_entries(kennel, index, branches)),
             Target::Folder(id) => kennel
                 .folder_index(id)
                 .map(|index| folder_entries(kennel, index)),
@@ -191,8 +215,8 @@ impl Menu {
     }
 
     // Skips separators and disabled items, wrapping at the ends.
-    pub fn step(&mut self, step: isize, kennel: &Kennel) {
-        let entries = self.entries(kennel);
+    pub fn step(&mut self, step: isize, kennel: &Kennel, branches: &Branches) {
+        let entries = self.entries(kennel, branches);
         let usable: Vec<usize> = (0..entries.len())
             .filter(|&i| matches!(entries[i], Some((_, true))))
             .collect();
@@ -219,7 +243,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let entries = menu.entries(&self.kennel);
+        let entries = menu.entries(&self.kennel, &self.branches);
         let item = menu
             .selected
             .and_then(|i| entries.get(i).copied().flatten())
@@ -274,6 +298,16 @@ impl Workspace {
                 let command = self.resume_command(index);
                 cx.write_to_clipboard(ClipboardItem::new_string(command));
                 self.toast("copied resume command".into(), false, cx);
+            }
+            Item::NewWorktreeTab => self.open_worktree_tab(id, window, cx),
+            Item::RemoveWorktree => {
+                let worktree = self.kennel.by_id(id).and_then(|tab| {
+                    let worktree = self.branches.of(tab)?.worktree.as_ref()?;
+                    Some((worktree.top.clone(), worktree.main.clone()))
+                });
+                if let Some((top, main)) = worktree {
+                    self.confirm(Confirm::RemoveWorktree { top, main }, window, cx);
+                }
             }
             Item::Close => self.ask_close(id, window, cx),
             _ => {}
@@ -362,7 +396,7 @@ impl Workspace {
         let selected = menu.selected;
         let position = menu.position;
         let items: Vec<AnyElement> = menu
-            .entries(&self.kennel)
+            .entries(&self.kennel, &self.branches)
             .into_iter()
             .enumerate()
             .map(|(i, entry)| match entry {

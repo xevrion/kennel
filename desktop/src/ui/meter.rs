@@ -186,6 +186,10 @@ impl Workspace {
         if by_hand {
             self.toast(slept_toast(&slept), false, cx);
         }
+        // Branches change as rarely as memory does, and only matter on screen.
+        if self.meter.visible && !by_hand {
+            self.read_branches(cx);
+        }
         let shown = self.shown_memory(cx);
         if shown != self.meter.shown || !slept.is_empty() {
             self.meter.shown = shown;

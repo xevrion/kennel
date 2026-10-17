@@ -5,7 +5,7 @@ use gpui_kit::*;
 
 use super::theme;
 use super::workspace::{Overlay, Workspace};
-use crate::actions::{CONFIRM, OVERLAY};
+use crate::actions::{CONFIRM, NEW_TAB, OVERLAY};
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -90,6 +90,7 @@ impl Workspace {
         let size = window.viewport_size();
         let context = match kind {
             Kind::Confirm => format!("{OVERLAY} {CONFIRM}"),
+            Kind::NewTab => format!("{OVERLAY} {NEW_TAB}"),
             _ => OVERLAY.to_string(),
         };
         let own_focus = matches!(kind, Kind::Confirm | Kind::Help | Kind::Settings);

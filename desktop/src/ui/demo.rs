@@ -66,6 +66,22 @@ impl Workspace {
                     dialog.complete(&self.kennel.home, window, cx);
                 }
             }
+            "worktree" => {
+                if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+                    dialog.toggle_worktree(window, cx);
+                }
+            }
+            "branch" => {
+                if let Some(Overlay::NewTab(dialog)) = &self.overlay {
+                    let branch = dialog.branch.clone();
+                    branch.update(cx, |b, cx| b.set_value(arg.to_string(), window, cx));
+                }
+            }
+            "worktree-tab" => {
+                if let Some(id) = active {
+                    self.open_worktree_tab(id, window, cx);
+                }
+            }
             "create" => {
                 if let Some(Overlay::NewTab(dialog)) = self.overlay.take() {
                     self.submit_new_tab(dialog, window, cx);

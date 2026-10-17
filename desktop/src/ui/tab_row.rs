@@ -5,7 +5,8 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::text::short_path;
+use kennel::git::Head;
+use kennel::text::{fit, short_path};
 
 use super::controls::{TOOLTIP_DELAY, accent_bar, bare_input, icon, tooltip};
 use super::marks::{self, Shape};
@@ -18,7 +19,29 @@ use super::theme::{self, MONO, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
 use crate::app::Tab;
+use crate::assets::GIT_BRANCH;
 use crate::procs;
+
+// Between a row's branch and its path. With the branch icon (11 px and a
+// 4 px gap) it comes to about three mono characters, which split_line
+// counts it as.
+const BRANCH_GAP: f32 = 6.;
+const BRANCH_EXTRA: usize = 3;
+// Less path than this says nothing, so the branch gets the whole line.
+const MIN_PATH: usize = 10;
+
+// How a row's second line splits its room, in characters, between the
+// branch and the path: the branch comes first and the path gives way to it,
+// down to nothing on a narrow sidebar.
+fn split_line(room: usize, branch: usize) -> (usize, usize) {
+    if branch == 0 {
+        return (0, room);
+    }
+    match room.checked_sub(branch + BRANCH_EXTRA) {
+        Some(left) if left >= MIN_PATH => (branch, left),
+        _ => (room.saturating_sub(BRANCH_EXTRA - 1).max(4), 0),
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Renaming {
@@ -228,15 +251,34 @@ impl Workspace {
             (None, t.hover)
         };
         // A running tab's memory sits at the end of its path line, and the
-        // path gives way to it.
+        // path gives way to it. Without it the line keeps clear of the close
+        // button, as its right padding below does.
         let memory = self.memory(tab, cx).map(procs::size);
         let memory_room = memory
             .as_ref()
-            .map_or(px(0.), |m| px(MONO_12) * m.len() as f32 + px(8.));
+            .map_or(px(24.), |m| px(MONO_12) * m.len() as f32 + px(8.));
         // The list's side padding, the row's own and the path's indent.
         let row_room = self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - px(28. + 10.);
-        let path_chars = ((row_room - memory_room) / px(MONO_12)).floor() as usize;
-        let path = short_path(&tab.spec.cwd, &self.kennel.home, path_chars.max(4));
+        let line_chars = ((row_room - memory_room) / px(MONO_12)).floor() as usize;
+        let branch = self.branch(tab).map(Head::label);
+        let branch_len = branch.map_or(0, |b| b.chars().count());
+        let (branch_chars, path_chars) = split_line(line_chars, branch_len);
+        let branch = branch.map(|name| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .child(icon(GIT_BRANCH, 11., t.text_muted))
+                .child(fit(name, branch_chars))
+        });
+        let path = (path_chars > 0).then(|| {
+            div().flex_1().min_w_0().overflow_hidden().child(short_path(
+                &tab.spec.cwd,
+                &self.kennel.home,
+                path_chars.max(4),
+            ))
+        });
         let name_room = row_room - px(22.);
         let name = match self.renaming(&Renaming::Tab(id)) {
             Some(input) => rename_input(input, 13., &t),
@@ -299,7 +341,16 @@ impl Workspace {
                     .line_height(px(16.))
                     .text_color(t.text_muted)
                     .whitespace_nowrap()
-                    .child(div().flex_1().min_w_0().overflow_hidden().child(path))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .gap(px(BRANCH_GAP))
+                            .children(branch)
+                            .children(path),
+                    )
                     .children(memory.map(|m| div().flex_none().ml(px(8.)).child(m))),
             )
             .child(close)
@@ -524,4 +575,21 @@ fn rename_input(input: &Entity<InputState>, size: f32, t: &Tokens) -> AnyElement
         .border_color(t.accent)
         .child(bare_input(input, size, 18.))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_line;
+
+    #[test]
+    fn the_path_gives_way_to_the_branch() {
+        // No branch: all of it is path.
+        assert_eq!(split_line(30, 0), (0, 30));
+        // Room for both: the branch whole, the rest for the path.
+        assert_eq!(split_line(30, 4), (4, 23));
+        // Too little path left to read: the branch alone, cut if need be.
+        assert_eq!(split_line(20, 10), (18, 0));
+        assert_eq!(split_line(12, 30), (10, 0));
+        assert_eq!(split_line(2, 30), (4, 0));
+    }
 }

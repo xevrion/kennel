@@ -219,6 +219,8 @@ pub enum Confirm {
     Close(u64),
     Quit,
     OpenLive(Session),
+    // A git worktree's folder, and the clone where git runs to remove it.
+    RemoveWorktree { top: PathBuf, main: PathBuf },
 }
 
 // What the TUI's App holds, minus drawing and process handling: the tabs, which

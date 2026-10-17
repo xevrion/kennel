@@ -186,6 +186,7 @@ impl Workspace {
             view.read(cx).report_focus(true);
         }
         self.save(cx);
+        self.read_branches(cx);
         self.focus_active(window, cx);
         cx.notify();
     }
@@ -315,6 +316,7 @@ impl Workspace {
         self.report_blur(cx);
         let index = self.kennel.insert(spec, None);
         self.start(index, true, window, cx);
+        self.read_branches(cx);
     }
 
     // The folder a + button asked for, else the active tab's: a tab made
@@ -358,6 +360,7 @@ impl Workspace {
             self.toast(format!("could not save closed tabs: {err}"), true, cx);
         }
         self.start(index, false, window, cx);
+        self.read_branches(cx);
     }
 
     fn report_blur(&self, cx: &App) {

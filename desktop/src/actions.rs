@@ -16,6 +16,9 @@ pub const OVERLAY: &str = "Overlay";
 pub const CONFIRM: &str = "Confirm";
 // The folder environment dialog, where enter makes a new line.
 pub const ENV: &str = "Env";
+// The new tab dialog, where alt+b turns "in a new worktree" on and off. No
+// terminal has focus while it is open, so the key is free to take.
+pub const NEW_TAB: &str = "NewTab";
 
 gpui_kit::actions!(
     kennel,
@@ -50,7 +53,18 @@ gpui_kit::actions!(
 gpui_kit::actions!(
     overlay,
     [
-        Up, Down, PageUp, PageDown, Complete, Submit, Cancel, Prev, Next, Yes, No
+        Up,
+        Down,
+        PageUp,
+        PageDown,
+        Complete,
+        Submit,
+        Cancel,
+        Prev,
+        Next,
+        Yes,
+        No,
+        ToggleWorktree
     ]
 );
 
@@ -115,6 +129,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("escape", Cancel, overlay),
     ]);
     cx.bind_keys([KeyBinding::new("ctrl-s", Submit, Some(ENV))]);
+    cx.bind_keys([KeyBinding::new("alt-b", ToggleWorktree, Some(NEW_TAB))]);
     let confirm = Some(CONFIRM);
     cx.bind_keys([
         KeyBinding::new("y", Yes, confirm),

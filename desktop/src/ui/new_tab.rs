@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::input::InputState;
@@ -6,12 +7,13 @@ use gpui_kit::component::{ActiveTheme, IconName};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::{Agent, Program};
+use kennel::git::{self, Checkout, Head};
 use kennel::paths::{self, expand_home, tilde};
 use kennel::provider::Provider;
 
 use super::controls::{
     Kind, TOOLTIP_DELAY, accent_bar, bare_input, dialog_title, focus_glow, icon, icon_button,
-    key_button, tooltip,
+    key_button, keys, tooltip,
 };
 use super::marks;
 use super::theme::{self, MONO, Tokens};
@@ -30,6 +32,23 @@ pub struct NewTab {
     error: Option<(String, &'static str)>,
     listed: Option<(String, Vec<String>)>,
     selected: usize,
+    // "in a new worktree": the tab starts in a new git worktree of the
+    // folder, on a new branch named in `branch`.
+    pub worktree: bool,
+    pub branch: Entity<InputState>,
+    // The checkout the folder text is in, looked up once per text.
+    repo: Option<(String, Option<Repo>)>,
+    // What git or the branch check said, kept with the branch it was for.
+    refused: Option<(String, String)>,
+    // While git makes the worktree, enter does nothing more.
+    making: bool,
+}
+
+// What the dialog shows about the folder's checkout.
+struct Repo {
+    // The clone, which new worktrees go beside.
+    main: PathBuf,
+    head: Option<Head>,
 }
 
 impl NewTab {
@@ -42,17 +61,92 @@ impl NewTab {
             show_end(&mut input, cx);
             input
         });
+        // A fresh name each time the dialog opens, from the clock.
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        let branch = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("branch")
+                .default_value(git::suggest_branch(seed))
+        });
         NewTab {
             input,
             program: Program::Builtin(Provider::Claude),
             error: None,
             listed: None,
             selected: 0,
+            worktree: false,
+            branch,
+            repo: None,
+            refused: None,
+            making: false,
         }
     }
 
     fn text(&self, cx: &App) -> String {
         self.input.read(cx).value().to_string()
+    }
+
+    fn branch_text(&self, cx: &App) -> String {
+        self.branch.read(cx).value().trim().to_string()
+    }
+
+    // Finds the checkout the folder text is in when the text has changed.
+    // Only a few stats on a path you typed, so it runs right here, once per
+    // text, and not on every frame.
+    fn look_for_repo(&mut self, home: &Path, cx: &App) {
+        let text = self.text(cx);
+        if self.repo.as_ref().is_some_and(|(seen, _)| *seen == text) {
+            return;
+        }
+        let dir = expand_home(text.trim(), home);
+        let repo = Checkout::find(&dir).map(|checkout| Repo {
+            main: checkout.main(),
+            head: checkout.head(),
+        });
+        self.repo = Some((text, repo));
+    }
+
+    fn repo(&self) -> Option<&Repo> {
+        self.repo.as_ref().and_then(|(_, repo)| repo.as_ref())
+    }
+
+    fn refused(&self, cx: &App) -> Option<&str> {
+        let branch = self.branch_text(cx);
+        self.refused
+            .as_ref()
+            .filter(|(refused, _)| *refused == branch)
+            .map(|(_, message)| message.as_str())
+    }
+
+    // On, the branch field takes the keys, its name selected so typing
+    // replaces it; off, the folder field takes them back.
+    pub fn toggle_worktree(&mut self, window: &mut Window, cx: &mut App) {
+        self.worktree = !self.worktree;
+        if self.worktree {
+            self.focus_branch(window, cx);
+        } else {
+            let focus = self.input.focus_handle(cx);
+            window.focus(&focus, cx);
+        }
+    }
+
+    pub fn focus_branch(&self, window: &mut Window, cx: &mut App) {
+        self.branch.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+    }
+
+    // Tab leaves the branch field for the folder field.
+    fn leave_branch(&self, window: &mut Window, cx: &mut App) -> bool {
+        if !self.branch.focus_handle(cx).is_focused(window) {
+            return false;
+        }
+        let focus = self.input.focus_handle(cx);
+        window.focus(&focus, cx);
+        true
     }
 
     fn matches(&self, cx: &App) -> Option<&[String]> {
@@ -87,6 +181,9 @@ impl NewTab {
     // Like a shell: the first tab completes as far as the folders agree and
     // lists them, the next takes the highlighted one.
     pub fn complete(&mut self, home: &Path, window: &mut Window, cx: &mut App) {
+        if self.leave_branch(window, cx) {
+            return;
+        }
         let text = self.text(cx);
         if let Some(names) = self.matches(cx) {
             let parent = text.rfind('/').map_or("", |i| &text[..=i]);
@@ -179,16 +276,108 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        if dialog.making {
+            self.overlay = Some(Overlay::NewTab(dialog));
+            return;
+        }
         let text = dialog.text(cx);
         let path = expand_home(text.trim(), &self.kennel.home);
         if path.is_dir() {
             let path = path.canonicalize().unwrap_or(path);
-            self.create(path, dialog.program, window, cx);
+            if dialog.worktree {
+                self.make_worktree(dialog, path, window, cx);
+            } else {
+                self.create(path, dialog.program, window, cx);
+            }
             return;
         }
         dialog.error = Some((text, "that folder doesn't exist"));
         self.overlay = Some(Overlay::NewTab(dialog));
         cx.notify();
+    }
+
+    // Runs `git worktree add` off the UI thread with the dialog left open,
+    // and starts the tab in the new worktree once git is done. The tab starts
+    // in the same subfolder it would have in the clone. A refusal shows under
+    // the branch field.
+    fn make_worktree(
+        &mut self,
+        mut dialog: NewTab,
+        dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let branch = dialog.branch_text(cx);
+        let made = match Checkout::find(&dir) {
+            None => Err("that folder isn't in a git repository"),
+            Some(checkout) => git::check_branch(&branch).map(|()| checkout),
+        };
+        let checkout = match made {
+            Ok(checkout) => checkout,
+            Err(message) => {
+                dialog.refused = Some((branch, message.to_string()));
+                self.overlay = Some(Overlay::NewTab(dialog));
+                cx.notify();
+                return;
+            }
+        };
+        let target = git::worktree_path(&checkout.main(), &branch);
+        let inside = dir
+            .strip_prefix(&checkout.top)
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        dialog.making = true;
+        self.overlay = Some(Overlay::NewTab(dialog));
+        cx.notify();
+        let opened = self.opened;
+        cx.spawn_in(window, async move |this, cx| {
+            let (from, to, name) = (dir.clone(), target.clone(), branch.clone());
+            let made = cx
+                .background_spawn(async move { git::add_worktree(&from, &name, &to) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                // Joining an empty path would leave a trailing slash.
+                let start = Some(inside)
+                    .filter(|inside| !inside.as_os_str().is_empty())
+                    .map(|inside| target.join(inside))
+                    .filter(|dir| dir.is_dir())
+                    .unwrap_or(target);
+                this.worktree_made(opened, made, start, branch, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn worktree_made(
+        &mut self,
+        opened: u64,
+        made: Result<(), String>,
+        start: PathBuf,
+        branch: String,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        // The same dialog, still open: not closed, nor closed and opened again.
+        let waiting = self.opened == opened && matches!(self.overlay, Some(Overlay::NewTab(_)));
+        match (made, waiting) {
+            (Ok(()), true) => {
+                if let Some(Overlay::NewTab(dialog)) = self.overlay.take() {
+                    self.create(start, dialog.program, window, cx);
+                }
+            }
+            (Ok(()), false) => {
+                let at = tilde(&start, &self.kennel.home);
+                self.toast(format!("made worktree {at}"), false, cx);
+            }
+            (Err(message), true) => {
+                if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+                    dialog.making = false;
+                    dialog.refused = Some((branch, message));
+                }
+                cx.notify();
+            }
+            (Err(message), false) => self.toast(message, true, cx),
+        }
     }
 
     fn browse(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -225,6 +414,10 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
+        let home = self.kennel.home.clone();
+        if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+            dialog.look_for_repo(&home, cx);
+        }
         let Some(Overlay::NewTab(dialog)) = &self.overlay else {
             return Empty.into_any_element();
         };
@@ -234,33 +427,14 @@ impl Workspace {
             .matches(cx)
             .map(|names| dialog.render_matches(names, ui_font, &t));
         let error = dialog.error(cx);
-        let label_color = match (error.is_some(), focused) {
-            (true, _) => t.danger,
-            (false, true) => t.accent,
-            (false, false) => t.text_muted,
-        };
+        let label_color = field_color(error.is_some(), focused, t.text_muted, &t);
         let program = dialog.program.clone();
         let browse = icon_button("browse", IconName::FolderOpen.path(), &t)
             .tooltip(tooltip("choose a folder", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
-        let field = div()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .h(px(32.))
-            .pl(px(10.))
+        let field = field(error.is_some(), focused, &t)
             .pr(px(4.))
-            .rounded(px(6.))
-            .bg(t.bg_pane)
-            .border_1()
-            .border_color(match (error.is_some(), focused) {
-                (true, _) => t.danger,
-                (false, true) => t.accent,
-                (false, false) => t.border,
-            })
-            .font_family(MONO)
-            .when(focused && error.is_none(), |el| el.shadow(focus_glow(&t)))
             .child(
                 div()
                     .flex_1()
@@ -268,6 +442,9 @@ impl Workspace {
                     .child(bare_input(&dialog.input, 13., 30.)),
             )
             .child(browse);
+        // Only inside a git checkout, unless it is already on.
+        let worktree = (dialog.worktree || dialog.repo().is_some())
+            .then(|| worktree_section(dialog, &home, &t, window, cx));
         let body = div()
             .flex()
             .flex_col()
@@ -284,6 +461,7 @@ impl Workspace {
                     .text_color(t.danger)
                     .child(message)
             }))
+            .children(worktree)
             .child(label("run", t.text_muted).mt(px(16.)))
             .child(self.segments(&program, &t, cx));
         let footer = div()
@@ -384,6 +562,113 @@ fn segment(
                 cx.notify();
             }
         }))
+}
+
+// A text field's frame: red with an error, accent and a glow with focus.
+fn field(error: bool, focused: bool, t: &Tokens) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .h(px(32.))
+        .pl(px(10.))
+        .pr(px(10.))
+        .rounded(px(6.))
+        .bg(t.bg_pane)
+        .border_1()
+        .border_color(field_color(error, focused, t.border, t))
+        .font_family(MONO)
+        .when(focused && !error, |el| el.shadow(focus_glow(t)))
+}
+
+fn field_color(error: bool, focused: bool, idle: Hsla, t: &Tokens) -> Hsla {
+    match (error, focused) {
+        (true, _) => t.danger,
+        (false, true) => t.accent,
+        (false, false) => idle,
+    }
+}
+
+// "in a new worktree" with its key, and once it is on, the branch field and
+// a line saying where the worktree goes, or why git said no.
+fn worktree_section(
+    dialog: &NewTab,
+    home: &Path,
+    t: &Tokens,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> Div {
+    let on = dialog.worktree;
+    let check = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(14.))
+        .rounded(px(3.))
+        .border_1()
+        .border_color(if on { t.accent } else { t.border_strong })
+        .when(on, |el| {
+            el.bg(t.accent)
+                .child(icon(IconName::Check.path(), 10., t.accent_fg))
+        });
+    let hover = t.text_secondary;
+    let toggle = div()
+        .id("worktree-toggle")
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .mt(px(12.))
+        .h(px(20.))
+        .cursor_pointer()
+        .text_size(px(12.))
+        .text_color(if on { t.text_secondary } else { t.text_muted })
+        .hover(move |s| s.text_color(hover))
+        .child(check)
+        .child(div().flex_1().child("in a new worktree"))
+        .child(keys("alt+b", t))
+        .on_click(cx.listener(|this, _, window, cx| {
+            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                dialog.toggle_worktree(window, cx);
+                cx.notify();
+            }
+        }));
+    let section = div().flex().flex_col().child(toggle);
+    if !on {
+        return section;
+    }
+    let focused = dialog.branch.focus_handle(cx).is_focused(window);
+    let refused = dialog.refused(cx);
+    let branch = dialog.branch_text(cx);
+    let (note, bad) = match (refused, dialog.repo()) {
+        (Some(message), _) => (message.to_string(), true),
+        (None, None) => ("that folder isn't in a git repository".into(), true),
+        (None, Some(_)) if dialog.making => ("git is making the worktree".into(), false),
+        (None, Some(repo)) => {
+            let from = repo
+                .head
+                .as_ref()
+                .map_or("HEAD".into(), |h| h.label().to_string());
+            let at = tilde(&git::worktree_path(&repo.main, &branch), home);
+            (format!("a new branch from {from}, in {at}"), false)
+        }
+    };
+    let field = field(bad, focused, t).child(div().flex_1().min_w_0().child(bare_input(
+        &dialog.branch,
+        13.,
+        30.,
+    )));
+    section
+        .child(label("branch", field_color(bad, focused, t.text_muted, t)).mt(px(12.)))
+        .child(field)
+        .child(
+            div()
+                .mt(px(4.))
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(if bad { t.danger } else { t.text_muted })
+                .child(note),
+        )
 }
 
 fn label(text: &'static str, color: Hsla) -> Div {

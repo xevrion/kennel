@@ -1,3 +1,4 @@
+mod branches;
 mod cards;
 mod commands;
 mod confirm;

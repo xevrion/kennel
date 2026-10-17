@@ -5,6 +5,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::sessions::Session;
 
+use super::branches::Branches;
 use super::confirm::ConfirmDialog;
 use super::forms::{AgentForm, EnvForm};
 use super::marks::{SPIN_STEP, Shape};
@@ -76,6 +77,7 @@ pub struct Workspace {
     // The "kennel is still running" notification while it is up, else 0.
     pub(super) running_note: u32,
     pub(super) meter: Meter,
+    pub(super) branches: Branches,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -158,6 +160,7 @@ impl Workspace {
             shown: notify::Shown::default(),
             running_note: 0,
             meter: Meter::default(),
+            branches: Branches::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -674,6 +677,7 @@ impl Workspace {
             .on_action(cx.listener(Self::next))
             .on_action(cx.listener(Self::yes))
             .on_action(cx.listener(Self::no))
+            .on_action(cx.listener(Self::toggle_worktree))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
                     cx.stop_propagation();

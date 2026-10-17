@@ -53,6 +53,36 @@ impl Workspace {
         self.open_new_tab_dialog(dialog, window, cx);
     }
 
+    // From a tab's menu: the dialog with "in a new worktree" already on,
+    // starting where the tab works and running what it runs, and the new
+    // tab goes in the tab's folder.
+    pub(super) fn open_worktree_tab(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        let (cwd, folder) = (tab.spec.cwd.clone(), tab.spec.folder.clone());
+        let program = match &tab.spec.agent {
+            Some(name) => Program::Agent(name.clone()),
+            None => Program::Builtin(tab.spec.provider),
+        };
+        let mut dialog = NewTabDialog::new(&cwd, &self.kennel.home, window, cx);
+        dialog.worktree = true;
+        self.open_new_tab_dialog(dialog, window, cx);
+        self.new_tab_folder = folder;
+        if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+            // An agent removed since keeps the settings' choice.
+            if !matches!(&program, Program::Agent(name) if self.kennel.agent(name).is_none()) {
+                dialog.program = program;
+            }
+            dialog.focus_branch(window, cx);
+        }
+    }
+
     fn open_new_tab_dialog(
         &mut self,
         mut dialog: NewTabDialog,
@@ -456,7 +486,7 @@ impl Workspace {
             Some(Overlay::NewTab(dialog)) => dialog.step(step, &self.kennel.agents, cx),
             Some(Overlay::Picker(picker)) => picker.step(step),
             Some(Overlay::Switcher(switcher)) => switcher.step(step),
-            Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel),
+            Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel, &self.branches),
             _ => return,
         }
         cx.notify();
@@ -544,6 +574,18 @@ impl Workspace {
         }
     }
 
+    pub(super) fn toggle_worktree(
+        &mut self,
+        _: &ToggleWorktree,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+            dialog.toggle_worktree(window, cx);
+            cx.notify();
+        }
+    }
+
     pub(super) fn answer(
         &mut self,
         dialog: ConfirmDialog,
@@ -559,6 +601,7 @@ impl Workspace {
             Confirm::Close(id) => self.close(id, window, cx),
             Confirm::Quit => cx.quit(),
             Confirm::OpenLive(session) => self.open(&session, window, cx),
+            Confirm::RemoveWorktree { top, main } => self.remove_worktree(top, main, cx),
         }
     }
 }
