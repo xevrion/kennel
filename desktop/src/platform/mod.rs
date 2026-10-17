@@ -46,7 +46,10 @@ compile_error!(
 // The doorbell's transport (see doorbell.rs, which owns the protocol).
 //
 // - `Stream`, readable and writable through `&Stream`, with
-//   `set_read_timeout` and `set_write_timeout`.
+//   `set_read_timeout` and `set_write_timeout`. doorbell.rs counts on them
+//   so a silent peer never hangs it, so a system without native timeouts
+//   must emulate them (on Windows, a named pipe read overlapped and
+//   cancelled with `CancelIoEx`, say).
 // - `address(dir)`: where the kennel holding the lock on `dir` listens. It
 //   is also handed to claude tabs as KENNEL_SOCKET.
 // - `listen(address)`: clears what a crashed kennel left there and listens,
