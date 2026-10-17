@@ -1,15 +1,19 @@
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::launch;
 use kennel::text::fit;
 
 use super::branches::Branches;
-use super::controls::{icon, keycap, popover_surface};
+use super::controls::{icon, keycap, keycap_disabled, popover_surface};
 use super::style::{H_MENU_ITEM, R_SM, S4, S8, Type, TypeExt};
 use super::tab_row::Renaming;
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
-use crate::actions::OVERLAY;
+use crate::actions::{MENU, OVERLAY};
 use crate::app::{Confirm, Kennel};
 use crate::assets;
 
@@ -151,12 +155,14 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     entries.extend([
         Some((Item::MoveUp, kennel.can_move(index, false))),
         Some((Item::MoveDown, kennel.can_move(index, true))),
-        None,
     ]);
+    // "move to" joins the other moves; folders listed inline make a group
+    // of their own.
     let moves = move_entries(kennel, index);
     if moves.len() > INLINE_FOLDERS {
         entries.push(Some((Item::MoveMenu, true)));
     } else {
+        entries.push(None);
         entries.extend(moves);
         entries.push(Some((Item::MoveToNew, true)));
     }
@@ -235,7 +241,23 @@ pub struct Menu {
     // "move to" opened, and the folder highlighted in it.
     sub_open: bool,
     sub_selected: Option<usize>,
+    // The pointer on its way from "move to" to the submenu may cross other
+    // lines; they leave the submenu open (see heading_for_sub). Where the
+    // pointer last was over "move to", the submenu as last drawn, and the
+    // line being crossed, which takes the highlight if the pointer rests on
+    // it for AIM_GRACE.
+    aim_from: Option<Point<Pixels>>,
+    sub_bounds: SubBounds,
+    crossing: Option<usize>,
+    _rest: Task<()>,
 }
+
+// Where the open submenu was drawn, noted after layout (draw_menu).
+type SubBounds = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+// How long the pointer may rest on a line it is crossing before that line
+// takes the highlight and the submenu closes.
+const AIM_GRACE: Duration = Duration::from_millis(250);
 
 impl Menu {
     pub fn new(tab: u64, position: Point<Pixels>) -> Menu {
@@ -253,7 +275,52 @@ impl Menu {
             selected: None,
             sub_open: false,
             sub_selected: None,
+            aim_from: None,
+            sub_bounds: Rc::default(),
+            crossing: None,
+            _rest: Task::ready(()),
         }
+    }
+
+    // Whether the pointer at `at` is inside the triangle between where it
+    // left "move to" and the submenu's near edge: on its way there.
+    fn heading_for_sub(&self, at: Point<Pixels>) -> bool {
+        let (Some(from), Some(sub)) = (self.aim_from, self.sub_bounds.get()) else {
+            return false;
+        };
+        let edge = if sub.center().x > from.x {
+            sub.left()
+        } else {
+            sub.right()
+        };
+        in_triangle(at, from, point(edge, sub.top()), point(edge, sub.bottom()))
+    }
+
+    fn stop_crossing(&mut self) {
+        self.crossing = None;
+        self._rest = Task::ready(());
+    }
+
+    // "move to" opens its folders with the first one highlighted.
+    fn open_sub(&mut self, kennel: &Kennel) {
+        self.sub_open = true;
+        let entries = self.sub_entries(kennel);
+        self.sub_selected = next_usable(&entries, None, 1);
+    }
+
+    // Right on "move to" opens it, like enter.
+    pub fn open_sub_on_key(&mut self, kennel: &Kennel, branches: &Branches) -> bool {
+        let entries = self.entries(kennel, branches);
+        let on_move = self
+            .selected
+            .and_then(|i| entries.get(i).copied().flatten())
+            .is_some_and(|(item, _)| item == Item::MoveMenu);
+        if !on_move || self.sub_open {
+            return false;
+        }
+        self.stop_crossing();
+        self.open_sub(kennel);
+        true
     }
 
     fn entries(&self, kennel: &Kennel, branches: &Branches) -> Vec<Entry> {
@@ -284,6 +351,7 @@ impl Menu {
     // Skips separators and disabled items, wrapping at the ends. In an open
     // submenu it moves there.
     pub fn step(&mut self, step: isize, kennel: &Kennel, branches: &Branches) {
+        self.stop_crossing();
         if self.sub_open {
             let entries = self.sub_entries(kennel);
             self.sub_selected = next_usable(&entries, self.sub_selected, step);
@@ -293,13 +361,24 @@ impl Menu {
         }
     }
 
-    // Esc closes an open submenu before the menu.
+    // Esc and left close an open submenu before the menu.
     pub fn close_sub(&mut self) -> bool {
+        self.stop_crossing();
         let open = self.sub_open;
         self.sub_open = false;
         self.sub_selected = None;
         open
     }
+}
+
+// Whether `p` is inside the triangle abc (or on its edge): on the same side
+// of all three edges.
+fn in_triangle(p: Point<Pixels>, a: Point<Pixels>, b: Point<Pixels>, c: Point<Pixels>) -> bool {
+    let side = |u: Point<Pixels>, v: Point<Pixels>| {
+        f32::from(v.x - u.x) * f32::from(p.y - u.y) - f32::from(v.y - u.y) * f32::from(p.x - u.x)
+    };
+    let sides = [side(a, b), side(b, c), side(c, a)];
+    !(sides.iter().any(|s| *s < 0.) && sides.iter().any(|s| *s > 0.))
 }
 
 fn next_usable(entries: &[Entry], at: Option<usize>, step: isize) -> Option<usize> {
@@ -336,11 +415,21 @@ struct Line {
     // None is a separator.
     item: Option<Item>,
     label: String,
+    // The key that does the same, or "".
+    keys: &'static str,
     enabled: bool,
     selected: bool,
 }
 
-fn lines(entries: &[Entry], selected: Option<usize>, sub: bool, kennel: &Kennel) -> Vec<Line> {
+// The keys act on the active tab, so a menu shows them only when that is
+// the tab it is for.
+fn lines(
+    entries: &[Entry],
+    selected: Option<usize>,
+    sub: bool,
+    keys: bool,
+    kennel: &Kennel,
+) -> Vec<Line> {
     entries
         .iter()
         .enumerate()
@@ -348,12 +437,14 @@ fn lines(entries: &[Entry], selected: Option<usize>, sub: bool, kennel: &Kennel)
             Some((item, enabled)) => Line {
                 item: Some(*item),
                 label: item.label(kennel, sub),
+                keys: if keys { item.keys() } else { "" },
                 enabled: *enabled,
                 selected: selected == Some(i),
             },
             None => Line {
                 item: None,
                 label: String::new(),
+                keys: "",
                 enabled: false,
                 selected: false,
             },
@@ -387,9 +478,8 @@ impl Workspace {
         .filter(|(_, enabled)| *enabled);
         // "move to" opens its folders and the menu stays.
         if let Some((Item::MoveMenu, _)) = item {
-            menu.sub_open = true;
-            let entries = menu.sub_entries(&self.kennel);
-            menu.sub_selected = next_usable(&entries, None, 1);
+            menu.stop_crossing();
+            menu.open_sub(&self.kennel);
             self.overlay = Some(Overlay::Menu(menu));
             cx.notify();
             return;
@@ -542,7 +632,9 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let entries = menu.entries(&self.kennel, &self.branches);
-        let main = lines(&entries, menu.selected, false, &self.kennel);
+        let active = self.kennel.tab().map(|t| t.id);
+        let keys = matches!(menu.target, Target::Tab(id) if Some(id) == active);
+        let main = lines(&entries, menu.selected, false, keys, &self.kennel);
         let sub = menu
             .sub_open
             .then(|| {
@@ -550,9 +642,13 @@ impl Workspace {
                     .iter()
                     .position(|e| matches!(e, Some((Item::MoveMenu, _))))?;
                 let sub = menu.sub_entries(&self.kennel);
-                Some((at, lines(&sub, menu.sub_selected, true, &self.kennel)))
+                Some((
+                    at,
+                    lines(&sub, menu.sub_selected, true, false, &self.kennel),
+                ))
             })
             .flatten();
+        let sub_bounds = menu.sub_bounds.clone();
         let room = window.viewport_size().width - menu.position.x;
         let look = MenuLook {
             position: menu.position,
@@ -562,9 +658,9 @@ impl Workspace {
         };
         self.fx.popover.show(true);
         self.popover_out = Some(Leaving::Menu(look.clone()));
-        let menu = draw_menu(&look, &t, Some(cx))
+        let menu = draw_menu(&look, &t, Some((cx, sub_bounds)))
             .id("menu")
-            .key_context(OVERLAY)
+            .key_context(format!("{OVERLAY} {MENU}").as_str())
             .track_focus(&self.overlay_focus)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         div()
@@ -621,9 +717,15 @@ impl Workspace {
     }
 }
 
-// The menu's surface with its submenu beside it. With `cx` it is the open
-// menu and its lines take the pointer; without, a picture of it fading out.
-fn draw_menu(look: &MenuLook, t: &Tokens, mut cx: Option<&mut Context<Workspace>>) -> Div {
+// The menu's surface with its submenu beside it. Live, it is the open menu:
+// its lines take the pointer and it notes where the submenu was drawn.
+// Without, it is a picture of the menu fading out, which takes nothing.
+fn draw_menu(
+    look: &MenuLook,
+    t: &Tokens,
+    live: Option<(&mut Context<Workspace>, SubBounds)>,
+) -> Div {
+    let (mut cx, sub_bounds) = live.unzip();
     let main: Vec<AnyElement> = look
         .lines
         .iter()
@@ -657,9 +759,12 @@ fn draw_menu(look: &MenuLook, t: &Tokens, mut cx: Option<&mut Context<Workspace>
     });
     div()
         .relative()
-        .occlude()
         .child(popover_surface(t).min_w(px(MENU_WIDTH)).children(main))
         .children(sub)
+        .when_some(sub_bounds, |el, bounds| {
+            el.occlude()
+                .on_children_prepainted(move |children, _, _| bounds.set(children.get(1).copied()))
+        })
 }
 
 fn draw_line(
@@ -690,7 +795,7 @@ fn draw_line(
     } else {
         t.selected
     };
-    let keys = item.keys();
+    let keys = line.keys;
     let id = if sub { "sub-item" } else { "menu-item" };
     let el = div()
         .id((id, index))
@@ -713,7 +818,13 @@ fn draw_line(
                 .pr(px(S8))
                 .child(line.label.clone()),
         )
-        .when(!keys.is_empty(), |el| el.child(keycap(keys, t)))
+        .when(!keys.is_empty(), |el| {
+            el.child(if line.enabled {
+                keycap(keys, t)
+            } else {
+                keycap_disabled(keys, t)
+            })
+        })
         .when(item == Item::MoveMenu, |el| {
             el.child(icon("icons/chevron-right.svg", 14., t.text_muted))
         });
@@ -721,11 +832,23 @@ fn draw_line(
         return el.into_any_element();
     };
     el.cursor_pointer()
-        .on_mouse_move(cx.listener(move |this, _, _, cx| {
+        .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
             let Some(Overlay::Menu(menu)) = &mut this.overlay else {
                 return;
             };
             let before = (menu.selected, menu.sub_open, menu.sub_selected);
+            if !sub && item == Item::MoveMenu {
+                menu.aim_from = Some(e.position);
+            } else if !sub && menu.sub_open && menu.heading_for_sub(e.position) {
+                // Crossing this line on the way to the submenu: it stays
+                // open unless the pointer rests here.
+                if menu.crossing != Some(index) {
+                    menu.crossing = Some(index);
+                    menu._rest = rest_on(index, cx);
+                }
+                return;
+            }
+            menu.stop_crossing();
             if sub {
                 menu.sub_selected = Some(index);
             } else {
@@ -755,6 +878,27 @@ fn draw_line(
         .into_any_element()
 }
 
+// The pointer stopped on line `index` while crossing it toward the submenu:
+// after AIM_GRACE, if it is still there, the line takes the highlight and
+// the submenu closes. One shot; leaving the line or reaching the submenu
+// drops it.
+fn rest_on(index: usize, cx: &mut Context<Workspace>) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(AIM_GRACE).await;
+        let _ = this.update(cx, |this, cx| {
+            if let Some(Overlay::Menu(menu)) = &mut this.overlay
+                && menu.crossing == Some(index)
+            {
+                menu.crossing = None;
+                menu.selected = Some(index);
+                menu.sub_open = false;
+                menu.sub_selected = None;
+                cx.notify();
+            }
+        });
+    })
+}
+
 fn quote(word: &str) -> String {
     let plain = word
         .chars()
@@ -768,7 +912,25 @@ fn quote(word: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, Item, next_usable, quote};
+    use gpui_kit::{point, px};
+
+    use super::{Entry, Item, in_triangle, next_usable, quote};
+
+    #[test]
+    fn heading_down_and_across_is_heading_for_the_submenu() {
+        // Left "move to" at (0, 10); the submenu's near edge runs from
+        // (100, 0) to (100, 200).
+        let (from, top, bottom) = (
+            point(px(0.), px(10.)),
+            point(px(100.), px(0.)),
+            point(px(100.), px(200.)),
+        );
+        assert!(in_triangle(point(px(50.), px(40.)), from, top, bottom));
+        assert!(in_triangle(point(px(99.), px(190.)), from, top, bottom));
+        // Straight down is for the lines below.
+        assert!(!in_triangle(point(px(5.), px(60.)), from, top, bottom));
+        assert!(!in_triangle(point(px(120.), px(40.)), from, top, bottom));
+    }
 
     #[test]
     fn quotes_only_what_the_shell_would_split() {

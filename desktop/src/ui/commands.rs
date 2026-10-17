@@ -568,16 +568,32 @@ impl Workspace {
         self.close_overlay(window, cx);
     }
 
+    // Left: the confirm's safe answer, or out of a menu's submenu.
     pub(super) fn prev(&mut self, _: &Prev, _: &mut Window, cx: &mut Context<Workspace>) {
-        if let Some(Overlay::Confirm(dialog)) = &mut self.overlay {
-            dialog.focus_safe();
+        let changed = match &mut self.overlay {
+            Some(Overlay::Confirm(dialog)) => {
+                dialog.focus_safe();
+                true
+            }
+            Some(Overlay::Menu(menu)) => menu.close_sub(),
+            _ => false,
+        };
+        if changed {
             cx.notify();
         }
     }
 
+    // Right: the confirm's yes, or into "move to" in a menu.
     pub(super) fn next(&mut self, _: &Next, _: &mut Window, cx: &mut Context<Workspace>) {
-        if let Some(Overlay::Confirm(dialog)) = &mut self.overlay {
-            dialog.focus_yes();
+        let changed = match &mut self.overlay {
+            Some(Overlay::Confirm(dialog)) => {
+                dialog.focus_yes();
+                true
+            }
+            Some(Overlay::Menu(menu)) => menu.open_sub_on_key(&self.kennel, &self.branches),
+            _ => false,
+        };
+        if changed {
             cx.notify();
         }
     }
