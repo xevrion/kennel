@@ -20,7 +20,7 @@ use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
 use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::theme;
-use super::toasts::Toast;
+use super::toasts::Toasts;
 use super::usage::UsageState;
 use crate::actions::CONTEXT;
 use crate::app::{Confirm, Kennel, Tab};
@@ -59,7 +59,7 @@ pub struct Workspace {
     pub(super) kennel: Kennel,
     pub(super) overlay: Option<Overlay>,
     pub(super) rename: Option<Rename>,
-    pub(super) toast: Option<Toast>,
+    pub(super) toasts: Toasts,
     pub(super) sidebar: SidebarState,
     pub(super) motion: Motion,
     // Everything else that moves: overlays, toasts, knobs, halos.
@@ -154,7 +154,7 @@ impl Workspace {
             kennel,
             overlay: None,
             rename: None,
-            toast: None,
+            toasts: Toasts::default(),
             sidebar: SidebarState::new(px(prefs.sidebar_width), prefs.sidebar),
             motion: Motion::new(window.gpu_specs().is_some_and(|g| g.is_software_emulated)),
             fx: Fx::new(),
@@ -558,7 +558,7 @@ impl Render for Workspace {
         ]));
         // Toasts sit at the bottom left over everything but dialogs: above
         // the sidebar's footer while it shows, else near the window's edge.
-        let toast = self.toast.is_some().then(|| {
+        let toast = self.render_toasts(&t, cx).map(|stack| {
             let bottom = match drawn {
                 SidebarMode::Hidden => px(12.),
                 _ => FOOTER + px(8.),
@@ -569,7 +569,7 @@ impl Render for Workspace {
                 .bottom(bottom)
                 .w(px(320.))
                 .max_w(window.viewport_size().width - px(16.))
-                .child(self.render_toast(&t, cx))
+                .child(stack)
         });
         self.register_actions(root, cx)
             .children(docked)

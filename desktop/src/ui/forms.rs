@@ -5,7 +5,11 @@ use kennel::agents::Agent;
 use kennel::folders::{env_text, parse_env};
 use kennel::text::fit;
 
-use super::controls::{Kind, bare_input, dialog_title, focus_glow, key_button};
+use super::controls::{
+    Kind, bare_input, dialog_description, dialog_title, input_frame, key_button, keycap,
+    section_label, start,
+};
+use super::style::{S2, S6, S8, S16, S20, S24, Type, TypeExt};
 use super::theme::{self, MONO, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::ENV;
@@ -18,15 +22,14 @@ pub struct AgentForm {
     error: Option<String>,
 }
 
+// The first two are needed; the rest sit under "optional".
 const FIELDS: [(&str, &str); 4] = [
     ("name", "my-agent"),
     ("command", "my-agent --flag"),
-    ("resume command, optional", "my-agent --continue"),
-    (
-        "mark, optional",
-        "bot, cpu, star, terminal, globe, or a character",
-    ),
+    ("resume command", "my-agent --continue"),
+    ("mark", "bot, cpu, star, terminal, globe, or a character"),
 ];
+const REQUIRED: usize = 2;
 
 impl AgentForm {
     pub fn new(window: &mut Window, cx: &mut App) -> AgentForm {
@@ -124,7 +127,7 @@ impl Workspace {
         let name = agent.name.trim().to_string();
         match self.kennel.add_agent(agent) {
             Ok(()) => {
-                self.toast(format!("added {}", fit(&name, 24)), false, cx);
+                self.done(format!("added {}", fit(&name, 24)), cx);
                 self.open_settings(window, cx);
             }
             Err(err) => {
@@ -167,7 +170,7 @@ impl Workspace {
                     1 => "saved 1 variable. new tabs in the folder get it".to_string(),
                     n => format!("saved {n} variables. new tabs in the folder get them"),
                 };
-                self.toast(saved, false, cx);
+                self.done(saved, cx);
             }
             Err(err) => {
                 form.error = Some(err);
@@ -186,49 +189,49 @@ impl Workspace {
         let Some(Overlay::Agent(form)) = &self.overlay else {
             return Empty.into_any_element();
         };
-        let fields = form.fields.iter().zip(FIELDS).map(|(input, (name, _))| {
+        let field = |(input, (name, _)): (&Entity<InputState>, (&'static str, &str))| {
             let focused = input.focus_handle(cx).is_focused(window);
-            div()
-                .mt(px(12.))
-                .child(label(name, if focused { t.accent } else { t.text_muted }))
-                .child(
-                    frame(focused, false, &t)
-                        .h(px(32.))
-                        .font_family(MONO)
-                        .child(bare_input(input, 13., 30.)),
-                )
-        });
-        let body = div()
-            .flex()
-            .flex_col()
-            .p(px(20.))
-            .child(dialog_title("add your own agent"))
-            .child(hint(
-                "kennel can't learn its session ids, so the resume command should pick up the latest session in the folder.",
-                &t,
-            ))
-            .children(fields)
-            .children(form.error.clone().map(|err| error(err, &t)));
-        let footer = footer(&t)
-            .child(
-                key_button("agent-cancel", "back", "esc", Kind::Ghost, &t)
-                    .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx))),
+            div().flex().flex_col().child(field_label(name, &t)).child(
+                input_frame(&t, focused)
+                    .font_family(MONO)
+                    .child(bare_input(input, 13., 30.)),
             )
-            .child(
-                key_button("agent-add", "add", "enter", Kind::Primary, &t).on_click(cx.listener(
-                    |this, _, window, cx| {
-                        if let Some(Overlay::Agent(form)) = this.overlay.take() {
-                            this.submit_agent(form, window, cx);
-                        }
-                    },
-                )),
-            );
-        div()
-            .flex()
-            .flex_col()
-            .child(body)
-            .child(footer)
-            .into_any_element()
+        };
+        let fields: Vec<Div> = form.fields.iter().zip(FIELDS).map(field).collect();
+        let mut column = div().mt(px(S20)).flex().flex_col();
+        for (i, field) in fields.into_iter().enumerate() {
+            // The optional ones sit apart under their own label.
+            if i == REQUIRED {
+                column = column.child(section_label("optional", &t).h(px(S16)).pl_0().mt(px(S24)));
+            }
+            let gap = if i == REQUIRED { S8 } else { S16 };
+            column = column.child(field.when(i > 0, |el| el.mt(px(gap))));
+        }
+        let body = dialog_body(
+            "add your own agent",
+            Some("kennel can't learn its session ids, so the resume command should pick up the latest session in the folder."),
+            &t,
+        )
+        .child(column)
+        .children(form.error.clone().map(|err| field_error(err, &t)))
+        .child(
+            dialog_footer()
+                .child(
+                    key_button("agent-cancel", "back", "esc", Kind::Ghost, &t).on_click(
+                        cx.listener(|this, _, window, cx| this.open_settings(window, cx)),
+                    ),
+                )
+                .child(
+                    key_button("agent-add", "add agent", "enter", Kind::Primary, &t).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            if let Some(Overlay::Agent(form)) = this.overlay.take() {
+                                this.submit_agent(form, window, cx);
+                            }
+                        }),
+                    ),
+                ),
+        );
+        body.into_any_element()
     }
 
     pub(super) fn render_env_form(
@@ -245,103 +248,174 @@ impl Workspace {
             .folder(&form.folder)
             .map_or(String::new(), |f| fit(&f.name, 30));
         let focused = form.input.focus_handle(cx).is_focused(window);
-        let field = frame(focused, form.error.is_some(), &t)
-            .mt(px(16.))
-            .py(px(6.))
-            .font_family(MONO)
+        let failed = form.error.is_some();
+        // The input frame, grown to hold lines. The textarea keeps a 10 px
+        // inset of its own inside it, which makes the 10 and 12 around the
+        // text.
+        let field = input_frame(&t, focused && !failed)
+            .h_auto()
+            .px(px(S2))
+            .py(px(0.))
+            .when(failed, |el| el.border_color(t.danger))
+            .typ(Type::Mono)
             .child(
                 Textarea::new(&form.input)
                     .appearance(false)
                     .px_0()
                     .py_0()
-                    .text_size(px(13.)),
-            );
-        let body = div()
-            .flex()
-            .flex_col()
-            .p(px(20.))
-            .child(dialog_title(format!("environment for {name}")))
-            .child(hint(
-                "one KEY=VALUE per line. tabs in this folder start with them, so CLAUDE_CONFIG_DIR or CODEX_HOME here makes it another account. a leading ~ is your home. running tabs keep theirs until they start again.",
-                &t,
-            ))
-            .child(field)
-            .children(form.error.clone().map(|err| error(err, &t)));
-        let footer = footer(&t)
-            .child(
-                key_button("env-cancel", "cancel", "esc", Kind::Ghost, &t)
-                    .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
-            )
-            .child(
-                key_button("env-save", "save", "ctrl+s", Kind::Primary, &t).on_click(cx.listener(
-                    |this, _, window, cx| {
-                        if let Some(Overlay::Env(form)) = this.overlay.take() {
-                            this.submit_env(form, window, cx);
-                        }
-                    },
-                )),
+                    .text_size(px(12.)),
             );
         div()
             .key_context(ENV)
-            .flex()
-            .flex_col()
-            .child(body)
-            .child(footer)
+            .child(
+                dialog_body(
+                    format!("environment for {name}"),
+                    Some("one KEY=VALUE per line. tabs in this folder start with them, so CLAUDE_CONFIG_DIR or CODEX_HOME here makes it another account. a leading ~ is your home. running tabs keep theirs until they start again."),
+                    &t,
+                )
+                .child(div().mt(px(S20)).child(field))
+                .children(form.error.clone().map(|err| field_error(err, &t)))
+                .child(
+                    dialog_footer()
+                        .child(
+                            key_button("env-cancel", "cancel", "esc", Kind::Ghost, &t).on_click(
+                                cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
+                            ),
+                        )
+                        .child(
+                            key_button("env-save", "save", "ctrl+s", Kind::Primary, &t).on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    if let Some(Overlay::Env(form)) = this.overlay.take() {
+                                        this.submit_env(form, window, cx);
+                                    }
+                                }),
+                            ),
+                        ),
+                ),
+            )
             .into_any_element()
     }
 }
 
-// The field look the new tab dialog uses: accent border and glow on focus.
-fn frame(focused: bool, failed: bool, t: &Tokens) -> Div {
+// The anatomy every dialog shares: 20 px around, the title, an optional
+// line under it, then the body and a footer the caller adds.
+pub(super) fn dialog_body(
+    title: impl Into<SharedString>,
+    description: Option<&'static str>,
+    t: &Tokens,
+) -> Div {
     div()
         .flex()
+        .flex_col()
+        .p(px(S20))
+        .child(dialog_title(title))
+        .children(description.map(|text| dialog_description(text, t)))
+}
+
+// What a field is, 6 px above it.
+pub(super) fn field_label(text: &'static str, t: &Tokens) -> Div {
+    div()
+        .mb(px(S6))
+        .typ(Type::Small)
+        .text_color(t.text_secondary)
+        .child(text)
+}
+
+// What went wrong, under the field it went wrong in. Only the text is red;
+// the field's edge says where.
+pub(super) fn field_error(text: impl Into<SharedString>, t: &Tokens) -> Div {
+    let text: SharedString = text.into();
+    div()
+        .mt(px(S6))
+        .typ(Type::Small)
+        .text_color(t.danger_text)
+        .child(text)
+}
+
+// The buttons, bottom right, the main one last.
+pub(super) fn dialog_footer() -> Div {
+    div().mt(px(S24)).flex().justify_end().gap(px(S8))
+}
+
+// Text with the keys it names drawn as keycaps, and paths set in mono and
+// shortened from the start so their last folder shows. Text with neither
+// stays one run and wraps like any other.
+pub(super) fn prose(text: &str, role: Type, color: Hsla, t: &Tokens) -> Div {
+    let el = div().typ(role).text_color(color);
+    if !text.split(' ').any(|word| Word::of(word).0 != Word::Plain) {
+        return el.child(text.to_string());
+    }
+    // About a space's width at the role's size.
+    let (size, _, _) = role.metrics();
+    el.flex()
+        .flex_wrap()
         .items_center()
-        .px(px(10.))
-        .rounded(px(6.))
-        .bg(t.bg_pane)
-        .border_1()
-        .border_color(match (failed, focused) {
-            (true, _) => t.danger,
-            (false, true) => t.accent,
-            (false, false) => t.border,
-        })
-        .when(focused && !failed, |el| el.shadow(focus_glow(t)))
+        .gap_x(px((size * 0.28).round()))
+        .gap_y(px(2.))
+        .children(text.split(' ').filter(|w| !w.is_empty()).map(|word| {
+            let (kind, core, tail) = Word::of(word);
+            let core: AnyElement = match kind {
+                Word::Plain => return word.to_string().into_any_element(),
+                Word::Keys => keycap(core, t).into_any_element(),
+                Word::Path => div()
+                    .typ(Type::Mono)
+                    .text_size(px(size.min(12.)))
+                    .child(start(core, PATH_CHARS))
+                    .into_any_element(),
+            };
+            div()
+                .flex()
+                .items_center()
+                .child(core)
+                .when(!tail.is_empty(), |el| el.child(tail.to_string()))
+                .into_any_element()
+        }))
 }
 
-fn label(text: &'static str, color: Hsla) -> Div {
-    div()
-        .mb(px(6.))
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .text_color(color)
-        .child(text)
+// A path in running text keeps at most this many characters.
+pub(super) const PATH_CHARS: usize = 34;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Word {
+    Plain,
+    Keys,
+    Path,
 }
 
-fn hint(text: &'static str, t: &Tokens) -> Div {
-    div()
-        .mt(px(6.))
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .text_color(t.text_muted)
-        .child(text)
+impl Word {
+    // What a word is, and the word without the punctuation after it.
+    fn of(word: &str) -> (Word, &str, &str) {
+        let core = word.trim_end_matches(['.', ',', ':', ';', ')']);
+        let tail = &word[core.len()..];
+        let modifier = ["alt+", "ctrl+", "shift+", "super+"]
+            .iter()
+            .any(|m| core.starts_with(m));
+        let kind = if modifier && core.len() > 4 {
+            Word::Keys
+        } else if (core.starts_with("~/") || core.starts_with('/')) && core.len() > 2 {
+            Word::Path
+        } else {
+            Word::Plain
+        };
+        (kind, core, tail)
+    }
 }
 
-fn error(text: String, t: &Tokens) -> Div {
-    div()
-        .mt(px(8.))
-        .text_size(px(12.))
-        .line_height(px(16.))
-        .text_color(t.danger)
-        .child(text)
-}
+#[cfg(test)]
+mod tests {
+    use super::Word;
 
-fn footer(t: &Tokens) -> Div {
-    div()
-        .flex()
-        .justify_end()
-        .gap(px(8.))
-        .px(px(20.))
-        .py(px(16.))
-        .border_t_1()
-        .border_color(t.border)
+    #[test]
+    fn keys_and_paths_are_found_in_running_text() {
+        assert_eq!(Word::of("ctrl+shift+t,"), (Word::Keys, "ctrl+shift+t", ","));
+        assert_eq!(Word::of("alt+g"), (Word::Keys, "alt+g", ""));
+        assert_eq!(
+            Word::of("~/Coding/kennel."),
+            (Word::Path, "~/Coding/kennel", ".")
+        );
+        assert_eq!(Word::of("/tmp/x:"), (Word::Path, "/tmp/x", ":"));
+        assert_eq!(Word::of("closed"), (Word::Plain, "closed", ""));
+        assert_eq!(Word::of("1/2"), (Word::Plain, "1/2", ""));
+        assert_eq!(Word::of("/"), (Word::Plain, "/", ""));
+    }
 }

@@ -4,7 +4,9 @@ use kennel::paths::{folder_name, tilde};
 use kennel::sessions::LIVE;
 use kennel::text::fit;
 
-use super::controls::{Kind, Size, dialog_title, focus_ring, key_button, key_button_with};
+use super::controls::{Kind, Size, focus_ring, key_button, key_button_with};
+use super::forms::{dialog_body, dialog_footer, prose};
+use super::style::{R_SM, S6, Type};
 use super::theme;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel};
@@ -118,7 +120,7 @@ impl ConfirmDialog {
                     tilde(top, &kennel.home)
                 ),
                 no: "keep it",
-                yes: "remove",
+                yes: "remove worktree",
             },
         }
     }
@@ -137,7 +139,7 @@ impl Workspace {
         let copy = dialog.wording(&self.kennel);
         let yes_focused = dialog.yes_focused;
         let no = key_button("confirm-no", copy.no, "n", Kind::Ghost, &t)
-            .when(!yes_focused, |el| el.child(focus_ring(6., &t)))
+            .when(!yes_focused, |el| el.child(focus_ring(R_SM, &t)))
             .on_click(cx.listener(|this, _, window, cx| this.choose(false, window, cx)));
         let yes = key_button_with(
             "confirm-yes",
@@ -148,28 +150,11 @@ impl Workspace {
             yes_focused,
             &t,
         )
-        .when(yes_focused, |el| el.child(focus_ring(6., &t)))
+        .when(yes_focused, |el| el.child(focus_ring(R_SM, &t)))
         .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
-        div()
-            .flex()
-            .flex_col()
-            .p(px(20.))
-            .child(dialog_title(copy.title))
-            .child(
-                div()
-                    .mt(px(8.))
-                    .text_color(t.text_secondary)
-                    .child(copy.body),
-            )
-            .child(
-                div()
-                    .mt(px(20.))
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .child(no)
-                    .child(yes),
-            )
+        dialog_body(copy.title, None, &t)
+            .child(prose(&copy.body, Type::Small, t.text_secondary, &t).mt(px(S6)))
+            .child(dialog_footer().child(no).child(yes))
             .into_any_element()
     }
 

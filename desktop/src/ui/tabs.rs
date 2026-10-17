@@ -10,6 +10,7 @@ use kennel::state::TabSpec;
 use kennel::text::fit;
 
 use super::theme;
+use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::{Reopened, Run, Status};
 use crate::doorbell::Open;
@@ -211,11 +212,14 @@ impl Workspace {
             return;
         };
         match self.kennel.remember_closed(&tab) {
-            Ok(()) => self.toast(
-                format!("closed {}. ctrl+shift+t reopens it", fit(&tab.name(), 24)),
-                false,
-                cx,
-            ),
+            Ok(()) => {
+                let undo = self.kennel.closed.first().map(|closed| Act::Reopen {
+                    at: closed.at,
+                    cwd: closed.tab.cwd.clone(),
+                });
+                let text = format!("closed {}. ctrl+shift+t reopens it", fit(&tab.name(), 24));
+                self.notice(Note::Done, text, undo, cx);
+            }
             // ctrl+shift+t still works until kennel quits.
             Err(err) => self.toast(format!("could not save closed tabs: {err}"), true, cx),
         }

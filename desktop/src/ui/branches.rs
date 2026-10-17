@@ -87,7 +87,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 match removed {
-                    Ok(()) => this.toast(format!("removed worktree {}", fit(&name, 24)), false, cx),
+                    Ok(()) => this.done(format!("removed worktree {}", fit(&name, 24)), cx),
                     Err(message) => this.toast(message.replace(&home, "~/"), true, cx),
                 }
                 this.read_branches(cx);
