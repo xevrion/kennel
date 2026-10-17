@@ -1868,7 +1868,11 @@ mod tests {
             .filter(|e| e.matches("sleep"))
             .map(|e| e.setting)
             .collect();
-        assert_eq!(found, [Setting::HideAsleep, Setting::SleepIdle]);
+        // Keeping the computer from sleeping is found by "sleep" too.
+        assert_eq!(
+            found,
+            [Setting::HideAsleep, Setting::SleepIdle, Setting::KeepAwake]
+        );
     }
 
     #[test]
