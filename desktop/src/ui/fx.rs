@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
+use gpui_kit::Task;
+
 use super::spring::Spring;
 use super::style::{ENTER, EXIT, KNOB, LOCATE, PULSE, PULSES, RISE, STAGGER};
 
@@ -151,6 +153,9 @@ pub struct Fx {
     // welcome is already up: they fade in where they land.
     pub recent: Presence,
     calm: bool,
+    // The tab whose path the pane header just copied, while it says so; the
+    // task puts the path back and is dropped when a new copy replaces it.
+    pub copied: Option<(TabId, Task<()>)>,
 }
 
 impl Fx {
@@ -165,6 +170,7 @@ impl Fx {
             welcome: None,
             recent: Presence::new(0., 0.),
             calm: false,
+            copied: None,
         }
     }
 

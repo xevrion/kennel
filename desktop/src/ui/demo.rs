@@ -364,6 +364,14 @@ impl Workspace {
             "peek" => self.sidebar.peek = true,
             // needs-you goes where alt+u goes.
             "needs-you" => self.needs_you(&crate::actions::NeedsYou, window, cx),
+            // copied clicks the pane header's path, and holds the "copied"
+            // it says then until a screenshot catches it.
+            "copied" => {
+                if let Some(id) = active {
+                    self.copy_path(id, cx);
+                    self.fx.copied = Some((id, Task::ready(())));
+                }
+            }
             // drop-over draws the pane as if files were dragged over it,
             // which a headless compositor can't do for real.
             "drop-over" => DROP_OVER.store(true, std::sync::atomic::Ordering::Relaxed),

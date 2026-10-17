@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
@@ -11,9 +13,10 @@ use super::controls::{
 use super::marks::{self, Shape};
 use super::menu::Menu;
 use super::style::{
-    H_ICON_BUTTON, H_PANE_HEADER, INSET_X, MEMORY_WORTH_SHOWING, R_SM, S4, S6, S8, S24, Type,
+    H_ICON_BUTTON, H_PANE_HEADER, INSET_X, MEMORY_WORTH_SHOWING, R_SM, R_XS, S4, S6, S8, S24, Type,
     TypeExt,
 };
+use super::tab_row::Renaming;
 use super::theme::{self, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::CARD;
@@ -29,6 +32,13 @@ const BUTTON: f32 = H_ICON_BUTTON + 4.;
 // a little above the middle, where the eye lands first.
 const CARD_TOP: f32 = 0.28;
 const WELCOME_TOP: f32 = 0.24;
+// How long the header says "copied" where the path was.
+const COPIED: Duration = Duration::from_millis(1200);
+// Room for the check and "copied" when the path is shorter than they are.
+const COPIED_W: f32 = 64.;
+// The path's hover fill reaches this far past its text on either side,
+// pulled back by as much so the text stays where it was.
+const PATH_PAD: f32 = S4;
 
 impl Workspace {
     // `width` fixes the pane's width while the sidebar slides; otherwise it
@@ -205,7 +215,14 @@ impl Workspace {
                     .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
                     .map(procs::size);
                 let usage = self.tab_usage(tab);
-                el.child(tab_heading(tab, &self.kennel.home, room, memory, usage, t))
+                let copied = self.fx.copied.as_ref().is_some_and(|(id, _)| *id == tab.id);
+                let place = Place {
+                    room,
+                    memory,
+                    usage,
+                    copied,
+                };
+                el.child(tab_heading(tab, &self.kennel.home, place, t, cx))
                     .child(self.tab_buttons(tab, t, cx))
             })
             .when(tab.is_none(), |el| el.child(div().flex_1()))
@@ -221,6 +238,26 @@ impl Workspace {
                     })
                     .child(window_controls(t))
             })
+    }
+
+    // The whole path, not the shortened one the header shows. The header
+    // says "copied" in its place for a moment instead of a toast, which
+    // would turn up far from where you clicked.
+    pub(super) fn copy_path(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        let path = tab.spec.cwd.display().to_string();
+        cx.write_to_clipboard(ClipboardItem::new_string(path));
+        let back = cx.spawn(async |this, cx| {
+            cx.background_executor().timer(COPIED).await;
+            let _ = this.update(cx, |this, cx| {
+                this.fx.copied = None;
+                cx.notify();
+            });
+        });
+        self.fx.copied = Some((id, back));
+        cx.notify();
     }
 
     pub(super) fn pane_width(&self, mode: SidebarMode, window: &Window) -> Pixels {
@@ -323,18 +360,34 @@ fn says(tab: &Tab, t: &Tokens) -> Says {
     }
 }
 
-// Name, path, status and memory on one line, in `room`. The path gives way
-// first, shortened from its start so the folder at its end stays readable,
-// with the whole of it in a tooltip. A claude tab's context and cost
-// (`usage`) show when you hover its status.
-fn tab_heading(
-    tab: &Tab,
-    home: &std::path::Path,
+// What the heading has to fit and say besides the tab itself.
+struct Place {
     room: Pixels,
     memory: Option<String>,
     usage: Option<String>,
+    // The path was just copied: the header says so where it was.
+    copied: bool,
+}
+
+// Name, path, status and memory on one line, in `room`. The path gives way
+// first, shortened from its start so the folder at its end stays readable,
+// with the whole of it in a tooltip. A click copies it; a double click on
+// the name renames the tab. A claude tab's context and cost (`usage`) show
+// when you hover its status.
+fn tab_heading(
+    tab: &Tab,
+    home: &std::path::Path,
+    place: Place,
     t: &Tokens,
+    cx: &mut Context<Workspace>,
 ) -> Div {
+    let Place {
+        room,
+        memory,
+        usage,
+        copied,
+    } = place;
+    let id = tab.id;
     let name = tab.name();
     let path = tilde(&tab.spec.cwd, home);
     let says = says(tab, t);
@@ -365,35 +418,93 @@ fn tab_heading(
         ),
     };
     let label = Shape::describe(tab);
+    // A press on either is not a press on the header, which moves or
+    // zooms the window when it is the title bar.
+    let title = div()
+        .id("pane-name")
+        .flex_none()
+        .max_w(NAME_MAX)
+        .truncate()
+        .typ(Type::BodyStrong)
+        .text_color(t.text_primary)
+        .tooltip(tooltip("rename", Some("alt+e")))
+        .tooltip_show_delay(TOOLTIP_DELAY)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                if e.click_count != 2 {
+                    return;
+                }
+                cx.stop_propagation();
+                // The name is edited in its row, so the row has to show.
+                if this.sidebar_mode(window) == SidebarMode::Hidden {
+                    this.set_sidebar(true, cx);
+                }
+                this.start_rename(Renaming::Tab(id), window, cx);
+            }),
+        )
+        .child(name);
+    // The path keeps its width while it says "copied", so nothing after it
+    // moves; the words sit over it.
+    let (hover, pressed) = (t.hover, t.pressed);
+    let copy = div()
+        .id("pane-path")
+        .relative()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .px(px(PATH_PAD))
+        .mx(px(-PATH_PAD))
+        .rounded(px(R_XS))
+        .typ(Type::Mono)
+        .text_color(if copied {
+            transparent_black()
+        } else {
+            t.text_muted
+        })
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+        .tooltip(tooltip(
+            if shortened {
+                format!("copy {path}")
+            } else {
+                "copy path".to_string()
+            },
+            None,
+        ))
+        .tooltip_show_delay(TOOLTIP_DELAY)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, _, cx| this.copy_path(id, cx)))
+        .child(shown)
+        .when(copied, |el| {
+            el.min_w(px(COPIED_W)).child(
+                // A px up: the sans words sit lower in their line than
+                // the mono path did, off the name's baseline.
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top(px(-1.))
+                    .bottom(px(1.))
+                    .px(px(PATH_PAD))
+                    .flex()
+                    .items_center()
+                    .gap(px(S4))
+                    .typ(Type::Small)
+                    .text_color(t.text_secondary)
+                    .child(icon("icons/check.svg", 12., t.ok))
+                    .child("copied"),
+            )
+        });
     // Name and path in sans and mono, on one baseline.
     let place = div()
         .flex()
         .min_w_0()
         .items_baseline()
         .gap(px(S8))
-        .child(
-            div()
-                .flex_none()
-                .max_w(NAME_MAX)
-                .truncate()
-                .typ(Type::BodyStrong)
-                .text_color(t.text_primary)
-                .child(name),
-        )
-        .child(
-            div()
-                .id("pane-path")
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .typ(Type::Mono)
-                .text_color(t.text_muted)
-                .child(shown)
-                .when(shortened, |el| {
-                    el.tooltip(tooltip(path.clone(), None))
-                        .tooltip_show_delay(TOOLTIP_DELAY)
-                }),
-        );
+        .child(title)
+        .child(copy);
     div()
         .flex()
         .flex_1()
