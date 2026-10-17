@@ -14,15 +14,21 @@ path = "src/main.rs"
 [dependencies]
 alacritty_terminal = "0.26"
 async-channel = "2"
+# For the images a tab mentions or you pasted into claude: decoding, the
+# base64 in claude's transcripts, and SVG. GPUI already builds all three with
+# these features, so they add no crate.
+base64 = "0.22"
 futures-lite = "2"
 # gpui-kit 0.7.3 re-exports gpui (the gpui-pre 0.3.9 snapshot) and
 # gpui-component 0.7.3. It pins gpui-pre exactly, so upgrade the two together.
 gpui-kit = "=0.7.3"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 kennel = { path = "..", default-features = false }
 # To stop a status line or codex app-server with everything it started.
 # Already in the tree through kennel and GPUI.
 libc = "0.2"
 portable-pty = "0.9"
+resvg = { version = "0.46", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # For desktop notifications. GPUI already builds zbus with these features (its

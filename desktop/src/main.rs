@@ -2,7 +2,10 @@ mod actions;
 mod app;
 mod assets;
 mod doorbell;
+mod images;
+mod live_cwd;
 mod notify;
+mod open_file;
 mod prefs;
 mod procs;
 mod pty;
@@ -218,6 +221,7 @@ fn run(
             ui::theme::init(&prefs, cx);
             actions::bind(cx);
             terminal::bind(cx);
+            ui::quicklook::bind(cx);
             let options = window_options(size(px(prefs.window_width), px(prefs.window_height)));
             // Not gpui_kit::open_window: its Root binds tab to focus the next
             // element, and tab belongs to the program in the terminal.

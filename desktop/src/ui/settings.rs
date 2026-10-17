@@ -116,6 +116,7 @@ enum Setting {
     Notify,
     ClaudeUsage,
     Agents,
+    Editor,
 }
 
 // One line of the page: where it lives, what it says, and the other words
@@ -198,6 +199,13 @@ const ENTRIES: &[Entry] = &[
         label: "put idle tabs to sleep after",
         description: "skips the tab you're on and any that are busy",
         keywords: "asleep memory idle",
+    },
+    Entry {
+        setting: Setting::Editor,
+        section: Section::Tabs,
+        label: "open files in",
+        description: "clicking src/foo.rs:42 in a tab. {file} {line} {col} are filled in",
+        keywords: "editor path line click code zed nvim vim visual",
     },
     Entry {
         setting: Setting::KeepRunning,
@@ -1186,6 +1194,7 @@ impl Workspace {
                 t,
             )
             .into_any_element(),
+            Setting::Editor => self.editor_control(window, t, cx),
             Setting::DarkThemes | Setting::LightThemes | Setting::Agents => {
                 div().into_any_element()
             }

@@ -36,9 +36,11 @@ impl Workspace {
         let colors = theme::tokens(cx).terminal.query;
         let font = self.font_size();
         let spawned = TerminalView::spawn(&launch, self.kennel.grid, colors, font, cx);
+        let links = self.link_context(index, &launch);
         let tab = &mut self.kennel.tabs[index];
         match spawned {
             Ok(view) => {
+                view.update(cx, |view, _| view.set_links(links));
                 let id = tab.id;
                 // Not tied to the window: a tab goes on with it closed, and
                 // its news must still arrive.
@@ -92,6 +94,12 @@ impl Workspace {
                         view.update(cx, |view, cx| view.resize(*size, cx));
                     }
                 }
+            }
+            TerminalEvent::Open(target) => {
+                let target = target.clone();
+                self.if_shown(cx, move |this, window, cx| {
+                    this.open_target(id, target, window, cx)
+                });
             }
         }
         cx.notify();
@@ -317,7 +325,7 @@ impl Workspace {
         self.add(spec, window, cx);
     }
 
-    fn add(&mut self, spec: TabSpec, window: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn add(&mut self, spec: TabSpec, window: &mut Window, cx: &mut Context<Workspace>) {
         self.report_blur(cx);
         let index = self.kennel.insert(spec, None);
         self.start(index, true, window, cx);

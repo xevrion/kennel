@@ -180,6 +180,9 @@ pub struct Prefs {
     // context and cost to kennel through claude's status line (see
     // statusline.rs). Your own status line still shows either way.
     pub claude_usage: bool,
+    // The command a click on src/foo.rs:42 in a tab runs, with {file},
+    // {line} and {col} filled in. Empty picks one (see open_file.rs).
+    pub editor: String,
 }
 
 impl Default for Prefs {
@@ -202,6 +205,7 @@ impl Default for Prefs {
             sleep_idle: SleepAfter::Never,
             hide_asleep: false,
             claude_usage: true,
+            editor: String::new(),
         }
     }
 }
@@ -249,6 +253,7 @@ mod tests {
             sleep_idle: SleepAfter::Hour,
             hide_asleep: true,
             claude_usage: false,
+            editor: "zed {file}:{line}".into(),
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
@@ -264,6 +269,7 @@ mod tests {
         assert_eq!(load(tmp.path()).sleep_idle, SleepAfter::Never);
         assert!(!load(tmp.path()).hide_asleep);
         assert!(load(tmp.path()).claude_usage);
+        assert_eq!(load(tmp.path()).editor, "");
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

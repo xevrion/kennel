@@ -7,6 +7,9 @@ mod layout;
 mod metrics;
 mod mouse;
 mod palette;
+mod spots;
+
+pub use spots::{LinkContext, Target};
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -75,6 +78,8 @@ pub enum TerminalEvent {
     // The element measured a new grid for this pane. The shell resizes the
     // other running tabs to match and starts new tabs at this size.
     GridChanged(GridSize),
+    // A click on a file, an image or a pasted image in the output.
+    Open(Target),
 }
 
 pub struct TerminalView {
@@ -109,7 +114,12 @@ pub struct TerminalView {
     // The link under the pointer, underlined, and one pressed on: it opens
     // when the button comes up without the pointer having dragged.
     hover_link: Option<Link>,
-    click_link: Option<(String, Point<Pixels>)>,
+    click_link: Option<(Target, Point<Pixels>)>,
+    // Where the pointer is over the pane, so output can find what is under
+    // it now; the card for a path resting there; what paths are relative to.
+    pointer: Option<(Point<Pixels>, Modifiers)>,
+    card: Option<spots::Card>,
+    links: LinkContext,
     // What the child was last told about focus, so it hears each change once.
     focus_reported: Cell<bool>,
     // The find bar while it is open, and the query it last had, offered
@@ -188,6 +198,9 @@ impl TerminalView {
             last_motion: None,
             hover_link: None,
             click_link: None,
+            pointer: None,
+            card: None,
+            links: LinkContext::default(),
             focus_reported: Cell::new(false),
             find: None,
             last_query: String::new(),
@@ -325,6 +338,9 @@ impl TerminalView {
         }
         let changed = |this: &mut TerminalView, window: &mut Window, cx: &mut Context<_>| {
             this.report_focus(this.focused(window));
+            // A dialog or another window took the keys: the card would
+            // float over it.
+            this.card = None;
             cx.notify();
         };
         self.watching_focus = Some((
@@ -350,6 +366,7 @@ impl TerminalView {
         }
         self.find_after_output(mark);
         self.bar_after_output(mark);
+        self.hover_after_output(cx);
         self.schedule_flush(cx);
         // A synchronized update shows nothing new until it ends.
         if self.screen.sync_deadline().is_none() {
@@ -475,6 +492,7 @@ impl Render for TerminalView {
             .size_full()
             .child(terminal)
             .children(self.render_find(window, cx))
+            .children(self.render_card(window, cx))
     }
 }
 
@@ -525,7 +543,7 @@ fn dropped(paths: &[PathBuf]) -> (String, usize) {
 // the line editor reads those as keys even inside quotes (ctrl+u wipes the
 // line, a newline runs it), and a file's name is whatever whoever made it
 // chose, so a downloaded file could type a command of its own.
-fn quote(path: &Path) -> Option<String> {
+pub(crate) fn quote(path: &Path) -> Option<String> {
     let text = path.to_string_lossy();
     if text.chars().any(char::is_control) {
         return None;

@@ -12,6 +12,7 @@ mod confirm;
 pub mod controls;
 #[cfg(debug_assertions)]
 pub mod demo;
+mod editor_setting;
 mod forms;
 #[allow(dead_code)]
 mod fx;
@@ -27,6 +28,7 @@ mod overlay;
 mod palettes;
 mod pane;
 mod picker;
+pub mod quicklook;
 mod settings;
 mod sidebar;
 mod spring;

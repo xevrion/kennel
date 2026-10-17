@@ -8,6 +8,7 @@ use kennel::sessions::Session;
 use super::branches::Branches;
 use super::cards::Welcome;
 use super::confirm::ConfirmDialog;
+use super::editor_setting::EditorField;
 use super::forms::{AgentForm, EnvForm};
 use super::fx::Fx;
 use super::marks::{SPIN_STEP, Shape};
@@ -16,6 +17,7 @@ use super::meter::Meter;
 use super::motion::Motion;
 use super::new_tab::NewTab;
 use super::picker::Picker;
+use super::quicklook::QuickLook;
 use super::settings::SettingsPage;
 use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
 use super::switcher::Switcher;
@@ -96,6 +98,10 @@ pub struct Workspace {
     pub(super) meter: Meter,
     pub(super) branches: Branches,
     pub(super) usage: UsageState,
+    // An image from a tab's output, shown over everything but dialogs.
+    pub(super) look: Option<QuickLook>,
+    // The settings field for the editor command, while the sheet shows it.
+    pub(super) editor_field: Option<EditorField>,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -185,6 +191,8 @@ impl Workspace {
             meter: Meter::default(),
             branches: Branches::default(),
             usage: UsageState::default(),
+            look: None,
+            editor_field: None,
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -197,6 +205,7 @@ impl Workspace {
             _quit: quit,
         };
         workspace.kennel.hide_asleep = workspace.prefs.hide_asleep;
+        workspace.share_editor_setting(cx);
         workspace.attach(window, cx);
         if let Some(warning) = warning {
             let home = format!("{}/", workspace.kennel.home.display());
@@ -305,6 +314,9 @@ impl Workspace {
         self.overlay = None;
         self.leaving = None;
         self.fx.overlay.hide(true);
+        if self.look.take().is_some() {
+            crate::images::release_full(cx);
+        }
         self.new_tab_folder = None;
         for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
             view.update(cx, |view, cx| view.window_closed(cx));
@@ -367,6 +379,10 @@ impl Workspace {
     // when the tab shows a card, so Enter can wake it.
     pub(super) fn focus_active(&self, window: &mut Window, cx: &mut App) {
         if self.overlay.is_some() || self.rename.is_some() {
+            return;
+        }
+        if let Some(look) = &self.look {
+            window.focus(&look.focus_handle(), cx);
             return;
         }
         match self.kennel.tab().and_then(|t| t.view()) {
@@ -603,6 +619,7 @@ impl Render for Workspace {
             .children(floating)
             .children(toast)
             .children(self.render_popover_exit(window, cx))
+            .children(self.render_quicklook(window, cx))
             .children(self.render_overlay(window, cx))
     }
 }
@@ -732,6 +749,7 @@ impl Workspace {
             .on_action(cx.listener(Self::zoom_out))
             .on_action(cx.listener(Self::zoom_reset))
             .on_action(cx.listener(Self::show_usage))
+            .on_action(cx.listener(Self::look_at_images))
             .on_action(cx.listener(Self::up))
             .on_action(cx.listener(Self::down))
             .on_action(cx.listener(Self::page_up))
