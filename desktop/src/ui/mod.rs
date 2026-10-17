@@ -38,6 +38,7 @@ mod swatch;
 mod switcher;
 mod tab_row;
 mod tabs;
+mod task;
 #[allow(dead_code)]
 pub mod theme;
 mod toasts;

@@ -104,6 +104,8 @@ pub struct Workspace {
     // filter text that was showing then; see help.rs.
     pub(super) help_filter: Entity<InputState>,
     pub(super) help_cursor: Option<(String, usize)>,
+    // The task the new tab dialog hands the tab it starts (task.rs).
+    pub(super) next_task: Option<String>,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -180,6 +182,7 @@ impl Workspace {
             usage: UsageState::default(),
             help_filter: cx.new(|cx| InputState::new(window, cx).placeholder("filter")),
             help_cursor: None,
+            next_task: None,
             window: None,
             title: String::new(),
             window_size: window.bounds().size,

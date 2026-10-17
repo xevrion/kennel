@@ -56,9 +56,10 @@ impl Line {
     }
 }
 
-const TABS: [Line; 16] = [
+const TABS: [Line; 17] = [
     Line::new("new tab", &["alt+n"], &[&NewTab]),
     Line::new("new tab in a git worktree", &["alt+n then alt+b"], &[]),
+    Line::new("new tab that starts on a task", &["alt+n then alt+t"], &[]),
     Line::new("open a session", &["alt+g"], &[&OpenSession]),
     Line::new("there, search inside the sessions", &["tab"], &[]),
     Line::new(

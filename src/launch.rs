@@ -181,6 +181,32 @@ pub fn for_tab(
 
 // Waking an agent's tab runs its resume command when it has one: kennel
 // has no session id to give it, only the folder.
+// A new claude or codex session that starts on `task`, as its first prompt.
+// Both take the prompt as their last argument and stay interactive. It goes
+// after "--", so a task starting with "-" is not read as an option, and a
+// task of one word gets a trailing space: claude still runs a subcommand
+// ("doctor", "update") named as the first word after "--", and nobody means
+// that by a task.
+pub fn add_task(launch: &mut Launch, task: &str) {
+    let task = task.trim();
+    if task.is_empty() {
+        return;
+    }
+    let task = if task.contains(char::is_whitespace) {
+        task.to_string()
+    } else {
+        format!("{task} ")
+    };
+    launch.args.push("--".into());
+    launch.args.push(task);
+}
+
+// Whether a tab starting `spec` can be handed a task: only a new claude or
+// codex session; other agents take their arguments their own way.
+pub fn takes_task(spec: &TabSpec) -> bool {
+    spec.agent.is_none() && matches!(spec.provider, Provider::Claude | Provider::Codex)
+}
+
 fn run_agent(agent: &Agent, cwd: &Path, fresh: bool, home: &Path) -> Launch {
     let line = match &agent.resume {
         Some(resume) if !fresh => resume,
@@ -762,6 +788,38 @@ mod tests {
         let id = id.unwrap();
         assert!(Uuid::parse_str(&id).is_ok());
         assert_eq!(launch.args, ["--session-id", id.as_str()]);
+    }
+
+    #[test]
+    fn a_task_goes_last_after_the_options() {
+        let (mut launch, id) = start(Provider::Claude, Path::new("/w"));
+        let id = id.unwrap();
+        add_task(&mut launch, "  fix the login bug\n");
+        assert_eq!(
+            launch.args,
+            ["--session-id", id.as_str(), "--", "fix the login bug"]
+        );
+        let (mut launch, _) = start(Provider::Codex, Path::new("/w"));
+        add_task(&mut launch, "-v explains");
+        assert_eq!(launch.args, ["--", "-v explains"]);
+        // One word could name a subcommand; blank adds nothing.
+        add_task(&mut launch, "doctor");
+        assert_eq!(launch.args.last().unwrap(), "doctor ");
+        let before = launch.args.clone();
+        add_task(&mut launch, "  \n ");
+        assert_eq!(launch.args, before);
+    }
+
+    #[test]
+    fn only_claude_and_codex_take_a_task() {
+        let mut s = spec(Path::new("/w"), None);
+        assert!(!takes_task(&s));
+        s.provider = Provider::Claude;
+        assert!(takes_task(&s));
+        s.provider = Provider::Codex;
+        assert!(takes_task(&s));
+        s.agent = Some("opencode".into());
+        assert!(!takes_task(&s));
     }
 
     #[test]

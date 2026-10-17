@@ -1,0 +1,109 @@
+use gpui_kit::component::input::InputState;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use kennel::agents::Program;
+use kennel::launch::{self, Launch};
+use kennel::provider::Provider;
+
+use super::controls::{bare_input, hint, input_frame};
+use super::new_tab::{NewTab, label_row};
+use super::style::{S16, Type, TypeExt};
+use super::theme::Tokens;
+use super::workspace::{Overlay, Workspace};
+use crate::actions::FocusTask;
+
+// "Start a tab with a task": the new tab dialog's task field. A new claude
+// or codex session gets it as its first prompt (launch::add_task); the CLI
+// runs as usual and resumes as usual later, without it.
+
+pub fn input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
+    cx.new(|cx| InputState::new(window, cx).placeholder("what it starts on, right away"))
+}
+
+// Whether the program the dialog has picked takes a task.
+fn takes_task(program: &Program) -> bool {
+    matches!(
+        program,
+        Program::Builtin(Provider::Claude | Provider::Codex)
+    )
+}
+
+impl NewTab {
+    // The task to start on, if the program takes one and one is typed.
+    pub fn task_text(&self, cx: &App) -> Option<String> {
+        let text = self.task.read(cx).value().trim().to_string();
+        (takes_task(&self.program) && !text.is_empty()).then_some(text)
+    }
+
+    // Tab leaves the task field for the folder field.
+    pub(super) fn leave_task(&self, window: &mut Window, cx: &mut App) -> bool {
+        if !self.task.focus_handle(cx).is_focused(window) {
+            return false;
+        }
+        let focus = self.input.focus_handle(cx);
+        window.focus(&focus, cx);
+        true
+    }
+}
+
+impl Workspace {
+    // The task the dialog left for the tab it is starting goes on that
+    // tab's command line, if it is a new claude or codex session. Taken
+    // either way, so it never reaches another tab. Resuming never gets one.
+    pub(super) fn take_task(&mut self, index: usize, fresh: bool, launch: &mut Launch) {
+        let Some(task) = self.next_task.take() else {
+            return;
+        };
+        if fresh && launch::takes_task(&self.kennel.tabs[index].spec) {
+            launch::add_task(launch, &task);
+        }
+    }
+
+    // alt+t in the new tab dialog.
+    pub(super) fn focus_task(
+        &mut self,
+        _: &FocusTask,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(Overlay::NewTab(dialog)) = &self.overlay
+            && takes_task(&dialog.program)
+        {
+            dialog.task.update(cx, |input, cx| input.focus(window, cx));
+        }
+    }
+}
+
+// The field under "run". For a shell or another agent it stays in its place,
+// so the dialog keeps its height, but greyed out and saying why.
+pub(super) fn section(
+    dialog: &NewTab,
+    t: &Tokens,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> Div {
+    let usable = takes_task(&dialog.program);
+    let focused = usable && dialog.task.focus_handle(cx).is_focused(window);
+    let aside = if usable {
+        hint("alt+t", "optional", t)
+    } else {
+        div()
+            .typ(Type::Small)
+            .text_color(t.text_muted)
+            .child("claude and codex only")
+    };
+    let field = input_frame(t, focused)
+        .when(!usable, |el| el.opacity(0.5))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(bare_input(&dialog.task, 13., 30.).disabled(!usable)),
+        );
+    div()
+        .flex()
+        .flex_col()
+        .mt(px(S16))
+        .child(label_row("task", aside, t))
+        .child(field)
+}

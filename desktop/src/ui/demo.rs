@@ -549,6 +549,13 @@ impl Workspace {
                     self.flip(name, window, cx);
                 }
             }
+            // task=fix_the_tests types into the new tab dialog's task field.
+            "task" => {
+                if let Some(Overlay::NewTab(dialog)) = &self.overlay {
+                    let task = dialog.task.clone();
+                    task.update(cx, |t, cx| t.set_value(arg.replace('_', " "), window, cx));
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }

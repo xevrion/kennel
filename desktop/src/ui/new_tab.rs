@@ -66,6 +66,8 @@ pub struct NewTab {
     refused: Option<(String, String)>,
     // While git makes the worktree, enter does nothing more.
     making: bool,
+    // What a new claude or codex session starts on (alt+t), if anything.
+    pub task: Entity<InputState>,
 }
 
 // The folder list under the field: subfolders tab completed, or the recent
@@ -143,6 +145,7 @@ impl NewTab {
             looking: false,
             refused: None,
             making: false,
+            task: super::task::input(window, cx),
         }
     }
 
@@ -254,7 +257,7 @@ impl NewTab {
     // lists them, the next takes the highlighted one. On the text the dialog
     // opened with, the first tab lists recent folders instead.
     pub fn complete(&mut self, home: &Path, window: &mut Window, cx: &mut App) {
-        if self.leave_branch(window, cx) {
+        if self.leave_branch(window, cx) || self.leave_task(window, cx) {
             return;
         }
         if self.listed(cx).is_some() {
@@ -466,6 +469,7 @@ impl Workspace {
             if dialog.worktree {
                 self.make_worktree(dialog, path, window, cx);
             } else {
+                self.next_task = dialog.task_text(cx);
                 self.create(path, dialog.program.clone(), window, cx);
                 self.leave(Overlay::NewTab(dialog), cx);
             }
@@ -552,6 +556,7 @@ impl Workspace {
         match (made, waiting) {
             (Ok(()), true) => {
                 if let Some(Overlay::NewTab(dialog)) = self.overlay.take() {
+                    self.next_task = dialog.task_text(cx);
                     self.create(start, dialog.program.clone(), window, cx);
                     self.leave(Overlay::NewTab(dialog), cx);
                 }
@@ -795,6 +800,7 @@ impl Workspace {
             .mt(px(S16))
             .child(label_row("run", hint("up+down", "to switch", &t), &t))
             .child(self.programs(&program, &dialog.missing, &t, cx));
+        let task = super::task::section(dialog, &t, window, cx);
         let worktree = worktree_section(dialog, knob, &home, &t, window, cx);
         let footer = dialog_footer()
             .child(
@@ -813,8 +819,10 @@ impl Workspace {
         dialog_body("new tab", None, &t)
             .child(folder)
             .child(run)
+            .child(task)
             .child(worktree)
             .child(footer)
+            .on_action(cx.listener(Self::focus_task))
             .into_any_element()
     }
 
@@ -925,7 +933,7 @@ fn folder_use(dir: &Path, kennel: &Kennel, sessions: &[Session]) -> Option<Strin
 }
 
 // A field's label with what its keys do at the right.
-fn label_row(text: &'static str, aside: Div, t: &Tokens) -> Div {
+pub(super) fn label_row(text: &'static str, aside: Div, t: &Tokens) -> Div {
     div()
         .flex()
         .items_end()

@@ -69,7 +69,8 @@ gpui_kit::actions!(
         Next,
         Yes,
         No,
-        ToggleWorktree
+        ToggleWorktree,
+        FocusTask
     ]
 );
 
@@ -143,6 +144,8 @@ pub fn bind(cx: &mut App) {
     ]);
     cx.bind_keys([KeyBinding::new("ctrl-s", Submit, Some(ENV))]);
     cx.bind_keys([KeyBinding::new("alt-b", ToggleWorktree, Some(NEW_TAB))]);
+    // The task field, like alt+b: no terminal has focus in the dialog.
+    cx.bind_keys([KeyBinding::new("alt-t", FocusTask, Some(NEW_TAB))]);
     cx.bind_keys([
         KeyBinding::new("left", Prev, Some(MENU)),
         KeyBinding::new("right", Next, Some(MENU)),
