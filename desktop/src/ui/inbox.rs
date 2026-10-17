@@ -106,6 +106,11 @@ impl Workspace {
     ) {
         if let Some(Overlay::Inbox(inbox)) = &mut self.overlay {
             self.attention.read_all();
+            // The sidebar's unseen marks say the same thing, so they go
+            // too; alt+u still finds the tabs waiting on you.
+            for tab in &mut self.kennel.tabs {
+                tab.unseen = false;
+            }
             inbox.selected = 0;
             cx.notify();
         }
