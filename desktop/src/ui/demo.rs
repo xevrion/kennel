@@ -363,6 +363,20 @@ impl Workspace {
             // drop-over draws the pane as if files were dragged over it,
             // which a headless compositor can't do for real.
             "drop-over" => DROP_OVER.store(true, std::sync::atomic::Ordering::Relaxed),
+            // Closes the open overlay the way esc does, so a dialog fades out.
+            "dismiss" => self.close_overlay(window, cx),
+            // Answers the open confirm dialog, as y and n do.
+            "answer" => {
+                if let Some(Overlay::Confirm(dialog)) = self.overlay.take() {
+                    self.answer(dialog, arg == "y", window, cx);
+                }
+            }
+            // Opens the picker's selected row, as enter does.
+            "pick" => {
+                if let Some(Overlay::Picker(picker)) = self.overlay.take() {
+                    self.submit_picker(picker, window, cx);
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }

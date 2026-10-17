@@ -289,7 +289,8 @@ impl Workspace {
             if dialog.worktree {
                 self.make_worktree(dialog, path, window, cx);
             } else {
-                self.create(path, dialog.program, window, cx);
+                self.create(path, dialog.program.clone(), window, cx);
+                self.leave(Overlay::NewTab(dialog), cx);
             }
             return;
         }
@@ -365,7 +366,8 @@ impl Workspace {
         match (made, waiting) {
             (Ok(()), true) => {
                 if let Some(Overlay::NewTab(dialog)) = self.overlay.take() {
-                    self.create(start, dialog.program, window, cx);
+                    self.create(start, dialog.program.clone(), window, cx);
+                    self.leave(Overlay::NewTab(dialog), cx);
                 }
             }
             (Ok(()), false) => {

@@ -1,21 +1,30 @@
 use std::ops::Range;
+use std::time::Instant;
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
 
-use super::controls::{accent_bar, bare_input, hint, icon, middle};
+use super::controls::{Tone, accent_bar, badge, empty_state, hint, icon, start};
 use super::marks::{self, Shape};
+use super::overlay::{
+    LIST_PAD, MARK, MARK_GAP, emphasized, join, palette_empty, palette_footer, palette_list,
+    search_row, switcher_width,
+};
 use super::sidebar::Row;
-use super::theme::{self, MONO, MONO_12, Tokens};
+use super::style::{H_LIST_ROW, INSET_X, R_SM, S8, S12, Type, TypeExt};
+use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 
-const ROW: f32 = 36.;
+const ROW: f32 = H_LIST_ROW;
 const MAX_ROWS: usize = 10;
+// The share of a row the path takes, at its right end.
+const PATH_SHARE: f32 = 0.36;
+// A folder tag longer than this ends in an ellipsis.
+const TAG_MAX: f32 = 140.;
 // A word found in a tab's own name counts for more than one found in its
 // folder or path.
 const NAME_BONUS: i32 = 4;
@@ -65,7 +74,16 @@ impl Workspace {
         };
         let query = switcher.query.read(cx).value().to_string();
         switcher.matches = ranked(&candidates, &query);
-        switcher.selected = 0;
+        // With nothing typed the list opens on a folder's header; enter is
+        // more likely meant for the first tab under it.
+        switcher.selected = match query.trim().is_empty() {
+            true => switcher
+                .matches
+                .iter()
+                .position(|row| matches!(row, Row::Tab(_)))
+                .unwrap_or(0),
+            false => 0,
+        };
         switcher.scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
 
@@ -127,6 +145,8 @@ impl Workspace {
         };
         if let Some(index) = index.filter(|&i| i < self.kennel.tabs.len()) {
             self.show(index, window, cx);
+            // A ring on the row you landed on, so the eye finds it.
+            self.fx.locate = Some((self.kennel.tabs[index].id, Instant::now()));
         }
     }
 
@@ -137,73 +157,66 @@ impl Workspace {
         };
         let count = switcher.matches.len();
         let scroll = switcher.scroll.clone();
-        // Only when it would go somewhere, so the hint itself is the news.
-        let waiting = self.kennel.next_needing_you().is_some();
-        let header = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(12.))
-            .h(px(48.))
-            .px(px(16.))
-            .border_b_1()
-            .border_color(t.border)
-            .child(icon(IconName::Search.path(), 16., t.text_muted))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(15.))
-                    .child(bare_input(&switcher.query, 15., 24.)),
-            );
+        let query = switcher.query.read(cx).value().trim().to_string();
+        let header = search_row(&switcher.query, [], &t);
         let body = if count > 0 {
-            let height = px(ROW * count.min(MAX_ROWS) as f32);
             let list = uniform_list(
                 "switcher",
                 count,
                 cx.processor(|this, range: Range<usize>, window, cx| {
                     this.switcher_rows(range, window, cx)
                 }),
+            );
+            palette_list(list, &scroll, ROW * count.min(MAX_ROWS) as f32, &t)
+        } else if self.kennel.tabs.is_empty() {
+            let empty = empty_state(
+                IconName::Plus.path(),
+                "no tabs yet",
+                "open one to jump between them",
+                &t,
             )
-            .track_scroll(&scroll)
-            .h(height);
-            div()
-                .relative()
-                .h(height)
-                .child(list)
-                .vertical_scrollbar(&scroll)
-                .into_any_element()
+            .child(div().mt(px(S12)).child(hint("alt+n", "new tab", &t)));
+            palette_empty(empty, &t)
         } else {
-            let text = if self.kennel.tabs.is_empty() {
-                "no tabs yet"
-            } else {
-                "no tab or folder matches"
-            };
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(px(96.))
-                .text_color(t.text_secondary)
-                .child(text)
-                .into_any_element()
+            let title = format!("nothing matches “{query}”");
+            let line = "names, folders and paths are searched";
+            palette_empty(empty_state(IconName::Search.path(), title, line, &t), &t)
         };
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_end()
-            .gap(px(16.))
-            .h(px(36.))
-            .px(px(16.))
-            .border_t_1()
-            .border_color(t.border)
-            .when(waiting, |el| el.child(hint("alt+u", "needs you", &t)))
-            .when(count > 0, |el| el.child(hint("enter", "go", &t)))
-            .child(hint("esc", "close", &t));
+        // "3 tabs · 1 folder", of the rows listed.
+        let folders = switcher
+            .matches
+            .iter()
+            .filter(|row| matches!(row, Row::Folder(_)))
+            .count();
+        let tabs = count - folders;
+        // An empty list says so itself.
+        let mut tally = match count {
+            0 => String::new(),
+            _ => counted(tabs, "tab"),
+        };
+        if folders > 0 {
+            tally = format!("{tally} · {}", counted(folders, "folder"));
+        }
+        // Only when it would go somewhere, so the hint itself is the news.
+        let waiting = self.kennel.next_needing_you().is_some();
+        let enter = switcher
+            .matches
+            .get(switcher.selected)
+            .map(|row| match row {
+                Row::Tab(_) => "go to tab",
+                Row::Folder(_) => "open folder",
+            });
+        let hints = waiting
+            .then(|| hint("alt+u", "needs you", &t))
+            .into_iter()
+            .chain(enter.map(|label| hint("enter", label, &t)))
+            .chain([hint("esc", "close", &t)])
+            .map(IntoElement::into_any_element);
+        let footer = palette_footer(tally, hints, &t);
         div()
             .flex()
             .flex_col()
+            .min_h_0()
             .child(header)
             .child(body)
             .child(footer)
@@ -220,13 +233,22 @@ impl Workspace {
         let Some(Overlay::Switcher(switcher)) = &self.overlay else {
             return Vec::new();
         };
-        let width = px(560.).min(window.viewport_size().width - px(64.));
-        let path_chars = ((width * 0.4 - px(16.)) / px(MONO_12)).floor().max(6.) as usize;
+        let row_width = switcher_width(window) - px(2. * (LIST_PAD + INSET_X));
+        let path_width = row_width * PATH_SHARE;
+        let path_chars = (path_width / px(MONO_12)).floor().max(6.) as usize;
+        let query = switcher.query.read(cx).value().to_lowercase();
+        let words: Vec<&str> = query.split_whitespace().collect();
         range
             .filter_map(|ix| {
                 let row = *switcher.matches.get(ix)?;
                 let selected = ix == switcher.selected;
-                let body = self.switcher_row(row, selected, path_chars, &t)?;
+                let look = Look {
+                    selected,
+                    path_width,
+                    path_chars,
+                    words: &words,
+                };
+                let body = self.switcher_row(row, look, &t)?;
                 Some(
                     body.id(("switch", ix))
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
@@ -250,86 +272,114 @@ impl Workspace {
     }
 
     // A tab reads like its sidebar row: status, name, folder, path. A folder
-    // shows how many tabs it holds.
-    fn switcher_row(&self, row: Row, selected: bool, path_chars: usize, t: &Tokens) -> Option<Div> {
-        let (mark, name, folder, path) = match row {
+    // reads as its name and how many tabs it holds.
+    fn switcher_row(&self, row: Row, look: Look, t: &Tokens) -> Option<Div> {
+        let (mark, name, weight, tag, path) = match row {
             Row::Tab(i) => {
                 let tab = self.kennel.tabs.get(i)?;
-                let folder = tab
-                    .spec
-                    .folder
-                    .as_deref()
+                let folder = tab.spec.folder.as_deref();
+                let tag = folder
                     .and_then(|id| self.kennel.folder(id))
-                    .map(|f| f.name.clone());
-                let path = middle(&tilde(&tab.spec.cwd, &self.kennel.home), path_chars);
-                (marks::status(Shape::of(tab), t), tab.name(), folder, path)
+                    .map(|f| badge(f.name.clone(), Tone::Neutral, t).max_w(px(TAG_MAX)));
+                let path = start(&tilde(&tab.spec.cwd, &self.kennel.home), look.path_chars);
+                let mark = marks::status(Shape::of(tab), t);
+                (mark, tab.name(), Type::Body, tag, Some(path))
             }
             Row::Folder(f) => {
                 let folder = self.kennel.folders.get(f)?;
                 let held = self.kennel.in_folder(&folder.id).count();
-                let mark = icon(IconName::Folder.path(), 14., t.text_muted).into_any_element();
-                let tabs = if held == 1 {
-                    "1 tab".to_string()
-                } else {
-                    format!("{held} tabs")
-                };
-                (mark, folder.name.clone(), None, tabs)
+                let mark = icon(IconName::Folder.path(), MARK, t.text_muted).into_any_element();
+                let tag = badge(counted(held, "tab"), Tone::Neutral, t);
+                (mark, folder.name.clone(), Type::BodyStrong, Some(tag), None)
             }
         };
+        // The tab you are on says so, as the picker's open sessions do.
+        let current = (row == Row::Tab(self.kennel.active)).then(|| {
+            div()
+                .flex_none()
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child("current")
+        });
+        let marks = join(
+            look.words
+                .iter()
+                .filter_map(|word| fuzzy_marks(word, &name))
+                .flatten()
+                .collect(),
+        );
         Some(
             div()
                 .relative()
                 .flex()
                 .items_center()
-                .gap(px(10.))
+                .gap(px(MARK_GAP))
                 .w_full()
                 .h(px(ROW))
-                .px(px(14.))
-                .when(selected, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
+                .px(px(INSET_X))
+                .rounded(px(R_SM))
+                .cursor_pointer()
+                .when(look.selected, |el| {
+                    el.bg(t.selected).child(accent_bar(ROW, t))
+                })
                 .child(
                     div()
                         .flex()
                         .flex_none()
                         .justify_center()
-                        .w(px(14.))
+                        .w(px(MARK))
                         .child(mark),
                 )
                 .child(
                     div()
-                        .flex_none()
-                        .max_w(relative(0.45))
-                        .truncate()
-                        .text_color(if selected {
-                            t.text_primary
-                        } else {
-                            t.text_secondary
-                        })
-                        .when(selected, |el| el.font_weight(FontWeight::MEDIUM))
-                        .child(name),
-                )
-                .children(folder.map(|name| {
-                    div()
-                        .flex_none()
-                        .max_w(relative(0.2))
-                        .truncate()
-                        .text_size(px(12.))
-                        .text_color(t.text_muted)
-                        .child(name)
-                }))
-                .child(
-                    div()
+                        .flex()
                         .flex_1()
                         .min_w_0()
+                        .items_center()
+                        .gap(px(S8))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .typ(weight)
+                                .text_color(t.text_primary)
+                                .child(emphasized(name, marks, Some(t.accent_text))),
+                        )
+                        .children(tag.map(|tag| tag.overflow_hidden()))
+                        .children(current),
+                )
+                .children(path.map(|path| {
+                    div()
                         .flex()
+                        .flex_none()
                         .justify_end()
+                        .w(look.path_width)
                         .whitespace_nowrap()
                         .overflow_hidden()
-                        .font_family(MONO)
-                        .text_size(px(12.))
+                        .typ(Type::Mono)
                         .text_color(t.text_muted)
-                        .child(path),
-                ),
+                        .child(path)
+                })),
         )
+    }
+}
+
+// How the rows in view are drawn.
+#[derive(Clone, Copy)]
+struct Look<'a> {
+    selected: bool,
+    path_width: Pixels,
+    path_chars: usize,
+    // The query's words, lowercase, to set in bold where they matched.
+    words: &'a [&'a str],
+}
+
+// "1 tab", "3 tabs".
+fn counted(n: usize, what: &str) -> String {
+    if n == 1 {
+        format!("1 {what}")
+    } else {
+        format!("{n} {what}s")
     }
 }
 
@@ -382,11 +432,32 @@ fn fuzzy(word: &str, text: &str) -> Option<i32> {
     Some(score)
 }
 
+// Where the letters of `word` land in `text` the way fuzzy finds them, each
+// at its first place after the one before, as byte ranges.
+fn fuzzy_marks(word: &str, text: &str) -> Option<Vec<Range<usize>>> {
+    let mut chars = text.char_indices();
+    word.chars()
+        .map(|w| {
+            let (at, c) = chars.find(|(_, c)| c.to_lowercase().eq(w.to_lowercase()))?;
+            Some(at..at + c.len_utf8())
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
-    use super::{Row, fuzzy, ranked};
+    use super::{Row, fuzzy, fuzzy_marks, ranked};
+
+    #[test]
+    fn marks_follow_the_fuzzy_letters() {
+        assert_eq!(
+            fuzzy_marks("dapp", "Desktop App"),
+            Some(vec![0..1, 8..9, 9..10, 10..11])
+        );
+        assert_eq!(fuzzy_marks("ppad", "desktop app"), None);
+    }
 
     #[test]
     fn fuzzy_needs_the_letters_in_order() {

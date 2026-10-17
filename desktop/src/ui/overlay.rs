@@ -1,13 +1,43 @@
-use std::time::Duration;
+use std::ops::Range;
 
+use gpui_kit::assets::IconNamed;
+use gpui_kit::component::IconName;
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::theme;
+use super::controls::{bare_input, divider, icon, modal_surface};
+use super::fx::Presence;
+use super::style::{H_SEARCH, INSET_X, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt};
+use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{CONFIRM, NEW_TAB, OVERLAY};
 
-#[derive(Clone, Copy)]
+// Every modal keeps this far from the window's sides, and is never narrower
+// than MIN_WIDTH unless the window is.
+const MARGIN: f32 = 64.;
+const MIN_WIDTH: f32 = 400.;
+// Room left under a modal that grows to fill the window.
+const BOTTOM: f32 = 32.;
+
+// The palettes (the session picker and the quick switcher) share one
+// anatomy: a search row, a padded list, a footer that teaches the keys.
+// The list pads its rows so their corners nest in the palette's.
+pub(super) const LIST_PAD: f32 = S6;
+// Where a row's mark sits in from the palette's edge, and the footer's text.
+pub(super) const ROW_X: f32 = LIST_PAD + INSET_X;
+// A row's mark (provider or status), and the gap after it to the title.
+pub(super) const MARK: f32 = 14.;
+pub(super) const MARK_GAP: f32 = S10;
+// The search icon sits 16 px in. With the same gap after it as after a
+// row's mark, the query starts where the titles under it do: 16 + 16 + 10
+// = 6 + 12 + 14 + 10.
+const SEARCH_X: f32 = S16;
+const SEARCH_ICON: f32 = 16.;
+const FOOTER: f32 = 36.;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     NewTab,
     Picker,
@@ -18,44 +48,33 @@ enum Kind {
     Settings,
     Agent,
     Env,
+    Usage,
 }
 
-// Where and how wide each modal sits; tops are fractions of the window height.
+// How an overlay comes and goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pace {
+    // Opened by a key, a hundred times a day: there in the frame the key
+    // lands, gone the same way.
+    Instant,
+    // Dialogs fade in while rising into place and fade out where they are,
+    // the scrim with them.
+    Dialog,
+    // The menu and the usage popover draw their own way in and out.
+    Popover,
+}
+
+// Where and how wide each modal sits; tops are fractions of the window
+// height. The settings sheet alone has a height of its own.
 struct Frame {
     width: f32,
-    min_width: f32,
     top: f32,
-    fade: Duration,
+    sheet: bool,
 }
 
 impl Kind {
-    fn frame(self) -> Frame {
-        let (width, min_width, top, fade) = match self {
-            Kind::NewTab | Kind::Agent | Kind::Env => (520., 400., 0.18, 140),
-            // The palette is the most used surface, so it gets the shortest fade.
-            Kind::Picker => (680., 480., 0.12, 120),
-            Kind::Switcher => (560., 400., 0.12, 120),
-            Kind::Confirm => (480., 360., 0.22, 140),
-            Kind::Help | Kind::Menu | Kind::Settings => (560., 400., 0.1, 140),
-        };
-        Frame {
-            width,
-            min_width,
-            top,
-            fade: Duration::from_millis(fade),
-        }
-    }
-}
-
-impl Workspace {
-    pub(super) fn render_overlay(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> Option<AnyElement> {
-        let kind = match self.overlay.as_ref()? {
-            // A popover, like the menu: no scrim, no dialog frame.
-            Overlay::Usage => return Some(self.render_usage(window, cx)),
+    fn of(overlay: &Overlay) -> Kind {
+        match overlay {
             Overlay::NewTab(_) => Kind::NewTab,
             Overlay::Picker(_) => Kind::Picker,
             Overlay::Switcher(_) => Kind::Switcher,
@@ -65,8 +84,138 @@ impl Workspace {
             Overlay::Settings(_) => Kind::Settings,
             Overlay::Agent(_) => Kind::Agent,
             Overlay::Env(_) => Kind::Env,
+            Overlay::Usage => Kind::Usage,
+        }
+    }
+
+    fn pace(self) -> Pace {
+        match self {
+            Kind::Picker | Kind::Switcher | Kind::Help => Pace::Instant,
+            Kind::NewTab | Kind::Confirm | Kind::Settings | Kind::Agent | Kind::Env => Pace::Dialog,
+            Kind::Menu | Kind::Usage => Pace::Popover,
+        }
+    }
+
+    fn frame(self) -> Frame {
+        let (width, top) = match self {
+            Kind::Picker => (680., 0.12),
+            Kind::Switcher => (560., 0.12),
+            Kind::Help => (880., 0.1),
+            Kind::NewTab => (520., 0.18),
+            Kind::Confirm => (440., 0.22),
+            Kind::Agent | Kind::Env => (480., 0.18),
+            Kind::Settings | Kind::Menu | Kind::Usage => (880., 0.07),
         };
+        Frame {
+            width,
+            top,
+            sheet: self == Kind::Settings,
+        }
+    }
+}
+
+// A modal's width in this window: its own, kept MARGIN from the sides.
+pub(super) fn modal_width(width: f32, window: &Window) -> Pixels {
+    let room = window.viewport_size().width - px(MARGIN);
+    px(width).min(room).max(px(MIN_WIDTH).min(room))
+}
+
+// The palettes size their columns from this before layout.
+pub(super) fn picker_width(window: &Window) -> Pixels {
+    modal_width(Kind::Picker.frame().width, window)
+}
+
+pub(super) fn switcher_width(window: &Window) -> Pixels {
+    modal_width(Kind::Switcher.frame().width, window)
+}
+
+impl Workspace {
+    // `next` is about to open in place of what is open now. Over a scrim
+    // already up nothing moves; a dialog on its own rises in; the one still
+    // fading out goes at once.
+    pub(super) fn present(&mut self, next: &Overlay, cx: &App) {
+        let calm = self.calm(cx);
+        let over_modal = match &self.overlay {
+            Some(open) => Kind::of(open).pace() != Pace::Popover,
+            // Taken out by whatever is opening `next`, its scrim still up.
+            None => self.fx.overlay.shown() && self.fx.overlay.opacity() > 0.,
+        };
+        self.leaving = None;
+        match Kind::of(next).pace() {
+            Pace::Dialog if !over_modal => {
+                self.fx.overlay = Presence::new(RISE_DIALOG, 0.);
+                self.fx.overlay.show(calm);
+            }
+            Pace::Popover => {}
+            _ => self.fx.overlay.show(true),
+        }
+    }
+
+    // The open overlay closes. A dialog stays drawn while it fades, taking
+    // no clicks and no keys; the rest go at once.
+    pub(super) fn dismiss(&mut self, cx: &App) {
+        let calm = self.calm(cx);
+        match self.overlay.take() {
+            Some(open) if Kind::of(&open).pace() == Pace::Dialog => {
+                self.fx.overlay.hide(calm);
+                if self.fx.overlay.visible() {
+                    self.leaving = Some(open);
+                }
+            }
+            _ => self.fx.overlay.hide(true),
+        }
+    }
+
+    // A dialog taken out to act on goes the way esc would take it: back in
+    // its place for a moment, then dismissed, so it fades.
+    pub(super) fn leave(&mut self, closing: Overlay, cx: &App) {
+        self.overlay = Some(closing);
+        self.dismiss(cx);
+    }
+
+    pub(super) fn render_overlay(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Option<AnyElement> {
+        let Some(open) = self.overlay.as_ref() else {
+            return self.render_leaving(window, cx);
+        };
+        let kind = Kind::of(open);
         let content = match kind {
+            // Popovers: no scrim, no dialog frame.
+            Kind::Usage => return Some(self.render_usage(window, cx)),
+            Kind::Menu => return Some(self.render_menu(window, cx)),
+            _ => self.overlay_content(kind, window, cx),
+        };
+        Some(self.modal(kind, content, true, window, cx))
+    }
+
+    // The dialog that closed, until its fade is over. It is drawn by the
+    // same code as when it was open, which finds it in `overlay`.
+    fn render_leaving(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Option<AnyElement> {
+        if !self.fx.overlay.visible() {
+            self.leaving = None;
+        }
+        let leaving = self.leaving.take()?;
+        let kind = Kind::of(&leaving);
+        self.overlay = Some(leaving);
+        let content = self.overlay_content(kind, window, cx);
+        self.leaving = self.overlay.take();
+        Some(self.modal(kind, content, false, window, cx))
+    }
+
+    fn overlay_content(
+        &mut self,
+        kind: Kind,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        match kind {
             Kind::NewTab => self.render_new_tab(window, cx),
             Kind::Picker => self.render_picker(window, cx),
             Kind::Switcher => self.render_switcher(cx),
@@ -75,15 +224,17 @@ impl Workspace {
             Kind::Settings => self.render_settings(window, cx),
             Kind::Agent => self.render_agent_form(window, cx),
             Kind::Env => self.render_env_form(window, cx),
-            Kind::Menu => return Some(self.render_menu(window, cx)),
-        };
-        Some(self.modal(kind, content, window, cx))
+            Kind::Menu | Kind::Usage => Empty.into_any_element(),
+        }
     }
 
+    // The scrim and the surface on it. `live` is false for a dialog on its
+    // way out: clicks go through it to the window and keys pass it by.
     fn modal(
         &self,
         kind: Kind,
         content: AnyElement,
+        live: bool,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
@@ -96,44 +247,210 @@ impl Workspace {
             _ => OVERLAY.to_string(),
         };
         let own_focus = matches!(kind, Kind::Confirm | Kind::Help | Kind::Settings);
-        let dialog = div()
+        let top = size.height * frame.top;
+        let room = size.height - top - px(BOTTOM);
+        let presence = &self.fx.overlay;
+        let dialog = modal_surface(&t)
             .id("dialog")
-            .key_context(context.as_str())
-            .when(own_focus, |el| el.track_focus(&self.overlay_focus))
-            .flex()
-            .flex_col()
-            .w(px(frame.width))
-            .min_w(px(frame.min_width).min(size.width - px(32.)))
-            .max_w(size.width - px(64.))
-            .max_h(size.height * 0.8)
-            .bg(t.bg_elevated)
-            .border_1()
-            .border_color(t.border)
-            .rounded(px(10.))
-            .shadow(t.popover_shadow())
-            .overflow_hidden()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(content);
+            .when(live, |el| {
+                el.key_context(context.as_str())
+                    .when(own_focus, |el| el.track_focus(&self.overlay_focus))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            })
+            .flex_none()
+            .w(modal_width(frame.width, window))
+            .max_h(room)
+            .when(frame.sheet, |el| el.h(px(720.).min(size.height * 0.86)))
+            .child(content)
+            // On its way out its own controls take no hover and no clicks,
+            // so a second click cannot act on a dialog that has closed.
+            .when(!live, |el| el.child(div().absolute().inset_0().occlude()));
         div()
             .id("scrim")
             .absolute()
             .inset_0()
-            .occlude()
             .flex()
             .flex_col()
             .items_center()
-            .pt(size.height * frame.top)
+            .pt(top + px(presence.offset()))
             .bg(t.bg_scrim)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
-            )
+            .when(presence.moving(), |el| el.opacity(presence.opacity()))
+            .when(live, |el| {
+                el.occlude().on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
+                )
+            })
             .child(dialog)
-            .with_animation(
-                ("overlay", self.opened),
-                Animation::new(frame.fade).with_easing(ease_out_quint()),
-                |el, delta| el.opacity(delta),
-            )
             .into_any_element()
+    }
+}
+
+// The palette's top: a search icon, the query at 15 px, and whatever the
+// palette shows on the right (a spinner, the search's scope).
+pub(super) fn search_row(
+    query: &Entity<InputState>,
+    right: impl IntoIterator<Item = AnyElement>,
+    t: &Tokens,
+) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(MARK_GAP))
+        .h(px(H_SEARCH))
+        .pl(px(SEARCH_X))
+        .pr(px(ROW_X))
+        .child(icon(IconName::Search.path(), SEARCH_ICON, t.text_muted))
+        .child(div().flex_1().min_w_0().child(bare_input(query, 15., 20.)))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S8))
+                .children(right),
+        )
+}
+
+// The list under the search row, `height` tall without its padding.
+pub(super) fn palette_list(
+    list: UniformList,
+    scroll: &UniformListScrollHandle,
+    height: f32,
+    t: &Tokens,
+) -> Div {
+    div().flex_none().child(divider(false, t)).child(
+        div()
+            .relative()
+            .p(px(LIST_PAD))
+            .child(list.track_scroll(scroll).h(px(height)))
+            .vertical_scrollbar(scroll),
+    )
+}
+
+// What the list says when it has nothing to list, in place of it.
+pub(super) fn palette_empty(content: impl IntoElement, t: &Tokens) -> Div {
+    div().flex_none().child(divider(false, t)).child(
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(px(120.))
+            .px(px(ROW_X))
+            .child(content),
+    )
+}
+
+// The palette's foot: how many rows there are on the left, and the keys
+// that work on them on the right, so the palette teaches itself.
+pub(super) fn palette_footer(
+    count: impl Into<SharedString>,
+    hints: impl IntoIterator<Item = AnyElement>,
+    t: &Tokens,
+) -> Div {
+    let count: SharedString = count.into();
+    div().flex_none().child(divider(false, t)).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(S16))
+            .h(px(FOOTER))
+            .px(px(ROW_X))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child(count),
+            )
+            .children(hints),
+    )
+}
+
+// `text` with the parts in `marks` set in 600: what the query matched, so
+// the eye finds why a row is there. Whole words read in the same color;
+// single letters scattered by a fuzzy match need `color` to show at all.
+pub(super) fn emphasized(
+    text: String,
+    marks: Vec<Range<usize>>,
+    color: Option<Hsla>,
+) -> StyledText {
+    let bold = HighlightStyle {
+        color,
+        font_weight: Some(FontWeight::SEMIBOLD),
+        ..Default::default()
+    };
+    StyledText::new(text).with_highlights(marks.into_iter().map(|m| (m, bold)))
+}
+
+// Where each of `words` turns up in `text`, ignoring case, as byte ranges
+// in order with overlaps joined.
+pub(super) fn word_marks(text: &str, words: &[String]) -> Vec<Range<usize>> {
+    let mut marks: Vec<Range<usize>> = Vec::new();
+    for word in words.iter().filter(|w| !w.is_empty()) {
+        for (at, _) in text.char_indices() {
+            if let Some(len) = starts_with_word(&text[at..], word) {
+                marks.push(at..at + len);
+            }
+        }
+    }
+    join(marks)
+}
+
+// The byte length of `word` at the start of `text`, compared without case.
+fn starts_with_word(text: &str, word: &str) -> Option<usize> {
+    let mut len = 0;
+    let mut chars = text.chars();
+    for w in word.chars() {
+        let c = chars.next()?;
+        if !c.to_lowercase().eq(w.to_lowercase()) {
+            return None;
+        }
+        len += c.len_utf8();
+    }
+    Some(len)
+}
+
+// Sorted, with touching and overlapping ranges merged.
+pub(super) fn join(mut marks: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    marks.sort_by_key(|m| m.start);
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for m in marks {
+        match out.last_mut() {
+            Some(last) if m.start <= last.end => last.end = last.end.max(m.end),
+            _ => out.push(m),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{join, word_marks};
+
+    #[test]
+    fn words_are_found_anywhere_without_case() {
+        let words = vec!["the".to_string(), "COOK".to_string()];
+        assert_eq!(
+            word_marks("fix the cookie, then the Cookbook", &words),
+            [4..7, 8..12, 16..19, 21..24, 25..29]
+        );
+        assert!(word_marks("nothing here", &["zzz".into()]).is_empty());
+        assert!(word_marks("anything", &[String::new()]).is_empty());
+    }
+
+    #[test]
+    fn marks_stay_on_char_boundaries() {
+        // é is two bytes; the match after it starts on a boundary.
+        assert_eq!(word_marks("café api", &["api".into()]), vec![6..9]);
+        assert_eq!(word_marks("CAFÉ", &["é".into()]), vec![3..5]);
+    }
+
+    #[test]
+    fn overlaps_join() {
+        assert_eq!(join(vec![5..8, 0..2, 1..3, 8..9]), [0..3, 5..9]);
     }
 }

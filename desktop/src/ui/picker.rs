@@ -9,7 +9,6 @@ use std::time::{Duration, SystemTime};
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
@@ -17,27 +16,33 @@ use kennel::search::{self, Hit, Index};
 use kennel::sessions::{self, Session};
 use kennel::text::age;
 
-use super::controls::{accent_bar, bare_input, hint, icon, middle, start};
-use super::marks;
-use super::theme::{self, MONO, MONO_12, Tokens};
+use super::controls::{
+    TOOLTIP_DELAY, Tone, accent_bar, badge, empty_state, hint, section_label, start, tooltip,
+};
+use super::marks::{self, Shape};
+use super::overlay::{
+    LIST_PAD, MARK, MARK_GAP, emphasized, palette_empty, palette_footer, palette_list,
+    picker_width, search_row, word_marks,
+};
+use super::style::{H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S8, Type, TypeExt};
+use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
-use crate::app::{Confirm, Kennel};
+use crate::app::{Confirm, Kennel, Tab};
 
-const ROW: f32 = 36.;
+const ROW: f32 = H_LIST_ROW;
 const MAX_ROWS: usize = 12;
 // A row searched inside has a second line for the snippet; eight of them
 // stand as tall as twelve plain rows.
-const HIT_ROW: f32 = 54.;
+const HIT_ROW: f32 = H_HIT_ROW;
 const MAX_HIT_ROWS: usize = 8;
-// Between the path column and the live or open tag after it.
-const PATH_GAP: f32 = 8.;
-// The snippet starts under the title: the row's padding, the provider mark
-// and the gap after it.
-const SNIPPET_INDENT: f32 = 12. + 14. + 10.;
+// The age column, right-aligned.
+const AGE: f32 = 40.;
+// The share of a row the path takes.
+const PATH_SHARE: f32 = 0.3;
 // Typing a word does not start a search per letter.
 const DEBOUNCE: Duration = Duration::from_millis(120);
 const TITLES: &str = "search by title or folder";
-const INSIDE: &str = "search inside every session";
+const INSIDE: &str = "search what you and the agents said";
 
 // One row of the picker. The headings only show when there are closed tabs
 // to list, and the selection steps over them.
@@ -430,6 +435,8 @@ impl Workspace {
         };
         // Probably still open in another terminal: two writers corrupt it.
         if self.kennel.with_session(&session.id).is_none() && session.is_live() {
+            // Back in its place, so the confirm takes over its scrim.
+            self.overlay = Some(Overlay::Picker(picker));
             self.confirm(Confirm::OpenLive(session), window, cx);
             return;
         }
@@ -439,7 +446,7 @@ impl Workspace {
 
     pub(super) fn render_picker(
         &mut self,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
@@ -447,84 +454,61 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let count = picker.matches.len();
-        let found = picker.matches.iter().filter(|i| i.selectable()).count();
         let query = picker.query(cx);
         let selected = picker.selected();
         let scroll = picker.scroll.clone();
         let inside = picker.inside;
         let busy = self.scanning || picker.searching;
-        let tally = format!("{found}{}", if picker.more { "+" } else { "" });
-        let header = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(12.))
-            .h(px(48.))
-            .px(px(16.))
-            .border_b_1()
-            .border_color(t.border)
-            .child(icon(IconName::Search.path(), 16., t.text_muted))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(15.))
-                    .child(bare_input(&picker.query, 15., 24.)),
+        // Which way tab searches, and a click to switch for the mouse. Under
+        // the pointer the badge's fill deepens, as a button's would.
+        let (scope, flip, (hover, hover_text)) = if inside {
+            (
+                badge("inside", Tone::Accent, &t),
+                "search titles",
+                (t.selection_ui, t.accent_text),
             )
-            .child(if busy {
-                marks::spinner(t.text_muted).into_any_element()
-            } else {
-                div()
-                    .font_family(MONO)
-                    .text_size(px(12.))
-                    .text_color(t.text_muted)
-                    .child(tally)
-                    .into_any_element()
-            });
+        } else {
+            (
+                badge("titles", Tone::Neutral, &t),
+                "search inside every session",
+                (t.text_primary.opacity(0.14), t.text_primary),
+            )
+        };
+        let scope = scope
+            .id("scope")
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover).text_color(hover_text))
+            .tooltip(tooltip(flip, Some("tab")))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
+        let spinner = busy.then(|| marks::spinner(t.text_muted).into_any_element());
+        let header = search_row(
+            &picker.query,
+            spinner.into_iter().chain([scope.into_any_element()]),
+            &t,
+        );
         let body = if count > 0 {
             let (row, max) = if inside {
                 (HIT_ROW, MAX_HIT_ROWS)
             } else {
                 (ROW, MAX_ROWS)
             };
-            let height = px(row * count.min(max) as f32);
             let list = uniform_list(
                 "sessions",
                 count,
                 cx.processor(|this, range: Range<usize>, window, cx| {
                     this.picker_rows(range, window, cx)
                 }),
-            )
-            .track_scroll(&scroll)
-            .h(height);
-            div()
-                .relative()
-                .h(height)
-                .child(list)
-                .vertical_scrollbar(&scroll)
-                .into_any_element()
+            );
+            palette_list(list, &scroll, row * count.min(max) as f32, &t)
         } else {
-            self.picker_empty(&query, &t)
+            palette_empty(self.picker_empty(&query, &t), &t)
         };
-        let cwd = match selected {
-            Some(Item::Closed(at)) => self.kennel.closed.get(at).map(|c| &c.tab.cwd),
-            Some(Item::Session(i)) => self
-                .sessions
-                .as_ref()
-                .and_then(|s| s.get(i))
-                .map(|s| &s.cwd),
-            _ => None,
-        };
-        let path = cwd
-            .map(|cwd| tilde(cwd, &self.kennel.home))
-            .unwrap_or_default();
-        let open = if matches!(selected, Some(Item::Closed(_))) {
-            "reopen"
-        } else {
-            "open"
-        };
-        let width = px(680.).min(window.viewport_size().width - px(64.));
-        let path_chars = ((width - px(400.)) / px(MONO_12)).floor().max(8.) as usize;
+        // One meaning per key: esc clears a query before it closes, and
+        // enter says where it goes for the row it is on. The tab hint is
+        // also a button, so it lights under the pointer like one; its fill
+        // reaches past it without moving it.
+        let (hover, pressed) = (t.hover, t.pressed);
         let mode = hint(
             "tab",
             if inside {
@@ -535,99 +519,115 @@ impl Workspace {
             &t,
         )
         .id("search-mode")
+        .py(px(S2))
+        .my(px(-S2))
+        .px(px(S4))
+        .mx(px(-S4))
+        .rounded(px(R_SM))
         .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
         .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(16.))
-            .h(px(36.))
-            .px(px(16.))
-            .border_t_1()
-            .border_color(t.border)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .font_family(MONO)
-                    .text_size(px(12.))
-                    .text_color(t.text_muted)
-                    .child(start(&path, path_chars)),
-            )
-            .child(mode)
-            .when(selected.is_some(), |el| el.child(hint("enter", open, &t)))
-            .child(hint("esc", "close", &t));
+        let enter = selected.map(|item| {
+            let go = self.open_tab_of(item).is_some();
+            hint("enter", if go { "go to tab" } else { "reopen" }, &t).into_any_element()
+        });
+        let esc = if query.is_empty() { "close" } else { "clear" };
+        let hints = [mode.into_any_element()]
+            .into_iter()
+            .chain(enter)
+            .chain([hint("esc", esc, &t).into_any_element()]);
+        let footer = palette_footer(self.picker_count(&query), hints, &t);
         div()
             .flex()
             .flex_col()
+            .min_h_0()
             .child(header)
             .child(body)
             .child(footer)
             .into_any_element()
     }
 
+    // The tab a row's session is open in, if one is.
+    fn open_tab_of(&self, item: Item) -> Option<&Tab> {
+        let id = match item {
+            Item::Closed(at) => self.kennel.closed.get(at)?.tab.session.as_deref()?,
+            Item::Session(i) => self.sessions.as_ref()?.get(i)?.id.as_str(),
+            Item::Heading(_) => return None,
+        };
+        self.kennel.tabs.get(self.kennel.with_session(id)?)
+    }
+
+    // The footer's count: "2 closed · 10 sessions", or searching inside,
+    // how many sessions said it ("8+" when more did than are listed). An
+    // empty list says so itself, so it has none.
+    fn picker_count(&self, query: &str) -> String {
+        let Some(Overlay::Picker(picker)) = &self.overlay else {
+            return String::new();
+        };
+        if self.sessions.is_none() && !picker.matches.is_empty() {
+            return "reading sessions…".into();
+        }
+        if picker.matches.is_empty() || (picker.inside && query.trim().is_empty()) {
+            return String::new();
+        }
+        let of = |want: fn(&Item) -> bool| picker.matches.iter().filter(|i| want(i)).count();
+        let closed = of(|i| matches!(i, Item::Closed(_)));
+        let sessions = of(|i| matches!(i, Item::Session(_)));
+        let sessions = if picker.more {
+            format!("{sessions}+ sessions")
+        } else if sessions == 1 {
+            "1 session".into()
+        } else {
+            format!("{sessions} sessions")
+        };
+        if closed > 0 {
+            format!("{closed} closed · {sessions}")
+        } else {
+            sessions
+        }
+    }
+
+    // What the list says when it is empty: what this place is for, and what
+    // to type next.
     fn picker_empty(&self, query: &str, t: &Tokens) -> AnyElement {
         let inside = matches!(&self.overlay, Some(Overlay::Picker(p)) if p.inside);
         let searching = matches!(&self.overlay, Some(Overlay::Picker(p)) if p.searching);
+        let query = query.trim();
         let busy = |what: String| {
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(S8))
+                .typ(Type::Small)
                 .text_color(t.text_muted)
                 .child(marks::spinner(t.text_muted))
                 .child(what)
+                .into_any_element()
         };
-        let content = if self.sessions.is_none() {
-            busy("reading sessions".into())
-        } else if inside && query.trim().is_empty() {
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(4.))
-                .child(
-                    div()
-                        .text_color(t.text_secondary)
-                        .child("type to search what you and the agents said"),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(t.text_muted)
-                        .child("tool output and thinking are left out"),
-                )
-        } else if query.trim().is_empty() {
-            div()
-                .text_color(t.text_secondary)
-                .child("no claude or codex sessions found")
-        } else if searching {
+        // Only gpui-kit's bundled icons load, so a page of text stands for
+        // what was said.
+        let inside_icon = IconName::FileText.path();
+        if self.sessions.is_none() {
+            busy("reading sessions…".into())
+        } else if inside && query.is_empty() {
+            let line = "type a word from the conversation";
+            empty_state(inside_icon, "search inside every session", line, t).into_any_element()
+        } else if inside && searching {
             let count = self.sessions.as_ref().map_or(0, Vec::len);
-            busy(format!("searching {count} sessions"))
+            busy(format!("searching {count} sessions…"))
+        } else if inside {
+            let title = format!("nothing said matches “{query}”");
+            let line = "tool output and thinking are left out";
+            empty_state(inside_icon, title, line, t).into_any_element()
+        } else if query.is_empty() {
+            let line = "sessions from claude and codex show up here";
+            empty_state("icons/inbox.svg", "no sessions yet", line, t).into_any_element()
         } else {
-            let what = if inside {
-                format!("nothing said matches “{}”", query.trim())
-            } else {
-                format!("no sessions match “{}”", query.trim())
-            };
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(8.))
-                .child(div().text_color(t.text_secondary).child(what))
-                .child(hint("esc", "clear", t))
-        };
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .h(px(120.))
-            .child(content)
-            .into_any_element()
+            let title = format!("no session mentions “{query}”");
+            let line = "tab searches inside every session";
+            empty_state(IconName::Search.path(), title, line, t).into_any_element()
+        }
     }
 
     fn picker_rows(
@@ -641,29 +641,54 @@ impl Workspace {
             return Vec::new();
         };
         let list = self.sessions.as_deref().unwrap_or_default();
-        let width = px(680.).min(window.viewport_size().width - px(64.));
-        let path_chars = ((width * 0.42 - px(84. + PATH_GAP)) / px(MONO_12))
-            .floor()
-            .max(6.) as usize;
+        // The path column, a share of the row inside its padding and the
+        // list's, in mono chars.
+        let row_width = picker_width(window) - px(2. * (LIST_PAD + INSET_X));
+        let path_width = row_width * PATH_SHARE;
+        let path_chars = (path_width / px(MONO_12)).floor().max(6.) as usize;
+        // Searching titles, the words typed show in bold where they matched.
+        let query = picker.query(cx).to_lowercase();
+        let words: Vec<String> = match picker.inside {
+            true => Vec::new(),
+            false => query.split_whitespace().map(String::from).collect(),
+        };
         let now = SystemTime::now();
         let home = &self.kennel.home;
+        // No wider than the longest path listed needs, so short paths leave
+        // the titles the room. Measured over every row, not the ones in
+        // view, so the column holds still while the list scrolls.
+        let longest = picker
+            .matches
+            .iter()
+            .filter_map(|&item| match item {
+                Item::Closed(at) => self.kennel.closed.get(at).map(|c| tilde(&c.tab.cwd, home)),
+                Item::Session(i) => list.get(i).map(|s| tilde(&s.cwd, home)),
+                Item::Heading(_) => None,
+            })
+            .map(|path| path.chars().count().min(path_chars))
+            .max()
+            .unwrap_or(0);
+        let path_width = path_width.min(px((MONO_12 * longest as f32).ceil()));
         range
             .filter_map(|ix| {
                 let selected = ix == picker.selected;
-                let row = match *picker.matches.get(ix)? {
+                let item = *picker.matches.get(ix)?;
+                let open = self.open_tab_of(item).map(Shape::of);
+                let row = match item {
                     Item::Heading(title) => return Some(heading(title, &t).into_any_element()),
                     Item::Closed(at) => {
                         let closed = self.kennel.closed.get(at)?;
-                        let open = closed.tab.session.as_deref();
-                        let open = open.and_then(|id| self.kennel.with_session(id));
                         Row {
                             label: closed.name(),
                             mark: marks::tab(&closed.tab, &self.kennel.agents, t.text_muted)
                                 .into_any_element(),
-                            path: middle(&tilde(&closed.tab.cwd, home), path_chars),
-                            tag: open.map(|_| "open"),
+                            path: start(&tilde(&closed.tab.cwd, home), path_chars),
+                            path_width,
+                            open,
+                            live: false,
                             age: age(closed.closed_at(), now),
                             hit: None,
+                            words: &words,
                             selected,
                         }
                     }
@@ -673,10 +698,14 @@ impl Workspace {
                             label: self.kennel.label(session).to_string(),
                             mark: marks::provider(session.provider, t.text_muted)
                                 .into_any_element(),
-                            path: middle(&tilde(&session.cwd, home), path_chars),
-                            tag: tag(session, &self.kennel),
+                            path: start(&tilde(&session.cwd, home), path_chars),
+                            path_width,
+                            open,
+                            // Probably still open in another terminal.
+                            live: open.is_none() && session.is_live(),
                             age: age(session.modified, now),
                             hit: picker.inside.then(|| picker.hits.get(ix)).flatten(),
+                            words: &words,
                             selected,
                         }
                     }
@@ -706,123 +735,129 @@ impl Workspace {
     }
 }
 
-// A section's name, as tall as a row: the list needs every row the same
-// height, so the words sit at the bottom, next to the rows they name.
+// A section's name. The list needs every row the same height, so the label
+// sits at the bottom of a row's height, next to the rows it names.
 fn heading(title: &'static str, t: &Tokens) -> Div {
     div()
         .flex()
-        .items_end()
+        .flex_col()
+        .justify_end()
         .w_full()
         .h(px(ROW))
-        .px(px(12.))
-        .pb(px(6.))
-        .text_size(px(11.))
-        .line_height(px(14.))
-        .text_color(t.text_muted)
-        .child(title)
+        .child(section_label(title, t))
 }
 
 struct Row<'a> {
     label: String,
     mark: AnyElement,
     path: String,
-    tag: Option<&'static str>,
+    path_width: Pixels,
+    // The status of the tab the session is open in.
+    open: Option<Shape>,
+    // Another terminal is probably writing the session.
+    live: bool,
     age: String,
     // Searching inside: where the query was found.
     hit: Option<&'a Hit>,
+    // Searching titles: the words to set in bold.
+    words: &'a [String],
     selected: bool,
 }
 
 impl Row<'_> {
     fn render(self, t: &Tokens) -> Div {
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
-        let tag = self.tag.map(|tag| {
-            let live = tag == "live";
-            div()
-                .text_size(px(11.))
-                .font_weight(if live {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(if live { t.warn } else { t.text_muted })
-                .child(tag)
-        });
-        let line = div()
-            .flex()
-            .items_center()
-            .w_full()
-            .h(px(24.))
-            .child(
+        let tag = match (self.open, self.live) {
+            (Some(shape), _) => Some(
                 div()
                     .flex()
                     .flex_none()
                     .items_center()
-                    .gap(px(10.))
-                    .w(relative(0.58))
-                    .pl(px(12.))
-                    .pr(px(12.))
-                    .child(self.mark)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(if self.selected {
-                                t.text_primary
-                            } else {
-                                t.text_secondary
-                            })
-                            .when(self.selected, |el| el.font_weight(FontWeight::MEDIUM))
-                            .child(self.label),
-                    ),
-            )
+                    .gap(px(S6))
+                    .typ(Type::Small)
+                    .text_color(t.text_secondary)
+                    .child(marks::status(shape, t))
+                    .child("open"),
+            ),
+            (None, true) => Some(
+                div()
+                    .flex_none()
+                    .typ(Type::Small)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.warn_text)
+                    .child("live"),
+            ),
+            (None, false) => None,
+        };
+        let marks = word_marks(&self.label, self.words);
+        let title = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(S8))
             .child(
                 div()
-                    .flex_1()
                     .min_w_0()
+                    .truncate()
+                    .typ(Type::Body)
+                    .text_color(t.text_primary)
+                    .child(emphasized(self.label, marks, None)),
+            )
+            .children(tag);
+        let line = div()
+            .flex()
+            .items_center()
+            .gap(px(MARK_GAP))
+            .w_full()
+            .h(px(20.))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .w(px(MARK))
+                    .child(self.mark),
+            )
+            .child(title)
+            .child(
+                div()
+                    .flex_none()
+                    .w(self.path_width)
                     .whitespace_nowrap()
                     .overflow_hidden()
-                    .pr(px(PATH_GAP))
-                    .font_family(MONO)
-                    .text_size(px(12.))
+                    .typ(Type::Mono)
                     .text_color(t.text_muted)
                     .child(self.path),
             )
-            .child(div().flex_none().w(px(40.)).pl(px(4.)).children(tag))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .justify_end()
-                    .w(px(32.))
-                    .mr(px(12.))
-                    .font_family(MONO)
-                    .text_size(px(12.))
+                    .w(px(AGE))
+                    .typ(Type::Mono)
                     .text_color(t.text_muted)
                     .child(self.age),
             );
+        // The words around the match, under the title; the match itself in
+        // the text color on a soft highlight.
         let snippet = self.hit.map(|hit| {
-            let mark = HighlightStyle {
+            let found = HighlightStyle {
                 color: Some(t.text_primary),
-                background_color: Some(t.accent.opacity(0.22)),
+                font_weight: Some(FontWeight::SEMIBOLD),
+                background_color: Some(t.warn_soft),
                 ..Default::default()
             };
             div()
                 .w_full()
-                .h(px(18.))
-                .pl(px(SNIPPET_INDENT))
-                .pr(px(12.))
+                .pl(px(MARK + MARK_GAP))
                 .truncate()
-                .text_size(px(12.))
-                .line_height(px(18.))
-                .text_color(if self.selected {
-                    t.text_secondary
-                } else {
-                    t.text_muted
-                })
+                .typ(Type::Mono)
+                .text_color(t.text_secondary)
                 .child(
                     StyledText::new(hit.snippet.clone())
-                        .with_highlights([(hit.mark.clone(), mark)]),
+                        .with_highlights([(hit.mark.clone(), found)]),
                 )
         });
         div()
@@ -830,25 +865,17 @@ impl Row<'_> {
             .flex()
             .flex_col()
             .justify_center()
+            .gap(px(S2))
             .w_full()
             .h(px(height))
+            .px(px(INSET_X))
+            .rounded(px(R_SM))
+            .cursor_pointer()
             .when(self.selected, |el| {
                 el.bg(t.selected).child(accent_bar(height, t))
             })
             .child(line)
             .children(snippet)
-    }
-}
-
-// "live" warns that another terminal is probably writing the session; "open"
-// says kennel already has a tab for it.
-fn tag(session: &Session, kennel: &Kennel) -> Option<&'static str> {
-    if kennel.with_session(&session.id).is_some() {
-        Some("open")
-    } else if session.is_live() {
-        Some("live")
-    } else {
-        None
     }
 }
 

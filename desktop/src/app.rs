@@ -215,6 +215,7 @@ pub enum Reopened {
     Shown(usize),
 }
 
+#[derive(Clone)]
 pub enum Confirm {
     Close(u64),
     Quit,
