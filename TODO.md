@@ -5,6 +5,33 @@ as they land; move a line to "done" with its commit.
 
 ## Next up
 
+- [ ] **Onboarding and interaction polish** (in progress): a first-run welcome
+      that reopens your newest session, a "getting started" list that ticks
+      itself off, one-time tips, keys that light up when you use the mouse,
+      press states and small confirmations everywhere.
+- [ ] **Tray icon on every OS**: show kennel, the tabs waiting on you, new tab,
+      sleep idle tabs, and quit kennel (with a confirm while agents work); a
+      dot on the icon when something waits. Without a tray, a visible "quit
+      kennel" and ctrl+q (cmd+q on macOS). Linux first.
+- [ ] **macOS and Windows**: platform modules (no OS checks outside them),
+      Cmd shortcuts on macOS, ConPTY on Windows, process memory and
+      notifications per OS, session paths under the user profile. Windows
+      cross-built on Linux with cargo-xwin and tested on a real PC; macOS
+      needs a real Mac to test before it is called supported.
+- [ ] **Custom shortcuts**: platform default keymaps plus a user keymap file
+      that overrides them and reloads live; the key sheet and keycaps show the
+      keys actually bound. A rebind screen in settings later.
+- [ ] **New app icon**: professional, at the level of Zed's and Orca's; replace
+      kennel.svg, the PNGs and the welcome mark once a concept is picked.
+- [ ] **Packaging for launch** (in progress): .deb, .rpm, AUR (kennel-bin,
+      kennel-git), AppStream metadata, release script, third-party licenses,
+      issue and PR templates, `--version`.
+- [ ] **Pick features from the researched list** and build them in waves.
+- [ ] **Images in any session** (idea): image paths in output preview on hover
+      and open in a quick-look viewer; `[Image #N]` in a Claude tab opens the
+      pasted image from the session file (read-only); an images strip per tab.
+      Inline images inside Claude's own chat need the CLI to send them.
+
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.
