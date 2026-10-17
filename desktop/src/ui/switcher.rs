@@ -137,6 +137,8 @@ impl Workspace {
         };
         let count = switcher.matches.len();
         let scroll = switcher.scroll.clone();
+        // Only when it would go somewhere, so the hint itself is the news.
+        let waiting = self.kennel.next_needing_you().is_some();
         let header = div()
             .flex()
             .flex_none()
@@ -196,6 +198,7 @@ impl Workspace {
             .px(px(16.))
             .border_t_1()
             .border_color(t.border)
+            .when(waiting, |el| el.child(hint("alt+u", "needs you", &t)))
             .when(count > 0, |el| el.child(hint("enter", "go", &t)))
             .child(hint("esc", "close", &t));
         div()

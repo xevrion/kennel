@@ -640,6 +640,7 @@ impl Workspace {
             .on_action(cx.listener(Self::reopen_tab))
             .on_action(cx.listener(Self::open_session))
             .on_action(cx.listener(Self::quick_switch))
+            .on_action(cx.listener(Self::needs_you))
             .on_action(cx.listener(Self::next_tab))
             .on_action(cx.listener(Self::prev_tab))
             .on_action(cx.listener(Self::select_tab))

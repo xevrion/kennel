@@ -160,6 +160,29 @@ impl Workspace {
         self.reopen_closed(0, window, cx);
     }
 
+    // alt+u: the tab that needs you. From the quick switcher too, which
+    // says when one does.
+    pub(super) fn needs_you(
+        &mut self,
+        _: &NeedsYou,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if matches!(self.overlay, Some(Overlay::Switcher(_))) {
+            self.close_overlay(window, cx);
+        }
+        if !self.idle() {
+            return;
+        }
+        match self.kennel.next_needing_you() {
+            Some(index) => self.show(index, window, cx),
+            None if self.kennel.needing_you().is_empty() => {
+                self.toast("no tab needs you".into(), false, cx)
+            }
+            None => self.toast("only this tab needs you".into(), false, cx),
+        }
+    }
+
     pub(super) fn open_session(
         &mut self,
         _: &OpenSession,

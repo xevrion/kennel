@@ -253,6 +253,24 @@ impl Workspace {
                 }
             }
             "busy" => self.demo_activity(),
+            // blocked=N has the tab at place N wait on you; finished=N has
+            // it finish a turn, which leaves it unseen unless it is active.
+            "blocked" | "finished" => {
+                if let Some(id) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.tabs.get(i))
+                    .map(|t| t.id)
+                {
+                    let steps: &[Activity] = match name {
+                        "blocked" => &[Activity::Blocked],
+                        _ => &[Activity::Working, Activity::Idle],
+                    };
+                    for &activity in steps {
+                        self.kennel.set_activity(id, activity);
+                    }
+                }
+            }
             "sleep-idle" => self.sleep_idle_tabs(window, cx),
             "exited" => {
                 if let Some(id) = active {

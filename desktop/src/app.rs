@@ -117,6 +117,9 @@ pub struct Tab {
     pub status: Status,
     pub activity: Activity,
     pub unseen: bool,
+    // When its activity last changed: how long it has been waiting on you,
+    // or since it finished.
+    pub changed: Instant,
     // When the tab last showed a sign of life other than output, which its
     // terminal keeps: launched, a status change, or you leaving it.
     pub quiet_since: Instant,
@@ -134,6 +137,7 @@ impl Tab {
             status: Status::Sleeping,
             activity: Activity::Idle,
             unseen: false,
+            changed: Instant::now(),
             quiet_since: Instant::now(),
             slept: None,
             discovery: None,
@@ -669,6 +673,35 @@ impl Kennel {
         Some(Reopened::Added(self.insert(tab, title)))
     }
 
+    // The tabs alt+u visits, in order: those waiting on you, then those
+    // that finished while you were on another tab, each oldest first.
+    pub fn needing_you(&self) -> Vec<usize> {
+        let tabs = &self.tabs;
+        let mut waiting: Vec<usize> = (0..tabs.len())
+            .filter(|&i| tabs[i].activity == Activity::Blocked)
+            .collect();
+        let mut finished: Vec<usize> = (0..tabs.len())
+            .filter(|&i| tabs[i].unseen && tabs[i].activity == Activity::Idle)
+            .collect();
+        // A stable sort, so ties keep the sidebar's order.
+        waiting.sort_by_key(|&i| tabs[i].changed);
+        finished.sort_by_key(|&i| tabs[i].changed);
+        waiting.extend(finished);
+        waiting
+    }
+
+    // Where alt+u goes: the tab after the active one in that order, or the
+    // first when the active tab needs nothing. Going round like this visits
+    // every one, not only the two oldest. None when no other tab needs you.
+    pub fn next_needing_you(&self) -> Option<usize> {
+        let needing = self.needing_you();
+        let next = match needing.iter().position(|&i| i == self.active) {
+            Some(at) => needing[(at + 1) % needing.len()],
+            None => *needing.first()?,
+        };
+        (next != self.active).then_some(next)
+    }
+
     // An empty name clears the kennel name so the session's own title shows.
     pub fn rename(&mut self, id: u64, text: &str) {
         let Some(tab) = self.by_id_mut(id) else {
@@ -723,6 +756,7 @@ impl Kennel {
         }
         if tab.activity != activity {
             tab.quiet_since = Instant::now();
+            tab.changed = tab.quiet_since;
         }
         tab.activity = activity;
         news
@@ -1199,6 +1233,76 @@ mod tests {
         assert_eq!(k.set_activity(a, Activity::Blocked), Some(News::Waiting));
         assert_eq!(k.set_activity(a, Activity::Idle), None);
         assert_eq!(k.set_activity(99, Activity::Blocked), None);
+    }
+
+    // Tab `name` started waiting on you, or finished unseen, `secs` ago.
+    fn needs(k: &mut Kennel, name: &str, activity: Activity, secs: u64) {
+        let i = k.tabs.iter().position(|t| t.name() == name).unwrap();
+        let tab = &mut k.tabs[i];
+        tab.activity = activity;
+        tab.unseen = activity == Activity::Idle;
+        tab.changed = Instant::now() - Duration::from_secs(secs);
+    }
+
+    fn next_name(k: &Kennel) -> Option<String> {
+        k.next_needing_you().map(|i| k.tabs[i].name())
+    }
+
+    #[test]
+    fn waiting_tabs_come_first_oldest_first_then_finished_ones() {
+        let mut k = kennel(&["a", "b", "c", "d", "e"]);
+        assert_eq!(k.needing_you(), Vec::<usize>::new());
+        assert_eq!(k.next_needing_you(), None);
+        needs(&mut k, "a", Activity::Idle, 50);
+        needs(&mut k, "b", Activity::Blocked, 10);
+        needs(&mut k, "c", Activity::Blocked, 30);
+        needs(&mut k, "d", Activity::Idle, 20);
+        // Unseen but at work again: it has not finished.
+        needs(&mut k, "e", Activity::Idle, 90);
+        k.tabs[4].activity = Activity::Working;
+        let order: Vec<String> = k.needing_you().iter().map(|&i| k.tabs[i].name()).collect();
+        assert_eq!(order, ["c", "b", "a", "d"]);
+    }
+
+    #[test]
+    fn going_round_visits_every_tab_that_needs_you() {
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        needs(&mut k, "a", Activity::Blocked, 30);
+        needs(&mut k, "b", Activity::Blocked, 20);
+        needs(&mut k, "c", Activity::Idle, 10);
+        // On d, which needs nothing: the oldest first.
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            let next = k.next_needing_you().unwrap();
+            seen.push(k.tabs[next].name());
+            k.focus(next);
+        }
+        // c was finished news, and looking at it was the point.
+        assert_eq!(seen, ["a", "b", "c", "a"]);
+        assert!(!k.tabs[2].unseen);
+    }
+
+    #[test]
+    fn only_the_active_tab_waiting_goes_nowhere() {
+        let mut k = kennel(&["a", "b"]);
+        needs(&mut k, "b", Activity::Blocked, 5);
+        assert_eq!(k.tabs[k.active].name(), "b");
+        assert_eq!(next_name(&k), None);
+        needs(&mut k, "a", Activity::Blocked, 1);
+        assert_eq!(next_name(&k).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_tab_that_needs_you_in_a_shut_folder_still_gets_a_row() {
+        let mut k = kennel(&["a", "b"]);
+        let work = k.new_folder("work");
+        k.place(id_of(&k, "a"), Some(work.clone()), None);
+        k.toggle_folder(&work);
+        needs(&mut k, "a", Activity::Blocked, 5);
+        let next = k.next_needing_you().unwrap();
+        assert!(k.hidden(next));
+        k.focus(next);
+        assert!(!k.hidden(next));
     }
 
     #[test]

@@ -24,6 +24,7 @@ gpui_kit::actions!(
         ReopenTab,
         OpenSession,
         QuickSwitch,
+        NeedsYou,
         NextTab,
         PrevTab,
         MoveTabDown,
@@ -74,6 +75,10 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-shift-/", Help, root),
         KeyBinding::new("alt-?", Help, root),
         KeyBinding::new("alt-q", Quit, root),
+        // The tab waiting on you. Both, since an input method like IBus can
+        // keep ctrl+shift+u for typing unicode by its code.
+        KeyBinding::new("alt-u", NeedsYou, root),
+        KeyBinding::new("ctrl-shift-u", NeedsYou, root),
         // Like a browser: the tab closed last comes back. New tabs are alt+n.
         KeyBinding::new("ctrl-shift-t", ReopenTab, root),
         KeyBinding::new("ctrl-shift-p", OpenSession, root),

@@ -41,6 +41,7 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 | `alt+n` | new tab |
 | `alt+g`, `ctrl+shift+p` | open an existing session; tabs you closed lately are listed first |
 | `ctrl+shift+k` | go to a tab or folder: type a few letters of its name, folder or path |
+| `alt+u`, `ctrl+shift+u` | go to the tab that needs you (see below) |
 | `alt+j` / `alt+k`, `ctrl+tab` / `ctrl+shift+tab` | next / previous tab |
 | `ctrl+1` … `ctrl+9` | jump to a tab (`ctrl+9` is the last one) |
 | `alt+shift+j` / `alt+shift+k` | move the tab down / up |
@@ -58,6 +59,8 @@ Closing the window while tabs are running, from the compositor or from kennel's 
 | `alt+q` | quit: asks first, then stops every tab (closing the window keeps them running) |
 
 Everything else goes to the program in the tab. Right-click a tab for its menu, drag a tab to reorder, and drag the divider to resize the sidebar. Selecting text copies it to the primary selection, and middle-click pastes it. In programs that use the mouse, hold shift to select.
+
+`alt+u` goes to a tab whose agent is waiting on you, the one that has waited longest first, and when none is, to a tab that finished while you were on another one and you haven't looked at yet. Press it again for the next one. A tab folded away in a collapsed folder still gets its row while you are on it. When nothing needs you it says so. In the quick switcher, a hint shows `alt+u` while some tab needs you. (`ctrl+shift+u` does the same, unless an input method such as IBus keeps it for typing unicode.)
 
 Closing a tab never deletes its session, so it can come back: `ctrl+shift+t` reopens the tab you closed last exactly as it was, with its name, folder and path, resuming the same session (`claude --resume <id>`, `codex resume <id>`), and pressing it again goes further back. The picker (`alt+g`) lists the last 20 closed tabs under "recently closed", shells and other agents included. A tab whose session is open again by then is switched to instead of opened twice. The list lives in `closed.json` next to `tabs.json`.
 
