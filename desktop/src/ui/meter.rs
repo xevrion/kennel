@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(slept_toast(&[]), "no idle tabs to sleep");
         assert_eq!(
             slept_toast(&[Some(812 * MB)]),
-            "slept 1 idle tab, freed 812 MB"
+            "slept 1 idle tab, freed 810 MB"
         );
         assert_eq!(
             slept_toast(&[Some(812 * MB), Some(1600 * MB)]),

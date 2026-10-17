@@ -1263,7 +1263,7 @@ mod tests {
         };
         assert_eq!(
             slept(3600, Some(812 * 1024 * 1024)).describe(),
-            "slept after 1 h idle, frees 812 MB"
+            "slept after 1 h idle, frees 810 MB"
         );
         assert_eq!(slept(900, None).describe(), "slept after 15 min idle");
         assert_eq!(slept(5, None).describe(), "slept after 5 s idle");

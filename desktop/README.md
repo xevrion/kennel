@@ -87,16 +87,16 @@ Everything kennel reads about sessions follows those two variables, from its own
 
 ## Memory and idle tabs
 
-Each running tab shows how much memory its program and everything it started use: at the end of its row's second line and in the pane header next to its status. Hover the awake count at the top of the sidebar for kennel's own share and all the tabs together. The figures are PSS (shared libraries count once) read from `/proc` every 5 seconds, only while the window is on screen, so Linux only for now.
+Each running tab shows how much memory its program and everything it started use, rounded to two digits ("810 MB", "2.4 GB"): at the end of its row's second line and in the pane header next to its status. Hover the awake count at the top of the sidebar for kennel's own share and all the tabs together. The figures are PSS (shared libraries count once) read from `/proc` every 5 seconds, only while the window is on screen, so Linux only for now. A daemon a program starts in a session of its own, like `claude daemon run`, outlives the tab, so it isn't counted.
 
 A sleeping tab gives all of that back, and waking it resumes the same session. Settings can do it for you: "put idle tabs to sleep after" never (the default), 15 minutes, 1 hour or 4 hours. `alt+shift+z` does it now for every idle tab and says how much it freed. Either way kennel only sleeps a tab when all of this holds, so nothing you are waiting on is lost:
 
 - it is not the tab you are on, and it has been idle that long (10 seconds for `alt+shift+z`): no status change, no output, and you haven't looked at it;
 - its agent is idle, not working or waiting on you (a shell has no status, so it counts as idle);
-- the program in it is the terminal's foreground job, so a shell that is running a build, a server or `sleep 1000` keeps running;
+- nothing in it is still at work: a shell running a build or `sleep 1000`, holding a job in the background (`bun run dev &`) or a stopped one (ctrl+z), or an agent running a command, in the background too, keeps running;
 - its processes could be read (if not, kennel doesn't guess), and a new codex tab has found its session id, so waking resumes that session and not your last one.
 
-A tab put to sleep this way says so on its card, for example "slept after 1 h idle, frees 812 MB".
+A tab put to sleep this way says so on its card, for example "slept after 1 h idle, frees 810 MB".
 
 ## Shared with the TUI
 
