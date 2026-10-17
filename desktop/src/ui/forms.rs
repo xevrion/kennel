@@ -6,10 +6,9 @@ use kennel::folders::{env_text, parse_env};
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, bare_input, dialog_description, dialog_title, input_frame, key_button, keycap,
-    section_label, start,
+    Kind, bare_input, dialog_description, dialog_title, input_frame, key_button, keycap, start,
 };
-use super::style::{S2, S6, S8, S16, S20, S24, Type, TypeExt};
+use super::style::{S2, S4, S6, S8, S16, S20, S24, Type, TypeExt};
 use super::theme::{self, MONO, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::ENV;
@@ -22,7 +21,7 @@ pub struct AgentForm {
     error: Option<String>,
 }
 
-// The first two are needed; the rest sit under "optional".
+// The first two are needed; the rest are marked optional.
 const FIELDS: [(&str, &str); 4] = [
     ("name", "my-agent"),
     ("command", "my-agent --flag"),
@@ -189,23 +188,25 @@ impl Workspace {
         let Some(Overlay::Agent(form)) = &self.overlay else {
             return Empty.into_any_element();
         };
-        let field = |(input, (name, _)): (&Entity<InputState>, (&'static str, &str))| {
-            let focused = input.focus_handle(cx).is_focused(window);
-            div().flex().flex_col().child(field_label(name, &t)).child(
-                input_frame(&t, focused)
-                    .font_family(MONO)
-                    .child(bare_input(input, 13., 30.)),
-            )
-        };
-        let fields: Vec<Div> = form.fields.iter().zip(FIELDS).map(field).collect();
+        // The optional fields say so after their name, quieter.
+        let field =
+            |(i, (input, (name, _))): (usize, (&Entity<InputState>, (&'static str, &str)))| {
+                let focused = input.focus_handle(cx).is_focused(window);
+                let label = field_label(name, &t).when(i >= REQUIRED, |el| {
+                    el.flex()
+                        .gap(px(S4))
+                        .child(div().text_color(t.text_muted).child("· optional"))
+                });
+                div().flex().flex_col().child(label).child(
+                    input_frame(&t, focused)
+                        .font_family(MONO)
+                        .child(bare_input(input, 13., 30.)),
+                )
+            };
+        let fields = form.fields.iter().zip(FIELDS).enumerate().map(field);
         let mut column = div().mt(px(S20)).flex().flex_col();
-        for (i, field) in fields.into_iter().enumerate() {
-            // The optional ones sit apart under their own label.
-            if i == REQUIRED {
-                column = column.child(section_label("optional", &t).h(px(S16)).pl_0().mt(px(S24)));
-            }
-            let gap = if i == REQUIRED { S8 } else { S16 };
-            column = column.child(field.when(i > 0, |el| el.mt(px(gap))));
+        for (i, field) in fields.enumerate() {
+            column = column.child(field.when(i > 0, |el| el.mt(px(S16))));
         }
         let body = dialog_body(
             "add your own agent",
@@ -345,19 +346,26 @@ pub(super) fn prose(text: &str, role: Type, color: Hsla, t: &Tokens) -> Div {
     if !text.split(' ').any(|word| Word::of(word).0 != Word::Plain) {
         return el.child(text.to_string());
     }
-    // About a space's width at the role's size.
-    let (size, _, _) = role.metrics();
+    // About a space's width at the role's size. Every word is one line of
+    // the role tall, keycaps too, so lines naming a key keep the rhythm of
+    // those that don't.
+    let (size, line, _) = role.metrics();
     el.flex()
         .flex_wrap()
         .items_center()
         .gap_x(px((size * 0.28).round()))
-        .gap_y(px(2.))
         .children(text.split(' ').filter(|w| !w.is_empty()).map(|word| {
             let (kind, core, tail) = Word::of(word);
             let core: AnyElement = match kind {
                 Word::Plain => return word.to_string().into_any_element(),
                 Word::Keys => keycap(core, t).into_any_element(),
+                // Shortened further from the start when even that is wider
+                // than the text, as in a narrow toast.
                 Word::Path => div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis_start()
                     .typ(Type::Mono)
                     .text_size(px(size.min(12.)))
                     .child(start(core, PATH_CHARS))
@@ -366,6 +374,8 @@ pub(super) fn prose(text: &str, role: Type, color: Hsla, t: &Tokens) -> Div {
             div()
                 .flex()
                 .items_center()
+                .max_w_full()
+                .h(px(line))
                 .child(core)
                 .when(!tail.is_empty(), |el| el.child(tail.to_string()))
                 .into_any_element()

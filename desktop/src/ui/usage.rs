@@ -419,7 +419,10 @@ fn section(
 
 fn limits_rows(limits: &Limits, now: i64, t: &Tokens) -> Vec<AnyElement> {
     let mut rows: Vec<AnyElement> = limits.limits.iter().map(|l| bar(l, now, t)).collect();
-    if limits.stale || now - limits.as_of > FRESH {
+    // Cached numbers say how old they are once that is a minute or more;
+    // "as of just now" would only be noise.
+    let age = now - limits.as_of;
+    if age > FRESH || (limits.stale && age >= 60) {
         rows.push(note(&format!("as of {}", usage::ago(limits.as_of, now)), t));
     }
     rows
