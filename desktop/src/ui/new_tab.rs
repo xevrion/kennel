@@ -11,6 +11,7 @@ use kennel::agents::{Agent, Program};
 use kennel::git::{self, Checkout, Head};
 use kennel::paths::{self, expand_home, tilde};
 use kennel::provider::Provider;
+use kennel::sessions::Session;
 
 use super::controls::{
     Kind, TOOLTIP_DELAY, bare_input, hint, icon, icon_button, input_frame, key_button, keycap,
@@ -23,6 +24,7 @@ use super::style::{
 };
 use super::theme::{self, Elevation, MONO, Tokens};
 use super::workspace::{Overlay, Workspace};
+use crate::app::Kennel;
 use crate::procs;
 
 // Rows the folder list shows at once, and how many recent folders it offers.
@@ -43,7 +45,7 @@ pub struct NewTab {
     recent: Option<Vec<String>>,
     // Each is kept with the text it was made for, and shows only while the
     // input still holds that text: typing hides them without any bookkeeping.
-    error: Option<(String, &'static str)>,
+    error: Option<(String, String)>,
     listed: Option<Listed>,
     selected: usize,
     // The programs whose command isn't on PATH, once looked up off the UI
@@ -72,6 +74,18 @@ struct Listed {
     text: String,
     names: Vec<String>,
     recent: bool,
+}
+
+impl Listed {
+    // The folder a row names, as typed: a recent folder whole, a subfolder
+    // after the folder typed so far.
+    fn folder(&self, name: &str) -> String {
+        if self.recent {
+            return name.to_string();
+        }
+        let parent = self.text.rfind('/').map_or("", |i| &self.text[..=i]);
+        format!("{parent}{name}")
+    }
 }
 
 // What the dialog shows about the folder's checkout.
@@ -209,12 +223,12 @@ impl NewTab {
         open
     }
 
-    fn error(&self, cx: &App) -> Option<&'static str> {
+    fn error(&self, cx: &App) -> Option<&str> {
         let text = self.text(cx);
         self.error
             .as_ref()
             .filter(|(failed, _)| *failed == text)
-            .map(|(_, message)| *message)
+            .map(|(_, message)| message.as_str())
     }
 
     // Up and down move through the folder list while it is open, and through
@@ -278,12 +292,8 @@ impl NewTab {
         let Some(name) = listed.names.get(index) else {
             return;
         };
-        let next = if listed.recent {
-            name.clone()
-        } else {
-            let parent = listed.text.rfind('/').map_or("", |i| &listed.text[..=i]);
-            format!("{parent}{name}/")
-        };
+        let next = listed.folder(name);
+        let next = if listed.recent { next } else { next + "/" };
         self.set_text(next, window, cx);
     }
 
@@ -295,8 +305,15 @@ impl NewTab {
     }
 
     // Floats under the field, so the dialog keeps its height whatever it
-    // lists. The rows are mono like the field.
-    fn render_list(&self, listed: &Listed, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+    // lists. The rows are mono like the field; `used` says what each
+    // folder already holds.
+    fn render_list(
+        &self,
+        listed: &Listed,
+        used: impl Fn(&str) -> Option<String>,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
         let first = self.selected.saturating_sub(MATCH_ROWS - 1);
         let rest = listed.names.len().saturating_sub(first + MATCH_ROWS);
         let rows = listed
@@ -305,7 +322,16 @@ impl NewTab {
             .enumerate()
             .skip(first)
             .take(MATCH_ROWS)
-            .map(|(i, name)| list_row(i, name, listed.recent, i == self.selected, t, cx));
+            .map(|(i, name)| {
+                let row = Row {
+                    index: i,
+                    name,
+                    recent: listed.recent,
+                    selected: i == self.selected,
+                    used: used(&listed.folder(name)),
+                };
+                list_row(row, t, cx)
+            });
         popover_surface(t)
             .w_full()
             // Over the dialog's own controls: they take no pointer under it.
@@ -337,14 +363,24 @@ fn show_end(input: &mut InputState, cx: &mut Context<InputState>) {
     input.set_scroll_offset(point(px(-1e6), px(0.)), cx);
 }
 
-fn list_row(
+// One row of the folder list.
+struct Row<'a> {
     index: usize,
-    name: &str,
+    name: &'a str,
     recent: bool,
     selected: bool,
-    t: &Tokens,
-    cx: &mut Context<Workspace>,
-) -> Stateful<Div> {
+    // "2 tabs" or "5 sessions" already in the folder.
+    used: Option<String>,
+}
+
+fn list_row(row: Row, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    let Row {
+        index,
+        name,
+        recent,
+        selected,
+        used,
+    } = row;
     let text = if recent {
         name.to_string()
     } else {
@@ -358,6 +394,7 @@ fn list_row(
         .flex()
         .flex_none()
         .items_center()
+        .gap(px(S8))
         .h(px(H_MENU_ITEM))
         .px(px(S6))
         .rounded(px(R_SM))
@@ -381,12 +418,20 @@ fn list_row(
         }))
         .child(
             div()
+                .flex_1()
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis_start()
                 .child(text),
         )
+        .children(used.map(|used| {
+            div()
+                .flex_none()
+                .typ(Type::Mono)
+                .text_color(t.text_muted)
+                .child(used)
+        }))
         .on_click(cx.listener(move |this, _, window, cx| {
             if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
                 dialog.selected = index;
@@ -426,7 +471,16 @@ impl Workspace {
             }
             return;
         }
-        dialog.error = Some((text, "that folder doesn't exist"));
+        // Said under the field, which turns red until the text changes.
+        let at = tilde(&path, &self.kennel.home);
+        let message = if text.trim().is_empty() {
+            "type the folder to start in".to_string()
+        } else if path.exists() {
+            format!("{at} is a file, not a folder")
+        } else {
+            format!("no folder at {at}")
+        };
+        dialog.error = Some((text, message));
         self.overlay = Some(Overlay::NewTab(dialog));
         cx.notify();
     }
@@ -693,9 +747,11 @@ impl Workspace {
         };
         let focused = dialog.input.focus_handle(cx).is_focused(window);
         let error = dialog.error(cx);
+        let sessions = self.sessions.as_deref().unwrap_or_default();
+        let used = |text: &str| folder_use(&expand_home(text, &home), &self.kennel, sessions);
         let list = dialog
             .listed(cx)
-            .map(|listed| dialog.render_list(listed, &t, cx));
+            .map(|listed| dialog.render_list(listed, used, &t, cx));
         let browse = icon_button("browse", IconName::FolderOpen.path(), &t)
             .mr(px(-S6))
             .tooltip(tooltip("choose a folder", None))
@@ -731,7 +787,7 @@ impl Workspace {
                         .child(list),
                 )
             })))
-            .children(error.map(|message| field_error(message, &t)));
+            .children(error.map(|message| field_error(message.to_string(), &t)));
         let program = dialog.program.clone();
         let run = div()
             .flex()
@@ -852,6 +908,20 @@ fn program_thumb(
                 }
             }))
         })
+}
+
+// What a folder already holds: its tabs, or with none, the claude and codex
+// sessions started there. Nothing for a folder with neither.
+fn folder_use(dir: &Path, kennel: &Kennel, sessions: &[Session]) -> Option<String> {
+    let tabs = kennel.tabs.iter().filter(|t| t.spec.cwd == dir).count();
+    let sessions = sessions.iter().filter(|s| s.cwd == dir).count();
+    match (tabs, sessions) {
+        (0, 0) => None,
+        (1, _) => Some("1 tab".into()),
+        (0, 1) => Some("1 session".into()),
+        (0, n) => Some(format!("{n} sessions")),
+        (n, _) => Some(format!("{n} tabs")),
+    }
 }
 
 // A field's label with what its keys do at the right.

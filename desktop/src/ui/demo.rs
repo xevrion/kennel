@@ -385,6 +385,17 @@ impl Workspace {
                 filter.update(cx, |f, cx| f.set_value(arg.replace('_', " "), window, cx));
             }
             "help-down" => self.down(&crate::actions::Down, window, cx),
+            // bad-folder=~/nope opens the new tab dialog, types a folder
+            // that isn't there and presses enter.
+            "bad-folder" => {
+                if !matches!(self.overlay, Some(Overlay::NewTab(_))) {
+                    self.open_new_tab(window, cx);
+                }
+                if let Some(Overlay::NewTab(dialog)) = self.overlay.take() {
+                    dialog.set_text(arg.to_string(), window, cx);
+                    self.submit_new_tab(dialog, window, cx);
+                }
+            }
             // scanning holds the picker in its first scan: no session list
             // yet, and one counted as under way so none starts.
             "scanning" => {
