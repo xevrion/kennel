@@ -356,8 +356,10 @@ impl Workspace {
                 }
             }
             "dismiss" => self.dismiss_newest_toast(cx),
+            // As if the window went to the background: toasts stay.
+            "away" => self.hold_toasts(true, cx),
             // menu-step=N moves the open menu's highlight N lines; menu-enter
-            // acts on it, as enter does; esc is the escape key.
+            // acts on it, as enter does; esc, left and right are those keys.
             "menu-step" => {
                 let steps: isize = arg.parse().unwrap_or(1);
                 if let Some(Overlay::Menu(menu)) = &mut self.overlay {
@@ -372,6 +374,8 @@ impl Workspace {
                 }
             }
             "esc" => self.cancel(&crate::actions::Cancel, window, cx),
+            "left" => self.prev(&crate::actions::Prev, window, cx),
+            "right" => self.next(&crate::actions::Next, window, cx),
             "tab" => self.complete(&crate::actions::Complete, window, cx),
             "down" => self.down(&crate::actions::Down, window, cx),
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),

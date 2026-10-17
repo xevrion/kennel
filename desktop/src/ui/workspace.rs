@@ -30,6 +30,8 @@ use crate::prefs::{self, Prefs};
 
 // Below this window width the sidebar hides itself unless alt+s forces it back.
 const AUTO_SIDEBAR: Pixels = px(720.);
+// The toast stack's width, unless the docked sidebar is narrower.
+const TOASTS_WIDTH: Pixels = px(320.);
 
 pub enum Overlay {
     NewTab(Box<NewTab>),
@@ -259,7 +261,10 @@ impl Workspace {
         let bounds = cx.observe_window_bounds(window, |this, window, _| {
             this.window_size = window.bounds().size;
         });
-        self.watching_window = vec![appearance, visibility, bounds];
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            this.hold_toasts(!window.is_window_active(), cx);
+        });
+        self.watching_window = vec![appearance, visibility, bounds, activation];
         let entity = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             entity
@@ -561,16 +566,21 @@ impl Render for Workspace {
         ]));
         // Toasts sit at the bottom left over everything but dialogs: above
         // the sidebar's footer while it shows, else near the window's edge.
-        let toast = self.render_toasts(&t, cx).map(|stack| {
+        // Over the docked sidebar they keep inside it, clear of the pane.
+        let toast = self.render_toasts(&t, window, cx).map(|stack| {
             let bottom = match drawn {
                 SidebarMode::Hidden => px(12.),
                 _ => FOOTER + px(8.),
+            };
+            let width = match drawn {
+                SidebarMode::Docked => TOASTS_WIDTH.min(self.sidebar.width - px(16.)),
+                _ => TOASTS_WIDTH,
             };
             div()
                 .absolute()
                 .left(px(8.))
                 .bottom(bottom)
-                .w(px(320.))
+                .w(width)
                 .max_w(window.viewport_size().width - px(16.))
                 .child(stack)
         });

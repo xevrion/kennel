@@ -247,7 +247,9 @@ fn slept_toast(freed: &[Option<u64>]) -> String {
     };
     let bytes: Option<u64> = freed.iter().copied().sum();
     match bytes {
-        Some(bytes) => format!("slept {tabs}, freed {}", procs::size(bytes)),
+        // Two sentences, so the toast leads with what happened and the
+        // freed memory follows under it instead of wrapping on its own.
+        Some(bytes) => format!("slept {tabs}. freed {}", procs::size(bytes)),
         None => format!("slept {tabs}"),
     }
 }
@@ -262,11 +264,11 @@ mod tests {
         assert_eq!(slept_toast(&[]), "no idle tabs to sleep");
         assert_eq!(
             slept_toast(&[Some(812 * MB)]),
-            "slept 1 idle tab, freed 810 MB"
+            "slept 1 idle tab. freed 810 MB"
         );
         assert_eq!(
             slept_toast(&[Some(812 * MB), Some(1600 * MB)]),
-            "slept 2 idle tabs, freed 2.4 GB"
+            "slept 2 idle tabs. freed 2.4 GB"
         );
         assert_eq!(slept_toast(&[Some(812 * MB), None]), "slept 2 idle tabs");
     }

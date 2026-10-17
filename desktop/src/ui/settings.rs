@@ -370,7 +370,7 @@ impl Workspace {
     pub(super) fn add_agent(&mut self, agent: Agent, cx: &mut Context<Workspace>) {
         let name = agent.name.clone();
         match self.kennel.add_agent(agent) {
-            Ok(()) => self.toast(format!("added {name}"), false, cx),
+            Ok(()) => self.done(format!("added {name}"), cx),
             Err(err) => self.toast(err, true, cx),
         }
         cx.notify();

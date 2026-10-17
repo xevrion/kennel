@@ -1,13 +1,17 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{TOOLTIP_DELAY, icon, icon_button, tooltip};
+use super::controls::{TOOLTIP_DELAY, icon, tooltip};
 use super::forms::{PATH_CHARS, prose};
-use super::fx::Presence;
-use super::style::{DROP_TOAST, H_TOAST, R_MD, RISE_TOAST, S2, S10, Type, TypeExt};
+use super::fx::{Presence, ToastFx};
+use super::spring::Spring;
+use super::style::{DROP_TOAST, H_TOAST, R_MD, RISE, RISE_TOAST, S2, S6, S8, S10, Type, TypeExt};
 use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
 
@@ -18,6 +22,11 @@ const SHOW_ERROR_FOR: Duration = Duration::from_secs(12);
 const MOST: usize = 3;
 // Hovering a toast shows its close button; its insides follow the group.
 const TOAST: &str = "toast";
+// The round close button on a toast's corner.
+const CLOSE: f32 = 20.;
+// A lead line longer than this may be cut short beside an action; the
+// tooltip then holds the whole text.
+const LEAD_CHARS: usize = 18;
 
 // What a toast is about, which picks its icon. Only the icon says error:
 // the text stays in the text colors.
@@ -69,6 +78,11 @@ pub struct Toast {
 pub struct Toasts {
     list: Vec<Toast>,
     serial: u64,
+    // Each toast's height as last laid out, by serial, which places the
+    // ones above it. Written after layout (render_toasts).
+    heights: Rc<RefCell<HashMap<u64, f32>>>,
+    // The window is in the background, so no toast goes on a timer.
+    away: bool,
 }
 
 impl Workspace {
@@ -113,7 +127,11 @@ impl Workspace {
         });
         let mut presence = Presence::new(RISE_TOAST, DROP_TOAST);
         presence.show(self.calm(cx));
-        self.fx.toasts.push((serial, presence));
+        self.fx.toasts.push(ToastFx {
+            serial,
+            presence,
+            slot: None,
+        });
         let showing: Vec<u64> = self
             .toasts
             .list
@@ -133,10 +151,27 @@ impl Workspace {
             toast.leaving = true;
             toast._dismiss = Task::ready(());
         }
-        if let Some((_, presence)) = self.fx.toasts.iter_mut().find(|(s, _)| *s == serial) {
-            presence.hide(calm);
+        if let Some(fx) = self.fx.toasts.iter_mut().find(|fx| fx.serial == serial) {
+            fx.presence.hide(calm);
         }
         cx.notify();
+    }
+
+    // While the window is in the background no toast goes, so an undo is
+    // still there when you come back; then each gets its full time again.
+    pub(super) fn hold_toasts(&mut self, away: bool, cx: &mut Context<Workspace>) {
+        if away == self.toasts.away {
+            return;
+        }
+        self.toasts.away = away;
+        if away {
+            return;
+        }
+        for toast in &mut self.toasts.list {
+            if !toast.leaving && !toast.hovered {
+                toast._dismiss = dismiss_later(toast.serial, toast.note, cx);
+            }
+        }
     }
 
     #[cfg(debug_assertions)]
@@ -178,33 +213,102 @@ impl Workspace {
     }
 
     // The stack, or None with nothing to say. Toasts whose fade out is over
-    // are let go here.
-    pub(super) fn render_toasts(&mut self, t: &Tokens, cx: &mut Context<Workspace>) -> Option<Div> {
+    // are let go here. Each toast is placed by its slot, from the bottom;
+    // the heights it is placed by are measured once laid out, and a change
+    // draws again so the slots follow.
+    pub(super) fn render_toasts(
+        &mut self,
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Option<Div> {
         let fx = &self.fx.toasts;
         self.toasts.list.retain(|toast| {
-            !toast.leaving || fx.iter().any(|(s, p)| *s == toast.serial && p.visible())
+            !toast.leaving
+                || fx
+                    .iter()
+                    .any(|fx| fx.serial == toast.serial && fx.presence.visible())
         });
-        if self.toasts.list.is_empty() {
+        let serials: Vec<u64> = self.toasts.list.iter().map(|t| t.serial).collect();
+        self.toasts
+            .heights
+            .borrow_mut()
+            .retain(|serial, _| serials.contains(serial));
+        if serials.is_empty() {
             return None;
         }
+        self.place_toasts(window, cx);
         let toasts: Vec<AnyElement> = self
             .toasts
             .list
             .iter()
             .map(|toast| {
-                let presence = fx.iter().find(|(s, _)| *s == toast.serial).map(|(_, p)| p);
-                let (opacity, offset) = presence.map_or((1., 0.), |p| (p.opacity(), p.offset()));
-                render_toast(toast, opacity, offset, t, cx)
+                let fx = self.fx.toasts.iter().find(|fx| fx.serial == toast.serial);
+                let (opacity, offset) =
+                    fx.map_or((1., 0.), |fx| (fx.presence.opacity(), fx.presence.offset()));
+                let slot = fx.and_then(|fx| fx.slot).map_or(0., |slot| slot.value);
+                render_toast(toast, opacity, slot - offset, t, cx)
             })
             .collect();
-        Some(div().flex().flex_col().gap(px(8.)).children(toasts))
+        let heights = self.toasts.heights.clone();
+        let me = cx.entity_id();
+        Some(
+            div()
+                .relative()
+                .w_full()
+                .children(toasts)
+                .on_children_prepainted(move |bounds, window, _| {
+                    let mut known = heights.borrow_mut();
+                    let mut changed = false;
+                    for (serial, bounds) in serials.iter().zip(bounds) {
+                        let height = f32::from(bounds.size.height);
+                        changed |= known.insert(*serial, height) != Some(height);
+                    }
+                    if changed {
+                        window.on_next_frame(move |_, cx| cx.notify(me));
+                    }
+                }),
+        )
+    }
+
+    // Each toast's slot: the newest lowest, each one above standing on the
+    // ones below it and a gap. A leaving toast keeps its slot until it has
+    // faded, then the ones above glide down into it.
+    fn place_toasts(&mut self, window: &mut Window, cx: &App) {
+        let calm = self.calm(cx);
+        let heights = self.toasts.heights.borrow();
+        let mut y = 0.;
+        for toast in self.toasts.list.iter().rev() {
+            if let Some(fx) = self
+                .fx
+                .toasts
+                .iter_mut()
+                .find(|fx| fx.serial == toast.serial)
+            {
+                let slot = fx.slot.get_or_insert_with(|| Spring::new(y, RISE, 1.));
+                slot.set_target(y);
+                if calm {
+                    slot.snap();
+                }
+            }
+            y += heights.get(&toast.serial).copied().unwrap_or(H_TOAST) + S8;
+        }
+        let gliding = self
+            .fx
+            .toasts
+            .iter()
+            .any(|fx| fx.slot.is_some_and(|slot| !slot.is_settled()));
+        if gliding {
+            window.request_animation_frame();
+        }
     }
 }
 
+// `bottom` is how many px above the stack's bottom the toast is drawn.
 fn render_toast(
     toast: &Toast,
     opacity: f32,
-    offset: f32,
+    bottom: f32,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
@@ -216,10 +320,11 @@ fn render_toast(
         Note::Slept => ("icons/moon.svg", t.text_muted),
     };
     let (first, rest) = split(&toast.text, toast.note == Note::Error);
-    // A shortened path shows whole in the tooltip.
+    // A shortened path, or a lead cut short beside the action, shows whole
+    // in the tooltip.
     let shortened = toast.text.split(' ').any(|word| {
         (word.starts_with("~/") || word.starts_with('/')) && word.chars().count() > PATH_CHARS
-    });
+    }) || (toast.act.is_some() && first.chars().count() > LEAD_CHARS);
     let accent = t.accent_text;
     let action = toast.act.as_ref().map(|act| {
         div()
@@ -241,21 +346,41 @@ fn render_toast(
                 }))
             })
     });
-    let close = icon_button(("toast-close", serial), "icons/close.svg", t)
-        .m(px(-5.))
+    // On hover a small round close button sits on the top left corner, half
+    // over the edge, where it covers neither the text nor the action.
+    let close = div()
+        .id(("toast-close", serial))
+        .absolute()
+        .top(px(-S6))
+        .left(px(-S6))
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(CLOSE))
+        .rounded_full()
+        .bg(t.bg_elevated)
+        .border_1()
+        .border_color(t.border_float)
+        .shadow(t.shadow(Elevation::Raised))
         .opacity(0.)
         .group_hover(TOAST, |s| s.opacity(1.))
+        .child(icon("icons/close.svg", 12., t.text_secondary))
         .when(!toast.leaving, |el| {
-            el.on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.dismiss_toast(serial, cx);
-            }))
+            el.cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.dismiss_toast(serial, cx);
+                }))
         });
+    let lead =
+        prose(first, Type::Body, t.text_primary, t).when(toast.act.is_some(), |el| el.truncate());
     div()
         .id(("toast", serial))
         .group(TOAST)
-        .relative()
-        .top(px(offset))
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(px(bottom))
         .opacity(opacity)
         .flex()
         .flex_none()
@@ -284,7 +409,7 @@ fn render_toast(
                 .flex()
                 .flex_col()
                 .gap(px(S2))
-                .child(prose(first, Type::Body, t.text_primary, t))
+                .child(lead)
                 .children(rest.map(|rest| prose(rest, Type::Small, t.text_secondary, t))),
         )
         .children(action)
@@ -293,8 +418,11 @@ fn render_toast(
             el.tooltip(tooltip(toast.text.clone(), None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
         })
+        // The toast itself is no button: clicking its text to read it, or
+        // a path, keeps it. The close button, the action and the timer let
+        // it go.
         .when(!toast.leaving, |el| {
-            el.cursor_pointer()
+            el.occlude()
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                     if let Some(toast) = this.toasts.list.iter_mut().find(|t| t.serial == serial) {
                         toast.hovered = *hovered;
@@ -303,7 +431,6 @@ fn render_toast(
                         }
                     }
                 }))
-                .on_click(cx.listener(move |this, _, _, cx| this.dismiss_toast(serial, cx)))
         })
         .into_any_element()
 }
@@ -329,7 +456,8 @@ fn split(text: &str, error: bool) -> (&str, Option<&str>) {
     }
 }
 
-// Hovering the toast holds it; leaving starts the clock again.
+// Hovering the toast holds it, and so does the window being in the
+// background; leaving, or coming back (hold_toasts), starts the clock again.
 fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<()> {
     let wait = if note == Note::Error {
         SHOW_ERROR_FOR
@@ -339,11 +467,12 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
     cx.spawn(async move |this, cx| {
         cx.background_executor().timer(wait).await;
         let _ = this.update(cx, |this, cx| {
-            let still = this
-                .toasts
-                .list
-                .iter()
-                .any(|t| t.serial == serial && !t.hovered && !t.leaving);
+            let still = !this.toasts.away
+                && this
+                    .toasts
+                    .list
+                    .iter()
+                    .any(|t| t.serial == serial && !t.hovered && !t.leaving);
             if still {
                 this.dismiss_toast(serial, cx);
             }
@@ -368,6 +497,14 @@ mod tests {
         );
         // Only an error splits at a colon.
         assert_eq!(split("note: hi", false), ("note: hi", None));
+        assert_eq!(
+            split("slept 2 idle tabs. freed 1.6 GB", false),
+            ("slept 2 idle tabs", Some("freed 1.6 GB"))
+        );
+        assert_eq!(
+            split("could not load tabs.json: bad. moved it to ~/x.bad", true),
+            ("could not load tabs.json", Some("bad. moved it to ~/x.bad"))
+        );
         assert_eq!(
             split("could not load a. b\nc: d", true),
             ("could not load a", Some("b\nc: d"))
