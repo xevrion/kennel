@@ -7,7 +7,7 @@ use super::controls::{TOOLTIP_DELAY, tooltip};
 use super::style::{S8, Type, TypeExt};
 use super::theme::{MONO_11, Tokens};
 use super::toasts::{Act, Note};
-use super::workspace::{Overlay, Workspace};
+use super::workspace::Workspace;
 use crate::app::Tab;
 use crate::attention::{self, What, next_minute, wall_of};
 use crate::awake::{self, Step};
@@ -145,10 +145,7 @@ impl Workspace {
     // Called while drawing, like sync_spin: arms or drops the minute timer
     // for what is on screen now. The inbox's ages count too while it is open.
     pub(super) fn sync_minute(&mut self, cx: &mut Context<Workspace>) {
-        let ages: Vec<Instant> = match self.overlay {
-            Some(Overlay::Inbox(_)) => self.attention.listed().iter().map(|e| e.at).collect(),
-            _ => Vec::new(),
-        };
+        let ages = self.inbox_ages();
         let starts = self
             .kennel
             .tabs

@@ -148,6 +148,28 @@ impl Workspace {
         }
     }
 
+    // When the events in view happened, for the minute timer (attend.rs):
+    // only those, or an inbox of a few hundred events would redraw at each
+    // one's minute, several times a second.
+    pub(super) fn inbox_ages(&self) -> Vec<Instant> {
+        let Some(Overlay::Inbox(inbox)) = &self.overlay else {
+            return Vec::new();
+        };
+        let listed = self.attention.listed();
+        // Rows are the tallest lines, so this starts at or above the first
+        // line in view; a few extra cover the headings.
+        let first = (-inbox.scroll.offset().y / px(ROW)).max(0.) as usize;
+        lines(self.attention.unread(), listed.len())
+            .into_iter()
+            .skip(first)
+            .take(MAX_ROWS as usize + 3)
+            .filter_map(|line| match line {
+                Line::Event(ix) => listed.get(ix).map(|e| e.at),
+                Line::Heading(_) => None,
+            })
+            .collect()
+    }
+
     // Goes to the selected event's tab, ringing its row like the switcher.
     pub(super) fn submit_inbox(
         &mut self,
