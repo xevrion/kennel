@@ -6,9 +6,10 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, button_sized, hint, input_frame, popover_surface, tooltip,
+    Kind, Size, TOOLTIP_DELAY, button_sized, chip, chip_lit, hint, input_frame, popover_surface,
+    tooltip,
 };
-use super::style::{H_BUTTON_MD, R_SM, S2, S4, S8, S10, S12, S16, Type, TypeExt};
+use super::style::{H_BUTTON_MD, H_SEGMENT, S2, S8, S10, S12, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::actions::{COMPOSER, CloseComposer, QueueMessage};
@@ -335,28 +336,10 @@ impl Workspace {
 // A quiet button in the pane header; `lit` in the accent, for something
 // kennel will do by itself.
 pub(super) fn mark_chip(id: &'static str, text: String, lit: bool, t: &Tokens) -> Stateful<Div> {
-    let (fill, fg, edge) = if lit {
-        (Some(t.accent_soft), t.accent_text, t.accent.opacity(0.35))
-    } else {
-        (None, t.text_secondary, t.border)
+    let chip = match lit {
+        true => chip_lit(id, text, t),
+        false => chip(id, text, None, t),
     };
-    let (hover, pressed, strong) = (t.hover, t.pressed, t.border_strong);
-    div()
-        .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(S4))
-        .h(px(22.))
-        .px(px(S8))
-        .rounded(px(R_SM))
-        .border_1()
-        .border_color(edge)
-        .when_some(fill, |el, fill| el.bg(fill))
-        .typ(Type::Small)
-        .text_color(fg)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover).border_color(strong))
-        .active(move |s| s.bg(pressed))
-        .child(text)
+    // A segment tall, so it sits inside the header's 24 px controls.
+    chip.flex_none().h(px(H_SEGMENT))
 }

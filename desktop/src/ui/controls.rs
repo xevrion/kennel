@@ -780,7 +780,30 @@ pub fn chip(
     mark: Option<Div>,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (hover, pressed, strong) = (t.hover, t.pressed, t.border_strong);
+    chip_in(id, label, mark, false, t)
+}
+
+// A chip in the accent, for something kennel will do by itself: a tab
+// that continues once its usage limit resets.
+pub fn chip_lit(id: impl Into<ElementId>, label: String, t: &Tokens) -> Stateful<Div> {
+    chip_in(id, label, None, true, t)
+}
+
+fn chip_in(
+    id: impl Into<ElementId>,
+    label: String,
+    mark: Option<Div>,
+    lit: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (fill, fg, edge, hover, strong) = if lit {
+        let soft = t.accent_soft;
+        let edge = t.accent.opacity(0.35);
+        (Some(soft), t.accent_text, edge, soft, t.accent.opacity(0.6))
+    } else {
+        (None, t.text_secondary, t.border, t.hover, t.border_strong)
+    };
+    let pressed = t.pressed;
     div()
         .id(id)
         .flex()
@@ -790,9 +813,10 @@ pub fn chip(
         .px(px(S10))
         .rounded(px(R_SM))
         .border_1()
-        .border_color(t.border)
+        .border_color(edge)
+        .when_some(fill, |el, fill| el.bg(fill))
         .typ(Type::Small)
-        .text_color(t.text_secondary)
+        .text_color(fg)
         .cursor_pointer()
         .hover(move |s| s.bg(hover).border_color(strong))
         .active(move |s| s.bg(pressed))
