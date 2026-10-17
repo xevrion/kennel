@@ -240,7 +240,8 @@ impl Workspace {
                 .map(Row::Tab),
         );
         let mut top = LIST_PAD;
-        let mut nested = false;
+        // Whether the row above is a folder's tab, or anything of a folder's.
+        let (mut after_tab, mut after_folder) = (false, false);
         rows.into_iter()
             .map(|row| {
                 let height = match row {
@@ -248,15 +249,15 @@ impl Workspace {
                     Row::Tab(_) => ROW,
                 };
                 // A group starts with more room above it: a folder's header
-                // after tabs, and the tabs in no folder after a folder's.
+                // after another folder's tabs, and the tabs in no folder
+                // after any folder, folded or not.
+                let nested = matches!(row, Row::Tab(i) if k.tabs[i].spec.folder.is_some());
                 let starts_group = match row {
-                    Row::Folder(_) => nested,
-                    Row::Tab(i) => nested && k.tabs[i].spec.folder.is_none(),
+                    Row::Folder(_) => after_tab,
+                    Row::Tab(_) => after_folder && !nested,
                 };
-                nested = match row {
-                    Row::Folder(_) => false,
-                    Row::Tab(i) => k.tabs[i].spec.folder.is_some(),
-                };
+                after_tab = nested;
+                after_folder = nested || matches!(row, Row::Folder(_));
                 if starts_group {
                     top += GROUP_GAP;
                 }
