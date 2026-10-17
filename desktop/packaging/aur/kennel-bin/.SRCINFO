@@ -13,6 +13,7 @@ pkgbase = kennel-bin
 	license = ISC
 	license = MPL-2.0
 	license = Unicode-3.0
+	license = Unlicense
 	license = Zlib
 	license = OFL-1.1
 	depends = gcc-libs

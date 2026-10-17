@@ -13,7 +13,7 @@ arch=('x86_64' 'aarch64')
 url="https://github.com/xevrion/kennel"
 # scripts/licenses.sh --spdx; release.sh checks that this list matches it.
 license=('MIT' '0BSD' 'Apache-2.0' 'BSD-2-Clause' 'BSD-3-Clause' 'CC0-1.0' 'ISC' 'MPL-2.0'
-    'Unicode-3.0' 'Zlib' 'OFL-1.1')
+    'Unicode-3.0' 'Unlicense' 'Zlib' 'OFL-1.1')
 depends=(
     'gcc-libs'
     'glibc'
