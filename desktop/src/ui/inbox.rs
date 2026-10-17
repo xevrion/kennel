@@ -139,10 +139,19 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Some(Overlay::Inbox(inbox)) = &mut self.overlay {
+            let news: Vec<u64> = self
+                .attention
+                .listed()
+                .iter()
+                .filter(|e| !e.read)
+                .map(|e| e.tab)
+                .collect();
             self.attention.read_all();
-            // The sidebar's unseen marks say the same thing, so they go
-            // too; alt+u still finds the tabs waiting on you.
-            for tab in &mut self.kennel.tabs {
+            // The unseen marks on those tabs' rows say the same thing, so
+            // they go too; alt+u still finds the tabs waiting on you. Other
+            // tabs keep theirs, or "hide asleep" would drop rows the inbox
+            // never listed.
+            for tab in self.kennel.tabs.iter_mut().filter(|t| news.contains(&t.id)) {
                 tab.unseen = false;
             }
             inbox.reset();
