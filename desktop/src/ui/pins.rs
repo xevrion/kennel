@@ -36,9 +36,16 @@ impl Workspace {
 
 pub(super) const PIN_MARK: f32 = 12.;
 
-// The small pin on a pinned row's first line, before the program's mark.
-// The active row keeps it too, before its buttons: with one pinned tab it
-// is all that says the tab is pinned.
-pub(super) fn pin_mark(tab: &Tab, color: Hsla) -> Option<Svg> {
-    tab.spec.pinned.then(|| icon(PIN, PIN_MARK, color))
+// The small pin right after a pinned tab's name, filling the line up to the
+// program's mark or the active row's buttons. It stays on the active row:
+// with one pinned tab it is all that says the tab is pinned, and kept away
+// from the buttons it doesn't read as one.
+pub(super) fn pin_mark(tab: &Tab, color: Hsla) -> Option<Div> {
+    (tab.spec.pinned).then(|| {
+        div()
+            .flex()
+            .flex_1()
+            .items_center()
+            .child(icon(PIN, PIN_MARK, color))
+    })
 }

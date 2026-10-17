@@ -357,12 +357,13 @@ impl Workspace {
             px(buttons * ACTION + S2)
         });
         let name_room = match reserved {
-            // The pin stays on the active row, so the name ends before it.
-            Some(actions_w) if tab.spec.pinned => {
-                row_room - (actions_w - px(PAD_RIGHT)) - px(PIN_MARK + S8)
-            }
             Some(actions_w) => row_room - (actions_w - px(PAD_RIGHT)),
             None => row_room - px(22.),
+        };
+        // The pin, after the name, stays on every row.
+        let name_room = match tab.spec.pinned {
+            true => name_room - px(PIN_MARK + S8),
+            false => name_room,
         };
         let name = match renaming {
             Some(input) => rename_input(input, Type::Body, name_weight(tab, active), &t),
@@ -723,7 +724,8 @@ fn name_label(tab: &Tab, active: bool, color: Hsla, room: Pixels) -> AnyElement 
     let clipped = px(UI_13) * name.chars().count() as f32 > room;
     div()
         .id(("row-name", tab.id))
-        .flex_1()
+        // A pinned tab's pin follows the name and takes the rest.
+        .when(!tab.spec.pinned, |el| el.flex_1())
         .min_w_0()
         .truncate()
         .typ(Type::Body)
