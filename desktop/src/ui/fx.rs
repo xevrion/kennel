@@ -119,12 +119,26 @@ impl Presence {
     }
 }
 
+// A toast's fade and rise, and its slot: how many px above the stack's
+// bottom it sits, which glides as toasts below it come and go. No slot
+// until the toast is first laid out, where it starts in place.
+pub struct ToastFx {
+    pub serial: u64,
+    pub presence: Presence,
+    pub slot: Option<Spring>,
+}
+
+impl ToastFx {
+    fn moving(&self) -> bool {
+        self.presence.moving() || self.slot.is_some_and(|slot| !slot.is_settled())
+    }
+}
+
 pub struct Fx {
     // The open dialog, and the open menu or popover.
     pub overlay: Presence,
     pub popover: Presence,
-    // Each toast by its serial.
-    pub toasts: Vec<(u64, Presence)>,
+    pub toasts: Vec<ToastFx>,
     // The settings' switches, 0 off to 1 on, by name.
     pub knobs: HashMap<&'static str, Spring>,
     // When each tab started waiting on you, while its halo plays.
@@ -161,10 +175,13 @@ impl Fx {
         self.overlay.step(dt);
         self.popover.step(dt);
         self.recent.step(dt);
-        for (_, toast) in &mut self.toasts {
-            toast.step(dt);
+        for toast in &mut self.toasts {
+            toast.presence.step(dt);
+            if let Some(slot) = &mut toast.slot {
+                slot.step(dt);
+            }
         }
-        self.toasts.retain(|(_, toast)| toast.visible());
+        self.toasts.retain(|toast| toast.presence.visible());
         for knob in self.knobs.values_mut() {
             knob.step(dt);
         }
@@ -183,7 +200,7 @@ impl Fx {
         self.overlay.moving()
             || self.popover.moving()
             || self.recent.moving()
-            || self.toasts.iter().any(|(_, toast)| toast.moving())
+            || self.toasts.iter().any(ToastFx::moving)
             || self.knobs.values().any(|knob| !knob.is_settled())
             || !self.pulses.is_empty()
             || self.locate.is_some()

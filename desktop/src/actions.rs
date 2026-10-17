@@ -15,6 +15,8 @@ pub const CARD: &str = "Card";
 pub const OVERLAY: &str = "Overlay";
 // Confirm dialogs, where y and n answer and left and right move the focus.
 pub const CONFIRM: &str = "Confirm";
+// The tab and folder menu, where right opens "move to" and left closes it.
+pub const MENU: &str = "Menu";
 // The folder environment dialog, where enter makes a new line.
 pub const ENV: &str = "Env";
 // The new tab dialog, where alt+b turns "in a new worktree" on and off. No
@@ -138,6 +140,10 @@ pub fn bind(cx: &mut App) {
     ]);
     cx.bind_keys([KeyBinding::new("ctrl-s", Submit, Some(ENV))]);
     cx.bind_keys([KeyBinding::new("alt-b", ToggleWorktree, Some(NEW_TAB))]);
+    cx.bind_keys([
+        KeyBinding::new("left", Prev, Some(MENU)),
+        KeyBinding::new("right", Next, Some(MENU)),
+    ]);
     let confirm = Some(CONFIRM);
     cx.bind_keys([
         KeyBinding::new("y", Yes, confirm),

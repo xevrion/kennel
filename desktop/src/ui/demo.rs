@@ -377,6 +377,43 @@ impl Workspace {
                     self.submit_picker(picker, window, cx);
                 }
             }
+            "usage" => self.open_usage(window, cx),
+            // done=TEXT and slept=TEXT toast like a finished action and a
+            // sleep (with its "wake them"); dismiss sends the newest away.
+            "done" => self.done(arg.replace('_', " "), cx),
+            "slept" => {
+                let ids = self.kennel.tabs.iter().map(|t| t.id).take(2).collect();
+                let act = Some(super::toasts::Act::Wake(ids));
+                self.notice(super::toasts::Note::Slept, arg.replace('_', " "), act, cx);
+            }
+            "closed" => {
+                if let Some(id) = active {
+                    self.close(id, window, cx);
+                }
+            }
+            "dismiss" => self.dismiss_newest_toast(cx),
+            // As if the window went to the background: toasts stay.
+            "away" => self.hold_toasts(true, cx),
+            // menu-step=N moves the open menu's highlight N lines; menu-enter
+            // acts on it, as enter does; esc, left and right are those keys.
+            "menu-step" => {
+                let steps: isize = arg.parse().unwrap_or(1);
+                if let Some(Overlay::Menu(menu)) = &mut self.overlay {
+                    for _ in 0..steps.unsigned_abs() {
+                        menu.step(steps.signum(), &self.kennel, &self.branches);
+                    }
+                }
+            }
+            "menu-enter" => {
+                if let Some(Overlay::Menu(menu)) = self.overlay.take() {
+                    self.activate_menu(menu, window, cx);
+                }
+            }
+            "esc" => self.cancel(&crate::actions::Cancel, window, cx),
+            "left" => self.prev(&crate::actions::Prev, window, cx),
+            "right" => self.next(&crate::actions::Next, window, cx),
+            "tab" => self.complete(&crate::actions::Complete, window, cx),
+            "down" => self.down(&crate::actions::Down, window, cx),
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }

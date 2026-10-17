@@ -13,10 +13,13 @@ pub const MINUS: &str = "kennel/minus.svg";
 pub const GIT_BRANCH: &str = "kennel/git-branch.svg";
 pub const HISTORY: &str = "kennel/history.svg";
 pub const KEYBOARD: &str = "kennel/keyboard.svg";
+pub const PENCIL: &str = "kennel/pencil.svg";
+pub const TRASH: &str = "kennel/trash.svg";
+pub const FOLDER_OUTPUT: &str = "kennel/folder-output.svg";
 
 // kennel's own marks are drawn on the pixel grid of the size they are shown
 // at, so their strokes stay 1.5 px. Everything else is gpui-kit's lucide set.
-const OWN: [(&str, &[u8]); 10] = [
+const OWN: [(&str, &[u8]); 13] = [
     (CLAUDE, include_bytes!("../assets/icons/claude.svg")),
     (CODEX, include_bytes!("../assets/icons/codex.svg")),
     (SHELL, include_bytes!("../assets/icons/shell.svg")),
@@ -30,6 +33,12 @@ const OWN: [(&str, &[u8]); 10] = [
     (GIT_BRANCH, include_bytes!("../assets/icons/git-branch.svg")),
     (HISTORY, include_bytes!("../assets/icons/history.svg")),
     (KEYBOARD, include_bytes!("../assets/icons/keyboard.svg")),
+    (PENCIL, include_bytes!("../assets/icons/pencil.svg")),
+    (TRASH, include_bytes!("../assets/icons/trash.svg")),
+    (
+        FOLDER_OUTPUT,
+        include_bytes!("../assets/icons/folder-output.svg"),
+    ),
 ];
 
 // GPUI draws emoji in color from bitmap (CBDT) fonts, but draws the COLRv1

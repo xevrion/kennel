@@ -1,3 +1,5 @@
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder;
@@ -6,13 +8,16 @@ use kennel::launch;
 use kennel::text::fit;
 
 use super::branches::Branches;
+use super::controls::{icon, keycap, keycap_disabled, popover_surface};
+use super::style::{H_MENU_ITEM, R_SM, S4, S8, Type, TypeExt};
 use super::tab_row::Renaming;
-use super::theme::{self, MONO, Tokens};
+use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
-use crate::actions::OVERLAY;
+use crate::actions::{MENU, OVERLAY};
 use crate::app::{Confirm, Kennel};
+use crate::assets;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Item {
     Rename,
     Sleep,
@@ -23,6 +28,8 @@ enum Item {
     // Into the folder at this place in the folder list.
     MoveTo(usize),
     MoveToNew,
+    // "move to", which opens the folders as a submenu.
+    MoveMenu,
     TakeOut,
     OpenFolder,
     CopyPath,
@@ -39,8 +46,17 @@ enum Item {
     DeleteFolder,
 }
 
+// Past this many folders to move a tab to, they go in a submenu.
+const INLINE_FOLDERS: usize = 3;
+// The narrowest a menu is drawn, and a submenu.
+const MENU_WIDTH: f32 = 220.;
+const SUB_WIDTH: f32 = 180.;
+// A separator: the hairline and 4 px above and below it.
+const SEPARATOR: f32 = 1. + 2. * S4;
+
 impl Item {
-    fn label(self, kennel: &Kennel) -> String {
+    // In the submenu a folder is just its name.
+    fn label(self, kennel: &Kennel, sub: bool) -> String {
         let folder = |i: usize| kennel.folders.get(i).map_or("", |f| f.name.as_str());
         match self {
             Item::Rename => "rename".into(),
@@ -49,17 +65,20 @@ impl Item {
             Item::NewSession => "start a new session".into(),
             Item::MoveUp | Item::FolderUp => "move up".into(),
             Item::MoveDown | Item::FolderDown => "move down".into(),
+            Item::MoveTo(i) if sub => fit(folder(i), 24),
             Item::MoveTo(i) => format!("move to {}", fit(folder(i), 24)),
-            Item::MoveToNew => "move to a new folder".into(),
+            Item::MoveToNew if sub => "new folder…".into(),
+            Item::MoveToNew => "move to a new folder…".into(),
+            Item::MoveMenu => "move to".into(),
             Item::TakeOut => "take out of the folder".into(),
             Item::OpenFolder => "open folder".into(),
             Item::CopyPath => "copy folder path".into(),
             Item::CopyResume => "copy resume command".into(),
-            Item::NewWorktreeTab => "new tab in a worktree of this folder".into(),
-            Item::RemoveWorktree => "remove worktree...".into(),
+            Item::NewWorktreeTab => "new tab in a worktree…".into(),
+            Item::RemoveWorktree => "remove worktree…".into(),
             Item::Close => "close tab".into(),
-            Item::NewTabHere => "new tab in this folder".into(),
-            Item::Environment => "folder environment...".into(),
+            Item::NewTabHere => "new tab in this folder…".into(),
+            Item::Environment => "folder environment…".into(),
             Item::Fold => "collapse".into(),
             Item::Unfold => "expand".into(),
             Item::DeleteFolder => "delete folder".into(),
@@ -75,6 +94,30 @@ impl Item {
             Item::MoveDown => "alt+shift+j",
             Item::Close => "alt+w",
             _ => "",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Item::Rename => assets::PENCIL,
+            Item::Sleep => "icons/moon.svg",
+            Item::Wake => "icons/play.svg",
+            Item::NewSession => "icons/rotate-cw.svg",
+            Item::MoveUp | Item::FolderUp => "icons/arrow-up.svg",
+            Item::MoveDown | Item::FolderDown => "icons/arrow-down.svg",
+            Item::MoveTo(_) | Item::MoveMenu => "icons/folder.svg",
+            Item::MoveToNew => assets::FOLDER_PLUS,
+            Item::TakeOut => assets::FOLDER_OUTPUT,
+            Item::OpenFolder => "icons/folder-open.svg",
+            Item::CopyPath => "icons/copy.svg",
+            Item::CopyResume => "icons/square-terminal.svg",
+            Item::NewWorktreeTab => assets::GIT_BRANCH,
+            Item::RemoveWorktree | Item::DeleteFolder => assets::TRASH,
+            Item::Close => "icons/close.svg",
+            Item::NewTabHere => "icons/plus.svg",
+            Item::Environment => "icons/settings-2.svg",
+            Item::Fold => "icons/chevron-up.svg",
+            Item::Unfold => "icons/chevron-down.svg",
         }
     }
 
@@ -112,19 +155,18 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     entries.extend([
         Some((Item::MoveUp, kennel.can_move(index, false))),
         Some((Item::MoveDown, kennel.can_move(index, true))),
-        None,
     ]);
-    let current = tab.spec.folder.as_deref();
-    entries.extend(
-        kennel
-            .folders
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| Some(f.id.as_str()) != current)
-            .map(|(i, _)| Some((Item::MoveTo(i), true))),
-    );
-    entries.push(Some((Item::MoveToNew, true)));
-    if current.is_some() {
+    // "move to" joins the other moves; folders listed inline make a group
+    // of their own.
+    let moves = move_entries(kennel, index);
+    if moves.len() > INLINE_FOLDERS {
+        entries.push(Some((Item::MoveMenu, true)));
+    } else {
+        entries.push(None);
+        entries.extend(moves);
+        entries.push(Some((Item::MoveToNew, true)));
+    }
+    if tab.spec.folder.is_some() {
         entries.push(Some((Item::TakeOut, true)));
     }
     entries.extend([
@@ -152,6 +194,18 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     }
     entries.push(Some((Item::Close, true)));
     entries
+}
+
+// The folders a tab can move into: every one but its own.
+fn move_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
+    let current = kennel.tabs[index].spec.folder.as_deref();
+    kennel
+        .folders
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| Some(f.id.as_str()) != current)
+        .map(|(i, _)| Some((Item::MoveTo(i), true)))
+        .collect()
 }
 
 fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
@@ -184,23 +238,89 @@ pub struct Menu {
     target: Target,
     position: Point<Pixels>,
     selected: Option<usize>,
+    // "move to" opened, and the folder highlighted in it.
+    sub_open: bool,
+    sub_selected: Option<usize>,
+    // The pointer on its way from "move to" to the submenu may cross other
+    // lines; they leave the submenu open (see heading_for_sub). Where the
+    // pointer last was over "move to", the submenu as last drawn, and the
+    // line being crossed, which takes the highlight if the pointer rests on
+    // it for AIM_GRACE.
+    aim_from: Option<Point<Pixels>>,
+    sub_bounds: SubBounds,
+    crossing: Option<usize>,
+    _rest: Task<()>,
 }
+
+// Where the open submenu was drawn, noted after layout (draw_menu).
+type SubBounds = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+// How long the pointer may rest on a line it is crossing before that line
+// takes the highlight and the submenu closes.
+const AIM_GRACE: Duration = Duration::from_millis(250);
 
 impl Menu {
     pub fn new(tab: u64, position: Point<Pixels>) -> Menu {
-        Menu {
-            target: Target::Tab(tab),
-            position,
-            selected: None,
-        }
+        Menu::at(Target::Tab(tab), position)
     }
 
     pub fn folder(id: String, position: Point<Pixels>) -> Menu {
+        Menu::at(Target::Folder(id), position)
+    }
+
+    fn at(target: Target, position: Point<Pixels>) -> Menu {
         Menu {
-            target: Target::Folder(id),
+            target,
             position,
             selected: None,
+            sub_open: false,
+            sub_selected: None,
+            aim_from: None,
+            sub_bounds: Rc::default(),
+            crossing: None,
+            _rest: Task::ready(()),
         }
+    }
+
+    // Whether the pointer at `at` is inside the triangle between where it
+    // left "move to" and the submenu's near edge: on its way there.
+    fn heading_for_sub(&self, at: Point<Pixels>) -> bool {
+        let (Some(from), Some(sub)) = (self.aim_from, self.sub_bounds.get()) else {
+            return false;
+        };
+        let edge = if sub.center().x > from.x {
+            sub.left()
+        } else {
+            sub.right()
+        };
+        in_triangle(at, from, point(edge, sub.top()), point(edge, sub.bottom()))
+    }
+
+    fn stop_crossing(&mut self) {
+        self.crossing = None;
+        self._rest = Task::ready(());
+    }
+
+    // "move to" opens its folders with the first one highlighted.
+    fn open_sub(&mut self, kennel: &Kennel) {
+        self.sub_open = true;
+        let entries = self.sub_entries(kennel);
+        self.sub_selected = next_usable(&entries, None, 1);
+    }
+
+    // Right on "move to" opens it, like enter.
+    pub fn open_sub_on_key(&mut self, kennel: &Kennel, branches: &Branches) -> bool {
+        let entries = self.entries(kennel, branches);
+        let on_move = self
+            .selected
+            .and_then(|i| entries.get(i).copied().flatten())
+            .is_some_and(|(item, _)| item == Item::MoveMenu);
+        if !on_move || self.sub_open {
+            return false;
+        }
+        self.stop_crossing();
+        self.open_sub(kennel);
+        true
     }
 
     fn entries(&self, kennel: &Kennel, branches: &Branches) -> Vec<Entry> {
@@ -215,40 +335,155 @@ impl Menu {
         .unwrap_or_default()
     }
 
-    // Skips separators and disabled items, wrapping at the ends.
-    pub fn step(&mut self, step: isize, kennel: &Kennel, branches: &Branches) {
-        let entries = self.entries(kennel, branches);
-        let usable: Vec<usize> = (0..entries.len())
-            .filter(|&i| matches!(entries[i], Some((_, true))))
-            .collect();
-        if usable.is_empty() {
-            return;
-        }
-        let at = self
-            .selected
-            .and_then(|s| usable.iter().position(|&i| i == s));
-        let n = usable.len() as isize;
-        let next = match at {
-            Some(at) => (at as isize + step.signum()).rem_euclid(n),
-            None if step > 0 => 0,
-            None => n - 1,
+    // The folders under "move to", then a new one.
+    fn sub_entries(&self, kennel: &Kennel) -> Vec<Entry> {
+        let Target::Tab(id) = &self.target else {
+            return Vec::new();
         };
-        self.selected = Some(usable[next as usize]);
+        let Some(index) = kennel.index_of(*id) else {
+            return Vec::new();
+        };
+        let mut entries = move_entries(kennel, index);
+        entries.extend([None, Some((Item::MoveToNew, true))]);
+        entries
     }
+
+    // Skips separators and disabled items, wrapping at the ends. In an open
+    // submenu it moves there.
+    pub fn step(&mut self, step: isize, kennel: &Kennel, branches: &Branches) {
+        self.stop_crossing();
+        if self.sub_open {
+            let entries = self.sub_entries(kennel);
+            self.sub_selected = next_usable(&entries, self.sub_selected, step);
+        } else {
+            let entries = self.entries(kennel, branches);
+            self.selected = next_usable(&entries, self.selected, step).or(self.selected);
+        }
+    }
+
+    // Esc and left close an open submenu before the menu.
+    pub fn close_sub(&mut self) -> bool {
+        self.stop_crossing();
+        let open = self.sub_open;
+        self.sub_open = false;
+        self.sub_selected = None;
+        open
+    }
+}
+
+// Whether `p` is inside the triangle abc (or on its edge): on the same side
+// of all three edges.
+fn in_triangle(p: Point<Pixels>, a: Point<Pixels>, b: Point<Pixels>, c: Point<Pixels>) -> bool {
+    let side = |u: Point<Pixels>, v: Point<Pixels>| {
+        f32::from(v.x - u.x) * f32::from(p.y - u.y) - f32::from(v.y - u.y) * f32::from(p.x - u.x)
+    };
+    let sides = [side(a, b), side(b, c), side(c, a)];
+    !(sides.iter().any(|s| *s < 0.) && sides.iter().any(|s| *s > 0.))
+}
+
+fn next_usable(entries: &[Entry], at: Option<usize>, step: isize) -> Option<usize> {
+    let usable: Vec<usize> = (0..entries.len())
+        .filter(|&i| matches!(entries[i], Some((_, true))))
+        .collect();
+    if usable.is_empty() {
+        return None;
+    }
+    let at = at.and_then(|s| usable.iter().position(|&i| i == s));
+    let n = usable.len() as isize;
+    let next = match at {
+        Some(at) => (at as isize + step.signum()).rem_euclid(n),
+        None if step > 0 => 0,
+        None => n - 1,
+    };
+    Some(usable[next as usize])
+}
+
+// What a menu draws: kept when it closes, so it can fade out after the
+// tab it was for is gone.
+#[derive(Clone)]
+pub(super) struct MenuLook {
+    position: Point<Pixels>,
+    lines: Vec<Line>,
+    // The submenu, beside the line that opened it.
+    sub: Option<(usize, Vec<Line>)>,
+    // The submenu opens to the left when there is no room on the right.
+    flip: bool,
+}
+
+#[derive(Clone)]
+struct Line {
+    // None is a separator.
+    item: Option<Item>,
+    label: String,
+    // The key that does the same, or "".
+    keys: &'static str,
+    enabled: bool,
+    selected: bool,
+}
+
+// The keys act on the active tab, so a menu shows them only when that is
+// the tab it is for.
+fn lines(
+    entries: &[Entry],
+    selected: Option<usize>,
+    sub: bool,
+    keys: bool,
+    kennel: &Kennel,
+) -> Vec<Line> {
+    entries
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| match entry {
+            Some((item, enabled)) => Line {
+                item: Some(*item),
+                label: item.label(kennel, sub),
+                keys: if keys { item.keys() } else { "" },
+                enabled: *enabled,
+                selected: selected == Some(i),
+            },
+            None => Line {
+                item: None,
+                label: String::new(),
+                keys: "",
+                enabled: false,
+                selected: false,
+            },
+        })
+        .collect()
+}
+
+// A popover on its way out: the menu as it last looked, or the usage
+// popover, drawn from what it shows now.
+pub(super) enum Leaving {
+    Menu(MenuLook),
+    Usage,
 }
 
 impl Workspace {
     pub(super) fn activate_menu(
         &mut self,
-        menu: Menu,
+        mut menu: Menu,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let entries = menu.entries(&self.kennel, &self.branches);
-        let item = menu
-            .selected
-            .and_then(|i| entries.get(i).copied().flatten())
-            .filter(|(_, enabled)| *enabled);
+        let item = if menu.sub_open {
+            let entries = menu.sub_entries(&self.kennel);
+            menu.sub_selected
+                .and_then(|i| entries.get(i).copied().flatten())
+        } else {
+            let entries = menu.entries(&self.kennel, &self.branches);
+            menu.selected
+                .and_then(|i| entries.get(i).copied().flatten())
+        }
+        .filter(|(_, enabled)| *enabled);
+        // "move to" opens its folders and the menu stays.
+        if let Some((Item::MoveMenu, _)) = item {
+            menu.stop_crossing();
+            menu.open_sub(&self.kennel);
+            self.overlay = Some(Overlay::Menu(menu));
+            cx.notify();
+            return;
+        }
         self.close_overlay(window, cx);
         if let Some((item, _)) = item {
             match menu.target {
@@ -293,12 +528,12 @@ impl Workspace {
             Item::OpenFolder => cx.open_with_system(&cwd),
             Item::CopyPath => {
                 cx.write_to_clipboard(ClipboardItem::new_string(cwd.display().to_string()));
-                self.toast("copied path".into(), false, cx);
+                self.done("copied path".into(), cx);
             }
             Item::CopyResume => {
                 let command = self.resume_command(index);
                 cx.write_to_clipboard(ClipboardItem::new_string(command));
-                self.toast("copied resume command".into(), false, cx);
+                self.done("copied resume command".into(), cx);
             }
             Item::NewWorktreeTab => self.open_worktree_tab(id, window, cx),
             Item::RemoveWorktree => {
@@ -354,7 +589,7 @@ impl Workspace {
                     1 => ", its tab stays".into(),
                     n => format!(", its {n} tabs stay"),
                 };
-                self.toast(format!("deleted {}{tabs}", fit(&name, 24)), false, cx);
+                self.done(format!("deleted {}{tabs}", fit(&name, 24)), cx);
             }
             _ => {}
         }
@@ -385,50 +620,49 @@ impl Workspace {
         )
     }
 
+    // Opens at once where it was asked for; it only fades on the way out
+    // (render_popover_exit).
     pub(super) fn render_menu(
         &mut self,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         let Some(Overlay::Menu(menu)) = &self.overlay else {
             return Empty.into_any_element();
         };
-        let selected = menu.selected;
-        let position = menu.position;
-        let items: Vec<AnyElement> = menu
-            .entries(&self.kennel, &self.branches)
-            .into_iter()
-            .enumerate()
-            .map(|(i, entry)| match entry {
-                Some((item, enabled)) => {
-                    let label = item.label(&self.kennel);
-                    menu_item(i, item, label, enabled, selected == Some(i), &t, cx)
-                }
-                None => div().my(px(4.)).h(px(1.)).bg(t.border).into_any_element(),
+        let entries = menu.entries(&self.kennel, &self.branches);
+        let active = self.kennel.tab().map(|t| t.id);
+        let keys = matches!(menu.target, Target::Tab(id) if Some(id) == active);
+        let main = lines(&entries, menu.selected, false, keys, &self.kennel);
+        let sub = menu
+            .sub_open
+            .then(|| {
+                let at = entries
+                    .iter()
+                    .position(|e| matches!(e, Some((Item::MoveMenu, _))))?;
+                let sub = menu.sub_entries(&self.kennel);
+                Some((
+                    at,
+                    lines(&sub, menu.sub_selected, true, false, &self.kennel),
+                ))
             })
-            .collect();
-        let menu = div()
+            .flatten();
+        let sub_bounds = menu.sub_bounds.clone();
+        let room = window.viewport_size().width - menu.position.x;
+        let look = MenuLook {
+            position: menu.position,
+            lines: main,
+            sub,
+            flip: room < px(MENU_WIDTH + SUB_WIDTH + 16.),
+        };
+        self.fx.popover.show(true);
+        self.popover_out = Some(Leaving::Menu(look.clone()));
+        let menu = draw_menu(&look, &t, Some((cx, sub_bounds)))
             .id("menu")
-            .key_context(OVERLAY)
+            .key_context(format!("{OVERLAY} {MENU}").as_str())
             .track_focus(&self.overlay_focus)
-            .occlude()
-            .flex()
-            .flex_col()
-            .min_w(px(220.))
-            .p(px(4.))
-            .rounded(px(8.))
-            .bg(t.bg_elevated)
-            .border_1()
-            .border_color(t.border)
-            .shadow(t.popover_shadow())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .children(items)
-            .with_animation(
-                ("menu", self.opened),
-                Animation::new(Duration::from_millis(120)).with_easing(ease_out_quint()),
-                |el, delta| el.opacity(delta),
-            );
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         div()
             .id("menu-catcher")
             .absolute()
@@ -436,69 +670,233 @@ impl Workspace {
             .on_any_mouse_down(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))
             .child(deferred(
                 anchored()
-                    .position(position)
+                    .position(look.position)
                     .snap_to_window_with_margin(px(8.))
                     .child(menu),
             ))
             .into_any_element()
     }
+
+    // A menu or the usage popover that just closed, fading out. It takes no
+    // clicks, and one opened meanwhile takes its place at once.
+    pub(super) fn render_popover_exit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Option<AnyElement> {
+        if matches!(self.overlay, Some(Overlay::Menu(_) | Overlay::Usage)) {
+            return None;
+        }
+        self.popover_out.as_ref()?;
+        if self.fx.popover.shown() {
+            self.fx.popover.hide(self.calm(cx));
+            window.request_animation_frame();
+        }
+        if !self.fx.popover.visible() {
+            self.popover_out = None;
+            return None;
+        }
+        let t = theme::tokens(cx).clone();
+        let opacity = self.fx.popover.opacity();
+        let drawn = match self.popover_out.as_ref()? {
+            Leaving::Menu(look) => anchored()
+                .position(look.position)
+                .snap_to_window_with_margin(px(8.))
+                .child(draw_menu(look, &t, None))
+                .into_any_element(),
+            Leaving::Usage => self.usage_popover(&t, false, cx),
+        };
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .opacity(opacity)
+                .child(drawn)
+                .into_any_element(),
+        )
+    }
 }
 
-fn menu_item(
-    index: usize,
-    item: Item,
-    label: String,
-    enabled: bool,
-    selected: bool,
+// The menu's surface with its submenu beside it. Live, it is the open menu:
+// its lines take the pointer and it notes where the submenu was drawn.
+// Without, it is a picture of the menu fading out, which takes nothing.
+fn draw_menu(
+    look: &MenuLook,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
-) -> AnyElement {
-    let color = if item.danger() {
-        t.danger
-    } else {
-        t.text_secondary
-    };
-    let color = if enabled {
-        color
-    } else {
-        t.text_muted.opacity(0.5)
-    };
+    live: Option<(&mut Context<Workspace>, SubBounds)>,
+) -> Div {
+    let (mut cx, sub_bounds) = live.unzip();
+    let main: Vec<AnyElement> = look
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| draw_line(i, line, false, look.sub.is_some(), t, cx.as_deref_mut()))
+        .collect();
+    let sub = look.sub.as_ref().map(|(at, lines)| {
+        // Lined up so its first folder sits level with "move to".
+        let top: f32 = look.lines[..*at]
+            .iter()
+            .map(|l| {
+                if l.item.is_some() {
+                    H_MENU_ITEM
+                } else {
+                    SEPARATOR
+                }
+            })
+            .sum();
+        let rows: Vec<AnyElement> = lines
+            .iter()
+            .enumerate()
+            .map(|(i, line)| draw_line(i, line, true, false, t, cx.as_deref_mut()))
+            .collect();
+        let surface = popover_surface(t).min_w(px(SUB_WIDTH)).children(rows);
+        let place = div().absolute().top(px(top));
+        if look.flip {
+            place.right(relative(1.)).mr(px(-S4)).child(surface)
+        } else {
+            place.left(relative(1.)).ml(px(-S4)).child(surface)
+        }
+    });
     div()
-        .id(("menu-item", index))
+        .relative()
+        .child(popover_surface(t).min_w(px(MENU_WIDTH)).children(main))
+        .children(sub)
+        .when_some(sub_bounds, |el, bounds| {
+            el.occlude()
+                .on_children_prepainted(move |children, _, _| bounds.set(children.get(1).copied()))
+        })
+}
+
+fn draw_line(
+    index: usize,
+    line: &Line,
+    sub: bool,
+    sub_open: bool,
+    t: &Tokens,
+    cx: Option<&mut Context<Workspace>>,
+) -> AnyElement {
+    let Some(item) = line.item else {
+        return div()
+            .my(px(S4))
+            .mx(px(-S4))
+            .h(px(1.))
+            .bg(t.divider)
+            .into_any_element();
+    };
+    let (text, mark) = match (line.enabled, item.danger()) {
+        (false, _) => (t.text_disabled, t.text_disabled),
+        (true, true) => (t.danger_text, t.danger_text),
+        (true, false) => (t.text_primary, t.text_muted),
+    };
+    // The highlighted line; "move to" stays lit while its submenu is open.
+    let lit = line.selected || (item == Item::MoveMenu && sub_open);
+    let fill = if item.danger() {
+        t.danger_soft
+    } else {
+        t.selected
+    };
+    let keys = line.keys;
+    let id = if sub { "sub-item" } else { "menu-item" };
+    let el = div()
+        .id((id, index))
         .flex()
+        .flex_none()
         .items_center()
-        .gap(px(16.))
-        .h(px(28.))
-        .px(px(8.))
-        .rounded(px(6.))
-        .text_color(color)
-        .when(selected, |el| el.bg(t.selected))
-        .child(div().flex_1().child(label))
+        .gap(px(S8))
+        .h(px(H_MENU_ITEM))
+        .px(px(S8))
+        .rounded(px(R_SM))
+        .typ(Type::Body)
+        .text_color(text)
+        .when(lit && line.enabled, |el| el.bg(fill))
+        .child(icon(item.icon(), 14., if lit { text } else { mark }))
         .child(
             div()
-                .font_family(MONO)
-                .text_size(px(11.))
-                .text_color(t.text_muted)
-                .child(item.keys()),
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .pr(px(S8))
+                .child(line.label.clone()),
         )
-        .when(enabled, |el| {
-            el.cursor_pointer()
-                .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                    if let Some(Overlay::Menu(menu)) = &mut this.overlay
-                        && menu.selected != Some(index)
-                    {
-                        menu.selected = Some(index);
-                        cx.notify();
-                    }
-                }))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(Overlay::Menu(mut menu)) = this.overlay.take() {
-                        menu.selected = Some(index);
-                        this.activate_menu(menu, window, cx);
-                    }
-                }))
+        .when(!keys.is_empty(), |el| {
+            el.child(if line.enabled {
+                keycap(keys, t)
+            } else {
+                keycap_disabled(keys, t)
+            })
         })
+        .when(item == Item::MoveMenu, |el| {
+            el.child(icon("icons/chevron-right.svg", 14., t.text_muted))
+        });
+    let Some(cx) = cx.filter(|_| line.enabled) else {
+        return el.into_any_element();
+    };
+    el.cursor_pointer()
+        .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+            let Some(Overlay::Menu(menu)) = &mut this.overlay else {
+                return;
+            };
+            let before = (menu.selected, menu.sub_open, menu.sub_selected);
+            if !sub && item == Item::MoveMenu {
+                menu.aim_from = Some(e.position);
+            } else if !sub && menu.sub_open && menu.heading_for_sub(e.position) {
+                // Crossing this line on the way to the submenu: it stays
+                // open unless the pointer rests here.
+                if menu.crossing != Some(index) {
+                    menu.crossing = Some(index);
+                    menu._rest = rest_on(index, cx);
+                }
+                return;
+            }
+            menu.stop_crossing();
+            if sub {
+                menu.sub_selected = Some(index);
+            } else {
+                // Pointing at "move to" opens its folders; any other line
+                // closes them.
+                menu.selected = Some(index);
+                menu.sub_open = item == Item::MoveMenu;
+                if !menu.sub_open {
+                    menu.sub_selected = None;
+                }
+            }
+            if before != (menu.selected, menu.sub_open, menu.sub_selected) {
+                cx.notify();
+            }
+        }))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if let Some(Overlay::Menu(mut menu)) = this.overlay.take() {
+                if sub {
+                    menu.sub_selected = Some(index);
+                } else {
+                    menu.selected = Some(index);
+                    menu.sub_open = false;
+                }
+                this.activate_menu(menu, window, cx);
+            }
+        }))
         .into_any_element()
+}
+
+// The pointer stopped on line `index` while crossing it toward the submenu:
+// after AIM_GRACE, if it is still there, the line takes the highlight and
+// the submenu closes. One shot; leaving the line or reaching the submenu
+// drops it.
+fn rest_on(index: usize, cx: &mut Context<Workspace>) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(AIM_GRACE).await;
+        let _ = this.update(cx, |this, cx| {
+            if let Some(Overlay::Menu(menu)) = &mut this.overlay
+                && menu.crossing == Some(index)
+            {
+                menu.crossing = None;
+                menu.selected = Some(index);
+                menu.sub_open = false;
+                menu.sub_selected = None;
+                cx.notify();
+            }
+        });
+    })
 }
 
 fn quote(word: &str) -> String {
@@ -514,12 +912,45 @@ fn quote(word: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::quote;
+    use gpui_kit::{point, px};
+
+    use super::{Entry, Item, in_triangle, next_usable, quote};
+
+    #[test]
+    fn heading_down_and_across_is_heading_for_the_submenu() {
+        // Left "move to" at (0, 10); the submenu's near edge runs from
+        // (100, 0) to (100, 200).
+        let (from, top, bottom) = (
+            point(px(0.), px(10.)),
+            point(px(100.), px(0.)),
+            point(px(100.), px(200.)),
+        );
+        assert!(in_triangle(point(px(50.), px(40.)), from, top, bottom));
+        assert!(in_triangle(point(px(99.), px(190.)), from, top, bottom));
+        // Straight down is for the lines below.
+        assert!(!in_triangle(point(px(5.), px(60.)), from, top, bottom));
+        assert!(!in_triangle(point(px(120.), px(40.)), from, top, bottom));
+    }
 
     #[test]
     fn quotes_only_what_the_shell_would_split() {
         assert_eq!(quote("/home/me/Coding/kennel"), "/home/me/Coding/kennel");
         assert_eq!(quote("/home/me/Open Source"), "'/home/me/Open Source'");
         assert_eq!(quote("it's"), r"'it'\''s'");
+    }
+
+    #[test]
+    fn the_keys_skip_separators_and_disabled_lines() {
+        let entries: Vec<Entry> = vec![
+            Some((Item::Rename, true)),
+            None,
+            Some((Item::MoveUp, false)),
+            Some((Item::Close, true)),
+        ];
+        assert_eq!(next_usable(&entries, None, 1), Some(0));
+        assert_eq!(next_usable(&entries, Some(0), 1), Some(3));
+        assert_eq!(next_usable(&entries, Some(3), 1), Some(0));
+        assert_eq!(next_usable(&entries, None, -1), Some(3));
+        assert_eq!(next_usable(&[None], None, 1), None);
     }
 }

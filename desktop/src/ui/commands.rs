@@ -27,9 +27,16 @@ impl Workspace {
         }
     }
 
+    // It starts where the active tab works, else in the default folder.
     pub(super) fn open_new_tab(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.new_tab_folder = None;
-        let dialog = NewTabDialog::new(&self.kennel.default_dir, &self.kennel.home, window, cx);
+        let start = self
+            .kennel
+            .tab()
+            .map(|t| t.spec.cwd.clone())
+            .filter(|cwd| cwd.is_dir())
+            .unwrap_or_else(|| self.kennel.default_dir.clone());
+        let dialog = NewTabDialog::new(&start, &self.kennel.home, window, cx);
         self.open_new_tab_dialog(dialog, window, cx);
     }
 
@@ -91,7 +98,7 @@ impl Workspace {
     ) {
         self.reload_agents(cx);
         dialog.program = self.default_program();
-        self.open_overlay(Overlay::NewTab(dialog), window, cx);
+        self.open_overlay(Overlay::NewTab(Box::new(dialog)), window, cx);
     }
 
     // The settings' choice, or claude's default when it names an agent
@@ -548,19 +555,45 @@ impl Workspace {
             self.open_settings(window, cx);
             return;
         }
+        // A folder list or a submenu closes before what holds it.
+        let inner = match &mut self.overlay {
+            Some(Overlay::NewTab(dialog)) => dialog.close_list(cx),
+            Some(Overlay::Menu(menu)) => menu.close_sub(),
+            _ => false,
+        };
+        if inner {
+            cx.notify();
+            return;
+        }
         self.close_overlay(window, cx);
     }
 
+    // Left: the confirm's safe answer, or out of a menu's submenu.
     pub(super) fn prev(&mut self, _: &Prev, _: &mut Window, cx: &mut Context<Workspace>) {
-        if let Some(Overlay::Confirm(dialog)) = &mut self.overlay {
-            dialog.focus_safe();
+        let changed = match &mut self.overlay {
+            Some(Overlay::Confirm(dialog)) => {
+                dialog.focus_safe();
+                true
+            }
+            Some(Overlay::Menu(menu)) => menu.close_sub(),
+            _ => false,
+        };
+        if changed {
             cx.notify();
         }
     }
 
+    // Right: the confirm's yes, or into "move to" in a menu.
     pub(super) fn next(&mut self, _: &Next, _: &mut Window, cx: &mut Context<Workspace>) {
-        if let Some(Overlay::Confirm(dialog)) = &mut self.overlay {
-            dialog.focus_yes();
+        let changed = match &mut self.overlay {
+            Some(Overlay::Confirm(dialog)) => {
+                dialog.focus_yes();
+                true
+            }
+            Some(Overlay::Menu(menu)) => menu.open_sub_on_key(&self.kennel, &self.branches),
+            _ => false,
+        };
+        if changed {
             cx.notify();
         }
     }

@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 
+use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::{Idle, Slept, Tab};
 use crate::procs::{self, Reading, Sample};
@@ -170,6 +171,7 @@ impl Workspace {
             self.idle_limit()
         };
         let mut slept = Vec::new();
+        let mut ids = Vec::new();
         for (id, quiet) in limit.map(|l| self.sleepy(l, cx)).unwrap_or_default() {
             let freed = self.kennel.by_id(id).and_then(|tab| self.memory(tab, cx));
             // Stopped here, not through Workspace::sleep: that moves focus to
@@ -186,10 +188,13 @@ impl Workspace {
                 };
                 tab.slept = Some(Slept { after, freed });
                 slept.push(freed);
+                ids.push(id);
             }
         }
-        if by_hand {
+        if by_hand && ids.is_empty() {
             self.toast(slept_toast(&slept), false, cx);
+        } else if by_hand {
+            self.notice(Note::Slept, slept_toast(&slept), Some(Act::Wake(ids)), cx);
         }
         // Branches change as rarely as memory does, and only matter on screen.
         if self.meter.visible && !by_hand {
@@ -242,7 +247,9 @@ fn slept_toast(freed: &[Option<u64>]) -> String {
     };
     let bytes: Option<u64> = freed.iter().copied().sum();
     match bytes {
-        Some(bytes) => format!("slept {tabs}, freed {}", procs::size(bytes)),
+        // Two sentences, so the toast leads with what happened and the
+        // freed memory follows under it instead of wrapping on its own.
+        Some(bytes) => format!("slept {tabs}. freed {}", procs::size(bytes)),
         None => format!("slept {tabs}"),
     }
 }
@@ -257,11 +264,11 @@ mod tests {
         assert_eq!(slept_toast(&[]), "no idle tabs to sleep");
         assert_eq!(
             slept_toast(&[Some(812 * MB)]),
-            "slept 1 idle tab, freed 810 MB"
+            "slept 1 idle tab. freed 810 MB"
         );
         assert_eq!(
             slept_toast(&[Some(812 * MB), Some(1600 * MB)]),
-            "slept 2 idle tabs, freed 2.4 GB"
+            "slept 2 idle tabs. freed 2.4 GB"
         );
         assert_eq!(slept_toast(&[Some(812 * MB), None]), "slept 2 idle tabs");
     }

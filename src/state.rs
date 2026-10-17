@@ -119,16 +119,22 @@ fn parse(text: &str) -> Result<State, String> {
     })
 }
 
+// The warning leads with the file's name and says why after a colon, so
+// the desktop app shows the name as the toast's heading; where the file went
+// says the rest of its path.
 pub(crate) fn quarantine(path: &Path, reason: &str) -> String {
     let bad = bad_path(path);
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into(),
+    );
     match fs::rename(path, &bad) {
         Ok(()) => format!(
-            "could not load {} ({reason}), moved it to {}",
-            path.display(),
+            "could not load {name}: {reason}. moved it to {}",
             bad.display()
         ),
         Err(err) => format!(
-            "could not load {} ({reason}) or move it aside ({err})",
+            "could not load {}: {reason}. could not move it aside either ({err})",
             path.display()
         ),
     }

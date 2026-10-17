@@ -140,8 +140,9 @@ fn split_keys(combo: &str) -> Vec<&str> {
     }
 }
 
-// One key inside a cap: arrows are drawn, never typed as glyphs.
-fn key_face(key: &str) -> AnyElement {
+// One key inside a cap: arrows are drawn, never typed as glyphs. An svg
+// takes no color from its parent, so the cap's text color is passed in.
+fn key_face(key: &str, color: Hsla) -> AnyElement {
     let arrow = match key {
         "up" => Some("icons/arrow-up.svg"),
         "down" => Some("icons/arrow-down.svg"),
@@ -150,11 +151,11 @@ fn key_face(key: &str) -> AnyElement {
         _ => None,
     };
     match arrow {
-        // currentColor, so it takes the cap's text color.
         Some(path) => svg()
             .path(path)
             .size(px(10.))
             .flex_none()
+            .text_color(color)
             .into_any_element(),
         None => key.to_string().into_any_element(),
     }
@@ -174,7 +175,7 @@ fn cap(combo: &str, border: Option<Hsla>, fill: Option<Hsla>, text: Hsla) -> Div
         .when_some(fill, |el, fill| el.bg(fill))
         .typ(Type::MonoSmall)
         .text_color(text)
-        .children(split_keys(combo).into_iter().map(key_face))
+        .children(split_keys(combo).into_iter().map(|key| key_face(key, text)))
 }
 
 // "alt+shift+k" draws one cap reading alt shift k.
@@ -185,6 +186,12 @@ pub fn keycap(combo: &str, t: &Tokens) -> Div {
         Some(t.text_primary.opacity(0.05)),
         t.text_secondary,
     )
+}
+
+// The keycap of something that can't be used now: no face, dimmed like its
+// label.
+pub fn keycap_disabled(combo: &str, t: &Tokens) -> Div {
+    cap(combo, None, None, t.text_disabled)
 }
 
 // The same as keycap; most call sites read better as keys.

@@ -155,8 +155,8 @@ impl Workspace {
         let skipped = view.update(cx, |view, cx| view.paste_paths(paths, cx));
         if skipped > 0 {
             let text = match skipped {
-                1 => "Left out a file whose name has control characters".to_string(),
-                n => format!("Left out {n} files whose names have control characters"),
+                1 => "left out a file whose name has control characters".to_string(),
+                n => format!("left out {n} files whose names have control characters"),
             };
             self.toast(text, false, cx);
         }
