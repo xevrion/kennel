@@ -213,7 +213,15 @@ impl Workspace {
                     }
                 }
             }
-            Some(Act::Inbox) if self.overlay.is_none() => self.open_inbox(window, cx),
+            // A click always answers: whatever else is open gives way.
+            Some(Act::Inbox)
+                if !matches!(self.overlay, Some(super::workspace::Overlay::Inbox(_))) =>
+            {
+                if self.overlay.is_some() {
+                    self.close_overlay(window, cx);
+                }
+                self.open_inbox(window, cx);
+            }
             Some(Act::Inbox) | None => {}
         }
     }
