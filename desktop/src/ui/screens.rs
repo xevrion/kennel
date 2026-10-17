@@ -5,7 +5,9 @@
 // then on the live terminal is the truth, and a crash leaves no stale one.
 // Closing the tab deletes it too, and files no tab names go at start.
 
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui_kit::*;
 use kennel::still;
@@ -19,6 +21,9 @@ use crate::terminal;
 const CACHED: usize = 8;
 // How much of the screen shows through behind a sleeping tab's card.
 const DIM: f32 = 0.38;
+// How long quitting waits for screens still being written. Each is a few
+// hundred KB at most, so this is only for a disk that hangs.
+const QUIT_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub struct Screens {
@@ -27,6 +32,10 @@ pub struct Screens {
     reading: Vec<String>,
     // Files that could not be read, so they are not tried on every frame.
     missing: Vec<String>,
+    // The last write or delete of each file, which the next one waits for:
+    // a sleep and a quick wake must land in that order. Quitting waits for
+    // all of them. One per tab at most, so they are never cleared.
+    writes: HashMap<String, Task<()>>,
 }
 
 impl Screens {
@@ -56,24 +65,35 @@ impl Workspace {
     // Just before a running tab stops to sleep: keeps what it shows, in
     // memory for its card at once, and on disk off the UI thread.
     pub(super) fn keep_screen(&mut self, id: u64, cx: &mut Context<Workspace>) {
-        let Some((name, bytes)) = self.capture_screen(id, cx) else {
+        let Some((name, bytes, fresh)) = self.capture_screen(id, cx) else {
             return;
         };
+        if fresh {
+            self.save(cx);
+        }
         if let Some(screen) = still::restore(&bytes) {
             self.screens.put(name.clone(), screen);
         }
         let dir = self.kennel.state_dir().to_path_buf();
-        cx.background_spawn(async move {
-            if let Err(err) = still::save(&dir, &name, &bytes) {
+        let file = name.clone();
+        self.after_writes(name, cx, move || {
+            if let Err(err) = still::save(&dir, &file, &bytes) {
                 eprintln!("kennel-desktop: could not keep a tab's screen: {err}");
             }
-        })
-        .detach();
+        });
     }
 
     // On the way out every running tab sleeps, so each keeps its screen,
-    // written before kennel goes.
+    // written before kennel goes, after the writes already on their way.
     pub(super) fn keep_all_screens(&mut self, cx: &mut Context<Workspace>) {
+        let pending: Vec<Task<()>> = self.screens.writes.drain().map(|(_, t)| t).collect();
+        let _ = cx
+            .foreground_executor()
+            .block_with_timeout(QUIT_WAIT, async move {
+                for write in pending {
+                    write.await;
+                }
+            });
         let running: Vec<u64> = (self.kennel.tabs.iter())
             .filter(|t| t.running())
             .map(|t| t.id)
@@ -81,11 +101,8 @@ impl Workspace {
         let dir = self.kennel.state_dir().to_path_buf();
         let mut named = false;
         for id in running {
-            named |= self
-                .kennel
-                .by_id(id)
-                .is_some_and(|t| t.spec.screen.is_none());
-            if let Some((name, bytes)) = self.capture_screen(id, cx) {
+            if let Some((name, bytes, fresh)) = self.capture_screen(id, cx) {
+                named |= fresh;
                 let _ = still::save(&dir, &name, &bytes);
             }
         }
@@ -94,24 +111,41 @@ impl Workspace {
         }
     }
 
-    // The tab's screen as a file's contents, under the name its tab keeps
-    // it by; a tab keeping its first one gets a name, saved in tabs.json.
+    // A running tab's screen as a file's contents, under the name its tab
+    // keeps it by, and whether that name is new: a tab keeping its first
+    // screen gets one, which the caller saves in tabs.json.
     fn capture_screen(
         &mut self,
         id: u64,
         cx: &mut Context<Workspace>,
-    ) -> Option<(String, Vec<u8>)> {
+    ) -> Option<(String, Vec<u8>, bool)> {
         if !self.prefs.keep_screens {
             return None;
         }
-        let bytes = self.kennel.by_id(id)?.view()?.read(cx).still();
+        let tab = self.kennel.by_id(id).filter(|t| t.running())?;
+        let bytes = tab.view()?.read(cx).still();
         let tab = self.kennel.by_id_mut(id)?;
         let fresh = tab.spec.screen.is_none();
         let name = tab.spec.screen.get_or_insert_with(still::new_name).clone();
-        if fresh {
-            self.save(cx);
-        }
-        Some((name, bytes))
+        Some((name, bytes, fresh))
+    }
+
+    // Runs a write or delete of a screen file off the UI thread, once the
+    // one before it on that file is done.
+    fn after_writes(
+        &mut self,
+        name: String,
+        cx: &mut Context<Workspace>,
+        work: impl FnOnce() + Send + 'static,
+    ) {
+        let before = self.screens.writes.remove(&name);
+        let task = cx.background_spawn(async move {
+            if let Some(before) = before {
+                before.await;
+            }
+            work();
+        });
+        self.screens.writes.insert(name, task);
     }
 
     // A tab starting again: its saved screen is out of date.
@@ -134,8 +168,8 @@ impl Workspace {
     fn delete_screen(&mut self, name: String, cx: &mut Context<Workspace>) {
         self.screens.forget(&name);
         let dir = self.kennel.state_dir().to_path_buf();
-        cx.background_spawn(async move { still::remove(&dir, &name) })
-            .detach();
+        let file = name.clone();
+        self.after_writes(name, cx, move || still::remove(&dir, &file));
     }
 
     // At start: files no tab names any more, from tabs closed while kennel
