@@ -40,8 +40,8 @@ kennel with that tab. It runs claude, codex or a shell (default: what the
 settings page picked), named NAME in the sidebar.
 
 Closing the window leaves running tabs running (a switch in settings); open
-kennel again to see them, alt+q to quit. Tabs are shared with the kennel TUI,
-so only one of them runs at a time.";
+kennel again to see them, alt+q or ctrl+shift+q to quit. Tabs are shared with
+the kennel TUI, so only one of them runs at a time.";
 
 // What the command line asks for.
 #[derive(Debug, Default, PartialEq)]
