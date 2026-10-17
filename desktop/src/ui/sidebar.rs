@@ -42,7 +42,9 @@ const ASLEEP: Pixels = px(24.);
 pub const FOOTER: Pixels = px(44.);
 // The jump field shows its keys only from this sidebar width on; narrower,
 // they move to its tooltip so the words never get cut.
-const JUMP_KEYS_FROM: Pixels = px(300.);
+const JUMP_KEYS_FROM: Pixels = px(310.);
+// Below this the header has room for the awake count's number only.
+const AWAKE_WORD_FROM: Pixels = px(232.);
 
 // The divider's drag payload; the root view resizes the sidebar as it moves.
 pub struct ResizeSidebar;
@@ -481,7 +483,9 @@ impl Workspace {
                             }
                         }))
                         .child(div().typ(Type::Mono).child(awake.to_string()))
-                        .child("awake"),
+                        .when(self.sidebar.width >= AWAKE_WORD_FROM, |el| {
+                            el.child("awake")
+                        }),
                 )
             })
             .child(div().flex_1())
