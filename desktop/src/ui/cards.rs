@@ -3,25 +3,38 @@ use std::time::{Instant, SystemTime};
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::paths::tilde;
+use kennel::paths::{expand_home, tilde};
+use kennel::provider::Provider;
+use kennel::sessions::Session;
 use kennel::text::age;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, Tone, accent_bar, badge, button, hint, icon, key_button, middle, row,
+    Kind, TOOLTIP_DELAY, Tone, accent_bar, badge, hint, icon, key_button, middle, row,
     section_label, start, tooltip,
 };
 use super::marks::{self, Shape};
-use super::style::{H_LIST_ROW, R_LG, R_MD, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt};
+use super::style::{
+    H_LIST_ROW, R_LG, R_MD, S2, S4, S6, S8, S10, S12, S16, S24, S32, Type, TypeExt,
+};
 use super::theme::{self, Elevation, MONO_12, Tokens};
 use super::workspace::{SidebarMode, Workspace};
-use crate::actions::WakeTab;
-use crate::app::{Confirm, Status};
+use crate::actions::{RetryTab, WakeTab};
+use crate::app::{Confirm, Status, Tab};
 use crate::procs;
 
 // The card's width, its narrowest, and the welcome column's.
 const CARD: f32 = 480.;
 const CARD_MIN: f32 = 320.;
 const WELCOME: f32 = 440.;
+// Their heights, near enough for the pane to place them before layout: the
+// welcome from its mark to a full recent list, a card, and what the last
+// output's well adds: its gap and padding, then a line at a time.
+pub(super) const WELCOME_HEIGHT: f32 = 520.;
+const CARD_HEIGHT: f32 = 180.;
+const CARD_WELL: f32 = 42.;
+const CARD_LINE: f32 = 16.;
+// The status glyph and its gap, which the card's meta line hangs under.
+const GLYPH: f32 = 8.;
 // How many sessions the welcome offers to reopen.
 const RECENT: usize = 5;
 // How far each of the welcome's chunks rises into place the first time.
@@ -32,6 +45,8 @@ const LAST_LINES: usize = 8;
 const AGE: f32 = 40.;
 
 const MARK: &[u8] = include_bytes!("../../assets/kennel.svg");
+// The mark's size on the welcome.
+const MARK_SIZE: f32 = 40.;
 
 // What the welcome keeps while it shows: which agents are installed, the
 // recent session the arrow keys are on, and whether its entrance played.
@@ -42,6 +57,20 @@ pub struct Welcome {
     checking: bool,
     selected: Option<usize>,
     played: bool,
+    // A frame went by before the recent sessions were known, so they fade
+    // in when they come.
+    waited: bool,
+}
+
+impl Welcome {
+    // Only a window that opens with no tabs plays the entrance; closing
+    // the last tab with alt+w lands the welcome at once.
+    pub fn new(has_tabs: bool) -> Welcome {
+        Welcome {
+            played: has_tabs,
+            ..Welcome::default()
+        }
+    }
 }
 
 impl Workspace {
@@ -65,7 +94,7 @@ impl Workspace {
         let action = match &tab.status {
             Status::Exited { .. } if fresh => "start again",
             Status::Exited { .. } => "resume",
-            Status::Failed(_) => "try again",
+            Status::Failed(_) => "retry",
             _ => "wake",
         };
         let state = match &tab.status {
@@ -88,20 +117,27 @@ impl Workspace {
             Status::Failed(message) => Some(failure(message, &t)),
             _ => None,
         };
-        let wake = key_button("card-wake", action, "enter", Kind::Primary, &t)
+        // A retry can only fail while the program is missing, so then
+        // setting up agents is the filled button and takes enter.
+        let (kind, key) = match missing {
+            Some(_) => (Kind::Secondary, "alt+r"),
+            None => (Kind::Primary, "enter"),
+        };
+        let wake = key_button("card-wake", action, key, kind, &t)
             .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)));
         let close = key_button("card-close", "close tab", "alt+w", Kind::Ghost, &t)
             .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
         let setup = missing.is_some().then(|| {
-            button("card-agents", "set up agents", Kind::Secondary, &t)
+            key_button("card-agents", "set up agents", "enter", Kind::Primary, &t)
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
         });
         // The meta line's room for the path, from average advances: the
-        // program, the state and their separators take the rest.
+        // glyph's hang, the program, the state and their separators take
+        // the rest.
         let program = tab.spec.label().to_string();
         let path = tilde(&tab.spec.cwd, &self.kennel.home);
         let words = program.len() + state.0.len() + 6;
-        let path_room = width - px(2. * S24) - px(6.5 * words as f32);
+        let path_room = width - px(2. * S24 + GLYPH + S8) - px(6.5 * words as f32);
         let path_chars = (path_room / px(MONO_12)).floor().max(8.) as usize;
         let shown = start(&path, path_chars);
         let shortened = shown != path;
@@ -132,16 +168,17 @@ impl Workspace {
                             .child(tab.name()),
                     ),
             )
+            // Hung under the name, past the glyph.
             .child(
                 div()
                     .id("card-meta")
                     .mt(px(S4))
+                    .pl(px(GLYPH + S8))
                     .flex()
                     .items_center()
                     .gap(px(S6))
                     .typ(Type::Small)
                     .text_color(t.text_muted)
-                    .child(marks::tab(&tab.spec, &self.kennel.agents, t.text_muted))
                     .child(program)
                     .child(dot())
                     .child(
@@ -179,16 +216,45 @@ impl Workspace {
                     .flex()
                     .flex_wrap()
                     .gap(px(S8))
-                    .child(wake)
                     .children(setup)
+                    .child(wake)
                     .child(close),
             )
             .into_any_element()
     }
 
+    // Enter does what the card's filled button does: for a program that
+    // isn't installed that is setting up agents, and alt+r retries anyway.
+    // Otherwise enter goes on to wake the tab.
+    pub(super) fn card_keys(
+        &self,
+        el: Stateful<Div>,
+        cx: &mut Context<Workspace>,
+    ) -> Stateful<Div> {
+        el.on_action(cx.listener(|this, _: &WakeTab, window, cx| {
+            let missing = this.kennel.tab().is_some_and(|tab| match &tab.status {
+                Status::Failed(message) => missing_program(message).is_some(),
+                _ => false,
+            });
+            if !missing {
+                cx.propagate();
+            } else if this.overlay.is_none() {
+                this.open_settings(window, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &RetryTab, window, cx| {
+            let idle = this.overlay.is_none();
+            if let Some(id) = this.kennel.tab().map(|t| t.id).filter(|_| idle) {
+                this.wake(id, window, cx);
+            }
+        }))
+    }
+
     // The window with no tabs: what kennel is, whether it can find your
-    // agents, the two ways in, the sessions you could pick up again, and the
-    // keys that do all of it. Its first showing arrives in three steps.
+    // agents, the two ways in with the key to all the others, and the
+    // sessions you could pick up again. Its first showing arrives in three
+    // steps. What comes back later from the disk only fills in or adds
+    // below, so nothing above it moves.
     pub(super) fn render_empty(
         &mut self,
         mode: SidebarMode,
@@ -197,6 +263,18 @@ impl Workspace {
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         self.prepare_welcome(window, cx);
+        let width = px(WELCOME).min(self.pane_width(mode, window) - px(2. * S24));
+        let recent = self.render_recent(width, &t, cx);
+        // A list the welcome's first frame already has arrives with its
+        // chunk; one the scan brings later fades in by itself.
+        if recent.is_some() && !self.fx.recent.shown() {
+            let snap = self.calm(cx) || !self.welcome.waited;
+            self.fx.recent.show(snap);
+            window.request_animation_frame();
+        } else if recent.is_none() {
+            self.welcome.waited = true;
+        }
+        let recent = recent.map(|list| list.opacity(self.fx.recent.opacity()));
         let now = Instant::now();
         let chunk = |index: u32, el: Div| {
             let (opacity, below) = self.fx.welcome_chunk(index, WELCOME_RISE, now);
@@ -218,13 +296,11 @@ impl Workspace {
                     this.open_picker(window, cx);
                 }
             }));
-        let width = px(WELCOME).min(self.pane_width(mode, window) - px(2. * S24));
-        let recent = self.render_recent(width, &t, cx);
         let header = div()
             .flex()
             .flex_col()
             .items_center()
-            .child(img(mark()).size(px(40.)).flex_none())
+            .child(img(mark()).size(px(MARK_SIZE)).flex_none())
             .child(
                 div()
                     .mt(px(S12))
@@ -239,24 +315,31 @@ impl Workspace {
                     .text_color(t.text_muted)
                     .child("a quiet home for your coding agents"),
             )
-            .child(div().mt(px(S24)).flex().gap(px(S8)).children(agents));
-        let buttons = div()
+            // Held in place, unseen, while the check runs.
+            .child(
+                div()
+                    .mt(px(S24))
+                    .flex()
+                    .gap(px(S8))
+                    .when(found.is_none(), |el| el.opacity(0.))
+                    .children(agents),
+            );
+        // The buttons carry their own keys; the hint is for the rest.
+        let actions = div()
             .mt(px(S24))
             .flex()
-            .flex_wrap()
-            .justify_center()
-            .gap(px(S8))
-            .child(new)
-            .child(open);
-        let primer = div()
-            .mt(px(S24))
-            .flex()
-            .flex_wrap()
-            .justify_center()
-            .gap(px(S16))
-            .child(hint("alt+n", "new tab", &t))
-            .child(hint("alt+g", "sessions", &t))
-            .child(hint("alt+/", "all keys", &t));
+            .flex_col()
+            .items_center()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_center()
+                    .gap(px(S8))
+                    .child(new)
+                    .child(open),
+            )
+            .child(div().mt(px(S16)).child(hint("alt+/", "all keys", &t)));
         div()
             .flex()
             .flex_col()
@@ -264,17 +347,8 @@ impl Workspace {
             .items_center()
             .w(width)
             .child(chunk(0, header))
-            .child(chunk(1, buttons))
-            .child(chunk(
-                2,
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .w_full()
-                    .children(recent)
-                    .child(primer),
-            ))
+            .child(chunk(1, actions))
+            .child(chunk(2, div().w_full().children(recent)))
             .into_any_element()
     }
 
@@ -290,11 +364,16 @@ impl Workspace {
         }
         if self.welcome.agents.is_none() && !self.welcome.checking {
             self.welcome.checking = true;
+            // The commands the agents are set up with, which may be paths.
+            let commands = ["claude", "codex"].map(|name| {
+                let command = self.kennel.agent(name).map_or(name, |a| a.command.as_str());
+                expand_home(command, &self.kennel.home)
+                    .to_string_lossy()
+                    .into_owned()
+            });
             cx.spawn(async move |this, cx| {
                 let found = cx
-                    .background_spawn(async {
-                        [procs::installed("claude"), procs::installed("codex")]
-                    })
+                    .background_spawn(async move { commands.map(|c| procs::installed(&c)) })
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     this.welcome.agents = Some(found);
@@ -309,16 +388,37 @@ impl Workspace {
         }
     }
 
-    // Up to RECENT sessions, newest first, once the scan is back; rows like
-    // the picker's. Nothing at all while it runs or when there are none.
+    // The sessions the welcome offers, newest first. None until both the
+    // scan and the agent check are back, so the list arrives once, whole;
+    // and none for an agent that isn't installed, which could only fail to
+    // start.
+    fn recent(&self) -> Vec<&Session> {
+        let (Some(found), Some(list)) = (self.welcome.agents, self.sessions.as_deref()) else {
+            return Vec::new();
+        };
+        list.iter()
+            .filter(|session| match session.provider {
+                Provider::Claude => found[0],
+                Provider::Codex => found[1],
+                Provider::Shell => true,
+            })
+            .take(RECENT)
+            .collect()
+    }
+
+    // The recent sessions in rows like the picker's. Nothing at all while
+    // they aren't known or when there are none.
     fn render_recent(&self, width: Pixels, t: &Tokens, cx: &mut Context<Workspace>) -> Option<Div> {
-        let list = self.sessions.as_deref().filter(|list| !list.is_empty())?;
+        let list = self.recent();
+        if list.is_empty() {
+            return None;
+        }
         let now = SystemTime::now();
         // Title and path share what the list's padding and border, the
         // mark, the gaps and the age leave.
         let text = width - px(2. * (S6 + 1.) + 2. * S12 + 14. + 3. * S10 + AGE);
         let path_chars = ((text * 0.45) / px(MONO_12)).floor().max(6.) as usize;
-        let rows = list.iter().take(RECENT).enumerate().map(|(i, session)| {
+        let rows = list.into_iter().enumerate().map(|(i, session)| {
             let selected = self.welcome.selected == Some(i);
             let path = tilde(&session.cwd, &self.kennel.home);
             row(("recent", i), selected, t)
@@ -359,7 +459,7 @@ impl Workspace {
         // rows' corners sit concentric inside it.
         Some(
             div()
-                .mt(px(S24))
+                .mt(px(S32))
                 .flex()
                 .flex_col()
                 .w_full()
@@ -375,16 +475,10 @@ impl Workspace {
         )
     }
 
-    fn recent_count(&self) -> usize {
-        self.sessions
-            .as_ref()
-            .map_or(0, |list| list.len().min(RECENT))
-    }
-
     // A recent session from the welcome opens like one from the picker: in
     // its tab if it has one, after asking if another terminal may have it.
     fn open_recent(&mut self, index: usize, window: &mut Window, cx: &mut Context<Workspace>) {
-        let Some(session) = self.sessions.as_ref().and_then(|l| l.get(index)).cloned() else {
+        let Some(session) = self.recent().get(index).map(|s| (*s).clone()) else {
             return;
         };
         self.welcome.selected = None;
@@ -403,7 +497,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
         el.on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-            let count = this.recent_count();
+            let count = this.recent().len();
             let step: isize = match e.keystroke.key.as_str() {
                 "down" => 1,
                 "up" => -1,
@@ -429,11 +523,22 @@ impl Workspace {
     }
 }
 
-// kennel's own mark, drawn in its own colors.
+// kennel's own mark, drawn in its own colors. An SVG image is rasterized at
+// its own size, 512 px for this file, and scaled down without smoothing, so
+// it is given twice the size it is drawn at: sharp on a HiDPI screen, an
+// even halving on any other.
 fn mark() -> Arc<Image> {
     static IMAGE: OnceLock<Arc<Image>> = OnceLock::new();
     IMAGE
-        .get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Svg, MARK.to_vec())))
+        .get_or_init(|| {
+            let raster = 2. * MARK_SIZE;
+            let svg = String::from_utf8_lossy(MARK).replacen(
+                "<svg ",
+                &format!("<svg width=\"{raster}\" height=\"{raster}\" "),
+                1,
+            );
+            Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()))
+        })
         .clone()
 }
 
@@ -452,14 +557,15 @@ fn agent_badge(name: &'static str, found: Option<bool>, t: &Tokens) -> Div {
 }
 
 // The program a failed start could not find, from its message.
-fn missing_program(message: &str) -> Option<&str> {
+pub(super) fn missing_program(message: &str) -> Option<&str> {
     message
         .split_once(" isn't on your PATH")
         .map(|(program, _)| program)
 }
 
 // Why a start failed. A missing program is set in mono, at the head of its
-// own short sentence, with what to do about it on the line below.
+// own short sentence, with what to do about it on the line below. Enter
+// sets up agents on this card, so that line sends you to retry instead.
 fn failure(message: &str, t: &Tokens) -> AnyElement {
     let text = div().typ(Type::Small).text_color(t.text_secondary);
     let Some(program) = missing_program(message) else {
@@ -467,6 +573,7 @@ fn failure(message: &str, t: &Tokens) -> AnyElement {
     };
     let rest = &message[program.len()..];
     let (first, then) = rest.split_once(". ").unwrap_or((rest, ""));
+    let then = then.replace("then press enter", "then retry");
     text.flex()
         .flex_col()
         .gap(px(S2))
@@ -482,12 +589,29 @@ fn failure(message: &str, t: &Tokens) -> AnyElement {
                 )
                 .child(format!("{first}.")),
         )
-        .when(!then.is_empty(), |el| el.child(then.to_string()))
+        .when(!then.is_empty(), |el| el.child(then))
         .into_any_element()
 }
 
+// How tall a tab's card stands, near enough to place it before layout.
+pub(super) fn card_height(tab: &Tab) -> f32 {
+    let lines = match &tab.status {
+        Status::Exited { last_lines, .. } => {
+            let said = last_lines.iter().filter(|l| !l.trim().is_empty()).count();
+            said.min(LAST_LINES)
+        }
+        _ => 0,
+    };
+    match lines {
+        0 => CARD_HEIGHT,
+        n => CARD_HEIGHT + CARD_WELL + CARD_LINE * n as f32,
+    }
+}
+
 // The last lines a program printed before it exited, in an inset well. A
-// program quit on purpose with nothing to say gets no well.
+// program quit on purpose with nothing to say gets no well. Its hairline
+// keeps it from melting into the card in light themes, where the inset
+// tone sits close to the card's own.
 fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
     let lines: Vec<&String> = last_lines.iter().filter(|l| !l.trim().is_empty()).collect();
     if lines.is_empty() {
@@ -501,6 +625,8 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
             .p(px(S12))
             .rounded(px(R_MD))
             .bg(t.bg_inset)
+            .border_1()
+            .border_color(t.divider)
             .typ(Type::Mono)
             .text_color(t.text_secondary)
             .children(

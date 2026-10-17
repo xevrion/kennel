@@ -4,6 +4,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
 
+use super::cards::{WELCOME_HEIGHT, card_height, missing_program};
 use super::controls::{
     TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, icon, icon_button, popover_surface, start, tooltip,
 };
@@ -43,12 +44,19 @@ impl Workspace {
         let body = match self.kennel.tab().and_then(Tab::view).cloned() {
             Some(view) => self.render_terminal(view, &t),
             None => {
-                let empty = self.kennel.tab().is_none();
                 let height = window.viewport_size().height - HEADER;
-                let (content, top) = match empty {
-                    false => (self.render_card(mode, window, cx), CARD_TOP),
-                    true => (self.render_empty(mode, window, cx), WELCOME_TOP),
+                let (content, share, tall) = match self.kennel.tab().map(card_height) {
+                    Some(tall) => (self.render_card(mode, window, cx), CARD_TOP, tall),
+                    None => (
+                        self.render_empty(mode, window, cx),
+                        WELCOME_TOP,
+                        WELCOME_HEIGHT,
+                    ),
                 };
+                // On a short pane the share would push the end out of
+                // sight: then it sits in the middle, or at the top.
+                let top = (height * share).min(((height - px(tall)) / 2.).max(px(S24)));
+                let empty = self.kennel.tab().is_none();
                 div()
                     .id("card")
                     .key_context(CARD)
@@ -58,10 +66,13 @@ impl Workspace {
                     .flex_col()
                     .items_center()
                     .overflow_y_scroll()
-                    .pt(height * top)
+                    .pt(top)
                     .pb(px(S24))
                     .px(px(S24))
-                    .when(empty, |el| self.welcome_keys(el, cx))
+                    .map(|el| match empty {
+                        true => self.welcome_keys(el, cx),
+                        false => self.card_keys(el, cx),
+                    })
                     .child(content)
                     .into_any_element()
             }
@@ -228,8 +239,13 @@ impl Workspace {
                 .tooltip(tooltip("sleep", Some("alt+z")))
                 .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx)))
         } else {
+            // Over a card for a missing program enter sets up agents.
+            let key = match &tab.status {
+                Status::Failed(message) if missing_program(message).is_some() => "alt+r",
+                _ => "enter",
+            };
             icon_button("pane-wake", IconName::Play.path(), t)
-                .tooltip(tooltip("wake", Some("enter")))
+                .tooltip(tooltip("wake", Some(key)))
                 .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)))
         };
         let more = icon_button("pane-more", IconName::Ellipsis.path(), t)
@@ -285,7 +301,8 @@ impl Workspace {
 
 // How a tab's state reads in the header, if it says anything: a healthy shell
 // says nothing, an idle agent only shows its dot, and every other state says
-// its name, in the color of its news.
+// its name, in the color of its news. Over a card, which says it already,
+// the header keeps only the glyph.
 enum Says {
     Nothing,
     Dot,
@@ -293,6 +310,9 @@ enum Says {
 }
 
 fn says(tab: &Tab, t: &Tokens) -> Says {
+    if tab.view().is_none() {
+        return Says::Dot;
+    }
     match (Shape::of(tab), &tab.status) {
         (_, Status::Failed(_)) => Says::Word("couldn't start", t.danger_text),
         (Shape::Running, _) if tab.spec.is_shell() => Says::Nothing,
@@ -322,8 +342,8 @@ fn tab_heading(
     let name_width = (px(UI_13) * name.chars().count() as f32).min(NAME_MAX);
     let says_width = match &says {
         Says::Nothing => px(0.),
-        Says::Dot => px(10. + S8),
-        Says::Word(word, _) => px(10. + S6 + 6.5 * word.len() as f32 + S8),
+        Says::Dot => px(10. + S8 + S4),
+        Says::Word(word, _) => px(10. + S6 + 6.5 * word.len() as f32 + S8 + S4),
     };
     let memory_width = memory
         .as_ref()
@@ -345,11 +365,11 @@ fn tab_heading(
         ),
     };
     let label = Shape::describe(tab);
-    div()
+    // Name and path in sans and mono, on one baseline.
+    let place = div()
         .flex()
-        .flex_1()
         .min_w_0()
-        .items_center()
+        .items_baseline()
         .gap(px(S8))
         .child(
             div()
@@ -373,15 +393,25 @@ fn tab_heading(
                     el.tooltip(tooltip(path.clone(), None))
                         .tooltip_show_delay(TOOLTIP_DELAY)
                 }),
-        )
+        );
+    div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .gap(px(S8))
+        .child(place)
         .when_some(status, |el, status| {
             let tip = match usage {
                 Some(usage) => format!("{label} · {usage}"),
                 None => label.to_string(),
             };
+            // A little further off than the gap, so the status doesn't
+            // read as the end of the path.
             el.child(
                 status
                     .id("pane-status")
+                    .ml(px(S4))
                     .flex()
                     .flex_none()
                     .items_center()

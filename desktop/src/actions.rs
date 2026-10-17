@@ -8,7 +8,8 @@ use gpui_kit::{Action, App, KeyBinding};
 // function keys, which htop and mc use in shell tabs.
 pub const CONTEXT: &str = "Kennel";
 // A sleeping, exited or failed tab's card. Enter only wakes from there, never
-// while a terminal has focus.
+// while a terminal has focus, and alt+r, which claude and codex use, is free
+// there to try a failed start again.
 pub const CARD: &str = "Card";
 // Dialogs, the palette, the context menu and the inline rename.
 pub const OVERLAY: &str = "Overlay";
@@ -36,6 +37,7 @@ gpui_kit::actions!(
         SleepTab,
         SleepIdle,
         WakeTab,
+        RetryTab,
         CloseTab,
         ToggleSidebar,
         HideSleeping,
@@ -117,7 +119,10 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-0", ZoomReset, root),
     ]);
     cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), SelectTab(n - 1), root)));
-    cx.bind_keys([KeyBinding::new("enter", WakeTab, Some(CARD))]);
+    cx.bind_keys([
+        KeyBinding::new("enter", WakeTab, Some(CARD)),
+        KeyBinding::new("alt-r", RetryTab, Some(CARD)),
+    ]);
 
     let overlay = Some(OVERLAY);
     cx.bind_keys([

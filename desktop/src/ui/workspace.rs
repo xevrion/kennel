@@ -153,6 +153,7 @@ impl Workspace {
         let closed = cx.on_window_closed(move |cx, id| {
             let _ = entity.update(cx, |this, cx| this.window_closed(id, cx));
         });
+        let welcome = Welcome::new(!kennel.tabs.is_empty());
         let mut workspace = Workspace {
             kennel,
             overlay: None,
@@ -163,7 +164,7 @@ impl Workspace {
             fx: Fx::new(),
             sessions: None,
             scanning: false,
-            welcome: Welcome::default(),
+            welcome,
             prefs,
             new_tab_folder: None,
             card_focus: cx.focus_handle(),
