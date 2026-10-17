@@ -6,6 +6,7 @@ use gpui_kit::*;
 use kennel::sessions::Session;
 
 use super::branches::Branches;
+use super::cards::Welcome;
 use super::confirm::ConfirmDialog;
 use super::forms::{AgentForm, EnvForm};
 use super::fx::Fx;
@@ -66,6 +67,8 @@ pub struct Workspace {
     pub(super) fx: Fx,
     pub(super) sessions: Option<Vec<Session>>,
     pub(super) scanning: bool,
+    // The window with no tabs.
+    pub(super) welcome: Welcome,
     // The settings page's values; the sidebar width and window size live in
     // `sidebar` and `window_size` and join them when saved.
     pub(super) prefs: Prefs,
@@ -160,6 +163,7 @@ impl Workspace {
             fx: Fx::new(),
             sessions: None,
             scanning: false,
+            welcome: Welcome::default(),
             prefs,
             new_tab_folder: None,
             card_focus: cx.focus_handle(),

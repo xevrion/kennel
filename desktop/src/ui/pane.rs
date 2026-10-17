@@ -4,18 +4,30 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
 
-use super::controls::{TOOLTIP_DELAY, icon, icon_button, middle, tooltip};
+use super::controls::{
+    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, icon, icon_button, popover_surface, start, tooltip,
+};
 use super::marks::{self, Shape};
 use super::menu::Menu;
-use super::theme::{self, MONO, MONO_12, Tokens, UI_13};
+use super::style::{
+    H_ICON_BUTTON, H_PANE_HEADER, INSET_X, MEMORY_WORTH_SHOWING, R_SM, S4, S6, S8, S24, Type,
+    TypeExt,
+};
+use super::theme::{self, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::CARD;
-use crate::app::Tab;
+use crate::app::{Status, Tab};
 use crate::procs;
 use crate::terminal::TerminalView;
 
-const HEADER: Pixels = px(40.);
+const HEADER: Pixels = px(H_PANE_HEADER);
 const NAME_MAX: Pixels = px(360.);
+// An icon button with its hit area, as the header lays them out.
+const BUTTON: f32 = H_ICON_BUTTON + 4.;
+// Where a card's top sits, and the welcome's, as a share of the pane's height:
+// a little above the middle, where the eye lands first.
+const CARD_TOP: f32 = 0.28;
+const WELCOME_TOP: f32 = 0.24;
 
 impl Workspace {
     // `width` fixes the pane's width while the sidebar slides; otherwise it
@@ -31,9 +43,11 @@ impl Workspace {
         let body = match self.kennel.tab().and_then(Tab::view).cloned() {
             Some(view) => self.render_terminal(view, &t),
             None => {
-                let content = match self.kennel.tab() {
-                    Some(_) => self.render_card(mode, window, cx),
-                    None => self.render_empty(&t, cx),
+                let empty = self.kennel.tab().is_none();
+                let height = window.viewport_size().height - HEADER;
+                let (content, top) = match empty {
+                    false => (self.render_card(mode, window, cx), CARD_TOP),
+                    true => (self.render_empty(mode, window, cx), WELCOME_TOP),
                 };
                 div()
                     .id("card")
@@ -41,9 +55,13 @@ impl Workspace {
                     .track_focus(&self.card_focus)
                     .size_full()
                     .flex()
+                    .flex_col()
                     .items_center()
-                    .justify_center()
-                    .p(px(24.))
+                    .overflow_y_scroll()
+                    .pt(height * top)
+                    .pb(px(S24))
+                    .px(px(S24))
+                    .when(empty, |el| self.welcome_keys(el, cx))
                     .child(content)
                     .into_any_element()
             }
@@ -71,27 +89,50 @@ impl Workspace {
     }
 
     // Files dragged in from a file manager land anywhere on the pane of a
-    // running tab and are typed in as their paths. The pane says it takes
-    // them while they are over it; otherwise this layer is invisible and
-    // lets every click and key through to the terminal.
+    // running tab and are typed in as their paths. While they are over it
+    // the pane takes an accent ring and says what a drop does; otherwise
+    // this layer is invisible and lets every click and key through to the
+    // terminal.
     fn render_drop(
         &self,
         view: Entity<TerminalView>,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
-        let (accent, tint) = (t.accent, t.accent.opacity(0.06));
+        let (accent, tint) = (t.accent, t.accent_soft);
+        #[cfg(debug_assertions)]
+        let shown = super::demo::DROP_OVER.load(std::sync::atomic::Ordering::Relaxed);
+        #[cfg(not(debug_assertions))]
+        let shown = false;
         div()
+            .group("drop")
             .absolute()
-            .inset(px(6.))
-            .rounded(px(8.))
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(shown, |el| el.bg(tint).border(px(2.)).border_color(accent))
             .drag_over::<ExternalPaths>(move |s, _, _, _| {
-                s.bg(tint).border(px(1.5)).border_color(accent)
+                s.bg(tint).border(px(2.)).border_color(accent)
             })
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
                 this.paste_dropped(&view, paths.paths(), cx);
                 this.focus_active(window, cx);
             }))
+            .child(
+                popover_surface(t)
+                    .flex_row()
+                    .items_center()
+                    .gap(px(S8))
+                    .px(px(INSET_X))
+                    .py(px(S8))
+                    .opacity(if shown { 1. } else { 0. })
+                    .group_drag_over::<ExternalPaths>("drop", |s| s.opacity(1.))
+                    .typ(Type::Small)
+                    .text_color(t.text_primary)
+                    .child(icon("icons/file.svg", 16., t.accent_text))
+                    .child("drop to paste paths"),
+            )
     }
 
     pub(super) fn paste_dropped(
@@ -118,17 +159,22 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
         let csd = matches!(window.window_decorations(), Decorations::Client { .. });
+        let hidden = mode == SidebarMode::Hidden;
+        let tab = self.kennel.tab();
         div()
             .id("pane-header")
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(8.))
+            .gap(px(S8))
             .h(HEADER)
-            .px(px(12.))
-            .border_b_1()
-            .border_color(t.border_subtle)
-            .when(mode == SidebarMode::Hidden, |el| {
+            // The name lines up with the terminal's first column; a button
+            // before it carries its own inset.
+            .pl(px(if hidden { S6 } else { INSET_X }))
+            .pr(px(S8))
+            // With no tab the header is only a title bar over the welcome.
+            .when(tab.is_some(), |el| el.border_b_1().border_color(t.divider))
+            .when(hidden, |el| {
                 el.child(
                     icon_button("show-sidebar", IconName::PanelLeftOpen.path(), t)
                         .tooltip(tooltip("show sidebar", Some("alt+s")))
@@ -136,14 +182,22 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(true, cx))),
                 )
             })
-            .when_some(self.kennel.tab(), |el, tab| {
-                let width = self.pane_width(mode, window);
-                let memory = self.memory(tab, cx).map(procs::size);
+            .when_some(tab, |el, tab| {
+                // Everything but the heading: the buttons and, without
+                // server decorations, the window's own.
+                let taken = 2. * BUTTON
+                    + S4
+                    + if csd { 3. * 28. + 2. * S4 + S8 } else { 0. }
+                    + if hidden { BUTTON + S8 } else { 0. };
+                let room = self.pane_width(mode, window) - px(INSET_X + S8 + S8 + taken);
+                let memory = (self.memory(tab, cx))
+                    .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
+                    .map(procs::size);
                 let usage = self.tab_usage(tab);
-                el.child(tab_heading(tab, &self.kennel.home, width, memory, usage, t))
+                el.child(tab_heading(tab, &self.kennel.home, room, memory, usage, t))
                     .child(self.tab_buttons(tab, t, cx))
             })
-            .when(self.kennel.tab().is_none(), |el| el.child(div().flex_1()))
+            .when(tab.is_none(), |el| el.child(div().flex_1()))
             // Without server decorations the header doubles as the title bar.
             .when(csd, |el| {
                 el.window_control_area(WindowControlArea::Drag)
@@ -170,7 +224,7 @@ impl Workspace {
     fn tab_buttons(&self, tab: &Tab, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
         let id = tab.id;
         let toggle = if tab.running() {
-            icon_button("pane-sleep", IconName::Pause.path(), t)
+            icon_button("pane-sleep", "icons/moon.svg", t)
                 .tooltip(tooltip("sleep", Some("alt+z")))
                 .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx)))
         } else {
@@ -188,12 +242,12 @@ impl Workspace {
         div()
             .flex()
             .flex_none()
-            .gap(px(4.))
+            .gap(px(S4))
             .child(toggle.tooltip_show_delay(TOOLTIP_DELAY))
             .child(more)
     }
 
-    // The terminal draws its own scrollback marker.
+    // The terminal draws its own scrollback marker and scrollbar.
     fn render_terminal(&self, view: Entity<TerminalView>, t: &Tokens) -> AnyElement {
         let started = self
             .kennel
@@ -217,8 +271,9 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .gap(px(8.))
+                        .gap(px(S8))
                         .bg(t.bg_pane)
+                        .typ(Type::Small)
                         .text_color(t.text_muted)
                         .child(marks::spinner(t.text_muted))
                         .child(format!("starting {}", provider.unwrap_or_default())),
@@ -228,67 +283,120 @@ impl Workspace {
     }
 }
 
-// Name, path, status and memory on one line; the path gives way first,
-// shortened in the middle so the folder at its end stays readable. A claude
-// tab's context and cost (`usage`) only show when you hover its status.
+// How a tab's state reads in the header, if it says anything: a healthy shell
+// says nothing, an idle agent only shows its dot, and every other state says
+// its name, in the color of its news.
+enum Says {
+    Nothing,
+    Dot,
+    Word(&'static str, Hsla),
+}
+
+fn says(tab: &Tab, t: &Tokens) -> Says {
+    match (Shape::of(tab), &tab.status) {
+        (_, Status::Failed(_)) => Says::Word("couldn't start", t.danger_text),
+        (Shape::Running, _) if tab.spec.is_shell() => Says::Nothing,
+        (Shape::Running, _) => Says::Dot,
+        (Shape::Waiting, _) => Says::Word("waiting on you", t.warn_text),
+        (Shape::Exited, _) => Says::Word("exited", t.danger_text),
+        (shape, _) => Says::Word(shape.label(), t.text_secondary),
+    }
+}
+
+// Name, path, status and memory on one line, in `room`. The path gives way
+// first, shortened from its start so the folder at its end stays readable,
+// with the whole of it in a tooltip. A claude tab's context and cost
+// (`usage`) show when you hover its status.
 fn tab_heading(
     tab: &Tab,
     home: &std::path::Path,
-    pane: Pixels,
+    room: Pixels,
     memory: Option<String>,
     usage: Option<String>,
     t: &Tokens,
 ) -> Div {
-    let shape = Shape::of(tab);
     let name = tab.name();
+    let path = tilde(&tab.spec.cwd, home);
+    let says = says(tab, t);
+    // Widths estimated before layout, from average advances.
     let name_width = (px(UI_13) * name.chars().count() as f32).min(NAME_MAX);
+    let says_width = match &says {
+        Says::Nothing => px(0.),
+        Says::Dot => px(10. + S8),
+        Says::Word(word, _) => px(10. + S6 + 6.5 * word.len() as f32 + S8),
+    };
     let memory_width = memory
         .as_ref()
-        .map_or(px(0.), |m| px(UI_13) * (m.len() + 2) as f32 + px(6.));
-    let room = pane - px(24. + 56. + 140. + 16.) - name_width - memory_width;
-    let path_chars = (room / px(MONO_12)).floor().max(0.) as usize;
+        .map_or(px(0.), |m| px(MONO_12) * m.len() as f32 + px(S8));
+    let path_room = room - name_width - px(S8) - says_width - memory_width;
+    let path_chars = (path_room / px(MONO_12)).floor().max(0.) as usize;
+    let shown = start(&path, path_chars);
+    let shortened = shown != path;
+    let status = match says {
+        Says::Nothing => None,
+        Says::Dot => Some(div().child(marks::status(Shape::of(tab), t))),
+        Says::Word(word, color) => Some(
+            div()
+                .gap(px(S6))
+                .typ(Type::Small)
+                .text_color(color)
+                .child(marks::status(Shape::of(tab), t))
+                .child(word),
+        ),
+    };
+    let label = Shape::describe(tab);
     div()
         .flex()
         .flex_1()
         .min_w_0()
         .items_center()
-        .gap(px(8.))
+        .gap(px(S8))
         .child(
             div()
                 .flex_none()
                 .max_w(NAME_MAX)
                 .truncate()
-                .font_weight(FontWeight::MEDIUM)
+                .typ(Type::BodyStrong)
+                .text_color(t.text_primary)
                 .child(name),
         )
         .child(
             div()
+                .id("pane-path")
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
-                .font_family(MONO)
-                .text_size(px(12.))
+                .typ(Type::Mono)
                 .text_color(t.text_muted)
-                .child(middle(&tilde(&tab.spec.cwd, home), path_chars)),
-        )
-        .child(
-            div()
-                .id("pane-status")
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(6.))
-                .ml(px(4.))
-                .text_size(px(12.))
-                .text_color(t.text_muted)
-                .child(marks::status(shape, t))
-                .child(Shape::describe(tab))
-                .children(memory.map(|m| format!("· {m}")))
-                .when_some(usage, |el, usage| {
-                    el.tooltip(tooltip(usage, None))
+                .child(shown)
+                .when(shortened, |el| {
+                    el.tooltip(tooltip(path.clone(), None))
                         .tooltip_show_delay(TOOLTIP_DELAY)
                 }),
         )
+        .when_some(status, |el, status| {
+            let tip = match usage {
+                Some(usage) => format!("{label} · {usage}"),
+                None => label.to_string(),
+            };
+            el.child(
+                status
+                    .id("pane-status")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(18.))
+                    .tooltip(tooltip(tip, None))
+                    .tooltip_show_delay(TOOLTIP_DELAY_STATUS),
+            )
+        })
+        .children(memory.map(|memory| {
+            div()
+                .flex_none()
+                .typ(Type::Mono)
+                .text_color(t.text_muted)
+                .child(memory)
+        }))
 }
 
 fn window_controls(t: &Tokens) -> Div {
@@ -300,7 +408,7 @@ fn window_controls(t: &Tokens) -> Div {
             .items_center()
             .justify_center()
             .size(px(28.))
-            .rounded(px(6.))
+            .rounded(px(R_SM))
             .hover(move |s| s.bg(hover))
             .window_control_area(area)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -309,8 +417,8 @@ fn window_controls(t: &Tokens) -> Div {
     div()
         .flex()
         .flex_none()
-        .gap(px(4.))
-        .ml(px(8.))
+        .gap(px(S4))
+        .ml(px(S8))
         .child(
             button(
                 "window-min",
