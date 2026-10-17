@@ -96,10 +96,6 @@ impl Workspace {
         .detach();
     }
 
-    pub(super) fn branch(&self, tab: &Tab) -> Option<&Head> {
-        self.branches.of(tab).map(|place| &place.head)
-    }
-
     pub(super) fn read_branches(&mut self, cx: &mut Context<Workspace>) {
         if self.branches.reading.is_some() {
             self.branches.again = true;

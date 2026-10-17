@@ -1,11 +1,14 @@
 // The sidebar's motion: it slides in and out, its rows glide to new places,
 // folders fold and new rows ease in. Nothing moves on its own: every motion
-// answers something you did, and the app opens without any.
+// answers something you did, and the app opens without any. The one
+// exception is a tab starting to wait on you, which this notices and fx.rs
+// plays as a halo, once.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::time::Instant;
 
+use super::marks::Shape;
 use super::sidebar::Dragged;
 use super::spring::Spring;
 use super::workspace::SidebarMode;
@@ -154,6 +157,9 @@ pub struct Motion {
     // The "3 asleep" line under the list, 0 gone to 1 shown. It fades in
     // like a new row and goes at once like one.
     pub asleep: Spring,
+    // Each tab's shape at the last layout, to catch the moment one starts
+    // waiting on you.
+    shapes: HashMap<u64, Shape>,
     // What the sidebar was asked for last frame, see `slide`.
     pinned: Option<Option<bool>>,
     last: Option<Instant>,
@@ -177,6 +183,7 @@ impl Motion {
             chevrons: HashMap::new(),
             shut: HashSet::new(),
             asleep: Spring::new(0.0, FADE, 1.0),
+            shapes: HashMap::new(),
             pinned: None,
             last: None,
             slow: slow.unwrap_or(1.0),
@@ -262,6 +269,25 @@ impl Motion {
         if self.rows.still {
             self.asleep.snap();
         }
+    }
+
+    // Notes what every tab is doing and returns the tabs that started
+    // waiting on you since the last layout, for their halo to play. Called
+    // with the layout, before the rows finish: on the first layout, or the
+    // first since the list was hidden, nothing has just started.
+    pub fn started_waiting(&mut self, now: impl IntoIterator<Item = (u64, Shape)>) -> Vec<u64> {
+        let before = std::mem::replace(&mut self.shapes, now.into_iter().collect());
+        if self.rows.still {
+            return Vec::new();
+        }
+        self.shapes
+            .iter()
+            .filter(|(id, shape)| {
+                **shape == Shape::Waiting
+                    && before.get(id).is_some_and(|was| *was != Shape::Waiting)
+            })
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     pub fn chevron(&self, folder: &str) -> Option<f32> {
@@ -413,6 +439,44 @@ mod tests {
             m.asleep.step(1.0 / 60.0);
         }
         assert_eq!(m.asleep.value, 1.0);
+    }
+
+    #[test]
+    fn a_tab_starting_to_wait_pulses_once() {
+        use super::super::fx::Fx;
+        let mut m = Motion::new(false);
+        // Already waiting when the list is first drawn: no pulse.
+        assert!(
+            m.started_waiting([(1, Shape::Waiting), (2, Shape::Working)])
+                .is_empty()
+        );
+        m.rows.finish();
+        assert_eq!(
+            m.started_waiting([(1, Shape::Waiting), (2, Shape::Waiting)]),
+            [2]
+        );
+        // Still waiting: nothing new.
+        assert!(
+            m.started_waiting([(1, Shape::Waiting), (2, Shape::Waiting)])
+                .is_empty()
+        );
+        // A tab that just opened has not changed into anything.
+        assert!(
+            m.started_waiting([(2, Shape::Waiting), (3, Shape::Waiting)])
+                .is_empty()
+        );
+        // Changes while the list was hidden are taken as they are.
+        m.started_waiting([(2, Shape::Running)]);
+        m.rows.pause();
+        assert!(m.started_waiting([(2, Shape::Waiting)]).is_empty());
+        // Calm still marks the moment, with a halo that holds still.
+        let mut fx = Fx::new();
+        let start = Instant::now();
+        fx.pulse(2, start);
+        fx.step(0., start, true);
+        let a = fx.halo(2, start + std::time::Duration::from_millis(100));
+        let b = fx.halo(2, start + std::time::Duration::from_millis(900));
+        assert!(a.is_some() && a == b);
     }
 
     #[test]

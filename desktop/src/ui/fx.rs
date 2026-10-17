@@ -16,8 +16,9 @@ pub type TabId = u64;
 
 // Under calm the waiting halo does not pulse; it shows this long, still.
 const STILL_HALO: Duration = Duration::from_secs(2);
-// The halo at its brightest.
+// The halo at its brightest, and held still under calm.
 const HALO_ALPHA: f32 = 0.4;
+const STILL_ALPHA: f32 = 0.25;
 // The welcome's three chunks have all arrived by then.
 const WELCOME: Duration = Duration::from_millis(2 * STAGGER.as_millis() as u64 + 450);
 
@@ -220,7 +221,7 @@ impl Fx {
             return None;
         }
         if self.calm {
-            return Some(HALO_ALPHA);
+            return Some(STILL_ALPHA);
         }
         let beat = t.as_secs_f32() / PULSE.as_secs_f32();
         Some(HALO_ALPHA * (beat.fract() * PI).sin())
@@ -353,7 +354,7 @@ mod tests {
         fx.locate = Some((1, start));
         fx.welcome = Some(start);
         fx.step(0., start, true);
-        assert_eq!(fx.halo(1, start + PULSE / 4), Some(HALO_ALPHA));
+        assert_eq!(fx.halo(1, start + PULSE / 4), Some(STILL_ALPHA));
         assert!(fx.locate.is_none() && fx.welcome.is_none());
         assert_eq!(fx.welcome_chunk(2, 6., start), (1., 0.));
         fx.step(0., start + STILL_HALO, true);

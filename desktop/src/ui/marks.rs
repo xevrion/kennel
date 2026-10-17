@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::{self, Agent, Program};
 use kennel::provider::Provider;
@@ -67,34 +68,80 @@ impl Shape {
     }
 }
 
-// An 8 px box, so rows line up whatever the shape.
+// The box every status glyph sits in, so rows line up whatever the shape.
+pub const GLYPH: f32 = 10.;
+// The halo behind a glyph that just started waiting on you.
+const HALO: f32 = 16.;
+
+// One shape per meaning, so the three that matter most read apart even in
+// grayscale: running is a small dot, working a spinner, waiting on you a
+// ring around a dot.
 pub fn status(shape: Shape, t: &Tokens) -> AnyElement {
-    let shape = match shape {
+    status_with(shape, None, t)
+}
+
+// The glyph with the waiting halo behind it at `halo` alpha, while it plays.
+pub fn status_with(shape: Shape, halo: Option<f32>, t: &Tokens) -> AnyElement {
+    let glyph = match shape {
         Shape::Starting => spinner(t.text_muted).into_any_element(),
-        Shape::Working => spinner(t.ok).into_any_element(),
-        Shape::Running => dot(t.ok).into_any_element(),
-        Shape::Waiting => dot(t.warn).into_any_element(),
-        Shape::Sleeping => div()
-            .size(px(8.))
-            .rounded_full()
-            .border(px(1.5))
-            .border_color(t.text_muted)
+        Shape::Working => spinner(t.working).into_any_element(),
+        Shape::Running => dot(6., t.ok).into_any_element(),
+        Shape::Waiting => ring(GLYPH, t.warn)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(dot(4., t.warn))
             .into_any_element(),
+        Shape::Sleeping => ring(8., t.asleep_muted).into_any_element(),
         Shape::Ended => icon(assets::CROSS, 8., t.text_muted).into_any_element(),
         Shape::Exited => icon(assets::CROSS, 8., t.danger).into_any_element(),
     };
+    let inset = (GLYPH - HALO) / 2.;
+    div()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(GLYPH))
+        .when_some(halo.filter(|a| *a > 0.), |el, alpha| {
+            el.child(
+                div()
+                    .absolute()
+                    .left(px(inset))
+                    .top(px(inset))
+                    .size(px(HALO))
+                    .rounded_full()
+                    .bg(t.warn.opacity(alpha)),
+            )
+        })
+        .child(glyph)
+        .into_any_element()
+}
+
+fn dot(size: f32, color: Hsla) -> Div {
+    div().flex_none().size(px(size)).rounded_full().bg(color)
+}
+
+fn ring(size: f32, color: Hsla) -> Div {
+    div()
+        .flex_none()
+        .size(px(size))
+        .rounded_full()
+        .border(px(1.5))
+        .border_color(color)
+}
+
+// A finished turn you have not looked at yet: a 6 px accent pip where the
+// row's provider mark sits, in the same 14 px box.
+pub fn unseen(t: &Tokens) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(8.))
-        .child(shape)
-        .into_any_element()
-}
-
-fn dot(color: Hsla) -> Div {
-    div().size(px(8.)).rounded_full().bg(color)
+        .size(px(14.))
+        .child(dot(6., t.accent))
 }
 
 // A 270 degree arc turning once every 900 ms, in 12 steps. A smooth one

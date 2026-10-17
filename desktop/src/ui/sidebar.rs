@@ -1,36 +1,48 @@
+use std::time::Instant;
+
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{TOOLTIP_DELAY, icon, icon_button, keys, tooltip};
+use super::controls::{TOOLTIP_DELAY, icon, icon_button, keycap, tooltip};
 use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
-use super::theme::{self, MONO, Tokens};
-use super::workspace::{SidebarMode, Workspace};
+use super::style::{
+    H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, R_SM, S2, S4, S6, S8, S12, Type, TypeExt,
+};
+use super::theme::{self, Elevation, Tokens};
+use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::assets;
 
 pub const DEFAULT_WIDTH: Pixels = px(264.);
 const MIN_WIDTH: Pixels = px(200.);
 const MAX_WIDTH: Pixels = px(420.);
-pub const ROW: Pixels = px(48.);
-pub const FOLDER_ROW: Pixels = px(32.);
-pub const ROW_GAP: Pixels = px(4.);
-pub const LIST_PAD: Pixels = px(4.);
+pub const ROW: Pixels = px(H_TAB_ROW);
+pub const FOLDER_ROW: Pixels = px(H_FOLDER_ROW);
+pub const ROW_GAP: Pixels = px(S4);
+pub const LIST_PAD: Pixels = px(S4);
 // The list's left padding, and how much further in a folder's tabs sit.
-pub const LIST_LEFT: Pixels = px(8.);
+pub const LIST_LEFT: Pixels = px(S8);
 pub const NEST: Pixels = px(14.);
 // Room for the scrollbar thumb, which would otherwise sit on the rows.
 pub const LIST_RIGHT: Pixels = px(10.);
+// Where a row's content starts inside it. With the list's padding it puts
+// every first glyph, the wordmark and the footer's search icon on one line.
+pub const ROW_X: f32 = S12;
+const EDGE_X: f32 = S8 + ROW_X;
 // The drop line's thickness.
 pub const LINE: Pixels = px(2.);
 const CUE: Pixels = px(24.);
 // The "3 asleep" line under the list while sleeping tabs are hidden.
 const ASLEEP: Pixels = px(24.);
-// The footer's height: three 32 px buttons, 2 px apart, 8 px padding. Toasts
-// sit just above it.
-pub const FOOTER: Pixels = px(116.);
+// The footer's one row: the jump field and three icon buttons, 8 px
+// padding. Toasts sit just above it.
+pub const FOOTER: Pixels = px(44.);
+// The jump field shows its keys only from this sidebar width on; narrower,
+// they move to its tooltip so the words never get cut.
+const JUMP_KEYS_FROM: Pixels = px(300.);
 
 // The divider's drag payload; the root view resizes the sidebar as it moves.
 pub struct ResizeSidebar;
@@ -221,6 +233,12 @@ impl Workspace {
     // was folded (or lifted by a drag) last frame come from under its header.
     pub(super) fn lay_out_rows(&mut self, calm: bool) {
         let k = &self.kennel;
+        // A tab that just started waiting on you gets its halo.
+        let shapes = k.tabs.iter().map(|tab| (tab.id, Shape::of(tab)));
+        let now = Instant::now();
+        for id in self.motion.started_waiting(shapes) {
+            self.fx.pulse(id, now);
+        }
         let lifted = match &self.sidebar.drag {
             Some(RowDrag {
                 what: Dragged::Folder(id),
@@ -405,7 +423,7 @@ impl Workspace {
                     .top_0()
                     .left(out)
                     .bottom_0()
-                    .shadow(t.popover_shadow())
+                    .shadow(t.shadow(Elevation::Popover))
             })
             .when(!floating, |el| el.ml(out))
             .child(panel)
@@ -421,53 +439,52 @@ impl Workspace {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(4.))
-            .h(px(40.))
-            .pl(px(16.))
-            .pr(px(8.))
+            .h(px(H_PANE_HEADER))
+            .pl(px(EDGE_X))
+            // The buttons' faces end 8 px from the edge, inside their hit area.
+            .pr(px(S6))
             .border_b_1()
-            .border_color(if scrolled {
-                t.border_subtle
-            } else {
-                t.bg_chrome
-            })
+            .border_color(if scrolled { t.divider } else { t.bg_chrome })
             .child(
                 div()
-                    .flex_1()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .typ(Type::BodyStrong)
                     .text_color(t.text_primary)
                     .child("kennel"),
             )
             .when(total > 0, |el| {
-                // What the awake tabs cost, and a click shows that with the
-                // usage limits, and a way to sleep the idle tabs.
-                let memory = self
-                    .memory_summary(cx)
-                    .unwrap_or_else(|| format!("{awake} of {total} awake"));
+                // How many tabs cost memory right now; a click shows what
+                // they cost, the usage limits and a way to sleep idle tabs.
                 let hover = t.hover;
                 el.child(
                     div()
                         .id("awake-count")
                         .flex()
                         .items_center()
+                        .gap(px(S4))
                         .h(px(24.))
-                        .px(px(4.))
-                        .rounded(px(4.))
-                        .font_family(MONO)
-                        .text_size(px(11.))
+                        // The text sits 8 px after the wordmark.
+                        .ml(px(S2))
+                        .px(px(S6))
+                        .rounded(px(R_SM))
+                        .typ(Type::Small)
                         .text_color(t.text_muted)
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover))
-                        .tooltip(tooltip(format!("{memory}. click for usage"), Some("alt+l")))
+                        .tooltip(tooltip(
+                            format!("{awake} of {total} tabs awake · usage"),
+                            Some("alt+l"),
+                        ))
                         .tooltip_show_delay(TOOLTIP_DELAY)
                         .on_click(cx.listener(|this, _, window, cx| {
                             if this.overlay.is_none() {
                                 this.open_usage(window, cx);
                             }
                         }))
-                        .child(format!("{awake}/{total}")),
+                        .child(div().typ(Type::Mono).child(awake.to_string()))
+                        .child("awake"),
                 )
             })
+            .child(div().flex_1())
             .child(
                 icon_button("sidebar-new-folder", assets::FOLDER_PLUS, t)
                     .tooltip(tooltip("new folder", Some("ctrl+shift+n")))
@@ -565,11 +582,22 @@ impl Workspace {
                 false
             }
         };
+        // The pane says what to do next; the list only says why it is empty.
+        let empty = rows.is_empty().then(|| {
+            div()
+                .absolute()
+                .top(px(S12))
+                .left(px(EDGE_X))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child("no tabs yet")
+        });
         div()
             .id("tab-list")
             .relative()
             .flex_1()
             .min_h_0()
+            .children(empty)
             .child(
                 div()
                     .id("tab-scroll")
@@ -615,11 +643,11 @@ impl Workspace {
             .top(top)
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(S8))
             .h(ASLEEP)
-            .pl(px(12.))
-            .rounded(px(6.))
-            .text_size(px(12.))
+            .pl(px(ROW_X))
+            .rounded(px(R_SM))
+            .typ(Type::Small)
             .text_color(t.text_muted)
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
@@ -669,46 +697,87 @@ impl Workspace {
         cx.notify();
     }
 
+    // One row: a field that jumps to a tab (the switcher), then sessions,
+    // settings and the keys. New tab lives in the header.
     fn render_sidebar_footer(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
-        let new = footer_button("footer-new", IconName::Plus.path(), "new tab", "alt+n", t)
+        let (hover, edge) = (t.hover, t.border);
+        let with_keys = self.sidebar.width >= JUMP_KEYS_FROM;
+        let jump = div()
+            .id("footer-jump")
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(S6))
+            .h(px(28.))
+            // The search icon centers on the rows' glyphs above it.
+            .pl(px(ROW_X - 3.))
+            .pr(px(5.))
+            .rounded(px(R_SM))
+            .bg(t.text_primary.opacity(0.04))
+            .border_1()
+            .border_color(t.divider)
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover).border_color(edge))
+            .tooltip(tooltip("jump to a tab", Some("ctrl+shift+k")))
+            .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
-                    this.open_new_tab(window, cx);
+                    this.open_switcher(window, cx);
+                }
+            }))
+            .child(icon(IconName::Search.path(), 14., t.text_muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child("jump to a tab"),
+            )
+            .when(with_keys, |el| el.child(keycap("ctrl+shift+k", t)));
+        let sessions = icon_button("footer-sessions", assets::HISTORY, t)
+            .tooltip(tooltip("open a session", Some("alt+g")))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.overlay.is_none() {
+                    this.open_picker(window, cx);
                 }
             }));
-        let open = footer_button(
-            "footer-open",
-            IconName::Search.path(),
-            "open a session",
-            "alt+g",
-            t,
-        )
-        .on_click(cx.listener(|this, _, window, cx| {
-            if this.overlay.is_none() {
-                this.open_picker(window, cx);
-            }
-        }));
-        let settings = footer_button(
-            "footer-settings",
-            IconName::Settings.path(),
-            "settings",
-            "ctrl+,",
-            t,
-        )
-        .on_click(cx.listener(|this, _, window, cx| {
-            if this.overlay.is_none() {
-                this.open_settings(window, cx);
-            }
-        }));
+        let settings = icon_button("footer-settings", IconName::Settings.path(), t)
+            .tooltip(tooltip("settings", Some("ctrl+,")))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.overlay.is_none() {
+                    this.open_settings(window, cx);
+                }
+            }));
+        let keys = icon_button("footer-keys", assets::KEYBOARD, t)
+            .tooltip(tooltip("all keys", Some("alt+/")))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.overlay.is_none() {
+                    this.open_overlay(Overlay::Help, window, cx);
+                }
+            }));
         div()
             .flex()
-            .flex_col()
             .flex_none()
-            .gap(px(2.))
-            .p(px(8.))
-            .child(new)
-            .child(open)
-            .child(settings)
+            .items_center()
+            .gap(px(S4))
+            .h(FOOTER)
+            .pl(px(S8))
+            .pr(px(S6))
+            .child(jump)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .child(sessions)
+                    .child(settings)
+                    .child(keys),
+            )
     }
 
     fn render_divider(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
@@ -718,7 +787,7 @@ impl Workspace {
             .flex_none()
             .w(px(1.))
             .h_full()
-            .bg(t.border_subtle)
+            .bg(t.divider)
             .group("divider")
             .child(
                 div()
@@ -749,30 +818,6 @@ impl Workspace {
     }
 }
 
-fn footer_button(
-    id: &'static str,
-    path: SharedString,
-    label: &'static str,
-    combo: &'static str,
-    t: &Tokens,
-) -> Stateful<Div> {
-    let (hover, pressed) = (t.hover, t.pressed);
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .h(px(32.))
-        .px(px(8.))
-        .rounded(px(6.))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
-        .child(icon(path, 14., t.text_muted))
-        .child(div().flex_1().text_color(t.text_secondary).child(label))
-        .child(keys(combo, t))
-}
-
 // "3 more" at a clipped edge of the list; a click scrolls a page that way.
 fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
     let chevron = if down {
@@ -789,11 +834,12 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
         .when(!down, |el| el.top_0())
         .flex()
         .items_center()
-        .gap(px(6.))
+        .gap(px(S6))
         .h(CUE)
-        .px(px(20.))
+        // The chevron centers on the rows' glyphs.
+        .px(px(EDGE_X - 1.))
         .bg(t.bg_chrome)
-        .text_size(px(12.))
+        .typ(Type::Small)
         .text_color(t.text_muted)
         .cursor_pointer()
         .child(icon(chevron.path(), 12., t.text_muted))

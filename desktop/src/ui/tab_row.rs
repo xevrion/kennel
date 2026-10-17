@@ -1,4 +1,5 @@
 use std::f32::consts::FRAC_PI_2;
+use std::time::Instant;
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
@@ -8,21 +9,37 @@ use gpui_kit::*;
 use kennel::git::Head;
 use kennel::text::{fit, short_path};
 
-use super::controls::{TOOLTIP_DELAY, accent_bar, bare_input, icon, tooltip};
+use super::controls::{
+    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, badge, bare_input, focus_glow, icon,
+    icon_button, tooltip,
+};
 use super::marks::{self, Shape};
 use super::menu::Menu;
 use super::sidebar::{
     DragFolder, DragTab, Dragged, Drop, FOLDER_ROW, Ghost, LINE, LIST_LEFT, LIST_RIGHT, NEST, ROW,
-    RowDrag,
+    ROW_X, RowDrag,
 };
-use super::theme::{self, MONO, MONO_12, Tokens, UI_13};
+use super::style::{H_TAB_ROW, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt};
+use super::theme::{self, Elevation, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
-use crate::app::Tab;
+use crate::app::{Status, Tab};
 use crate::assets::GIT_BRANCH;
 use crate::procs;
 
-// Between a row's branch and its path. With the branch icon (11 px and a
+// A row's right padding, and how far its second line sits in: past the
+// glyph and its gap, under the name.
+const PAD_RIGHT: f32 = 10.;
+const LINE_2: f32 = marks::GLYPH + S8;
+// MonoSmall's advance, for the memory on the second line.
+const MONO_11: f32 = 6.6;
+// Branches too usual to be worth a place on the row.
+const USUAL: [&str; 2] = ["main", "master"];
+// The rename field: a 24 px frame with 5 px inside it.
+const RENAME_H: f32 = 24.;
+const RENAME_X: f32 = 5.;
+
+// Between a row's branch and its path. With the branch icon (12 px and a
 // 4 px gap) it comes to about three mono characters, which split_line
 // counts it as.
 const BRANCH_GAP: f32 = 6.;
@@ -180,6 +197,7 @@ impl Workspace {
             return Vec::new();
         };
         let t = theme::tokens(cx).clone();
+        let elevated = t.bg_elevated;
         let top = *y - *grab;
         let body = match what {
             Dragged::Tab(id) => match self.kennel.index_of(*id) {
@@ -187,25 +205,30 @@ impl Workspace {
                 Some(index) => self
                     .row_body(index, cx)
                     .left(LIST_LEFT)
-                    .pl(px(11.))
-                    .pr(px(9.)),
+                    .pl(px(ROW_X - 1.))
+                    .pr(px(PAD_RIGHT - 1.)),
                 None => return Vec::new(),
             },
             Dragged::Folder(id) => match self.kennel.folder_index(id) {
-                Some(index) => self.folder_body(index, false, cx).left(LIST_LEFT),
+                Some(index) => self
+                    .folder_body(index, false, cx)
+                    .left(LIST_LEFT)
+                    .pl(px(ROW_X - 1.))
+                    .pr(px(S6 - 1.)),
                 None => return Vec::new(),
             },
         };
-        // The 1 px outline comes out of the padding, so the content stays
-        // where it was in the list.
+        // Lifted onto a popover's surface. The 1 px outline comes out of
+        // the padding, so the content stays where it was in the list.
         let lifted = body
             .absolute()
             .right(LIST_RIGHT)
             .top(top)
             .bg(t.bg_elevated)
             .border_1()
-            .border_color(t.border)
-            .shadow(t.popover_shadow())
+            .border_color(t.border_float)
+            .shadow(t.shadow(Elevation::Popover))
+            .hover(move |s| s.bg(elevated))
             .cursor_grabbing();
         let mut out = vec![lifted.into_any_element()];
         let line = match drop {
@@ -237,30 +260,50 @@ impl Workspace {
         let tab = &self.kennel.tabs[index];
         let id = tab.id;
         let active = index == self.kennel.active;
+        let shape = Shape::of(tab);
+        let asleep = shape == Shape::Sleeping;
         let nested = tab.spec.folder.is_some();
         let indent = if nested { NEST } else { px(0.) };
         let group: SharedString = format!("row-{id}").into();
         // The active row is opaque: it is drawn over the rows it passes
-        // while it glides to a new place.
+        // while it glides to a new place. A tab waiting on you gets a warm
+        // wash, unless it is the one you are on.
+        let wash = t.warn.opacity(if t.dark { 0.07 } else { 0.06 });
         let (fill, hover) = if active {
             (
-                Some(t.bg_chrome.blend(t.selected)),
+                t.bg_chrome.blend(t.selected),
                 t.bg_chrome.blend(t.selected_hover),
             )
+        } else if shape == Shape::Waiting {
+            let fill = t.bg_chrome.blend(wash);
+            (fill, fill.blend(t.hover))
         } else {
-            (None, t.hover)
+            (t.bg_chrome, t.bg_chrome.blend(t.hover))
         };
-        // A running tab's memory sits at the end of its path line, and the
-        // path gives way to it. Without it the line keeps clear of the close
-        // button, as its right padding below does.
-        let memory = self.memory(tab, cx).map(procs::size);
+        let (text, muted) = if asleep {
+            (t.asleep_text, t.asleep_muted)
+        } else {
+            (t.text_primary, t.text_muted)
+        };
+        // Memory says something only once it is a lot; then it sits at the
+        // end of the path line, and the path gives way to it.
+        let memory = self
+            .memory(tab, cx)
+            .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
+            .map(procs::size);
         let memory_room = memory
             .as_ref()
-            .map_or(px(24.), |m| px(MONO_12) * m.len() as f32 + px(8.));
-        // The list's side padding, the row's own and the path's indent.
-        let row_room = self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - px(28. + 10.);
+            .map_or(px(0.), |m| px(MONO_11) * m.len() as f32 + px(S8));
+        // The list's side padding, the row's own and the second line's indent.
+        let row_room =
+            self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - px(ROW_X + PAD_RIGHT + LINE_2);
         let line_chars = ((row_room - memory_room) / px(MONO_12)).floor() as usize;
-        let branch = self.branch(tab).map(Head::label);
+        // main and master go without saying; a worktree always says which.
+        let branch = self.branches.of(tab).and_then(|place| {
+            let label = place.head.label();
+            let usual = matches!(place.head, Head::Branch(_)) && USUAL.contains(&label);
+            (place.worktree.is_some() || !usual).then_some(label)
+        });
         let branch_len = branch.map_or(0, |b| b.chars().count());
         let (branch_chars, path_chars) = split_line(line_chars, branch_len);
         let branch = branch.map(|name| {
@@ -268,8 +311,8 @@ impl Workspace {
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(4.))
-                .child(icon(GIT_BRANCH, 11., t.text_muted))
+                .gap(px(S4))
+                .child(icon(GIT_BRANCH, 12., muted))
                 .child(fit(name, branch_chars))
         });
         let path = (path_chars > 0).then(|| {
@@ -280,30 +323,42 @@ impl Workspace {
             ))
         });
         let name_room = row_room - px(22.);
-        let name = match self.renaming(&Renaming::Tab(id)) {
-            Some(input) => rename_input(input, 13., &t),
-            None => name_label(tab, active, name_room, &t),
+        let renaming = self.renaming(&Renaming::Tab(id));
+        // The field gets the whole line; the actions would cover its end.
+        let actions = renaming
+            .is_none()
+            .then(|| self.row_actions(tab, active, (fill, hover), group.clone(), &t, cx));
+        let name = match renaming {
+            Some(input) => rename_input(input, &t),
+            None => name_label(tab, active, text, name_room),
         };
-        let mark = marks::tab(&tab.spec, &self.kennel.agents, t.text_muted);
-        let shape = Shape::of(tab);
-        let close = div()
-            .id(("row-close", id))
-            .absolute()
-            .right(px(7.))
-            .top(px(6.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(20.))
-            .rounded(px(4.))
-            .invisible()
-            .group_hover(group.clone(), |s| s.visible())
-            .hover(move |s| s.bg(hover))
-            .tooltip(tooltip("close tab", Some("alt+w")))
-            .tooltip_show_delay(TOOLTIP_DELAY)
-            .child(icon(IconName::Close.path(), 12., t.text_secondary))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
+        // Finished while you were elsewhere: the accent pip takes the
+        // provider mark's place.
+        let mark = if tab.unseen {
+            marks::unseen(&t)
+        } else {
+            marks::tab(&tab.spec, &self.kennel.agents, muted)
+        };
+        let now = Instant::now();
+        let halo = self.fx.halo(id, now);
+        let glyph = div()
+            .id(("row-status", id))
+            .flex_none()
+            // A bigger target than the 10 px glyph, without moving it.
+            .p(px(S4))
+            .m(px(-S4))
+            .tooltip(tooltip(Shape::describe(tab), None))
+            .tooltip_show_delay(TOOLTIP_DELAY_STATUS)
+            .child(marks::status_with(shape, halo, &t));
+        // The ring on a row the switcher just jumped to.
+        let located = self.fx.located(id, now).map(|alpha| {
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(px(R_SM))
+                .border(px(1.5))
+                .border_color(t.accent.opacity(alpha))
+        });
         div()
             .id(("row", id))
             .group(group.clone())
@@ -312,34 +367,33 @@ impl Workspace {
             .flex_col()
             .flex_none()
             .justify_center()
+            .gap(px(S2))
             .h(ROW)
             .ml(indent)
-            .pl(px(12.))
-            .pr(px(10.))
-            .rounded(px(6.))
-            .when_some(fill, |el, fill| el.bg(fill))
+            .pl(px(ROW_X))
+            .pr(px(PAD_RIGHT))
+            .rounded(px(R_SM))
+            .bg(fill)
             .hover(move |s| s.bg(hover))
-            .when(active, |el| el.child(accent_bar(48., &t)))
+            .when(active, |el| el.child(accent_bar(H_TAB_ROW, &t)))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(S8))
                     .h(px(18.))
-                    .child(marks::status(shape, &t))
+                    .child(glyph)
                     .child(name)
-                    .child(mark.group_hover(group, |s| s.invisible())),
+                    .child(mark),
             )
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .h(px(16.))
-                    .pl(px(16.))
-                    .pr(px(if memory.is_some() { 0. } else { 24. }))
-                    .font_family(MONO)
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(t.text_muted)
+                    .pl(px(LINE_2))
+                    .typ(Type::Mono)
+                    .text_color(muted)
                     .whitespace_nowrap()
                     .child(
                         div()
@@ -351,8 +405,69 @@ impl Workspace {
                             .children(branch)
                             .children(path),
                     )
-                    .children(memory.map(|m| div().flex_none().ml(px(8.)).child(m))),
+                    .children(
+                        memory.map(|m| div().flex_none().ml(px(S8)).typ(Type::MonoSmall).child(m)),
+                    ),
             )
+            .children(actions)
+            .children(located)
+    }
+
+    // Sleep or wake, and close, over the right of the row while you point
+    // at it or it is the active one. A fade from the row's own fill (at
+    // rest, then hovered) keeps the text under them from showing through.
+    fn row_actions(
+        &self,
+        tab: &Tab,
+        active: bool,
+        (fill, hover): (Hsla, Hsla),
+        group: SharedString,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
+        let id = tab.id;
+        let fade = |color: Hsla| {
+            linear_gradient(
+                90.,
+                linear_color_stop(color.opacity(0.), 0.),
+                linear_color_stop(color, 0.3),
+            )
+        };
+        let toggle = if tab.running() {
+            Some(
+                icon_button(("row-sleep", id), "icons/moon.svg", t)
+                    .tooltip(tooltip("sleep", Some("alt+z")))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx))),
+            )
+        } else if matches!(tab.status, Status::Sleeping) {
+            Some(
+                icon_button(("row-wake", id), IconName::Play.path(), t)
+                    .tooltip(tooltip("wake", None))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx))),
+            )
+        } else {
+            None
+        };
+        let close = icon_button(("row-close", id), IconName::Close.path(), t)
+            .tooltip(tooltip("close tab", Some("alt+w")))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
+        div()
+            .absolute()
+            .top_0()
+            .right_0()
+            .bottom_0()
+            .flex()
+            .items_center()
+            .pl(px(S20))
+            .pr(px(S2))
+            .rounded_r(px(R_SM))
+            .bg(fade(if active { fill } else { hover }))
+            .when(!active, |el| el.invisible())
+            .group_hover(group, move |s| s.visible().bg(fade(hover)))
+            .children(toggle)
             .child(close)
     }
 
@@ -430,19 +545,25 @@ impl Workspace {
             .motion
             .chevron(&id)
             .unwrap_or(if collapsed { 0. } else { 1. });
-        let chevron = icon(IconName::ChevronRight.path(), 12., t.text_muted)
-            .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2)));
-        let folder_icon = if collapsed {
-            IconName::Folder
-        } else {
-            IconName::FolderOpen
-        };
+        // The chevron sits in the glyph box, so it lines up with the status
+        // glyphs of the rows under it.
+        let chevron = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(marks::GLYPH))
+            .child(
+                icon(IconName::ChevronRight.path(), 12., t.text_muted)
+                    .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2))),
+            );
         let name = match self.renaming(&Renaming::Folder(id.clone())) {
-            Some(input) => rename_input(input, 13., &t),
+            Some(input) => rename_input(input, &t),
             None => div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
+                .typ(Type::Small)
                 .font_weight(if unseen {
                     FontWeight::SEMIBOLD
                 } else {
@@ -456,93 +577,89 @@ impl Workspace {
                 .child(folder.name.clone())
                 .into_any_element(),
         };
+        // The folded folder's glyph pulses like the tab it stands for.
+        let now = Instant::now();
+        let halo = (summary == Some(Shape::Waiting))
+            .then(|| {
+                tabs.iter()
+                    .filter_map(|tab| self.fx.halo(tab.id, now))
+                    .reduce(f32::max)
+            })
+            .flatten();
         // Opaque, so tabs unfolding from under the header stay hidden.
-        let hover = t.bg_chrome.blend(t.hover);
-        let add_hover = t.selected_hover;
-        let add = div()
-            .id(("folder-add", index))
+        let fill = if highlight {
+            t.bg_chrome.blend(t.accent_soft)
+        } else {
+            t.bg_chrome
+        };
+        let hover = fill.blend(t.hover);
+        let add = icon_button(("folder-add", index), IconName::Plus.path(), &t)
             .absolute()
-            .right(px(6.))
-            .top(px(6.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(20.))
-            .rounded(px(4.))
+            .top_0()
+            .right_0()
             .invisible()
             .group_hover(group.clone(), |s| s.visible())
-            .hover(move |s| s.bg(add_hover))
             .tooltip(tooltip("new tab in this folder", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
-            .child(icon(IconName::Plus.path(), 12., t.text_secondary))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| {
                 if this.overlay.is_none() {
                     this.open_new_tab_in(id.clone(), window, cx);
                 }
             }));
+        // Every tab in it sleeps out of sight: the count says they are
+        // there, quieter.
+        let count = badge(tabs.len().to_string(), Tone::Neutral, &t)
+            .when(self.kennel.folder_asleep(&folder.id), |el| {
+                el.text_color(t.asleep_muted)
+            })
+            .group_hover(group.clone(), |s| s.invisible());
         div()
             .id(("folder", index))
-            .group(group.clone())
+            .group(group)
             .relative()
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(6.))
+            .gap(px(S8))
             .h(FOLDER_ROW)
-            .pl(px(6.))
-            .pr(px(8.))
-            .rounded(px(6.))
+            .pl(px(ROW_X))
+            .pr(px(S6))
+            .rounded(px(R_SM))
             .cursor_pointer()
-            .bg(t.bg_chrome)
+            .bg(fill)
             .hover(move |s| s.bg(hover))
-            .when(highlight, |el| {
-                el.bg(t.bg_chrome.blend(t.selected)).child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(t.accent),
-                )
-            })
             .child(chevron)
-            .child(icon(folder_icon.path(), 14., t.text_muted))
             .child(name)
-            .children(summary.map(|shape| marks::status(shape, &t)))
-            .child(
-                div()
-                    .flex_none()
-                    .min_w(px(14.))
-                    .font_family(MONO)
-                    .text_size(px(11.))
-                    .text_color(t.text_muted)
-                    // Every tab in it sleeps out of sight: the count says
-                    // they are there, quieter.
-                    .when(self.kennel.folder_asleep(&folder.id), |el| el.opacity(0.45))
-                    .group_hover(group, |s| s.invisible())
-                    .child(tabs.len().to_string()),
-            )
+            .children(summary.map(|shape| marks::status_with(shape, halo, &t)))
+            .child(count)
             .child(add)
     }
 }
 
-// Waiting on you beats working, which beats starting.
+// Waiting on you beats working (or starting), which beats a tab that
+// exited, which beats one just running.
 fn summary(tabs: &[&Tab]) -> Option<Shape> {
     let shapes: Vec<Shape> = tabs.iter().map(|t| Shape::of(t)).collect();
-    [Shape::Waiting, Shape::Working, Shape::Starting]
-        .into_iter()
-        .find(|s| shapes.contains(s))
+    [
+        Shape::Waiting,
+        Shape::Working,
+        Shape::Starting,
+        Shape::Exited,
+        Shape::Running,
+    ]
+    .into_iter()
+    .find(|s| shapes.contains(s))
 }
 
-// The full name shows in a tooltip, but only for names likely cut short.
-fn name_label(tab: &Tab, active: bool, room: Pixels, t: &Tokens) -> AnyElement {
-    let (weight, color) = if tab.unseen {
-        (FontWeight::SEMIBOLD, t.text_primary)
+// Weight carries the hierarchy: unseen above active above the rest. The
+// full name shows in a tooltip, but only for names likely cut short.
+fn name_label(tab: &Tab, active: bool, color: Hsla, room: Pixels) -> AnyElement {
+    let weight = if tab.unseen {
+        FontWeight::SEMIBOLD
     } else if active {
-        (FontWeight::MEDIUM, t.text_primary)
+        FontWeight::MEDIUM
     } else {
-        (FontWeight(450.), t.text_secondary)
+        FontWeight::NORMAL
     };
     let name = tab.name();
     let clipped = px(UI_13) * name.chars().count() as f32 > room;
@@ -551,6 +668,7 @@ fn name_label(tab: &Tab, active: bool, room: Pixels, t: &Tokens) -> AnyElement {
         .flex_1()
         .min_w_0()
         .truncate()
+        .typ(Type::Body)
         .font_weight(weight)
         .text_color(color)
         .when(clipped, |el| {
@@ -561,19 +679,24 @@ fn name_label(tab: &Tab, active: bool, room: Pixels, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-fn rename_input(input: &Entity<InputState>, size: f32, t: &Tokens) -> AnyElement {
+// The field a name turns into, drawn around it: its text stays exactly
+// where the name was, and the 24 px frame spills over the 18 px line.
+fn rename_input(input: &Entity<InputState>, t: &Tokens) -> AnyElement {
     div()
         .key_context(OVERLAY)
+        .flex()
+        .items_center()
         .flex_1()
         .min_w_0()
-        .h(px(20.))
-        .px(px(3.))
-        .ml(px(-4.))
-        .rounded(px(4.))
-        .bg(t.bg_pane)
+        .h(px(RENAME_H))
+        .px(px(RENAME_X))
+        .ml(px(-(RENAME_X + 1.)))
+        .rounded(px(R_SM))
+        .bg(t.bg_inset)
         .border_1()
         .border_color(t.accent)
-        .child(bare_input(input, size, 18.))
+        .shadow(focus_glow(t))
+        .child(bare_input(input, 13., 18.))
         .into_any_element()
 }
 
