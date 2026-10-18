@@ -204,8 +204,11 @@ fn console_host(name: &str) -> bool {
 // process groups and no terminal foreground to tell a prompt from a running
 // command, so the rule is coarser than on unix and leans to busy:
 //
-// - a shell tab is busy while anything but its shell runs, a background
-//   job or a program it opened included;
+// - a shell tab is busy while anything but a shell runs, a background job
+//   or a program it opened included. Other shells don't count: Git Bash's
+//   bash.exe is a stub that runs the real one and waits, so it always has
+//   a second shell, and a command a shell runs is a program of its own
+//   (make, node, ssh). A nested shell at its own prompt reads as idle;
 // - an agent is busy while a shell runs anywhere below it, since it runs
 //   each command through one. An MCP server started through `cmd /c` looks
 //   the same, so such an agent never counts as idle.
@@ -227,7 +230,7 @@ pub fn windows_busy(
         .filter_map(|pid| names.get(pid))
         .filter(|name| !console_host(name));
     Some(if shell_tab {
-        others.next().is_some()
+        others.any(|name| !windows_shell(name))
     } else {
         others.any(|name| windows_shell(name))
     })
@@ -435,6 +438,14 @@ mod tests {
         // The shell itself is not in the job: nothing known.
         assert_eq!(windows_busy(true, 10, &[11], &n), None);
         assert_eq!(windows_busy(true, 10, &[], &n), None);
+    }
+
+    #[test]
+    fn a_git_bash_tab_is_idle_at_its_prompt() {
+        // Git\bin\bash.exe runs usr\bin\bash.exe and waits for it.
+        let n = names(&[(40, "bash.exe"), (41, "bash.exe"), (42, "node.exe")]);
+        assert_eq!(windows_busy(true, 40, &[40, 41], &n), Some(false));
+        assert_eq!(windows_busy(true, 40, &[40, 41, 42], &n), Some(true));
     }
 
     #[test]

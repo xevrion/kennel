@@ -226,7 +226,7 @@ A sleeping tab gives all of that back, and waking it resumes the same session. S
 - nothing in it is still at work: a shell running a build or `sleep 1000`, holding a job in the background (`bun run dev &`) or a stopped one (ctrl+z), or an agent running a command, in the background too, keeps running;
 - its processes could be read (if not, kennel doesn't guess), and a new codex tab has found its session id, so waking resumes that session and not your last one.
 
-Windows has no process groups or terminal foreground to tell a prompt from a running command, so there a shell tab counts as busy while anything but the shell runs in it, and an agent while any shell runs below it. An agent whose MCP servers start through `cmd /c` never counts as idle there.
+Windows has no process groups or terminal foreground to tell a prompt from a running command, so there a shell tab counts as busy while anything but a shell runs in it, and an agent while any shell runs below it. An agent whose MCP servers start through `cmd /c` never counts as idle there.
 
 A tab put to sleep this way says so on its card, for example "slept after 1 h idle, frees 810 MB".
 
