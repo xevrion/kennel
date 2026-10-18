@@ -7,7 +7,8 @@
 use std::ffi::{CStr, c_char, c_void};
 use std::io;
 use std::ptr;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 
 use futures_lite::StreamExt;
@@ -30,6 +31,8 @@ const UTF8: u32 = 0x0800_0100;
 const CAN_SYSTEM_SLEEP: u32 = 0xE000_0270;
 const SYSTEM_WILL_SLEEP: u32 = 0xE000_0280;
 const SYSTEM_HAS_POWERED_ON: u32 = 0xE000_0300;
+// CFRunLoop.h: kCFRunLoopRunFinished, a run with no sources to wait on.
+const RUN_FINISHED: i32 = 1;
 
 // An assertion, released when dropped. Unlike a thread's execution state on
 // Windows, any thread may release it.
@@ -89,12 +92,14 @@ fn cf_string(text: &CStr) -> io::Result<CFStringRef> {
 pub async fn wakes() -> Option<Boxed<()>> {
     let (woke, wakes) = async_channel::unbounded::<()>();
     let (started, answer) = async_channel::bounded::<Option<usize>>(1);
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = stop.clone();
     thread::Builder::new()
         .name("kennel-wakes".into())
-        .spawn(move || listen(woke, &started))
+        .spawn(move || listen(woke, &started, &stopped))
         .ok()?;
     let run_loop = answer.recv().await.ok().flatten()?;
-    let watch = Watch { run_loop };
+    let watch = Watch { run_loop, stop };
     // The stream owns the thread: dropping it stops the run loop.
     Some(
         wakes
@@ -111,7 +116,11 @@ struct Listener {
     woke: async_channel::Sender<()>,
 }
 
-fn listen(woke: async_channel::Sender<()>, started: &async_channel::Sender<Option<usize>>) {
+fn listen(
+    woke: async_channel::Sender<()>,
+    started: &async_channel::Sender<Option<usize>>,
+    stop: &AtomicBool,
+) {
     let listener = Box::into_raw(Box::new(Listener {
         root: AtomicU32::new(0),
         woke,
@@ -144,9 +153,17 @@ fn listen(woke: async_channel::Sender<()>, started: &async_channel::Sender<Optio
         run_loop
     };
     let _ = started.send_blocking(Some(run_loop as usize));
-    // Returns once Watch stops it, even if it stopped it already.
-    // SAFETY: runs this thread's own run loop.
-    unsafe { CFRunLoopRun() };
+    // A run that starts after Watch's CFRunLoopStop forgets it, so Watch
+    // also sets `stop`, and each run lasts at most a minute: a stop that
+    // came too early costs one minute at most. A run that finds nothing to
+    // wait on returns at once, and would only spin.
+    while !stop.load(Ordering::Acquire) {
+        // SAFETY: runs this thread's own run loop.
+        let result = unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 60.0, 0) };
+        if result == RUN_FINISHED {
+            break;
+        }
+    }
     // SAFETY: undone once, in the order Apple's sample code does, after
     // which nothing calls heard() and the listener can go.
     unsafe {
@@ -174,13 +191,16 @@ extern "C" fn heard(listener: *mut c_void, _: Port, message: u32, argument: *mut
     }
 }
 
-// The listening thread's run loop, as a number so the stream is Send.
+// The listening thread's run loop, as a number so the stream is Send, and
+// the flag that tells it to stop.
 struct Watch {
     run_loop: usize,
+    stop: Arc<AtomicBool>,
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
         // SAFETY: CFRunLoopStop may be called from any thread, and the
         // reference listen() took keeps the run loop alive until released.
         unsafe {
@@ -224,6 +244,6 @@ unsafe extern "C" {
     fn CFRelease(object: *const c_void);
     fn CFRunLoopGetCurrent() -> *mut c_void;
     fn CFRunLoopAddSource(run_loop: *mut c_void, source: *mut c_void, mode: CFStringRef);
-    fn CFRunLoopRun();
+    fn CFRunLoopRunInMode(mode: CFStringRef, seconds: f64, return_after_source: u8) -> i32;
     fn CFRunLoopStop(run_loop: *mut c_void);
 }
