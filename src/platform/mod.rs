@@ -328,11 +328,18 @@ mod tests {
         Some(s.into())
     }
 
+    // A folder that is absolute on the system the tests run on: `/x` has no
+    // drive, so Windows reads it as relative.
+    fn absolute() -> PathBuf {
+        std::env::temp_dir().join("x")
+    }
+
     #[test]
     fn the_xdg_state_folder_wins_only_when_absolute() {
+        let abs = absolute();
         assert_eq!(
-            xdg_state_dir(os("/x"), os("/h")),
-            PathBuf::from("/x/kennel")
+            xdg_state_dir(Some(abs.clone().into()), os("/h")),
+            abs.join("kennel")
         );
         assert_eq!(
             xdg_state_dir(os("rel"), os("/h")),
@@ -383,9 +390,10 @@ mod tests {
             mac_state_dir(os("rel"), os("/Users/me")),
             PathBuf::from("/Users/me/Library/Application Support/kennel")
         );
+        let abs = absolute();
         assert_eq!(
-            mac_state_dir(os("/x"), os("/Users/me")),
-            PathBuf::from("/x/kennel")
+            mac_state_dir(Some(abs.clone().into()), os("/Users/me")),
+            abs.join("kennel")
         );
     }
 
@@ -393,9 +401,14 @@ mod tests {
     fn windows_state_lives_in_local_app_data() {
         // Built with this system's separator, so the test runs anywhere.
         let home = Path::new("/home/me");
+        let local = absolute();
         assert_eq!(
-            windows_state_dir(os("/local"), home),
-            PathBuf::from("/local/kennel")
+            windows_state_dir(Some(local.clone().into()), home),
+            local.join("kennel")
+        );
+        assert_eq!(
+            windows_state_dir(os("relative"), home),
+            home.join("AppData").join("Local").join("kennel")
         );
         assert_eq!(
             windows_state_dir(None, home),
