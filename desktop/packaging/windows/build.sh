@@ -79,8 +79,10 @@ llvm_rc=$(command -v llvm-rc)
 # shellcheck disable=SC2016 # the shim expands these when it runs
 printf '#!/bin/sh\nexec "%s" /I "${CARGO_MANIFEST_DIR:-.}" "$@"\n' "$llvm_rc" >"$tools/llvm-rc"
 chmod +x "$tools/llvm-rc"
-PATH="$tools:$PATH"
-export PATH
+# embed-resource takes RC_<target> before RC_<target with _> and RC, and
+# only then llvm-rc from PATH. Naming the shim in the first one wins over
+# any of them already set here. The name has dashes, so it goes through env.
+rc="RC_$target=$tools/llvm-rc"
 
 cap=""
 if command -v systemd-run >/dev/null 2>&1; then
@@ -92,13 +94,13 @@ export CARGO_TARGET_DIR="$cache/target"
 if [ "$mode" = clippy ]; then
     echo "clippy for $target ($jobs jobs)"
     # shellcheck disable=SC2086 # $cap is a command line, split on purpose
-    $cap cargo xwin clippy --target "$target" -j "$jobs" --workspace --all-targets --keep-going "$@" -- -D warnings
+    $cap env "$rc" cargo xwin clippy --target "$target" -j "$jobs" --workspace --all-targets --keep-going "$@" -- -D warnings
     exit 0
 fi
 
 echo "building kennel-desktop for $target ($jobs jobs)"
 # shellcheck disable=SC2086
-$cap cargo xwin build --profile wintest --target "$target" -j "$jobs" -p kennel-desktop "$@"
+$cap env "$rc" cargo xwin build --profile wintest --target "$target" -j "$jobs" -p kennel-desktop "$@"
 
 echo "staging $cache/kennel-desktop"
 out="$cache/kennel-desktop"
