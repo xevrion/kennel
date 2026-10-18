@@ -99,10 +99,16 @@ The TUI does not run on Windows; `kennel` there says so and exits.
 the forms that print and exit (`open` to a running kennel, `quit`,
 `--help`) borrow the terminal's console (`platform::console`), and the app
 that goes on running never does. On Windows a claude tab names the status
-line bridge as `kennel-desktop statusline` with kennel's folder first on
-its PATH, and passes `--settings` as a file in the state folder's
-`statusline/`, since Git Bash and PowerShell, which claude runs status
-lines with there, can't share a quoted path.
+line bridge as `kennel-desktop statusline` with kennel's folder on its
+PATH (last, unless another `kennel-desktop` comes earlier), starting from
+the PATH portable-pty gives every tab, and passes `--settings` as a file
+in the state folder's `statusline/`, since Git Bash and PowerShell, which
+claude runs status lines with there, can't share a quoted path. Not
+verified on Windows yet: whether the bridge's output reaches claude when
+claude uses PowerShell, and whether starting a GUI-subsystem program on
+every status line refresh flashes the busy cursor. If either fails, the
+fix is a console-subsystem `kennel-statusline.exe` beside the app that
+runs the bridge, named instead of `kennel-desktop statusline`.
 
 - **Windows** builds are real executables for a Windows PC: `cargo xwin`
   with the `wintest` profile (root `Cargo.toml`), which is for testing only.

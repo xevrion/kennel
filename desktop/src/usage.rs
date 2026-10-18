@@ -380,6 +380,9 @@ fn codex_answer(response: &Value, at: i64) -> Option<Limits> {
 //
 // On Windows the program is npm's native codex.exe when `codex` is its
 // codex.cmd (platform::console::program), and it opens no console window.
+// npm's wrapper would also set CODEX_MANAGED_BY_NPM and
+// CODEX_MANAGED_PACKAGE_ROOT, which tell codex how it was installed; reading
+// limits has no use for them, so they are left out on purpose.
 pub fn ask_codex(program: &str, home: &Path, wait: Duration) -> Result<Limits, String> {
     let mut command = Command::new(console::program(program));
     kennel::platform::hide_console(&mut command);
