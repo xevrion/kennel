@@ -12,3 +12,5 @@
 Cargo.lock linguist-generated
 THIRD_PARTY_LICENSES.md linguist-generated
 THIRD_PARTY_NOTICES.txt linguist-generated
+# The website isn't the app.
+site/** linguist-documentation

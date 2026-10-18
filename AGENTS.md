@@ -41,6 +41,8 @@ desktop/             the desktop app (GPUI), where new features go
   packaging/         install.sh, release.sh (.tar.xz, .deb, .rpm), AUR, AppStream
     windows/build.sh the Windows test build, cross-compiled on Linux
   build.rs           the Windows icon and version info; nothing elsewhere
+site/                the website (Next.js, bun): `bun dev` there; it copies the app's
+                     colors, status marks and icons, so change both together
 scripts/bench.sh     memory, CPU and startup numbers for the README
 scripts/check-macos.sh  cargo check for macOS, on Linux
 scripts/icons.sh     the app icon's PNGs and kennel.ico, from its SVGs
