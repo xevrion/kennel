@@ -38,6 +38,8 @@ package() {
     install -Dm644 io.github.xevrion.kennel.metainfo.xml \
         "${pkgdir}/usr/share/metainfo/io.github.xevrion.kennel.metainfo.xml"
     install -Dm644 kennel.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/kennel.svg"
+    install -Dm644 kennel-symbolic.svg \
+        "${pkgdir}/usr/share/icons/hicolor/symbolic/apps/kennel-symbolic.svg"
     local png size
     for png in icons-png/kennel-*.png; do
         size=$(basename "$png" .png)
