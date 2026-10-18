@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 // Desktop notifications: what is said and when. Reaching the system's
 // notifications is platform::notify's.
 pub use crate::platform::Heard;
-pub use crate::platform::notify::{Bus, close, connect, heard, show, show_with_quit, signals};
+pub use crate::platform::notify::{
+    Bus, close, connect, heard, identify, show, show_with_quit, signals,
+};
 use crate::platform::{SYSTEM, System};
 
 // A tab that keeps flipping between working and idle gets one notification in
