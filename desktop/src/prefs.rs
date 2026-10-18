@@ -328,6 +328,14 @@ pub struct Prefs {
         skip_serializing_if = "OptionAsMeta::is_off"
     )]
     pub option_as_meta: OptionAsMeta,
+    // Whether kennel offers, once a day as it starts, the sessions worked
+    // in since yesterday that no tab has (ui/pick_up.rs).
+    pub pick_up: bool,
+    // When kennel last ran, as unix seconds: written with every save, read
+    // at start. None until the first save, so a first run offers nothing.
+    pub last_run: Option<u64>,
+    // The local day the offer last showed on, as days since 1970.
+    pub picked_up_on: Option<i64>,
 }
 
 impl Default for Prefs {
@@ -357,6 +365,9 @@ impl Default for Prefs {
             keep_screens: true,
             editor: String::new(),
             option_as_meta: OptionAsMeta::Off,
+            pick_up: true,
+            last_run: None,
+            picked_up_on: None,
         }
     }
 }
@@ -408,6 +419,9 @@ mod tests {
             auto_continue: true,
             keep_awake: false,
             editor: "zed {file}:{line}".into(),
+            pick_up: false,
+            last_run: Some(1_792_108_800),
+            picked_up_on: Some(20_744),
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
@@ -429,6 +443,10 @@ mod tests {
         assert!(load(tmp.path()).keep_awake);
         assert!(load(tmp.path()).keep_screens);
         assert_eq!(load(tmp.path()).editor, "");
+        // Nor offers yesterday's sessions before it knows when it last ran.
+        assert!(load(tmp.path()).pick_up);
+        assert_eq!(load(tmp.path()).last_run, None);
+        assert_eq!(load(tmp.path()).picked_up_on, None);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

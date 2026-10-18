@@ -22,6 +22,7 @@ use super::meter::Meter;
 use super::motion::Motion;
 use super::new_tab::NewTab;
 use super::onboarding::Guide;
+use super::pick_up::PickUp;
 use super::picker::Picker;
 use super::quicklook::QuickLook;
 use super::resume::Resume;
@@ -65,6 +66,8 @@ pub enum Overlay {
     Inbox(Inbox),
     // Every session on disk (library.rs).
     Library(Box<Library>),
+    // Yesterday's sessions, offered at start (pick_up.rs).
+    PickUp(PickUp),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -273,6 +276,7 @@ impl Workspace {
         workspace.schedule_tick(cx);
         workspace.prune_screens(cx);
         workspace.focus_active(window, cx);
+        workspace.offer_pick_up(cx);
         #[cfg(debug_assertions)]
         workspace.demo(window, cx);
         workspace
@@ -568,6 +572,11 @@ impl Workspace {
             window_width: self.window_size.width.into(),
             window_height: self.window_size.height.into(),
             hide_asleep: self.kennel.hide_asleep,
+            // The next start offers what was worked on since (pick_up.rs).
+            last_run: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_secs()),
             ..self.prefs.clone()
         };
         let _ = prefs::save(self.kennel.state_dir(), &prefs);
@@ -699,7 +708,7 @@ impl Workspace {
                 self.help_filter.focus_handle(cx)
             }
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
-            Overlay::Inbox(_) => self.overlay_focus.clone(),
+            Overlay::Inbox(_) | Overlay::PickUp(_) => self.overlay_focus.clone(),
             Overlay::Library(library) => library.query.focus_handle(cx),
         };
         self.present(&overlay, cx);

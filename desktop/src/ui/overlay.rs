@@ -13,7 +13,7 @@ use super::library;
 use super::style::{H_SEARCH, INSET_X, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
-use crate::actions::{CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY};
+use crate::actions::{CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY, PICK_UP};
 
 // Every modal keeps this far from the window's sides, and is never narrower
 // than MIN_WIDTH unless the window is.
@@ -52,6 +52,7 @@ enum Kind {
     Usage,
     Inbox,
     Library,
+    PickUp,
 }
 
 // How an overlay comes and goes.
@@ -90,6 +91,7 @@ impl Kind {
             Overlay::Usage => Kind::Usage,
             Overlay::Inbox(_) => Kind::Inbox,
             Overlay::Library(_) => Kind::Library,
+            Overlay::PickUp(_) => Kind::PickUp,
         }
     }
 
@@ -98,7 +100,12 @@ impl Kind {
             Kind::Picker | Kind::Switcher | Kind::Help | Kind::Inbox | Kind::Library => {
                 Pace::Instant
             }
-            Kind::NewTab | Kind::Confirm | Kind::Settings | Kind::Agent | Kind::Env => Pace::Dialog,
+            Kind::NewTab
+            | Kind::Confirm
+            | Kind::Settings
+            | Kind::Agent
+            | Kind::Env
+            | Kind::PickUp => Pace::Dialog,
             Kind::Menu | Kind::Usage => Pace::Popover,
         }
     }
@@ -113,6 +120,7 @@ impl Kind {
             Kind::Agent | Kind::Env => (480., 0.18),
             Kind::Settings | Kind::Menu | Kind::Usage => (880., 0.07),
             Kind::Library => (library::WIDTH, library::TOP),
+            Kind::PickUp => (480., 0.18),
         };
         Frame {
             width,
@@ -234,6 +242,7 @@ impl Workspace {
             Kind::Env => self.render_env_form(window, cx),
             Kind::Inbox => self.render_inbox(cx),
             Kind::Library => self.render_library(window, cx),
+            Kind::PickUp => self.render_pick_up(cx),
             Kind::Menu | Kind::Usage => Empty.into_any_element(),
         }
     }
@@ -256,11 +265,12 @@ impl Workspace {
             Kind::NewTab => format!("{OVERLAY} {NEW_TAB}"),
             Kind::Inbox => format!("{OVERLAY} {INBOX}"),
             Kind::Library => format!("{OVERLAY} {LIBRARY}"),
+            Kind::PickUp => format!("{OVERLAY} {PICK_UP}"),
             _ => OVERLAY.to_string(),
         };
         let own_focus = matches!(
             kind,
-            Kind::Confirm | Kind::Help | Kind::Settings | Kind::Inbox
+            Kind::Confirm | Kind::Help | Kind::Settings | Kind::Inbox | Kind::PickUp
         );
         let top = size.height * frame.top;
         let room = size.height - top - px(BOTTOM);

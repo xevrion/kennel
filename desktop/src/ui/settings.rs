@@ -64,7 +64,7 @@ const REPEAT_EVERY: Duration = Duration::from_millis(80);
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 11] = [
+pub(super) const SWITCHES: [&str; 12] = [
     "sidebar",
     "asleep",
     "confirm",
@@ -76,6 +76,7 @@ pub(super) const SWITCHES: [&str; 11] = [
     "tips",
     "keep-awake",
     "keep-screens",
+    "pick-up",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -137,6 +138,7 @@ enum Setting {
     KeepScreens,
     Editor,
     OptionAsMeta,
+    PickUp,
 }
 
 // One line of the page: where it lives, what it says, and the other words
@@ -235,6 +237,13 @@ const ENTRIES: &[Entry] = &[
         label: "show tips",
         description: "a one-time note when something new happens, like a tab waiting on you",
         keywords: "tips hints onboarding learn",
+    },
+    Entry {
+        setting: Setting::PickUp,
+        section: Section::Tabs,
+        label: "offer yesterday's sessions when kennel starts",
+        description: "once a day, the ones no tab has, to bring back with one key",
+        keywords: "pick up resume continue left off yesterday sessions library start",
     },
     Entry {
         setting: Setting::KeepScreens,
@@ -792,6 +801,7 @@ impl Workspace {
             "notify" => self.prefs.notify = !self.prefs.notify,
             "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
             "tips" => self.prefs.onboarding.tips = !self.prefs.onboarding.tips,
+            "pick-up" => self.prefs.pick_up = !self.prefs.pick_up,
             "auto-continue" => {
                 self.prefs.auto_continue = !self.prefs.auto_continue;
                 if self.prefs.auto_continue {
@@ -1348,6 +1358,10 @@ impl Workspace {
             Setting::Tips => {
                 let on = self.prefs.onboarding.tips;
                 knob(self, "tips", on)
+            }
+            Setting::PickUp => {
+                let on = self.prefs.pick_up;
+                knob(self, "pick-up", on)
             }
             Setting::Editor => self.editor_control(window, t, cx),
             Setting::DarkThemes | Setting::LightThemes | Setting::Agents => {

@@ -1506,7 +1506,9 @@ impl Workspace {
     // spaces); library-days, library-folder and library-inside flip what
     // their keys flip; library-agent=claude, codex or all picks the agent;
     // library-down=N moves the selection; library-open is enter and
-    // library-esc is esc.
+    // library-esc is esc. pick-up offers what was worked on in the last
+    // three days, whatever the settings and the day; pick-up-all and
+    // pick-up-pick answer it as enter and p do.
     pub(super) fn library_demo(
         &mut self,
         name: &str,
@@ -1545,6 +1547,16 @@ impl Workspace {
                     self.close_overlay(window, cx);
                 }
             }
+            "pick-up" => {
+                let now = SystemTime::now();
+                let since = now - Duration::from_secs(3 * 86_400);
+                let accounts = self.kennel.accounts();
+                let today = local_day(now).unwrap_or_default();
+                let found = kennel::sessions::scan_since(&accounts, since);
+                self.show_pick_up(found, today, cx);
+            }
+            "pick-up-all" => self.pick_up_all(window, cx),
+            "pick-up-pick" => self.pick_up_pick(window, cx),
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
         cx.notify();

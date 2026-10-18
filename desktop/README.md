@@ -193,6 +193,10 @@ Beside the list, the selected session shows what it did: its first prompt, the l
 
 The list is the one the picker reads, so it shows at once when the picker or the welcome has read it before; the first time after kennel starts, the sessions are read from disk first, as in the picker. What a session did is read from its transcript only for the rows in view and the one selected, off to the side, and kept in memory until kennel quits; a transcript over 64 MB is read once you select it, and of one over 256 MB only the start and the last 256 MB are read. Nothing is written anywhere.
 
+### Pick up where you left off
+
+When kennel starts and you worked in sessions yesterday (or since kennel last ran, if that was earlier, up to a week back) that no tab has, it offers them once: "yesterday you worked in 4 sessions". `enter` brings them back as sleeping tabs after the one you are on, which stays in front, so nothing starts until you go to one (at most the newest 8); `p` opens the library by day on the newest of them; `esc` leaves them. It shows at most once a day, never on a first run (the welcome lists your newest sessions then) and never without tabs. Sessions still being written somewhere else, and ones whose tab you closed after their last message, are left out. Settings › tabs › "offer yesterday's sessions when kennel starts" turns it off. kennel remembers when it last ran and the day it last offered in `desktop.json`.
+
 ## Searching inside sessions
 
 The picker (`alt+g`) filters by title and folder. Press `tab` in it, or click "search inside" at the bottom, to search what was said in every claude and codex session instead, for every account kennel knows (its own, and each folder's `CLAUDE_CONFIG_DIR` / `CODEX_HOME`). Each matching session gets a row with its title, folder and age and a line of the message around the match, newest first, and `enter` opens it like any other picker row. `tab` again goes back to titles.

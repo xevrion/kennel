@@ -562,6 +562,10 @@ impl Workspace {
             Some(Overlay::Env(form)) => self.submit_env(form, window, cx),
             Some(Overlay::Inbox(inbox)) => self.submit_inbox(inbox, window, cx),
             Some(Overlay::Library(library)) => self.submit_library(library, window, cx),
+            Some(Overlay::PickUp(offer)) => {
+                self.overlay = Some(Overlay::PickUp(offer));
+                self.pick_up_all(window, cx);
+            }
             None => {}
         }
     }

@@ -27,6 +27,9 @@ pub const INBOX: &str = "Inbox";
 // The session library (ui/library.rs). Its search field takes typing, so its
 // own keys come with alt; no terminal has focus there.
 pub const LIBRARY: &str = "Library";
+// The offer of yesterday's sessions at start (ui/pick_up.rs), which has no
+// text field, so p is free to pick from them.
+pub const PICK_UP: &str = "PickUp";
 
 gpui_kit::actions!(
     kennel,
@@ -67,7 +70,7 @@ gpui_kit::actions!(
 
 gpui_kit::actions!(inbox, [MarkAllRead]);
 
-gpui_kit::actions!(library, [ByDay, ThisFolder, NextAgent]);
+gpui_kit::actions!(library, [ByDay, ThisFolder, NextAgent, PickSessions]);
 
 gpui_kit::actions!(
     overlay,
@@ -111,6 +114,7 @@ pub fn bind(cx: &mut App) {
     ]);
     cx.bind_keys([KeyBinding::new("escape", CloseComposer, Some(COMPOSER))]);
     cx.bind_keys([KeyBinding::new("r", MarkAllRead, Some(INBOX))]);
+    cx.bind_keys([KeyBinding::new("p", PickSessions, Some(PICK_UP))]);
     cx.bind_keys([
         KeyBinding::new("left", Prev, Some(MENU)),
         KeyBinding::new("right", Next, Some(MENU)),

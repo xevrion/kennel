@@ -51,6 +51,12 @@ impl Session {
 
 // Every account's sessions; two roots that share a directory read it once.
 pub fn scan(roots: &[Roots]) -> Vec<Session> {
+    scan_since(roots, SystemTime::UNIX_EPOCH)
+}
+
+// Only the sessions written to since `since`. The rest cost a stat each,
+// never a read, so this stays quick however many sessions there are.
+pub fn scan_since(roots: &[Roots], since: SystemTime) -> Vec<Session> {
     let mut files = Vec::new();
     let mut seen: Vec<&Path> = Vec::new();
     for r in roots {
@@ -63,6 +69,7 @@ pub fn scan(roots: &[Roots]) -> Vec<Session> {
             walk_codex(&r.codex, &r.codex.join("sessions"), &mut files);
         }
     }
+    files.retain(|t| t.modified >= since);
 
     let threads = thread::available_parallelism().map_or(4, |n| n.get().min(8));
     let per_thread = files.len().div_ceil(threads).max(1);
@@ -750,6 +757,18 @@ mod tests {
         write(&codex, &[codex_meta("mid"), codex_user("c")], 100);
         let ids: Vec<_> = scan(home.path()).into_iter().map(|s| s.id).collect();
         assert_eq!(ids, ["new", "mid", "old"]);
+    }
+
+    #[test]
+    fn scan_since_leaves_older_sessions_out() {
+        let home = tempfile::tempdir().unwrap();
+        claude_session(home.path(), "old", &[user("a")], 3 * 86_400);
+        claude_session(home.path(), "new", &[user("b")], 60);
+        let since = SystemTime::now() - Duration::from_secs(86_400);
+        let found = super::scan_since(&[Roots::home(home.path())], since);
+        let ids: Vec<_> = found.into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["new"]);
+        assert_eq!(scan(home.path()).len(), 2);
     }
 
     #[test]

@@ -34,6 +34,7 @@ mod overlay;
 #[allow(dead_code)]
 mod palettes;
 mod pane;
+mod pick_up;
 mod picker;
 mod pins;
 pub mod quicklook;
