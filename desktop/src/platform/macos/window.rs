@@ -1,14 +1,17 @@
-//! The window, in macOS's own title bar with its traffic lights, and the app
-//! menu every Mac app has. A Dock click on kennel while its window is
+//! The window, in macOS's own title bar with its traffic lights, and the
+//! menus every Mac app has. A Dock click on kennel while its window is
 //! closed brings it back (main.rs, through `on_reopen`).
-
-use std::ffi::{c_char, c_void};
 
 use gpui_kit::*;
 
+use super::objc;
 use crate::actions::{Quit, Settings};
+use crate::terminal::{CopySelection, Paste};
 
-gpui_kit::actions!(app_menu, [About, Hide, HideOthers, ShowAll]);
+gpui_kit::actions!(
+    app_menu,
+    [About, Hide, HideOthers, ShowAll, Minimize, ZoomWindow]
+);
 
 // Where a window opens: at the size it last had, never below the minimum.
 pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
@@ -31,6 +34,12 @@ pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
 // Settings and quit run kennel's own actions, so they show the keys
 // keys.json gives them and quit asks first while tabs run; the rest are
 // AppKit's. The menu bar names the first menu after the app itself.
+//
+// Then Edit and Window, spelled the way AppKit looks for them: it adds
+// "Start Dictation" and "Emoji & Symbols" to the one, whose keys do nothing
+// without it, and lists the open windows in the other (GPUI makes it the
+// windows menu by that name). Copy and paste are the terminal's, so they
+// work where its keys do and are greyed out elsewhere.
 pub fn app_menus(cx: &mut App) {
     cx.on_action(|_: &About, cx| {
         cx.activate(true);
@@ -39,61 +48,65 @@ pub fn app_menus(cx: &mut App) {
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    cx.on_action(|_: &Minimize, cx| {
+        if let Some(window) = cx.active_window() {
+            let _ = window.update(cx, |_, window, _| window.minimize_window());
+        }
+    });
+    cx.on_action(|_: &ZoomWindow, cx| {
+        if let Some(window) = cx.active_window() {
+            let _ = window.update(cx, |_, window, _| window.zoom_window());
+        }
+    });
     cx.bind_keys([
         KeyBinding::new("cmd-h", Hide, None),
         KeyBinding::new("alt-cmd-h", HideOthers, None),
+        KeyBinding::new("cmd-m", Minimize, None),
     ]);
-    cx.set_menus([Menu::new("kennel").items([
-        MenuItem::action("about kennel", About),
-        MenuItem::separator(),
-        MenuItem::action("settings…", Settings),
-        MenuItem::separator(),
-        MenuItem::os_submenu("services", SystemMenuType::Services),
-        MenuItem::separator(),
-        MenuItem::action("hide kennel", Hide),
-        MenuItem::action("hide others", HideOthers),
-        MenuItem::action("show all", ShowAll),
-        MenuItem::separator(),
-        MenuItem::action("quit kennel", Quit),
-    ])]);
+    cx.set_menus([
+        Menu::new("kennel").items([
+            MenuItem::action("about kennel", About),
+            MenuItem::separator(),
+            MenuItem::action("settings…", Settings),
+            MenuItem::separator(),
+            MenuItem::os_submenu("services", SystemMenuType::Services),
+            MenuItem::separator(),
+            MenuItem::action("hide kennel", Hide),
+            MenuItem::action("hide others", HideOthers),
+            MenuItem::action("show all", ShowAll),
+            MenuItem::separator(),
+            MenuItem::action("quit kennel", Quit),
+        ]),
+        Menu::new("Edit").items([
+            MenuItem::action("copy", CopySelection),
+            MenuItem::action("paste", Paste),
+        ]),
+        Menu::new("Window").items([
+            MenuItem::action("minimize", Minimize),
+            MenuItem::action("zoom", ZoomWindow),
+        ]),
+    ]);
 }
 
-// The title bar follows the system's light or dark, as on every Mac app.
+// The title bar follows the system's light or dark, as on every Mac app,
+// not kennel's theme. Giving the NSWindow an appearance of its own would
+// match them, but GPUI reports the window's appearance as the system's
+// (`Window::appearance`, the window's effectiveAppearance), which kennel's
+// "system" theme follows: once set, the window would report the theme back
+// as the system's and the theme would never follow a change again.
 pub fn match_theme(_: &mut Window, _: bool, _: Hsla, _: Hsla) {}
-
-#[link(name = "objc", kind = "dylib")]
-unsafe extern "C" {
-    fn objc_getClass(name: *const c_char) -> *mut c_void;
-    fn sel_registerName(name: *const c_char) -> *mut c_void;
-    fn objc_msgSend();
-}
 
 // `[[NSApplication sharedApplication] orderFrontStandardAboutPanel:nil]`:
 // AppKit's about panel, with the name, version and icon from the app
 // bundle's Info.plist.
 fn show_about_panel() {
-    type Ask = unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void;
-    type Tell = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
-    // SAFETY: objc_msgSend is called through the exact signature of each
-    // method it reaches: sharedApplication takes nothing and returns the
-    // application, orderFrontStandardAboutPanel: takes one object (nil is
-    // allowed) and returns nothing. Both run on the main thread, where
-    // actions run.
+    let app = objc::application();
+    if app.is_null() {
+        return;
+    }
+    // SAFETY: orderFrontStandardAboutPanel: takes one object (nil is
+    // allowed) and returns nothing; actions run on the main thread.
     unsafe {
-        let class = objc_getClass(c"NSApplication".as_ptr());
-        if class.is_null() {
-            return;
-        }
-        let ask = std::mem::transmute::<unsafe extern "C" fn(), Ask>(objc_msgSend);
-        let app = ask(class, sel_registerName(c"sharedApplication".as_ptr()));
-        if app.is_null() {
-            return;
-        }
-        let tell = std::mem::transmute::<unsafe extern "C" fn(), Tell>(objc_msgSend);
-        tell(
-            app,
-            sel_registerName(c"orderFrontStandardAboutPanel:".as_ptr()),
-            std::ptr::null_mut(),
-        );
+        objc::tell(app, c"orderFrontStandardAboutPanel:", std::ptr::null_mut());
     }
 }
