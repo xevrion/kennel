@@ -13,12 +13,12 @@
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|
 //! | ipc: the doorbell a second launch rings | a unix socket in the state folder | the same | none yet (3c: a named pipe), so with no tray either, closing the window with agents running asks to quit |
-//! | process: groups, stopping them, the status line command, a process's folder | process groups, `killpg`, `sh -c` that dies with its parent, `/proc` | the same without dying with the parent (3c), no folder (3b) | the child alone (3b: job objects), `cmd /C` (3c), no folder (3b) |
-//! | memory: what a tab's programs use, and whether it is busy | `/proc` | unknown (3b: libproc) | unknown (3b: Toolhelp) |
+//! | process: groups, stopping them, the status line command, a process's folder, a tab's tree | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup | the same without dying with the parent (3c), libproc, the hangup | job objects, `cmd /C` (3c), the PEB, a job object per tab that ends with it |
+//! | memory: what a tab's programs use, and whether it is busy | `/proc`, PSS | libproc, the physical footprint | the tab's job object and Toolhelp, the private working set |
 //! | notify: desktop notifications | the freedesktop server on the session bus | none yet (3e) | none yet (3e) |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
 //! | window: how the window opens | server-side decorations, `app_id` kennel | the native title bar (3d) | the native title bar (3d) |
-//! | power: staying awake while agents work, hearing the machine wake | logind | not yet (3b: an IOKit power assertion) | not yet (3b: `SetThreadExecutionState`) |
+//! | power: staying awake while agents work, hearing the machine wake | logind | an IOKit power assertion, IOKit's system power notifications | `SetThreadExecutionState`, suspend and resume notifications |
 //! | time: the local wall clock | the C library | the C library | the C runtime |
 //! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` | `System::Mac` | `System::Windows` |
 //!
@@ -28,6 +28,10 @@
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;
+
+// Process trees and the busy rules, as plain logic every system's memory
+// and process files share.
+mod tree;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -75,10 +79,11 @@ pub use imp::ipc;
 //   `Child`. On unix the
 //   group's id is the child's pid, so there is nothing beside it; on Windows
 //   it is where the job object the child is assigned to lives. Dropping a
-//   group leaves its processes running on unix, which statusline.rs counts
-//   on for what your command sends to the background.
+//   group leaves its processes running, which statusline.rs counts on for
+//   what your command sends to the background.
 // - `spawn_in_group(command) -> io::Result<Group>`: starts the command in a
-//   group of its own, so `stop_group` reaches everything it starts.
+//   group of its own, so `stop_group` reaches everything it starts. On
+//   Windows it also starts it without a console window.
 // - `stop_group(group, grace)`: asks the group to stop, then makes it, once
 //   the child is gone or `grace` is up, then reaps the child.
 // - `status_line_command(line)`: your own status line command, run the way
@@ -90,6 +95,13 @@ pub use imp::ipc;
 // - `cwd(pid)`: the folder a process is in now, which for a shell is where
 //   you cd'd to, so a relative path it printed resolves against that. None
 //   where the system won't say, and paths resolve against the tab's folder.
+// - `program_path(program, env)`: the full path a tab's program is started
+//   by, where the PTY's own search of PATH could pick the wrong file; None
+//   leaves the search to it. `env` is the tab's own variables.
+// - `hold_tree(pid, program) -> Option<Tree>`: keeps the tab whose program
+//   `program` runs as `pid` together, so dropping the `Tree` ends every
+//   process still in it. None where closing the terminal reaches them
+//   already (the hangup on unix).
 // - `make_executable(path)`, for tests that stand a script in for a program.
 pub use imp::process;
 
@@ -155,7 +167,8 @@ pub enum System {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Reading {
     // In bytes: PSS where the kernel lets us read it, so libraries shared by
-    // several processes count once, else RSS.
+    // several processes count once, else RSS. On macOS the physical
+    // footprint, on Windows the private working set (see tree.rs).
     pub bytes: Option<u64>,
     // Whether sleeping the tab would kill something still at work: a job
     // its shell runs or has stopped, or a command its agent started.
