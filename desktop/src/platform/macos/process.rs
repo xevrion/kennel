@@ -13,6 +13,7 @@ use std::{mem, ptr};
 pub use crate::platform::unix::make_executable;
 pub use crate::platform::unix::{
     Tree, exit_on_cancel, hold_tree, program_path, spawn_in_group, stop_group, stop_on_cancel,
+    wait_tab,
 };
 
 // `sh -c line`, as on Linux, and dying with the bridge as there, along with

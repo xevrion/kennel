@@ -264,6 +264,13 @@ struct Held {
 
 static TREES: Mutex<Vec<Held>> = Mutex::new(Vec::new());
 
+// Waits for a tab's program to end and gives its exit code. Nothing stops
+// a program on Windows the way ctrl+z does on unix, so there is nothing to
+// continue.
+pub fn wait_tab(child: &mut dyn portable_pty::Child, _: Option<u32>) -> u32 {
+    child.wait().map_or(1, |status| status.exit_code())
+}
+
 // Puts the program in a job that ends with the tab. Whatever the program
 // started in the moment before this ran stays out, as with spawn_in_group.
 pub fn hold_tree(pid: u32, program: &str) -> Option<Tree> {

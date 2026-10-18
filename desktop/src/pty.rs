@@ -83,7 +83,7 @@ impl Pty {
         let exited = Arc::new(AtomicBool::new(false));
         let reaped = exited.clone();
         thread::spawn(move || {
-            let code = child.wait().map_or(1, |status| status.exit_code());
+            let code = process::wait_tab(&mut *child, pid);
             reaped.store(true, Ordering::Release);
             // Let the reader deliver the child's last words first. A grandchild
             // (codex's app-server) can hold the terminal open, so don't wait forever.

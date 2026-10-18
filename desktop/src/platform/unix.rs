@@ -114,6 +114,41 @@ pub fn hold_tree(_: u32, _: &str) -> Option<Tree> {
     None
 }
 
+// Waits for a tab's program to end and gives its exit code. The program is
+// the first thing in its terminal, with no shell above it to `fg` it, so if
+// it stops itself (claude takes ctrl+z as "suspend") its tab would freeze
+// for good. It is continued at once instead, which makes ctrl+z there do
+// nothing. A program a shell tab runs is the shell's to stop and resume.
+pub fn wait_tab(child: &mut dyn portable_pty::Child, pid: Option<u32>) -> u32 {
+    let Some(pid) = pid.and_then(|pid| libc::pid_t::try_from(pid).ok()) else {
+        return child.wait().map_or(1, |status| status.exit_code());
+    };
+    loop {
+        let mut status = 0;
+        // SAFETY: waits on this process's own child, into a local.
+        let got = unsafe { libc::waitpid(pid, &mut status, libc::WUNTRACED) };
+        if got == -1 {
+            if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return 1;
+        }
+        if libc::WIFSTOPPED(status) {
+            // The program leads its own group, which it may have stopped
+            // whole.
+            // SAFETY: a signal to the group of the child that just stopped.
+            unsafe { libc::killpg(pid, libc::SIGCONT) };
+            continue;
+        }
+        // As portable-pty counts it: a signal is 1.
+        return if libc::WIFEXITED(status) {
+            libc::WEXITSTATUS(status) as u32
+        } else {
+            1
+        };
+    }
+}
+
 // For tests that stand a script in for a program.
 #[cfg(test)]
 pub fn make_executable(path: &Path) {
@@ -188,4 +223,24 @@ pub fn to_unix(year: i32, month: i32, day: i32, hour: i32, minute: i32) -> Optio
     tm.tm_isdst = -1;
     let at = unsafe { libc::mktime(&mut tm) };
     (at != -1).then_some(at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+    use std::sync::mpsc;
+
+    #[test]
+    fn a_tab_program_that_stops_itself_is_continued() {
+        let pty = native_pty_system().openpty(PtySize::default()).unwrap();
+        let mut command = CommandBuilder::new("sh");
+        command.args(["-c", "kill -STOP $$; exit 7"]);
+        let mut child = pty.slave.spawn_command(command).unwrap();
+        let pid = child.process_id();
+        let (done, code) = mpsc::channel();
+        thread::spawn(move || done.send(wait_tab(&mut *child, pid)));
+        // Stopped for good, this would never answer.
+        assert_eq!(code.recv_timeout(Duration::from_secs(10)), Ok(7));
+    }
 }
