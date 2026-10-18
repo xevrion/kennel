@@ -34,11 +34,18 @@ kennel-desktop ~/Coding/api              # same as open, when kennel is running
 
 `open [DIR]` adds a tab in DIR to the running kennel and shows its window, or starts kennel with that tab when none runs. `--claude`, `--codex` or `--shell` picks what it runs (default: "new tabs run" in settings) and `--name` names it in the sidebar. A DIR that is not a folder is refused with a message and exit code 1. Plain `kennel-desktop` with kennel already running just shows its window.
 
+```sh
+kennel-desktop quit                      # asks first while tabs run
+kennel-desktop quit --force              # stops every tab without asking
+```
+
+`quit` asks the running kennel to quit. With nothing running it quits at once and the command returns once it is gone; while tabs run, its window comes up with the same question `ctrl+shift+q` asks, and the command says so and returns. `--force` skips the question. A kennel that isn't running is fine (exit code 0); the TUI or an older kennel-desktop holding the tabs can't be asked, and that is exit code 1.
+
 ## Closing the window
 
 Closing the window while tabs are running, from the compositor or from kennel's own close button, closes only the window: the agents keep working, finished and waiting notifications still come, and one notification says kennel is still running. Open kennel again from the app menu or a terminal, or click any kennel notification, and the window comes back exactly as it was, scrollback and all. Dialogs and the find bar close with the window. `alt+q` or `ctrl+shift+q` quits for real and stops every tab, asking first while tabs run.
 
-On a panel with a tray (KDE, waybar, Noctalia, or GNOME with the AppIndicator extension), kennel sits in the tray while it runs. Its menu shows the window, lists the tabs waiting on you (click one to go there), starts a new tab, sleeps idle tabs, and quits. The icon gets an amber dot while a tab waits on you. Turn the tray off in settings. With nothing running, closing the window quits, and kennel also quits by itself once the last running tab ends while the window is closed. Turn "keep agents running when the window is closed" off in settings to have closing the window ask to quit instead.
+On a panel with a tray (KDE, waybar, Noctalia, or GNOME with the AppIndicator extension), kennel sits in the tray while it runs. Its menu shows the window, lists the tabs waiting on you (click one to go there), starts a new tab, sleeps idle tabs, and quits. The icon gets an amber dot while a tab waits on you. Turn the tray off in settings. Without a tray (GNOME without the AppIndicator extension, some tiling setups, or the tray turned off), a quit button joins the sidebar's footer, and the settings and the "still running" notification say how to quit instead. That notification has a "quit kennel" button too, where the notification server shows buttons (GNOME, KDE, dunst and mako do): it brings the window back to ask while tabs run. `kennel-desktop quit` works from any terminal. With nothing running, closing the window quits, and kennel also quits by itself once the last running tab ends while the window is closed. Turn "keep agents running when the window is closed" off in settings to have closing the window ask to quit instead.
 
 ## First run
 
