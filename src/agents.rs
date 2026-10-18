@@ -14,6 +14,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::platform;
 use crate::provider::Provider;
 use crate::state;
 
@@ -154,8 +155,13 @@ pub fn check(agent: Agent, others: &[Agent]) -> Result<Agent, &'static str> {
 // Splits a command line into words like a shell would for a simple
 // command: spaces separate, quotes group, a backslash keeps the next
 // character. No variables, globs or pipes: the first word is the program.
-// None when a quote never closes.
+// None when a quote never closes. On Windows a backslash is only part of a
+// path, so `C:\tools\aider.exe` stays whole.
 pub fn words(line: &str) -> Option<Vec<String>> {
+    split(line, platform::BACKSLASH_ESCAPES)
+}
+
+fn split(line: &str, escapes: bool) -> Option<Vec<String>> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut started = false;
@@ -182,12 +188,12 @@ pub fn words(line: &str) -> Option<Vec<String>> {
                 loop {
                     match chars.next()? {
                         '"' => break,
-                        '\\' => word.push(chars.next()?),
+                        '\\' if escapes => word.push(chars.next()?),
                         c => word.push(c),
                     }
                 }
             }
-            '\\' => {
+            '\\' if escapes => {
                 started = true;
                 word.push(chars.next()?);
             }
@@ -256,18 +262,35 @@ mod tests {
 
     #[test]
     fn words_split_like_a_shell() {
-        let split = |s| words(s).unwrap();
-        assert_eq!(split("opencode --continue"), ["opencode", "--continue"]);
-        assert_eq!(split("  a   b "), ["a", "b"]);
+        let unix = |s| split(s, true);
+        let words = |s| unix(s).unwrap();
+        assert_eq!(words("opencode --continue"), ["opencode", "--continue"]);
+        assert_eq!(words("  a   b "), ["a", "b"]);
         assert_eq!(
-            split(r#"run "two words" 'it''s' x\ y"#),
+            words(r#"run "two words" 'it''s' x\ y"#),
             ["run", "two words", "its", "x y"]
         );
-        assert_eq!(split(r#"a "" b"#), ["a", "", "b"]);
-        assert_eq!(split(r#""say \"hi\"""#), [r#"say "hi""#]);
-        assert!(split("").is_empty());
-        assert_eq!(words("a 'open"), None);
-        assert_eq!(words(r"a \"), None);
+        assert_eq!(words(r#"a "" b"#), ["a", "", "b"]);
+        assert_eq!(words(r#""say \"hi\"""#), [r#"say "hi""#]);
+        assert!(words("").is_empty());
+        assert_eq!(unix("a 'open"), None);
+        assert_eq!(unix(r"a \"), None);
+    }
+
+    #[test]
+    fn backslashes_stay_in_windows_paths() {
+        let windows = |s| split(s, false);
+        assert_eq!(
+            windows(r"C:\tools\aider.exe --model x").unwrap(),
+            [r"C:\tools\aider.exe", "--model", "x"]
+        );
+        // Quotes still group, around a path with a space in it.
+        assert_eq!(
+            windows(r#""C:\Program Files\pi\pi.exe" --continue"#).unwrap(),
+            [r"C:\Program Files\pi\pi.exe", "--continue"]
+        );
+        assert_eq!(windows(r"a \").unwrap(), ["a", r"\"]);
+        assert_eq!(windows(r#"a "open\"#), None);
     }
 
     #[test]

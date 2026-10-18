@@ -200,7 +200,7 @@ fn new_tab(app: &mut App, mut dialog: NewTab, key: KeyEvent) -> Mode {
         KeyCode::Enter => {
             let path = expand_home(dialog.input.text.trim(), &app.home);
             if path.is_dir() {
-                let path = path.canonicalize().unwrap_or(path);
+                let path = kennel::platform::canonical(&path);
                 app.create(path, dialog.provider);
                 return Mode::Normal;
             }

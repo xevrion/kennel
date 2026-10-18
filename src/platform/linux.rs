@@ -2,9 +2,14 @@
 //! $SHELL names, and programs found on PATH by their exec bit.
 
 use std::env;
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+
+pub use super::unix::{
+    BACKSLASH_ESCAPES, NO_TUI, SEPARATORS, canonical, file_name, find_program, hide_console,
+    is_program, names_a_path, private, stdin_ready,
+};
+#[cfg(test)]
+pub use super::unix::{is_private, symlink_dir};
 
 pub const INHERITED_EXTRA: &[&str] = &[];
 pub const INHERITED_PREFIXES_EXTRA: &[&str] = &[];
@@ -24,25 +29,21 @@ pub fn default_shell() -> (String, Vec<String>) {
     )
 }
 
-pub fn names_a_path(program: &str) -> bool {
-    program.contains('/')
+// Linux file names keep their case, so two paths are the same folder only
+// when they resolve to the very same bytes.
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    canonical(a) == canonical(b)
 }
 
-pub fn find_program(name: &str) -> Option<PathBuf> {
-    if names_a_path(name) {
-        return None;
-    }
-    super::search_path(&[name], env::var_os("PATH").as_deref(), is_program)
-}
-
-// A file someone may execute. Whether this user may is for exec to say; a
-// file without any exec bit is never a program.
-pub fn is_program(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+pub fn same_folder_text(a: &Path, b: &Path) -> bool {
+    a == b
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     #[test]
@@ -67,5 +68,21 @@ mod tests {
         // Joined onto each PATH folder, "./sh" would turn up as /usr/bin/./sh.
         assert_eq!(find_program("./sh"), None);
         assert_eq!(find_program("bin/sh"), None);
+    }
+
+    #[test]
+    fn paths_are_the_same_through_links_and_dots_but_not_case() {
+        let tmp = tempfile::tempdir().unwrap();
+        let work = tmp.path().join("Work");
+        fs::create_dir(&work).unwrap();
+        let link = tmp.path().join("link");
+        symlink_dir(&work, &link).unwrap();
+        assert!(same_path(&work, &link));
+        assert!(same_path(&work, &tmp.path().join("Work/../Work")));
+        assert!(!same_path(&work, &tmp.path().join("work")));
+        // A folder that is gone compares as written.
+        let gone = Path::new("/kennel-no-such-folder/x");
+        assert!(same_path(gone, gone));
+        assert_eq!(canonical(gone), gone);
     }
 }

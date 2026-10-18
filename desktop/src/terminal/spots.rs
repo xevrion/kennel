@@ -15,6 +15,7 @@ use kennel::term::Link;
 use super::{TerminalEvent, TerminalView};
 use crate::images::{self, Fit, Source};
 use crate::open_file::{self, Place};
+use crate::platform::process;
 use crate::ui::controls::popover_surface;
 use crate::ui::style::{R_SM, S2, S4, S6, S8, Type, TypeExt};
 use crate::ui::theme::{self, Elevation};
@@ -177,7 +178,7 @@ impl TerminalView {
         {
             return None;
         }
-        let now = self.pty.pid().and_then(crate::live_cwd::of);
+        let now = self.pty.pid().and_then(process::cwd);
         let target = match last.as_ref() {
             Some((s, cwd, target)) if *s == spot && *cwd == now => target.clone(),
             _ => {
@@ -205,7 +206,7 @@ impl TerminalView {
     // A spot as something to open, if it is: a path has to be a file, from
     // the folder the program is in now or the one the tab started in.
     fn resolve(&self, spot: Spot) -> Option<Target> {
-        let now = self.pty.pid().and_then(crate::live_cwd::of);
+        let now = self.pty.pid().and_then(process::cwd);
         self.resolve_in(spot, now)
     }
 

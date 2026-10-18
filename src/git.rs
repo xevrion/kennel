@@ -6,6 +6,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::platform;
+
 // What a checkout has out: a branch, or a commit with no branch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Head {
@@ -154,7 +156,9 @@ fn parse_head(text: &str) -> Option<Head> {
 // after it, `~/Coding/api.worktrees/fix-login` for `~/Coding/api`. Outside
 // the clone, so nothing in it shows up in the clone's own `git status`, and
 // in plain sight next to it, so it is easy to find and to delete by hand. A
-// branch with slashes becomes one folder: `fix/login` is `fix-login`.
+// branch with slashes becomes one folder: `fix/login` is `fix-login`. On
+// Windows, characters git allows in a branch and Windows refuses in a
+// folder (`<`, `|`, a name like `con`) are changed too.
 pub fn worktree_path(main: &Path, branch: &str) -> PathBuf {
     let name = main
         .file_name()
@@ -162,7 +166,7 @@ pub fn worktree_path(main: &Path, branch: &str) -> PathBuf {
     let beside = main.parent().unwrap_or(main);
     beside
         .join(format!("{name}.worktrees"))
-        .join(branch.replace('/', "-"))
+        .join(platform::file_name(&branch.replace('/', "-")))
 }
 
 // git's own rules for a branch name (git help check-ref-format), checked
@@ -242,6 +246,7 @@ fn git(dir: &Path) -> Command {
     git.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
+    platform::hide_console(&mut git);
     git
 }
 

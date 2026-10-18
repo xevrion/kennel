@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use futures_lite::stream::{Or, or};
+use gpui_kit::AsyncApp;
 use zbus::message::Type;
 use zbus::zvariant::Value;
 use zbus::{Connection, MatchRule, Message, MessageStream};
@@ -19,7 +20,9 @@ const QUIT: &str = "quit";
 
 pub type Bus = Connection;
 
-pub async fn connect() -> zbus::Result<Bus> {
+// The bus needs nothing from the app; macOS and Windows show notifications
+// through it.
+pub async fn connect(_: &AsyncApp) -> zbus::Result<Bus> {
     Connection::session().await
 }
 

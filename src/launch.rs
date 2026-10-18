@@ -306,7 +306,6 @@ pub fn discover_codex(
     let first = since
         .checked_sub(Duration::from_secs(2 * 86_400))
         .unwrap_or(UNIX_EPOCH);
-    let want = canonical(cwd);
     // The mtime check only skips old files cheaply. A session open in another
     // terminal is recent by mtime too, so the start time in its first line is
     // what proves it began after this tab did.
@@ -318,7 +317,7 @@ pub fn discover_codex(
         .filter(|path| is_rollout(path) && modified(path).is_some_and(|t| t >= cutoff))
         .filter_map(|path| session_meta(&path))
         .filter(|meta| meta.timestamp >= started)
-        .filter(|meta| !taken.contains(&meta.id) && canonical(&meta.cwd) == want)
+        .filter(|meta| !taken.contains(&meta.id) && platform::same_path(&meta.cwd, cwd))
         .min_by(|a, b| (&a.timestamp, &a.id).cmp(&(&b.timestamp, &b.id)))
         .map(|meta| meta.id)
 }
@@ -420,10 +419,6 @@ fn is_rollout(path: &Path) -> bool {
 
 fn modified(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|meta| meta.modified()).ok()
-}
-
-fn canonical(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn day_dirs(root: &Path, from: (u32, u32, u32)) -> Vec<PathBuf> {
@@ -979,7 +974,7 @@ mod tests {
         let home = TempDir::new().unwrap();
         let work = TempDir::new().unwrap();
         let link = home.path().join("link");
-        std::os::unix::fs::symlink(work.path(), &link).unwrap();
+        platform::symlink_dir(work.path(), &link).unwrap();
         let since = SystemTime::now() - Duration::from_secs(60);
         let stamp = format!("{}.000Z", iso_utc(since + Duration::from_secs(1)));
         write_rollout(

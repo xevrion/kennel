@@ -1,0 +1,71 @@
+//! What Linux and macOS do the same way: programs found on PATH by their
+//! exec bit, paths resolved by realpath, file modes, and polling the
+//! terminal.
+
+use std::env;
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+pub const SEPARATORS: &[char] = &['/'];
+
+pub const BACKSLASH_ESCAPES: bool = true;
+
+pub const NO_TUI: Option<&str> = None;
+
+pub fn names_a_path(program: &str) -> bool {
+    program.contains('/')
+}
+
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    if names_a_path(name) {
+        return None;
+    }
+    super::search_path(&[name], env::var_os("PATH").as_deref(), is_program)
+}
+
+// A file someone may execute. Whether this user may is for exec to say; a
+// file without any exec bit is never a program.
+pub fn is_program(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+pub fn canonical(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+pub fn file_name(text: &str) -> String {
+    text.to_string()
+}
+
+// Only a program without a terminal could open a window, and a unix one has
+// none to open.
+pub fn hide_console(_: &mut Command) {}
+
+pub fn stdin_ready(timeout: Duration) -> bool {
+    let mut pfd = libc::pollfd {
+        fd: libc::STDIN_FILENO,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+    // SAFETY: pfd is a valid pollfd that outlives the call, and nfds is 1.
+    unsafe { libc::poll(&raw mut pfd, 1, ms) > 0 }
+}
+
+pub fn private(folder: &mut DirBuilder, file: &mut OpenOptions) {
+    folder.mode(0o700);
+    file.mode(0o600);
+}
+
+#[cfg(test)]
+pub fn is_private(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o777 == 0o600)
+}
+
+#[cfg(test)]
+pub fn symlink_dir(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}

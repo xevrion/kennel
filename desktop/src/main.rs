@@ -8,7 +8,6 @@ mod doorbell;
 mod images;
 mod keymap_file;
 mod keys;
-mod live_cwd;
 mod notify;
 mod open_file;
 mod platform;
@@ -22,7 +21,6 @@ mod terminal;
 mod tray;
 mod ui;
 mod usage;
-mod wake_watch;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -163,7 +161,7 @@ fn main() -> ExitCode {
         eprintln!("kennel-desktop: {} is not a folder", default_dir.display());
         return ExitCode::FAILURE;
     }
-    let default_dir = default_dir.canonicalize().unwrap_or(default_dir);
+    let default_dir = kennel::platform::canonical(&default_dir);
     let open = Open {
         dir: default_dir.clone(),
         provider: args.provider,
@@ -333,6 +331,7 @@ fn run(
     open: Option<Open>,
 ) {
     let rings = doorbell.as_ref().map(|bell| bell.rings.clone());
+    let listens = doorbell.is_some();
     // kennel decides when to quit: closing the last window can leave tabs
     // running.
     gpui_kit::application()
@@ -352,7 +351,9 @@ fn run(
             let opened = match loaded {
                 Some((kennel, warning)) => cx
                     .open_window(options, |window, cx| {
-                        cx.new(|cx| Workspace::new(kennel, warning, prefs, open, window, cx))
+                        cx.new(|cx| {
+                            Workspace::new(kennel, warning, prefs, open, listens, window, cx)
+                        })
                     })
                     .and_then(|handle| handle.entity(cx))
                     .map(Some),

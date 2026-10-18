@@ -1,5 +1,5 @@
 //! What Linux and macOS do the same way: process groups and the signals that
-//! stop them, and the doorbell's unix socket.
+//! stop them, the doorbell's unix socket, and the C library's clock.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -13,6 +13,8 @@ use std::process::{Child, Command};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use super::LocalTime;
 
 // Process groups.
 
@@ -137,4 +139,36 @@ pub fn path_bytes(path: &Path) -> &[u8] {
 
 pub fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
     Some(PathBuf::from(OsStr::from_bytes(bytes)))
+}
+
+// The local wall clock, by the C library's time zone rules.
+
+pub fn local(unix: i64) -> Option<LocalTime> {
+    let time: libc::time_t = unix;
+    // SAFETY: localtime_r only writes the tm it is given, and both pointers
+    // live for the call.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let done = unsafe { libc::localtime_r(&time, &mut tm) };
+    (!done.is_null()).then_some(LocalTime {
+        year: tm.tm_year + 1900,
+        month: tm.tm_mon + 1,
+        day: tm.tm_mday,
+        hour: tm.tm_hour,
+        minute: tm.tm_min,
+        weekday: tm.tm_wday,
+        day_of_year: tm.tm_yday,
+    })
+}
+
+pub fn to_unix(year: i32, month: i32, day: i32, hour: i32, minute: i32) -> Option<i64> {
+    // SAFETY: mktime reads and normalizes the tm it is given.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    tm.tm_year = year - 1900;
+    tm.tm_mon = month - 1;
+    tm.tm_mday = day;
+    tm.tm_hour = hour;
+    tm.tm_min = minute;
+    tm.tm_isdst = -1;
+    let at = unsafe { libc::mktime(&mut tm) };
+    (at != -1).then_some(at)
 }

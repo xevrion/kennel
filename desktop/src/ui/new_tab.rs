@@ -10,6 +10,7 @@ use gpui_kit::*;
 use kennel::agents::{Agent, Program};
 use kennel::git::{self, Checkout, Head};
 use kennel::paths::{self, expand_home, tilde};
+use kennel::platform;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 
@@ -466,7 +467,7 @@ impl Workspace {
         let text = dialog.text(cx);
         let path = expand_home(text.trim(), &self.kennel.home);
         if path.is_dir() {
-            let path = path.canonicalize().unwrap_or(path);
+            let path = platform::canonical(&path);
             if dialog.worktree {
                 self.make_worktree(dialog, path, window, cx);
             } else {
@@ -922,8 +923,15 @@ fn program_thumb(
 // What a folder already holds: its tabs, or with none, the claude and codex
 // sessions started there. Nothing for a folder with neither.
 fn folder_use(dir: &Path, kennel: &Kennel, sessions: &[Session]) -> Option<String> {
-    let tabs = kennel.tabs.iter().filter(|t| t.spec.cwd == dir).count();
-    let sessions = sessions.iter().filter(|s| s.cwd == dir).count();
+    let tabs = kennel
+        .tabs
+        .iter()
+        .filter(|t| platform::same_folder_text(&t.spec.cwd, dir))
+        .count();
+    let sessions = sessions
+        .iter()
+        .filter(|s| platform::same_folder_text(&s.cwd, dir))
+        .count();
     match (tabs, sessions) {
         (0, 0) => None,
         (1, _) => Some("1 tab".into()),

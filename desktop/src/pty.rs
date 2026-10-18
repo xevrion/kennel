@@ -33,6 +33,10 @@ impl Pty {
         let pty = native_pty_system()
             .openpty(pty_size(size))
             .map_err(|e| format!("could not open a terminal: {e}"))?;
+        // 3b: on Windows, hand it kennel::platform::find_program's full path.
+        // portable-pty's own lookup tries the bare name in each PATH folder
+        // before PATHEXT, so it finds npm's extension-less `claude` shim
+        // first, which CreateProcess can't start.
         let mut child = pty
             .slave
             .spawn_command(launch.command())

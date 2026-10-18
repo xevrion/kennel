@@ -12,9 +12,9 @@ use super::controls::{TOOLTIP_DELAY, tooltip};
 use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::app::Tab;
+use crate::platform::power;
 use crate::resume_at::{self, CONTINUE, Seen, Stalls};
 use crate::usage;
-use crate::wake_watch;
 
 // After a turn ends, the screen is read this much later: the limit message
 // can arrive after the report that the turn is over.
@@ -162,13 +162,10 @@ impl Workspace {
     // the wake, and continue sent before it would fail.
     fn watch_wakes(cx: &mut Context<Workspace>) -> Task<()> {
         cx.spawn(async move |this, cx| {
-            let Ok(mut wakes) = wake_watch::wakes().await else {
+            let Some(mut wakes) = power::wakes().await else {
                 return;
             };
-            while let Some(message) = wakes.next().await {
-                if !message.as_ref().is_ok_and(wake_watch::woke) {
-                    continue;
-                }
+            while wakes.next().await.is_some() {
                 cx.background_executor().timer(AFTER_WAKE).await;
                 if this.update(cx, |this, cx| this.continue_due(cx)).is_err() {
                     break;

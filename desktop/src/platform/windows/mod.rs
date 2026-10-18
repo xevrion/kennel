@@ -1,6 +1,12 @@
-//! Windows: not ported yet. The port adds one file per concern here, each
-//! providing the items linux/ does.
+//! Windows, one file per concern. See ../mod.rs for what each provides.
 
-compile_error!("kennel-desktop does not run on Windows yet: src/platform/windows is a stub");
+pub mod clipboard;
+pub mod ipc;
+pub mod memory;
+pub mod notify;
+pub mod power;
+pub mod process;
+pub mod time;
+pub mod window;
 
 pub const SYSTEM: super::System = super::System::Windows;

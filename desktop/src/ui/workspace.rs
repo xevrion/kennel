@@ -113,6 +113,9 @@ pub struct Workspace {
     // the tray is on in settings and something on the bus hosts it. Without
     // one, what says how to quit names the key and the sidebar instead.
     pub(super) tray: bool,
+    // Whether a second launch reaches this kennel through the doorbell,
+    // which brings the window back. False where nothing listens yet.
+    listens: bool,
     pub(super) meter: Meter,
     pub(super) branches: Branches,
     pub(super) usage: UsageState,
@@ -166,6 +169,7 @@ impl Workspace {
         warning: Option<String>,
         prefs: Prefs,
         open: Option<Open>,
+        listens: bool,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Workspace {
@@ -211,6 +215,7 @@ impl Workspace {
             shown: notify::Shown::default(),
             running_note: 0,
             tray: false,
+            listens,
             meter: Meter::default(),
             branches: Branches::default(),
             usage: UsageState::default(),
@@ -378,7 +383,15 @@ impl Workspace {
 
     // Whether closing the window leaves kennel running instead of quitting.
     pub fn keeps_running(&self) -> bool {
-        self.prefs.keep_running && self.kennel.running_count() > 0
+        self.prefs.keep_running && self.kennel.running_count() > 0 && self.comes_back()
+    }
+
+    // Whether anything can show the window again once it is closed: a
+    // second launch ringing the doorbell, or the tray. Without either, a
+    // kennel left running with no window could only be ended from the task
+    // manager, so closing asks to quit instead.
+    fn comes_back(&self) -> bool {
+        self.listens || self.tray
     }
 
     // `kennel-desktop quit`: quits at once when nothing runs or it was told
@@ -421,6 +434,9 @@ impl Workspace {
     // The key is quit's last, ctrl+shift+q by default, the one other
     // terminals use.
     pub(super) fn how_to_quit(&self) -> String {
+        if !self.comes_back() {
+            return "nothing here can bring the window back yet, so closing it asks to quit".into();
+        }
         let key = keys::last("quit");
         match (self.tray, key) {
             (true, Some(key)) => {
@@ -599,7 +615,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> bool {
         let running = self.kennel.running_count();
-        if running == 0 || self.prefs.keep_running {
+        if running == 0 || self.keeps_running() {
             // The window goes before the app's quit hook would run.
             self.save_prefs();
             if running > 0 {

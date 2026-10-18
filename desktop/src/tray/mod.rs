@@ -6,6 +6,10 @@
 // nothing while kennel is idle. Every system shows the same `entries`, each
 // in its own way, and picking one sends a `TrayCommand` back.
 
+// The menu and the icons are drawn only by sni.rs so far; macOS and Windows
+// draw them once 3e's backend lands.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::io::Cursor;
 
 #[cfg(target_os = "linux")]
@@ -13,10 +17,15 @@ mod sni;
 #[cfg(target_os = "linux")]
 use sni as imp;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(target_os = "macos", windows))]
+mod none;
+#[cfg(any(target_os = "macos", windows))]
+use none as imp;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 compile_error!(
-    "kennel's tray runs on Linux so far. A port adds a backend next to sni.rs that provides \
-     the same `Tray`."
+    "kennel's tray has backends for Linux, macOS and Windows. A port adds one next to \
+     sni.rs that provides the same `Tray`."
 );
 
 // `Tray::start(model, commands, cx)` puts the icon up and returns at once;

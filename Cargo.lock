@@ -3560,6 +3560,7 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "crossterm",
+ "dunce",
  "libc",
  "memchr",
  "portable-pty",
