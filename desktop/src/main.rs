@@ -331,6 +331,7 @@ fn run(
     open: Option<Open>,
 ) {
     let rings = doorbell.as_ref().map(|bell| bell.rings.clone());
+    let listens = doorbell.is_some();
     // kennel decides when to quit: closing the last window can leave tabs
     // running.
     gpui_kit::application()
@@ -350,7 +351,9 @@ fn run(
             let opened = match loaded {
                 Some((kennel, warning)) => cx
                     .open_window(options, |window, cx| {
-                        cx.new(|cx| Workspace::new(kennel, warning, prefs, open, window, cx))
+                        cx.new(|cx| {
+                            Workspace::new(kennel, warning, prefs, open, listens, window, cx)
+                        })
                     })
                     .and_then(|handle| handle.entity(cx))
                     .map(Some),

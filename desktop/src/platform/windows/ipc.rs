@@ -1,6 +1,8 @@
 //! The doorbell. 3c makes it a named pipe that only this machine reaches;
 //! until then nothing listens, so a second launch finds kennel running by
 //! its lock and says so, and a claude tab's status line reports to nobody.
+//! Nothing could bring a closed window back either, so the workspace asks
+//! to quit instead of running on hidden (`Workspace::keeps_running`).
 
 use std::io::{self, Read, Write};
 use std::iter::{self, Empty};

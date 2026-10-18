@@ -12,7 +12,7 @@
 //!
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|
-//! | ipc: the doorbell a second launch rings | a unix socket in the state folder | the same | none yet (3c: a named pipe) |
+//! | ipc: the doorbell a second launch rings | a unix socket in the state folder | the same | none yet (3c: a named pipe), so with no tray either, closing the window with agents running asks to quit |
 //! | process: groups, stopping them, the status line command, a process's folder | process groups, `killpg`, `sh -c` that dies with its parent, `/proc` | the same without dying with the parent (3c), no folder (3b) | the child alone (3b: job objects), `cmd /C` (3c), no folder (3b) |
 //! | memory: what a tab's programs use, and whether it is busy | `/proc` | unknown (3b: libproc) | unknown (3b: Toolhelp) |
 //! | notify: desktop notifications | the freedesktop server on the session bus | none yet (3e) | none yet (3e) |
