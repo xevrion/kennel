@@ -64,7 +64,7 @@ export function InstallTabs() {
             </p>
             <a
               href={`${REPO}/releases`}
-              className="press mt-4 inline-flex h-9 items-center rounded-lg bg-raised px-4 text-[13px] text-fg shadow-[0_0_0_1px_var(--color-line-strong)] transition-colors duration-150 hover:bg-[#2a2a3d]"
+              className="press mt-4 inline-flex h-9 items-center rounded-lg bg-raised px-4 text-[13px] text-fg shadow-[0_0_0_1px_var(--color-line-strong)] transition-colors duration-150 hover:bg-raised-hover"
             >
               Watch releases
             </a>

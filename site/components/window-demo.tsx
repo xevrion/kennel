@@ -193,7 +193,7 @@ export function WindowDemo() {
 
   return (
     <div className="w-full">
-      <div className="relative overflow-hidden rounded-[14px] bg-base shadow-[0_0_0_1px_rgb(205_214_244/0.1),0_40px_60px_-30px_rgb(0_0_0/0.7),0_12px_24px_-12px_rgb(0_0_0/0.5)]">
+      <div className="relative overflow-hidden rounded-[14px] bg-base surface">
         <div
           className="flex flex-col transition-[opacity,transform,filter] duration-300 ease-(--ease-out) md:h-[520px] md:flex-row"
           style={{

@@ -1,22 +1,37 @@
 @import "tailwindcss";
 
-/* kennel dark, the app's default theme, so the page looks like the app. */
-@theme {
-  --color-page: #11111b;
-  --color-base: #1e1e2e;
-  --color-mantle: #181825;
-  --color-raised: #232334;
-  --color-line: rgb(205 214 244 / 0.08);
-  --color-line-strong: rgb(205 214 244 / 0.14);
-  --color-fg: #cdd6f4;
-  --color-muted: #a6adc8;
-  --color-subtle: #8a8fa8;
-  --color-accent: #cba6f7;
-  --color-ok: #a6e3a1;
-  --color-warn: #f9e2af;
-  --color-danger: #f38ba8;
-  --color-blue: #89b4fa;
-  --color-teal: #94e2d5;
+/* The page wears kennel's themes. These are kennel dark's colors; the theme
+   picker swaps the --k-* values for any of the app's 31 themes. */
+:root {
+  --k-page: #11111b;
+  --k-bg: #1e1e2e;
+  --k-bg-alt: #181825;
+  --k-fg: #cdd6f4;
+  --k-muted: #a6adc8;
+  --k-accent: #cba6f7;
+  --k-ok: #a6e3a1;
+  --k-warn: #f9e2af;
+  --k-danger: #f38ba8;
+  --k-blue: #89b4fa;
+  --k-shadow: 0 0 0 0 transparent;
+}
+
+@theme inline {
+  --color-page: var(--k-page);
+  --color-base: var(--k-bg);
+  --color-mantle: var(--k-bg-alt);
+  --color-raised: color-mix(in oklab, var(--k-bg) 91%, var(--k-fg));
+  --color-raised-hover: color-mix(in oklab, var(--k-bg) 84%, var(--k-fg));
+  --color-line: color-mix(in oklab, var(--k-fg) 9%, transparent);
+  --color-line-strong: color-mix(in oklab, var(--k-fg) 16%, transparent);
+  --color-fg: var(--k-fg);
+  --color-muted: var(--k-muted);
+  --color-subtle: color-mix(in oklab, var(--k-muted) 80%, var(--k-bg));
+  --color-accent: var(--k-accent);
+  --color-ok: var(--k-ok);
+  --color-warn: var(--k-warn);
+  --color-danger: var(--k-danger);
+  --color-blue: var(--k-blue);
 
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
@@ -27,22 +42,32 @@
 
 html {
   interpolate-size: allow-keywords;
-  color-scheme: dark;
-  background: var(--color-page);
+  background: var(--k-page);
   scroll-behavior: smooth;
 }
 
 body {
-  background: var(--color-page);
-  color: var(--color-fg);
+  background: var(--k-page);
+  color: var(--k-fg);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
+/* A theme change eases the page over instead of cutting to it. */
+html.theming,
+html.theming * {
+  transition:
+    background-color 360ms var(--ease-out),
+    border-color 360ms var(--ease-out),
+    color 360ms var(--ease-out),
+    fill 360ms var(--ease-out),
+    stroke 360ms var(--ease-out) !important;
+}
+
 ::selection {
-  background: rgb(203 166 247 / 0.3);
+  background: color-mix(in oklab, var(--k-accent) 32%, transparent);
 }
 
 h1,
@@ -56,28 +81,26 @@ p {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--k-accent);
   outline-offset: 2px;
 }
 
 /* Every pressable thing answers the press. */
 .press {
-  transition: transform 160ms var(--ease-out);
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 150ms ease,
+    color 150ms ease;
 }
 .press:active {
   transform: scale(0.96);
 }
 
-/* Answers open by growing, where the browser can animate to auto. */
-details::details-content {
-  block-size: 0;
-  overflow: hidden;
-  transition:
-    block-size 260ms var(--ease-out),
-    content-visibility 260ms allow-discrete;
-}
-details[open]::details-content {
-  block-size: auto;
+.surface {
+  box-shadow:
+    0 0 0 1px var(--color-line-strong),
+    0 30px 60px -30px rgb(0 0 0 / 0.55),
+    0 12px 24px -14px rgb(0 0 0 / 0.4);
 }
 
 .spin {
@@ -91,13 +114,13 @@ details[open]::details-content {
 
 /* The first view only, once: pieces settle in from just below. */
 .rise {
-  animation: rise 700ms var(--ease-out) both;
+  animation: rise 800ms var(--ease-out) both;
 }
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(10px);
-    filter: blur(4px);
+    transform: translateY(14px);
+    filter: blur(6px);
   }
 }
 
@@ -121,6 +144,62 @@ details[open]::details-content {
   }
 }
 
+/* The session wall drifts, a row at a time. */
+.drift {
+  animation: drift var(--drift, 90s) linear infinite;
+}
+.drift.back {
+  animation-direction: reverse;
+}
+.wall:has(input:not(:placeholder-shown)) .drift,
+.wall:hover .drift {
+  animation-play-state: paused;
+}
+@keyframes drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* A notification card: placed by --y, --s and --o, and a new one drops in
+   from above. */
+.toast {
+  transform: translateY(var(--y)) scale(var(--s));
+  opacity: var(--o);
+  transform-origin: top center;
+  transition:
+    transform 420ms var(--ease-out),
+    opacity 420ms var(--ease-out);
+}
+@starting-style {
+  .toast {
+    transform: translateY(-28px) scale(0.98);
+    opacity: 0;
+  }
+}
+
+/* A lit window in the kennel at night, while its agent works. */
+.flicker {
+  animation: flicker 2.6s ease-in-out infinite;
+}
+@keyframes flicker {
+  50% {
+    opacity: 0.72;
+  }
+}
+
+/* Answers open by growing, where the browser can animate to auto. */
+details::details-content {
+  block-size: 0;
+  overflow: hidden;
+  transition:
+    block-size 260ms var(--ease-out),
+    content-visibility 260ms allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -128,6 +207,10 @@ details[open]::details-content {
   .rise,
   .line-in {
     animation: fade 200ms ease both;
+  }
+  .drift,
+  .flicker {
+    animation: none;
   }
   .spin {
     animation-duration: 2.4s;
