@@ -13,15 +13,24 @@ as they land; move a line to "done" with its commit.
       come with the port): show kennel, the tabs waiting on you, new tab,
       sleep idle tabs, and quit kennel (with a confirm while agents work); a
       dot on the icon when something waits. Without a tray, a visible "quit
-      kennel" and ctrl+q (cmd+q on macOS). Linux first.
+      kennel" and ctrl+q (cmd+q on macOS). Linux first. Quit from anywhere
+      landed 2026-10-18: `kennel-desktop quit`, a "quit kennel" action on the
+      still-running notification, and a footer quit button without a tray.
 - [ ] **macOS and Windows**: platform modules (no OS checks outside them),
       Cmd shortcuts on macOS, ConPTY on Windows, process memory and
       notifications per OS, session paths under the user profile. Windows
       cross-built on Linux with cargo-xwin and tested on a real PC; macOS
-      needs a real Mac to test before it is called supported.
+      needs a real Mac to test before it is called supported. Port waves 1
+      and 2 landed 2026-10-18 (platform modules, the Windows cross-build
+      script, the macOS check script, the Windows icon); wave 3 fills in the
+      Windows and macOS platform modules. Fix the unix-only symlink test in
+      `src/launch.rs` (`discover_codex_matches_canonical_cwd`) with it.
 - [ ] **Custom shortcuts**: platform default keymaps plus a user keymap file
       that overrides them and reloads live; the key sheet and keycaps show the
-      keys actually bound. A rebind screen in settings later.
+      keys actually bound. A rebind screen in settings later. The registry,
+      the macOS and Windows default tables and keys.json (read again when the
+      window comes back or settings opens) landed 2026-10-18; the rebind
+      screen is left.
 - [x] **New app icon** (landed 2026-10-18): the "pane stack" concept, three
       cascading terminal panes with a status dot, on a graphite squircle.
       Replace kennel.svg, the PNGs and the welcome mark, with a hand-tuned
