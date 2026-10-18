@@ -99,6 +99,21 @@ pub fn stop_on_cancel(group: &Group) {
     GROUP.store(group.child.id() as i32, Ordering::Relaxed);
 }
 
+// A tab's programs. The PTY's own search of PATH honours the exec bit and
+// the tab's PATH, so a bare name is left to it, and the tab's processes need
+// nothing held: closing the terminal hangs up its session, and the shell
+// passes that on to its jobs.
+
+pub enum Tree {}
+
+pub fn program_path(_: &str, _: &[(String, String)]) -> Option<PathBuf> {
+    None
+}
+
+pub fn hold_tree(_: u32, _: &str) -> Option<Tree> {
+    None
+}
+
 // For tests that stand a script in for a program.
 #[cfg(test)]
 pub fn make_executable(path: &Path) {

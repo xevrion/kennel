@@ -9,7 +9,9 @@ use std::process::{self, Command};
 
 #[cfg(test)]
 pub use crate::platform::unix::make_executable;
-pub use crate::platform::unix::{exit_on_cancel, spawn_in_group, stop_group, stop_on_cancel};
+pub use crate::platform::unix::{
+    Tree, exit_on_cancel, hold_tree, program_path, spawn_in_group, stop_group, stop_on_cancel,
+};
 
 // `sh -c line`: the status line docs only say the command "runs in a shell";
 // sh is what the hooks docs name for hook commands on Linux, and the status
