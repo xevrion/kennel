@@ -1,6 +1,7 @@
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::*;
+use kennel::closed::Closed;
 use kennel::paths::tilde;
 use kennel::sessions::{self, Session};
 use kennel::state::TabSpec;
@@ -12,7 +13,7 @@ use super::library::{View, local_day};
 use super::marks;
 use super::style::{H_LIST_ROW, R_MD, S2, S6, S10, S12, Type, TypeExt};
 use super::theme::{self, MONO_12, Tokens};
-use super::toasts::Note;
+use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::PickSessions;
 use crate::platform;
@@ -21,12 +22,17 @@ use crate::platform;
 // worked in since yesterday (or since kennel last ran, if earlier) that no
 // tab has, with a key to bring them all back asleep, one to pick from them
 // in the library, and esc. Never on a first run, where the welcome lists
-// the newest sessions, and never with no tabs, where it shows too.
+// the newest sessions, and never with no tabs, where it shows too. Never
+// once you have started typing either, so keys meant for a terminal don't
+// land in it.
 
-// Sessions brought back at most; the rest stay a key away in the library.
-const OFFER: usize = 8;
-// Listed in the offer, newest first.
-const LISTED: usize = 5;
+// Listed in the offer, newest first, and brought back by enter: what you
+// see is what comes back. The rest stay a key away in the library.
+const OFFER: usize = 6;
+// Keys pressed this soon after the offer appears were meant for what was
+// there before it, so they don't answer it. A comparison when a key comes,
+// not a timer.
+const GRACE: Duration = Duration::from_millis(600);
 // Never further back than this, however long kennel was away.
 const BACK: Duration = Duration::from_secs(7 * 86_400);
 // A tab closed this soon before its session was last written was closed on
@@ -50,6 +56,14 @@ pub struct PickUp {
     sessions: Vec<Session>,
     total: usize,
     said: String,
+    shown: Instant,
+}
+
+impl PickUp {
+    // Whether enter or p answer the offer yet.
+    pub(super) fn settled(&self) -> bool {
+        self.shown.elapsed() >= GRACE
+    }
 }
 
 impl Workspace {
@@ -77,7 +91,13 @@ impl Workspace {
             let found = cx
                 .background_spawn(async move { sessions::scan_since(&accounts, since) })
                 .await;
-            let _ = this.update(cx, |this, cx| this.show_pick_up(found, today, cx));
+            let _ = this.update(cx, |this, cx| {
+                // Already at work, or away from the window: keys pressed
+                // next are for a terminal. It offers again next start.
+                if !this.typed && this.window_active(cx) {
+                    this.show_pick_up(found, today, cx);
+                }
+            });
         })
         .detach();
     }
@@ -92,7 +112,8 @@ impl Workspace {
         today: i64,
         cx: &mut Context<Workspace>,
     ) {
-        let offer = self.left_off(found);
+        let has_tab = |id: &str| self.kennel.with_session(id).is_some();
+        let offer = left_off(found, has_tab, &self.kennel.closed);
         if offer.is_empty() {
             return;
         }
@@ -107,10 +128,11 @@ impl Workspace {
             .and_then(|at| WEEKDAYS.get(at.weekday as usize).copied())
             .unwrap_or("last week");
         let said = said(&ages, weekday, offer.len());
-        let pick_up = PickUp {
+        let mut pick_up = PickUp {
             total: offer.len(),
             sessions: offer.into_iter().take(OFFER).collect(),
             said,
+            shown: Instant::now(),
         };
         self.if_shown(cx, move |this, window, cx| {
             if this.overlay.is_some() {
@@ -118,22 +140,32 @@ impl Workspace {
             }
             this.prefs.picked_up_on = Some(today);
             this.save_prefs();
+            pick_up.shown = Instant::now();
             this.open_overlay(Overlay::PickUp(pick_up), window, cx);
         });
     }
 
-    fn left_off(&self, found: Vec<Session>) -> Vec<Session> {
-        let closed_on_purpose = |s: &Session| {
-            self.kennel.closed.iter().any(|c| {
-                c.tab.session.as_deref() == Some(s.id.as_str())
-                    && c.closed_at() + CLOSE_SLACK >= s.modified
-            })
-        };
-        found
-            .into_iter()
-            .filter(|s| self.kennel.with_session(&s.id).is_none())
-            .filter(|s| !s.is_live() && !closed_on_purpose(s))
-            .collect()
+    // Takes back the tabs enter just brought back, the toast's undo. One
+    // you went to, which started, stays.
+    pub(super) fn unpick(
+        &mut self,
+        ids: Vec<u64>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let mut removed = false;
+        for id in ids {
+            if self.kennel.by_id(id).is_some_and(|t| !t.running()) {
+                self.kennel.remove(id);
+                self.attention.forget_tab(id);
+                removed = true;
+            }
+        }
+        if removed {
+            self.save(cx);
+            self.focus_active(window, cx);
+            cx.notify();
+        }
     }
 
     // Enter: every offered session gets a tab, asleep, after the tab you are
@@ -146,7 +178,7 @@ impl Workspace {
         self.leave(Overlay::PickUp(offer), cx);
         let active = self.kennel.tab().map(|t| t.id);
         let listed = self.kennel.closed.len();
-        let mut added = 0;
+        let mut added = Vec::new();
         for session in &sessions {
             if self.kennel.with_session(&session.id).is_some() {
                 continue;
@@ -162,8 +194,8 @@ impl Workspace {
                 pinned: false,
                 screen: None,
             };
-            self.kennel.insert(spec, Some(session.title.clone()));
-            added += 1;
+            let at = self.kennel.insert(spec, Some(session.title.clone()));
+            added.extend(self.kennel.tabs.get(at).map(|t| t.id));
         }
         if let Some(index) = active.and_then(|id| self.kennel.index_of(id)) {
             self.kennel.active = index;
@@ -176,11 +208,12 @@ impl Workspace {
         self.save(cx);
         self.read_branches(cx);
         self.focus_active(window, cx);
-        let text = match added {
+        let text = match added.len() {
             1 => "1 session back in the sidebar, asleep".to_string(),
             n => format!("{n} sessions back in the sidebar, asleep"),
         };
-        self.notice(Note::Done, text, None, cx);
+        let undo = (!added.is_empty()).then_some(Act::Unpick(added));
+        self.notice(Note::Done, text, undo, cx);
         cx.notify();
     }
 
@@ -201,7 +234,7 @@ impl Workspace {
         let now = SystemTime::now();
         let home = &self.kennel.home;
         let folder_chars = (FOLDER / MONO_12).floor() as usize;
-        let rows = offer.sessions.iter().take(LISTED).map(|s| {
+        let rows = offer.sessions.iter().map(|s| {
             let folder = s
                 .cwd
                 .file_name()
@@ -242,9 +275,9 @@ impl Workspace {
                         .child(age(s.modified, now)),
                 )
         });
-        let more = offer.total.saturating_sub(LISTED);
-        let all = if offer.total > OFFER {
-            format!("open the newest {OFFER}")
+        let more = offer.total.saturating_sub(offer.sessions.len());
+        let all = if more > 0 {
+            format!("open these {}", offer.sessions.len())
         } else if offer.total == 1 {
             "open it".to_string()
         } else {
@@ -252,8 +285,14 @@ impl Workspace {
         };
         let open = key_button("pick-up-all", &all, "enter", Kind::Primary, &t)
             .on_click(cx.listener(|this, _, window, cx| this.pick_up_all(window, cx)));
-        let pick = key_button("pick-up-pick", "pick", "p", Kind::Secondary, &t)
-            .on_click(cx.listener(|this, _, window, cx| this.pick_up_pick(window, cx)));
+        let pick = key_button(
+            "pick-up-pick",
+            "pick in the library",
+            "p",
+            Kind::Secondary,
+            &t,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.pick_up_pick(window, cx)));
         let later = key_button("pick-up-later", "not now", "esc", Kind::Ghost, &t)
             .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)));
         dialog_body("pick up where you left off", None, &t)
@@ -286,9 +325,11 @@ impl Workspace {
                     .child("they come back asleep, so nothing starts until you go to one"),
             )
             .child(dialog_footer().child(later).child(pick).child(open))
-            .on_action(
-                cx.listener(|this, _: &PickSessions, window, cx| this.pick_up_pick(window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &PickSessions, window, cx| {
+                if matches!(&this.overlay, Some(Overlay::PickUp(offer)) if offer.settled()) {
+                    this.pick_up_pick(window, cx);
+                }
+            }))
             .into_any_element()
     }
 }
@@ -300,6 +341,27 @@ fn more_line(more: usize, t: &Tokens) -> Div {
         .typ(Type::Small)
         .text_color(t.text_muted)
         .child(format!("and {more} more in the library"))
+}
+
+// What is left to offer of the sessions `found`: not the ones a tab has,
+// the ones still being written somewhere else, the ones you closed on
+// purpose, or the ones a program ran with nobody typing.
+fn left_off(
+    found: Vec<Session>,
+    has_tab: impl Fn(&str) -> bool,
+    closed: &[Closed],
+) -> Vec<Session> {
+    let closed_on_purpose = |s: &Session| {
+        closed.iter().any(|c| {
+            c.tab.session.as_deref() == Some(s.id.as_str())
+                && c.closed_at() + CLOSE_SLACK >= s.modified
+        })
+    };
+    found
+        .into_iter()
+        .filter(|s| !s.headless && !has_tab(&s.id))
+        .filter(|s| !s.is_live() && !closed_on_purpose(s))
+        .collect()
 }
 
 // From the start of yesterday, or from when kennel last ran if that was
@@ -335,7 +397,89 @@ fn said(ages: &[i64], oldest_weekday: &str, count: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::said;
+    use super::{BACK, left_off, said, window_start};
+    use crate::platform;
+    use kennel::closed::Closed;
+    use kennel::provider::Provider;
+    use kennel::sessions::Session;
+    use kennel::state::TabSpec;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    fn session(id: &str, hours: u64) -> Session {
+        Session {
+            provider: Provider::Claude,
+            id: id.into(),
+            cwd: "/home/me/api".into(),
+            title: id.into(),
+            modified: SystemTime::now() - Duration::from_secs(hours * 3600),
+            config: "/home/me/.claude".into(),
+            path: format!("/home/me/.claude/projects/api/{id}.jsonl").into(),
+            headless: false,
+        }
+    }
+
+    fn closed(id: &str, hours: u64) -> Closed {
+        let tab = TabSpec {
+            name: None,
+            cwd: "/home/me/api".into(),
+            provider: Provider::Claude,
+            session: Some(id.into()),
+            folder: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+        };
+        let mut c = Closed::new(tab, None);
+        c.at -= hours * 3600;
+        c
+    }
+
+    #[test]
+    fn the_offer_leaves_out_tabs_live_closed_and_headless_sessions() {
+        let mut printed = session("printed", 5);
+        printed.headless = true;
+        let found = vec![
+            session("live", 0),
+            session("tabbed", 2),
+            session("closed", 3),
+            session("closed-then-worked", 4),
+            printed,
+            session("left", 6),
+        ];
+        // "closed" was closed after its last line, "closed-then-worked" a
+        // while before it, from another terminal.
+        let gone = [closed("closed", 3), closed("closed-then-worked", 10)];
+        let ids: Vec<_> = left_off(found, |id| id == "tabbed", &gone)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(ids, ["closed-then-worked", "left"]);
+    }
+
+    #[test]
+    fn the_window_starts_at_yesterday_or_the_last_run_within_a_week() {
+        let now = SystemTime::now();
+        let secs = now.duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let at = platform::time::local(secs as i64).unwrap();
+        let today = platform::time::to_unix(at.year, at.month, at.day, 0, 0).unwrap() as u64;
+        let start = |last_run: u64| {
+            window_start(now, last_run)
+                .unwrap()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+        };
+        // Ran an hour ago: from yesterday's midnight, a day or so before
+        // today's (a clock change makes it 23 or 25 hours).
+        let yesterday = start(secs - 3600);
+        assert!(yesterday < today && today - yesterday <= 25 * 3600);
+        assert!(today - yesterday >= 23 * 3600);
+        // Last ran three days ago: from then.
+        assert_eq!(start(secs - 3 * 86_400), secs - 3 * 86_400);
+        // A month away: a week back at most.
+        assert_eq!(start(secs - 30 * 86_400), secs - BACK.as_secs());
+    }
 
     #[test]
     fn the_offer_says_when_in_plain_words() {

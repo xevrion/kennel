@@ -1012,6 +1012,7 @@ mod tests {
             modified: SystemTime::now(),
             config: "/home/me/.claude".into(),
             path: format!("/home/me/.claude/projects/api/{id}.jsonl").into(),
+            headless: false,
         }
     }
 

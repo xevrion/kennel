@@ -156,7 +156,7 @@ Keys inside a dialog, a menu, the find bar or a confirm (arrows, `enter`, `esc`,
 | `focus-task` | the task field, in the new tab dialog | `alt+t` |
 | `env-save` | save, in the folder environment dialog | `ctrl+s` |
 | `library-days` | by project or by day, in the library | `alt+d` |
-| `library-folder` | only the selected session's folder, or every folder, in the library | `alt+f` |
+| `library-folder` | only the selected session's project, or every project, in the library | `alt+f` |
 | `library-agent` | every agent, claude only, codex only, in the library | `alt+c` |
 
 ## While agents work
@@ -195,7 +195,7 @@ The list is the one the picker reads, so it shows at once when the picker or the
 
 ### Pick up where you left off
 
-When kennel starts and you worked in sessions yesterday (or since kennel last ran, if that was earlier, up to a week back) that no tab has, it offers them once: "yesterday you worked in 4 sessions". `enter` brings them back as sleeping tabs after the one you are on, which stays in front, so nothing starts until you go to one (at most the newest 8); `p` opens the library by day on the newest of them; `esc` leaves them. It shows at most once a day, never on a first run (the welcome lists your newest sessions then) and never without tabs. Sessions still being written somewhere else, and ones whose tab you closed after their last message, are left out. Settings › tabs › "offer yesterday's sessions when kennel starts" turns it off. kennel remembers when it last ran and the day it last offered in `desktop.json`.
+When kennel starts and you worked in sessions yesterday (or since kennel last ran, if that was earlier, up to a week back) that no tab has, it offers them once: "yesterday you worked in 4 sessions". `enter` brings back the ones it lists (the newest 6) as sleeping tabs after the one you are on, which stays in front, so nothing starts until you go to one, and the toast's "undo" takes them back; `p` opens the library by day on the newest of them; `esc` leaves them. It shows at most once a day, never on a first run (the welcome lists your newest sessions then) and never without tabs. It doesn't show once you have typed something, or while the window isn't the active one, and `enter` and `p` do nothing for the first moment it is up, so keys meant for a terminal never answer it; it offers again the next time kennel starts. Sessions still being written somewhere else, ones whose tab you closed after their last message, and ones a program ran with nobody typing (`claude -p`, `codex exec`, the agent SDKs) are left out. Settings › tabs › "offer yesterday's sessions when kennel starts" turns it off. kennel remembers when it last ran and the day it last offered in `desktop.json`.
 
 ## Searching inside sessions
 

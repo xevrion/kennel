@@ -149,6 +149,9 @@ pub struct Workspace {
     pub(super) editor_field: Option<EditorField>,
     // What the session library read from transcripts, kept between openings.
     pub(super) shelf: Shelf,
+    // A key was pressed since kennel started; the pick-up offer then stays
+    // away, as you are already at work.
+    pub(super) typed: bool,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -239,6 +242,7 @@ impl Workspace {
             look: None,
             editor_field: None,
             shelf: Shelf::default(),
+            typed: false,
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -978,7 +982,10 @@ impl Workspace {
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
                 this.peek_modifiers(e.modifiers, window, cx)
             }))
-            .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, cx| this.end_peek(cx)))
+            .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, cx| {
+                this.typed = true;
+                this.end_peek(cx)
+            }))
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.end_peek(cx)))
             .on_mouse_move(cx.listener(|this, _, _, cx| this.end_peek(cx)))
             .on_scroll_wheel(cx.listener(|this, _, _, cx| this.end_peek(cx)))

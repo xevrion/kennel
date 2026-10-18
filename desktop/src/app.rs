@@ -1148,6 +1148,7 @@ mod tests {
             modified: SystemTime::now(),
             config: config.into(),
             path: "/".into(),
+            headless: false,
         }
     }
 

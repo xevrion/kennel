@@ -54,12 +54,14 @@ pub enum Act {
     Wake(Vec<u64>),
     // Opens the inbox (alt+i).
     Inbox,
+    // Takes back the sleeping tabs the pick-up offer just brought back.
+    Unpick(Vec<u64>),
 }
 
 impl Act {
     fn label(&self) -> &'static str {
         match self {
-            Act::Reopen { .. } => "undo",
+            Act::Reopen { .. } | Act::Unpick(_) => "undo",
             Act::Wake(_) => "wake them",
             Act::Inbox => "open",
         }
@@ -227,6 +229,7 @@ impl Workspace {
                     }
                 }
             }
+            Some(Act::Unpick(ids)) => self.unpick(ids, window, cx),
             // A click always answers: whatever else is open gives way.
             Some(Act::Inbox)
                 if !matches!(self.overlay, Some(super::workspace::Overlay::Inbox(_))) =>

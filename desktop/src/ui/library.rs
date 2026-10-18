@@ -1290,7 +1290,7 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)))
                 .into_any_element()
         });
-        // Narrowed to a folder: its name, a click away from every folder.
+        // Narrowed to a project: its name, a click away from every project.
         let folder = library.folder.as_ref().map(|folder| {
             let name = folder.file_name().map_or_else(
                 || tilde(folder, &self.kennel.home),
@@ -1316,7 +1316,7 @@ impl Workspace {
                 .child(icon(IconName::Folder.path(), 12., t.text_muted))
                 .child(name)
                 .child(icon("icons/close.svg", 10., t.text_muted))
-                .tooltip(action_tooltip("every folder", "library-folder"))
+                .tooltip(action_tooltip("every project", "library-folder"))
                 .on_click(cx.listener(|this, _, _, cx| this.library_folder(cx)))
                 .into_any_element()
         });
@@ -2272,6 +2272,7 @@ mod tests {
             modified: SystemTime::UNIX_EPOCH + Duration::from_secs(100 * 86_400 - days * 86_400),
             config: "/home/me/.claude".into(),
             path: format!("/home/me/.claude/projects/x/{id}.jsonl").into(),
+            headless: false,
         }
     }
 

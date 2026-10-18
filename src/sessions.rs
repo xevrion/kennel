@@ -39,6 +39,9 @@ pub struct Session {
     pub config: PathBuf,
     // The transcript itself, for searching inside it.
     pub path: PathBuf,
+    // Run by a program, not typed in: `claude -p`, the agent SDKs, `codex
+    // exec`. Read from what the CLI records about how it was started.
+    pub headless: bool,
 }
 
 impl Session {
@@ -172,11 +175,11 @@ fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
 
 fn read_session(t: &Transcript) -> Option<Session> {
     let mut file = File::open(&t.path).ok()?;
-    let (id, cwd, title) = match t.provider {
+    let (id, cwd, title, started) = match t.provider {
         Provider::Claude => {
             let id = t.path.file_stem()?.to_str()?.to_string();
-            let (cwd, title) = claude(&mut file)?;
-            (id, cwd, title)
+            let (cwd, title, entrypoint) = claude(&mut file)?;
+            (id, cwd, title, entrypoint)
         }
         _ => codex(&mut file)?,
     };
@@ -188,7 +191,16 @@ fn read_session(t: &Transcript) -> Option<Session> {
         modified: t.modified,
         config: t.config.clone(),
         path: t.path.clone(),
+        headless: started.as_deref().is_some_and(headless),
     })
+}
+
+// Claude records how it was started as its `entrypoint`: "cli" typed in,
+// "sdk-cli" for `claude -p` and "sdk-ts" or "sdk-py" for the SDKs. Codex
+// records its `originator`: "codex_exec" for `codex exec`, and its SDK
+// runs exec too. A session with neither counts as typed in.
+fn headless(started: &str) -> bool {
+    started.contains("sdk") || started.contains("exec")
 }
 
 #[derive(Default)]
@@ -235,6 +247,7 @@ struct ClaudeRecord {
     message: Option<Message>,
     custom_title: Option<String>,
     ai_title: Option<String>,
+    entrypoint: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -258,9 +271,11 @@ pub(crate) struct Block {
     pub(crate) text: Option<String>,
 }
 
-fn claude(file: &mut File) -> Option<(String, String)> {
+// The folder, the title and the entrypoint.
+fn claude(file: &mut File) -> Option<(String, String, Option<String>)> {
     let mut cwd = None;
     let mut prompt = None;
+    let mut entrypoint = None;
     let mut head = Titles::default();
     let whole = read_head(file, |line| {
         head.take(line);
@@ -268,6 +283,9 @@ fn claude(file: &mut File) -> Option<(String, String)> {
         if wanted && let Ok(r) = serde_json::from_str::<ClaudeRecord>(line) {
             if cwd.is_none() {
                 cwd = r.cwd.clone();
+            }
+            if entrypoint.is_none() {
+                entrypoint = r.entrypoint.clone();
             }
             if prompt.is_none() {
                 prompt = user_prompt(r);
@@ -296,7 +314,7 @@ fn claude(file: &mut File) -> Option<(String, String)> {
         return None;
     }
     let title = titles.custom.or(titles.ai).or(prompt).unwrap_or_default();
-    Some((cwd?, title))
+    Some((cwd?, title, entrypoint))
 }
 
 fn user_prompt(r: ClaudeRecord) -> Option<String> {
@@ -350,10 +368,13 @@ pub(crate) struct CodexPayload {
     id: Option<String>,
     cwd: Option<String>,
     pub(crate) message: Option<String>,
+    originator: Option<String>,
 }
 
-fn codex(file: &mut File) -> Option<(String, String, String)> {
+// The id, the folder, the title and the originator.
+fn codex(file: &mut File) -> Option<(String, String, String, Option<String>)> {
     let mut meta = None;
+    let mut originator = None;
     let mut prompt = None;
     read_head(file, |line| {
         if prompt.is_some() {
@@ -371,7 +392,10 @@ fn codex(file: &mut File) -> Option<(String, String, String)> {
             return false;
         };
         match (r.kind.as_str(), r.payload.kind.as_deref()) {
-            ("session_meta", _) => meta = r.payload.id.zip(r.payload.cwd),
+            ("session_meta", _) => {
+                originator = r.payload.originator;
+                meta = r.payload.id.zip(r.payload.cwd);
+            }
             ("event_msg", Some("user_message")) => {
                 prompt = r.payload.message.filter(|m| !m.trim().is_empty());
             }
@@ -380,7 +404,7 @@ fn codex(file: &mut File) -> Option<(String, String, String)> {
         prompt.is_some()
     });
     let (id, cwd) = meta?;
-    Some((id, cwd, prompt?))
+    Some((id, cwd, prompt?, originator))
 }
 
 /// Feeds lines from the start of the file to `visit`, one chunk at a time,
@@ -684,6 +708,48 @@ mod tests {
         assert_eq!(s.provider, Provider::Claude);
         assert_eq!(s.id, "abc-123");
         assert_eq!(s.cwd, PathBuf::from("/work/app"));
+        assert!(!s.headless);
+    }
+
+    #[test]
+    fn sessions_a_program_ran_are_told_apart() {
+        let home = tempfile::tempdir().unwrap();
+        let started = |entrypoint: &str| {
+            serde_json::json!({
+                "type": "user",
+                "cwd": "/work/app",
+                "entrypoint": entrypoint,
+                "message": {"role": "user", "content": "hi"},
+            })
+            .to_string()
+        };
+        claude_session(home.path(), "typed", &[started("cli")], 0);
+        claude_session(home.path(), "printed", &[started("sdk-cli")], 10);
+        let day = home.path().join(".codex/sessions/2026/01/01");
+        let meta = |id: &str, originator: &str| {
+            serde_json::json!({
+                "type": "session_meta",
+                "payload": {"id": id, "cwd": "/work/cli", "originator": originator},
+            })
+            .to_string()
+        };
+        let exec = [meta("exec", "codex_exec"), codex_user("c")];
+        write(&day.join("rollout-exec.jsonl"), &exec, 20);
+        let tui = [meta("tui", "codex-tui"), codex_user("c")];
+        write(&day.join("rollout-tui.jsonl"), &tui, 30);
+        let headless: Vec<_> = scan(home.path())
+            .into_iter()
+            .map(|s| (s.id, s.headless))
+            .collect();
+        assert_eq!(
+            headless,
+            [
+                ("typed".to_string(), false),
+                ("printed".to_string(), true),
+                ("exec".to_string(), true),
+                ("tui".to_string(), false),
+            ]
+        );
     }
 
     fn codex_meta(id: &str) -> String {
