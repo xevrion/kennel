@@ -79,7 +79,11 @@ scripts/check-macos.sh clippy              # clippy for macOS, -D warnings
 ```
 
 Until the Windows and macOS platform code lands, both stop at the
-`compile_error!` stubs in `src/platform` and `desktop/src/platform`.
+`compile_error!` stub in `src/platform/windows.rs` or `src/platform/macos.rs`
+(Windows clippy also flags a unix-only test in `src/launch.rs`). Every
+dependency, GPUI's Windows and macOS crates included, compiles before that.
+kennel-desktop's own stubs in `desktop/src/platform` come next, once the
+core library compiles.
 
 - **Windows** builds are real executables for a Windows PC: `cargo xwin`
   with the `wintest` profile (root `Cargo.toml`), which is for testing only.

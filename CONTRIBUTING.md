@@ -40,10 +40,10 @@ folder: `KENNEL_STATE_DIR=/tmp/kennel-test cargo run`.
 
 ### Windows and macOS
 
-kennel is being ported to Windows and macOS. Until that lands, both stop at
-the `compile_error!` stubs in `src/platform` and `desktop/src/platform`. The
-scripts below already work from a Linux machine up to that point, and keep
-everything they write under `~/.cache`:
+kennel is being ported to Windows and macOS. Until that lands, builds for
+both stop at the `compile_error!` stubs in `src/platform` (and then in
+`desktop/src/platform`). The scripts below already work from a Linux machine
+up to that point, and keep everything they write under `~/.cache`:
 
 - **Windows:** `desktop/packaging/windows/build.sh` cross-compiles
   `kennel-desktop.exe` with [cargo-xwin](https://github.com/rust-cross/cargo-xwin)
