@@ -43,6 +43,9 @@ const REFUSED: &[u8] = b"no ";
 // A running kennel answers at once; one that does not is hung, and the second
 // instance says kennel is already running instead.
 const WAIT: Duration = Duration::from_secs(2);
+// A quit is answered by the window side, which can be busy drawing or opening
+// the window first, so the caller gives it longer.
+const QUIT_ANSWER_WAIT: Duration = Duration::from_secs(5);
 // Room for the longest path Linux allows and a name.
 const LONGEST: u64 = 8192;
 
@@ -232,7 +235,10 @@ pub fn ring(dir: &Path, what: &Ring) -> Answer {
     if stream.write_all(&encode(what)).is_err() {
         return Answer::Silent;
     }
-    let line = read_line(&stream);
+    let line = match what {
+        Ring::Quit(_) => read_line_within(&stream, QUIT_ANSWER_WAIT),
+        _ => read_line(&stream),
+    };
     if line == ANSWER {
         return Answer::Done;
     }
@@ -340,7 +346,12 @@ fn parse(line: &[u8]) -> Result<Option<Ring>, String> {
 
 // One line, or nothing if the other side is silent for WAIT.
 fn read_line(stream: &Stream) -> Vec<u8> {
-    let _ = stream.set_read_timeout(Some(WAIT));
+    read_line_within(stream, WAIT)
+}
+
+// One line, or nothing if the other side is silent for `wait`.
+fn read_line_within(stream: &Stream, wait: Duration) -> Vec<u8> {
+    let _ = stream.set_read_timeout(Some(wait));
     let mut line = Vec::new();
     let _ = BufReader::new(stream.take(LONGEST)).read_until(b'\n', &mut line);
     line

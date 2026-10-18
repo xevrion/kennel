@@ -277,11 +277,12 @@ fn quit(force: bool) -> ExitCode {
             eprintln!("kennel-desktop: the running kennel said: {why}");
             ExitCode::FAILURE
         }
-        // The lock is held, but not by a kennel that listens: the TUI, an
-        // older kennel-desktop, or one that hangs.
+        // The lock is held, but nothing answered: the TUI, an older
+        // kennel-desktop, or one too busy to answer in time. In that last
+        // case the request is still queued and kennel acts on it later.
         Answer::Silent => {
             eprintln!(
-                "kennel-desktop: kennel is running but did not answer. \
+                "kennel-desktop: kennel did not answer in time. \
                  if it is the kennel TUI or an older kennel-desktop, quit it there"
             );
             ExitCode::FAILURE
