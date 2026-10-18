@@ -631,43 +631,61 @@ impl Workspace {
         let Some(reread) = keys::reread(cx) else {
             return;
         };
-        let file = keymap_file::FILE;
-        let text = match reread.changed.as_slice() {
-            [] => format!("{file} read. every key is kennel's own"),
-            changed if changed.len() <= 4 => {
-                format!("{file} read. yours now: {}", changed.join(", "))
-            }
-            changed => format!(
-                "{file} read. yours now: {} and {} more",
-                changed[..3].join(", "),
-                changed.len() - 3
-            ),
-        };
-        self.done(text, cx);
+        // Only three toasts show at once, and the mistakes matter more than
+        // word that the file was read.
+        if !reread.problems.iter().any(|p| p.error) {
+            let file = keymap_file::FILE;
+            let text = match reread.changed.as_slice() {
+                [] => format!("{file} read. every key is kennel's own"),
+                changed if changed.len() <= 4 => {
+                    format!("{file} read. yours now: {}", changed.join(", "))
+                }
+                changed => format!(
+                    "{file} read. yours now: {} and {} more",
+                    changed[..3].join(", "),
+                    changed.len() - 3
+                ),
+            };
+            self.done(text, cx);
+        }
         self.say_key_problems(reread.problems, cx);
     }
 
-    // Errors stack, one toast each, up to a few; warnings share one.
     pub(super) fn say_key_problems(&mut self, problems: Vec<Problem>, cx: &mut Context<Workspace>) {
-        const SHOWN: usize = 3;
-        let (errors, warnings): (Vec<Problem>, Vec<Problem>) =
-            problems.into_iter().partition(|p| p.error);
-        for error in errors.iter().take(SHOWN) {
-            self.toast(error.text.clone(), true, cx);
-        }
-        if errors.len() > SHOWN {
-            let more = errors.len() - SHOWN;
-            let text = format!("{}: {more} more mistakes like these", keymap_file::FILE);
-            self.toast(text, true, cx);
-        }
-        if let Some(first) = warnings.first() {
-            let text = match warnings.len() {
-                1 => first.text.clone(),
-                n => format!("{} ({} more notes like it)", first.text, n - 1),
-            };
-            self.toast(text, false, cx);
+        for (error, text) in problem_toasts(&problems) {
+            self.toast(text, error, cx);
         }
     }
+}
+
+// The toasts that tell what is wrong in keys.json, as (error, text), never
+// more than the three that show at once, or the first would be gone as the
+// last arrives: two errors, the second counting any others, then every
+// warning in one.
+fn problem_toasts(problems: &[Problem]) -> Vec<(bool, String)> {
+    const ERRORS: usize = 2;
+    let (errors, warnings): (Vec<&Problem>, Vec<&Problem>) = problems.iter().partition(|p| p.error);
+    let mut toasts: Vec<(bool, String)> = errors
+        .iter()
+        .take(ERRORS)
+        .map(|p| (true, p.text.clone()))
+        .collect();
+    let more = errors.len().saturating_sub(ERRORS);
+    if let Some((_, last)) = toasts.last_mut()
+        && more > 0
+    {
+        let mistakes = if more == 1 { "mistake" } else { "mistakes" };
+        last.push_str(&format!(" (and {more} more {mistakes})"));
+    }
+    if let Some(first) = warnings.first() {
+        let text = match warnings.len() {
+            1 => first.text.clone(),
+            2 => format!("{} (1 more note like it)", first.text),
+            n => format!("{} ({} more notes like it)", first.text, n - 1),
+        };
+        toasts.push((false, text));
+    }
+    toasts
 }
 
 // Side by side the two columns share the width; stacked, each keeps its
@@ -737,7 +755,8 @@ fn fits(query: &[String], words: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{GROUPS, Keys, NOT_ON_THE_SHEET, fits, line_words, query_words};
+    use super::{GROUPS, Keys, NOT_ON_THE_SHEET, fits, line_words, problem_toasts, query_words};
+    use crate::keymap_file::Problem;
 
     fn found(query: &str) -> Vec<&'static str> {
         let words = query_words(query);
@@ -868,6 +887,36 @@ mod tests {
     fn chords_are_found_by_either_key() {
         assert!(found("alt b").contains(&"new tab in a git worktree"));
         assert!(found("ctrl ,").contains(&"settings"));
+    }
+
+    // Three errors and two warnings fit the three toasts that show at once,
+    // the first error among them.
+    #[test]
+    fn mistakes_in_keys_json_fit_the_toasts_on_screen() {
+        let problem = |error, text: &str| Problem {
+            error,
+            text: text.into(),
+        };
+        let toasts = problem_toasts(&[
+            problem(false, "w1"),
+            problem(true, "e1"),
+            problem(true, "e2"),
+            problem(false, "w2"),
+            problem(true, "e3"),
+        ]);
+        assert_eq!(
+            toasts,
+            [
+                (true, "e1".to_string()),
+                (true, "e2 (and 1 more mistake)".to_string()),
+                (false, "w1 (1 more note like it)".to_string()),
+            ]
+        );
+        let toasts = problem_toasts(&[problem(true, "e1"), problem(true, "e2")]);
+        assert_eq!(toasts, [(true, "e1".into()), (true, "e2".into())]);
+        let many: Vec<Problem> = (0..6).map(|n| problem(true, &format!("e{n}"))).collect();
+        assert_eq!(problem_toasts(&many)[1].1, "e1 (and 4 more mistakes)");
+        assert!(problem_toasts(&[]).is_empty());
     }
 
     fn tryable(has_tab: bool) -> Vec<&'static str> {
