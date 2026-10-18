@@ -3,7 +3,6 @@
 
 use std::env;
 use std::ffi::{OsStr, c_int};
-use std::mem;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;

@@ -12,7 +12,6 @@ use std::mem;
 use std::ops::{Deref, DerefMut};
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
