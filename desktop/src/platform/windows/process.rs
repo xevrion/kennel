@@ -6,10 +6,11 @@
 //! Windows.
 
 use std::env;
-use std::ffi::c_void;
+use std::ffi::{OsString, c_void};
 use std::io;
 use std::mem;
 use std::ops::{Deref, DerefMut};
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 #[cfg(test)]
@@ -354,7 +355,9 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
     if wide.is_empty() || text == 0 || !read_into(&process, text, &mut wide) {
         return None;
     }
-    let path = PathBuf::from(String::from_utf16(&wide).ok()?);
+    // NTFS allows names that aren't valid UTF-16, so the text is kept as
+    // Windows gave it.
+    let path = PathBuf::from(OsString::from_wide(&wide));
     Some(kennel::platform::canonical(&path))
 }
 
