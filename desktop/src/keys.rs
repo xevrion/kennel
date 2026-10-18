@@ -804,23 +804,49 @@ pub fn key(id: &str) -> String {
 }
 
 // The keys that jump to tabs one to nine: ctrl+1–9 while they go together,
-// as they do unless keys.json pulls them apart, else each one that is left.
+// as they do unless keys.json pulls them apart.
 pub fn tab_numbers() -> Vec<String> {
     let mains: Vec<Option<String>> = (1..=9).map(|n| first(&format!("select-tab-{n}"))).collect();
-    let together = mains[0]
-        .as_deref()
-        .and_then(|one| one.strip_suffix('1'))
-        .filter(|prefix| {
-            mains
-                .iter()
-                .zip(1..)
-                .all(|(main, n)| main.as_deref() == Some(format!("{prefix}{n}").as_str()))
-        })
-        .map(|prefix| format!("{prefix}1–9"));
-    match together {
-        Some(range) => vec![range],
-        None => mains.into_iter().flatten().collect(),
+    number_ranges(&mains)
+}
+
+// Tab one to nine's main keys, with the numbers in a row that share the rest
+// of their key written as a range: ctrl+1–2, alt+3, ctrl+4–9. Nine keycaps
+// would not fit beside the words on the key sheet.
+fn number_ranges(mains: &[Option<String>]) -> Vec<String> {
+    // The rest of the key, and the first and last number of the range.
+    let mut run: Option<(&str, usize, usize)> = None;
+    let mut out = Vec::new();
+    let flush = |run: &mut Option<(&str, usize, usize)>, out: &mut Vec<String>| {
+        if let Some((prefix, from, to)) = run.take() {
+            out.push(if from == to {
+                format!("{prefix}{from}")
+            } else {
+                format!("{prefix}{from}–{to}")
+            });
+        }
+    };
+    for (n, main) in (1..).zip(mains) {
+        let Some(main) = main else {
+            flush(&mut run, &mut out);
+            continue;
+        };
+        match main.strip_suffix(&n.to_string()) {
+            Some(prefix) => match &mut run {
+                Some((same, _, to)) if *same == prefix && *to + 1 == n => *to = n,
+                _ => {
+                    flush(&mut run, &mut out);
+                    run = Some((prefix, n, n));
+                }
+            },
+            None => {
+                flush(&mut run, &mut out);
+                out.push(main.clone());
+            }
+        }
     }
+    flush(&mut run, &mut out);
+    out
 }
 
 // A toast's words, then the key that does something about it: "closed api.
@@ -1177,6 +1203,37 @@ mod tests {
         assert_eq!(key("shift+cmd+]").label(mac), "⇧⌘]");
         // Elsewhere shift stays: Linux binds both spellings itself.
         assert_eq!(key("shift+ctrl+]").gpui(System::Linux), "ctrl-shift-]");
+    }
+
+    #[test]
+    fn tab_numbers_in_a_row_read_as_a_range() {
+        let keys = |list: [&str; 9]| -> Vec<Option<String>> {
+            list.iter()
+                .map(|k| (!k.is_empty()).then(|| k.to_string()))
+                .collect()
+        };
+        let ctrl = [
+            "ctrl+1", "ctrl+2", "ctrl+3", "ctrl+4", "ctrl+5", "ctrl+6", "ctrl+7", "ctrl+8",
+            "ctrl+9",
+        ];
+        assert_eq!(number_ranges(&keys(ctrl)), ["ctrl+1–9"]);
+        assert_eq!(tab_numbers(), ["ctrl+1–9"]);
+        let mut moved = ctrl;
+        moved[2] = "alt+3";
+        assert_eq!(
+            number_ranges(&keys(moved)),
+            ["ctrl+1–2", "alt+3", "ctrl+4–9"]
+        );
+        let mut gaps = ctrl;
+        gaps[4] = "";
+        gaps[8] = "alt+x";
+        assert_eq!(
+            number_ranges(&keys(gaps)),
+            ["ctrl+1–4", "ctrl+6–8", "alt+x"]
+        );
+        let mac = ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6", "⌘7", "⌘8", "⌘9"];
+        assert_eq!(number_ranges(&keys(mac)), ["⌘1–9"]);
+        assert!(number_ranges(&keys([""; 9])).is_empty());
     }
 
     #[test]

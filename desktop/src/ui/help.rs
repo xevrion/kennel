@@ -247,6 +247,8 @@ const MOUSE: [&str; 8] = [
 // Below this window width the two columns stack and the sheet scrolls.
 const TWO_COLUMNS: f32 = 760.;
 const ROW: f32 = 26.;
+// The share of a line its keys may take before they wrap.
+const KEYS_MAX: f32 = 0.6;
 // The fade over the bottom of the sheet, hinting at more below when the
 // window is too short for it.
 const FADE: f32 = 16.;
@@ -544,9 +546,14 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child("no key")
         });
+        // However many keys keys.json gives a line, they wrap rather than
+        // cover its words, and the line grows to hold them.
         let keys = div()
             .flex()
             .flex_none()
+            .flex_wrap()
+            .justify_end()
+            .max_w(relative(KEYS_MAX))
             .items_center()
             .gap(px(S6))
             .children(shown.iter().map(|combo| {
@@ -573,7 +580,7 @@ impl Workspace {
             .items_center()
             .justify_between()
             .gap(px(S16))
-            .h(px(ROW))
+            .min_h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM));
         if !line.tryable(has_tab) {
