@@ -56,6 +56,10 @@ A new install opens on a welcome that lists your newest Claude and Codex session
 | `ctrl+1` … `ctrl+9` | jump to a tab (`ctrl+9` is the last one); hold `ctrl` a moment to see each tab's number |
 | `alt+shift+j` / `alt+shift+k` | move the tab down / up |
 | `alt+e`, or double-click the tab or its name over the pane | rename the tab |
+| `alt+shift+e` | add or edit the tab's note |
+| `alt+a` | write the tab's next message; kennel types it in when the agent is free |
+| `alt+i` | inbox: what finished, asked, failed or slept, newest first; `r` marks it all read |
+| `alt+shift+i` | look at the tab's images |
 | `alt+z` | sleep the tab |
 | `alt+shift+z` | sleep every idle tab but the one you're on |
 | `alt+l`, or click the awake count (`2/5`) in the sidebar | Claude and Codex usage limits and memory, with a button to sleep idle tabs |
@@ -77,6 +81,24 @@ Everything else goes to the program in the tab. The `alt` keys above never reach
 Closing a tab never deletes its session, so it can come back: `ctrl+shift+t` reopens the tab you closed last exactly as it was, with its name, folder and path, resuming the same session (`claude --resume <id>`, `codex resume <id>`), and pressing it again goes further back. The picker (`alt+g`) lists the last 20 closed tabs under "recently closed", shells and other agents included. A tab whose session is open again by then is switched to instead of opened twice, and opening its session another way takes it off the list. The list lives in `closed.json` next to `tabs.json`.
 
 In the new tab dialog, `up` / `down` pick what the tab runs and `alt+b` turns "in a new worktree" on or off (see below). In the folder environment dialog `enter` starts a new line and `ctrl+s` saves; in the add-agent form `tab` moves to the next field.
+
+## While agents work
+
+**Start with a task.** In the new tab dialog, `alt+t` jumps to the task field: a new claude or codex tab starts working on it right away.
+
+**Queue the next message.** `alt+a` writes a tab's next message while its agent is still busy, and kennel types it in the moment the agent finishes its turn. If that turn ends on the usage limit, the message waits and goes in when the limit resets. Pressing `enter`, backspace, `esc` or `ctrl+c` in the tab while it works turns the message back into a draft (`alt+a` to edit it).
+
+**Continue after the limit resets.** A tab stopped by the usage limit shows "continue at 3:40pm" over its pane. Click it and kennel types continue once the limit resets; typing into the tab cancels it. Settings › "continue tabs when the limit resets" does this for every stopped tab. After the laptop wakes from sleep, kennel waits 20 seconds for the network first.
+
+**See who needs you, and for how long.** Rows show how long a tab has waited on you or been working. The inbox (`alt+i`, or the icon in the sidebar header) lists every finish, question, failure, exit and auto-sleep across tabs, one row per tab and kind, newest first; `enter` goes to the tab. Coming back after ten minutes or more away, one toast sums up what happened.
+
+**Keep the computer awake.** While a tab works, kennel asks the system not to suspend on its own (the screen still locks, and closing the lid still sleeps). A tab that says it is working but has printed nothing for 20 minutes stops holding it. Turn it off in settings.
+
+**Where sleeping tabs stopped.** A sleeping tab's card shows its last screen, dimmed, so after a restart you can see what each agent was doing before you wake it. The screens live in `screens/` in the state folder until the tab wakes or closes; settings › "show where sleeping tabs stopped" turns this off and deletes them.
+
+**Notes and pins.** `alt+shift+e` gives a tab a one-line note, shown on its row, over its pane and on its card. "pin to the top" in the tab menu keeps a tab above the folders.
+
+**Files and images in the output.** Click a path with a line number (`src/main.rs:42:7`) in any tab to open it in your editor at that spot: kennel uses settings › "open files in", else `$VISUAL` or `$EDITOR`, else the first editor it finds. Terminal editors open in a new tab. Plain file names need `ctrl+click`, so a double-click still selects them, and `shift+click` always selects. Hover an image path, or Claude's `[Image #2]`, to see a preview; click it, or press `alt+shift+i`, for a quick look where the arrows step through the tab's images. Pasted images are read from Claude's session file, never changed.
 
 ## Git branches and worktrees
 

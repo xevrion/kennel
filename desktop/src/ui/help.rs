@@ -10,9 +10,9 @@ use super::style::{INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S20, S32, Type, Type
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::actions::{
-    CloseTab, HideSleeping, MoveTabDown, NeedsYou, NewFolder, NewTab, NextTab, OpenSession,
-    QueueMessage, QuickSwitch, RenameTab, ReopenTab, Settings, ShowInbox, ShowUsage, SleepIdle,
-    ToggleSidebar,
+    CloseTab, HideSleeping, MoveTabDown, NeedsYou, NewFolder, NewTab, NextTab, NoteTab,
+    OpenSession, QueueMessage, QuickSwitch, RenameTab, ReopenTab, Settings, ShowInbox, ShowUsage,
+    SleepIdle, ToggleSidebar,
 };
 
 // The same keys as the TUI, so muscle memory carries over. Each action lists
@@ -57,7 +57,7 @@ impl Line {
     }
 }
 
-const TABS: [Line; 19] = [
+const TABS: [Line; 20] = [
     Line::new("new tab", &["alt+n"], &[&NewTab]),
     Line::new("new tab in a git worktree", &["alt+n then alt+b"], &[]),
     Line::new("new tab that starts on a task", &["alt+n then alt+t"], &[]),
@@ -88,6 +88,7 @@ const TABS: [Line; 19] = [
     Line::new("jump to a tab", &["ctrl+1–9"], &[]),
     Line::new("hold to see each tab's number", &["ctrl"], &[]),
     Line::on_tab("rename the tab", &["alt+e"], &[&RenameTab]),
+    Line::on_tab("note on the tab", &["alt+shift+e"], &[&NoteTab]),
     Line::new("sleep the tab", &["alt+z"], &[]),
     Line::new(
         "sleep every idle tab but this one",
@@ -603,7 +604,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 31);
+        assert_eq!(found("  ").len(), 32);
     }
 
     #[test]

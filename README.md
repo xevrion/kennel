@@ -110,7 +110,17 @@ in `~/.local/state/kennel` either way.
 - Each tab's dot shows what its agent is doing: working, waiting on you, finished, asleep.
   Claude and Codex report that themselves; kennel doesn't guess from screen output.
 - `alt+u` jumps to the tab that has waited on you longest. Press it again for the next one.
-- A desktop notification when a tab in the background finishes or waits on you.
+- Rows say how long a tab has waited on you, and the inbox (`alt+i`) lists everything that
+  finished, asked or failed while you were elsewhere.
+- A desktop notification when a tab in the background finishes or waits on you, and a tray
+  icon with the tabs that need you.
+
+**Keep agents moving**
+- Hit your usage limit at night? kennel types "continue" into the stopped tabs the minute the
+  limit resets.
+- `alt+a` queues your next message while an agent works; kennel sends it when the turn ends.
+- Start a tab with its task already typed, from the new tab dialog.
+- The laptop won't suspend in the middle of an agent's long task.
 
 **Light on your machine**
 - Memory per tab, and idle tabs can go to sleep on their own after 15 minutes, 1 hour or 4
@@ -128,7 +138,11 @@ in `~/.local/state/kennel` either way.
   report themselves.
 
 **A real terminal**
-- Find in scrollback, clickable links, color emoji, font zoom, a light and a dark theme.
+- Click `src/main.rs:42` in an agent's output to open your editor at that line. Hover an image
+  path, or Claude's `[Image #1]`, to see it, without opening a photo viewer.
+- A sleeping tab shows the last screen it had, so you know what each agent was doing.
+- Find in scrollback, clickable links, color emoji, font zoom, and 31 themes with a live
+  gallery.
 - Drop files on a tab to paste their paths, quoted for a shell.
 - `kennel-desktop open ~/Coding/api --codex` adds a tab from any terminal.
 

@@ -22,7 +22,7 @@ as they land; move a line to "done" with its commit.
 - [ ] **Custom shortcuts**: platform default keymaps plus a user keymap file
       that overrides them and reloads live; the key sheet and keycaps show the
       keys actually bound. A rebind screen in settings later.
-- [ ] **New app icon** (in progress): the "pane stack" concept, three
+- [x] **New app icon** (landed 2026-10-18): the "pane stack" concept, three
       cascading terminal panes with a status dot, on a graphite squircle.
       Replace kennel.svg, the PNGs and the welcome mark, with a hand-tuned
       16 px version.
@@ -30,7 +30,7 @@ as they land; move a line to "done" with its commit.
       kennel-git), AppStream metadata, release script, third-party licenses,
       issue and PR templates, `--version`.
 - [ ] **Build the roadmap below** in waves, most important first.
-- [ ] **Images in any session** (roadmap wave A): image paths in output preview on hover
+- [x] **Images in any session** (landed in wave A): image paths in output preview on hover
       and open in a quick-look viewer; `[Image #N]` in a Claude tab opens the
       pasted image from the session file (read-only); an images strip per tab.
       Inline images inside Claude's own chat need the CLI to send them.
@@ -77,30 +77,30 @@ Picked on 2026-10-18 from a researched list of 97 features. Effort: S is a
 day or less, M a few days, L a week or more. Built in waves, most important
 first.
 
-### Wave A, building now
+### Wave A, landed 2026-10-18 (e0d3285)
 
-- [ ] **Continue when the limit resets** (M): When your 5-hour limit runs out,
+- [x] **Continue when the limit resets** (M): When your 5-hour limit runs out,
       kennel types 'continue' into the stalled tabs the minute it resets.
-- [ ] **Send when the agent is free** (M): Write your next instruction now;
+- [x] **Send when the agent is free** (M): Write your next instruction now;
       kennel types it in when the agent finishes.
-- [ ] **Start a tab with a task** (S): Type the task in the new tab dialog and
+- [x] **Start a tab with a task** (S): Type the task in the new tab dialog and
       the agent starts on it right away.
-- [ ] **Waiting and working timers** (S): See 'waiting 12 min' on a row and
+- [x] **Waiting and working timers** (S): See 'waiting 12 min' on a row and
       know which agent to unblock first.
-- [ ] **Inbox of what happened** (M): One list of every finish, question and
+- [x] **Inbox of what happened** (M): One list of every finish, question and
       failure across tabs since you last looked.
-- [ ] **While you were away** (S): Come back to '3 finished, 1 waiting 40 min,
+- [x] **While you were away** (S): Come back to '3 finished, 1 waiting 40 min,
       2 slept' instead of scanning the sidebar.
-- [ ] **Keep the laptop awake while agents work** (S): Your laptop won't
+- [x] **Keep the laptop awake while agents work** (S): Your laptop won't
       suspend in the middle of an agent's long task.
-- [ ] **Last screen of sleeping tabs** (M): A sleeping tab shows where it
+- [x] **Last screen of sleeping tabs** (M): A sleeping tab shows where it
       stopped instead of a blank card.
-- [ ] **Images in any session** (M): Preview images an agent reads, writes or
+- [x] **Images in any session** (M): Preview images an agent reads, writes or
       you pasted, without opening a photo viewer.
-- [ ] **Note on a tab** (S): After a restart, a one-line note tells you what
+- [x] **Note on a tab** (S): After a restart, a one-line note tells you what
       you were doing in each tab.
-- [ ] **Pin tabs** (S): Keep the tabs you use most at the top, above folders.
-- [ ] **Click src/foo.rs:42 to open it** (M): File paths the agent prints open
+- [x] **Pin tabs** (S): Keep the tabs you use most at the top, above folders.
+- [x] **Click src/foo.rs:42 to open it** (M): File paths the agent prints open
       in your editor at that line.
 
 ### Wave B, attention and agents
