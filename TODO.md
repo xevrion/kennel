@@ -56,6 +56,13 @@ multiplexer, a team cloud or a task board. Next after the port:
 - [ ] **Packaging for launch** (in progress): .deb, .rpm, AUR (kennel-bin,
       kennel-git), AppStream metadata, release script, third-party licenses,
       issue and PR templates, `--version`.
+- [ ] **One-line install on every OS**: `curl -fsSL .../install.sh | sh` on
+      Linux and macOS and `irm .../install.ps1 | iex` on Windows, each
+      downloading the prebuilt build for that system from GitHub Releases,
+      checking it against SHA256SUMS, and installing for the user, no sudo.
+      Proper installers after launch: a Homebrew tap and a signed .dmg on
+      macOS, an Inno Setup .exe and winget on Windows. A macOS release build
+      needs a Mac (or a macOS runner).
 - [ ] **Build the roadmap below** in waves, most important first.
 - [x] **Images in any session** (landed in wave A): image paths in output preview on hover
       and open in a quick-look viewer; `[Image #N]` in a Claude tab opens the
