@@ -119,7 +119,11 @@ impl Workspace {
                     .when(self.prompts.composer.is_none(), |el| {
                         el.children(self.render_new_output(&t, cx))
                     })
-                    .children(self.render_composer(window, cx)),
+                    .children(self.render_composer(
+                        width.unwrap_or(self.pane_width(mode, window)),
+                        window,
+                        cx,
+                    )),
             )
             .children(drop)
     }

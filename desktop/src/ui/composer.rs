@@ -18,6 +18,8 @@ use crate::queue::{Queue, When};
 
 // The composer's widest, so a line of text stays easy to read.
 const WIDTH: f32 = 640.;
+// Below this pane width the footer drops its shift+enter hint.
+const NARROW: f32 = 560.;
 
 // "Send when the agent is free" (queue.rs): the messages, and the composer
 // while it is open.
@@ -217,6 +219,7 @@ impl Workspace {
     // The composer, over the bottom of the active tab's terminal.
     pub(super) fn render_composer(
         &self,
+        pane: Pixels,
         window: &Window,
         cx: &mut Context<Workspace>,
     ) -> Option<AnyElement> {
@@ -271,7 +274,10 @@ impl Workspace {
                     .child(says),
             )
             .children(remove)
-            .child(hint("shift+enter", "new line", &t))
+            // Narrow, the status line needs the room more.
+            .when(pane > px(NARROW), |el| {
+                el.child(hint("shift+enter", "new line", &t))
+            })
             .child(hint("enter", action, &t))
             .child(hint("esc", "close", &t));
         let card = popover_surface(&t)

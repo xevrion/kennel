@@ -257,7 +257,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::AutoContinue,
         section: Section::Background,
         label: "continue tabs when the limit resets",
-        description: "a tab stopped by the usage limit gets continue typed in once it resets. off, the tab offers it",
+        description: "kennel types continue into a tab the usage limit stopped, once it resets. off, the tab's header offers it",
         keywords: "usage limit reset resume continue rate plan",
     },
     Entry {

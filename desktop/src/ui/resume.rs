@@ -219,12 +219,12 @@ impl Workspace {
         )
     }
 
-    // On a stalled tab's row: "limit", or when an armed one continues.
+    // On a stalled tab's row: "limit", or when an armed one resumes.
     pub(super) fn resume_row_mark(&self, tab: &Tab) -> Option<String> {
         let stall = self.resume.stalls.get(tab.id).filter(|_| tab.running())?;
         Some(match stall.armed {
             true => format!(
-                "at {}",
+                "resumes {}",
                 resume_at::clock_label(stall.resets_at, usage::now())
             ),
             false => "limit".into(),
