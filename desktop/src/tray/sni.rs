@@ -39,14 +39,16 @@ impl Tray {
         cx.background_spawn(async move {
             let item = Item {
                 model,
-                commands,
+                commands: commands.clone(),
                 icons: pixmaps(&ICONS),
                 attention: pixmaps(&ATTENTION_ICONS),
             };
             // Started before the panel, as at login, the icon appears once
             // the panel does. With no tray at all it waits on the bus and
-            // costs nothing; with no bus it is simply never there.
+            // costs nothing, and says so through watcher_offline; with no
+            // bus it is simply never there.
             let Ok(handle) = item.assume_sni_available(true).spawn().await else {
+                let _ = commands.try_send(TrayCommand::Hosted(false));
                 return;
             };
             while let Ok(mut model) = newer.recv().await {
@@ -96,6 +98,20 @@ impl ksni::Tray for Item {
 
     fn activate(&mut self, _x: i32, _y: i32) {
         self.send(TrayCommand::Show);
+    }
+
+    // The StatusNotifierWatcher is what panels with a tray run. ksni calls
+    // these only on a change: when registering found one, nothing is said,
+    // and kennel takes the tray as there from the start.
+    fn watcher_online(&self) {
+        self.send(TrayCommand::Hosted(true));
+    }
+
+    // Keeps waiting: a panel restarting, or a tray extension turned on
+    // later, brings the icon back.
+    fn watcher_offline(&self, _reason: ksni::OfflineReason) -> bool {
+        self.send(TrayCommand::Hosted(false));
+        true
     }
 
     fn status(&self) -> Status {

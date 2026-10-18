@@ -1146,8 +1146,14 @@ impl Workspace {
                     }
                     setting => {
                         let control = self.control(setting, window, t, cx);
+                        // Whether there is a tray to quit from is only known
+                        // while kennel runs.
+                        let description = match setting {
+                            Setting::KeepRunning => self.how_to_quit(),
+                            _ => entry.description,
+                        };
                         blocks.push(
-                            setting_row(entry.label, entry.description, control, first, t)
+                            setting_row(entry.label, description, control, first, t)
                                 .into_any_element(),
                         );
                         first = false;

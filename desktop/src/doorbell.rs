@@ -1,5 +1,6 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -22,9 +23,18 @@ use crate::usage::Report;
 // A claude tab's status line command (see statusline.rs) also rings, with
 // `usage<TAB>JSON`, to say what claude reported. It never waits for the
 // answer.
+//
+// `kennel-desktop quit` sends `quit`, or `quit<TAB>force` to skip the
+// question. Only the window side knows whether tabs run, so it answers that
+// one itself: `ok quitting`, or `ok asking N` while it asks about N running
+// tabs in its window.
 const FOCUS: &[u8] = b"focus";
 const OPEN: &[u8] = b"open";
 const USAGE: &[u8] = b"usage";
+const QUIT: &[u8] = b"quit";
+const FORCE: &[u8] = b"force";
+const QUITTING: &[u8] = b"ok quitting\n";
+const ASKING: &[u8] = b"ok asking ";
 // A status line run is cancelled when the next update comes; telling kennel
 // must not be what makes it slow.
 const REPORT_WAIT: Duration = Duration::from_millis(500);
@@ -43,6 +53,58 @@ pub enum Ring {
     Open(Open),
     // From a claude tab's status line, not from a second instance.
     Usage(Report),
+    Quit(Quit),
+}
+
+// `kennel-desktop quit`, and on the listening side, the caller waiting for
+// its answer.
+#[derive(Clone, Debug)]
+pub struct Quit {
+    // Quit even while tabs run, without asking.
+    pub force: bool,
+    caller: Option<Arc<Mutex<Option<Stream>>>>,
+}
+
+// Two requests are the same whoever sent them.
+impl PartialEq for Quit {
+    fn eq(&self, other: &Quit) -> bool {
+        self.force == other.force
+    }
+}
+
+impl Quit {
+    pub fn new(force: bool) -> Quit {
+        Quit {
+            force,
+            caller: None,
+        }
+    }
+
+    // Tells the caller what kennel does, once. Said before kennel quits, so
+    // the answer is out before the socket goes.
+    pub fn answer(&self, answer: Quitting) {
+        let stream = self
+            .caller
+            .as_ref()
+            .and_then(|caller| caller.lock().ok()?.take());
+        let Some(mut stream) = stream else {
+            return;
+        };
+        let line = match answer {
+            Quitting::Now => QUITTING.to_vec(),
+            Quitting::AsksFirst(tabs) => [ASKING, tabs.to_string().as_bytes(), b"\n"].concat(),
+        };
+        let _ = stream.set_write_timeout(Some(REPORT_WAIT));
+        let _ = stream.write_all(&line);
+    }
+}
+
+// What the running kennel does when asked to quit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quitting {
+    Now,
+    // It asks in its window first, about this many running tabs.
+    AsksFirst(usize),
 }
 
 // A new tab, from `kennel-desktop open`.
@@ -83,6 +145,7 @@ impl Open {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Answer {
     Done,
+    Quit(Quitting),
     Refused(String),
     // Nobody listens, or an older or hung kennel did not understand.
     Silent,
@@ -117,9 +180,19 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
                 .and_then(|r| r.ok_or_else(|| "kennel does not know that request".into()))
                 .and_then(|r| match &r {
                     Ring::Open(open) => open.check().map(|_| r),
-                    Ring::Focus | Ring::Usage(_) => Ok(r),
+                    Ring::Focus | Ring::Usage(_) | Ring::Quit(_) => Ok(r),
                 });
             match heard {
+                // Answered by the window side, which takes the caller along.
+                Ok(Ring::Quit(quit)) => {
+                    let caller = Some(Arc::new(Mutex::new(Some(stream))));
+                    if ring
+                        .send_blocking(Ring::Quit(Quit { caller, ..quit }))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
                 Ok(heard) => {
                     if ring.send_blocking(heard).is_err() {
                         break;
@@ -163,6 +236,16 @@ pub fn ring(dir: &Path, what: &Ring) -> Answer {
     if line == ANSWER {
         return Answer::Done;
     }
+    if line == QUITTING {
+        return Answer::Quit(Quitting::Now);
+    }
+    let asking = line
+        .strip_prefix(ASKING)
+        .and_then(|rest| rest.strip_suffix(b"\n"))
+        .and_then(|tabs| std::str::from_utf8(tabs).ok()?.parse().ok());
+    if let Some(tabs) = asking {
+        return Answer::Quit(Quitting::AsksFirst(tabs));
+    }
     match line.strip_prefix(REFUSED) {
         Some(why) => Answer::Refused(String::from_utf8_lossy(why).trim_end().to_string()),
         None => Answer::Silent,
@@ -191,6 +274,8 @@ fn encode(what: &Ring) -> Vec<u8> {
             b"\n",
         ]
         .concat(),
+        Ring::Quit(quit) if quit.force => [QUIT, b"\t", FORCE, b"\n"].concat(),
+        Ring::Quit(_) => [QUIT, b"\n"].concat(),
     }
 }
 
@@ -202,6 +287,18 @@ fn parse(line: &[u8]) -> Result<Option<Ring>, String> {
     };
     if line == FOCUS {
         return Ok(Some(Ring::Focus));
+    }
+    if line == QUIT {
+        return Ok(Some(Ring::Quit(Quit::new(false))));
+    }
+    if let Some(how) = line
+        .strip_prefix(QUIT)
+        .and_then(|rest| rest.strip_prefix(b"\t"))
+    {
+        return match how {
+            FORCE => Ok(Some(Ring::Quit(Quit::new(true)))),
+            _ => Err("kennel quits with force or without it, nothing else".into()),
+        };
     }
     if let Some(json) = line
         .strip_prefix(USAGE)
@@ -361,6 +458,42 @@ mod tests {
         assert_eq!(heard, Ring::Usage(sent));
         assert!(parse(b"usage\t{not json\n").is_err());
         assert_eq!(parse(b"usagex\n"), Ok(None));
+    }
+
+    #[test]
+    fn a_quit_is_answered_by_whoever_hears_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        for (force, said) in [(false, Quitting::AsksFirst(3)), (true, Quitting::Now)] {
+            let dir = tmp.path().to_path_buf();
+            let asker = thread::spawn(move || ring(&dir, &Ring::Quit(Quit::new(force))));
+            let Ok(Ring::Quit(quit)) = bell.rings.recv_blocking() else {
+                panic!("not a quit");
+            };
+            assert_eq!(quit, Quit::new(force));
+            quit.answer(said);
+            // Said once: a second answer goes nowhere.
+            quit.answer(Quitting::Now);
+            assert_eq!(asker.join().unwrap(), Answer::Quit(said));
+        }
+        // A kennel that never answers leaves the caller to give up.
+        let dir = tmp.path().to_path_buf();
+        let asker = thread::spawn(move || ring(&dir, &Ring::Quit(Quit::new(false))));
+        drop(bell.rings.recv_blocking().unwrap());
+        assert_eq!(asker.join().unwrap(), Answer::Silent);
+    }
+
+    #[test]
+    fn quit_requests_are_read_strictly() {
+        assert_eq!(parse(b"quit\n"), Ok(Some(Ring::Quit(Quit::new(false)))));
+        assert_eq!(
+            parse(b"quit\tforce\n"),
+            Ok(Some(Ring::Quit(Quit::new(true))))
+        );
+        assert!(parse(b"quit\tnow\n").is_err());
+        assert_eq!(parse(b"quitx\n"), Ok(None));
+        let sent = Ring::Quit(Quit::new(true));
+        assert_eq!(parse(&encode(&sent)), Ok(Some(sent)));
     }
 
     #[test]

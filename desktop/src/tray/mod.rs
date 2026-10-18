@@ -62,6 +62,9 @@ pub enum TrayCommand {
     NewTab,
     SleepIdle,
     Quit,
+    // Not picked by anyone: whether something on the bus hosts the icon,
+    // said when that changes, so kennel can name other ways to quit.
+    Hosted(bool),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

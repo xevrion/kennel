@@ -184,6 +184,7 @@ impl Workspace {
                 };
                 let _ = this.update(cx, |this, cx| match heard {
                     Heard::Clicked(shown) => this.clicked(shown, cx),
+                    Heard::Quit(shown) => this.quit_picked(shown, cx),
                     Heard::Closed(shown) => this.note_closed(shown),
                     Heard::Restarted => {
                         this.shown.forget();

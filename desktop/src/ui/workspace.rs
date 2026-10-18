@@ -32,11 +32,11 @@ use super::tab_row::Rename;
 use super::theme;
 use super::toasts::Toasts;
 use super::usage::UsageState;
-use crate::actions::CONTEXT;
+use crate::actions::{CONTEXT, Quit};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::attention::Attention;
 use crate::awake::Awake;
-use crate::doorbell::Open;
+use crate::doorbell::{self, Open, Quitting};
 use crate::notify;
 use crate::prefs::{self, Prefs};
 
@@ -108,6 +108,10 @@ pub struct Workspace {
     pub(super) shown: notify::Shown,
     // The "kennel is still running" notification while it is up, else 0.
     pub(super) running_note: u32,
+    // Whether a panel shows kennel in its tray, as far as kennel can tell:
+    // the tray is on in settings and something on the bus hosts it. Without
+    // one, what says how to quit names the key and the sidebar instead.
+    pub(super) tray: bool,
     pub(super) meter: Meter,
     pub(super) branches: Branches,
     pub(super) usage: UsageState,
@@ -205,6 +209,7 @@ impl Workspace {
             bus: None,
             shown: notify::Shown::default(),
             running_note: 0,
+            tray: false,
             meter: Meter::default(),
             branches: Branches::default(),
             usage: UsageState::default(),
@@ -231,6 +236,9 @@ impl Workspace {
             _quit: quit,
         };
         workspace.kennel.hide_asleep = workspace.prefs.hide_asleep;
+        // Taken as there until the tray says otherwise, which it does at
+        // once on a panel without one.
+        workspace.tray = workspace.prefs.tray;
         workspace.share_editor_setting(cx);
         workspace.attach(window, cx);
         if let Some(warning) = warning {
@@ -362,6 +370,51 @@ impl Workspace {
     // Whether closing the window leaves kennel running instead of quitting.
     pub fn keeps_running(&self) -> bool {
         self.prefs.keep_running && self.kennel.running_count() > 0
+    }
+
+    // `kennel-desktop quit`: quits at once when nothing runs or it was told
+    // to force it, else brings the window up with the question alt+q asks.
+    // The caller hears which first, while kennel is still there to say it.
+    pub fn asked_to_quit(this: &Entity<Workspace>, quit: doorbell::Quit, cx: &mut App) {
+        let running = this.read(cx).kennel.running_count();
+        if quit.force || running == 0 {
+            quit.answer(Quitting::Now);
+            cx.quit();
+            return;
+        }
+        quit.answer(Quitting::AsksFirst(running));
+        Workspace::reveal(this, cx, |this, window, cx| this.quit(&Quit, window, cx));
+    }
+
+    // The "quit kennel" button on the still-running note, which only shows
+    // while the window is closed: the window comes back to ask, as the tray's
+    // quit does.
+    pub(super) fn quit_picked(&mut self, shown: u32, cx: &mut Context<Workspace>) {
+        if shown == 0 || shown != self.running_note {
+            return;
+        }
+        if self.kennel.running_count() == 0 {
+            cx.quit();
+            return;
+        }
+        self.in_window(cx, |this, window, cx| this.quit(&Quit, window, cx));
+    }
+
+    // What the tray says about itself: whether a panel hosts it.
+    pub fn set_tray(&mut self, shown: bool, cx: &mut Context<Workspace>) {
+        if self.tray != shown {
+            self.tray = shown;
+            cx.notify();
+        }
+    }
+
+    // How to quit for good while the window is closed, for the settings.
+    pub(super) fn how_to_quit(&self) -> &'static str {
+        if self.tray {
+            "open kennel again to see them. quit from the tray or with ctrl+shift+q"
+        } else {
+            "open kennel again to see them. no tray here, so quit from the sidebar or ctrl+shift+q"
+        }
     }
 
     // Runs `f` in the window once the current update is over, only if a
@@ -544,9 +597,10 @@ impl Workspace {
             return;
         };
         let replaces = self.running_note;
-        let body = notify::still_running(running);
+        let body = notify::still_running(running, self.tray);
         cx.spawn(async move |this, cx| {
-            let Ok(id) = notify::show(&bus, replaces, notify::STILL_RUNNING, &body).await else {
+            let shown = notify::show_with_quit(&bus, replaces, notify::STILL_RUNNING, &body);
+            let Ok(id) = shown.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {

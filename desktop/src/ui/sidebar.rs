@@ -14,6 +14,7 @@ use super::style::{
 };
 use super::theme::{self, Elevation, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
+use crate::actions::Quit;
 use crate::assets;
 
 pub const DEFAULT_WIDTH: Pixels = px(264.);
@@ -40,8 +41,8 @@ pub const LINE: Pixels = px(2.);
 const CUE: Pixels = px(24.);
 // The "3 asleep" line under the list while sleeping tabs are hidden.
 const ASLEEP: Pixels = px(24.);
-// The footer's one row: the jump field and three icon buttons, 8 px
-// padding. Toasts sit just above it.
+// The footer's one row: the jump field and three icon buttons (four without
+// a tray), 8 px padding. Toasts sit just above it.
 pub const FOOTER: Pixels = px(44.);
 // The jump field says "jump to a tab" from the first width on and just
 // "jump" under it, so its keys still fit at the default width (with 5 px
@@ -49,6 +50,8 @@ pub const FOOTER: Pixels = px(44.);
 // move to its tooltip so the words never get cut.
 const JUMP_WORDS_FROM: Pixels = px(310.);
 const JUMP_KEYS_FROM: Pixels = DEFAULT_WIDTH;
+// The quit button's hit area, which the footer adds without a tray.
+const QUIT_ROOM: Pixels = px(28.);
 // Below this the header has room for the awake count's number only. The
 // inbox button took 28 px of what was 232 px.
 const AWAKE_WORD_FROM: Pixels = px(244.);
@@ -941,7 +944,10 @@ impl Workspace {
     // settings and the keys. New tab lives in the header.
     fn render_sidebar_footer(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
         let (hover, pressed, edge) = (t.hover, t.pressed, t.border);
-        let width = self.sidebar.width;
+        // With no tray to quit from, quitting gets a button here too, and
+        // the jump field gives up the room for it.
+        let quit = (!self.tray).then(|| quit_button(t, cx));
+        let width = self.sidebar.width - if quit.is_some() { QUIT_ROOM } else { px(0.) };
         let with_keys = width >= JUMP_KEYS_FROM;
         let label = if width >= JUMP_WORDS_FROM {
             "jump to a tab"
@@ -1026,7 +1032,8 @@ impl Workspace {
                     .flex_none()
                     .child(sessions)
                     .child(settings)
-                    .child(keys),
+                    .child(keys)
+                    .children(quit),
             )
     }
 
@@ -1069,6 +1076,15 @@ impl Workspace {
 }
 
 // "3 more" at a clipped edge of the list; a click scrolls a page that way.
+// Quitting for good, for when no panel shows the tray. It asks first while
+// tabs run, as alt+q does.
+fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    icon_button("footer-quit", assets::POWER, t)
+        .tooltip(tooltip("quit kennel", Some("ctrl+shift+q")))
+        .tooltip_show_delay(TOOLTIP_DELAY)
+        .on_click(cx.listener(|this, _, window, cx| this.quit(&Quit, window, cx)))
+}
+
 fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
     let chevron = if down {
         IconName::ChevronDown

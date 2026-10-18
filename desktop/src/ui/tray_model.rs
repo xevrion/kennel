@@ -81,6 +81,7 @@ fn run(workspace: &Entity<Workspace>, command: TrayCommand, cx: &mut App) {
         TrayCommand::Quit => Workspace::reveal(workspace, cx, |this, window, cx| {
             this.quit(&Quit, window, cx);
         }),
+        TrayCommand::Hosted(shown) => workspace.update(cx, |this, cx| this.set_tray(shown, cx)),
     }
 }
 

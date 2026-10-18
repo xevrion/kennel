@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 // Desktop notifications: what is said and when. Reaching the system's
 // notifications is platform::notify's.
 pub use crate::platform::Heard;
-pub use crate::platform::notify::{Bus, close, connect, heard, show, signals};
+pub use crate::platform::notify::{Bus, close, connect, heard, show, show_with_quit, signals};
 
 // A tab that keeps flipping between working and idle gets one notification in
 // this long, not one per flip.
@@ -31,12 +31,20 @@ impl News {
 // goes on out of sight without a word.
 pub const STILL_RUNNING: &str = "kennel is still running";
 
-pub fn still_running(tabs: usize) -> String {
+// It also says how to quit for good: from the tray when a panel shows
+// kennel's icon, else with the key once the window is back. The note's own
+// "quit kennel" button does it too, where the server shows buttons.
+pub fn still_running(tabs: usize, tray: bool) -> String {
     let tabs = match tabs {
         1 => "1 tab keeps".to_string(),
         n => format!("{n} tabs keep"),
     };
-    format!("{tabs} going. click here or open kennel again to see them")
+    let quit = if tray {
+        "or quit from the tray"
+    } else {
+        "and ctrl+shift+q to quit"
+    };
+    format!("{tabs} going. click here or open kennel again to see them, {quit}")
 }
 
 // You are looking at a tab when it is the active one and the window has
@@ -171,7 +179,13 @@ mod tests {
 
     #[test]
     fn the_still_running_text_counts_tabs() {
-        assert!(still_running(1).starts_with("1 tab keeps going"));
-        assert!(still_running(3).starts_with("3 tabs keep going"));
+        assert!(still_running(1, true).starts_with("1 tab keeps going"));
+        assert!(still_running(3, true).starts_with("3 tabs keep going"));
+    }
+
+    #[test]
+    fn the_still_running_text_says_how_to_quit_without_a_tray() {
+        assert!(still_running(2, true).ends_with("or quit from the tray"));
+        assert!(still_running(2, false).ends_with("ctrl+shift+q to quit"));
     }
 }

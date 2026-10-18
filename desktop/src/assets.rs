@@ -21,6 +21,7 @@ pub const LIST_CHECKS: &str = "kennel/list-checks.svg";
 pub const PIN: &str = "kennel/pin.svg";
 pub const PIN_OFF: &str = "kennel/pin-off.svg";
 pub const NOTE: &str = "kennel/sticky-note.svg";
+pub const POWER: &str = "kennel/power.svg";
 
 // kennel's own marks are drawn on the pixel grid of the size they are shown
 // at, so their strokes stay 1.5 px. Everything else is gpui-kit's lucide set.
@@ -52,6 +53,7 @@ const OWN: &[(&str, &[u8])] = &[
     (PIN, include_bytes!("../assets/icons/pin.svg")),
     (PIN_OFF, include_bytes!("../assets/icons/pin-off.svg")),
     (NOTE, include_bytes!("../assets/icons/sticky-note.svg")),
+    (POWER, include_bytes!("../assets/icons/power.svg")),
 ];
 
 // GPUI draws emoji in color from bitmap (CBDT) fonts, but draws the COLRv1

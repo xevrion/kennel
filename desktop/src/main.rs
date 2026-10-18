@@ -22,8 +22,9 @@ mod ui;
 mod usage;
 mod wake_watch;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use kennel::provider::Provider;
@@ -31,7 +32,7 @@ use kennel::state::{self, Lock};
 use kennel::{launch, paths};
 
 use crate::app::Kennel;
-use crate::doorbell::{Answer, Doorbell, Open, Ring};
+use crate::doorbell::{Answer, Doorbell, Open, Quit, Quitting, Ring};
 use crate::prefs::Prefs;
 use crate::ui::locked::Locked;
 use crate::ui::workspace::{Workspace, window_options};
@@ -41,6 +42,7 @@ kennel-desktop: a sidebar of named tabs for your claude, codex and shell session
 
 usage: kennel-desktop [DIR]
        kennel-desktop open [DIR] [--claude | --codex | --shell] [--name NAME]
+       kennel-desktop quit [--force]
 
 DIR is where new tabs start (default: the current folder). With kennel already
 running, `kennel-desktop DIR` opens a new tab there instead.
@@ -49,9 +51,15 @@ open adds a tab in DIR to the running kennel and shows its window, or starts
 kennel with that tab. It runs claude, codex or a shell (default: what the
 settings page picked), named NAME in the sidebar.
 
+quit asks the running kennel to quit. While tabs run it asks in its window
+first, as alt+q does; --force stops them without asking.
+
 Closing the window leaves running tabs running (a switch in settings); open
 kennel again to see them, alt+q or ctrl+shift+q to quit. Tabs are shared with
 the kennel TUI, so only one of them runs at a time.";
+
+// How long `quit` waits for kennel to be gone before saying it is.
+const QUIT_WAIT: Duration = Duration::from_secs(5);
 
 // What the command line asks for.
 #[derive(Debug, Default, PartialEq)]
@@ -65,6 +73,8 @@ struct Args {
 
 enum Parsed {
     Run(Args),
+    // `quit`, and whether to skip the question.
+    Quit(bool),
     Help,
     Version,
 }
@@ -72,6 +82,18 @@ enum Parsed {
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Parsed, String> {
     let mut parsed = Args::default();
     let mut args = args.into_iter().peekable();
+    if args.peek().is_some_and(|a| a == "quit") {
+        args.next();
+        let mut force = false;
+        for arg in args {
+            match arg.as_str() {
+                "-h" | "--help" => return Ok(Parsed::Help),
+                "--force" => force = true,
+                _ => return Err(format!("quit takes --force and nothing else, not {arg}")),
+            }
+        }
+        return Ok(Parsed::Quit(force));
+    }
     if args.peek().is_some_and(|a| a == "open") {
         args.next();
         parsed.open = true;
@@ -116,6 +138,7 @@ fn main() -> ExitCode {
     }
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(Parsed::Run(args)) => args,
+        Ok(Parsed::Quit(force)) => return quit(force),
         Ok(Parsed::Help) => {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
@@ -181,7 +204,7 @@ fn main() -> ExitCode {
                         "asked the running kennel to open a tab in {}",
                         default_dir.display()
                     ),
-                    Ring::Usage(_) => {}
+                    Ring::Usage(_) | Ring::Quit(_) => {}
                 }
                 return ExitCode::SUCCESS;
             }
@@ -189,7 +212,7 @@ fn main() -> ExitCode {
                 eprintln!("kennel-desktop: the running kennel said: {why}");
                 return ExitCode::FAILURE;
             }
-            Answer::Silent => {}
+            Answer::Silent | Answer::Quit(_) => {}
         }
     }
     let doorbell = lock.as_ref().and_then(|_| doorbell::listen(&state_dir));
@@ -207,6 +230,75 @@ fn main() -> ExitCode {
     };
     run(lock, doorbell, loaded, prefs, args.open.then_some(open));
     ExitCode::SUCCESS
+}
+
+// `kennel-desktop quit`: rings the running kennel and says what it does.
+fn quit(force: bool) -> ExitCode {
+    let state_dir = state::dir();
+    match state::lock(&state_dir) {
+        Ok(Some(_)) => {
+            eprintln!("kennel is not running");
+            return ExitCode::SUCCESS;
+        }
+        Ok(None) => {}
+        Err(err) => {
+            eprintln!(
+                "kennel-desktop: could not lock {}: {err}",
+                state_dir.display()
+            );
+            return ExitCode::FAILURE;
+        }
+    }
+    match doorbell::ring(&state_dir, &Ring::Quit(Quit::new(force))) {
+        Answer::Quit(Quitting::Now) => {
+            if gone(&state_dir) {
+                eprintln!("kennel quit");
+            } else {
+                eprintln!("asked kennel to quit, and it is still stopping its tabs");
+            }
+            ExitCode::SUCCESS
+        }
+        Answer::Quit(Quitting::AsksFirst(tabs)) => {
+            let tabs = match tabs {
+                1 => "1 tab is".to_string(),
+                n => format!("{n} tabs are"),
+            };
+            eprintln!(
+                "{tabs} running, so kennel asks in its window first. \
+                 kennel-desktop quit --force stops them without asking"
+            );
+            ExitCode::SUCCESS
+        }
+        Answer::Done => {
+            eprintln!("asked kennel to quit");
+            ExitCode::SUCCESS
+        }
+        Answer::Refused(why) => {
+            eprintln!("kennel-desktop: the running kennel said: {why}");
+            ExitCode::FAILURE
+        }
+        // The lock is held, but not by a kennel that listens: the TUI, an
+        // older kennel-desktop, or one that hangs.
+        Answer::Silent => {
+            eprintln!(
+                "kennel-desktop: kennel is running but did not answer. \
+                 if it is the kennel TUI or an older kennel-desktop, quit it there"
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+// Whether the running kennel let go of its lock within QUIT_WAIT.
+fn gone(state_dir: &Path) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < QUIT_WAIT {
+        if let Ok(Some(_)) = state::lock(state_dir) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
 }
 
 // The lock is held until run returns, which is when the app quits.
@@ -273,6 +365,7 @@ fn run(
                             Ring::Usage(report) => {
                                 workspace.update(cx, |this, cx| this.heard_usage(report, cx))
                             }
+                            Ring::Quit(quit) => Workspace::asked_to_quit(&workspace, quit, cx),
                         });
                     }
                 })
@@ -322,6 +415,24 @@ mod tests {
         assert_eq!((bare.dir, bare.name.as_deref()), (None, Some("x")));
         // Only the first word is the command: a folder can be called open.
         assert_eq!(parse("open open").unwrap().dir, Some(PathBuf::from("open")));
+    }
+
+    #[test]
+    fn quit_takes_only_force() {
+        let words = |line: &str| {
+            line.split_whitespace()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        };
+        assert!(matches!(parse_args(words("quit")), Ok(Parsed::Quit(false))));
+        assert!(matches!(
+            parse_args(words("quit --force")),
+            Ok(Parsed::Quit(true))
+        ));
+        assert!(parse_args(words("quit ~/a")).is_err());
+        assert!(parse_args(words("quit --codex")).is_err());
+        // A folder called quit still opens with open.
+        assert_eq!(parse("open quit").unwrap().dir, Some(PathBuf::from("quit")));
     }
 
     #[test]

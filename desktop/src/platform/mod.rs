@@ -93,6 +93,8 @@ pub use imp::memory;
 // - `Bus`, from `connect()`; `show`, `close`, `signals` and `heard` (which
 //   turns a signal into a `Heard`) as in notify.rs, which owns what is said
 //   and when.
+// - `show_with_quit`: `show` with a "quit kennel" button, heard as
+//   `Heard::Quit`, where the system's notifications have buttons.
 pub use imp::notify;
 
 // The primary selection, which middle click pastes: `read_primary` and
@@ -128,6 +130,8 @@ pub struct Sample {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Heard {
     Clicked(u32),
+    // The "quit kennel" button on the notification `show_with_quit` showed.
+    Quit(u32),
     Closed(u32),
     // The server stopped or started, so the ids kennel holds mean nothing.
     Restarted,

@@ -14,6 +14,8 @@ const SERVER: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 // The action a click on the notification itself sends.
 const DEFAULT: &str = "default";
+// The "quit kennel" button's action.
+const QUIT: &str = "quit";
 
 pub type Bus = Connection;
 
@@ -24,6 +26,29 @@ pub async fn connect() -> zbus::Result<Bus> {
 // Shows a notification, or replaces the one with id `replaces`, and returns
 // its id.
 pub async fn show(bus: &Bus, replaces: u32, title: &str, body: &str) -> zbus::Result<u32> {
+    notify(bus, replaces, title, body, vec![DEFAULT, "open"]).await
+}
+
+// The same, with a "quit kennel" button, for the note that says kennel is
+// still running with its window closed. Servers without buttons leave it
+// out (GNOME, KDE, dunst and mako show it).
+pub async fn show_with_quit(
+    bus: &Bus,
+    replaces: u32,
+    title: &str,
+    body: &str,
+) -> zbus::Result<u32> {
+    let actions = vec![DEFAULT, "open", QUIT, "quit kennel"];
+    notify(bus, replaces, title, body, actions).await
+}
+
+async fn notify(
+    bus: &Bus,
+    replaces: u32,
+    title: &str,
+    body: &str,
+    actions: Vec<&str>,
+) -> zbus::Result<u32> {
     // Lets the server show kennel's name and icon from kennel.desktop.
     let hints = HashMap::from([("desktop-entry", Value::from("kennel"))]);
     let reply = bus
@@ -33,14 +58,7 @@ pub async fn show(bus: &Bus, replaces: u32, title: &str, body: &str) -> zbus::Re
             Some(SERVER),
             "Notify",
             &(
-                "kennel",
-                replaces,
-                "kennel",
-                title,
-                body,
-                vec![DEFAULT, "open"],
-                hints,
-                -1i32,
+                "kennel", replaces, "kennel", title, body, actions, hints, -1i32,
             ),
         )
         .await?;
@@ -86,7 +104,11 @@ pub fn heard(signal: &Message) -> Option<Heard> {
     match header.member()?.as_str() {
         "ActionInvoked" => {
             let (id, action): (u32, String) = body.deserialize().ok()?;
-            (action == DEFAULT).then_some(Heard::Clicked(id))
+            match action.as_str() {
+                DEFAULT => Some(Heard::Clicked(id)),
+                QUIT => Some(Heard::Quit(id)),
+                _ => None,
+            }
         }
         "NotificationClosed" => {
             let (id, _reason): (u32, u32) = body.deserialize().ok()?;
@@ -113,6 +135,8 @@ mod tests {
         assert_eq!(heard(&click), Some(Heard::Clicked(5)));
         let other = signal("ActionInvoked", &(5, "reply".into()));
         assert_eq!(heard(&other), None);
+        let quit = signal("ActionInvoked", &(7, QUIT.into()));
+        assert_eq!(heard(&quit), Some(Heard::Quit(7)));
         let closed = Message::signal(PATH, SERVER, "NotificationClosed")
             .unwrap()
             .build(&(6u32, 2u32))
