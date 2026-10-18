@@ -24,6 +24,9 @@ pub const NEW_TAB: &str = "NewTab";
 pub const COMPOSER: &str = "Composer";
 // The inbox, which has no text field, so r is free to mark everything read.
 pub const INBOX: &str = "Inbox";
+// The session library (ui/library.rs). Its search field takes typing, so its
+// own keys come with alt; no terminal has focus there.
+pub const LIBRARY: &str = "Library";
 
 gpui_kit::actions!(
     kennel,
@@ -58,10 +61,13 @@ gpui_kit::actions!(
         CloseComposer,
         ShowInbox,
         NoteTab,
+        OpenLibrary,
     ]
 );
 
 gpui_kit::actions!(inbox, [MarkAllRead]);
+
+gpui_kit::actions!(library, [ByDay, ThisFolder, NextAgent]);
 
 gpui_kit::actions!(
     overlay,

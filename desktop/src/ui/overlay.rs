@@ -9,10 +9,11 @@ use gpui_kit::*;
 
 use super::controls::{bare_input, divider, icon, modal_surface};
 use super::fx::Presence;
+use super::library;
 use super::style::{H_SEARCH, INSET_X, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
-use crate::actions::{CONFIRM, INBOX, NEW_TAB, OVERLAY};
+use crate::actions::{CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY};
 
 // Every modal keeps this far from the window's sides, and is never narrower
 // than MIN_WIDTH unless the window is.
@@ -50,6 +51,7 @@ enum Kind {
     Env,
     Usage,
     Inbox,
+    Library,
 }
 
 // How an overlay comes and goes.
@@ -87,12 +89,15 @@ impl Kind {
             Overlay::Env(_) => Kind::Env,
             Overlay::Usage => Kind::Usage,
             Overlay::Inbox(_) => Kind::Inbox,
+            Overlay::Library(_) => Kind::Library,
         }
     }
 
     fn pace(self) -> Pace {
         match self {
-            Kind::Picker | Kind::Switcher | Kind::Help | Kind::Inbox => Pace::Instant,
+            Kind::Picker | Kind::Switcher | Kind::Help | Kind::Inbox | Kind::Library => {
+                Pace::Instant
+            }
             Kind::NewTab | Kind::Confirm | Kind::Settings | Kind::Agent | Kind::Env => Pace::Dialog,
             Kind::Menu | Kind::Usage => Pace::Popover,
         }
@@ -107,6 +112,7 @@ impl Kind {
             Kind::Confirm => (440., 0.22),
             Kind::Agent | Kind::Env => (480., 0.18),
             Kind::Settings | Kind::Menu | Kind::Usage => (880., 0.07),
+            Kind::Library => (library::WIDTH, library::TOP),
         };
         Frame {
             width,
@@ -227,6 +233,7 @@ impl Workspace {
             Kind::Agent => self.render_agent_form(window, cx),
             Kind::Env => self.render_env_form(window, cx),
             Kind::Inbox => self.render_inbox(cx),
+            Kind::Library => self.render_library(window, cx),
             Kind::Menu | Kind::Usage => Empty.into_any_element(),
         }
     }
@@ -248,6 +255,7 @@ impl Workspace {
             Kind::Confirm => format!("{OVERLAY} {CONFIRM}"),
             Kind::NewTab => format!("{OVERLAY} {NEW_TAB}"),
             Kind::Inbox => format!("{OVERLAY} {INBOX}"),
+            Kind::Library => format!("{OVERLAY} {LIBRARY}"),
             _ => OVERLAY.to_string(),
         };
         let own_focus = matches!(

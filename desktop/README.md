@@ -61,6 +61,7 @@ A new install opens on a welcome that lists your newest Claude and Codex session
 |---|---|
 | `alt+n` | new tab |
 | `alt+g`, `ctrl+shift+p` | open an existing session; tabs you closed lately are listed first, and `tab` in there searches inside the sessions |
+| `alt+shift+g`, or the clock button at the bottom of the sidebar | the session library: every session, by project or by day, and what the selected one did (see below) |
 | `ctrl+shift+k` | go to a tab or folder: type a few letters of its name, folder or path |
 | `alt+u` | go to the tab that needs you (see below) |
 | `alt+j` / `alt+k`, `ctrl+tab` / `ctrl+shift+tab` | next / previous tab |
@@ -123,6 +124,7 @@ Keys inside a dialog, a menu, the find bar or a confirm (arrows, `enter`, `esc`,
 |---|---|---|
 | `new-tab` | new tab | `alt+n` |
 | `open-session` | open a session | `alt+g`, `ctrl+shift+p` |
+| `library` | the session library | `alt+shift+g` |
 | `quick-switch` | go to a tab or folder by name | `ctrl+shift+k` |
 | `needs-you` | go to the tab that needs you | `alt+u` |
 | `inbox` | the inbox | `alt+i` |
@@ -153,6 +155,9 @@ Keys inside a dialog, a menu, the find bar or a confirm (arrows, `enter`, `esc`,
 | `toggle-worktree` | "in a new worktree", in the new tab dialog | `alt+b` |
 | `focus-task` | the task field, in the new tab dialog | `alt+t` |
 | `env-save` | save, in the folder environment dialog | `ctrl+s` |
+| `library-days` | by project or by day, in the library | `alt+d` |
+| `library-folder` | only the selected session's folder, or every folder, in the library | `alt+f` |
+| `library-agent` | every agent, claude only, codex only, in the library | `alt+c` |
 
 ## While agents work
 
@@ -179,6 +184,14 @@ A tab whose folder is in a git checkout shows its branch on the second line of i
 To give a tab a checkout of its own, open the new tab dialog on a folder inside a git checkout and tick "in a new worktree" (`alt+b`). Name the branch or keep the short name it suggests. kennel runs `git worktree add -b BRANCH PATH HEAD` in that folder, so the new branch starts from whatever the folder has checked out; uncommitted changes stay where they are. The worktree goes in a folder beside the clone named after it, `~/Coding/api.worktrees/fix-login` for branch `fix/login` of `~/Coding/api`: outside the clone, so its `git status` stays clean, and easy to find. A worktree made from a worktree goes beside the clone too. The tab starts in the same subfolder you picked, and if git refuses (the branch exists, the folder isn't there), its message shows under the branch field. "new tab in a worktree of this folder" in a tab's menu opens the dialog the same way, running what that tab runs. A submodule gets neither: a worktree beside it would land inside the parent repository.
 
 kennel never deletes a worktree by itself: closing its tab leaves it on disk. For a tab in a worktree, "remove worktree..." in its menu runs `git worktree remove` after asking. git refuses while a tracked file in it is modified or a file is untracked, and kennel shows its message; the branch stays. Ignored files don't stop it: a `.env`, `node_modules` or build output in the worktree is deleted with the folder, so copy out what you want to keep first. It is greyed out while a tab in that worktree is running. Tabs in a removed worktree stay in the sidebar, and say so when they can't start.
+
+## The session library
+
+`alt+shift+g` (or the clock button at the bottom of the sidebar, or `alt+shift+g` in the picker, which takes what you typed along) opens every claude and codex session on this machine on one page. They are grouped by project, the folder you worked in last first, or with `alt+d` by day: today, yesterday, this week and older. Each row has the session's title, its agent, when it was last written, how many prompts you typed and about how long it was worked on (the time between its messages, leaving out breaks over 15 minutes), and "open" when a tab has it. Typing filters by title and folder; `tab` searches inside what was said, as in the picker. `alt+f` keeps only the selected session's folder and `alt+c` steps through every agent, claude only and codex only; `esc` clears what you typed, then those, then closes.
+
+Beside the list, the selected session shows what it did: its first prompt, the last few messages (text only: tool output and thinking are left out), the files its edits touched with how often, and the commands it ran, the latest first. `enter` (or a double-click, or the button) opens it in a tab, goes to the tab that already has it, or wakes that tab; a session never gets a second tab.
+
+The list is the one the picker reads, so it shows at once when the picker or the welcome has read it before; the first time after kennel starts, the sessions are read from disk first, as in the picker. What a session did is read from its transcript only for the rows in view and the one selected, off to the side, and kept in memory until kennel quits; a transcript over 64 MB is read once you select it, and of one over 256 MB only the start and the last 256 MB are read. Nothing is written anywhere.
 
 ## Searching inside sessions
 

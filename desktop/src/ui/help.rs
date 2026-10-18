@@ -117,7 +117,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 20] = [
+const TABS: [Line; 22] = [
     Line::new("new tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "new tab in a git worktree",
@@ -138,6 +138,16 @@ const TABS: [Line; 20] = [
     Line::new(
         "there, search inside the sessions",
         Keys::Fixed(&["tab"]),
+        TEXT,
+    ),
+    Line::new(
+        "every session, by project or by day",
+        Keys::Main(&["library"]),
+        RUNS,
+    ),
+    Line::new(
+        "there, one folder, one agent, by day",
+        Keys::Main(&["library-folder", "library-agent", "library-days"]),
         TEXT,
     ),
     Line::new(
@@ -811,11 +821,15 @@ mod tests {
         assert_eq!(found("ALT+SHIFT+Z"), ["sleep every idle tab but this one"]);
         assert_eq!(
             found("folder"),
-            ["go to a tab or folder by name", "new folder"]
+            [
+                "there, one folder, one agent, by day",
+                "go to a tab or folder by name",
+                "new folder"
+            ]
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 32);
+        assert_eq!(found("  ").len(), 34);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -827,13 +841,18 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 32] = [
+        let before: [(&str, &[&str]); 34] = [
             ("new tab", &["alt+n"]),
             ("new tab in a git worktree", &["alt+n then alt+b"]),
             ("new tab that starts on a task", &["alt+n then alt+t"]),
             ("send a message when the agent is free", &["alt+a"]),
             ("open a session", &["alt+g"]),
             ("there, search inside the sessions", &["tab"]),
+            ("every session, by project or by day", &["alt+shift+g"]),
+            (
+                "there, one folder, one agent, by day",
+                &["alt+f", "alt+c", "alt+d"],
+            ),
             ("go to a tab or folder by name", &["ctrl+shift+k"]),
             ("go to the tab that needs you", &["alt+u"]),
             ("inbox: what finished, asked or exited", &["alt+i"]),

@@ -1,0 +1,1895 @@
+use std::collections::HashMap;
+use std::fs;
+use std::iter;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use gpui_kit::assets::IconNamed;
+use gpui_kit::component::IconName;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use kennel::facts::{self, Facts};
+use kennel::paths::tilde;
+use kennel::provider::Provider;
+use kennel::search::{self, Hit, Index};
+use kennel::sessions::Session;
+use kennel::text::{age, days_from_civil};
+
+use super::controls::{
+    Kind, Tone, accent_bar, action_hint, action_tooltip, badge, divider, empty_state, hint, icon,
+    key_button, segment, segmented, start, tooltip,
+};
+use super::marks::{self, Shape};
+use super::overlay::{
+    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, word_marks,
+};
+use super::style::TypeExt;
+use super::style::{H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S24, Type};
+use super::theme::{self, MONO_12, Tokens};
+use super::workspace::{Overlay, Workspace};
+use crate::actions::{ByDay, NextAgent, ThisFolder};
+use crate::app::Confirm;
+use crate::clock::clock;
+use crate::platform;
+
+// The session library: every claude and codex session on disk on one page,
+// by project or by day, with what the selected one did beside the list.
+// The list comes from what the session scan already knows, so it is there
+// at once; what a session did is read from its transcript only when its row
+// is in view or selected, off the UI thread, and kept in memory (Shelf).
+
+// The page's width and height at most, and where it sits (overlay.rs).
+pub(super) const WIDTH: f32 = 1040.;
+pub(super) const TOP: f32 = 0.06;
+const HEIGHT: f32 = 780.;
+// Room left under it, as overlay.rs leaves under any modal.
+const BOTTOM: f32 = 32.;
+const ROW: f32 = H_LIST_ROW;
+const HIT_ROW: f32 = H_HIT_ROW;
+// The detail pane's share of the page, and its narrowest and widest.
+const DETAIL_SHARE: f32 = 0.38;
+const DETAIL_MIN: f32 = 300.;
+const DETAIL_MAX: f32 = 420.;
+// The columns at a row's right end: its length, its age, and in the day
+// view its folder.
+const LENGTH: f32 = 136.;
+const AGE: f32 = 36.;
+const FOLDER: f32 = 132.;
+// Below this list width the length column gives way to the title.
+const LENGTH_FROM: f32 = 520.;
+// Typing a word does not search inside per letter.
+const DEBOUNCE: Duration = Duration::from_millis(120);
+// A row in view reads its transcript only up to this size; a bigger one is
+// read once it is selected.
+const ROW_READ_CAP: u64 = 64 * 1024 * 1024;
+// What the detail pane lists before it says how many more.
+const FILES_SHOWN: usize = 8;
+const COMMANDS_SHOWN: usize = 6;
+const TURNS_SHOWN: usize = 4;
+const TITLES: &str = "search sessions by title or folder";
+const INSIDE: &str = "search what you and the agents said";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Projects,
+    Days,
+}
+
+// One line of the list: a group's heading, or a session. Every line is as
+// tall as the next, so headings sit at the bottom of a row's height.
+#[derive(Clone, Debug, PartialEq)]
+enum Line {
+    Heading {
+        title: String,
+        path: Option<String>,
+        count: usize,
+    },
+    // An index into Workspace::sessions.
+    Session(usize),
+}
+
+impl Line {
+    fn session(&self) -> Option<usize> {
+        match self {
+            Line::Session(i) => Some(*i),
+            Line::Heading { .. } => None,
+        }
+    }
+}
+
+// What the library keeps between openings: what each transcript said, by
+// its path and the time it was written, and the view last picked.
+#[derive(Default)]
+pub struct Shelf {
+    known: HashMap<PathBuf, (SystemTime, Known)>,
+    view: View,
+}
+
+#[derive(Clone)]
+enum Known {
+    Read(Arc<Facts>),
+    // Gone or unreadable since the scan.
+    Unreadable,
+    // Too big to read for a row in view; selecting it reads it.
+    Big,
+}
+
+impl Shelf {
+    fn get(&self, s: &Session) -> Option<&Known> {
+        self.known
+            .get(&s.path)
+            .filter(|(at, _)| *at == s.modified)
+            .map(|(_, known)| known)
+    }
+
+    fn facts(&self, s: &Session) -> Option<&Facts> {
+        match self.get(s)? {
+            Known::Read(facts) => Some(facts),
+            _ => None,
+        }
+    }
+
+    // Whether there is nothing to read for it: for a selected session a
+    // big transcript still is.
+    fn settled(&self, s: &Session, selected: bool) -> bool {
+        match self.get(s) {
+            Some(Known::Big) => !selected,
+            Some(_) => true,
+            None => false,
+        }
+    }
+}
+
+// A transcript to read, and whether only for its row.
+#[derive(Clone)]
+struct Want {
+    provider: Provider,
+    path: PathBuf,
+    modified: SystemTime,
+    row: bool,
+}
+
+impl Want {
+    fn of(s: &Session, row: bool) -> Want {
+        Want {
+            provider: s.provider,
+            path: s.path.clone(),
+            modified: s.modified,
+            row,
+        }
+    }
+
+    // None when stopped part way.
+    fn read(&self, stop: &AtomicBool) -> Option<Known> {
+        let big = fs::metadata(&self.path).is_ok_and(|m| m.len() > ROW_READ_CAP);
+        if self.row && big {
+            return Some(Known::Big);
+        }
+        match facts::read(self.provider, &self.path, stop) {
+            Some(facts) => Some(Known::Read(Arc::new(facts))),
+            None if stop.load(Ordering::Relaxed) => None,
+            None => Some(Known::Unreadable),
+        }
+    }
+}
+
+// The transcripts still to read, the selected one first, and the one being
+// read now. Rendering replaces the list; the reader takes from its front.
+#[derive(Default)]
+struct Wants {
+    list: Vec<Want>,
+    reading: Option<PathBuf>,
+}
+
+// Tells reads and searches still going in the background to give up once
+// the page closes.
+struct Stop(Arc<AtomicBool>);
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+pub struct Library {
+    pub query: Entity<InputState>,
+    view: View,
+    // Narrowed to one folder, or one agent.
+    folder: Option<PathBuf>,
+    agent: Option<Provider>,
+    // Searching what was said instead of titles and folders.
+    inside: bool,
+    lines: Vec<Line>,
+    selected: usize,
+    // The session to select again when the list is made again.
+    keep: Option<String>,
+    // The selection was moved by hand since a search inside started, so
+    // matches landing above it don't move it off its session.
+    chosen: bool,
+    scroll: UniformListScrollHandle,
+    detail_scroll: ScrollHandle,
+    // The session the detail pane last showed, to scroll it back to the top
+    // for another one.
+    detail_for: Option<PathBuf>,
+    // The lines last drawn.
+    visible: Range<usize>,
+    // Searching inside: each session's snippet, by its index.
+    hits: HashMap<usize, Hit>,
+    index: Arc<Index>,
+    searching: bool,
+    more: bool,
+    search: Option<Task<()>>,
+    wants: Arc<Mutex<Wants>>,
+    reader: Option<Task<()>>,
+    stop: Stop,
+    _changes: Subscription,
+}
+
+impl Library {
+    fn new(query: &str, view: View, window: &mut Window, cx: &mut Context<Workspace>) -> Library {
+        let query = query.to_string();
+        let input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).placeholder(TITLES);
+            input.set_value(query, window, cx);
+            input
+        });
+        let changes = cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                if let Some(Overlay::Library(library)) = &mut this.overlay {
+                    library.keep = None;
+                }
+                this.refilter_library(cx);
+                cx.notify();
+            }
+        });
+        Library {
+            query: input,
+            view,
+            folder: None,
+            agent: None,
+            inside: false,
+            lines: Vec::new(),
+            selected: 0,
+            keep: None,
+            chosen: false,
+            scroll: UniformListScrollHandle::new(),
+            detail_scroll: ScrollHandle::new(),
+            detail_for: None,
+            visible: 0..0,
+            hits: HashMap::new(),
+            index: Arc::default(),
+            searching: false,
+            more: false,
+            search: None,
+            wants: Arc::default(),
+            reader: None,
+            stop: Stop(Arc::default()),
+            _changes: changes,
+        }
+    }
+
+    pub fn query(&self, cx: &App) -> String {
+        self.query.read(cx).value().to_string()
+    }
+
+    // Searching, or reading a transcript: a spinner on the page turns.
+    pub fn busy(&self) -> bool {
+        self.searching || self.reader.is_some()
+    }
+
+    // Whether esc has something to clear before it closes the page.
+    pub fn narrowed(&self, cx: &App) -> bool {
+        !self.query(cx).is_empty() || self.folder.is_some() || self.agent.is_some()
+    }
+
+    fn selected_session(&self) -> Option<usize> {
+        self.lines.get(self.selected).and_then(Line::session)
+    }
+
+    pub fn step(&mut self, step: isize) {
+        self.keep = None;
+        self.chosen = true;
+        let at = stepped(&self.lines, self.selected, step);
+        self.select(at);
+    }
+
+    fn select(&mut self, at: usize) {
+        self.selected = at;
+        // A heading right above the first row scrolls into view with it.
+        let shown = match at.checked_sub(1) {
+            Some(above) if self.lines[above].session().is_none() => above,
+            _ => at,
+        };
+        self.scroll.scroll_to_item(shown, ScrollStrategy::Nearest);
+    }
+}
+
+// The line `step` lines away from `from`, kept inside the list and off the
+// headings: past one, or back the other way at the top.
+fn stepped(lines: &[Line], from: usize, step: isize) -> usize {
+    let Some(last) = lines.len().checked_sub(1) else {
+        return 0;
+    };
+    let at = (from as isize + step).clamp(0, last as isize) as usize;
+    let ok = |&i: &usize| lines[i].session().is_some();
+    let (ahead, behind) = if step < 0 {
+        ((0..=at).rev().find(ok), (at..=last).find(ok))
+    } else {
+        ((at..=last).find(ok), (0..at).rev().find(ok))
+    };
+    ahead.or(behind).unwrap_or(from)
+}
+
+// The local calendar day of a moment, as days since 1970.
+pub(super) fn local_day(time: SystemTime) -> Option<i64> {
+    let secs = i64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()?;
+    let at = platform::time::local(secs)?;
+    Some(days_from_civil(
+        at.year.into(),
+        at.month.into(),
+        at.day.into(),
+    ))
+}
+
+// The day group a session falls in, `days` before today.
+fn day_title(days: i64) -> &'static str {
+    match days {
+        ..=0 => "today",
+        1 => "yesterday",
+        2..=6 => "this week",
+        _ => "older",
+    }
+}
+
+// The list as the page shows it: `list` (newest first) cut to the sessions
+// `keep` leaves, in groups by folder (the folder worked in last first) or
+// by day.
+fn arrange(
+    list: &[Session],
+    keep: impl Fn(usize) -> bool,
+    view: View,
+    days_ago: impl Fn(SystemTime) -> i64,
+    home: &Path,
+) -> Vec<Line> {
+    let mut groups: Vec<(String, Option<String>, Vec<usize>)> = Vec::new();
+    match view {
+        View::Projects => {
+            let mut at: HashMap<&Path, usize> = HashMap::new();
+            for i in (0..list.len()).filter(|&i| keep(i)) {
+                let cwd = list[i].cwd.as_path();
+                let group = *at.entry(cwd).or_insert_with(|| {
+                    let name = cwd
+                        .file_name()
+                        .map_or_else(|| tilde(cwd, home), |n| n.to_string_lossy().into_owned());
+                    groups.push((name, Some(tilde(cwd, home)), Vec::new()));
+                    groups.len() - 1
+                });
+                groups[group].2.push(i);
+            }
+        }
+        View::Days => {
+            for i in (0..list.len()).filter(|&i| keep(i)) {
+                let title = day_title(days_ago(list[i].modified));
+                match groups.last_mut() {
+                    Some((last, _, members)) if *last == title => members.push(i),
+                    _ => groups.push((title.to_string(), None, vec![i])),
+                }
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    for (title, path, members) in groups {
+        lines.push(Line::Heading {
+            title,
+            path,
+            count: members.len(),
+        });
+        lines.extend(members.into_iter().map(Line::Session));
+    }
+    lines
+}
+
+// "42 turns · 1h 20m": what you typed, and about how long it was worked on.
+fn length(facts: &Facts) -> String {
+    match worked(facts.active) {
+        Some(time) => format!("{} · {time}", turns(facts)),
+        None => turns(facts),
+    }
+}
+
+fn turns(facts: &Facts) -> String {
+    match (facts.turns, facts.partial) {
+        (1, false) => "1 turn".to_string(),
+        (n, false) => format!("{n} turns"),
+        (n, true) => format!("{n}+ turns"),
+    }
+}
+
+fn worked(secs: u64) -> Option<String> {
+    match secs {
+        0 => None,
+        1..60 => Some("<1m".into()),
+        60..3600 => Some(format!("{}m", secs / 60)),
+        // Past ten hours the minutes are noise.
+        36_000.. => Some(format!("{}h", secs / 3600)),
+        _ if secs % 3600 < 60 => Some(format!("{}h", secs / 3600)),
+        _ => Some(format!("{}h {}m", secs / 3600, secs % 3600 / 60)),
+    }
+}
+
+// A file an agent changed, from the session's own folder when it is in it.
+fn short_file(file: &str, cwd: &Path, home: &Path) -> String {
+    match Path::new(file).strip_prefix(cwd) {
+        Ok(inside) if !inside.as_os_str().is_empty() => inside.display().to_string(),
+        _ if Path::new(file).is_absolute() => tilde(Path::new(file), home),
+        _ => file.to_string(),
+    }
+}
+
+impl Workspace {
+    pub(super) fn open_library(
+        &mut self,
+        _: &crate::actions::OpenLibrary,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        // From the picker it takes the query along, and goes on searching
+        // inside if the picker was.
+        let (query, inside) = match &self.overlay {
+            None => (String::new(), false),
+            Some(Overlay::Picker(picker)) => (picker.query(cx), picker.inside()),
+            Some(Overlay::Library(_)) => return self.close_overlay(window, cx),
+            Some(_) => return,
+        };
+        let view = self.shelf.view;
+        self.show_library(&query, view, None, window, cx);
+        if inside {
+            self.library_inside(window, cx);
+        }
+    }
+
+    // The page on `view`, with `query` typed and, if it is listed, the
+    // session `select` selected.
+    pub(super) fn show_library(
+        &mut self,
+        query: &str,
+        view: View,
+        select: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let mut library = Library::new(query, view, window, cx);
+        library.keep = select;
+        self.open_overlay(Overlay::Library(Box::new(library)), window, cx);
+        self.refilter_library(cx);
+        self.scan(cx);
+    }
+
+    // Makes the list again for the query, the view and what it is narrowed
+    // to, keeping the selected session selected when it is still there.
+    pub(super) fn refilter_library(&mut self, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return;
+        };
+        let list = self.sessions.as_deref().unwrap_or_default();
+        let selected = library.selected_session().and_then(|i| list.get(i));
+        if library.keep.is_none() {
+            library.keep = selected.map(|s| s.id.clone());
+        }
+        if library.inside {
+            self.search_library(cx);
+            return;
+        }
+        library.search = None;
+        library.searching = false;
+        library.hits.clear();
+        let words: Vec<String> = library
+            .query(cx)
+            .to_lowercase()
+            .split_whitespace()
+            .map(String::from)
+            .collect();
+        let home = &self.kennel.home;
+        let kennel = &self.kennel;
+        let (folder, agent) = (library.folder.clone(), library.agent);
+        let keep = |i: usize| {
+            let s = &list[i];
+            if folder.as_ref().is_some_and(|f| *f != s.cwd)
+                || agent.is_some_and(|a| a != s.provider)
+            {
+                return false;
+            }
+            let hay = format!(
+                "{} {} {}",
+                kennel.label(s).to_lowercase(),
+                tilde(&s.cwd, home).to_lowercase(),
+                s.provider.label()
+            );
+            words.iter().all(|w| hay.contains(w.as_str()))
+        };
+        let today = local_day(SystemTime::now());
+        let days_ago = |at: SystemTime| match (today, local_day(at)) {
+            (Some(today), Some(day)) => today - day,
+            _ => i64::MAX,
+        };
+        library.lines = arrange(list, keep, library.view, days_ago, home);
+        let kept = library.keep.as_ref().and_then(|id| {
+            library
+                .lines
+                .iter()
+                .position(|line| line.session().is_some_and(|i| list[i].id == *id))
+        });
+        library.select(stepped(&library.lines, kept.unwrap_or(0), 0));
+    }
+
+    // Starts the search inside over for the query, once typing pauses, over
+    // the sessions the folder and agent leave. Matches stream in as files
+    // are read, newest first; the rows found so far stay until the new
+    // search starts, so they don't blink away on every key.
+    fn search_library(&mut self, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return;
+        };
+        let query = library.query(cx);
+        let list = self.sessions.as_deref().unwrap_or_default();
+        let (folder, agent) = (library.folder.clone(), library.agent);
+        let places: Vec<usize> = (0..list.len())
+            .filter(|&i| folder.as_ref().is_none_or(|f| *f == list[i].cwd))
+            .filter(|&i| agent.is_none_or(|a| a == list[i].provider))
+            .collect();
+        if search::needle(&query).is_none() || places.is_empty() {
+            library.search = None;
+            library.searching = false;
+            library.lines.clear();
+            library.hits.clear();
+            library.more = false;
+            library.select(0);
+            return;
+        }
+        let targets: Vec<_> = places
+            .iter()
+            .map(|&i| (list[i].provider, list[i].path.clone()))
+            .collect();
+        let index = library.index.clone();
+        library.searching = true;
+        library.chosen = false;
+        // The task belongs to the page: typing over the search or closing
+        // the page drops it, and with it `_stop`, which stops the reading.
+        library.search = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DEBOUNCE).await;
+            let stop = Arc::new(AtomicBool::new(false));
+            let _stop = Stop(stop.clone());
+            let (found, hits) = async_channel::unbounded();
+            let work = cx.background_spawn(async move {
+                search::search(&targets, &query, &index, &stop, &|at, hit| {
+                    let _ = found.send_blocking((places[at], hit));
+                })
+            });
+            let _ = this.update(cx, |this, cx| {
+                if let Some(Overlay::Library(library)) = &mut this.overlay {
+                    library.lines.clear();
+                    library.hits.clear();
+                    library.more = false;
+                }
+                cx.notify();
+            });
+            while let Ok(first) = hits.recv().await {
+                let batch: Vec<(usize, Hit)> = iter::once(first)
+                    .chain(iter::from_fn(|| hits.try_recv().ok()))
+                    .collect();
+                let _ = this.update(cx, |this, cx| {
+                    this.add_library_hits(batch);
+                    cx.notify();
+                });
+            }
+            let more = work.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(Overlay::Library(library)) = &mut this.overlay {
+                    library.searching = false;
+                    library.more = more;
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    // Found sessions go in by their place in the list, newest first. The
+    // selection stays on the newest match, or once moved by hand (or kept
+    // from before the search), on its session.
+    fn add_library_hits(&mut self, batch: Vec<(usize, Hit)>) {
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return;
+        };
+        let list = self.sessions.as_deref().unwrap_or_default();
+        let on = library.selected_session().filter(|_| library.chosen);
+        for (i, hit) in batch {
+            if library.hits.insert(i, hit).is_none() {
+                let at = library
+                    .lines
+                    .partition_point(|line| line.session().is_some_and(|m| m < i));
+                library.lines.insert(at, Line::Session(i));
+            }
+        }
+        let place = |want: &dyn Fn(usize) -> bool| {
+            library
+                .lines
+                .iter()
+                .position(|line| line.session().is_some_and(want))
+        };
+        let kept = library
+            .keep
+            .as_ref()
+            .and_then(|id| place(&|i| list.get(i).is_some_and(|s| s.id == *id)));
+        let at = on.and_then(|on| place(&|i| i == on)).or(kept).unwrap_or(0);
+        library.select(at);
+    }
+
+    pub(super) fn library_inside(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return;
+        };
+        library.inside = !library.inside;
+        let placeholder = if library.inside { INSIDE } else { TITLES };
+        let query = library.query.clone();
+        query.update(cx, |query, cx| {
+            query.set_placeholder(placeholder, window, cx)
+        });
+        self.refilter_library(cx);
+        cx.notify();
+    }
+
+    fn library_by_day(&mut self, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Library(library)) = &mut self.overlay {
+            library.view = match library.view {
+                View::Projects => View::Days,
+                View::Days => View::Projects,
+            };
+            self.shelf.view = library.view;
+        }
+        self.refilter_library(cx);
+        cx.notify();
+    }
+
+    // Narrows the list to the selected session's folder, or back to every
+    // folder.
+    fn library_folder(&mut self, cx: &mut Context<Workspace>) {
+        let list = self.sessions.as_deref().unwrap_or_default();
+        if let Some(Overlay::Library(library)) = &mut self.overlay {
+            library.folder = match library.folder {
+                Some(_) => None,
+                None => library
+                    .selected_session()
+                    .and_then(|i| list.get(i))
+                    .map(|s| s.cwd.clone()),
+            };
+        }
+        self.refilter_library(cx);
+        cx.notify();
+    }
+
+    // Every agent, then claude only, then codex only.
+    fn library_agent(&mut self, agent: Option<Option<Provider>>, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Library(library)) = &mut self.overlay {
+            library.agent = agent.unwrap_or(match library.agent {
+                None => Some(Provider::Claude),
+                Some(Provider::Claude) => Some(Provider::Codex),
+                Some(_) => None,
+            });
+        }
+        self.refilter_library(cx);
+        cx.notify();
+    }
+
+    // Esc clears what was typed, then what the list is narrowed to, then
+    // closes. False when there was nothing left to clear.
+    pub(super) fn library_escape(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return false;
+        };
+        if !library.query(cx).is_empty() {
+            let query = library.query.clone();
+            query.update(cx, |query, cx| query.set_value("", window, cx));
+            // Setting the value is not typing: no change event comes.
+            self.refilter_library(cx);
+            cx.notify();
+            return true;
+        }
+        if library.folder.is_some() || library.agent.is_some() {
+            library.folder = None;
+            library.agent = None;
+            self.refilter_library(cx);
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
+    // Enter opens the selected session in a tab, or goes to the tab it is
+    // open in; a session another terminal may still be writing asks first.
+    pub(super) fn submit_library(
+        &mut self,
+        library: Box<Library>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let session = library
+            .selected_session()
+            .and_then(|i| self.sessions.as_ref()?.get(i).cloned());
+        let Some(session) = session else {
+            self.overlay = Some(Overlay::Library(library));
+            return;
+        };
+        if self.kennel.with_session(&session.id).is_none() && session.is_live() {
+            // Back in its place, so the confirm takes over its scrim.
+            self.overlay = Some(Overlay::Library(library));
+            self.confirm(Confirm::OpenLive(session), window, cx);
+            return;
+        }
+        self.overlay = Some(Overlay::Library(library));
+        self.close_overlay(window, cx);
+        self.open(&session, window, cx);
+        // A tab that already has it may be asleep: enter wakes it too.
+        if let Some(tab) = self.kennel.tab().filter(|tab| !tab.running()) {
+            let id = tab.id;
+            self.wake(id, window, cx);
+        }
+        self.locate_active();
+    }
+
+    // What enter does for a session: open it in a new tab, go to the tab it
+    // is open in, or wake that tab.
+    fn enter_label(&self, s: &Session) -> &'static str {
+        match self
+            .kennel
+            .with_session(&s.id)
+            .and_then(|at| self.kennel.tabs.get(at))
+        {
+            Some(tab) if tab.running() => "go to tab",
+            Some(_) => "wake its tab",
+            None => "open in a tab",
+        }
+    }
+
+    // Which transcripts to read next: the selected session's, then those of
+    // the rows in view. One reader at a time works through them.
+    fn want_facts(&mut self, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return;
+        };
+        let list = self.sessions.as_deref().unwrap_or_default();
+        let shelf = &self.shelf;
+        let selected = library.selected_session();
+        let shown = library
+            .visible
+            .clone()
+            .filter_map(|ix| library.lines.get(ix)?.session());
+        let mut wanted: Vec<Want> = Vec::new();
+        for i in selected.into_iter().chain(shown) {
+            let Some(s) = list.get(i) else {
+                continue;
+            };
+            let is_selected = Some(i) == selected;
+            if !shelf.settled(s, is_selected) && !wanted.iter().any(|w| w.path == s.path) {
+                wanted.push(Want::of(s, !is_selected));
+            }
+        }
+        let empty = wanted.is_empty();
+        {
+            let mut wants = library.wants.lock().unwrap_or_else(PoisonError::into_inner);
+            let reading = wants.reading.clone();
+            wanted.retain(|w| Some(&w.path) != reading.as_ref());
+            wants.list = wanted;
+        }
+        if empty || library.reader.is_some() {
+            return;
+        }
+        let wants = library.wants.clone();
+        let stop = library.stop.0.clone();
+        library.reader = Some(cx.spawn(async move |this, cx| {
+            loop {
+                let next = {
+                    let mut wants = wants.lock().unwrap_or_else(PoisonError::into_inner);
+                    let next = (!wants.list.is_empty()).then(|| wants.list.remove(0));
+                    wants.reading = next.as_ref().map(|w| w.path.clone());
+                    next
+                };
+                let Some(want) = next else {
+                    break;
+                };
+                let stopped = stop.clone();
+                let read = want.clone();
+                let known = cx
+                    .background_spawn(async move { read.read(&stopped) })
+                    .await;
+                let Some(known) = known else {
+                    return;
+                };
+                let _ = this.update(cx, |this, cx| {
+                    this.shelf
+                        .known
+                        .insert(want.path.clone(), (want.modified, known));
+                    cx.notify();
+                });
+            }
+            let _ = this.update(cx, |this, cx| {
+                if let Some(Overlay::Library(library)) = &mut this.overlay {
+                    library.reader = None;
+                    library
+                        .wants
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .reading = None;
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(super) fn library_keys(&self, el: Div, cx: &mut Context<Workspace>) -> Div {
+        el.on_action(cx.listener(|this, _: &ByDay, _, cx| this.library_by_day(cx)))
+            .on_action(cx.listener(|this, _: &ThisFolder, _, cx| this.library_folder(cx)))
+            .on_action(cx.listener(|this, _: &NextAgent, _, cx| this.library_agent(None, cx)))
+    }
+
+    pub(super) fn render_library(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let t = theme::tokens(cx).clone();
+        let viewport = window.viewport_size();
+        let width = modal_width(WIDTH, window);
+        let height = (viewport.height * (1. - TOP) - px(BOTTOM)).min(px(HEIGHT));
+        let detail_width = (width * DETAIL_SHARE).clamp(px(DETAIL_MIN), px(DETAIL_MAX));
+        let list_width = width - detail_width - px(1.);
+        let scanning = self.scanning;
+        let first_scan = self.sessions.is_none();
+        let listed = matches!(&self.overlay, Some(Overlay::Library(l)) if !l.lines.is_empty());
+        let detail = listed.then(|| self.library_detail(detail_width, &t, cx));
+        let Some(Overlay::Library(library)) = &self.overlay else {
+            return Empty.into_any_element();
+        };
+        let busy = (scanning && !first_scan) || library.searching;
+        let query = library.query(cx);
+        let header = self.library_header(library, busy, &t, cx);
+        let body = if let Some(detail) = detail {
+            let list = uniform_list(
+                "library",
+                library.lines.len(),
+                cx.processor(move |this, range: Range<usize>, window, cx| {
+                    this.library_rows(range, list_width, window, cx)
+                }),
+            )
+            .track_scroll(&library.scroll)
+            .size_full();
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    div()
+                        .relative()
+                        .w(list_width)
+                        .h_full()
+                        .p(px(LIST_PAD))
+                        .child(list)
+                        .vertical_scrollbar(&library.scroll),
+                )
+                .child(divider(true, &t))
+                .child(detail)
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .child(self.library_empty(&query, &t))
+                .into_any_element()
+        };
+        let footer = self.library_footer(&query, &t, cx);
+        let content = div()
+            .flex()
+            .flex_col()
+            .w(width)
+            .h(height)
+            .child(header)
+            .child(divider(false, &t))
+            .child(body)
+            .child(footer);
+        self.library_keys(content, cx).into_any_element()
+    }
+
+    fn library_header(
+        &self,
+        library: &Library,
+        busy: bool,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
+        let spinner = busy.then(|| marks::spinner(t.text_muted).into_any_element());
+        // The scope while searching inside, a click away from titles again.
+        let (hover, hover_text) = (t.selection_ui, t.accent_text);
+        let inside = library.inside.then(|| {
+            badge("inside", Tone::Accent, t)
+                .id("library-scope")
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover).text_color(hover_text))
+                .tooltip(tooltip("search titles", Some("tab")))
+                .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)))
+                .into_any_element()
+        });
+        // Narrowed to a folder: its name, a click away from every folder.
+        let folder = library.folder.as_ref().map(|folder| {
+            let name = folder.file_name().map_or_else(
+                || tilde(folder, &self.kennel.home),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            let (hover, pressed) = (t.hover, t.pressed);
+            div()
+                .id("library-folder")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S4))
+                .h(px(24.))
+                .px(px(S8))
+                .rounded(px(R_SM))
+                .border_1()
+                .border_color(t.border)
+                .typ(Type::Small)
+                .text_color(t.text_secondary)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
+                .child(icon(IconName::Folder.path(), 12., t.text_muted))
+                .child(name)
+                .child(icon("icons/close.svg", 10., t.text_muted))
+                .tooltip(action_tooltip("every folder", "library-folder"))
+                .on_click(cx.listener(|this, _, _, cx| this.library_folder(cx)))
+                .into_any_element()
+        });
+        let view = library.view;
+        let views = segmented(
+            [(View::Projects, "projects"), (View::Days, "by day")].map(|(v, label)| {
+                segment(("library-view", v as usize), label, None, v == view, t)
+                    .tooltip(action_tooltip("by project or by day", "library-days"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let now = matches!(&this.overlay, Some(Overlay::Library(l)) if l.view == v);
+                        if !now {
+                            this.library_by_day(cx);
+                        }
+                    }))
+            }),
+            t,
+        );
+        let agent = library.agent;
+        let agents = segmented(
+            [
+                (None, "all"),
+                (Some(Provider::Claude), "claude"),
+                (Some(Provider::Codex), "codex"),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(n, (a, label))| {
+                let mark = a.map(|p| {
+                    marks::provider(p, t.text_muted)
+                        .size(px(12.))
+                        .into_any_element()
+                });
+                segment(("library-agent", n), label, mark, a == agent, t)
+                    .tooltip(action_tooltip("one agent, or every one", "library-agent"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.library_agent(Some(a), cx)))
+            }),
+            t,
+        );
+        // Searching inside lists matches newest first, in no groups, so the
+        // view's switch gives way to the scope.
+        let views = (!library.inside).then(|| views.into_any_element());
+        let right = spinner
+            .into_iter()
+            .chain(folder)
+            .chain(inside)
+            .chain(views)
+            .chain([agents.into_any_element()]);
+        search_row(&library.query, right, t)
+    }
+
+    // What the page says with nothing to list: why, and what to do next.
+    fn library_empty(&self, query: &str, t: &Tokens) -> AnyElement {
+        let Some(Overlay::Library(library)) = &self.overlay else {
+            return Empty.into_any_element();
+        };
+        let query = query.trim();
+        if self.sessions.is_none() {
+            return div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(marks::spinner(t.text_muted).size(px(16.)))
+                .child(
+                    div()
+                        .mt(px(S8))
+                        .typ(Type::Body)
+                        .text_color(t.text_primary)
+                        .child("looking for sessions…"),
+                )
+                .child(
+                    div()
+                        .mt(px(S2))
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child("claude and codex keep them on this machine"),
+                )
+                .into_any_element();
+        }
+        let inside_icon = IconName::FileText.path();
+        let narrowed = library.folder.is_some() || library.agent.is_some();
+        let (path, title, line): (SharedString, String, String) =
+            if library.inside && query.is_empty() {
+                (
+                    inside_icon,
+                    "search inside every session".into(),
+                    "type a word from the conversation".into(),
+                )
+            } else if library.inside && library.searching {
+                let count = self.sessions.as_ref().map_or(0, Vec::len);
+                (
+                    inside_icon,
+                    format!("searching {count} sessions…"),
+                    "tool output and thinking are left out".into(),
+                )
+            } else if library.inside {
+                (
+                    inside_icon,
+                    format!("nothing said matches “{query}”"),
+                    "tool output and thinking are left out".into(),
+                )
+            } else if !query.is_empty() {
+                let line = if narrowed {
+                    "in this folder and agent. esc twice shows every session"
+                } else {
+                    "tab searches inside every session"
+                };
+                (
+                    IconName::Search.path(),
+                    format!("no session mentions “{query}”"),
+                    line.into(),
+                )
+            } else if narrowed {
+                (
+                    IconName::Search.path(),
+                    "no sessions here".into(),
+                    "esc shows every session".into(),
+                )
+            } else {
+                (
+                    "icons/inbox.svg".into(),
+                    "no sessions yet".into(),
+                    "sessions from claude and codex show up here".into(),
+                )
+            };
+        empty_state(path, title, line, t).into_any_element()
+    }
+
+    fn library_rows(
+        &mut self,
+        range: Range<usize>,
+        list_width: Pixels,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Vec<AnyElement> {
+        let t = theme::tokens(cx).clone();
+        if let Some(Overlay::Library(library)) = &mut self.overlay {
+            library.visible = range.clone();
+        }
+        self.want_facts(cx);
+        let Some(Overlay::Library(library)) = &self.overlay else {
+            return Vec::new();
+        };
+        let list = self.sessions.as_deref().unwrap_or_default();
+        let home = &self.kennel.home;
+        let now = SystemTime::now();
+        let inside = library.inside;
+        let words: Vec<String> = match inside {
+            true => Vec::new(),
+            false => library
+                .query(cx)
+                .to_lowercase()
+                .split_whitespace()
+                .map(String::from)
+                .collect(),
+        };
+        let inner = list_width - px(2. * (LIST_PAD + INSET_X));
+        let lengths = inner >= px(LENGTH_FROM);
+        let folders = library.view == View::Days || inside;
+        let folder_chars = ((FOLDER - S8) / MONO_12).floor() as usize;
+        let pressed = t.selected_hover;
+        range
+            .filter_map(|ix| {
+                let line = library.lines.get(ix)?;
+                let i = match line {
+                    Line::Heading { title, path, count } => {
+                        return Some(
+                            heading(title, path.as_deref(), *count, &t).into_any_element(),
+                        );
+                    }
+                    Line::Session(i) => *i,
+                };
+                let s = list.get(i)?;
+                let selected = ix == library.selected;
+                let open = self
+                    .kennel
+                    .with_session(&s.id)
+                    .and_then(|at| self.kennel.tabs.get(at))
+                    .map(Shape::of);
+                let facts = self.shelf.facts(s);
+                let row = Row {
+                    label: self.kennel.label(s).to_string(),
+                    provider: s.provider,
+                    folder: folders.then(|| {
+                        let name = s.cwd.file_name().map_or_else(
+                            || tilde(&s.cwd, home),
+                            |n| n.to_string_lossy().into_owned(),
+                        );
+                        start(&name, folder_chars)
+                    }),
+                    length: lengths.then(|| facts.map(length).unwrap_or_default()),
+                    age: age(s.modified, now),
+                    open,
+                    live: open.is_none() && s.is_live(),
+                    hit: library.hits.get(&i).filter(|_| inside),
+                    words: &words,
+                    selected,
+                };
+                Some(
+                    row.render(&t)
+                        .id(("library-row", ix))
+                        .active(move |s| s.bg(pressed))
+                        .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                            if let Some(Overlay::Library(library)) = &mut this.overlay {
+                                library.keep = None;
+                                library.chosen = true;
+                                library.selected = ix;
+                                cx.notify();
+                            }
+                            if e.click_count() == 2
+                                && let Some(Overlay::Library(library)) = this.overlay.take()
+                            {
+                                this.submit_library(library, window, cx);
+                            }
+                        }))
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    }
+
+    // The selected session: what it is, the way to open it, and what it
+    // did, once its transcript has been read.
+    fn library_detail(
+        &mut self,
+        width: Pixels,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let list = self.sessions.as_deref().unwrap_or_default();
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return Empty.into_any_element();
+        };
+        let Some(s) = library.selected_session().and_then(|i| list.get(i)) else {
+            return div().w(width).into_any_element();
+        };
+        if library.detail_for.as_ref() != Some(&s.path) {
+            library.detail_for = Some(s.path.clone());
+            library.detail_scroll.set_offset(point(px(0.), px(0.)));
+        }
+        let scroll = library.detail_scroll.clone();
+        let home = &self.kennel.home;
+        let now = SystemTime::now();
+        let tab = self
+            .kennel
+            .with_session(&s.id)
+            .and_then(|at| self.kennel.tabs.get(at));
+        let agent = s.provider.label();
+        // Clamped text hides its overflow, which would let the scrolling
+        // column squeeze it to nothing: none of the blocks shrink.
+        let title = div()
+            .flex_none()
+            .typ(Type::Title)
+            .text_color(t.text_primary)
+            .line_clamp(3)
+            .child(self.kennel.label(s).to_string());
+        let meta = div()
+            .mt(px(S4))
+            .flex()
+            .items_center()
+            .gap(px(S6))
+            .typ(Type::Small)
+            .text_color(t.text_muted)
+            .child(marks::provider(s.provider, t.text_muted).size(px(12.)))
+            .child(agent)
+            .child("·")
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Mono)
+                    .child(tilde(&s.cwd, home)),
+            );
+        let label = self.enter_label(s);
+        let button = key_button("library-open", label, "enter", Kind::Primary, t).on_click(
+            cx.listener(|this, _, window, cx| {
+                if let Some(Overlay::Library(library)) = this.overlay.take() {
+                    this.submit_library(library, window, cx);
+                }
+            }),
+        );
+        // The tab it is open in, as the sidebar marks it.
+        let state = tab.map(|tab| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S6))
+                .typ(Type::Small)
+                .text_color(t.text_secondary)
+                .child(marks::status(Shape::of(tab), t))
+                .child(Shape::describe(tab))
+        });
+        let actions = div()
+            .mt(px(S16))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(S12))
+            .child(button)
+            .children(state);
+        let known = self.shelf.get(s).cloned();
+        let said = match known {
+            Some(Known::Read(facts)) => self.facts_blocks(s, &facts, now, t),
+            Some(Known::Unreadable) => vec![
+                note(
+                    "couldn't read this session's transcript. it may have moved or been cleaned up",
+                    t,
+                )
+                .into_any_element(),
+            ],
+            Some(Known::Big) | None => vec![
+                div()
+                    .mt(px(S24))
+                    .flex()
+                    .items_center()
+                    .gap(px(S8))
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child(marks::spinner(t.text_muted))
+                    .child("reading the transcript…")
+                    .into_any_element(),
+            ],
+        };
+        div()
+            .relative()
+            .flex_none()
+            .w(width)
+            .h_full()
+            .bg(t.bg_chrome)
+            .child(
+                div()
+                    .id("library-detail")
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .px(px(S24))
+                    .pt(px(S16))
+                    .pb(px(S24))
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .child(title)
+                    .child(meta)
+                    .child(actions)
+                    .children(said),
+            )
+            .vertical_scrollbar(&scroll)
+            .into_any_element()
+    }
+
+    // When it ran, what you asked first, how it ended, the files it changed
+    // and the commands it ran.
+    fn facts_blocks(
+        &self,
+        s: &Session,
+        facts: &Facts,
+        now: SystemTime,
+        t: &Tokens,
+    ) -> Vec<AnyElement> {
+        let home = &self.kennel.home;
+        let mut blocks = Vec::new();
+        let mut when = vec![turns(facts)];
+        when.extend(worked(facts.active).map(|time| format!("{time} of work")));
+        if let Some(started) = facts.started.and_then(|at| u64::try_from(at).ok()) {
+            when.push(format!(
+                "started {}",
+                clock(UNIX_EPOCH + Duration::from_secs(started), now)
+            ));
+        }
+        blocks.push(
+            div()
+                .mt(px(S12))
+                .typ(Type::Small)
+                .text_color(t.text_secondary)
+                .child(when.join(" · "))
+                .into_any_element(),
+        );
+        if let Some(first) = &facts.first {
+            blocks.push(section("first prompt", None, t).into_any_element());
+            blocks.push(
+                div()
+                    .flex_none()
+                    .typ(Type::Body)
+                    .text_color(t.text_primary)
+                    .line_clamp(6)
+                    .child(first.clone())
+                    .into_any_element(),
+            );
+        }
+        let ending: Vec<_> = facts.last.iter().rev().take(TURNS_SHOWN).rev().collect();
+        if !ending.is_empty() {
+            blocks.push(section("where it stopped", None, t).into_any_element());
+            let who = s.provider.label();
+            blocks.push(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(S8))
+                    .children(ending.into_iter().map(|said| {
+                        div()
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .gap(px(S2))
+                            .child(
+                                div()
+                                    .typ(Type::Label)
+                                    .text_color(t.text_muted)
+                                    .child(if said.user { "you" } else { who }),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .typ(Type::Small)
+                                    .text_color(if said.user {
+                                        t.text_primary
+                                    } else {
+                                        t.text_secondary
+                                    })
+                                    .line_clamp(3)
+                                    .child(said.text.clone()),
+                            )
+                    }))
+                    .into_any_element(),
+            );
+        }
+        blocks.push(section("files changed", Some(facts.files.len()), t).into_any_element());
+        if facts.files.is_empty() {
+            blocks.push(note("none", t).into_any_element());
+        }
+        for file in facts.files.iter().take(FILES_SHOWN) {
+            blocks.push(
+                counted(&short_file(&file.what, &s.cwd, home), file.times, t).into_any_element(),
+            );
+        }
+        if let Some(more) = facts
+            .files
+            .len()
+            .checked_sub(FILES_SHOWN)
+            .filter(|n| *n > 0)
+        {
+            blocks.push(note(&format!("{more} more"), t).into_any_element());
+        }
+        blocks.push(section("commands", Some(facts.commands.len()), t).into_any_element());
+        if facts.commands.is_empty() {
+            blocks.push(note("none", t).into_any_element());
+        }
+        for command in facts.commands.iter().take(COMMANDS_SHOWN) {
+            blocks.push(counted(&command.what, command.times, t).into_any_element());
+        }
+        if let Some(more) = facts
+            .commands
+            .len()
+            .checked_sub(COMMANDS_SHOWN)
+            .filter(|n| *n > 0)
+        {
+            blocks.push(note(&format!("{more} more, latest first"), t).into_any_element());
+        }
+        if facts.partial {
+            blocks.push(
+                note(
+                    "a very long session: what it did is counted from its last 256 MB",
+                    t,
+                )
+                .mt(px(S16))
+                .into_any_element(),
+            );
+        }
+        blocks
+    }
+
+    // The foot: how many sessions are listed, and the keys that work here.
+    fn library_footer(&self, query: &str, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+        let Some(Overlay::Library(library)) = &self.overlay else {
+            return div();
+        };
+        let list = self.sessions.as_deref().unwrap_or_default();
+        let sessions = library
+            .lines
+            .iter()
+            .filter(|l| l.session().is_some())
+            .count();
+        let groups = library.lines.len() - sessions;
+        let narrowed =
+            library.folder.is_some() || library.agent.is_some() || !query.trim().is_empty();
+        // An empty list says so itself, so it has no count.
+        let count = if self.sessions.is_none() || library.lines.is_empty() {
+            String::new()
+        } else if library.inside {
+            let more = if library.more { "+" } else { "" };
+            match sessions {
+                1 if !library.more => "1 session said it".into(),
+                n => format!("{n}{more} sessions said it"),
+            }
+        } else if narrowed {
+            format!("{sessions} of {} sessions", list.len())
+        } else if library.view == View::Projects {
+            let projects = if groups == 1 { "project" } else { "projects" };
+            format!("{sessions} sessions · {groups} {projects}")
+        } else {
+            format!("{sessions} sessions")
+        };
+        let (hover, pressed) = (t.hover, t.pressed);
+        let mode = hint(
+            "tab",
+            if library.inside {
+                "search titles"
+            } else {
+                "search inside"
+            },
+            t,
+        )
+        .id("library-mode")
+        .py(px(S2))
+        .my(px(-S2))
+        .px(px(S4))
+        .mx(px(-S4))
+        .rounded(px(R_SM))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+        .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)));
+        let folder = match (&library.folder, library.selected_session()) {
+            (Some(_), _) => action_hint("library-folder", "every folder", t),
+            (None, Some(_)) => action_hint("library-folder", "this folder", t),
+            (None, None) => None,
+        };
+        let enter = library
+            .selected_session()
+            .and_then(|i| list.get(i))
+            .map(|s| hint("enter", self.enter_label(s), t).into_any_element());
+        let esc = if library.narrowed(cx) {
+            "clear"
+        } else {
+            "close"
+        };
+        let hints = [mode.into_any_element()]
+            .into_iter()
+            .chain(folder.map(IntoElement::into_any_element))
+            .chain(enter)
+            .chain([hint("esc", esc, t).into_any_element()]);
+        palette_footer(count, hints, t)
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Workspace {
+    // library opens the page, with library=api_fix typed (underscores for
+    // spaces); library-days, library-folder and library-inside flip what
+    // their keys flip; library-agent=claude, codex or all picks the agent;
+    // library-down=N moves the selection; library-open is enter and
+    // library-esc is esc.
+    pub(super) fn library_demo(
+        &mut self,
+        name: &str,
+        arg: &str,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match name {
+            "library" => {
+                let view = self.shelf.view;
+                self.show_library(&arg.replace('_', " "), view, None, window, cx);
+            }
+            "library-days" => self.library_by_day(cx),
+            "library-folder" => self.library_folder(cx),
+            "library-inside" => self.library_inside(window, cx),
+            "library-agent" => {
+                let agent = match arg {
+                    "claude" => Some(Provider::Claude),
+                    "codex" => Some(Provider::Codex),
+                    _ => None,
+                };
+                self.library_agent(Some(agent), cx);
+            }
+            "library-down" => {
+                if let Some(Overlay::Library(library)) = &mut self.overlay {
+                    library.step(arg.parse().unwrap_or(1));
+                }
+            }
+            "library-open" => {
+                if let Some(Overlay::Library(library)) = self.overlay.take() {
+                    self.submit_library(library, window, cx);
+                }
+            }
+            "library-esc" => {
+                if !self.library_escape(window, cx) {
+                    self.close_overlay(window, cx);
+                }
+            }
+            _ => eprintln!("kennel-desktop: unknown demo step {name}"),
+        }
+        cx.notify();
+    }
+}
+
+// A group's heading: a folder's name with its path, or a day, and how many
+// sessions it holds.
+fn heading(title: &str, path: Option<&str>, count: usize, t: &Tokens) -> Div {
+    div()
+        .flex()
+        .items_end()
+        .gap(px(S8))
+        .w_full()
+        .h(px(ROW))
+        .px(px(INSET_X))
+        .pb(px(S6))
+        .child(
+            div()
+                .flex_none()
+                .typ(Type::BodyStrong)
+                .text_color(t.text_primary)
+                .child(title.to_string()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .typ(Type::MonoSmall)
+                .font_weight(FontWeight::NORMAL)
+                .text_color(t.text_muted)
+                .children(path.map(String::from)),
+        )
+        .child(
+            div()
+                .flex_none()
+                .typ(Type::MonoSmall)
+                .font_weight(FontWeight::NORMAL)
+                .text_color(t.text_muted)
+                .child(count.to_string()),
+        )
+}
+
+// A label over one part of the detail pane, with a count when it has one.
+fn section(title: &'static str, count: Option<usize>, t: &Tokens) -> Div {
+    div()
+        .mt(px(S24))
+        .mb(px(S6))
+        .flex()
+        .items_baseline()
+        .gap(px(S6))
+        .typ(Type::Label)
+        .text_color(t.text_muted)
+        .child(title)
+        .children(count.filter(|n| *n > 0).map(|n| {
+            div()
+                .typ(Type::MonoSmall)
+                .font_weight(FontWeight::NORMAL)
+                .child(n.to_string())
+        }))
+}
+
+fn note(text: &str, t: &Tokens) -> Div {
+    div()
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .child(text.to_string())
+}
+
+// A file or a command on one line, and how many times when more than once.
+fn counted(what: &str, times: usize, t: &Tokens) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(S8))
+        .h(px(22.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .typ(Type::Mono)
+                .text_color(t.text_secondary)
+                .child(what.to_string()),
+        )
+        .children((times > 1).then(|| {
+            div()
+                .flex_none()
+                .typ(Type::Mono)
+                .text_color(t.text_muted)
+                .child(format!("{times}×"))
+        }))
+}
+
+struct Row<'a> {
+    label: String,
+    provider: Provider,
+    // In the day view and when searching inside, where no heading names it.
+    folder: Option<String>,
+    // None where the list is too narrow for it; empty until read.
+    length: Option<String>,
+    age: String,
+    open: Option<Shape>,
+    // Another terminal is probably writing the session.
+    live: bool,
+    hit: Option<&'a Hit>,
+    words: &'a [String],
+    selected: bool,
+}
+
+impl Row<'_> {
+    fn render(self, t: &Tokens) -> Div {
+        let height = if self.hit.is_some() { HIT_ROW } else { ROW };
+        let tag = match (self.open, self.live) {
+            (Some(shape), _) => Some(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(S6))
+                    .typ(Type::Small)
+                    .text_color(t.text_secondary)
+                    .child(marks::status(shape, t))
+                    .child("open"),
+            ),
+            (None, true) => Some(
+                div()
+                    .flex_none()
+                    .typ(Type::Small)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.warn_text)
+                    .child("live"),
+            ),
+            (None, false) => None,
+        };
+        let marks = word_marks(&self.label, self.words);
+        let title = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(S8))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Body)
+                    .text_color(t.text_primary)
+                    .child(emphasized(self.label, marks, None)),
+            )
+            .children(tag);
+        let column = |width: f32, text: String| {
+            div()
+                .flex()
+                .flex_none()
+                .justify_end()
+                .w(px(width))
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .typ(Type::Mono)
+                .text_color(t.text_muted)
+                .child(text)
+        };
+        let line = div()
+            .flex()
+            .items_center()
+            .gap(px(MARK_GAP))
+            .w_full()
+            .h(px(20.))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .w(px(MARK))
+                    .child(marks::provider(self.provider, t.text_muted)),
+            )
+            .child(title)
+            .children(self.folder.map(|f| column(FOLDER, f).justify_start()))
+            .children(self.length.map(|l| column(LENGTH, l)))
+            .child(column(AGE, self.age));
+        let snippet = self.hit.map(|hit| {
+            let found = HighlightStyle {
+                color: Some(t.text_primary),
+                font_weight: Some(FontWeight::SEMIBOLD),
+                background_color: Some(t.warn_soft),
+                ..Default::default()
+            };
+            div()
+                .w_full()
+                .pl(px(MARK + MARK_GAP))
+                .truncate()
+                .typ(Type::Mono)
+                .text_color(t.text_secondary)
+                .child(
+                    StyledText::new(hit.snippet.clone())
+                        .with_highlights([(hit.mark.clone(), found)]),
+                )
+        });
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(px(S2))
+            .w_full()
+            .h(px(height))
+            .px(px(INSET_X))
+            .rounded(px(R_SM))
+            .cursor_pointer()
+            .when(self.selected, |el| {
+                el.bg(t.selected).child(accent_bar(height, t))
+            })
+            .child(line)
+            .children(snippet)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Line, View, arrange, day_title, length, short_file, stepped, worked};
+    use kennel::facts::Facts;
+    use kennel::provider::Provider;
+    use kennel::sessions::Session;
+    use std::path::Path;
+    use std::time::{Duration, SystemTime};
+
+    fn session(id: &str, cwd: &str, days: u64) -> Session {
+        Session {
+            provider: Provider::Claude,
+            id: id.into(),
+            cwd: cwd.into(),
+            title: id.into(),
+            modified: SystemTime::UNIX_EPOCH + Duration::from_secs(100 * 86_400 - days * 86_400),
+            config: "/home/me/.claude".into(),
+            path: format!("/home/me/.claude/projects/x/{id}.jsonl").into(),
+        }
+    }
+
+    fn heading(title: &str, path: Option<&str>, count: usize) -> Line {
+        Line::Heading {
+            title: title.into(),
+            path: path.map(String::from),
+            count,
+        }
+    }
+
+    // Newest first, as the scan hands them over.
+    fn list() -> Vec<Session> {
+        vec![
+            session("a", "/home/me/api", 0),
+            session("b", "/home/me/web", 1),
+            session("c", "/home/me/api", 1),
+            session("d", "/home/me/web", 4),
+            session("e", "/home/me/api", 30),
+        ]
+    }
+
+    fn days_ago(at: SystemTime) -> i64 {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(100 * 86_400);
+        (now.duration_since(at).unwrap().as_secs() / 86_400) as i64
+    }
+
+    #[test]
+    fn projects_group_by_folder_worked_in_last_first() {
+        let home = Path::new("/home/me");
+        let lines = arrange(&list(), |_| true, View::Projects, days_ago, home);
+        assert_eq!(
+            lines,
+            [
+                heading("api", Some("~/api"), 3),
+                Line::Session(0),
+                Line::Session(2),
+                Line::Session(4),
+                heading("web", Some("~/web"), 2),
+                Line::Session(1),
+                Line::Session(3),
+            ]
+        );
+        // Narrowed, a folder with nothing left has no heading.
+        let lines = arrange(&list(), |i| i == 3, View::Projects, days_ago, home);
+        assert_eq!(lines, [heading("web", Some("~/web"), 1), Line::Session(3)]);
+    }
+
+    #[test]
+    fn days_group_today_yesterday_this_week_and_older() {
+        let home = Path::new("/home/me");
+        let lines = arrange(&list(), |_| true, View::Days, days_ago, home);
+        assert_eq!(
+            lines,
+            [
+                heading("today", None, 1),
+                Line::Session(0),
+                heading("yesterday", None, 2),
+                Line::Session(1),
+                Line::Session(2),
+                heading("this week", None, 1),
+                Line::Session(3),
+                heading("older", None, 1),
+                Line::Session(4),
+            ]
+        );
+        assert_eq!(day_title(-1), "today");
+        assert_eq!(day_title(7), "older");
+        assert!(arrange(&[], |_| true, View::Days, days_ago, home).is_empty());
+    }
+
+    #[test]
+    fn stepping_skips_headings() {
+        let lines = arrange(&list(), |_| true, View::Projects, days_ago, Path::new("/"));
+        assert_eq!(stepped(&lines, 0, 0), 1);
+        assert_eq!(stepped(&lines, 3, 1), 5);
+        assert_eq!(stepped(&lines, 5, -1), 3);
+        assert_eq!(stepped(&lines, 1, -1), 1);
+        assert_eq!(stepped(&lines, 1, 100), 6);
+        assert_eq!(stepped(&[], 0, 1), 0);
+    }
+
+    #[test]
+    fn lengths_read_plainly() {
+        let facts = |turns, active, partial| Facts {
+            turns,
+            active,
+            partial,
+            ..Facts::default()
+        };
+        assert_eq!(length(&facts(1, 0, false)), "1 turn");
+        assert_eq!(length(&facts(42, 4800, false)), "42 turns · 1h 20m");
+        assert_eq!(length(&facts(900, 7200, true)), "900+ turns · 2h");
+        assert_eq!(
+            length(&facts(1400, 76 * 3600 + 39 * 60, false)),
+            "1400 turns · 76h"
+        );
+        assert_eq!(worked(30).as_deref(), Some("<1m"));
+        assert_eq!(worked(12 * 60).as_deref(), Some("12m"));
+        assert_eq!(worked(0), None);
+    }
+
+    #[test]
+    fn files_show_from_the_session_folder() {
+        let (cwd, home) = (Path::new("/home/me/api"), Path::new("/home/me"));
+        assert_eq!(short_file("/home/me/api/src/a.rs", cwd, home), "src/a.rs");
+        assert_eq!(short_file("/home/me/web/b.ts", cwd, home), "~/web/b.ts");
+        assert_eq!(short_file("src/c.rs", cwd, home), "src/c.rs");
+    }
+}

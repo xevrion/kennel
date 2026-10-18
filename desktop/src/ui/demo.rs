@@ -757,6 +757,8 @@ impl Workspace {
                 };
                 window.dispatch_action(action, cx);
             }
+            // The session library; see library_demo.
+            name if name.starts_with("library") => self.library_demo(name, arg, window, cx),
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }

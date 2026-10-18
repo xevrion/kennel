@@ -18,11 +18,11 @@ use std::time::SystemTime;
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, Unbind};
 
 use crate::actions::{
-    CARD, CONTEXT, CloseTab, CloseWindow, ENV, FocusTask, Help, HideSleeping, MoveTabDown,
-    MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextTab, NoteTab, OpenSession, PrevTab,
-    QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings,
-    ShowInbox, ShowUsage, SleepIdle, SleepTab, Submit, ToggleSidebar, ToggleWorktree, WakeTab,
-    ZoomIn, ZoomOut, ZoomReset,
+    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, ENV, FocusTask, Help, HideSleeping, LIBRARY,
+    MoveTabDown, MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab,
+    OpenLibrary, OpenSession, PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab,
+    RetryTab, SelectTab, Settings, ShowInbox, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder,
+    ToggleSidebar, ToggleWorktree, WakeTab, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::{self, System};
@@ -53,7 +53,7 @@ impl Entry {
     // the character, so a key without a modifier would eat that letter.
     pub fn takes_typing(&self) -> bool {
         self.binds.iter().any(|&(context, _)| {
-            [CONTEXT, KEY_CONTEXT, NEW_TAB, ENV, FIND_CONTEXT].contains(&context)
+            [CONTEXT, KEY_CONTEXT, NEW_TAB, ENV, FIND_CONTEXT, LIBRARY].contains(&context)
         })
     }
 }
@@ -68,6 +68,10 @@ pub const ENTRIES: &[Entry] = &[
     Entry {
         id: "open-session",
         binds: &[(CONTEXT, &OpenSession)],
+    },
+    Entry {
+        id: "library",
+        binds: &[(CONTEXT, &OpenLibrary)],
     },
     Entry {
         id: "quick-switch",
@@ -248,6 +252,19 @@ pub const ENTRIES: &[Entry] = &[
         id: "env-save",
         binds: &[(ENV, &Submit)],
     },
+    // In the session library, where no terminal has focus.
+    Entry {
+        id: "library-days",
+        binds: &[(LIBRARY, &ByDay)],
+    },
+    Entry {
+        id: "library-folder",
+        binds: &[(LIBRARY, &ThisFolder)],
+    },
+    Entry {
+        id: "library-agent",
+        binds: &[(LIBRARY, &NextAgent)],
+    },
 ];
 
 type Table = &'static [(&'static str, &'static [&'static str])];
@@ -260,6 +277,8 @@ type Table = &'static [(&'static str, &'static [&'static str])];
 const LINUX: Table = &[
     ("new-tab", &["alt+n"]),
     ("open-session", &["alt+g", "ctrl+shift+p"]),
+    // Every session, a bigger alt+g. Nothing in a tab uses alt+shift+g.
+    ("library", &["alt+shift+g"]),
     // Not ctrl+k: claude, codex and the shell all kill to the end of the
     // line with it, and alt+k is the previous tab.
     ("quick-switch", &["ctrl+shift+k"]),
@@ -324,6 +343,11 @@ const LINUX: Table = &[
     ("toggle-worktree", &["alt+b"]),
     ("focus-task", &["alt+t"]),
     ("env-save", &["ctrl+s"]),
+    // In the library no terminal has focus: d for day, f for folder, c for
+    // claude or codex.
+    ("library-days", &["alt+d"]),
+    ("library-folder", &["alt+f"]),
+    ("library-agent", &["alt+c"]),
 ];
 
 // Windows has no menu bar on alt in a GPUI window, so alt+letter is as free
@@ -340,6 +364,7 @@ const WINDOWS: Table = &[
 const MAC: Table = &[
     ("new-tab", &["cmd+t", "cmd+n"]),
     ("open-session", &["cmd+o"]),
+    ("library", &["shift+cmd+o"]),
     ("quick-switch", &["cmd+p"]),
     ("needs-you", &["cmd+u"]),
     ("inbox", &["cmd+i"]),
@@ -389,6 +414,11 @@ const MAC: Table = &[
     // cmd+t would open another new tab dialog.
     ("focus-task", &["alt+cmd+t"]),
     ("env-save", &["cmd+s"]),
+    // Option types characters into the library's search field, and cmd+a
+    // selects all in it.
+    ("library-days", &["cmd+d"]),
+    ("library-folder", &["cmd+f"]),
+    ("library-agent", &["cmd+j"]),
 ];
 
 // The keys an entry starts with on a system, as written in the tables.
@@ -1138,6 +1168,10 @@ mod tests {
             "Kennel alt-i kennel::ShowInbox",
             "Kennel alt-shift-e kennel::NoteTab",
             "Kennel alt-a kennel::QueueMessage",
+            "Kennel alt-shift-g kennel::OpenLibrary",
+            "Library alt-d library::ByDay",
+            "Library alt-f library::ThisFolder",
+            "Library alt-c library::NextAgent",
             "Card enter kennel::WakeTab",
             "Card alt-r kennel::RetryTab",
             "NewTab alt-b overlay::ToggleWorktree",

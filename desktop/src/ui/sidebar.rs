@@ -1003,12 +1003,14 @@ impl Workspace {
                     .child(label),
             )
             .when(with_keys, |el| el.child(keycap(&jump_key, t)));
+        // The mouse's way to every session: the library, where a click
+        // shows what one did before it opens.
         let sessions = icon_button("footer-sessions", assets::HISTORY, t)
-            .tooltip(action_tooltip("open a session", "open-session"))
+            .tooltip(action_tooltip("your sessions", "library"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
-                    this.open_picker(window, cx);
+                    this.open_library(&crate::actions::OpenLibrary, window, cx);
                 }
             }));
         let settings = icon_button("footer-settings", IconName::Settings.path(), t)

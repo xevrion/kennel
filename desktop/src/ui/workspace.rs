@@ -15,6 +15,7 @@ use super::editor_setting::EditorField;
 use super::forms::{AgentForm, EnvForm};
 use super::fx::Fx;
 use super::inbox::Inbox;
+use super::library::{Library, Shelf};
 use super::marks::{SPIN_STEP, Shape};
 use super::menu::{Leaving, Menu};
 use super::meter::Meter;
@@ -62,6 +63,8 @@ pub enum Overlay {
     Usage,
     // What happened across tabs (alt+i).
     Inbox(Inbox),
+    // Every session on disk (library.rs).
+    Library(Box<Library>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -141,6 +144,8 @@ pub struct Workspace {
     pub(super) look: Option<QuickLook>,
     // The settings field for the editor command, while the sheet shows it.
     pub(super) editor_field: Option<EditorField>,
+    // What the session library read from transcripts, kept between openings.
+    pub(super) shelf: Shelf,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -230,6 +235,7 @@ impl Workspace {
             screens: Screens::default(),
             look: None,
             editor_field: None,
+            shelf: Shelf::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -694,6 +700,7 @@ impl Workspace {
             }
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
             Overlay::Inbox(_) => self.overlay_focus.clone(),
+            Overlay::Library(library) => library.query.focus_handle(cx),
         };
         self.present(&overlay, cx);
         self.onboarding_saw(&overlay, cx);
@@ -838,14 +845,15 @@ impl Workspace {
         let spins = |tab: &Tab| Shape::of(tab).spins();
         let picker_busy = match &self.overlay {
             Some(Overlay::Picker(picker)) => self.scanning || picker.searching(),
+            Some(Overlay::Library(library)) => self.scanning || library.busy(),
             _ => false,
         };
         // The switcher lists every tab with its mark, like the sidebar, and
-        // the picker marks the sessions open in one.
+        // the picker and the library mark the sessions open in one.
         let listed = mode != SidebarMode::Hidden
             || matches!(
                 self.overlay,
-                Some(Overlay::Switcher(_) | Overlay::Picker(_))
+                Some(Overlay::Switcher(_) | Overlay::Picker(_) | Overlay::Library(_))
             );
         let visible = picker_busy
             || self.kennel.tab().is_some_and(spins)
@@ -951,6 +959,7 @@ impl Workspace {
             .on_action(cx.listener(Self::show_inbox))
             .on_action(cx.listener(Self::mark_all_read))
             .on_action(cx.listener(Self::note_tab))
+            .on_action(cx.listener(Self::open_library))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
                     cx.stop_propagation();

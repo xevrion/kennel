@@ -505,6 +505,7 @@ impl Workspace {
             Some(Overlay::NewTab(dialog)) => dialog.step(step, &self.kennel.agents, cx),
             Some(Overlay::Picker(picker)) => picker.step(step),
             Some(Overlay::Switcher(switcher)) => switcher.step(step),
+            Some(Overlay::Library(library)) => library.step(step),
             Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel, &self.branches),
             Some(Overlay::Inbox(inbox)) => {
                 let listed = self.attention.listed();
@@ -525,6 +526,7 @@ impl Workspace {
     ) {
         match &mut self.overlay {
             Some(Overlay::Picker(_)) => return self.toggle_inside(window, cx),
+            Some(Overlay::Library(_)) => return self.library_inside(window, cx),
             Some(Overlay::NewTab(dialog)) => dialog.complete(&self.kennel.home, window, cx),
             Some(Overlay::Agent(form)) => form.next_field(window, cx),
             Some(Overlay::Settings(_)) => return self.settings_tab(window, cx),
@@ -559,6 +561,7 @@ impl Workspace {
             Some(Overlay::Agent(form)) => self.submit_agent(form, window, cx),
             Some(Overlay::Env(form)) => self.submit_env(form, window, cx),
             Some(Overlay::Inbox(inbox)) => self.submit_inbox(inbox, window, cx),
+            Some(Overlay::Library(library)) => self.submit_library(library, window, cx),
             None => {}
         }
     }
@@ -589,7 +592,7 @@ impl Workspace {
             self.open_settings_at(Section::Agents, window, cx);
             return;
         }
-        if self.settings_escape(window, cx) {
+        if self.settings_escape(window, cx) || self.library_escape(window, cx) {
             return;
         }
         // A folder list or a submenu closes before what holds it.

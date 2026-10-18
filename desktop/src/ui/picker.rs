@@ -17,7 +17,8 @@ use kennel::sessions::{self, Session};
 use kennel::text::age;
 
 use super::controls::{
-    TOOLTIP_DELAY, Tone, accent_bar, badge, empty_state, hint, section_label, start, tooltip,
+    TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge, empty_state, hint, section_label, start,
+    tooltip,
 };
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -125,6 +126,10 @@ impl Picker {
 
     pub fn searching(&self) -> bool {
         self.searching
+    }
+
+    pub fn inside(&self) -> bool {
+        self.inside
     }
 
     pub fn step(&mut self, step: isize) {
@@ -295,6 +300,7 @@ impl Workspace {
                 }
                 this.sessions = Some(list);
                 this.refilter(kept, cx);
+                this.refilter_library(cx);
                 cx.notify();
             });
         })
@@ -547,8 +553,25 @@ impl Workspace {
             hint("enter", if go { "go to tab" } else { "reopen" }, &t).into_any_element()
         });
         let esc = if query.is_empty() { "close" } else { "clear" };
+        // The whole page, the query going along.
+        let library = action_hint("library", "library", &t).map(|hint| {
+            hint.id("picker-library")
+                .py(px(S2))
+                .my(px(-S2))
+                .px(px(S4))
+                .mx(px(-S4))
+                .rounded(px(R_SM))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_library(&crate::actions::OpenLibrary, window, cx)
+                }))
+                .into_any_element()
+        });
         let hints = [mode.into_any_element()]
             .into_iter()
+            .chain(library)
             .chain(enter)
             .chain([hint("esc", esc, &t).into_any_element()]);
         let footer = palette_footer(self.picker_count(&query), hints, &t);
