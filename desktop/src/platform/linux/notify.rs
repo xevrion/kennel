@@ -30,8 +30,9 @@ pub async fn show(bus: &Bus, replaces: u32, title: &str, body: &str) -> zbus::Re
 }
 
 // The same, with a "quit kennel" button, for the note that says kennel is
-// still running with its window closed. Servers without buttons leave it
-// out (GNOME, KDE, dunst and mako show it).
+// still running with its window closed. Servers without actions leave it
+// out; GNOME and KDE show a button, dunst and mako list it in their action
+// menu.
 pub async fn show_with_quit(
     bus: &Bus,
     replaces: u32,
