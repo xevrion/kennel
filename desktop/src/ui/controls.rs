@@ -128,17 +128,10 @@ pub fn input_frame(t: &Tokens, focused: bool) -> Div {
         .text_color(t.text_primary)
 }
 
-// The keys in a combo: "alt+shift+k" is alt, shift, k. A combo ending in
-// "++" means the plus key.
+// The keys in a combo: "alt+shift+k" is alt, shift, k, and a Mac's "⇧⌘
+// down" is ⇧⌘ and down, which draws as an arrow.
 fn split_keys(combo: &str) -> Vec<&str> {
-    match combo.strip_suffix("++") {
-        Some(rest) if !rest.is_empty() => {
-            let mut keys: Vec<&str> = rest.split('+').collect();
-            keys.push("+");
-            keys
-        }
-        _ => combo.split('+').filter(|key| !key.is_empty()).collect(),
-    }
+    keys::label_parts(combo)
 }
 
 // One key inside a cap: arrows are drawn, never typed as glyphs. An svg
@@ -922,5 +915,11 @@ mod tests {
         assert_eq!(split_keys("ctrl++"), ["ctrl", "+"]);
         assert_eq!(split_keys("enter"), ["enter"]);
         assert_eq!(split_keys("ctrl+1–9"), ["ctrl", "1–9"]);
+        // A Mac label keeps its glyphs together, and an arrow is a word.
+        assert_eq!(split_keys("⇧⌘T"), ["⇧⌘", "T"]);
+        assert_eq!(split_keys("⌘+"), ["⌘", "+"]);
+        assert_eq!(split_keys("⇧⌘ down"), ["⇧⌘", "down"]);
+        assert_eq!(split_keys("⌘1–9"), ["⌘", "1–9"]);
+        assert_eq!(split_keys("↩"), ["↩"]);
     }
 }

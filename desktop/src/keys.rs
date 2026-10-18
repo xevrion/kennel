@@ -599,6 +599,60 @@ impl Key {
     }
 }
 
+// The Mac's modifier glyphs in label order, and the words they are found by.
+const MAC_MODIFIERS: [(char, &[&str]); 4] = [
+    ('⌃', &["ctrl", "control"]),
+    ('⌥', &["option", "alt"]),
+    ('⇧', &["shift"]),
+    ('⌘', &["cmd", "command"]),
+];
+
+// The parts of a key's label, as a keycap draws them: "alt+shift+k" is alt,
+// shift and k, and "ctrl++" ctrl and +. A Mac label keeps its glyphs
+// together, as its menus do: "⇧⌘T" is ⇧⌘ and T, "⇧⌘ down" ⇧⌘ and down,
+// and "⌘+" ⌘ and +.
+pub fn label_parts(label: &str) -> Vec<&str> {
+    let glyphs = label
+        .char_indices()
+        .take_while(|(_, c)| MAC_MODIFIERS.iter().any(|(glyph, _)| glyph == c))
+        .last()
+        .map(|(at, c)| at + c.len_utf8());
+    if let Some(end) = glyphs {
+        let key = label[end..].trim();
+        return [&label[..end], key]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect();
+    }
+    match label.strip_suffix("++") {
+        Some(rest) if !rest.is_empty() => {
+            let mut parts: Vec<&str> = rest.split('+').collect();
+            parts.push("+");
+            parts
+        }
+        _ => label.split('+').filter(|part| !part.is_empty()).collect(),
+    }
+}
+
+// The words a label is searched by, lowercase: its parts, with the Mac's
+// glyphs read as the modifiers' names, so "cmd" finds ⌘.
+pub fn label_words(label: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    for part in label_parts(label) {
+        let names: Vec<&str> = part
+            .chars()
+            .filter_map(|c| MAC_MODIFIERS.iter().find(|(glyph, _)| *glyph == c))
+            .flat_map(|(_, names)| names.iter().copied())
+            .collect();
+        if names.is_empty() {
+            words.push(part.to_lowercase());
+        } else {
+            words.extend(names.into_iter().map(String::from));
+        }
+    }
+    words
+}
+
 // The character shift types on a US keyboard's key, for a key that is one
 // character other than a letter: "]" gives "}". None for a letter, a named
 // key, or a character no US key types unshifted.
@@ -1215,6 +1269,16 @@ mod tests {
         assert_eq!(key("shift+cmd+]").label(mac), "⇧⌘]");
         // Elsewhere shift stays: Linux binds both spellings itself.
         assert_eq!(key("shift+ctrl+]").gpui(System::Linux), "ctrl-shift-]");
+    }
+
+    #[test]
+    fn labels_split_and_search_on_every_system() {
+        assert_eq!(label_parts("alt+shift+k"), ["alt", "shift", "k"]);
+        assert_eq!(label_parts("ctrl++"), ["ctrl", "+"]);
+        assert_eq!(label_parts("⌥⌘S"), ["⌥⌘", "S"]);
+        assert_eq!(label_words("⇧⌘T"), ["shift", "cmd", "command", "t"]);
+        assert_eq!(label_words("win+k"), ["win", "k"]);
+        assert_eq!(label_words("⌃⇥"), ["ctrl", "control", "⇥"]);
     }
 
     #[test]

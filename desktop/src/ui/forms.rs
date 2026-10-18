@@ -403,10 +403,12 @@ impl Word {
     fn of(word: &str) -> (Word, &str, &str) {
         let core = word.trim_end_matches(['.', ',', ':', ';', ')']);
         let tail = &word[core.len()..];
-        let modifier = ["alt+", "ctrl+", "shift+", "super+"]
+        // Keys as each system writes them: alt+k, win+k, and the Mac's ⇧⌘K.
+        let modifier = ["alt+", "ctrl+", "shift+", "super+", "cmd+", "win+"]
             .iter()
             .any(|m| core.starts_with(m));
-        let kind = if modifier && core.len() > 4 {
+        let glyphs = core.starts_with(['⌃', '⌥', '⇧', '⌘']) && core.chars().count() > 1;
+        let kind = if (modifier && core.len() > 4) || glyphs {
             Word::Keys
         } else if (core.starts_with("~/") || core.starts_with('/')) && core.len() > 2 {
             Word::Path
@@ -427,6 +429,8 @@ mod tests {
         assert_eq!(Word::of("alt+g"), (Word::Keys, "alt+g", ""));
         assert_eq!(Word::of("ctrl+-,"), (Word::Keys, "ctrl+-", ","));
         assert_eq!(Word::of("ctrl+="), (Word::Keys, "ctrl+=", ""));
+        assert_eq!(Word::of("⇧⌘T."), (Word::Keys, "⇧⌘T", "."));
+        assert_eq!(Word::of("win+k"), (Word::Keys, "win+k", ""));
         assert_eq!(
             Word::of("~/Coding/kennel."),
             (Word::Path, "~/Coding/kennel", ".")

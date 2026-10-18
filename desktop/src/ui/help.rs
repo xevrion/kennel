@@ -756,7 +756,7 @@ fn line_words(line: &Line) -> Vec<String> {
     let mut words = text_words(line.action);
     for combo in line.keys.shown().iter().filter(|combo| *combo != NO_KEY) {
         for step in combo.split(" then ") {
-            words.extend(step.split('+').filter(|k| !k.is_empty()).map(String::from));
+            words.extend(keys::label_words(step));
         }
     }
     words
