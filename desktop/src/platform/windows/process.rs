@@ -25,11 +25,10 @@ use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasi
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_PROCESS_ID_LIST,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList,
-    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
-    TerminateJobObject,
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
     IsWow64Process, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_BASIC_INFORMATION,
@@ -72,10 +71,14 @@ pub(super) fn open(pid: u32, access: PROCESS_ACCESS_RIGHTS) -> Option<Handle> {
     (!handle.is_null()).then_some(Handle(handle))
 }
 
-// A job object. Processes a member starts join it, unless they ask to break
-// away, which it allows: a program that does is a daemon meant to outlive
-// whoever started it, as one that calls setsid is on unix, and refusing
-// would make its CreateProcess fail.
+// A job object. Processes a member starts join it, and none may break away.
+// node and bun put each child they start in a job of their own that lets it
+// break away silently, and a silent breakaway leaves every job above that
+// allows breaking away too: were this one to allow it, an agent's commands
+// and MCP servers would leave the tab's job and outlive it. The cost is that
+// a program asking outright to break away (CREATE_BREAKAWAY_FROM_JOB) from
+// inside a tab is refused with ERROR_ACCESS_DENIED; node, bun, Rust and
+// Python never ask unless told to.
 pub(super) struct Job(Handle);
 
 impl Job {
@@ -90,12 +93,11 @@ impl Job {
         let job = Job(Handle(job));
         // SAFETY: an all-zero JOBOBJECT_EXTENDED_LIMIT_INFORMATION is valid.
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { mem::zeroed() };
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK
-            | if kill_on_close {
-                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            } else {
-                0
-            };
+        limits.BasicLimitInformation.LimitFlags = if kill_on_close {
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        } else {
+            0
+        };
         // SAFETY: the pointer and size describe `limits`, which lives for
         // the call.
         let set = unsafe {
