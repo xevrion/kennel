@@ -10,8 +10,8 @@ use kennel::git::Head;
 use kennel::text::{fit, short_path};
 
 use super::controls::{
-    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, badge, bare_input, focus_glow, icon,
-    icon_button, keycap, tooltip,
+    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, action_tooltip, badge, bare_input,
+    focus_glow, icon, icon_button, keycap, tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -523,7 +523,7 @@ impl Workspace {
         let toggle = if tab.running() {
             Some(
                 icon_button(("row-sleep", id), "icons/moon.svg", t)
-                    .tooltip(tooltip("sleep", Some("alt+z")))
+                    .tooltip(action_tooltip("sleep", "sleep-tab"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx))),
             )
@@ -538,7 +538,7 @@ impl Workspace {
             None
         };
         let close = icon_button(("row-close", id), IconName::Close.path(), t)
-            .tooltip(tooltip("close tab", Some("alt+w")))
+            .tooltip(action_tooltip("close tab", "close-tab"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
         // On the first line only, so the path's end and the memory on the

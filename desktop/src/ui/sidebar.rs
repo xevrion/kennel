@@ -6,7 +6,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{TOOLTIP_DELAY, icon, icon_button, keycap, tooltip};
+use super::controls::{TOOLTIP_DELAY, action_tooltip, icon, icon_button, keycap, tooltip};
 use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
 use super::style::{
@@ -16,6 +16,7 @@ use super::theme::{self, Elevation, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::Quit;
 use crate::assets;
+use crate::keys;
 
 pub const DEFAULT_WIDTH: Pixels = px(264.);
 const MIN_WIDTH: Pixels = px(200.);
@@ -690,9 +691,9 @@ impl Workspace {
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover))
                         .active(move |s| s.bg(pressed))
-                        .tooltip(tooltip(
+                        .tooltip(action_tooltip(
                             format!("{awake} of {total} tabs awake · usage"),
-                            Some("alt+l"),
+                            "show-usage",
                         ))
                         .tooltip_show_delay(TOOLTIP_DELAY)
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -710,7 +711,7 @@ impl Workspace {
             .child(self.render_inbox_button(t, cx))
             .child(
                 icon_button("sidebar-new-folder", assets::FOLDER_PLUS, t)
-                    .tooltip(tooltip("new folder", Some("ctrl+shift+n")))
+                    .tooltip(action_tooltip("new folder", "new-folder"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(|this, _, window, cx| {
                         if this.overlay.is_none() {
@@ -720,7 +721,7 @@ impl Workspace {
             )
             .child(
                 icon_button("sidebar-new", IconName::Plus.path(), t)
-                    .tooltip(tooltip("new tab", Some("alt+n")))
+                    .tooltip(action_tooltip("new tab", "new-tab"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(|this, _, window, cx| {
                         if this.overlay.is_none() {
@@ -730,7 +731,7 @@ impl Workspace {
             )
             .child(
                 icon_button("sidebar-hide", IconName::PanelLeftClose.path(), t)
-                    .tooltip(tooltip("hide sidebar", Some("alt+s")))
+                    .tooltip(action_tooltip("hide sidebar", "toggle-sidebar"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(false, cx))),
             )
@@ -886,7 +887,7 @@ impl Workspace {
             .when(self.motion.asleep.value < 1., |el| {
                 el.opacity(self.motion.asleep.value)
             })
-            .tooltip(tooltip("show sleeping tabs", Some("alt+shift+h")))
+            .tooltip(action_tooltip("show sleeping tabs", "hide-sleeping"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, _, cx| {
                 if this.overlay.is_none() {
@@ -948,7 +949,8 @@ impl Workspace {
         // the jump field gives up the room for it.
         let quit = (!self.tray).then(|| quit_button(t, cx));
         let width = self.sidebar.width - if quit.is_some() { QUIT_ROOM } else { px(0.) };
-        let with_keys = width >= JUMP_KEYS_FROM;
+        let jump_key = keys::key("quick-switch");
+        let with_keys = width >= JUMP_KEYS_FROM && !jump_key.is_empty();
         let label = if width >= JUMP_WORDS_FROM {
             "jump to a tab"
         } else {
@@ -974,7 +976,7 @@ impl Workspace {
             .active(move |s| s.bg(pressed))
             // Only while the field cannot say it all itself.
             .when(!with_keys, |el| {
-                el.tooltip(tooltip("jump to a tab", Some("ctrl+shift+k")))
+                el.tooltip(action_tooltip("jump to a tab", "quick-switch"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
             })
             .on_click(cx.listener(|this, _, window, cx| {
@@ -992,9 +994,9 @@ impl Workspace {
                     .text_color(t.text_muted)
                     .child(label),
             )
-            .when(with_keys, |el| el.child(keycap("ctrl+shift+k", t)));
+            .when(with_keys, |el| el.child(keycap(&jump_key, t)));
         let sessions = icon_button("footer-sessions", assets::HISTORY, t)
-            .tooltip(tooltip("open a session", Some("alt+g")))
+            .tooltip(action_tooltip("open a session", "open-session"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
@@ -1002,7 +1004,7 @@ impl Workspace {
                 }
             }));
         let settings = icon_button("footer-settings", IconName::Settings.path(), t)
-            .tooltip(tooltip("settings", Some("ctrl+,")))
+            .tooltip(action_tooltip("settings", "settings"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
@@ -1010,7 +1012,7 @@ impl Workspace {
                 }
             }));
         let keys = icon_button("footer-keys", assets::KEYBOARD, t)
-            .tooltip(tooltip("all keys", Some("alt+/")))
+            .tooltip(action_tooltip("all keys", "help"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {

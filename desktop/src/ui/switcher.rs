@@ -8,7 +8,9 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
 
-use super::controls::{Tone, accent_bar, badge, empty_state, hint, icon, keycap, start};
+use super::controls::{
+    Tone, accent_bar, action_hint, badge, empty_state, hint, icon, keycap, start,
+};
 use super::marks::{self, Shape};
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, emphasized, join, palette_empty, palette_footer, palette_list,
@@ -18,6 +20,7 @@ use super::sidebar::Row;
 use super::style::{H_LIST_ROW, INSET_X, R_SM, S6, S8, S12, Type, TypeExt};
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
+use crate::keys;
 
 const ROW: f32 = H_LIST_ROW;
 const MAX_ROWS: usize = 10;
@@ -175,7 +178,9 @@ impl Workspace {
                 "open one to jump between them",
                 &t,
             )
-            .child(div().mt(px(S12)).child(hint("alt+n", "new tab", &t)));
+            .children(
+                action_hint("new-tab", "new tab", &t).map(|hint| div().mt(px(S12)).child(hint)),
+            );
             palette_empty(empty, &t)
         } else {
             let title = format!("nothing matches “{query}”");
@@ -207,7 +212,8 @@ impl Workspace {
             .into_iter()
             .filter(|&i| i != active)
             .count();
-        let needs_you = (needing > 0).then(|| {
+        let needs_key = keys::first("needs-you");
+        let needs_you = needs_key.filter(|_| needing > 0).map(|key| {
             div()
                 .flex()
                 .flex_none()
@@ -215,7 +221,7 @@ impl Workspace {
                 .gap(px(S6))
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child(keycap("alt+u", &t))
+                .child(keycap(&key, &t))
                 .child("needs you")
                 .child(badge(needing.to_string(), Tone::Warn, &t))
         });

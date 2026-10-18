@@ -10,6 +10,7 @@ use super::style::{R_SM, S6, Type};
 use super::theme;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel};
+use crate::keys;
 
 pub struct ConfirmDialog {
     pub kind: Confirm,
@@ -72,16 +73,19 @@ impl ConfirmDialog {
             Confirm::Close(id) => {
                 let name = kennel.by_id(*id).map(|t| t.name()).unwrap_or_default();
                 let body = match self.loses {
-                    Loss::Nothing => "the session stays on disk. ctrl+shift+t or alt+g reopens it.",
-                    Loss::Shell => "the shell and anything running in it stop.",
-                    Loss::Agent => "the agent stops. its history stays wherever it keeps it.",
+                    Loss::Nothing => reopens(),
+                    Loss::Shell => "the shell and anything running in it stop.".into(),
+                    Loss::Agent => {
+                        "the agent stops. its history stays wherever it keeps it.".into()
+                    }
                     Loss::Unsaved => {
                         "nothing was sent in this session yet, so there is nothing to reopen."
+                            .into()
                     }
                 };
                 Wording {
                     title: format!("close “{}”?", fit(&name, 30)),
-                    body: body.into(),
+                    body,
                     no: "keep it",
                     yes: "close tab",
                 }
@@ -123,6 +127,23 @@ impl ConfirmDialog {
                 yes: "remove worktree",
             },
         }
+    }
+}
+
+// What closing a tab whose session is saved leaves: the keys that bring it
+// back, as many of them as have a key.
+fn reopens() -> String {
+    let ways: Vec<String> = ["reopen-tab", "open-session"]
+        .into_iter()
+        .filter_map(keys::first)
+        .collect();
+    if ways.is_empty() {
+        "the session stays on disk.".into()
+    } else {
+        format!(
+            "the session stays on disk. {} reopens it.",
+            ways.join(" or ")
+        )
     }
 }
 

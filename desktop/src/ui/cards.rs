@@ -9,8 +9,8 @@ use kennel::text::age;
 
 use super::app_mark;
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, Tone, accent_bar, badge, button_sized, hint, icon, key_button,
-    keycap, middle, row, section_label, start, tooltip,
+    Kind, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge, button_sized, icon,
+    key_button, keycap, middle, row, section_label, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::settings::Section;
@@ -21,6 +21,7 @@ use super::theme::{self, Elevation, MONO_12, Tokens};
 use super::workspace::{SidebarMode, Workspace};
 use crate::actions::{RetryTab, WakeTab};
 use crate::app::{Confirm, Status, Tab};
+use crate::keys;
 use crate::procs;
 
 // The card's width, its narrowest, and the welcome column's, which widens
@@ -127,15 +128,22 @@ impl Workspace {
         // A retry can only fail while the program is missing, so then
         // setting up agents is the filled button and takes enter.
         let (kind, key) = match missing {
-            Some(_) => (Kind::Secondary, "alt+r"),
-            None => (Kind::Primary, "enter"),
+            Some(_) => (Kind::Secondary, "retry-tab"),
+            None => (Kind::Primary, "wake-tab"),
         };
-        let wake = key_button("card-wake", action, key, kind, &t)
+        let wake = key_button("card-wake", action, &keys::key(key), kind, &t)
             .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)));
-        let close = key_button("card-close", "close tab", "alt+w", Kind::Ghost, &t)
-            .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
+        let close = key_button(
+            "card-close",
+            "close tab",
+            &keys::key("close-tab"),
+            Kind::Ghost,
+            &t,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
         let setup = missing.is_some().then(|| {
-            key_button("card-agents", "set up agents", "enter", Kind::Primary, &t)
+            let key = keys::key("wake-tab");
+            key_button("card-agents", "set up agents", &key, Kind::Primary, &t)
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
         });
         // The meta line's room for the path, from average advances: the
@@ -337,19 +345,31 @@ impl Workspace {
                     ),
                 )
         });
-        let new = key_button("empty-new", "new tab", "alt+n", Kind::Primary, &t).on_click(
-            cx.listener(|this, _, window, cx| {
-                if this.overlay.is_none() {
-                    this.open_new_tab(window, cx);
-                }
-            }),
-        );
-        let open = key_button("empty-open", "open a session", "alt+g", Kind::Secondary, &t)
-            .on_click(cx.listener(|this, _, window, cx| {
-                if this.overlay.is_none() {
-                    this.open_picker(window, cx);
-                }
-            }));
+        let new = key_button(
+            "empty-new",
+            "new tab",
+            &keys::key("new-tab"),
+            Kind::Primary,
+            &t,
+        )
+        .on_click(cx.listener(|this, _, window, cx| {
+            if this.overlay.is_none() {
+                this.open_new_tab(window, cx);
+            }
+        }));
+        let open_key = keys::key("open-session");
+        let open = key_button(
+            "empty-open",
+            "open a session",
+            &open_key,
+            Kind::Secondary,
+            &t,
+        )
+        .on_click(cx.listener(|this, _, window, cx| {
+            if this.overlay.is_none() {
+                this.open_picker(window, cx);
+            }
+        }));
         let header = div()
             .flex()
             .flex_col()
@@ -398,7 +418,9 @@ impl Workspace {
                     .child(new)
                     .child(open),
             )
-            .child(div().mt(px(S16)).child(hint("alt+/", "all keys", &t)));
+            .children(
+                action_hint("help", "all keys", &t).map(|hint| div().mt(px(S16)).child(hint)),
+            );
         div()
             .flex()
             .flex_col()
@@ -536,7 +558,7 @@ impl Workspace {
                         this.open_picker(window, cx);
                     }
                 }))
-                .child(keycap("alt+g", t))
+                .child(keycap(&keys::key("open-session"), t))
                 .child(
                     div()
                         .flex()
@@ -646,7 +668,7 @@ fn recent_keys(t: &Tokens) -> Div {
                 )
                 .child("choose"),
         )
-        .child(hint("enter", "reopen", t))
+        .children(action_hint("wake-tab", "reopen", t))
 }
 
 // "claude" with a check when it is on PATH, "codex not found" when it is

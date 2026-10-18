@@ -15,6 +15,7 @@ use super::style::{
     TypeExt,
 };
 use super::theme::{self, Elevation, Tokens};
+use crate::keys;
 
 // How long the pointer rests before a tooltip shows: most of them, then the
 // status glyphs, which people hover to read.
@@ -161,8 +162,12 @@ fn key_face(key: &str, color: Hsla) -> AnyElement {
     }
 }
 
-// The one keycap style: a single box per combo, its keys apart by 4 px.
+// The one keycap style: a single box per combo, its keys apart by 4 px. No
+// combo, as for an action keys.json took every key from, draws nothing.
 fn cap(combo: &str, border: Option<Hsla>, fill: Option<Hsla>, text: Hsla) -> Div {
+    if combo.is_empty() {
+        return div();
+    }
     div()
         .flex()
         .flex_none()
@@ -237,6 +242,12 @@ pub fn hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
         .text_color(t.text_muted)
         .child(keycap(combo, t))
         .child(label)
+}
+
+// The hint for a keys.rs action, with the key it has now; None when
+// keys.json left it without one, so no hint names a key that does nothing.
+pub fn action_hint(id: &str, label: &'static str, t: &Tokens) -> Option<Div> {
+    keys::first(id).map(|key| hint(&key, label, t))
 }
 
 pub fn button(id: impl Into<ElementId>, label: &str, kind: Kind, t: &Tokens) -> Stateful<Div> {
@@ -704,13 +715,28 @@ pub fn tooltip(
     let text = text.into();
     move |_, cx| {
         let text = text.clone();
+        let keys = keys.map(SharedString::from);
+        cx.new(|_| Tip { text, keys }).into()
+    }
+}
+
+// A tooltip with the main key of a keys.rs action, looked up as it shows,
+// so it is the key you have now. With none, it is only the text.
+pub fn action_tooltip(
+    text: impl Into<SharedString>,
+    id: &'static str,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |_, cx| {
+        let text = text.clone();
+        let keys = keys::first(id).map(SharedString::from);
         cx.new(|_| Tip { text, keys }).into()
     }
 }
 
 struct Tip {
     text: SharedString,
-    keys: Option<&'static str>,
+    keys: Option<SharedString>,
 }
 
 // Inverted, so it never reads as part of the surface under it.
@@ -739,7 +765,9 @@ impl Render for Tip {
             .typ(Type::Small)
             .text_color(t.bg_pane)
             .child(self.text.clone())
-            .when_some(self.keys, |el, combo| el.child(keycap_inverted(combo, t)))
+            .when_some(self.keys.clone(), |el, combo| {
+                el.child(keycap_inverted(&combo, t))
+            })
     }
 }
 

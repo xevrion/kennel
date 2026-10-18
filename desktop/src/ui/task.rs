@@ -5,7 +5,7 @@ use kennel::agents::Program;
 use kennel::launch::{self, Launch};
 use kennel::provider::Provider;
 
-use super::controls::{bare_input, hint, input_frame};
+use super::controls::{action_hint, bare_input, input_frame};
 use super::forms::field_label;
 use super::new_tab::NewTab;
 use super::style::{S6, S16, Type, TypeExt};
@@ -86,7 +86,7 @@ pub(super) fn section(
     let usable = takes_task(&dialog.program);
     let focused = usable && dialog.task.focus_handle(cx).is_focused(window);
     let aside = if usable {
-        hint("alt+t", "to jump here", t)
+        action_hint("focus-task", "to jump here", t).unwrap_or_else(div)
     } else {
         div()
             .typ(Type::Small)

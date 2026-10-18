@@ -735,6 +735,67 @@ pub fn first(id: &str) -> Option<String> {
     shown(id).into_iter().next()
 }
 
+// The main key of `id`, or nothing: a keycap given nothing draws nothing.
+pub fn key(id: &str) -> String {
+    first(id).unwrap_or_default()
+}
+
+// The keys that jump to tabs one to nine: ctrl+1–9 while they go together,
+// as they do unless keys.json pulls them apart, else each one that is left.
+pub fn tab_numbers() -> Vec<String> {
+    let mains: Vec<Option<String>> = (1..=9).map(|n| first(&format!("select-tab-{n}"))).collect();
+    let together = mains[0]
+        .as_deref()
+        .and_then(|one| one.strip_suffix('1'))
+        .filter(|prefix| {
+            mains
+                .iter()
+                .zip(1..)
+                .all(|(main, n)| main.as_deref() == Some(format!("{prefix}{n}").as_str()))
+        })
+        .map(|prefix| format!("{prefix}1–9"));
+    match together {
+        Some(range) => vec![range],
+        None => mains.into_iter().flatten().collect(),
+    }
+}
+
+// A toast's words, then the key that does something about it: "closed api.
+// ctrl+shift+t reopens it". With no key for that, only the words.
+pub fn with_key(said: &str, id: &str, does: &str) -> String {
+    match first(id) {
+        Some(key) => format!("{said}. {key} {does}"),
+        None => said.to_string(),
+    }
+}
+
+// `text` with each {id} in it written as that action's main key, or as
+// "no key": "{zoom-in} bigger" reads "ctrl+= bigger". Braces around
+// anything else stay as they are.
+pub fn fill(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        match after
+            .find('}')
+            .filter(|&close| index(&after[..close]).is_some())
+        {
+            Some(close) => {
+                out.push_str(&first(&after[..close]).unwrap_or_else(|| "no key".into()));
+                rest = &after[close + 1..];
+            }
+            None => {
+                out.push('{');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 // What a key of `id` runs.
 pub fn action(id: &str) -> Option<&'static dyn Action> {
     known(id).map(|i| ENTRIES[i].binds[0].1)
@@ -978,6 +1039,13 @@ mod tests {
         assert_eq!(shown("quit"), ["alt+q", "ctrl+shift+q"]);
         assert_eq!(first("new-tab").as_deref(), Some("alt+n"));
         assert_eq!(first("close-window"), None);
+        assert_eq!(key("close-window"), "");
+        assert_eq!(
+            fill("{zoom-in} bigger, {zoom-out} smaller"),
+            "ctrl+= bigger, ctrl+- smaller"
+        );
+        assert_eq!(fill("{close-window} closes"), "no key closes");
+        assert_eq!(fill("{file}:{line} {"), "{file}:{line} {");
         assert_eq!(action("new-tab").unwrap().name(), "kennel::NewTab");
     }
 }

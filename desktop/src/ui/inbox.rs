@@ -5,8 +5,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    TOOLTIP_DELAY, accent_bar, divider, empty_state, hint, icon, icon_button, section_label,
-    tooltip,
+    TOOLTIP_DELAY, accent_bar, action_tooltip, divider, empty_state, hint, icon, icon_button,
+    section_label, tooltip,
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty};
@@ -411,7 +411,7 @@ impl Workspace {
         });
         if unread == 0 {
             return icon_button("sidebar-inbox", INBOX_ICON, t)
-                .tooltip(tooltip("inbox", Some("alt+i")))
+                .tooltip(action_tooltip("inbox", "inbox"))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(open)
                 .into_any_element();
@@ -429,7 +429,7 @@ impl Workspace {
             return icon_button("sidebar-inbox", INBOX_ICON, t)
                 .relative()
                 .child(dot)
-                .tooltip(tooltip(what, Some("alt+i")))
+                .tooltip(action_tooltip(what, "inbox"))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(open)
                 .into_any_element();
@@ -446,7 +446,7 @@ impl Workspace {
             .p(px(S2))
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .tooltip(tooltip(what, Some("alt+i")))
+            .tooltip(action_tooltip(what, "inbox"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(open)
             .group("sidebar-inbox")

@@ -36,6 +36,7 @@ use super::theme::{self, Elevation, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{Help, NeedsYou, NewTab, NextTab, OpenSession, PrevTab, SelectTab};
 use crate::assets;
+use crate::keys;
 use crate::prefs::ListState;
 
 // A tick pops in on a spring that overshoots a little, then settles.
@@ -119,23 +120,35 @@ impl Lesson {
         }
     }
 
-    fn key(self) -> &'static str {
-        match self {
-            Lesson::NewTab => "alt+n",
-            Lesson::Sessions => "alt+g",
-            Lesson::Next => "alt+j",
-            Lesson::NeedsYou => "alt+u",
-            Lesson::Keys => "alt+/",
-        }
+    // The key it teaches, as keys.json may have moved it.
+    fn key(self) -> String {
+        keys::key(match self {
+            Lesson::NewTab => "new-tab",
+            Lesson::Sessions => "open-session",
+            Lesson::Next => "next-tab",
+            Lesson::NeedsYou => "needs-you",
+            Lesson::Keys => "help",
+        })
     }
 
-    fn about(self) -> &'static str {
+    fn about(self) -> String {
         match self {
-            Lesson::NewTab => "open claude, codex or a shell in a folder",
-            Lesson::Sessions => "pick up a claude or codex conversation",
-            Lesson::Next => "alt+k goes back, ctrl+1–9 jumps",
-            Lesson::NeedsYou => "the tab waiting on you, or one that finished",
-            Lesson::Keys => "the full list of keys",
+            Lesson::NewTab => "open claude, codex or a shell in a folder".into(),
+            Lesson::Sessions => "pick up a claude or codex conversation".into(),
+            Lesson::Next => {
+                let back = keys::first("prev-tab").map(|key| format!("{key} goes back"));
+                let jump = keys::tab_numbers()
+                    .first()
+                    .map(|key| format!("{key} jumps"));
+                let said: Vec<String> = back.into_iter().chain(jump).collect();
+                if said.is_empty() {
+                    "go to the tab below".into()
+                } else {
+                    said.join(", ")
+                }
+            }
+            Lesson::NeedsYou => "the tab waiting on you, or one that finished".into(),
+            Lesson::Keys => "the full list of keys".into(),
         }
     }
 
@@ -190,15 +203,17 @@ impl TipKind {
         }
     }
 
-    // The key it teaches and what the key does.
-    fn hint(self) -> (&'static str, &'static str) {
-        match self {
-            TipKind::Waiting | TipKind::Finished => ("alt+u", "goes there"),
-            TipKind::Asleep => ("enter", "wakes one where it was"),
-            TipKind::Folders => ("ctrl+shift+n", "makes one, then drag tabs in"),
-            TipKind::Switcher => ("ctrl+shift+k", "then type part of its name"),
-            TipKind::Sessions => ("alt+g", "reopens one"),
-        }
+    // The key it teaches, "" when keys.json took it away, and what the key
+    // does.
+    fn hint(self) -> (String, &'static str) {
+        let (id, does) = match self {
+            TipKind::Waiting | TipKind::Finished => ("needs-you", "goes there"),
+            TipKind::Asleep => ("wake-tab", "wakes one where it was"),
+            TipKind::Folders => ("new-folder", "makes one, then drag tabs in"),
+            TipKind::Switcher => ("quick-switch", "then type part of its name"),
+            TipKind::Sessions => ("open-session", "reopens one"),
+        };
+        (keys::key(id), does)
     }
 }
 
@@ -423,8 +438,13 @@ impl Workspace {
         };
         let first = lines(line.chars().count(), width - 14. - S8 - TIP_X, BODY_ADVANCE) * 18.;
         let cap = 10. + key.chars().count() as f32 * 6.6;
-        let second = lines(words.len(), width - 14. - S8 - cap - S6, SMALL_ADVANCE) * 16.;
-        2. + 2. * TIP_PAD_Y + first + S4 + second.max(H_KEYCAP) + MARGIN
+        let second = if key.is_empty() {
+            0.
+        } else {
+            let words = lines(words.len(), width - 14. - S8 - cap - S6, SMALL_ADVANCE) * 16.;
+            S4 + words.max(H_KEYCAP)
+        };
+        2. + 2. * TIP_PAD_Y + first + second + MARGIN
     }
 
     // How much of the sidebar's bottom the list and a tip take. The list's
@@ -945,8 +965,13 @@ impl Workspace {
         self.prefs.onboarding.list = ListState::Hidden;
         self.save_prefs();
         if say {
-            let text = "getting started is hidden. the key sheet (alt+/) brings it back";
-            self.toast(text.into(), false, cx);
+            let text = match keys::first("help") {
+                Some(key) => {
+                    format!("getting started is hidden. the key sheet ({key}) brings it back")
+                }
+                None => "getting started is hidden. the key sheet brings it back".into(),
+            };
+            self.toast(text, false, cx);
         }
         cx.notify();
     }
@@ -1051,9 +1076,9 @@ impl Workspace {
                     .into_any_element(),
             };
             let cap = if done {
-                keycap_disabled(lesson.key(), t)
+                keycap_disabled(&lesson.key(), t)
             } else {
-                keycap(lesson.key(), t)
+                keycap(&lesson.key(), t)
             };
             let ring = g.echo(lesson, now).map(|alpha| {
                 let out = S2 + 1.5;
@@ -1255,24 +1280,27 @@ impl Workspace {
                             ),
                     )
                     // A key and what it does, like controls::hint, with
-                    // room for the words to wrap in a narrow sidebar.
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(S6))
-                            .pl(px(indent))
-                            .child(keycap(key, t))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .mt(px(1.))
-                                    .typ(Type::Small)
-                                    .text_color(t.text_muted)
-                                    .child(words),
-                            ),
-                    )
+                    // room for the words to wrap in a narrow sidebar. With
+                    // no key for it, the tip is its first line alone.
+                    .when(!key.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .flex()
+                                .items_start()
+                                .gap(px(S6))
+                                .pl(px(indent))
+                                .child(keycap(&key, t))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .mt(px(1.))
+                                        .typ(Type::Small)
+                                        .text_color(t.text_muted)
+                                        .child(words),
+                                ),
+                        )
+                    })
                     .child(
                         div().absolute().top(px(S4)).right(px(S4)).child(
                             icon_button("tip-close", IconName::Close.path(), t)

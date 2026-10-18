@@ -8,7 +8,8 @@ use kennel::paths::tilde;
 
 use super::cards::{WELCOME_HEIGHT, card_height, missing_program};
 use super::controls::{
-    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, icon, icon_button, popover_surface, start, tooltip,
+    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, action_tooltip, icon, icon_button, popover_surface, start,
+    tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -277,7 +278,7 @@ impl Workspace {
             .when(hidden, |el| {
                 el.child(
                     icon_button("show-sidebar", IconName::PanelLeftOpen.path(), t)
-                        .tooltip(tooltip("show sidebar", Some("alt+s")))
+                        .tooltip(action_tooltip("show sidebar", "toggle-sidebar"))
                         .tooltip_show_delay(TOOLTIP_DELAY)
                         .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(true, cx))),
                 )
@@ -356,16 +357,16 @@ impl Workspace {
         let id = tab.id;
         let toggle = if tab.running() {
             icon_button("pane-sleep", "icons/moon.svg", t)
-                .tooltip(tooltip("sleep", Some("alt+z")))
+                .tooltip(action_tooltip("sleep", "sleep-tab"))
                 .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx)))
         } else {
             // Over a card for a missing program enter sets up agents.
             let key = match &tab.status {
-                Status::Failed(message) if missing_program(message).is_some() => "alt+r",
-                _ => "enter",
+                Status::Failed(message) if missing_program(message).is_some() => "retry-tab",
+                _ => "wake-tab",
             };
             icon_button("pane-wake", IconName::Play.path(), t)
-                .tooltip(tooltip("wake", Some(key)))
+                .tooltip(action_tooltip("wake", key))
                 .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)))
         };
         let more = icon_button("pane-more", IconName::Ellipsis.path(), t)
@@ -517,7 +518,7 @@ fn tab_heading(
         .truncate()
         .typ(Type::BodyStrong)
         .text_color(t.text_primary)
-        .tooltip(tooltip("double-click to rename", Some("alt+e")))
+        .tooltip(action_tooltip("double-click to rename", "rename-tab"))
         .tooltip_show_delay(TOOLTIP_DELAY)
         .on_mouse_down(
             MouseButton::Left,

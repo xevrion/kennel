@@ -16,6 +16,7 @@ use super::workspace::{Overlay, Workspace};
 use crate::actions::{MENU, OVERLAY};
 use crate::app::{Confirm, Kennel};
 use crate::assets;
+use crate::keys;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Item {
@@ -93,17 +94,19 @@ impl Item {
         }
     }
 
-    fn keys(self) -> &'static str {
-        match self {
-            Item::Rename => "alt+e",
-            Item::Sleep => "alt+z",
-            Item::Wake => "enter",
-            Item::MoveUp => "alt+shift+k",
-            Item::MoveDown => "alt+shift+j",
-            Item::Close => "alt+w",
-            Item::AddNote | Item::EditNote => "alt+shift+e",
-            _ => "",
-        }
+    // The key that does the same, or "".
+    fn keys(self) -> String {
+        let id = match self {
+            Item::Rename => "rename-tab",
+            Item::Sleep => "sleep-tab",
+            Item::Wake => "wake-tab",
+            Item::MoveUp => "move-tab-up",
+            Item::MoveDown => "move-tab-down",
+            Item::Close => "close-tab",
+            Item::AddNote | Item::EditNote => "note-tab",
+            _ => return String::new(),
+        };
+        keys::key(id)
     }
 
     fn icon(self) -> &'static str {
@@ -474,7 +477,7 @@ struct Line {
     item: Option<Item>,
     label: String,
     // The key that does the same, or "".
-    keys: &'static str,
+    keys: String,
     enabled: bool,
     selected: bool,
 }
@@ -495,14 +498,14 @@ fn lines(
             Some((item, enabled)) => Line {
                 item: Some(*item),
                 label: item.label(kennel, sub),
-                keys: if keys { item.keys() } else { "" },
+                keys: if keys { item.keys() } else { String::new() },
                 enabled: *enabled,
                 selected: selected == Some(i),
             },
             None => Line {
                 item: None,
                 label: String::new(),
-                keys: "",
+                keys: String::new(),
                 enabled: false,
                 selected: false,
             },
@@ -882,7 +885,7 @@ fn draw_line(
     } else {
         (t.selected, t.selected_hover)
     };
-    let keys = line.keys;
+    let keys = line.keys.as_str();
     let id = if sub { "sub-item" } else { "menu-item" };
     let el = div()
         .id((id, index))

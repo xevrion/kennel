@@ -26,6 +26,8 @@ src/                 core library shared by both apps, plus the older TUI
 desktop/             the desktop app (GPUI), where new features go
   src/app.rs         Kennel: tabs, folders, wake, sleep, close
   src/prefs.rs       desktop.json, the settings page's preferences
+  src/keys.rs        every key you can change: ids, defaults per system, labels
+  src/keymap_file.rs keys.json: read, checked and laid over the defaults
   src/terminal/      the terminal view: layout, drawing, input, mouse, find
   src/ui/            every surface: sidebar, pane, picker, dialogs, settings
     theme.rs         Tokens, derived from a palette in palettes.rs
@@ -79,6 +81,9 @@ The TUI at the repo root (`cargo run` there) shares the core library and
   must stay readable; `theme.rs` tests contrast for all of them.
 - **Document what users can see.** A new key or visible feature goes in
   `desktop/README.md` and in the in-app key sheet (`desktop/src/ui/help.rs`).
+  A key kennel binds that people may want elsewhere is an entry in
+  `desktop/src/keys.rs`, with an id and its default keys on every system,
+  and the UI shows it with `keys::first("id")`, never a hard-coded label.
 
 ## Style
 

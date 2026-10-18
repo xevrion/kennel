@@ -8,14 +8,15 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, button_sized, chip, chip_lit, hint, input_frame, popover_surface,
-    tooltip,
+    Kind, Size, TOOLTIP_DELAY, action_tooltip, button_sized, chip, chip_lit, hint, input_frame,
+    popover_surface,
 };
 use super::style::{H_BUTTON_MD, H_SEGMENT, S2, S8, S10, S12, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::actions::{COMPOSER, CloseComposer, QueueMessage};
 use crate::app::Tab;
+use crate::keys;
 use crate::notify::News;
 use crate::queue::{Queue, When};
 use crate::{resume_at, usage};
@@ -264,8 +265,12 @@ impl Workspace {
         if !self.prompts.queue.typed(id, activity, due) {
             return false;
         }
-        let text = "you typed, so the message is a draft again. alt+a";
-        self.toast(text.into(), false, cx);
+        let text = "you typed, so the message is a draft again";
+        let text = match keys::first("queue-message") {
+            Some(key) => format!("{text}. {key}"),
+            None => text.to_string(),
+        };
+        self.toast(text, false, cx);
         true
     }
 
@@ -399,7 +404,7 @@ impl Workspace {
         };
         Some(
             mark_chip("queued-mark", "queued".into(), false, t)
-                .tooltip(tooltip(tip, Some("alt+a")))
+                .tooltip(action_tooltip(tip, "queue-message"))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_composer(id, window, cx);

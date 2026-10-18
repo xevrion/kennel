@@ -8,7 +8,9 @@ use kennel::launch::Launch;
 use kennel::paths::{expand_home, tilde};
 use kennel::provider::Provider;
 
-use super::controls::{TOOLTIP_DELAY, Tone, icon, keycap, popover_surface, progress, tooltip};
+use super::controls::{
+    TOOLTIP_DELAY, Tone, action_tooltip, icon, keycap, popover_surface, progress,
+};
 use super::menu::Leaving;
 use super::style::{H_MENU_ITEM, R_SM, S2, S4, S6, S8, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
@@ -16,6 +18,7 @@ use super::workspace::{Overlay, Workspace};
 use crate::actions::{OVERLAY, ShowUsage};
 use crate::app::Tab;
 use crate::doorbell;
+use crate::keys;
 use crate::procs;
 use crate::statusline;
 use crate::usage::{self, Limit, Limits, Report};
@@ -365,7 +368,7 @@ impl Workspace {
             .typ(Type::Body)
             .text_color(t.text_primary)
             .child(div().flex_1().child("sleep idle tabs"))
-            .child(keycap("alt+shift+z", t))
+            .child(keycap(&keys::key("sleep-idle"), t))
             .when(live, |el| {
                 el.cursor_pointer()
                     .hover(move |s| s.bg(hover))
@@ -414,7 +417,7 @@ impl Workspace {
                 el.cursor_pointer()
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(pressed))
-                    .tooltip(tooltip("go to a tab", Some("ctrl+shift+k")))
+                    .tooltip(action_tooltip("go to a tab", "quick-switch"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_overlay(window, cx);

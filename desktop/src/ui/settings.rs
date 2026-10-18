@@ -24,6 +24,7 @@ use super::swatch::mini_window;
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::assets;
+use crate::keys;
 use crate::prefs::{
     AccentChoice, FONT_MAX, FONT_MIN, Prefs, SleepAfter, THEME_DARK, THEME_LIGHT, ThemeChoice,
 };
@@ -136,7 +137,8 @@ enum Setting {
 }
 
 // One line of the page: where it lives, what it says, and the other words
-// someone might search it by.
+// someone might search it by. A key in the words is written {id}, by its
+// id in keys.rs, so it reads as the key you have now.
 struct Entry {
     setting: Setting,
     section: Section,
@@ -164,7 +166,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::FontSize,
         section: Section::Appearance,
         label: "terminal font size",
-        description: "ctrl+= bigger, ctrl+- smaller, ctrl+0 resets",
+        description: "{zoom-in} bigger, {zoom-out} smaller, {zoom-reset} resets",
         keywords: "zoom text font size bigger smaller",
     },
     Entry {
@@ -186,20 +188,20 @@ const ENTRIES: &[Entry] = &[
         section: Section::Tabs,
         label: "new tabs run",
         description: "what the new tab dialog starts on",
-        keywords: "claude codex shell agent program default alt+n",
+        keywords: "claude codex shell agent program default {new-tab}",
     },
     Entry {
         setting: Setting::Sidebar,
         section: Section::Tabs,
         label: "show the sidebar",
-        description: "alt+s, or the button at its top",
+        description: "{toggle-sidebar}, or the button at its top",
         keywords: "sidebar hide panel",
     },
     Entry {
         setting: Setting::HideAsleep,
         section: Section::Tabs,
         label: "hide sleeping tabs",
-        description: "alt+shift+h. the tab you're on always shows",
+        description: "{hide-sleeping}. the tab you're on always shows",
         keywords: "asleep sidebar exited",
     },
     Entry {
@@ -207,7 +209,7 @@ const ENTRIES: &[Entry] = &[
         section: Section::Tabs,
         label: "ask before closing a running tab",
         description: "",
-        keywords: "confirm close alt+w",
+        keywords: "confirm close {close-tab}",
     },
     Entry {
         setting: Setting::SleepIdle,
@@ -248,7 +250,9 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::KeepRunning,
         section: Section::Background,
         label: "keep agents running when the window is closed",
-        description: "open kennel again to see them. quit from the tray or with ctrl+shift+q",
+        // Searched only: the row shows Workspace::how_to_quit, which knows
+        // whether there is a tray.
+        description: "open kennel again to see them. quit from the tray or with {quit}",
         keywords: "close window quit background tray sidebar",
     },
     Entry {
@@ -276,7 +280,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::ClaudeUsage,
         section: Section::Background,
         label: "show claude usage",
-        description: "alt+l. claude tabs started from now on tell kennel through its status line",
+        description: "{show-usage}. claude tabs started from now on tell kennel through its status line",
         keywords: "limits usage status line cost context",
     },
     Entry {
@@ -299,7 +303,11 @@ impl Entry {
     fn matches(&self, query: &str) -> bool {
         [self.label, self.description, self.keywords]
             .iter()
-            .any(|text| text.contains(query))
+            .any(|text| keys::fill(text).contains(query))
+    }
+
+    fn description(&self) -> String {
+        keys::fill(self.description)
     }
 }
 
@@ -1149,8 +1157,8 @@ impl Workspace {
                         // Whether there is a tray to quit from is only known
                         // while kennel runs.
                         let description = match setting {
-                            Setting::KeepRunning => self.how_to_quit(),
-                            _ => entry.description,
+                            Setting::KeepRunning => self.how_to_quit().to_string(),
+                            _ => entry.description(),
                         };
                         blocks.push(
                             setting_row(entry.label, description, control, first, t)

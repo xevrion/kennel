@@ -10,6 +10,7 @@ use super::tab_row::Renaming;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::*;
 use crate::app::Confirm;
+use crate::keys;
 use crate::prefs::{FONT_DEFAULT, FONT_MAX, FONT_MIN};
 
 // Rows moved by pageup and pagedown in the palette.
@@ -191,8 +192,8 @@ impl Workspace {
             return;
         }
         if self.kennel.closed.is_empty() {
-            let text = "nothing closed to reopen. alt+n opens a new tab";
-            self.toast(text.into(), false, cx);
+            let text = keys::with_key("nothing closed to reopen", "new-tab", "opens a new tab");
+            self.toast(text, false, cx);
             return;
         }
         self.reopen_closed(0, window, cx);
@@ -421,11 +422,11 @@ impl Workspace {
         self.save_prefs();
         if say {
             let text = if hide {
-                "sleeping tabs hidden. alt+shift+h shows them"
+                keys::with_key("sleeping tabs hidden", "hide-sleeping", "shows them")
             } else {
-                "sleeping tabs shown"
+                "sleeping tabs shown".to_string()
             };
-            self.toast(text.into(), false, cx);
+            self.toast(text, false, cx);
         }
         cx.notify();
     }

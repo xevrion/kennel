@@ -41,7 +41,7 @@ impl Keys {
                 (Some(a), Some(b)) => vec![format!("{a} then {b}")],
                 _ => Vec::new(),
             },
-            Keys::Numbers => numbers(),
+            Keys::Numbers => keys::tab_numbers(),
             Keys::Fixed(keys) => keys.iter().map(|key| key.to_string()).collect(),
         }
     }
@@ -53,28 +53,6 @@ impl Keys {
             Keys::Every(id) | Keys::Then(id, _) => Some(id),
             Keys::Numbers | Keys::Fixed(_) => None,
         }
-    }
-}
-
-// ctrl+1–9 while the nine keys go together, as they do unless keys.json
-// pulls them apart; then each one that is left.
-fn numbers() -> Vec<String> {
-    let mains: Vec<Option<String>> = (1..=9)
-        .map(|n| keys::first(&format!("select-tab-{n}")))
-        .collect();
-    let together = mains[0]
-        .as_deref()
-        .and_then(|one| one.strip_suffix('1'))
-        .filter(|prefix| {
-            mains
-                .iter()
-                .zip(1..)
-                .all(|(main, n)| main.as_deref() == Some(format!("{prefix}{n}").as_str()))
-        })
-        .map(|prefix| format!("{prefix}1–9"));
-    match together {
-        Some(range) => vec![range],
-        None => mains.into_iter().flatten().collect(),
     }
 }
 

@@ -25,6 +25,7 @@ use super::style::{
 use super::theme::{self, Elevation, MONO, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::app::Kennel;
+use crate::keys;
 use crate::procs;
 
 // Rows the folder list shows at once, and how many recent folders it offers.
@@ -978,9 +979,9 @@ fn worktree_section(
         })
         .child(div().flex_1().child("in a new worktree"))
         .child(if usable {
-            keycap("alt+b", t)
+            keycap(&keys::key("toggle-worktree"), t)
         } else {
-            keycap_disabled("alt+b", t)
+            keycap_disabled(&keys::key("toggle-worktree"), t)
         })
         .child(
             switch("worktree-switch", on, knob, t)

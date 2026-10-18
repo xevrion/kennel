@@ -15,6 +15,7 @@ use super::workspace::Workspace;
 use crate::app::{Reopened, Run, Status};
 use crate::attention::What;
 use crate::doorbell::Open;
+use crate::keys;
 use crate::notify::{self, Heard, News};
 use crate::terminal::{TerminalEvent, TerminalView};
 
@@ -274,7 +275,8 @@ impl Workspace {
                     at: closed.at,
                     cwd: closed.tab.cwd.clone(),
                 });
-                let text = format!("closed {}. ctrl+shift+t reopens it", fit(&tab.name(), 24));
+                let closed = format!("closed {}", fit(&tab.name(), 24));
+                let text = keys::with_key(&closed, "reopen-tab", "reopens it");
                 self.notice(Note::Done, text, undo, cx);
             }
             // ctrl+shift+t still works until kennel quits.

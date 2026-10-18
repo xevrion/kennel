@@ -12,6 +12,7 @@ use super::style::{S2, S4, S6, S8, S16, S20, S24, Type, TypeExt};
 use super::theme::{self, MONO, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::ENV;
+use crate::keys;
 
 // Adding your own agent from the settings page: tab moves between the
 // fields, enter adds it, esc goes back to the settings.
@@ -288,7 +289,8 @@ impl Workspace {
                             ),
                         )
                         .child(
-                            key_button("env-save", "save", "ctrl+s", Kind::Primary, &t).on_click(
+                            key_button("env-save", "save", &keys::key("env-save"), Kind::Primary, &t)
+                                .on_click(
                                 cx.listener(|this, _, window, cx| {
                                     if let Some(Overlay::Env(form)) = this.overlay.take() {
                                         this.submit_env(form, window, cx);
