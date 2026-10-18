@@ -48,7 +48,9 @@ pub const FOOTER: Pixels = px(44.);
 // The jump field says "jump to a tab" from the first width on and just
 // "jump" under it, so its keys still fit at the default width (with 5 px
 // to spare). Under that there is no room for the keys either, and they
-// move to its tooltip so the words never get cut.
+// move to its tooltip so the words never get cut. The quit button takes
+// QUIT_ROOM from these; the field then drops its word before its keys, so
+// the default width still shows them.
 const JUMP_WORDS_FROM: Pixels = px(310.);
 const JUMP_KEYS_FROM: Pixels = DEFAULT_WIDTH;
 // The quit button's hit area, which the footer adds without a tray.
@@ -950,9 +952,15 @@ impl Workspace {
         let quit = (!self.tray).then(|| quit_button(t, cx));
         let width = self.sidebar.width - if quit.is_some() { QUIT_ROOM } else { px(0.) };
         let jump_key = keys::key("quick-switch");
-        let with_keys = width >= JUMP_KEYS_FROM && !jump_key.is_empty();
+        // With the quit button in, the field gives up its word before its
+        // keys, so the default width still shows the jump key.
+        let keys_alone =
+            quit.is_some() && self.sidebar.width >= JUMP_KEYS_FROM && !jump_key.is_empty();
+        let with_keys = (width >= JUMP_KEYS_FROM && !jump_key.is_empty()) || keys_alone;
         let label = if width >= JUMP_WORDS_FROM {
             "jump to a tab"
+        } else if width < JUMP_KEYS_FROM && keys_alone {
+            ""
         } else {
             "jump"
         };
@@ -975,7 +983,7 @@ impl Workspace {
             .hover(move |s| s.bg(hover).border_color(edge))
             .active(move |s| s.bg(pressed))
             // Only while the field cannot say it all itself.
-            .when(!with_keys, |el| {
+            .when(!with_keys || label.is_empty(), |el| {
                 el.tooltip(action_tooltip("jump to a tab", "quick-switch"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
             })
@@ -1079,6 +1087,10 @@ impl Workspace {
 
 // Quitting for good, for when no panel shows the tray. It asks first while
 // tabs run, as the quit key does, which its tooltip names as settings does.
+// With a tray, quit lives in its menu instead: the footer is short of room,
+// and a button there would take the jump field's keys at the default width.
+// A visible quit everywhere means the tray menu where there is a tray, and
+// this button where there is none.
 fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
     icon_button("footer-quit", assets::POWER, t)
         .tooltip(last_key_tooltip("quit kennel", "quit"))

@@ -159,3 +159,7 @@ plays motion ten times slower so a screenshot can catch it halfway.
   (`desktop/assets/fonts`).
 - alacritty_terminal hangs when a grid holding a wide character is resized
   to one column; `src/term.rs` clamps grids to at least two.
+- The word "tray" is written out by hand in `desktop/src/notify.rs`
+  (`still_running`) and `ui/workspace.rs` (`how_to_quit`); the quit key
+  there comes from `keys::last("quit")`. On macOS the tray is the menu bar,
+  so change both together when it lands.
