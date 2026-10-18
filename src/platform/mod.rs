@@ -78,6 +78,11 @@ pub use imp::{INHERITED_EXTRA, INHERITED_PREFIXES_EXTRA};
 // transcript recorded.
 pub use imp::{canonical, same_path};
 
+// The same question as `same_path` for two paths already canonical (a tab's
+// folder, a transcript's), by their text alone: no file system call, so it
+// is cheap enough for counting matches while the UI draws.
+pub use imp::same_folder_text;
+
 // The characters that separate a path's parts in what people type and see:
 // the first is the one kennel writes, and any of them is read as one.
 pub use imp::SEPARATORS;

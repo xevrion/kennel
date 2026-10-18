@@ -40,3 +40,7 @@ pub fn default_shell() -> (String, Vec<String>) {
 pub fn same_path(a: &Path, b: &Path) -> bool {
     super::same_text(&canonical(a), &canonical(b), false)
 }
+
+pub fn same_folder_text(a: &Path, b: &Path) -> bool {
+    super::same_text(a, b, false)
+}

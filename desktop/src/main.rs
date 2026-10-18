@@ -161,7 +161,7 @@ fn main() -> ExitCode {
         eprintln!("kennel-desktop: {} is not a folder", default_dir.display());
         return ExitCode::FAILURE;
     }
-    let default_dir = default_dir.canonicalize().unwrap_or(default_dir);
+    let default_dir = kennel::platform::canonical(&default_dir);
     let open = Open {
         dir: default_dir.clone(),
         provider: args.provider,

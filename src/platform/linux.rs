@@ -35,6 +35,10 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     canonical(a) == canonical(b)
 }
 
+pub fn same_folder_text(a: &Path, b: &Path) -> bool {
+    a == b
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;

@@ -691,7 +691,9 @@ impl Workspace {
             .sessions
             .as_deref()?
             .iter()
-            .filter(|s| s.provider == spec.provider && s.cwd == spec.cwd)
+            .filter(|s| {
+                s.provider == spec.provider && kennel::platform::same_folder_text(&s.cwd, &spec.cwd)
+            })
             .filter(|s| spec.session.as_deref() != Some(s.id.as_str()))
             .count();
         (count > 0).then(|| Tip {

@@ -79,6 +79,10 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     super::same_text(&canonical(a), &canonical(b), true)
 }
 
+pub fn same_folder_text(a: &Path, b: &Path) -> bool {
+    super::same_text(a, b, true)
+}
+
 pub fn file_name(text: &str) -> String {
     super::windows_file_name(text)
 }
