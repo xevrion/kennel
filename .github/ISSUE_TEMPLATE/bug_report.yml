@@ -49,25 +49,35 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true
+
   - type: input
     id: distro
     attributes:
-      label: Distribution
-      placeholder: Fedora 43, Ubuntu 24.04, Arch
+      label: System version
+      placeholder: Fedora 43, Ubuntu 24.04, Arch, macOS 26, Windows 11
     validations:
       required: true
 
   - type: dropdown
     id: session
     attributes:
-      label: X11 or Wayland
+      label: X11 or Wayland (Linux only)
       description: '`echo $XDG_SESSION_TYPE` prints it.'
       options:
         - Wayland
         - X11
         - Not sure
-    validations:
-      required: true
+        - Not on Linux
 
   - type: input
     id: desktop

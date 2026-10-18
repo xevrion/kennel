@@ -84,7 +84,23 @@ the machine `run.bat` set up.
   list (`alt+/`).
 - If `Cargo.lock` changed, `scripts/licenses.sh` has regenerated
   `THIRD_PARTY_LICENSES.md` and `THIRD_PARTY_NOTICES.txt`.
+- A change people will notice has a line under "Unreleased" in
+  [CHANGELOG.md](CHANGELOG.md), written for someone using kennel, not
+  someone reading the code.
 - Comments say why, in plain words. Commit messages are one line.
+
+## Using AI tools
+
+kennel is built with coding agents, inside kennel, so they are welcome
+here. Two things are asked of you either way:
+
+- **You understand every line you submit.** If you can't explain what a
+  change does and how it fits the code around it, it isn't ready.
+- **You ran it.** Tests passing is the start: open the app and use the
+  thing you changed. Say in the pull request which agent you used, if any.
+
+Issues and comments should be in your own words, short and to the point.
+A pasted wall of generated text takes longer to read than to write.
 
 ## Contributor agreement
 

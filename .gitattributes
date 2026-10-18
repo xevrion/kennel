@@ -1,0 +1,14 @@
+# LF everywhere, so a checkout on Windows builds the same as on Linux.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+*.png binary
+*.ico binary
+*.ttf binary
+
+# Generated files stay out of diffs and GitHub's language bar.
+Cargo.lock linguist-generated
+THIRD_PARTY_LICENSES.md linguist-generated
+THIRD_PARTY_NOTICES.txt linguist-generated

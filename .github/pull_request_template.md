@@ -27,7 +27,10 @@ From [CONTRIBUTING.md](https://github.com/xevrion/kennel/blob/main/CONTRIBUTING.
 - [ ] Nothing new writes to `~/.claude`, `~/.codex` or another tool's config, reads a login
       token, or opens a network connection
 - [ ] `desktop/README.md` and the in-app key list (`alt+/`) cover anything you can see or press
+- [ ] A change people will notice has a line under "Unreleased" in `CHANGELOG.md`
 - [ ] Comments say why, in plain words, and commit messages are one line
+- [ ] If an agent helped, I understand every line, ran the change myself, and say which agent
+      here
 - [ ] Screenshot attached, if anything visual changed
 
 ## Contributor agreement

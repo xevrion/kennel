@@ -1,0 +1,22 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas start here, before they become a feature request. kennel stays small on
+        purpose, so please read
+        [What kennel is not](https://github.com/xevrion/kennel/blob/main/TODO.md#what-kennel-is-not)
+        first.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What gets in your way
+      description: What do you do every day that kennel could make easier?
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like
+      description: How it could work. A key, a menu item, a setting?

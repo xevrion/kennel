@@ -1,0 +1,48 @@
+# Privacy
+
+kennel collects nothing about you. Its own code opens no network connections, sends no
+telemetry or crash reports, and has no account to sign in to. Nothing about your machine,
+your sessions or how you use kennel leaves your computer because of kennel.
+
+The agents in your tabs are another matter: `claude`, `codex` and any other CLI you run talk
+to their own servers exactly as they do in any terminal. Their privacy policies cover that.
+
+## What kennel keeps
+
+Everything kennel stores is in one folder on your machine:
+
+| system | folder |
+|---|---|
+| Linux | `~/.local/state/kennel` (or `$XDG_STATE_HOME/kennel`) |
+| macOS | `~/Library/Application Support/kennel` |
+| Windows | `%LOCALAPPDATA%\kennel` |
+
+`KENNEL_STATE_DIR` moves it anywhere else. In it:
+
+- `tabs.json`: each tab's name, folder, program, session id, note, and the last screen a
+  sleeping tab showed, so you can see what it was doing.
+- `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.
+- `desktop.json` and `keys.json`: your settings and your own keys.
+- `agents.json`: agent CLIs you added yourself.
+- A lock file and a socket (a named pipe on Windows) so a second kennel finds the first.
+
+Delete the folder and kennel starts fresh. Closing a tab never deletes a transcript: those
+belong to Claude and Codex.
+
+## What kennel reads
+
+- **Your session transcripts**, from where Claude and Codex keep them (`~/.claude/projects`,
+  `~/.codex/sessions`), to list your sessions in `alt+g` and to search inside them. The search
+  index lives in memory only and is never written to disk.
+- **Claude's own settings files**, read only, to find and run your status line command (see
+  "Usage limits" in the [full guide](desktop/README.md)), and the one usage entry Claude Code
+  caches in `.claude.json`.
+- **What the CLIs report in the terminal**, the escape sequences that say whether an agent is
+  working or waiting on you.
+
+kennel never writes to `~/.claude`, `~/.codex` or any other tool's files, never installs
+hooks or plugins, and never reads your Claude or Codex login.
+
+## Questions
+
+Open an issue, or for anything sensitive, see [SECURITY.md](SECURITY.md).

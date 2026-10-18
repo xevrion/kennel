@@ -136,7 +136,9 @@ there says so and exits.
   sizes from `style.rs`, and shared pieces from `controls.rs`. Every theme
   must stay readable; `theme.rs` tests contrast for all of them.
 - **Document what users can see.** A new key or visible feature goes in
-  `desktop/README.md` and in the in-app key sheet (`desktop/src/ui/help.rs`).
+  `desktop/README.md`, in the in-app key sheet (`desktop/src/ui/help.rs`),
+  and as a line under "Unreleased" in `CHANGELOG.md`. Anything new kennel
+  stores or reads goes in `PRIVACY.md`.
   A key kennel binds that people may want elsewhere is an entry in
   `desktop/src/keys.rs`, with an id and its default keys on every system,
   and the UI shows it with `keys::first("id")` (or `{id}` in text passed

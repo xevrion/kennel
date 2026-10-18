@@ -179,7 +179,8 @@ Every key is in the app (`alt+/`) and in the [full guide](desktop/README.md).
 - **No login token.** kennel never reads or sends your Claude or Codex credentials. Usage limits
   come from Claude's status line and `codex app-server`, the same way the CLIs show them.
 - **No network.** kennel's own code opens no network connections and sends no telemetry. The
-  agents in your tabs talk to their servers, as they do anywhere.
+  agents in your tabs talk to their servers, as they do anywhere. [PRIVACY.md](PRIVACY.md)
+  lists everything kennel keeps and reads.
 - **No custom chat UI.** It runs the real CLI and passes the bytes through, so every Claude Code
   and Codex feature works on day one.
 
@@ -228,7 +229,7 @@ Always build from `desktop/`, where `rust-toolchain.toml` picks the Rust version
 Bug reports, fixes and small features are welcome. kennel stays small on purpose, so open an
 issue before a bigger change. See [CONTRIBUTING.md](CONTRIBUTING.md) for the build, the
 checks, and the contributor agreement, and [SECURITY.md](SECURITY.md) to report a security
-problem privately.
+problem privately. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Built with
 

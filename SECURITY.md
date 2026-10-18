@@ -1,9 +1,10 @@
 # Security
 
-kennel runs your agent CLIs in terminals on your own machine. It keeps its state in
-`~/.local/state/kennel` (or `$KENNEL_STATE_DIR`), talks to its own running copy over a unix socket
-in that folder, and sends desktop notifications over D-Bus. It does not read login tokens, does not
-write to `~/.claude` or `~/.codex`, and its own code opens no network connections.
+kennel runs your agent CLIs in terminals on your own machine. It keeps its state in one folder
+(`~/.local/state/kennel` on Linux, see [PRIVACY.md](PRIVACY.md) for the others), talks to its own
+running copy over a socket in that folder (a named pipe on Windows), and sends desktop
+notifications through the system. It does not read login tokens, does not write to `~/.claude`
+or `~/.codex`, and its own code opens no network connections.
 
 That limits the blast radius of most issues, but not all of them. If you find something that could
 harm a user, for example a crafted session file or link that runs a command when kennel opens it,
