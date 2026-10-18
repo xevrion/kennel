@@ -10,9 +10,24 @@
 //! What stays the same everywhere (searching a PATH, the XDG rules, which
 //! shell a variable names) is written here as plain functions that take their
 //! inputs as arguments, so the tests for every system run on any of them.
+//! The same goes for the rules only one system follows (PATHEXT, the names
+//! Windows refuses for a file, comparing paths without case): they live here
+//! too, and that system's file calls them.
+//!
+//! | | Linux | macOS | Windows |
+//! |---|---|---|---|
+//! | state folder | `$XDG_STATE_HOME/kennel`, `~/.local/state/kennel` | `~/Library/Application Support/kennel` | `%LOCALAPPDATA%\kennel` |
+//! | shell tab | `$SHELL`, else `/bin/sh` | `$SHELL`, else `/bin/zsh`, as a login shell | PowerShell 7, else Windows PowerShell, else `%ComSpec%` |
+//! | a program | on PATH with an exec bit | the same | on PATH with an extension from PATHEXT |
+//! | comparing paths | as they are | without case | without case, either slash, no `\\?\` |
+//! | the TUI | runs | runs | does not; kennel-desktop does |
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+
+// What Linux and macOS share, used only by those two.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod unix;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -31,8 +46,8 @@ use windows as imp;
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 compile_error!(
-    "kennel runs on Linux so far, with macOS and Windows on the way. A port means adding a \
-     file next to linux.rs that provides the same items."
+    "kennel's core library builds for Linux, macOS and Windows. A port to another system \
+     means adding a file next to linux.rs that provides the same items."
 );
 
 // Where the user's files are, and where kennel keeps its own: tabs.json, the
@@ -54,15 +69,191 @@ pub use imp::{find_program, is_program, names_a_path};
 // tab, on top of the ones every system shares (see launch.rs).
 pub use imp::{INHERITED_EXTRA, INHERITED_PREFIXES_EXTRA};
 
+// Paths as the system resolves and compares them. `canonical` follows links
+// and `..` the way the system does, or gives the path back unchanged when it
+// can't (it is gone, say); on Windows it leaves out the `\\?\` that std puts
+// in front, which no program prints. `same_path` says whether two paths
+// name the same folder by that canonical form: case counts on Linux only,
+// and Windows takes either slash. For a tab's folder against the one a
+// transcript recorded.
+pub use imp::{canonical, same_path};
+
+// The characters that separate a path's parts in what people type and see:
+// the first is the one kennel writes, and any of them is read as one.
+pub use imp::SEPARATORS;
+
+// Whether a backslash in a command line keeps the next character as it is,
+// as in a unix shell. On Windows it is part of a path (`C:\tools\x.exe`), as
+// cmd and PowerShell read it.
+pub use imp::BACKSLASH_ESCAPES;
+
+// A file or folder name made from `text`, a branch name say, that the system
+// accepts: unchanged on Linux and macOS, while Windows refuses some
+// characters and a few device names.
+pub use imp::file_name;
+
+// Keeps a console program kennel runs in the background (git, say) from
+// opening a console window of its own, which a Windows program without one
+// gets. Nothing to do elsewhere.
+pub use imp::hide_console;
+
+// Why the TUI can't run here, or None where it does. Where it runs,
+// `stdin_ready` waits up to a timeout for the terminal to send something.
+pub use imp::{NO_TUI, stdin_ready};
+
+// Files only their owner may read, such as the screens kept of closed tabs:
+// `private` sets up a folder and a file to be made that way. On Windows a
+// user's own folders are private already.
+pub use imp::private;
+
+// For tests: whether a file was made private, and a link to a folder.
+#[cfg(test)]
+pub(crate) use imp::{is_private, symlink_dir};
+
 // The XDG base directory rule for the state folder: an absolute
 // XDG_STATE_HOME, else `.local/state` in the home folder. The spec calls a
 // relative XDG_STATE_HOME invalid, to be ignored.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn xdg_state_dir(xdg: Option<OsString>, home: Option<OsString>) -> PathBuf {
     if let Some(xdg) = xdg.map(PathBuf::from).filter(|d| d.is_absolute()) {
         return xdg.join("kennel");
     }
     let home = home.map(PathBuf::from).unwrap_or_default();
     home.join(".local/state/kennel")
+}
+
+// macOS keeps an app's own files in Application Support. Someone who set
+// XDG_STATE_HOME on a Mac asked for it by name, so it still wins there.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn mac_state_dir(xdg: Option<OsString>, home: Option<OsString>) -> PathBuf {
+    if let Some(xdg) = xdg.map(PathBuf::from).filter(|d| d.is_absolute()) {
+        return xdg.join("kennel");
+    }
+    let home = home.map(PathBuf::from).unwrap_or_default();
+    home.join("Library/Application Support/kennel")
+}
+
+// %LOCALAPPDATA%, which roaming profiles leave on the machine: tabs.json
+// names folders on this machine, so it must not follow the user to another.
+// Without the variable, the folder it names on every Windows since Vista.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_state_dir(local: Option<OsString>, home: &Path) -> PathBuf {
+    match local.map(PathBuf::from).filter(|d| d.is_absolute()) {
+        Some(local) => local.join("kennel"),
+        None => home.join("AppData").join("Local").join("kennel"),
+    }
+}
+
+// The shell a Windows shell tab runs: PowerShell 7 when it is installed,
+// else the Windows PowerShell every Windows has, else what %ComSpec% names
+// (cmd.exe). Found programs come back as full paths, so nothing has to look
+// them up again.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_shell(
+    find: impl Fn(&str) -> Option<PathBuf>,
+    comspec: Option<String>,
+) -> String {
+    ["pwsh", "powershell"]
+        .into_iter()
+        .find_map(find)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|| shell_or(comspec, "cmd.exe"))
+}
+
+// What PATHEXT holds when it is not set: the extensions of the programs
+// cmd.exe starts on its own.
+const PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
+
+// PATHEXT's extensions in its order, lower case, each with its dot.
+fn extensions(pathext: Option<&OsStr>) -> Vec<String> {
+    let pathext = pathext
+        .and_then(OsStr::to_str)
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or(PATHEXT);
+    pathext
+        .split(';')
+        .map(|ext| ext.trim().to_ascii_lowercase())
+        .filter(|ext| ext.len() > 1 && ext.starts_with('.'))
+        .collect()
+}
+
+// Whether a file name ends in one of PATHEXT's extensions, whatever its case.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn has_pathext(name: &str, pathext: Option<&OsStr>) -> bool {
+    let name = name.to_ascii_lowercase();
+    extensions(pathext)
+        .iter()
+        .any(|ext| name.len() > ext.len() && name.ends_with(ext.as_str()))
+}
+
+// The file names Windows tries for a bare program name, in order: the name
+// as it is when it already ends in one of PATHEXT's extensions, else the
+// name with each of them. Never the name alone: npm puts an extension-less
+// sh script called `claude` next to `claude.cmd`, and CreateProcess can't
+// start it, so finding it first would make claude look broken.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn pathext_names(name: &str, pathext: Option<&OsStr>) -> Vec<String> {
+    if has_pathext(name, pathext) {
+        return vec![name.to_string()];
+    }
+    extensions(pathext)
+        .iter()
+        .map(|ext| format!("{name}{ext}"))
+        .collect()
+}
+
+// Whether Windows reads a program name as a path: a slash of either kind, or
+// a drive (`C:x`).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_names_a_path(program: &str) -> bool {
+    program.contains(['/', '\\', ':'])
+}
+
+// Two paths as the same text, for systems whose file names ignore case
+// (macOS by default, Windows always). `backslash` reads `\` and `/` as one
+// separator, as Windows does. A separator at the end means nothing.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) fn same_text(a: &Path, b: &Path, backslash: bool) -> bool {
+    let key = |path: &Path| {
+        let mut text = path.to_string_lossy().into_owned();
+        if backslash {
+            text = text.replace('\\', "/");
+        }
+        let text = text.trim_end_matches('/');
+        text.to_lowercase()
+    };
+    key(a) == key(b)
+}
+
+// Names Windows keeps for devices: a file called `con` or `nul.txt` can't
+// be made.
+const DEVICES: [&str; 22] = [
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
+
+// A name Windows accepts for a file: its forbidden characters become `-`, a
+// device name gets a `-` after it, and a dot or space at the end (which
+// Windows drops without a word) goes.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_file_name(text: &str) -> String {
+    let name: String = text
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '-',
+            c if c.is_control() => '-',
+            c => c,
+        })
+        .collect();
+    let name = name.trim_end_matches(['.', ' ']);
+    let stem = name.split('.').next().unwrap_or_default();
+    if DEVICES.contains(&stem.to_ascii_lowercase().as_str()) {
+        return format!("{stem}-{}", &name[stem.len()..]);
+    }
+    if name.is_empty() {
+        return "-".into();
+    }
+    name.to_string()
 }
 
 // The shell a variable like $SHELL names, or `fallback` when it is unset or
@@ -136,5 +327,156 @@ mod tests {
         );
         assert_eq!(search_path(&["nope"], path, runnable), None);
         assert_eq!(search_path(&["tool"], None, runnable), None);
+    }
+
+    #[test]
+    fn mac_state_lives_in_application_support() {
+        assert_eq!(
+            mac_state_dir(None, os("/Users/me")),
+            PathBuf::from("/Users/me/Library/Application Support/kennel")
+        );
+        assert_eq!(
+            mac_state_dir(os("rel"), os("/Users/me")),
+            PathBuf::from("/Users/me/Library/Application Support/kennel")
+        );
+        assert_eq!(
+            mac_state_dir(os("/x"), os("/Users/me")),
+            PathBuf::from("/x/kennel")
+        );
+    }
+
+    #[test]
+    fn windows_state_lives_in_local_app_data() {
+        // Built with this system's separator, so the test runs anywhere.
+        let home = Path::new("/home/me");
+        assert_eq!(
+            windows_state_dir(os("/local"), home),
+            PathBuf::from("/local/kennel")
+        );
+        assert_eq!(
+            windows_state_dir(None, home),
+            home.join("AppData").join("Local").join("kennel")
+        );
+        assert_eq!(
+            windows_state_dir(os(""), home),
+            home.join("AppData").join("Local").join("kennel")
+        );
+    }
+
+    #[test]
+    fn windows_shell_prefers_powershell_7() {
+        let installed = |names: &'static [&'static str]| {
+            move |name: &str| {
+                names
+                    .contains(&name)
+                    .then(|| PathBuf::from(format!("/{name}.exe")))
+            }
+        };
+        let comspec = || Some(r"C:\Windows\system32\cmd.exe".to_string());
+        assert_eq!(
+            windows_shell(installed(&["pwsh", "powershell"]), comspec()),
+            "/pwsh.exe"
+        );
+        assert_eq!(
+            windows_shell(installed(&["powershell"]), comspec()),
+            "/powershell.exe"
+        );
+        assert_eq!(
+            windows_shell(installed(&[]), comspec()),
+            r"C:\Windows\system32\cmd.exe"
+        );
+        assert_eq!(windows_shell(installed(&[]), None), "cmd.exe");
+    }
+
+    #[test]
+    fn pathext_never_tries_the_bare_name() {
+        assert_eq!(
+            pathext_names("claude", None),
+            ["claude.com", "claude.exe", "claude.bat", "claude.cmd"]
+        );
+        let pathext = OsString::from(".EXE;.CMD;;.PS1;bad");
+        let pathext = Some(pathext.as_os_str());
+        assert_eq!(
+            pathext_names("codex", pathext),
+            ["codex.exe", "codex.cmd", "codex.ps1"]
+        );
+        // A name that has its extension already is tried as it is.
+        assert_eq!(pathext_names("claude.CMD", pathext), ["claude.CMD"]);
+        // Any other dot is part of the name.
+        assert_eq!(
+            pathext_names("python3.12", pathext),
+            ["python3.12.exe", "python3.12.cmd", "python3.12.ps1"]
+        );
+        assert!(has_pathext("Tool.Exe", None));
+        assert!(!has_pathext(".exe", None));
+        assert!(!has_pathext("claude", None));
+    }
+
+    #[test]
+    fn the_npm_shim_is_skipped_for_its_cmd() {
+        // npm's install folder, then the native installer's: the shim and its
+        // .cmd come first on PATH, and the .cmd is what runs.
+        let listing = [
+            "/npm/claude",
+            "/npm/claude.cmd",
+            "/npm/codex",
+            "/npm/codex.cmd",
+            "/bin/claude.exe",
+            "/bin/git.exe",
+        ];
+        let runnable = |p: &Path| listing.iter().any(|l| Path::new(l) == p);
+        let path = std::env::join_paths(["/npm", "/bin"]).unwrap();
+        let path = Some(path.as_os_str());
+        let search = |name: &str| {
+            let names = pathext_names(name, None);
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            search_path(&names, path, runnable)
+        };
+        assert_eq!(search("claude"), Some(PathBuf::from("/npm/claude.cmd")));
+        assert_eq!(search("codex"), Some(PathBuf::from("/npm/codex.cmd")));
+        assert_eq!(search("git"), Some(PathBuf::from("/bin/git.exe")));
+        assert_eq!(search("claude.exe"), Some(PathBuf::from("/bin/claude.exe")));
+        assert_eq!(search("nope"), None);
+    }
+
+    #[test]
+    fn windows_paths_name_a_path_by_either_slash_or_a_drive() {
+        assert!(windows_names_a_path(r"C:\tools\aider.exe"));
+        assert!(windows_names_a_path("C:aider.exe"));
+        assert!(windows_names_a_path(r"tools\aider"));
+        assert!(windows_names_a_path("./aider"));
+        assert!(!windows_names_a_path("aider"));
+        assert!(!windows_names_a_path("aider.exe"));
+    }
+
+    #[test]
+    fn paths_compare_without_case_and_either_slash() {
+        let p = Path::new;
+        assert!(same_text(
+            p(r"C:\Users\Me\Coding\api"),
+            p("c:/users/me/coding/api/"),
+            true
+        ));
+        assert!(!same_text(
+            p(r"C:\Users\Me\Coding\api"),
+            p(r"C:\Users\Me\Coding\app"),
+            true
+        ));
+        // macOS: case goes, but a backslash is a character in a name there.
+        assert!(same_text(p("/Users/Me/API"), p("/users/me/api"), false));
+        assert!(!same_text(p(r"/Users/a\b"), p("/Users/a/b"), false));
+    }
+
+    #[test]
+    fn windows_file_names_lose_what_windows_refuses() {
+        assert_eq!(windows_file_name("fix-login"), "fix-login");
+        assert_eq!(windows_file_name("fix/login"), "fix-login");
+        assert_eq!(windows_file_name(r#"a<b>c"d|e"#), "a-b-c-d-e");
+        assert_eq!(windows_file_name("con"), "con-");
+        assert_eq!(windows_file_name("NUL.txt"), "NUL-.txt");
+        assert_eq!(windows_file_name("lpt1"), "lpt1-");
+        assert_eq!(windows_file_name("console"), "console");
+        assert_eq!(windows_file_name("v1. "), "v1");
+        assert_eq!(windows_file_name(". "), "-");
     }
 }
