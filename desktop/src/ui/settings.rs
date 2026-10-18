@@ -248,8 +248,8 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::KeepRunning,
         section: Section::Background,
         label: "keep agents running when the window is closed",
-        description: "open kennel again to see them. alt+q quits",
-        keywords: "close window quit background",
+        description: "open kennel again to see them. quit from the tray or with ctrl+shift+q",
+        keywords: "close window quit background tray sidebar",
     },
     Entry {
         setting: Setting::Tray,
