@@ -7,7 +7,9 @@
 
 use std::env;
 use std::io::{IsTerminal, Read};
-use std::process::{Command, Stdio};
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -25,9 +27,14 @@ pub fn adopt_login_environment() {
     if std::io::stdin().is_terminal() {
         return;
     }
+    // Finder and the Dock start apps in /, where a first new tab would
+    // land; a launcher on Linux starts them in the home folder.
+    if env::current_dir().is_ok_and(|dir| dir == Path::new("/")) {
+        let _ = env::set_current_dir(kennel::platform::home_dir());
+    }
     for (name, value) in login_environment() {
-        // SAFETY: no other thread runs yet, but for the one reading the
-        // shell's output, which never reads the environment.
+        // SAFETY: no other thread runs: the one that read the shell's
+        // output has been joined.
         unsafe { env::set_var(name, value) };
     }
 }
@@ -38,23 +45,34 @@ fn login_environment() -> Vec<(String, String)> {
     // -i as well as -l: nvm, pyenv and the like add to PATH in .zshrc, which
     // only an interactive shell reads. The marker separates the variables
     // from anything those files print.
-    let child = Command::new(&shell)
+    let mut command = Command::new(&shell);
+    command
         .args(["-l", "-i", "-c"])
         .arg(format!("printf '%s' {marker}; /usr/bin/env -0"))
         .current_dir(kennel::platform::home_dir())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    let Ok(mut child) = child else {
+        .stderr(Stdio::null());
+    // A session of its own: no terminal for the interactive shell to take
+    // over, and one process group holding everything its startup files
+    // start, so giving up stops all of it.
+    // SAFETY: setsid is async-signal-safe and touches no memory.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let Ok(mut child) = command.spawn() else {
         return Vec::new();
     };
     let Some(mut stdout) = child.stdout.take() else {
+        stop_all(&mut child);
         return Vec::new();
     };
     // Read on a thread, so a shell that never ends can't hold kennel up.
     let (sender, output) = mpsc::channel();
-    thread::spawn(move || {
+    let reader = thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = stdout.read_to_end(&mut bytes);
         let _ = sender.send(bytes);
@@ -65,16 +83,32 @@ fn login_environment() -> Vec<(String, String)> {
             Ok(Some(_)) => break,
             Ok(None) if start.elapsed() < LIMIT => thread::sleep(Duration::from_millis(10)),
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop_all(&mut child);
                 return Vec::new();
             }
         }
     }
     // Something the shell started in the background may hold its output
-    // open; then the variables aren't worth waiting for.
+    // open; then the variables aren't worth waiting for, and that goes too.
     match output.recv_timeout(DRAIN) {
-        Ok(bytes) => crate::platform::login_variables(&bytes, &marker),
-        Err(_) => Vec::new(),
+        Ok(bytes) => {
+            // It has sent, so this returns at once.
+            let _ = reader.join();
+            crate::platform::login_variables(&bytes, &marker)
+        }
+        Err(_) => {
+            stop_all(&mut child);
+            Vec::new()
+        }
     }
+}
+
+// Kills the shell's process group, the shell and whatever it started that
+// is still there, and reaps the shell.
+fn stop_all(child: &mut Child) {
+    // SAFETY: a plain signal to the group setsid made, whose id is the
+    // shell's pid; the group lives on while any of it does.
+    unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+    let _ = child.kill();
+    let _ = child.wait();
 }

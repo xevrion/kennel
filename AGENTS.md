@@ -177,8 +177,9 @@ plays motion ten times slower so a screenshot can catch it halfway.
   terminal's grid, so each system's `fonts::MONO` ends with a family that
   system always has (Menlo, Consolas). Linux names only JetBrains Mono.
 - A Mac app opened from Finder or the Dock gets launchd's bare PATH, so
-  `main` copies the login shell's environment in
-  (`platform::env::adopt_login_environment`) before anything starts a
+  `main` copies the login shell's environment in, and leaves the `/` such
+  an app starts in for the home folder
+  (`platform::env::adopt_login_environment`), before anything starts a
   thread. Keep it first.
 - alacritty_terminal hangs when a grid holding a wide character is resized
   to one column; `src/term.rs` clamps grids to at least two.
