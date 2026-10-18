@@ -64,9 +64,12 @@ const FOLDER: f32 = 132.;
 const LENGTH_FROM: f32 = 520.;
 // Typing a word does not search inside per letter.
 const DEBOUNCE: Duration = Duration::from_millis(120);
-// A row in view reads its transcript only up to this size; a bigger one is
-// read once it is selected.
-const ROW_READ_CAP: u64 = 64 * 1024 * 1024;
+// A row in view reads its transcript only up to this size, since all it
+// shows is the length; a bigger one is read once it is selected.
+const ROW_READ_CAP: u64 = 16 * 1024 * 1024;
+// Sessions whose facts are kept in memory at most, the oldest read going
+// first.
+const SHELVED: usize = 1000;
 // What the detail pane lists before it says how many more.
 const FILES_SHOWN: usize = 8;
 const COMMANDS_SHOWN: usize = 6;
@@ -110,8 +113,18 @@ impl Line {
 // its path and the time it was written, and the view last picked.
 #[derive(Default)]
 pub struct Shelf {
-    known: HashMap<PathBuf, (SystemTime, Known)>,
+    known: HashMap<PathBuf, Shelved>,
+    // Counts what was put on the shelf, so the oldest can go first.
+    serial: u64,
     view: View,
+}
+
+struct Shelved {
+    modified: SystemTime,
+    known: Known,
+    // The session's folder was not there when its transcript was read.
+    folder_gone: bool,
+    serial: u64,
 }
 
 #[derive(Clone)]
@@ -124,11 +137,37 @@ enum Known {
 }
 
 impl Shelf {
+    fn put(&mut self, want: &Want, known: Known, folder_gone: bool) {
+        self.serial += 1;
+        let shelved = Shelved {
+            modified: want.modified,
+            known,
+            folder_gone,
+            serial: self.serial,
+        };
+        self.known.insert(want.path.clone(), shelved);
+        if self.known.len() > SHELVED {
+            let oldest = self
+                .known
+                .iter()
+                .min_by_key(|(_, s)| s.serial)
+                .map(|(path, _)| path.clone());
+            if let Some(path) = oldest {
+                self.known.remove(&path);
+            }
+        }
+    }
+
+    fn shelved(&self, s: &Session) -> Option<&Shelved> {
+        self.known.get(&s.path).filter(|e| e.modified == s.modified)
+    }
+
     fn get(&self, s: &Session) -> Option<&Known> {
-        self.known
-            .get(&s.path)
-            .filter(|(at, _)| *at == s.modified)
-            .map(|(_, known)| known)
+        self.shelved(s).map(|e| &e.known)
+    }
+
+    fn folder_gone(&self, s: &Session) -> bool {
+        self.shelved(s).is_some_and(|e| e.folder_gone)
     }
 
     fn facts(&self, s: &Session) -> Option<&Facts> {
@@ -154,6 +193,7 @@ impl Shelf {
 struct Want {
     provider: Provider,
     path: PathBuf,
+    cwd: PathBuf,
     modified: SystemTime,
     row: bool,
 }
@@ -163,31 +203,53 @@ impl Want {
         Want {
             provider: s.provider,
             path: s.path.clone(),
+            cwd: s.cwd.clone(),
             modified: s.modified,
             row,
         }
     }
 
+    // What the transcript says, and whether the session's folder is gone.
     // None when stopped part way.
-    fn read(&self, stop: &AtomicBool) -> Option<Known> {
+    fn read(&self, stop: &AtomicBool) -> Option<(Known, bool)> {
+        let folder_gone = !self.cwd.is_dir();
         let big = fs::metadata(&self.path).is_ok_and(|m| m.len() > ROW_READ_CAP);
         if self.row && big {
-            return Some(Known::Big);
+            return Some((Known::Big, folder_gone));
         }
-        match facts::read(self.provider, &self.path, stop) {
-            Some(facts) => Some(Known::Read(Arc::new(facts))),
-            None if stop.load(Ordering::Relaxed) => None,
-            None => Some(Known::Unreadable),
-        }
+        let known = match facts::read(self.provider, &self.path, stop) {
+            Some(facts) => Known::Read(Arc::new(facts)),
+            None if stop.load(Ordering::Relaxed) => return None,
+            None => Known::Unreadable,
+        };
+        Some((known, folder_gone))
     }
 }
 
 // The transcripts still to read, the selected one first, and the one being
-// read now. Rendering replaces the list; the reader takes from its front.
+// read now with the flag that stops it. Rendering replaces the list; the
+// reader takes from its front.
 #[derive(Default)]
 struct Wants {
     list: Vec<Want>,
-    reading: Option<PathBuf>,
+    reading: Option<(PathBuf, Arc<AtomicBool>)>,
+}
+
+impl Wants {
+    // The read going on now gives up.
+    fn skip(&self) {
+        if let Some((_, skip)) = &self.reading {
+            skip.store(true, Ordering::Relaxed);
+        }
+    }
+
+    // The transcript being read now, unless that read was told to stop.
+    fn reading(&self) -> Option<&PathBuf> {
+        self.reading
+            .as_ref()
+            .filter(|(_, skip)| !skip.load(Ordering::Relaxed))
+            .map(|(path, _)| path)
+    }
 }
 
 // Tells reads and searches still going in the background to give up once
@@ -232,6 +294,16 @@ pub struct Library {
     reader: Option<Task<()>>,
     stop: Stop,
     _changes: Subscription,
+}
+
+impl Drop for Library {
+    // A transcript still being read for the page stops being read.
+    fn drop(&mut self) {
+        self.wants
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .skip();
+    }
 }
 
 impl Library {
@@ -550,6 +622,43 @@ impl Workspace {
         library.select(stepped(&library.lines, kept.unwrap_or(0), 0));
     }
 
+    // The session list is about to be replaced by `new`, read again in a new
+    // order. The rows point into the list by place, so the selected session
+    // is remembered by id, and the rows found inside move to their
+    // sessions' new places until the search started again replaces them:
+    // none shows another session's snippet or opens the wrong one.
+    pub(super) fn library_follow(&mut self, new: &[Session]) {
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return;
+        };
+        let old = self.sessions.as_deref().unwrap_or_default();
+        let selected = library.selected_session();
+        if library.keep.is_none() {
+            library.keep = selected.and_then(|i| old.get(i)).map(|s| s.id.clone());
+        }
+        if !library.inside {
+            return;
+        }
+        let at: HashMap<&Path, usize> = new
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.path.as_path(), i))
+            .collect();
+        let moved = |i: usize| at.get(old.get(i)?.path.as_path()).copied();
+        library.hits = library
+            .hits
+            .drain()
+            .filter_map(|(i, hit)| Some((moved(i)?, hit)))
+            .collect();
+        let mut found: Vec<usize> = library.hits.keys().copied().collect();
+        found.sort_unstable();
+        library.lines = found.into_iter().map(Line::Session).collect();
+        let selected = selected
+            .and_then(moved)
+            .and_then(|to| library.lines.iter().position(|l| *l == Line::Session(to)));
+        library.select(selected.unwrap_or(0));
+    }
+
     // Starts the search inside over for the query, once typing pauses, over
     // the sessions the folder and agent leave. Matches stream in as files
     // are read, newest first; the rows found so far stay until the new
@@ -751,7 +860,16 @@ impl Workspace {
             self.overlay = Some(Overlay::Library(library));
             return;
         };
-        if self.kennel.with_session(&session.id).is_none() && session.is_live() {
+        let had = self.kennel.with_session(&session.id).is_some();
+        // Looked at again here, not taken from the shelf: the folder may be
+        // back by now.
+        if !had && !session.cwd.is_dir() {
+            self.overlay = Some(Overlay::Library(library));
+            let folder = tilde(&session.cwd, &self.kennel.home);
+            self.toast(format!("{folder} isn't there any more"), false, cx);
+            return;
+        }
+        if !had && session.is_live() {
             // Back in its place, so the confirm takes over its scrim.
             self.overlay = Some(Overlay::Library(library));
             self.confirm(Confirm::OpenLive(session), window, cx);
@@ -760,8 +878,9 @@ impl Workspace {
         self.overlay = Some(Overlay::Library(library));
         self.close_overlay(window, cx);
         self.open(&session, window, cx);
-        // A tab that already has it may be asleep: enter wakes it too.
-        if let Some(tab) = self.kennel.tab().filter(|tab| !tab.running()) {
+        // A tab that already had it may be asleep: enter wakes it too. A new
+        // one starts by itself.
+        if had && let Some(tab) = self.kennel.tab().filter(|tab| !tab.running()) {
             let id = tab.id;
             self.wake(id, window, cx);
         }
@@ -808,7 +927,14 @@ impl Workspace {
         let empty = wanted.is_empty();
         {
             let mut wants = library.wants.lock().unwrap_or_else(PoisonError::into_inner);
-            let reading = wants.reading.clone();
+            // A read no longer wanted, such as a long one for a row the
+            // selection moved past, gives way to what is.
+            if let Some(reading) = wants.reading()
+                && !wanted.iter().any(|w| w.path == *reading)
+            {
+                wants.skip();
+            }
+            let reading = wants.reading().cloned();
             wanted.retain(|w| Some(&w.path) != reading.as_ref());
             wants.list = wanted;
         }
@@ -819,27 +945,28 @@ impl Workspace {
         let stop = library.stop.0.clone();
         library.reader = Some(cx.spawn(async move |this, cx| {
             loop {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
                 let next = {
                     let mut wants = wants.lock().unwrap_or_else(PoisonError::into_inner);
                     let next = (!wants.list.is_empty()).then(|| wants.list.remove(0));
-                    wants.reading = next.as_ref().map(|w| w.path.clone());
-                    next
+                    let skip = Arc::new(AtomicBool::new(false));
+                    wants.reading = next.as_ref().map(|w| (w.path.clone(), skip.clone()));
+                    next.map(|next| (next, skip))
                 };
-                let Some(want) = next else {
+                let Some((want, skip)) = next else {
                     break;
                 };
-                let stopped = stop.clone();
                 let read = want.clone();
-                let known = cx
-                    .background_spawn(async move { read.read(&stopped) })
-                    .await;
-                let Some(known) = known else {
-                    return;
+                let known = cx.background_spawn(async move { read.read(&skip) }).await;
+                // Stopped part way: nothing is kept, and the next one is
+                // read unless the page has closed.
+                let Some((known, folder_gone)) = known else {
+                    continue;
                 };
                 let _ = this.update(cx, |this, cx| {
-                    this.shelf
-                        .known
-                        .insert(want.path.clone(), (want.modified, known));
+                    this.shelf.put(&want, known, folder_gone);
                     cx.notify();
                 });
             }
@@ -1173,6 +1300,7 @@ impl Workspace {
                     age: age(s.modified, now),
                     open,
                     live: open.is_none() && s.is_live(),
+                    gone: open.is_none() && self.shelf.folder_gone(s),
                     hit: library.hits.get(&i).filter(|_| inside),
                     words: &words,
                     selected,
@@ -1226,6 +1354,7 @@ impl Workspace {
             .kennel
             .with_session(&s.id)
             .and_then(|at| self.kennel.tabs.get(at));
+        let gone = tab.is_none() && self.shelf.folder_gone(s);
         let agent = s.provider.label();
         // Most titles are the first prompt cut short: then the title is the
         // whole prompt, up to three lines, and it isn't said twice below.
@@ -1260,15 +1389,21 @@ impl Workspace {
                     .truncate()
                     .typ(Type::Mono)
                     .child(tilde(&s.cwd, home)),
-            );
+            )
+            .when(gone, |el| el.child(badge("folder gone", Tone::Neutral, t)));
         let label = self.enter_label(s);
-        let button = key_button("library-open", label, "enter", Kind::Primary, t).on_click(
-            cx.listener(|this, _, window, cx| {
-                if let Some(Overlay::Library(library)) = this.overlay.take() {
-                    this.submit_library(library, window, cx);
-                }
-            }),
-        );
+        // A session whose folder is gone can't start there: no button
+        // offers to, and the pane says why.
+        let button = (!gone).then(|| {
+            key_button("library-open", label, "enter", Kind::Primary, t).on_click(cx.listener(
+                |this, _, window, cx| {
+                    if let Some(Overlay::Library(library)) = this.overlay.take() {
+                        this.submit_library(library, window, cx);
+                    }
+                },
+            ))
+        });
+        let gone_note = gone.then(|| note("its folder isn't there any more, so it can't start", t));
         // The tab it is open in, as the sidebar marks it.
         let state = tab.map(|tab| {
             div()
@@ -1286,7 +1421,8 @@ impl Workspace {
             .flex_wrap()
             .items_center()
             .gap(px(S12))
-            .child(button)
+            .children(button)
+            .children(gone_note)
             .children(state);
         let known = self.shelf.get(s).cloned();
         let said = match known {
@@ -1532,6 +1668,7 @@ impl Workspace {
         let enter = library
             .selected_session()
             .and_then(|i| list.get(i))
+            .filter(|s| self.kennel.with_session(&s.id).is_some() || !self.shelf.folder_gone(s))
             .map(|s| hint("enter", self.enter_label(s), t).into_any_element());
         let esc = if library.narrowed(cx) {
             "clear"
@@ -1711,6 +1848,8 @@ struct Row<'a> {
     open: Option<Shape>,
     // Another terminal is probably writing the session.
     live: bool,
+    // Its folder is gone, so it can't start.
+    gone: bool,
     hit: Option<&'a Hit>,
     words: &'a [String],
     selected: bool,
@@ -1719,8 +1858,8 @@ struct Row<'a> {
 impl Row<'_> {
     fn render(self, t: &Tokens) -> Div {
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
-        let tag = match (self.open, self.live) {
-            (Some(shape), _) => Some(
+        let tag = match (self.open, self.live, self.gone) {
+            (Some(shape), _, _) => Some(
                 div()
                     .flex()
                     .flex_none()
@@ -1731,7 +1870,7 @@ impl Row<'_> {
                     .child(marks::status(shape, t))
                     .child("open"),
             ),
-            (None, true) => Some(
+            (None, true, _) => Some(
                 div()
                     .flex_none()
                     .typ(Type::Small)
@@ -1739,7 +1878,14 @@ impl Row<'_> {
                     .text_color(t.warn_text)
                     .child("live"),
             ),
-            (None, false) => None,
+            (None, false, true) => Some(
+                div()
+                    .flex_none()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child("folder gone"),
+            ),
+            (None, false, false) => None,
         };
         let marks = word_marks(&self.label, self.words);
         let title = div()
@@ -1827,13 +1973,14 @@ impl Row<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Line, View, arrange, count_sessions, day_title, length, short_file, stepped, whole_title,
-        worked,
+        Known, Line, ROW_READ_CAP, SHELVED, Shelf, View, Want, arrange, count_sessions, day_title,
+        length, short_file, stepped, whole_title, worked,
     };
     use kennel::facts::Facts;
     use kennel::provider::Provider;
     use kennel::sessions::Session;
     use std::path::Path;
+    use std::sync::atomic::AtomicBool;
     use std::time::{Duration, SystemTime};
 
     fn session(id: &str, cwd: &str, days: u64) -> Session {
@@ -1945,6 +2092,46 @@ mod tests {
         assert_eq!(worked(30).as_deref(), Some("<1m"));
         assert_eq!(worked(12 * 60).as_deref(), Some("12m"));
         assert_eq!(worked(0), None);
+    }
+
+    #[test]
+    fn a_big_transcript_waits_for_its_selection_and_a_gone_folder_is_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = session("a", "/nowhere/at/all", 0);
+        s.path = dir.path().join("big.jsonl");
+        std::fs::File::create(&s.path)
+            .unwrap()
+            .set_len(ROW_READ_CAP + 1)
+            .unwrap();
+        let stop = AtomicBool::new(false);
+        let row = Want::of(&s, true).read(&stop);
+        assert!(matches!(row, Some((Known::Big, true))));
+        s.path = dir.path().join("small.jsonl");
+        s.cwd = dir.path().to_path_buf();
+        std::fs::write(
+            &s.path,
+            "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\n",
+        )
+        .unwrap();
+        let Some((Known::Read(facts), false)) = Want::of(&s, true).read(&stop) else {
+            panic!("a small transcript in a folder that is there is read");
+        };
+        assert_eq!(facts.first.as_deref(), Some("hi"));
+        // Told to stop, nothing comes back to be kept.
+        s.path = dir.path().join("big.jsonl");
+        assert!(Want::of(&s, false).read(&AtomicBool::new(true)).is_none());
+    }
+
+    #[test]
+    fn the_shelf_lets_the_oldest_go() {
+        let mut shelf = Shelf::default();
+        let want = |n: usize| Want::of(&session(&n.to_string(), "/w", 0), true);
+        for n in 0..=SHELVED {
+            shelf.put(&want(n), Known::Unreadable, false);
+        }
+        assert_eq!(shelf.known.len(), SHELVED);
+        assert!(!shelf.known.contains_key(&want(0).path));
+        assert!(shelf.known.contains_key(&want(SHELVED).path));
     }
 
     #[test]

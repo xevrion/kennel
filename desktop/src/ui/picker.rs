@@ -298,6 +298,7 @@ impl Workspace {
                 {
                     picker.follow(this.sessions.as_deref().unwrap_or_default(), &list);
                 }
+                this.library_follow(&list);
                 this.sessions = Some(list);
                 this.refilter(kept, cx);
                 this.refilter_library(cx);
