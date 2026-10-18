@@ -73,7 +73,7 @@ pub async fn wakes() -> Option<Boxed<()>> {
     }));
     let mut registration = ptr::null_mut();
     // SAFETY: with DEVICE_NOTIFY_CALLBACK the recipient is the parameters,
-    // which stay allocated until the registration is undone.
+    // which stay allocated from here on.
     let failed = unsafe {
         PowerRegisterSuspendResumeNotification(
             DEVICE_NOTIFY_CALLBACK,
@@ -81,14 +81,22 @@ pub async fn wakes() -> Option<Boxed<()>> {
             &mut registration,
         )
     } != 0;
-    let watch = Watch {
-        registration: (!failed).then_some(registration as usize),
-        parameters: parameters as usize,
-        context: context as usize,
-    };
     if failed {
+        // SAFETY: both were made by Box::into_raw above, and nothing was
+        // registered to read them.
+        unsafe {
+            drop(Box::from_raw(parameters));
+            drop(Box::from_raw(context));
+        }
         return None;
     }
+    // Once registered, the parameters and the Sender are never freed:
+    // Windows doesn't say that undoing the registration waits for a call
+    // already running on another thread, and they are a few hundred bytes
+    // each time kennel starts listening (when a tab's resume is armed).
+    let watch = Watch {
+        registration: registration as usize,
+    };
     // The stream owns the registration: dropping it unregisters.
     Some(
         wakes
@@ -101,36 +109,22 @@ pub async fn wakes() -> Option<Boxed<()>> {
 
 unsafe extern "system" fn resumed(context: *const c_void, kind: u32, _: *const c_void) -> u32 {
     if kind == PBT_APMRESUMEAUTOMATIC {
-        // SAFETY: the context is the Sender wakes() boxed, freed only after
-        // the registration that calls this is undone.
+        // SAFETY: the context is the Sender wakes() boxed, which is never
+        // freed once registered.
         let woke = unsafe { &*context.cast::<async_channel::Sender<()>>() };
         let _ = woke.try_send(());
     }
     0
 }
 
-// A registration and what it points at, as numbers so the stream is Send.
+// A registration, as a number so the stream is Send.
 struct Watch {
-    registration: Option<usize>,
-    parameters: usize,
-    context: usize,
+    registration: usize,
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        if let Some(registration) = self.registration {
-            // SAFETY: the registration is undone once; no call comes after.
-            unsafe { PowerUnregisterSuspendResumeNotification(registration as _) };
-        }
-        // SAFETY: both were made by Box::into_raw in wakes(), and nothing
-        // reads them once the registration is gone.
-        unsafe {
-            drop(Box::from_raw(
-                self.parameters as *mut DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS,
-            ));
-            drop(Box::from_raw(
-                self.context as *mut async_channel::Sender<()>,
-            ));
-        }
+        // SAFETY: the registration is undone once, here.
+        unsafe { PowerUnregisterSuspendResumeNotification(self.registration as _) };
     }
 }
