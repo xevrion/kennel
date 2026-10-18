@@ -8,6 +8,13 @@
 // and where tray-icon's menu and click events arrive. A process may set its
 // event handlers only once, so they send to whichever `Tray` is up, through
 // ROUTE.
+//
+// The menu is one for the life of the `Tray`, emptied and filled again on
+// each change rather than replaced. On Windows the open menu runs a modal
+// loop inside which gpui keeps working, so a tab finishing can change the
+// menu while it is open; replacing it would destroy the menu Windows is
+// showing and lose the pick made in it. Refilled, at worst a pick on a row
+// that went away while the menu was open is dropped.
 
 use std::cell::Cell;
 use std::sync::{Mutex, Once, PoisonError};
@@ -40,6 +47,8 @@ static HANDLERS: Once = Once::new();
 pub struct Tray {
     // None when the system would not take the icon.
     icon: Option<TrayIcon>,
+    // The icon's menu; a clone shares it.
+    menu: Menu,
     commands: Sender<TrayCommand>,
     plain: Option<Icon>,
     attention: Option<Icon>,
@@ -51,15 +60,19 @@ impl Tray {
     pub fn start(model: TrayModel, commands: Sender<TrayCommand>, cx: &mut App) -> Tray {
         // A 16 px icon at the window's scale, which on Windows is the
         // scale the notification area is drawn at, too, on most setups.
+        // It is chosen once: a taskbar on a monitor at another scale, or a
+        // scaling change later, gets this size scaled by the system.
         let wanted = (16.0 * scale(cx)).round() as u32;
         let plain = icon(LOOK.icons, wanted);
         let attention = icon(LOOK.attention, wanted);
         *ROUTE.lock().unwrap_or_else(PoisonError::into_inner) = Some(commands.clone());
         HANDLERS.call_once(listen);
         let dotted = model.wants_you();
+        let menu = Menu::new();
+        fill(&menu, &model);
         let mut builder = TrayIconBuilder::new()
             .with_tooltip(tooltip_line(&model))
-            .with_menu(Box::new(menu(&model)))
+            .with_menu(Box::new(menu.clone()))
             .with_menu_on_left_click(!LOOK.click_opens);
         let shown = if dotted { &attention } else { &plain };
         if let Some(icon) = shown.clone() {
@@ -77,6 +90,7 @@ impl Tray {
         let _ = commands.try_send(TrayCommand::Hosted(icon.is_some()));
         Tray {
             icon,
+            menu,
             commands,
             plain,
             attention,
@@ -88,12 +102,17 @@ impl Tray {
         let Some(tray) = &self.icon else {
             return;
         };
-        tray.set_menu(Some(Box::new(menu(&model))));
+        while self.menu.remove_at(0).is_some() {}
+        fill(&self.menu, &model);
         let _ = tray.set_tooltip(Some(tooltip_line(&model)));
         let dotted = model.wants_you();
-        if self.dotted.replace(dotted) != dotted {
+        // Noted only once the icon took it, so a failed change (Windows
+        // refuses one while Explorer restarts) is tried again next time.
+        if self.dotted.get() != dotted {
             let icon = if dotted { &self.attention } else { &self.plain };
-            let _ = (LOOK.set_icon)(tray, icon.clone());
+            if (LOOK.set_icon)(tray, icon.clone()).is_ok() {
+                self.dotted.set(dotted);
+            }
         }
     }
 }
@@ -142,9 +161,8 @@ fn send(command: TrayCommand) {
 }
 
 // These menus have no section titles, so a heading is a greyed-out item,
-// as on Linux.
-fn menu(model: &TrayModel) -> Menu {
-    let menu = Menu::new();
+// as on Linux. `menu` comes empty.
+fn fill(menu: &Menu, model: &TrayModel) {
     for entry in model.entries() {
         // Appending fails only for an item already in the menu, and each
         // one here is new.
@@ -161,7 +179,6 @@ fn menu(model: &TrayModel) -> Menu {
             Entry::Separator => menu.append(&PredefinedMenuItem::separator()),
         };
     }
-    menu
 }
 
 // The scale of kennel's window: 1.5 at 150%. 1 when it has none.
