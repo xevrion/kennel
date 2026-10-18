@@ -12,6 +12,7 @@ mod still;
 pub use still::still;
 mod spots;
 
+pub use find::{FIND_CONTEXT, OpenFind};
 pub use spots::{LinkContext, Target};
 
 use std::cell::Cell;
@@ -44,12 +45,9 @@ pub const KEY_CONTEXT: &str = "Terminal";
 
 gpui_kit::actions!(terminal, [CopySelection, Paste]);
 
-// Never ctrl-v: claude reads Ctrl+V itself to paste images.
+// The keys for copy, paste and find are in keys.rs with kennel's others.
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("ctrl-shift-c", CopySelection, Some(KEY_CONTEXT)),
-        KeyBinding::new("ctrl-shift-v", Paste, Some(KEY_CONTEXT)),
-        KeyBinding::new("shift-insert", Paste, Some(KEY_CONTEXT)),
         // gpui-component binds it everywhere to open its inspector.
         KeyBinding::new("ctrl-shift-i", NoAction, Some(KEY_CONTEXT)),
     ]);

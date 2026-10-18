@@ -105,6 +105,22 @@ pub use imp::clipboard;
 // How the window opens: `window_options(saved_size)`.
 pub use imp::window;
 
+// Which system this is, for what keys.rs keeps as plain data for all three:
+// the default keys, how a key is written, and the keys the system takes for
+// itself. Kept as data there, rather than a table per folder here, so the
+// tests on Linux cover the macOS and Windows tables too.
+pub use imp::SYSTEM;
+
+// Each build runs on one system, so the other two are only ever compared
+// against, and built by the tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub enum System {
+    Linux,
+    Mac,
+    Windows,
+}
+
 // What the systems' implementations hand back, the same on every system.
 // procs.rs and notify.rs re-export them for the rest of the app.
 

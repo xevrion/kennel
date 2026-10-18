@@ -9,131 +9,239 @@ use super::controls::{
 use super::style::{INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S20, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
-use crate::actions::{
-    CloseTab, HideSleeping, MoveTabDown, NeedsYou, NewFolder, NewTab, NextTab, NoteTab,
-    OpenSession, QueueMessage, QuickSwitch, RenameTab, ReopenTab, Settings, ShowInbox, ShowUsage,
-    SleepIdle, ToggleSidebar,
-};
+use crate::keys;
 
-// The same keys as the TUI, so muscle memory carries over. Each action lists
-// its keys: alternatives side by side, and a chord as one entry with its
-// combos joined by " then ".
-type Keys = &'static [&'static str];
+// A line's keys, by the ids in keys.rs, so a key changed in keys.json shows
+// here too.
+enum Keys {
+    // The main key of each, side by side: alt+j for next, alt+k for
+    // previous.
+    Main(&'static [&'static str]),
+    // Every key of one: alt+q and ctrl+shift+q.
+    Every(&'static str),
+    // One's main key, then another's: alt+n then alt+b.
+    Then(&'static str, &'static str),
+    // The nine tabs' keys, as ctrl+1–9.
+    Numbers,
+    // Keys nobody changes: tab in the picker, enter in the find bar.
+    Fixed(&'static [&'static str]),
+}
 
-// One line of the sheet: what it does, its keys, and what a click on it
-// runs, in order. A line whose keys only mean something in one place (the
-// picker, the new tab dialog, a sleeping tab's card, the find bar) runs
-// nothing and stays text, and so do this sheet itself and the lines that
-// stop something at once with no way back: quitting, and sleeping a tab
-// that may be in the middle of a turn.
+impl Keys {
+    // What the line shows: alternatives side by side, and a chord as one
+    // entry with its keys joined by " then ". A chord missing a key is no
+    // chord at all.
+    fn shown(&self) -> Vec<String> {
+        match self {
+            Keys::Main(ids) => ids.iter().filter_map(|id| keys::first(id)).collect(),
+            Keys::Every(id) => keys::shown(id),
+            Keys::Then(a, b) => match (keys::first(a), keys::first(b)) {
+                (Some(a), Some(b)) => vec![format!("{a} then {b}")],
+                _ => Vec::new(),
+            },
+            Keys::Numbers => numbers(),
+            Keys::Fixed(keys) => keys.iter().map(|key| key.to_string()).collect(),
+        }
+    }
+
+    // The id whose action a click on the line runs: the first one named.
+    fn first_id(&self) -> Option<&'static str> {
+        match self {
+            Keys::Main(ids) => ids.first().copied(),
+            Keys::Every(id) | Keys::Then(id, _) => Some(id),
+            Keys::Numbers | Keys::Fixed(_) => None,
+        }
+    }
+}
+
+// ctrl+1–9 while the nine keys go together, as they do unless keys.json
+// pulls them apart; then each one that is left.
+fn numbers() -> Vec<String> {
+    let mains: Vec<Option<String>> = (1..=9)
+        .map(|n| keys::first(&format!("select-tab-{n}")))
+        .collect();
+    let together = mains[0]
+        .as_deref()
+        .and_then(|one| one.strip_suffix('1'))
+        .filter(|prefix| {
+            mains
+                .iter()
+                .zip(1..)
+                .all(|(main, n)| main.as_deref() == Some(format!("{prefix}{n}").as_str()))
+        })
+        .map(|prefix| format!("{prefix}1–9"));
+    match together {
+        Some(range) => vec![range],
+        None => mains.into_iter().flatten().collect(),
+    }
+}
+
+// One line of the sheet: what it does, its keys, and whether a click on it
+// runs what its first key does. A line whose keys only mean something in
+// one place (the picker, the new tab dialog, a sleeping tab's card, the
+// find bar) runs nothing and stays text, and so do this sheet itself and
+// the lines that stop something at once with no way back: quitting, and
+// sleeping a tab that may be in the middle of a turn.
 struct Line {
     action: &'static str,
     keys: Keys,
-    run: &'static [&'static dyn Action],
+    runs: bool,
     // It acts on the open tab, so with none, as on a first run, it stays
     // text rather than answer a click with nothing.
     needs_tab: bool,
 }
 
 impl Line {
-    const fn new(action: &'static str, keys: Keys, run: &'static [&'static dyn Action]) -> Line {
+    const fn new(action: &'static str, keys: Keys, runs: bool) -> Line {
         Line {
             action,
             keys,
-            run,
+            runs,
             needs_tab: false,
         }
     }
 
-    const fn on_tab(action: &'static str, keys: Keys, run: &'static [&'static dyn Action]) -> Line {
+    const fn on_tab(action: &'static str, keys: Keys, runs: bool) -> Line {
         Line {
             needs_tab: true,
-            ..Line::new(action, keys, run)
+            ..Line::new(action, keys, runs)
         }
     }
 
     fn tryable(&self, has_tab: bool) -> bool {
-        !self.run.is_empty() && (has_tab || !self.needs_tab)
+        self.runs && (has_tab || !self.needs_tab)
+    }
+
+    fn run(&self) -> Option<&'static dyn Action> {
+        self.runs
+            .then(|| self.keys.first_id())
+            .flatten()
+            .and_then(keys::action)
     }
 }
 
+const RUNS: bool = true;
+const TEXT: bool = false;
+
 const TABS: [Line; 20] = [
-    Line::new("new tab", &["alt+n"], &[&NewTab]),
-    Line::new("new tab in a git worktree", &["alt+n then alt+b"], &[]),
-    Line::new("new tab that starts on a task", &["alt+n then alt+t"], &[]),
+    Line::new("new tab", Keys::Main(&["new-tab"]), RUNS),
+    Line::new(
+        "new tab in a git worktree",
+        Keys::Then("new-tab", "toggle-worktree"),
+        TEXT,
+    ),
+    Line::new(
+        "new tab that starts on a task",
+        Keys::Then("new-tab", "focus-task"),
+        TEXT,
+    ),
     Line::on_tab(
         "send a message when the agent is free",
-        &["alt+a"],
-        &[&QueueMessage],
+        Keys::Main(&["queue-message"]),
+        RUNS,
     ),
-    Line::new("open a session", &["alt+g"], &[&OpenSession]),
-    Line::new("there, search inside the sessions", &["tab"], &[]),
+    Line::new("open a session", Keys::Main(&["open-session"]), RUNS),
+    Line::new(
+        "there, search inside the sessions",
+        Keys::Fixed(&["tab"]),
+        TEXT,
+    ),
     Line::new(
         "go to a tab or folder by name",
-        &["ctrl+shift+k"],
-        &[&QuickSwitch],
+        Keys::Main(&["quick-switch"]),
+        RUNS,
     ),
-    Line::new("go to the tab that needs you", &["alt+u"], &[&NeedsYou]),
+    Line::new(
+        "go to the tab that needs you",
+        Keys::Main(&["needs-you"]),
+        RUNS,
+    ),
     Line::new(
         "inbox: what finished, asked or exited",
-        &["alt+i"],
-        &[&ShowInbox],
+        Keys::Main(&["inbox"]),
+        RUNS,
     ),
-    Line::on_tab("next and previous tab", &["alt+j", "alt+k"], &[&NextTab]),
+    Line::on_tab(
+        "next and previous tab",
+        Keys::Main(&["next-tab", "prev-tab"]),
+        RUNS,
+    ),
     Line::on_tab(
         "move the tab down and up",
-        &["alt+shift+j", "alt+shift+k"],
-        &[&MoveTabDown],
+        Keys::Main(&["move-tab-down", "move-tab-up"]),
+        RUNS,
     ),
-    Line::new("jump to a tab", &["ctrl+1–9"], &[]),
-    Line::new("hold to see each tab's number", &["ctrl"], &[]),
-    Line::on_tab("rename the tab", &["alt+e"], &[&RenameTab]),
-    Line::on_tab("note on the tab", &["alt+shift+e"], &[&NoteTab]),
-    Line::new("sleep the tab", &["alt+z"], &[]),
+    Line::new("jump to a tab", Keys::Numbers, TEXT),
+    Line::new(
+        "hold to see each tab's number",
+        Keys::Fixed(&["ctrl"]),
+        TEXT,
+    ),
+    Line::on_tab("rename the tab", Keys::Main(&["rename-tab"]), RUNS),
+    Line::on_tab("note on the tab", Keys::Main(&["note-tab"]), RUNS),
+    Line::new("sleep the tab", Keys::Main(&["sleep-tab"]), TEXT),
     Line::new(
         "sleep every idle tab but this one",
-        &["alt+shift+z"],
-        &[&SleepIdle],
+        Keys::Main(&["sleep-idle"]),
+        RUNS,
     ),
-    Line::new("wake a sleeping tab", &["enter"], &[]),
-    Line::on_tab("close the tab", &["alt+w"], &[&CloseTab]),
+    Line::new("wake a sleeping tab", Keys::Main(&["wake-tab"]), TEXT),
+    Line::on_tab("close the tab", Keys::Main(&["close-tab"]), RUNS),
     Line::new(
         "reopen the tab you closed",
-        &["ctrl+shift+t"],
-        &[&ReopenTab],
+        Keys::Main(&["reopen-tab"]),
+        RUNS,
     ),
 ];
 
-const FOLDERS: [Line; 1] = [Line::new("new folder", &["ctrl+shift+n"], &[&NewFolder])];
+const FOLDERS: [Line; 1] = [Line::new("new folder", Keys::Main(&["new-folder"]), RUNS)];
 
 const VIEW: [Line; 8] = [
-    Line::new("show or hide the sidebar", &["alt+s"], &[&ToggleSidebar]),
+    Line::new(
+        "show or hide the sidebar",
+        Keys::Main(&["toggle-sidebar"]),
+        RUNS,
+    ),
     Line::on_tab(
         "look at the tab's images",
-        &["alt+shift+i"],
-        &[&crate::ui::quicklook::LookAtImages],
+        Keys::Main(&["show-images"]),
+        RUNS,
     ),
     Line::new(
         "hide or show sleeping tabs",
-        &["alt+shift+h"],
-        &[&HideSleeping],
+        Keys::Main(&["hide-sleeping"]),
+        RUNS,
     ),
-    Line::new("claude and codex usage, memory", &["alt+l"], &[&ShowUsage]),
+    Line::new(
+        "claude and codex usage, memory",
+        Keys::Main(&["show-usage"]),
+        RUNS,
+    ),
     Line::new(
         "terminal font bigger, smaller, reset",
-        &["ctrl+=", "ctrl+-", "ctrl+0"],
-        &[],
+        Keys::Main(&["zoom-in", "zoom-out", "zoom-reset"]),
+        TEXT,
     ),
-    Line::new("scroll back", &["shift+pgup"], &[]),
-    Line::new("find in the terminal", &["ctrl+shift+f"], &[]),
-    Line::new("older and newer match", &["enter", "shift+enter"], &[]),
+    Line::new("scroll back", Keys::Fixed(&["shift+pgup"]), TEXT),
+    Line::new("find in the terminal", Keys::Main(&["find"]), TEXT),
+    Line::new(
+        "older and newer match",
+        Keys::Fixed(&["enter", "shift+enter"]),
+        TEXT,
+    ),
 ];
 
 const APP: [Line; 3] = [
-    Line::new("settings", &["ctrl+,"], &[&Settings]),
-    Line::new("this list", &["alt+/"], &[]),
-    Line::new("quit", &["alt+q", "ctrl+shift+q"], &[]),
+    Line::new("settings", Keys::Main(&["settings"]), RUNS),
+    Line::new("this list", Keys::Main(&["help"]), TEXT),
+    Line::new("quit", Keys::Every("quit"), TEXT),
 ];
+
+// What the registry has that the sheet leaves out: keys that do what you
+// would guess (copy, paste, try again on a failed tab's card, which says
+// so), and close-window, which has no key on Linux.
+#[cfg(test)]
+const NOT_ON_THE_SHEET: [&str; 5] = ["copy", "paste", "retry-tab", "close-window", "env-save"];
 
 // The groups in the order they are drawn: the first fills column one, the
 // rest stack in column two, and a filter lists what is left in one.
@@ -232,22 +340,17 @@ impl Workspace {
     // none, closes the sheet.
     pub(super) fn run_help(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         match self.help_selected(cx) {
-            Some((g, i)) => self.try_line(GROUPS[g].1[i].run, window, cx),
+            Some((g, i)) => self.try_line(&GROUPS[g].1[i], window, cx),
             None => self.close_overlay(window, cx),
         }
     }
 
-    // The sheet closes and the line's actions run as if their keys were
-    // pressed. They are sent while the sheet still has the focus, from
-    // where they reach the window's own handlers whatever takes the focus
-    // next, and arrive once the sheet is gone.
-    fn try_line(
-        &mut self,
-        run: &'static [&'static dyn Action],
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) {
-        for action in run {
+    // The sheet closes and the line's action runs as if its key were
+    // pressed. It is sent while the sheet still has the focus, from where it
+    // reaches the window's own handlers whatever takes the focus next, and
+    // arrives once the sheet is gone.
+    fn try_line(&mut self, line: &Line, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(action) = line.run() {
             window.dispatch_action(action.boxed_clone(), cx);
         }
         self.close_overlay(window, cx);
@@ -440,19 +543,29 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
+        let shown = line.keys.shown();
+        // A key taken away in keys.json leaves the line saying so, rather
+        // than looking like a key that was forgotten.
+        let none = shown.is_empty().then(|| {
+            div()
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child("no key")
+        });
         let keys = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(S6))
-            .children(line.keys.iter().map(|combo| {
+            .children(shown.iter().map(|combo| {
                 let steps: Vec<&str> = combo.split(" then ").collect();
                 if steps.len() > 1 {
                     chord(&steps, t)
                 } else {
                     keycap(combo, t)
                 }
-            }));
+            }))
+            .children(none);
         let words = div()
             .min_w_0()
             .truncate()
@@ -497,7 +610,7 @@ impl Workspace {
             }))
             .child(words.child(line.action))
             .child(keys)
-            .on_click(cx.listener(move |this, _, window, cx| this.try_line(line.run, window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.try_line(line, window, cx)))
             .into_any_element()
     }
 }
@@ -544,7 +657,7 @@ fn query_words(query: &str) -> Vec<String> {
 // What a line can be found by: its words and the names of its keys.
 fn line_words(line: &Line) -> Vec<String> {
     let mut words = text_words(line.action);
-    for combo in line.keys {
+    for combo in line.keys.shown() {
         for step in combo.split(" then ") {
             words.extend(step.split('+').filter(|k| !k.is_empty()).map(String::from));
         }
@@ -569,7 +682,7 @@ fn fits(query: &[String], words: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{GROUPS, fits, line_words, query_words};
+    use super::{GROUPS, Keys, NOT_ON_THE_SHEET, fits, line_words, query_words};
 
     fn found(query: &str) -> Vec<&'static str> {
         let words = query_words(query);
@@ -605,6 +718,95 @@ mod tests {
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
         assert_eq!(found("  ").len(), 32);
+    }
+
+    // The sheet as it was written by hand before the keys came from
+    // keys.rs: by default it reads the same.
+    #[test]
+    fn the_default_sheet_shows_the_keys_it_always_did() {
+        let shown: Vec<(&str, Vec<String>)> = GROUPS
+            .iter()
+            .flat_map(|(_, lines)| lines.iter())
+            .map(|line| (line.action, line.keys.shown()))
+            .collect();
+        let before: [(&str, &[&str]); 32] = [
+            ("new tab", &["alt+n"]),
+            ("new tab in a git worktree", &["alt+n then alt+b"]),
+            ("new tab that starts on a task", &["alt+n then alt+t"]),
+            ("send a message when the agent is free", &["alt+a"]),
+            ("open a session", &["alt+g"]),
+            ("there, search inside the sessions", &["tab"]),
+            ("go to a tab or folder by name", &["ctrl+shift+k"]),
+            ("go to the tab that needs you", &["alt+u"]),
+            ("inbox: what finished, asked or exited", &["alt+i"]),
+            ("next and previous tab", &["alt+j", "alt+k"]),
+            ("move the tab down and up", &["alt+shift+j", "alt+shift+k"]),
+            ("jump to a tab", &["ctrl+1–9"]),
+            ("hold to see each tab's number", &["ctrl"]),
+            ("rename the tab", &["alt+e"]),
+            ("note on the tab", &["alt+shift+e"]),
+            ("sleep the tab", &["alt+z"]),
+            ("sleep every idle tab but this one", &["alt+shift+z"]),
+            ("wake a sleeping tab", &["enter"]),
+            ("close the tab", &["alt+w"]),
+            ("reopen the tab you closed", &["ctrl+shift+t"]),
+            ("new folder", &["ctrl+shift+n"]),
+            ("show or hide the sidebar", &["alt+s"]),
+            ("look at the tab's images", &["alt+shift+i"]),
+            ("hide or show sleeping tabs", &["alt+shift+h"]),
+            ("claude and codex usage, memory", &["alt+l"]),
+            (
+                "terminal font bigger, smaller, reset",
+                &["ctrl+=", "ctrl+-", "ctrl+0"],
+            ),
+            ("scroll back", &["shift+pgup"]),
+            ("find in the terminal", &["ctrl+shift+f"]),
+            ("older and newer match", &["enter", "shift+enter"]),
+            ("settings", &["ctrl+,"]),
+            ("this list", &["alt+/"]),
+            ("quit", &["alt+q", "ctrl+shift+q"]),
+        ];
+        let before: Vec<(&str, Vec<String>)> = before
+            .iter()
+            .map(|(action, keys)| (*action, keys.iter().map(|k| k.to_string()).collect()))
+            .collect();
+        assert_eq!(shown, before);
+    }
+
+    // A new key in keys.rs lands on the sheet, or is left off on purpose.
+    #[test]
+    fn every_key_is_on_the_sheet() {
+        let named: Vec<&str> = GROUPS
+            .iter()
+            .flat_map(|(_, lines)| lines.iter())
+            .flat_map(|line| match line.keys {
+                Keys::Main(ids) => ids.to_vec(),
+                Keys::Every(id) => vec![id],
+                Keys::Then(a, b) => vec![a, b],
+                Keys::Numbers | Keys::Fixed(_) => Vec::new(),
+            })
+            .collect();
+        for entry in crate::keys::ENTRIES {
+            let on_sheet = named.contains(&entry.id)
+                || NOT_ON_THE_SHEET.contains(&entry.id)
+                || entry.id.starts_with("select-tab-");
+            assert!(on_sheet, "{} is not on the key sheet", entry.id);
+        }
+    }
+
+    #[test]
+    fn lines_that_run_run_their_first_key() {
+        let runs: Vec<&str> = GROUPS
+            .iter()
+            .flat_map(|(_, lines)| lines.iter())
+            .filter_map(|line| line.run())
+            .map(|action| action.name())
+            .collect();
+        assert!(runs.contains(&"kennel::NewTab"));
+        assert!(runs.contains(&"kennel::NextTab"));
+        assert!(runs.contains(&"quicklook::LookAtImages"));
+        assert!(!runs.contains(&"kennel::SleepTab"));
+        assert!(!runs.contains(&"kennel::Quit"));
     }
 
     #[test]

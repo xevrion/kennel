@@ -6,6 +6,7 @@ mod awake;
 mod clock;
 mod doorbell;
 mod images;
+mod keys;
 mod live_cwd;
 mod notify;
 mod open_file;

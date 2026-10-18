@@ -38,12 +38,11 @@ const SHAKE_PX: f32 = 4.;
 
 gpui_kit::actions!(terminal, [OpenFind, FindOlder, FindNewer, CloseFind]);
 
+// The key that opens the bar, and selects its query again while it has
+// focus, is in keys.rs.
 pub fn bind(cx: &mut App) {
     let find = Some(FIND_CONTEXT);
     cx.bind_keys([
-        KeyBinding::new("ctrl-shift-f", OpenFind, Some(super::KEY_CONTEXT)),
-        // Again while the bar has focus: selects the query to type over.
-        KeyBinding::new("ctrl-shift-f", OpenFind, find),
         KeyBinding::new("enter", FindOlder, find),
         KeyBinding::new("up", FindOlder, find),
         KeyBinding::new("shift-enter", FindNewer, find),

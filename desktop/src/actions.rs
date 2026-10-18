@@ -1,11 +1,8 @@
 use gpui_kit::{Action, App, KeyBinding};
 
 // The root view's key context. Key bindings run before the terminal's own key
-// handler sees the key, so this list stays limited to keys kennel owns;
-// everything else goes to the program in the tab. Claude and codex use the
-// ctrl+letter keys and alt+o, alt+r, alt+p, alt+t, alt+b, alt+f, alt+d,
-// alt+up, alt+down and alt+enter, so none of those appear here. Neither do
-// function keys, which htop and mc use in shell tabs.
+// handler sees the key, so keys bound here are taken from the program in the
+// tab; keys.rs says which ones kennel takes by default and why.
 pub const CONTEXT: &str = "Kennel";
 // A sleeping, exited or failed tab's card. Enter only wakes from there, never
 // while a terminal has focus, and alt+r, which claude and codex use, is free
@@ -89,64 +86,10 @@ gpui_kit::actions!(
 #[action(namespace = kennel, no_json)]
 pub struct SelectTab(pub usize);
 
+// kennel's own keys, which you can change, come from keys.rs; the ones
+// bound here are fixed: moving through a dialog, a menu or a confirm.
 pub fn bind(cx: &mut App) {
-    let root = Some(CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("alt-n", NewTab, root),
-        KeyBinding::new("alt-g", OpenSession, root),
-        KeyBinding::new("alt-j", NextTab, root),
-        KeyBinding::new("alt-k", PrevTab, root),
-        KeyBinding::new("alt-shift-j", MoveTabDown, root),
-        KeyBinding::new("alt-shift-k", MoveTabUp, root),
-        KeyBinding::new("alt-e", RenameTab, root),
-        KeyBinding::new("alt-z", SleepTab, root),
-        KeyBinding::new("alt-shift-z", SleepIdle, root),
-        KeyBinding::new("alt-w", CloseTab, root),
-        KeyBinding::new("alt-s", ToggleSidebar, root),
-        KeyBinding::new("alt-shift-h", HideSleeping, root),
-        KeyBinding::new("alt-/", Help, root),
-        KeyBinding::new("alt-shift-/", Help, root),
-        KeyBinding::new("alt-?", Help, root),
-        KeyBinding::new("alt-q", Quit, root),
-        // As in GNOME Terminal and Konsole. Not ctrl+q, which programs in a
-        // terminal take for themselves.
-        KeyBinding::new("ctrl-shift-q", Quit, root),
-        // The tab waiting on you. Not ctrl+shift+u: input methods like IBus
-        // keep it for typing unicode by its code.
-        KeyBinding::new("alt-u", NeedsYou, root),
-        // Like a browser: the tab closed last comes back. New tabs are alt+n.
-        KeyBinding::new("ctrl-shift-t", ReopenTab, root),
-        // Plan limits, as in usage limits.
-        KeyBinding::new("alt-l", ShowUsage, root),
-        // The quick look on the tab's images, beside alt+i for the inbox. Not
-        // taken by claude, codex or a shell's line editor.
-        KeyBinding::new("alt-shift-i", crate::ui::quicklook::LookAtImages, root),
-        KeyBinding::new("ctrl-shift-p", OpenSession, root),
-        // Not ctrl+k: claude, codex and the shell all kill to the end of the
-        // line with it, and alt+k is the previous tab.
-        KeyBinding::new("ctrl-shift-k", QuickSwitch, root),
-        KeyBinding::new("ctrl-tab", NextTab, root),
-        KeyBinding::new("ctrl-shift-tab", PrevTab, root),
-        KeyBinding::new("ctrl-shift-w", CloseTab, root),
-        KeyBinding::new("ctrl-shift-n", NewFolder, root),
-        KeyBinding::new("ctrl-,", Settings, root),
-        // The terminal font, like in Ghostty and browsers. Plus is shift+=
-        // on most layouts, so both spellings are bound.
-        KeyBinding::new("ctrl-=", ZoomIn, root),
-        KeyBinding::new("ctrl-+", ZoomIn, root),
-        KeyBinding::new("ctrl-shift-=", ZoomIn, root),
-        KeyBinding::new("ctrl--", ZoomOut, root),
-        KeyBinding::new("ctrl-0", ZoomReset, root),
-        // What happened in the other tabs: i for inbox.
-        KeyBinding::new("alt-i", ShowInbox, root),
-        // Next to alt+e, which renames.
-        KeyBinding::new("alt-shift-e", NoteTab, root),
-    ]);
-    cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), SelectTab(n - 1), root)));
-    cx.bind_keys([
-        KeyBinding::new("enter", WakeTab, Some(CARD)),
-        KeyBinding::new("alt-r", RetryTab, Some(CARD)),
-    ]);
+    crate::keys::bind(cx);
 
     let overlay = Some(OVERLAY);
     cx.bind_keys([
@@ -160,16 +103,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("enter", Submit, overlay),
         KeyBinding::new("escape", Cancel, overlay),
     ]);
-    cx.bind_keys([KeyBinding::new("ctrl-s", Submit, Some(ENV))]);
-    cx.bind_keys([KeyBinding::new("alt-b", ToggleWorktree, Some(NEW_TAB))]);
-    // The task field, like alt+b: no terminal has focus in the dialog.
-    cx.bind_keys([KeyBinding::new("alt-t", FocusTask, Some(NEW_TAB))]);
-    // A message for when the agent is free, as in "after". Not alt+m,
-    // which claude takes for its modes, nor alt+q, which quits.
-    cx.bind_keys([
-        KeyBinding::new("alt-a", QueueMessage, root),
-        KeyBinding::new("escape", CloseComposer, Some(COMPOSER)),
-    ]);
+    cx.bind_keys([KeyBinding::new("escape", CloseComposer, Some(COMPOSER))]);
     cx.bind_keys([KeyBinding::new("r", MarkAllRead, Some(INBOX))]);
     cx.bind_keys([
         KeyBinding::new("left", Prev, Some(MENU)),

@@ -47,13 +47,12 @@ const MARGIN: f32 = S40;
 // window, an icon stays an icon.
 const VECTOR_GROWTH: f32 = 3.;
 
-// alt+shift+i, which opens it, is in actions.rs with kennel's other keys.
+// The key that opens it, which closes it again, is in keys.rs.
 pub fn bind(cx: &mut App) {
     let look = Some(LOOK_CONTEXT);
     cx.bind_keys([
         KeyBinding::new("escape", CloseLook, look),
         KeyBinding::new("space", CloseLook, look),
-        KeyBinding::new("alt-shift-i", CloseLook, look),
         KeyBinding::new("left", PrevImage, look),
         KeyBinding::new("up", PrevImage, look),
         KeyBinding::new("right", NextImage, look),

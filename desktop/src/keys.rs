@@ -1,0 +1,881 @@
+// Every key kennel binds that you can change: what each one does, under the
+// id keys.json names it by, where it works, and the keys each system starts
+// with. The rest of the app shows keys through `first` and `shown`, so a key
+// moved in keys.json shows everywhere: the key sheet, tooltips, buttons,
+// hints and toasts.
+//
+// Keys that only mean something inside one surface (arrows, enter and esc in
+// a dialog, y and n in a confirm, enter in the find bar) are fixed and stay
+// in actions.rs and the surfaces that bind them.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui_kit::{Action, App, DummyKeyboardMapper, KeyBinding, KeyBindingContextPredicate, Unbind};
+
+use crate::actions::{
+    CARD, CONTEXT, CloseTab, CloseWindow, ENV, FocusTask, Help, HideSleeping, MoveTabDown,
+    MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextTab, NoteTab, OpenSession, PrevTab,
+    QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings,
+    ShowInbox, ShowUsage, SleepIdle, SleepTab, Submit, ToggleSidebar, ToggleWorktree, WakeTab,
+    ZoomIn, ZoomOut, ZoomReset,
+};
+use crate::platform::{self, System};
+use crate::terminal::{CopySelection, FIND_CONTEXT, KEY_CONTEXT, OpenFind, Paste};
+use crate::ui::quicklook::{CloseLook, LOOK_CONTEXT, LookAtImages};
+
+// One thing a key can do.
+pub struct Entry {
+    // Its name in keys.json.
+    pub id: &'static str,
+    // Where its keys work, as a key context, and what they run there. The
+    // first is the action itself, which a click on its line in the key
+    // sheet runs. A second lets the same key close what it opened.
+    pub binds: &'static [(&'static str, &'static dyn Action)],
+}
+
+// In the order of the key sheet, roughly. keys.json names them by id, so an
+// id never changes once it has shipped.
+pub const ENTRIES: &[Entry] = &[
+    Entry {
+        id: "new-tab",
+        binds: &[(CONTEXT, &NewTab)],
+    },
+    Entry {
+        id: "open-session",
+        binds: &[(CONTEXT, &OpenSession)],
+    },
+    Entry {
+        id: "quick-switch",
+        binds: &[(CONTEXT, &QuickSwitch)],
+    },
+    Entry {
+        id: "needs-you",
+        binds: &[(CONTEXT, &NeedsYou)],
+    },
+    Entry {
+        id: "inbox",
+        binds: &[(CONTEXT, &ShowInbox)],
+    },
+    Entry {
+        id: "queue-message",
+        binds: &[(CONTEXT, &QueueMessage)],
+    },
+    Entry {
+        id: "next-tab",
+        binds: &[(CONTEXT, &NextTab)],
+    },
+    Entry {
+        id: "prev-tab",
+        binds: &[(CONTEXT, &PrevTab)],
+    },
+    Entry {
+        id: "select-tab-1",
+        binds: &[(CONTEXT, &SelectTab(0))],
+    },
+    Entry {
+        id: "select-tab-2",
+        binds: &[(CONTEXT, &SelectTab(1))],
+    },
+    Entry {
+        id: "select-tab-3",
+        binds: &[(CONTEXT, &SelectTab(2))],
+    },
+    Entry {
+        id: "select-tab-4",
+        binds: &[(CONTEXT, &SelectTab(3))],
+    },
+    Entry {
+        id: "select-tab-5",
+        binds: &[(CONTEXT, &SelectTab(4))],
+    },
+    Entry {
+        id: "select-tab-6",
+        binds: &[(CONTEXT, &SelectTab(5))],
+    },
+    Entry {
+        id: "select-tab-7",
+        binds: &[(CONTEXT, &SelectTab(6))],
+    },
+    Entry {
+        id: "select-tab-8",
+        binds: &[(CONTEXT, &SelectTab(7))],
+    },
+    Entry {
+        id: "select-tab-9",
+        binds: &[(CONTEXT, &SelectTab(8))],
+    },
+    Entry {
+        id: "move-tab-down",
+        binds: &[(CONTEXT, &MoveTabDown)],
+    },
+    Entry {
+        id: "move-tab-up",
+        binds: &[(CONTEXT, &MoveTabUp)],
+    },
+    Entry {
+        id: "rename-tab",
+        binds: &[(CONTEXT, &RenameTab)],
+    },
+    Entry {
+        id: "note-tab",
+        binds: &[(CONTEXT, &NoteTab)],
+    },
+    Entry {
+        id: "sleep-tab",
+        binds: &[(CONTEXT, &SleepTab)],
+    },
+    Entry {
+        id: "sleep-idle",
+        binds: &[(CONTEXT, &SleepIdle)],
+    },
+    // On a sleeping, exited or failed tab's card, where no terminal has
+    // focus.
+    Entry {
+        id: "wake-tab",
+        binds: &[(CARD, &WakeTab)],
+    },
+    Entry {
+        id: "retry-tab",
+        binds: &[(CARD, &RetryTab)],
+    },
+    Entry {
+        id: "close-tab",
+        binds: &[(CONTEXT, &CloseTab)],
+    },
+    Entry {
+        id: "reopen-tab",
+        binds: &[(CONTEXT, &ReopenTab)],
+    },
+    Entry {
+        id: "new-folder",
+        binds: &[(CONTEXT, &NewFolder)],
+    },
+    Entry {
+        id: "toggle-sidebar",
+        binds: &[(CONTEXT, &ToggleSidebar)],
+    },
+    // Pressed again in the quick look, it closes it.
+    Entry {
+        id: "show-images",
+        binds: &[(CONTEXT, &LookAtImages), (LOOK_CONTEXT, &CloseLook)],
+    },
+    Entry {
+        id: "hide-sleeping",
+        binds: &[(CONTEXT, &HideSleeping)],
+    },
+    Entry {
+        id: "show-usage",
+        binds: &[(CONTEXT, &ShowUsage)],
+    },
+    Entry {
+        id: "zoom-in",
+        binds: &[(CONTEXT, &ZoomIn)],
+    },
+    Entry {
+        id: "zoom-out",
+        binds: &[(CONTEXT, &ZoomOut)],
+    },
+    Entry {
+        id: "zoom-reset",
+        binds: &[(CONTEXT, &ZoomReset)],
+    },
+    Entry {
+        id: "copy",
+        binds: &[(KEY_CONTEXT, &CopySelection)],
+    },
+    Entry {
+        id: "paste",
+        binds: &[(KEY_CONTEXT, &Paste)],
+    },
+    // Again while the find bar has focus, it selects the query to type
+    // over.
+    Entry {
+        id: "find",
+        binds: &[(KEY_CONTEXT, &OpenFind), (FIND_CONTEXT, &OpenFind)],
+    },
+    Entry {
+        id: "settings",
+        binds: &[(CONTEXT, &Settings)],
+    },
+    Entry {
+        id: "help",
+        binds: &[(CONTEXT, &Help)],
+    },
+    Entry {
+        id: "quit",
+        binds: &[(CONTEXT, &Quit)],
+    },
+    Entry {
+        id: "close-window",
+        binds: &[(CONTEXT, &CloseWindow)],
+    },
+    // In the new tab dialog, where no terminal has focus.
+    Entry {
+        id: "toggle-worktree",
+        binds: &[(NEW_TAB, &ToggleWorktree)],
+    },
+    Entry {
+        id: "focus-task",
+        binds: &[(NEW_TAB, &FocusTask)],
+    },
+    // In the folder environment dialog, where enter makes a new line.
+    Entry {
+        id: "env-save",
+        binds: &[(ENV, &Submit)],
+    },
+];
+
+type Table = &'static [(&'static str, &'static [&'static str])];
+
+// Linux, as kennel has always had it. Claude and codex use the ctrl+letter
+// keys and alt+o, alt+r, alt+p, alt+t, alt+b, alt+f, alt+d, alt+up,
+// alt+down and alt+enter, so none of those are here outside a card or a
+// dialog, where no terminal has focus. Neither are function keys, which
+// htop and mc use in shell tabs.
+const LINUX: Table = &[
+    ("new-tab", &["alt+n"]),
+    ("open-session", &["alt+g", "ctrl+shift+p"]),
+    // Not ctrl+k: claude, codex and the shell all kill to the end of the
+    // line with it, and alt+k is the previous tab.
+    ("quick-switch", &["ctrl+shift+k"]),
+    // Not ctrl+shift+u: input methods like IBus keep it for typing unicode
+    // by its code.
+    ("needs-you", &["alt+u"]),
+    // What happened in the other tabs: i for inbox.
+    ("inbox", &["alt+i"]),
+    // A message for when the agent is free, as in "after". Not alt+m, which
+    // claude takes for its modes, nor alt+q, which quits.
+    ("queue-message", &["alt+a"]),
+    ("next-tab", &["alt+j", "ctrl+tab"]),
+    ("prev-tab", &["alt+k", "ctrl+shift+tab"]),
+    ("select-tab-1", &["ctrl+1"]),
+    ("select-tab-2", &["ctrl+2"]),
+    ("select-tab-3", &["ctrl+3"]),
+    ("select-tab-4", &["ctrl+4"]),
+    ("select-tab-5", &["ctrl+5"]),
+    ("select-tab-6", &["ctrl+6"]),
+    ("select-tab-7", &["ctrl+7"]),
+    ("select-tab-8", &["ctrl+8"]),
+    ("select-tab-9", &["ctrl+9"]),
+    ("move-tab-down", &["alt+shift+j"]),
+    ("move-tab-up", &["alt+shift+k"]),
+    ("rename-tab", &["alt+e"]),
+    // Next to alt+e, which renames.
+    ("note-tab", &["alt+shift+e"]),
+    ("sleep-tab", &["alt+z"]),
+    ("sleep-idle", &["alt+shift+z"]),
+    ("wake-tab", &["enter"]),
+    // Free on a card, though claude and codex use it in a terminal.
+    ("retry-tab", &["alt+r"]),
+    ("close-tab", &["alt+w", "ctrl+shift+w"]),
+    // Like a browser: the tab closed last comes back. New tabs are alt+n.
+    ("reopen-tab", &["ctrl+shift+t"]),
+    ("new-folder", &["ctrl+shift+n"]),
+    ("toggle-sidebar", &["alt+s"]),
+    // Beside alt+i for the inbox. Not taken by claude, codex or a shell's
+    // line editor.
+    ("show-images", &["alt+shift+i"]),
+    ("hide-sleeping", &["alt+shift+h"]),
+    // Plan limits, as in usage limits.
+    ("show-usage", &["alt+l"]),
+    // The terminal font, like in Ghostty and browsers. Plus is shift+= on
+    // most layouts, so both spellings are bound.
+    ("zoom-in", &["ctrl+=", "ctrl++", "ctrl+shift+="]),
+    ("zoom-out", &["ctrl+-"]),
+    ("zoom-reset", &["ctrl+0"]),
+    // Never ctrl+v: claude reads it itself to paste images.
+    ("copy", &["ctrl+shift+c"]),
+    ("paste", &["ctrl+shift+v", "shift+insert"]),
+    ("find", &["ctrl+shift+f"]),
+    ("settings", &["ctrl+,"]),
+    ("help", &["alt+/", "alt+shift+/", "alt+?"]),
+    // As in GNOME Terminal and Konsole. Not ctrl+q, which programs in a
+    // terminal take for themselves.
+    ("quit", &["alt+q", "ctrl+shift+q"]),
+    // The compositor closes windows.
+    ("close-window", &[]),
+    // No terminal has focus in the new tab dialog, so alt+b and alt+t are
+    // free there.
+    ("toggle-worktree", &["alt+b"]),
+    ("focus-task", &["alt+t"]),
+    ("env-save", &["ctrl+s"]),
+];
+
+// Windows has no menu bar on alt in a GPUI window, so alt+letter is as free
+// as on Linux, and the keys are Linux's but for these.
+const WINDOWS: Table = &[
+    // As in the Windows console.
+    ("copy", &["ctrl+shift+c", "ctrl+insert"]),
+];
+
+// The Mac's own way: cmd for the app, which a terminal never sends to the
+// program in it, and option left to type characters. Not cmd+z (undo),
+// cmd+k (clear in Terminal), cmd+h and cmd+m (hide and minimize) or ctrl
+// with an arrow (Mission Control).
+const MAC: Table = &[
+    ("new-tab", &["cmd+t", "cmd+n"]),
+    ("open-session", &["cmd+o"]),
+    ("quick-switch", &["cmd+p"]),
+    ("needs-you", &["cmd+u"]),
+    ("inbox", &["cmd+i"]),
+    // cmd+a is select all.
+    ("queue-message", &["shift+cmd+a"]),
+    ("next-tab", &["shift+cmd+]", "ctrl+tab"]),
+    ("prev-tab", &["shift+cmd+[", "ctrl+shift+tab"]),
+    ("select-tab-1", &["cmd+1"]),
+    ("select-tab-2", &["cmd+2"]),
+    ("select-tab-3", &["cmd+3"]),
+    ("select-tab-4", &["cmd+4"]),
+    ("select-tab-5", &["cmd+5"]),
+    ("select-tab-6", &["cmd+6"]),
+    ("select-tab-7", &["cmd+7"]),
+    ("select-tab-8", &["cmd+8"]),
+    ("select-tab-9", &["cmd+9"]),
+    ("move-tab-down", &["shift+cmd+down"]),
+    ("move-tab-up", &["shift+cmd+up"]),
+    ("rename-tab", &["cmd+e"]),
+    ("note-tab", &["shift+cmd+e"]),
+    // Not cmd+z, which is undo.
+    ("sleep-tab", &["alt+cmd+s"]),
+    ("sleep-idle", &["alt+shift+cmd+s"]),
+    ("wake-tab", &["enter"]),
+    ("retry-tab", &["cmd+r"]),
+    ("close-tab", &["cmd+w"]),
+    ("reopen-tab", &["shift+cmd+t"]),
+    ("new-folder", &["shift+cmd+n"]),
+    // As in VS Code and Zed.
+    ("toggle-sidebar", &["cmd+b"]),
+    ("show-images", &["shift+cmd+i"]),
+    ("hide-sleeping", &["shift+cmd+h"]),
+    ("show-usage", &["cmd+l"]),
+    ("zoom-in", &["cmd+=", "cmd++"]),
+    ("zoom-out", &["cmd+-"]),
+    ("zoom-reset", &["cmd+0"]),
+    // ctrl+v still reaches claude for pasting images.
+    ("copy", &["cmd+c"]),
+    ("paste", &["cmd+v"]),
+    ("find", &["cmd+f"]),
+    ("settings", &["cmd+,"]),
+    ("help", &["cmd+/", "cmd+?"]),
+    ("quit", &["cmd+q"]),
+    ("close-window", &["shift+cmd+w"]),
+    // cmd+b is the sidebar, so the worktree switch takes shift.
+    ("toggle-worktree", &["shift+cmd+b"]),
+    // cmd+t would open another new tab dialog.
+    ("focus-task", &["alt+cmd+t"]),
+    ("env-save", &["cmd+s"]),
+];
+
+// The keys an entry starts with on a system, as written in the tables.
+pub fn defaults(system: System, id: &str) -> &'static [&'static str] {
+    let find = |table: Table| table.iter().find(|(i, _)| *i == id).map(|(_, keys)| *keys);
+    let found = match system {
+        System::Linux => find(LINUX),
+        System::Windows => find(WINDOWS).or_else(|| find(LINUX)),
+        System::Mac => find(MAC),
+    };
+    found.unwrap_or(&[])
+}
+
+// The named keys a key can be, as GPUI names them. A key can also be one
+// character, or f1 to f24.
+const NAMED: [&str; 15] = [
+    "enter",
+    "tab",
+    "space",
+    "escape",
+    "backspace",
+    "delete",
+    "insert",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "up",
+    "down",
+    "left",
+    "right",
+];
+
+// Other ways to write a named key in keys.json.
+const ALIASES: [(&str, &str); 7] = [
+    ("esc", "escape"),
+    ("return", "enter"),
+    ("pgup", "pageup"),
+    ("pgdn", "pagedown"),
+    ("del", "delete"),
+    ("ins", "insert"),
+    ("bksp", "backspace"),
+];
+
+// One key with its modifiers. `cmd` is the Mac's command key, which is
+// super on Linux and the Windows key on Windows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Key {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub cmd: bool,
+    // Lowercase: "k", "/", "enter", "pageup", "f5".
+    pub name: String,
+}
+
+impl Key {
+    // kennel's spelling: modifiers and a key between plusses, any case and
+    // order, "ctrl++" for the plus key. `mod` is cmd on the Mac and ctrl
+    // elsewhere, so one keys.json can serve both.
+    pub fn parse(text: &str, system: System) -> Result<Key, String> {
+        let lower = text.trim().to_lowercase();
+        let (mods, name) = match lower.strip_suffix("++") {
+            Some(mods) => (mods, "+"),
+            None if lower == "+" => ("", "+"),
+            None => match lower.rsplit_once('+') {
+                Some((mods, name)) => (mods, name),
+                None => ("", lower.as_str()),
+            },
+        };
+        let mut key = Key {
+            ctrl: false,
+            alt: false,
+            shift: false,
+            cmd: false,
+            name: String::new(),
+        };
+        let parts = if mods.is_empty() {
+            Vec::new()
+        } else {
+            mods.split('+').collect()
+        };
+        for part in parts {
+            match part.trim() {
+                "ctrl" | "control" => key.ctrl = true,
+                "alt" | "option" | "opt" => key.alt = true,
+                "shift" => key.shift = true,
+                "cmd" | "command" | "super" | "win" => key.cmd = true,
+                "mod" if system == System::Mac => key.cmd = true,
+                "mod" => key.ctrl = true,
+                "" => return Err(format!("\"{text}\" has a plus too many")),
+                other => {
+                    return Err(format!(
+                        "{other} in \"{text}\" is not a modifier: ctrl, alt, shift, cmd or mod"
+                    ));
+                }
+            }
+        }
+        let name = name.trim();
+        let name = ALIASES
+            .iter()
+            .find(|(alias, _)| *alias == name)
+            .map_or(name, |(_, named)| named);
+        if name.is_empty() {
+            return Err(format!("\"{text}\" names no key"));
+        }
+        let modifier = [
+            "ctrl", "control", "alt", "option", "opt", "shift", "cmd", "command", "super", "win",
+            "mod",
+        ];
+        if modifier.contains(&name) {
+            return Err(format!("\"{text}\" names no key after {name}"));
+        }
+        if !(name.chars().count() == 1 || NAMED.contains(&name) || function_key(name).is_some()) {
+            return Err(format!("{name} in \"{text}\" is not a key kennel knows"));
+        }
+        key.name = name.to_string();
+        Ok(key)
+    }
+
+    // The way keys.json and kennel's own tables write it, with the
+    // modifiers always in the same order: the same key reads the same.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub fn spelling(&self) -> String {
+        let mut parts = self.modifiers(["ctrl", "alt", "shift", "cmd"]);
+        parts.push(&self.name);
+        parts.join("+")
+    }
+
+    // GPUI's spelling, for a KeyBinding.
+    fn gpui(&self) -> String {
+        let mut parts = self.modifiers(["ctrl", "alt", "shift", "cmd"]);
+        parts.push(&self.name);
+        parts.join("-")
+    }
+
+    // How the key is shown on a system. Linux and Windows write keys the
+    // way kennel always has, lowercase between plusses (alt+shift+k); the
+    // Mac writes them as its menus do, ⌃⌥⇧⌘ in that order and the key after
+    // (⇧⌘T). Arrows stay words: a keycap draws them, never a glyph.
+    pub fn label(&self, system: System) -> String {
+        match system {
+            System::Linux | System::Windows => {
+                let cmd = if system == System::Linux {
+                    "super"
+                } else {
+                    "win"
+                };
+                let mut parts = self.modifiers(["ctrl", "alt", "shift", cmd]);
+                let name = match self.name.as_str() {
+                    "pageup" => "pgup",
+                    "pagedown" => "pgdn",
+                    "escape" => "esc",
+                    name => name,
+                };
+                parts.push(name);
+                parts.join("+")
+            }
+            System::Mac => {
+                let mods: String = self.modifiers(["⌃", "⌥", "⇧", "⌘"]).concat();
+                let name = match self.name.as_str() {
+                    "enter" => "↩".to_string(),
+                    "tab" => "⇥".to_string(),
+                    "escape" => "⎋".to_string(),
+                    "backspace" => "⌫".to_string(),
+                    "delete" => "⌦".to_string(),
+                    "pageup" => "pgup".to_string(),
+                    "pagedown" => "pgdn".to_string(),
+                    name if function_key(name).is_some() => name.to_uppercase(),
+                    name if NAMED.contains(&name) => name.to_string(),
+                    name => name.to_uppercase(),
+                };
+                // A word after the glyphs reads as one: ⇧⌘ down.
+                if name.chars().count() > 1 && !mods.is_empty() && !name.starts_with('F') {
+                    format!("{mods} {name}")
+                } else {
+                    format!("{mods}{name}")
+                }
+            }
+        }
+    }
+
+    // The modifiers held, named from `names` in ctrl, alt, shift, cmd order.
+    fn modifiers<'a>(&self, names: [&'a str; 4]) -> Vec<&'a str> {
+        [self.ctrl, self.alt, self.shift, self.cmd]
+            .into_iter()
+            .zip(names)
+            .filter_map(|(held, name)| held.then_some(name))
+            .collect()
+    }
+}
+
+// f1 to f24, as a number.
+fn function_key(name: &str) -> Option<u8> {
+    let n: u8 = name.strip_prefix('f')?.parse().ok()?;
+    (1..=24).contains(&n).then_some(n)
+}
+
+// The keys as they are now, ENTRIES' in ENTRIES' order.
+struct Live {
+    system: System,
+    keys: Vec<Vec<Key>>,
+    // What `bind` gave GPUI: keystroke, context and action name, so the
+    // next `bind` can take exactly that back.
+    bound: Vec<(String, &'static str, &'static str)>,
+}
+
+impl Live {
+    fn new(system: System) -> Live {
+        Live {
+            system,
+            keys: default_keys(system),
+            bound: Vec::new(),
+        }
+    }
+}
+
+// ENTRIES' default keys on a system, parsed.
+pub fn default_keys(system: System) -> Vec<Vec<Key>> {
+    ENTRIES
+        .iter()
+        .map(|entry| {
+            defaults(system, entry.id)
+                .iter()
+                .filter_map(|text| Key::parse(text, system).ok())
+                .collect()
+        })
+        .collect()
+}
+
+thread_local! {
+    // GPUI runs on one thread, and the keys are read wherever something is
+    // drawn, so they live here rather than in a GPUI global every caller
+    // would need the App for.
+    static LIVE: RefCell<Live> = RefCell::new(Live::new(platform::SYSTEM));
+}
+
+pub fn index(id: &str) -> Option<usize> {
+    ENTRIES.iter().position(|entry| entry.id == id)
+}
+
+// An id the code names must be one of ENTRIES'; a typo is caught the first
+// time a debug build draws it.
+fn known(id: &str) -> Option<usize> {
+    let found = index(id);
+    debug_assert!(found.is_some(), "no key entry named {id}");
+    found
+}
+
+// The labels of the keys `id` has now, the main one first.
+pub fn shown(id: &str) -> Vec<String> {
+    let Some(i) = known(id) else {
+        return Vec::new();
+    };
+    LIVE.with_borrow(|live| {
+        live.keys[i]
+            .iter()
+            .map(|key| key.label(live.system))
+            .collect()
+    })
+}
+
+// The main key of `id`, for tooltips, buttons and hints, or None when it
+// has none.
+pub fn first(id: &str) -> Option<String> {
+    shown(id).into_iter().next()
+}
+
+// What a key of `id` runs.
+pub fn action(id: &str) -> Option<&'static dyn Action> {
+    known(id).map(|i| ENTRIES[i].binds[0].1)
+}
+
+// Hands GPUI the keys as they are now, in place of what the last call
+// handed it. GPUI cannot remove a binding, so each one handed before is
+// unbound, and the new ones, added after, win over those.
+pub fn bind(cx: &mut App) {
+    let (unbind, bindings, bound) = LIVE.with_borrow(|live| {
+        let unbind: Vec<KeyBinding> = live
+            .bound
+            .iter()
+            .map(|(keystroke, context, name)| {
+                KeyBinding::new(keystroke, Unbind((*name).into()), Some(context))
+            })
+            .collect();
+        let mut bindings = Vec::new();
+        let mut bound = Vec::new();
+        for (entry, keys) in ENTRIES.iter().zip(&live.keys) {
+            for key in keys {
+                for &(context, action) in entry.binds {
+                    let keystroke = key.gpui();
+                    let predicate = KeyBindingContextPredicate::parse(context)
+                        .expect("key contexts are plain names");
+                    let binding = KeyBinding::load(
+                        &keystroke,
+                        action.boxed_clone(),
+                        Some(Rc::new(predicate)),
+                        false,
+                        None,
+                        &DummyKeyboardMapper,
+                    );
+                    if let Ok(binding) = binding {
+                        bindings.push(binding);
+                        bound.push((keystroke, context, action.name()));
+                    }
+                }
+            }
+        }
+        (unbind, bindings, bound)
+    });
+    cx.bind_keys(unbind);
+    cx.bind_keys(bindings);
+    LIVE.with_borrow_mut(|live| live.bound = bound);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SYSTEMS: [System; 3] = [System::Linux, System::Mac, System::Windows];
+
+    #[test]
+    fn every_table_names_only_entries_and_parses() {
+        for table in [LINUX, WINDOWS, MAC] {
+            for (id, keys) in table {
+                assert!(index(id).is_some(), "{id} is not an entry");
+                for key in *keys {
+                    for system in SYSTEMS {
+                        Key::parse(key, system).unwrap_or_else(|e| panic!("{e}"));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn linux_and_mac_say_something_for_every_entry() {
+        for entry in ENTRIES {
+            for table in [LINUX, MAC] {
+                assert!(
+                    table.iter().any(|(id, _)| *id == entry.id),
+                    "{} has no row",
+                    entry.id
+                );
+            }
+        }
+        let ids: Vec<&str> = ENTRIES.iter().map(|e| e.id).collect();
+        let mut unique = ids.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(ids.len(), unique.len(), "an id is there twice");
+    }
+
+    // The keys kennel bound before there was a registry, in GPUI's
+    // spelling, as (context, keystroke, action).
+    #[test]
+    fn linux_keeps_the_keys_it_always_had() {
+        let mut bound: Vec<String> = Vec::new();
+        for (entry, keys) in ENTRIES.iter().zip(default_keys(System::Linux)) {
+            for key in keys {
+                for (context, action) in entry.binds {
+                    bound.push(format!("{context} {} {}", key.gpui(), action.name()));
+                }
+            }
+        }
+        bound.sort();
+        let mut before = [
+            "Kennel alt-n kennel::NewTab",
+            "Kennel alt-g kennel::OpenSession",
+            "Kennel alt-j kennel::NextTab",
+            "Kennel alt-k kennel::PrevTab",
+            "Kennel alt-shift-j kennel::MoveTabDown",
+            "Kennel alt-shift-k kennel::MoveTabUp",
+            "Kennel alt-e kennel::RenameTab",
+            "Kennel alt-z kennel::SleepTab",
+            "Kennel alt-shift-z kennel::SleepIdle",
+            "Kennel alt-w kennel::CloseTab",
+            "Kennel alt-s kennel::ToggleSidebar",
+            "Kennel alt-shift-h kennel::HideSleeping",
+            "Kennel alt-/ kennel::Help",
+            "Kennel alt-shift-/ kennel::Help",
+            "Kennel alt-? kennel::Help",
+            "Kennel alt-q kennel::Quit",
+            "Kennel ctrl-shift-q kennel::Quit",
+            "Kennel alt-u kennel::NeedsYou",
+            "Kennel ctrl-shift-t kennel::ReopenTab",
+            "Kennel alt-l kennel::ShowUsage",
+            "Kennel alt-shift-i quicklook::LookAtImages",
+            "Kennel ctrl-shift-p kennel::OpenSession",
+            "Kennel ctrl-shift-k kennel::QuickSwitch",
+            "Kennel ctrl-tab kennel::NextTab",
+            "Kennel ctrl-shift-tab kennel::PrevTab",
+            "Kennel ctrl-shift-w kennel::CloseTab",
+            "Kennel ctrl-shift-n kennel::NewFolder",
+            "Kennel ctrl-, kennel::Settings",
+            "Kennel ctrl-= kennel::ZoomIn",
+            "Kennel ctrl-+ kennel::ZoomIn",
+            "Kennel ctrl-shift-= kennel::ZoomIn",
+            "Kennel ctrl-- kennel::ZoomOut",
+            "Kennel ctrl-0 kennel::ZoomReset",
+            "Kennel alt-i kennel::ShowInbox",
+            "Kennel alt-shift-e kennel::NoteTab",
+            "Kennel alt-a kennel::QueueMessage",
+            "Card enter kennel::WakeTab",
+            "Card alt-r kennel::RetryTab",
+            "NewTab alt-b overlay::ToggleWorktree",
+            "NewTab alt-t overlay::FocusTask",
+            "Env ctrl-s overlay::Submit",
+            "Terminal ctrl-shift-c terminal::CopySelection",
+            "Terminal ctrl-shift-v terminal::Paste",
+            "Terminal shift-insert terminal::Paste",
+            "Terminal ctrl-shift-f terminal::OpenFind",
+            "Find ctrl-shift-f terminal::OpenFind",
+            "QuickLook alt-shift-i quicklook::CloseLook",
+        ]
+        .map(String::from)
+        .to_vec();
+        before.extend((1..=9).map(|n| format!("Kennel ctrl-{n} kennel::SelectTab")));
+        before.sort();
+        assert_eq!(bound, before);
+    }
+
+    #[test]
+    fn keys_are_read_in_any_case_and_order() {
+        let linux = System::Linux;
+        let key = Key::parse("Shift+Ctrl+K", linux).unwrap();
+        assert_eq!(key.spelling(), "ctrl+shift+k");
+        assert_eq!(key.gpui(), "ctrl-shift-k");
+        assert_eq!(Key::parse("ctrl++", linux).unwrap().gpui(), "ctrl-+");
+        assert_eq!(Key::parse("ctrl+-", linux).unwrap().gpui(), "ctrl--");
+        assert_eq!(Key::parse("alt+?", linux).unwrap().gpui(), "alt-?");
+        assert_eq!(Key::parse("ctrl+pgdn", linux).unwrap().name, "pagedown");
+        assert_eq!(Key::parse("option+x", linux).unwrap().spelling(), "alt+x");
+        assert_eq!(Key::parse("f5", linux).unwrap().spelling(), "f5");
+        // mod is the Mac's cmd and everyone else's ctrl.
+        assert_eq!(Key::parse("mod+p", linux).unwrap().spelling(), "ctrl+p");
+        assert_eq!(
+            Key::parse("mod+p", System::Mac).unwrap().spelling(),
+            "cmd+p"
+        );
+        for bad in [
+            "",
+            "ctrl+",
+            "ctrl",
+            "hyper+k",
+            "ctrl+banana",
+            "f25",
+            "ctrl++k",
+        ] {
+            assert!(Key::parse(bad, linux).is_err(), "{bad} was read");
+        }
+    }
+
+    #[test]
+    fn each_system_writes_keys_its_own_way() {
+        let key = |text| Key::parse(text, System::Linux).unwrap();
+        assert_eq!(key("alt+shift+k").label(System::Linux), "alt+shift+k");
+        assert_eq!(key("shift+pageup").label(System::Linux), "shift+pgup");
+        assert_eq!(key("super+k").label(System::Linux), "super+k");
+        assert_eq!(key("cmd+k").label(System::Windows), "win+k");
+        assert_eq!(key("ctrl+escape").label(System::Windows), "ctrl+esc");
+        assert_eq!(key("shift+cmd+t").label(System::Mac), "⇧⌘T");
+        assert_eq!(key("cmd+alt+s").label(System::Mac), "⌥⌘S");
+        assert_eq!(key("cmd+,").label(System::Mac), "⌘,");
+        assert_eq!(key("ctrl+shift+tab").label(System::Mac), "⌃⇧⇥");
+        assert_eq!(key("shift+cmd+down").label(System::Mac), "⇧⌘ down");
+        assert_eq!(key("cmd+f5").label(System::Mac), "⌘F5");
+        assert_eq!(key("enter").label(System::Mac), "↩");
+    }
+
+    #[test]
+    fn windows_is_linux_but_for_copy() {
+        for entry in ENTRIES {
+            let (linux, windows) = (
+                defaults(System::Linux, entry.id),
+                defaults(System::Windows, entry.id),
+            );
+            if entry.id == "copy" {
+                assert_eq!(windows, ["ctrl+shift+c", "ctrl+insert"]);
+            } else {
+                assert_eq!(linux, windows, "{}", entry.id);
+            }
+        }
+    }
+
+    #[test]
+    fn the_mac_uses_cmd_and_never_takes_undo_or_hide() {
+        let mac = default_keys(System::Mac);
+        for (entry, keys) in ENTRIES.iter().zip(&mac) {
+            for key in keys {
+                // A terminal-wide key needs cmd, or ctrl+tab as everywhere.
+                if entry.binds[0].0 == CONTEXT || entry.binds[0].0 == KEY_CONTEXT {
+                    assert!(
+                        key.cmd || key.spelling().starts_with("ctrl+"),
+                        "{}",
+                        entry.id
+                    );
+                }
+                for taken in ["cmd+z", "cmd+h", "cmd+m", "cmd+k", "cmd+tab", "cmd+space"] {
+                    assert_ne!(key.spelling(), taken, "{}", entry.id);
+                }
+            }
+        }
+        assert!(!mac.iter().flatten().any(|k| k.ctrl && k.alt));
+    }
+
+    #[test]
+    fn lookups_follow_the_live_keys() {
+        assert_eq!(shown("quit"), ["alt+q", "ctrl+shift+q"]);
+        assert_eq!(first("new-tab").as_deref(), Some("alt+n"));
+        assert_eq!(first("close-window"), None);
+        assert_eq!(action("new-tab").unwrap().name(), "kennel::NewTab");
+    }
+}

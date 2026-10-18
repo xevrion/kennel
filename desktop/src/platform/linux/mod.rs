@@ -6,3 +6,5 @@ pub mod memory;
 pub mod notify;
 pub mod process;
 pub mod window;
+
+pub const SYSTEM: super::System = super::System::Linux;
