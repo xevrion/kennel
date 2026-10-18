@@ -1,6 +1,7 @@
 //! The terminal's fonts on Windows: JetBrains Mono where it is installed,
-//! else Cascadia Mono (Windows 11 and Windows Terminal's), else Consolas,
-//! which every Windows since Vista has. Nothing is bundled: Segoe UI Emoji
+//! else Cascadia Mono, a system font since Windows 11, else Consolas, which
+//! every Windows since Vista has. Windows Terminal's own Cascadia Mono on
+//! Windows 10 is private to it, so there Consolas is what kennel gets. Nothing is bundled: Segoe UI Emoji
 //! is there already, in color.
 
 pub const MONO: &[&str] = &["JetBrains Mono", "Cascadia Mono", "Consolas"];

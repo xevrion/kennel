@@ -29,9 +29,10 @@ pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
 pub fn app_menus(_: &mut App) {}
 
 // Dark mode for the title bar when the theme is dark, which Windows 10
-// (1809 and later) and 11 both draw; on Windows 11 the bar also takes the
-// sidebar's color and the theme's text, so window and frame read as one.
-// Windows 10 refuses those two and keeps its own, which is fine.
+// (20H1 and later, or 1809 to 1909 under the attribute's older number) and
+// 11 both draw; on Windows 11 the bar also takes the sidebar's color and
+// the theme's text, so window and frame read as one. Windows 10 refuses
+// those two and keeps its own, which is fine.
 //
 // GPUI sets dark mode from the system's setting when the window opens and
 // again when that setting changes, after telling kennel, which may still
@@ -41,6 +42,10 @@ pub fn match_theme(window: &mut Window, dark: bool, chrome: Hsla, text: Hsla) {
     tint(window, dark, chrome, text);
     window.on_next_frame(move |window, _| tint(window, dark, chrome, text));
 }
+
+// DWMWA_USE_IMMERSIVE_DARK_MODE's number on Windows 10 1809 to 1909, before
+// it was documented as 20.
+const DARK_MODE_BEFORE_20H1: u32 = 19;
 
 fn tint(window: &Window, dark: bool, chrome: Hsla, text: Hsla) {
     let Some(hwnd) = handle(window) else {
@@ -53,12 +58,17 @@ fn tint(window: &Window, dark: bool, chrome: Hsla, text: Hsla) {
     // the pointer for its size: a BOOL, then two COLORREFs. A failure (an
     // attribute this Windows doesn't know) changes nothing.
     unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-            (&raw const dark).cast(),
-            size_of_val(&dark) as u32,
-        );
+        let set_dark = |attribute: u32| {
+            DwmSetWindowAttribute(
+                hwnd,
+                attribute,
+                (&raw const dark).cast(),
+                size_of_val(&dark) as u32,
+            )
+        };
+        if set_dark(DWMWA_USE_IMMERSIVE_DARK_MODE as u32) < 0 {
+            set_dark(DARK_MODE_BEFORE_20H1);
+        }
         DwmSetWindowAttribute(
             hwnd,
             DWMWA_CAPTION_COLOR as u32,
