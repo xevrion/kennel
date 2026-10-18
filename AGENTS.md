@@ -70,6 +70,8 @@ The TUI at the repo root (`cargo run` there) shares the core library and
 Both scripts write only under `~/.cache` (never the repo), cap themselves at
 4 GB of memory and 3 jobs (`KENNEL_JOBS` changes that), and use their own
 target folders, so they never wait on or rebuild a Linux build.
+`KENNEL_WINDOWS_DIR` and `KENNEL_MACOS_CHECK_DIR` move those folders
+elsewhere, for example onto `/` when `/home` is short of space.
 
 ```sh
 desktop/packaging/windows/build.sh         # kennel-desktop.exe, staged in ~/.cache/kennel-windows/kennel-desktop
