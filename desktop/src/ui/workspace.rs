@@ -326,6 +326,14 @@ impl Workspace {
         let bounds = cx.observe_window_bounds(window, |this, window, _| {
             this.window_size = window.bounds().size;
         });
+        // A title bar the system draws follows the theme, picked or previewed.
+        let title_bar = |window: &mut Window, cx: &mut App| {
+            let t = theme::tokens(cx);
+            crate::platform::window::match_theme(window, t.dark, t.bg_chrome, t.text_primary);
+        };
+        title_bar(window, cx);
+        let tint = cx
+            .observe_global_in::<theme::Tokens>(window, move |_, window, cx| title_bar(window, cx));
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             this.hold_toasts(!window.is_window_active(), cx);
             if !window.is_window_active() {
@@ -336,7 +344,7 @@ impl Workspace {
             }
             this.focus_changed(window.is_window_active(), cx);
         });
-        self.watching_window = vec![appearance, visibility, bounds, activation];
+        self.watching_window = vec![appearance, visibility, bounds, activation, tint];
         // The observer only hears changes: a window that opens already
         // active would never end the time away the closed one started.
         self.focus_changed(window.is_window_active(), cx);

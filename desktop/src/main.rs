@@ -22,8 +22,10 @@ mod tray;
 mod ui;
 mod usage;
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
@@ -152,6 +154,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Before anything reads the environment or starts a thread.
+    platform::env::adopt_login_environment();
     let home = launch::home();
     let default_dir = match &args.dir {
         Some(d) => paths::expand_home(&d.to_string_lossy(), &home),
@@ -334,82 +338,119 @@ fn run(
     let listens = doorbell.is_some();
     // kennel decides when to quit: closing the last window can leave tabs
     // running.
-    gpui_kit::application()
+    let app = gpui_kit::application()
         .with_quit_mode(QuitMode::Explicit)
-        .with_assets(assets::Assets)
-        .run(move |cx| {
-            gpui_kit::init(cx);
-            assets::load_fonts(cx);
-            ui::theme::init(&prefs, cx);
-            actions::bind(cx);
-            terminal::bind(cx);
-            ui::quicklook::bind(cx);
-            let options = window_options(size(px(prefs.window_width), px(prefs.window_height)));
-            let tray = prefs.tray;
-            // Not gpui_kit::open_window: its Root binds tab to focus the next
-            // element, and tab belongs to the program in the terminal.
-            let opened = match loaded {
-                Some((kennel, warning)) => cx
-                    .open_window(options, |window, cx| {
-                        cx.new(|cx| {
-                            Workspace::new(kennel, warning, prefs, open, listens, window, cx)
-                        })
-                    })
-                    .and_then(|handle| handle.entity(cx))
-                    .map(Some),
-                None => cx
-                    .open_window(options, |window, cx| {
-                        cx.new(|cx| Locked::new(prefs, window, cx))
-                    })
-                    .map(|_| None),
-            };
-            let workspace = match opened {
-                Ok(workspace) => workspace,
-                Err(err) => {
-                    eprintln!("kennel-desktop: could not open a window: {err}");
-                    cx.quit();
-                    return;
-                }
-            };
-            if let (Some(workspace), true) = (&workspace, tray) {
-                ui::tray_model::start(workspace, cx);
+        .with_assets(assets::Assets);
+    // A click on kennel in the Dock while its window is closed opens it
+    // again, as `kennel-desktop` from a terminal does. Only the Mac asks.
+    let reopens: Rc<RefCell<Option<WeakEntity<Workspace>>>> = Rc::default();
+    app.on_reopen({
+        let reopens = reopens.clone();
+        move |cx| {
+            let workspace = reopens.borrow().as_ref().and_then(|w| w.upgrade());
+            if let Some(workspace) = workspace {
+                Workspace::reveal(&workspace, cx, |_, _, _| {});
             }
-            if let (Some(workspace), Some(rings)) = (workspace.clone(), rings) {
-                cx.spawn(async move |cx| {
-                    while let Ok(ring) = rings.recv().await {
-                        cx.update(|cx| match ring {
-                            Ring::Focus => Workspace::reveal(&workspace, cx, |_, _, _| {}),
-                            Ring::Open(open) => {
-                                Workspace::reveal(&workspace, cx, move |this, window, cx| {
-                                    this.open_dir(open, window, cx)
-                                })
-                            }
-                            // Heard quietly: a status line never brings the
-                            // window up.
-                            Ring::Usage(report) => {
-                                workspace.update(cx, |this, cx| this.heard_usage(report, cx))
-                            }
-                            Ring::Quit(quit) => Workspace::asked_to_quit(&workspace, quit, cx),
-                        });
-                    }
+        }
+    });
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        assets::load_fonts(cx);
+        ui::theme::init(&prefs, cx);
+        actions::bind(cx);
+        terminal::bind(cx);
+        ui::quicklook::bind(cx);
+        // After the keys, so the menus show them.
+        platform::window::app_menus(cx);
+        let options = window_options(size(px(prefs.window_width), px(prefs.window_height)));
+        let tray = prefs.tray;
+        // Not gpui_kit::open_window: its Root binds tab to focus the next
+        // element, and tab belongs to the program in the terminal.
+        let opened = match loaded {
+            Some((kennel, warning)) => cx
+                .open_window(options, |window, cx| {
+                    cx.new(|cx| Workspace::new(kennel, warning, prefs, open, listens, window, cx))
                 })
-                .detach();
+                .and_then(|handle| handle.entity(cx))
+                .map(Some),
+            None => cx
+                .open_window(options, |window, cx| {
+                    cx.new(|cx| Locked::new(prefs, window, cx))
+                })
+                .map(|_| None),
+        };
+        let workspace = match opened {
+            Ok(workspace) => workspace,
+            Err(err) => {
+                eprintln!("kennel-desktop: could not open a window: {err}");
+                cx.quit();
+                return;
             }
-            // This keeps the workspace alive with no window open, and quits
-            // once the last window closes with nothing left running.
-            cx.on_window_closed(move |cx, _| {
-                let keeps_running = workspace
-                    .as_ref()
-                    .is_some_and(|w| w.read(cx).keeps_running());
-                if cx.windows().is_empty() && !keeps_running {
-                    cx.quit();
+        };
+        if let (Some(workspace), true) = (&workspace, tray) {
+            ui::tray_model::start(workspace, cx);
+        }
+        if let Some(workspace) = &workspace {
+            *reopens.borrow_mut() = Some(workspace.downgrade());
+            when_windowless(workspace, cx);
+        }
+        if let (Some(workspace), Some(rings)) = (workspace.clone(), rings) {
+            cx.spawn(async move |cx| {
+                while let Ok(ring) = rings.recv().await {
+                    cx.update(|cx| match ring {
+                        Ring::Focus => Workspace::reveal(&workspace, cx, |_, _, _| {}),
+                        Ring::Open(open) => {
+                            Workspace::reveal(&workspace, cx, move |this, window, cx| {
+                                this.open_dir(open, window, cx)
+                            })
+                        }
+                        // Heard quietly: a status line never brings the
+                        // window up.
+                        Ring::Usage(report) => {
+                            workspace.update(cx, |this, cx| this.heard_usage(report, cx))
+                        }
+                        Ring::Quit(quit) => Workspace::asked_to_quit(&workspace, quit, cx),
+                    });
                 }
             })
             .detach();
-        });
+        }
+        // This keeps the workspace alive with no window open, and quits
+        // once the last window closes with nothing left running.
+        cx.on_window_closed(move |cx, _| {
+            let keeps_running = workspace
+                .as_ref()
+                .is_some_and(|w| w.read(cx).keeps_running());
+            if cx.windows().is_empty() && !keeps_running {
+                cx.quit();
+            }
+        })
+        .detach();
+    });
     // The socket goes first, while the lock still says nobody else listens.
     drop(doorbell);
     drop(lock);
+}
+
+// Quit and settings from the Mac's menu bar while the window is closed,
+// when no window is there to take them: quit as `kennel-desktop quit` does,
+// asking in the window while tabs run, and settings in the window brought
+// back. With the window open, its own handlers run instead.
+fn when_windowless(workspace: &Entity<Workspace>, cx: &mut App) {
+    let weak = workspace.downgrade();
+    cx.on_action(move |_: &actions::Quit, cx| {
+        if let Some(workspace) = weak.upgrade() {
+            Workspace::asked_to_quit(&workspace, Quit::new(false), cx);
+        }
+    });
+    let weak = workspace.downgrade();
+    cx.on_action(move |_: &actions::Settings, cx| {
+        if let Some(workspace) = weak.upgrade() {
+            Workspace::reveal(&workspace, cx, |this, window, cx| {
+                this.settings(&actions::Settings, window, cx)
+            });
+        }
+    });
 }
 
 #[cfg(test)]

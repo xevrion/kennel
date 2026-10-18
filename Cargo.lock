@@ -3588,10 +3588,12 @@ dependencies = [
  "libc",
  "png 0.18.1",
  "portable-pty",
+ "raw-window-handle",
  "resvg 0.46.0",
  "serde",
  "serde_json",
  "tempfile",
+ "windows-sys 0.61.2",
  "zbus",
 ]
 

@@ -43,6 +43,12 @@ ksni = { version = "0.3.6", default-features = false, features = ["async-io"] }
 # replace an earlier notification, which a tab that keeps finishing needs.
 zbus = { version = "5", default-features = false, features = ["async-io"] }
 
+[target.'cfg(windows)'.dependencies]
+# The window's native handle, to tint its title bar through DWM. Both are
+# already in the tree through GPUI, so they add no crate.
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
+
 [build-dependencies]
 # The Windows icon and version info (build.rs). GPUI already builds it for
 # its own Windows manifest, so this adds no crate.

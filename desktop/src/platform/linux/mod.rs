@@ -1,6 +1,7 @@
 //! Linux, one file per concern. See ../mod.rs for what each provides.
 
 pub mod clipboard;
+pub mod env;
 pub mod fonts;
 pub mod input;
 pub mod ipc;
