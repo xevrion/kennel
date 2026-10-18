@@ -70,7 +70,10 @@ const ROW_READ_CAP: u64 = 64 * 1024 * 1024;
 // What the detail pane lists before it says how many more.
 const FILES_SHOWN: usize = 8;
 const COMMANDS_SHOWN: usize = 6;
-const TURNS_SHOWN: usize = 4;
+// Lines a message in "where it stopped" shows at most, and the agent's
+// final answer.
+const SAID_LINES: usize = 3;
+const FINAL_LINES: usize = 6;
 const TITLES: &str = "search sessions by title or folder";
 const INSIDE: &str = "search what you and the agents said";
 
@@ -395,6 +398,13 @@ fn arrange(
     lines
 }
 
+fn count_sessions(n: usize) -> String {
+    match n {
+        1 => "1 session".to_string(),
+        n => format!("{n} sessions"),
+    }
+}
+
 // "42 turns · 1h 20m": what you typed, and about how long it was worked on.
 fn length(facts: &Facts) -> String {
     match worked(facts.active) {
@@ -421,6 +431,18 @@ fn worked(secs: u64) -> Option<String> {
         _ if secs % 3600 < 60 => Some(format!("{}h", secs / 3600)),
         _ => Some(format!("{}h {}m", secs / 3600, secs % 3600 / 60)),
     }
+}
+
+// The first prompt, when the title shown is that prompt cut short (not a
+// name given to the tab, nor a title the agent wrote), so the detail pane
+// can show it whole as the title instead of twice.
+fn whole_title<'a>(label: &str, s: &Session, facts: &'a Facts) -> Option<&'a str> {
+    let first = facts.first.as_deref()?;
+    let title = s.title.trim();
+    let made_from_it = label == s.title
+        && !title.is_empty()
+        && first.to_lowercase().starts_with(&title.to_lowercase());
+    made_from_it.then_some(first)
 }
 
 // A file an agent changed, from the session's own folder when it is in it.
@@ -1062,9 +1084,11 @@ impl Workspace {
                 } else {
                     "tab searches inside every session"
                 };
+                // Only titles and folders were searched: a session may still
+                // say it inside.
                 (
                     IconName::Search.path(),
-                    format!("no session mentions “{query}”"),
+                    format!("no title or folder has “{query}”"),
                     line.into(),
                 )
             } else if narrowed {
@@ -1203,6 +1227,14 @@ impl Workspace {
             .with_session(&s.id)
             .and_then(|at| self.kennel.tabs.get(at));
         let agent = s.provider.label();
+        // Most titles are the first prompt cut short: then the title is the
+        // whole prompt, up to three lines, and it isn't said twice below.
+        let label = self.kennel.label(s);
+        let title_text = self
+            .shelf
+            .facts(s)
+            .and_then(|f| whole_title(label, s, f))
+            .unwrap_or(label);
         // Clamped text hides its overflow, which would let the scrolling
         // column squeeze it to nothing: none of the blocks shrink.
         let title = div()
@@ -1210,7 +1242,8 @@ impl Workspace {
             .typ(Type::Title)
             .text_color(t.text_primary)
             .line_clamp(3)
-            .child(self.kennel.label(s).to_string());
+            .text_ellipsis()
+            .child(title_text.to_string());
         let meta = div()
             .mt(px(S4))
             .flex()
@@ -1331,7 +1364,14 @@ impl Workspace {
                 .child(when.join(" · "))
                 .into_any_element(),
         );
-        if let Some(first) = &facts.first {
+        // Shown here only when the title is something else, such as a name
+        // the tab was given.
+        let label = self.kennel.label(s);
+        if let Some(first) = facts
+            .first
+            .as_ref()
+            .filter(|_| whole_title(label, s, facts).is_none())
+        {
             blocks.push(section("first prompt", None, t).into_any_element());
             blocks.push(
                 div()
@@ -1339,21 +1379,29 @@ impl Workspace {
                     .typ(Type::Body)
                     .text_color(t.text_primary)
                     .line_clamp(6)
+                    .text_ellipsis()
                     .child(first.clone())
                     .into_any_element(),
             );
         }
-        let ending: Vec<_> = facts.last.iter().rev().take(TURNS_SHOWN).rev().collect();
-        if !ending.is_empty() {
+        // The last two exchanges, the agent's final answer given the most
+        // room.
+        if !facts.last.is_empty() {
             blocks.push(section("where it stopped", None, t).into_any_element());
             let who = s.provider.label();
+            let final_answer = facts.last.len() - 1;
             blocks.push(
                 div()
                     .flex_none()
                     .flex()
                     .flex_col()
                     .gap(px(S8))
-                    .children(ending.into_iter().map(|said| {
+                    .children(facts.last.iter().enumerate().map(|(at, said)| {
+                        let lines = if at == final_answer && !said.user {
+                            FINAL_LINES
+                        } else {
+                            SAID_LINES
+                        };
                         div()
                             .flex_none()
                             .flex()
@@ -1374,7 +1422,8 @@ impl Workspace {
                                     } else {
                                         t.text_secondary
                                     })
-                                    .line_clamp(3)
+                                    .line_clamp(lines)
+                                    .text_ellipsis()
                                     .child(said.text.clone()),
                             )
                     }))
@@ -1448,12 +1497,12 @@ impl Workspace {
                 n => format!("{n}{more} sessions said it"),
             }
         } else if narrowed {
-            format!("{sessions} of {} sessions", list.len())
+            format!("{sessions} of {}", count_sessions(list.len()))
         } else if library.view == View::Projects {
             let projects = if groups == 1 { "project" } else { "projects" };
-            format!("{sessions} sessions · {groups} {projects}")
+            format!("{} · {groups} {projects}", count_sessions(sessions))
         } else {
-            format!("{sessions} sessions")
+            count_sessions(sessions)
         };
         let (hover, pressed) = (t.hover, t.pressed);
         let mode = hint(
@@ -1777,7 +1826,10 @@ impl Row<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Line, View, arrange, day_title, length, short_file, stepped, worked};
+    use super::{
+        Line, View, arrange, count_sessions, day_title, length, short_file, stepped, whole_title,
+        worked,
+    };
     use kennel::facts::Facts;
     use kennel::provider::Provider;
     use kennel::sessions::Session;
@@ -1893,6 +1945,24 @@ mod tests {
         assert_eq!(worked(30).as_deref(), Some("<1m"));
         assert_eq!(worked(12 * 60).as_deref(), Some("12m"));
         assert_eq!(worked(0), None);
+    }
+
+    #[test]
+    fn a_title_cut_from_the_first_prompt_shows_it_whole() {
+        let mut s = session("a", "/home/me/api", 0);
+        s.title = "Replace moment with date-fns in the".into();
+        let facts = Facts {
+            first: Some("replace moment with date-fns in the web app".into()),
+            ..Facts::default()
+        };
+        let whole = Some("replace moment with date-fns in the web app");
+        assert_eq!(whole_title(&s.title, &s, &facts), whole);
+        // A name given to the tab, or a title the agent wrote, stays.
+        assert_eq!(whole_title("dates", &s, &facts), None);
+        s.title = "Date library swap".into();
+        assert_eq!(whole_title(&s.title, &s, &facts), None);
+        assert_eq!(count_sessions(1), "1 session");
+        assert_eq!(count_sessions(0), "0 sessions");
     }
 
     #[test]
