@@ -58,3 +58,16 @@ debug = false
 inherits = "release"
 lto = false
 codegen-units = 16
+
+# Windows test builds cross-compiled on Linux by
+# desktop/packaging/windows/build.sh. GPUI's Windows renderer precompiles its
+# HLSL shaders only when built on Windows (it needs fxc.exe); with debug
+# assertions on, it compiles them when the app starts instead, from the
+# shader files the script ships beside the exe. Never used for a release.
+[profile.wintest]
+inherits = "desktop"
+codegen-units = 256
+incremental = true
+
+[profile.wintest.package.gpui-pre-windows]
+debug-assertions = true
