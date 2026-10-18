@@ -14,6 +14,7 @@ use crate::paths::expand_home;
 use crate::platform;
 use crate::provider::Provider;
 use crate::state::TabSpec;
+use crate::text;
 
 const TAIL_BYTES: u64 = 256 * 1024;
 const MAX_HOPS: usize = 64;
@@ -454,20 +455,12 @@ fn numbered(dir: &Path) -> Vec<(u32, PathBuf)> {
         .collect()
 }
 
-// Howard Hinnant's civil_from_days, valid for any date after 1970.
+// The UTC calendar date of a moment after 1970.
 fn utc_date(t: SystemTime) -> (u32, u32, u32) {
     let days = t
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() / 86_400);
-    let z = days + 719_468;
-    let era = z / 146_097;
-    let doe = z % 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + u64::from(month <= 2);
+    let (year, month, day) = text::civil_from_days(days as i64);
     (year as u32, month as u32, day as u32)
 }
 
