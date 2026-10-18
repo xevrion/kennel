@@ -170,7 +170,7 @@ impl Workspace {
     // not.
     pub(super) fn listen_for_clicks(cx: &mut Context<Workspace>) -> Task<()> {
         cx.spawn(async move |this, cx| {
-            let Ok(bus) = notify::connect().await else {
+            let Ok(bus) = notify::connect(cx).await else {
                 return;
             };
             let Ok(mut signals) = notify::signals(&bus).await else {

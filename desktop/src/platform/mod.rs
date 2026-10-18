@@ -101,9 +101,12 @@ pub use imp::memory;
 
 // Desktop notifications.
 //
-// - `Bus`, from `connect()`; `show`, `close`, `signals` and `heard` (which
+// - `Bus`, from `connect(cx)`; `show`, `close`, `signals` and `heard` (which
 //   turns a signal into a `Heard`) as in notify.rs, which owns what is said
-//   and when.
+//   and when. `Bus` is `Clone` and `Send`, since `close` runs on a
+//   background thread. Where only the App on the main thread can show a
+//   notification (gpui's, on macOS and Windows), `connect` spawns a
+//   foreground task with `cx` and `Bus` is a channel to it.
 // - `show_with_quit`: `show` with a "quit kennel" button, heard as
 //   `Heard::Quit`, where the system's notifications have buttons.
 pub use imp::notify;

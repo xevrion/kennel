@@ -1,10 +1,16 @@
 //! Desktop notifications. 3e shows them through gpui's system notifications,
 //! a tag per tab; until then there is nothing to connect to, so kennel
 //! shows none and the rest of the app carries on without them.
+//!
+//! gpui shows and dismisses those only through the App on the main thread,
+//! while `close` runs on a background thread. So 3e's `connect` spawns a
+//! foreground task with the `cx` it is given, and `Bus` is a `Send` handle
+//! to it, an `async_channel::Sender` of what to show or dismiss, say.
 
 use std::io;
 
 use futures_lite::stream::Empty;
+use gpui_kit::AsyncApp;
 
 use crate::platform::Heard;
 
@@ -23,7 +29,7 @@ fn missing() -> io::Error {
     )
 }
 
-pub async fn connect() -> io::Result<Bus> {
+pub async fn connect(_: &AsyncApp) -> io::Result<Bus> {
     Err(missing())
 }
 
