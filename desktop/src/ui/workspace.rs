@@ -438,16 +438,17 @@ impl Workspace {
             return "nothing here can bring the window back yet, so closing it asks to quit".into();
         }
         let key = keys::last("quit");
+        let (tray, no_tray) = (notify::TRAY, notify::NO_TRAY);
         match (self.tray, key) {
             (true, Some(key)) => {
-                format!("open kennel again to see them. quit from the tray or with {key}")
+                format!("open kennel again to see them. quit from the {tray} or with {key}")
             }
-            (true, None) => "open kennel again to see them. quit from the tray".into(),
+            (true, None) => format!("open kennel again to see them. quit from the {tray}"),
             (false, Some(key)) => format!(
-                "open kennel again to see them. no tray here, so quit from the sidebar or {key}"
+                "open kennel again to see them. {no_tray}, so quit from the sidebar or {key}"
             ),
             (false, None) => {
-                "open kennel again to see them. no tray here, so quit from the sidebar".into()
+                format!("open kennel again to see them. {no_tray}, so quit from the sidebar")
             }
         }
     }
