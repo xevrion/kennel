@@ -212,7 +212,7 @@ fn main() -> ExitCode {
                 eprintln!("kennel-desktop: the running kennel said: {why}");
                 return ExitCode::FAILURE;
             }
-            Answer::Silent | Answer::Quit(_) => {}
+            Answer::Nobody | Answer::Silent | Answer::Quit(_) => {}
         }
     }
     let doorbell = lock.as_ref().and_then(|_| doorbell::listen(&state_dir));
@@ -279,18 +279,31 @@ fn quit(force: bool) -> ExitCode {
             eprintln!("asked kennel to quit");
             ExitCode::SUCCESS
         }
+        // Only a kennel-desktop from before this command refuses a quit.
+        Answer::Refused(why) if why == doorbell::UNKNOWN => {
+            eprintln!(
+                "kennel-desktop: the running kennel is older than the quit command, \
+                 so quit it from its window"
+            );
+            ExitCode::FAILURE
+        }
         Answer::Refused(why) => {
             eprintln!("kennel-desktop: the running kennel said: {why}");
             ExitCode::FAILURE
         }
-        // The lock is held, but nothing answered: the TUI, an older
-        // kennel-desktop, or one too busy to answer in time. In that last
-        // case the request is still queued and kennel acts on it later.
-        Answer::Silent => {
+        // The lock is held and nothing listens: the TUI, or a kennel-desktop
+        // that could not open its socket.
+        Answer::Nobody => {
             eprintln!(
-                "kennel-desktop: kennel did not answer in time. \
-                 if it is the kennel TUI or an older kennel-desktop, quit it there"
+                "kennel-desktop: kennel is running but does not listen for commands. \
+                 if it is the kennel TUI, quit it there"
             );
+            ExitCode::FAILURE
+        }
+        // It listened but did not answer: busy or hung. If busy, the request
+        // is still queued and kennel acts on it later.
+        Answer::Silent => {
+            eprintln!("kennel-desktop: kennel did not answer in time");
             ExitCode::FAILURE
         }
     }

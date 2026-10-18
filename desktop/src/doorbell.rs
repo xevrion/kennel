@@ -40,6 +40,9 @@ const ASKING: &[u8] = b"ok asking ";
 const REPORT_WAIT: Duration = Duration::from_millis(500);
 const ANSWER: &[u8] = b"ok\n";
 const REFUSED: &[u8] = b"no ";
+// Why a request this kennel cannot parse is refused. Every kennel-desktop
+// since the doorbell says it, so a caller can tell an older one apart.
+pub const UNKNOWN: &str = "kennel does not know that request";
 // A running kennel answers at once; one that does not is hung, and the second
 // instance says kennel is already running instead.
 const WAIT: Duration = Duration::from_secs(2);
@@ -150,7 +153,10 @@ pub enum Answer {
     Done,
     Quit(Quitting),
     Refused(String),
-    // Nobody listens, or an older or hung kennel did not understand.
+    // Nothing listens: no kennel, the TUI, or a crash left the socket.
+    Nobody,
+    // Something listened but said nothing kennel understands in time: a
+    // hung or busy kennel.
     Silent,
 }
 
@@ -180,7 +186,7 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
             // Checked here too: anything can write to the socket, and only
             // this side knows the answer in time to say it.
             let heard = parse(&read_line(&stream))
-                .and_then(|r| r.ok_or_else(|| "kennel does not know that request".into()))
+                .and_then(|r| r.ok_or_else(|| UNKNOWN.into()))
                 .and_then(|r| match &r {
                     Ring::Open(open) => open.check().map(|_| r),
                     Ring::Focus | Ring::Usage(_) | Ring::Quit(_) => Ok(r),
@@ -229,7 +235,7 @@ pub fn report(socket: &Path, report: &Report) {
 // Asks the running kennel, if there is one, and says what it answered.
 pub fn ring(dir: &Path, what: &Ring) -> Answer {
     let Some(mut stream) = ipc::connect(&ipc::address(dir)) else {
-        return Answer::Silent;
+        return Answer::Nobody;
     };
     let _ = stream.set_write_timeout(Some(WAIT));
     if stream.write_all(&encode(what)).is_err() {
@@ -374,7 +380,7 @@ mod tests {
     #[test]
     fn ringing_reaches_the_running_instance() {
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Silent);
+        assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Nobody);
         let bell = listen(tmp.path()).unwrap();
         assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Done);
         assert_eq!(bell.rings.try_recv(), Ok(Ring::Focus));
@@ -387,7 +393,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         // What a crash leaves: the file, with nobody listening.
         drop(ipc::listen(&socket(tmp.path())).unwrap());
-        assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Silent);
+        assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Nobody);
         let bell = listen(tmp.path()).unwrap();
         assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Done);
         assert!(bell.rings.try_recv().is_ok());
