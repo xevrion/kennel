@@ -36,7 +36,11 @@ desktop/             the desktop app (GPUI), where new features go
     fx.rs, spring.rs presence springs and motion, stepped only while moving
     demo.rs          KENNEL_DEMO steps for headless testing (debug builds)
   packaging/         install.sh, release.sh (.tar.xz, .deb, .rpm), AUR, AppStream
+    windows/build.sh the Windows test build, cross-compiled on Linux
+  build.rs           the Windows icon and version info; nothing elsewhere
 scripts/bench.sh     memory, CPU and startup numbers for the README
+scripts/check-macos.sh  cargo check for macOS, on Linux
+scripts/icons.sh     the app icon's PNGs and kennel.ico, from its SVGs
 scripts/licenses.sh  the THIRD_PARTY_* license files, from Cargo.lock
 ```
 
@@ -62,6 +66,44 @@ cargo test --workspace
 
 The TUI at the repo root (`cargo run` there) shares the core library and
 `tabs.json`. It has to keep building and passing its tests.
+
+### Windows and macOS, from Linux
+
+Both scripts write only under `~/.cache` (never the repo), cap themselves at
+4 GB of memory and 3 jobs (`KENNEL_JOBS` changes that), and use their own
+target folders, so they never wait on or rebuild a Linux build.
+`KENNEL_WINDOWS_DIR` and `KENNEL_MACOS_CHECK_DIR` move those folders
+elsewhere, for example onto `/` when `/home` is short of space.
+
+```sh
+desktop/packaging/windows/build.sh         # kennel-desktop.exe, staged in ~/.cache/kennel-windows/kennel-desktop
+desktop/packaging/windows/build.sh clippy  # clippy for Windows, -D warnings
+scripts/check-macos.sh                     # cargo check for aarch64-apple-darwin
+scripts/check-macos.sh clippy              # clippy for macOS, -D warnings
+```
+
+Until the Windows and macOS platform code lands, both stop at the
+`compile_error!` stub in `src/platform/windows.rs` or `src/platform/macos.rs`
+(Windows clippy also flags a unix-only test in `src/launch.rs`). Every
+dependency, GPUI's Windows and macOS crates included, compiles before that.
+kennel-desktop's own stubs in `desktop/src/platform` come next, once the
+core library compiles.
+
+- **Windows** builds are real executables for a Windows PC: `cargo xwin`
+  with the `wintest` profile (root `Cargo.toml`), which is for testing only.
+  GPUI then compiles its shaders when the app starts, from the `.hlsl` files
+  staged next to the exe; `run.bat` there puts them where the exe looks. The
+  C runtime is linked in (`.cargo/config.toml`), and `desktop/build.rs`
+  embeds `assets/kennel.ico` and the version. Needs the
+  `x86_64-pc-windows-msvc` target, `cargo install cargo-xwin`, clang, lld
+  and llvm.
+- **macOS** can only be type-checked here; building and running need a
+  Mac. The script checks a copy of the checkout against a patched copy of
+  gpui-pre-apple that it generates in `~/.cache/kennel-macos-check`, so
+  `Cargo.lock` stays as it is. Needs the `aarch64-apple-darwin` target and
+  rsync.
+- `desktop/assets/kennel.ico` comes from `scripts/icons.sh` (needs
+  icoutils); run it again whenever the icon changes.
 
 ## Rules
 

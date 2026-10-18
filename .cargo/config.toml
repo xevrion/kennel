@@ -1,0 +1,4 @@
+# Link the Visual C++ runtime into kennel-desktop.exe, so it runs on a fresh
+# Windows that never had the redistributable installed and ships as one file.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

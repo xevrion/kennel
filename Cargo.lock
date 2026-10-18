@@ -3578,6 +3578,7 @@ dependencies = [
  "alacritty_terminal",
  "async-channel",
  "base64",
+ "embed-resource",
  "futures-lite",
  "gpui-kit",
  "image",

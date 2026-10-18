@@ -38,6 +38,34 @@ to keep working, but new features go into the desktop app.
 To try kennel without touching your own tabs, point it at another state
 folder: `KENNEL_STATE_DIR=/tmp/kennel-test cargo run`.
 
+### Windows and macOS
+
+kennel is being ported to Windows and macOS. Until that lands, builds for
+both stop at the `compile_error!` stubs in `src/platform` (and then in
+`desktop/src/platform`). The scripts below already work from a Linux machine
+up to that point, and keep everything they write under `~/.cache`
+(`KENNEL_WINDOWS_DIR` and `KENNEL_MACOS_CHECK_DIR` move it elsewhere):
+
+- **Windows:** `desktop/packaging/windows/build.sh` cross-compiles
+  `kennel-desktop.exe` with [cargo-xwin](https://github.com/rust-cross/cargo-xwin)
+  and stages it with GPUI's shader sources and a `run.bat` in
+  `~/.cache/kennel-windows/kennel-desktop`, ready to copy to a Windows PC.
+  `build.sh clippy` lints the Windows code instead. One-time setup:
+
+  ```sh
+  rustup target add x86_64-pc-windows-msvc --toolchain 1.95.0
+  cargo install cargo-xwin
+  sudo dnf install clang lld llvm   # for clang-cl, lld-link and llvm-rc
+  ```
+
+- **macOS:** `scripts/check-macos.sh` runs `cargo check` (or `clippy`) for
+  Apple silicon. Building and running need a Mac. One-time setup:
+  `rustup target add aarch64-apple-darwin --toolchain 1.95.0`.
+
+The Windows build uses the `wintest` profile, which is for testing only: its
+shaders are compiled when the app starts, from a path that only exists on
+the machine `run.bat` set up.
+
 ## Before you open a pull request
 
 - `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`
