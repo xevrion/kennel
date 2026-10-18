@@ -13,6 +13,9 @@ use super::workspace::Workspace;
 use crate::keymap_file::{self, Problem};
 use crate::keys;
 
+// What a line shows, muted, for a key keys.json took away.
+const NO_KEY: &str = "no key";
+
 // A line's keys, by the ids in keys.rs, so a key changed in keys.json shows
 // here too.
 enum Keys {
@@ -32,10 +35,21 @@ enum Keys {
 impl Keys {
     // What the line shows: alternatives side by side, and a chord as one
     // entry with its keys joined by " then ". A chord missing a key is no
-    // chord at all.
+    // chord at all. One of a pair missing its key leaves NO_KEY in its
+    // place, so "next and previous tab" never shows alt+k alone as if it
+    // did both.
     fn shown(&self) -> Vec<String> {
         match self {
-            Keys::Main(ids) => ids.iter().filter_map(|id| keys::first(id)).collect(),
+            Keys::Main(ids) => {
+                let mains: Vec<Option<String>> = ids.iter().map(|id| keys::first(id)).collect();
+                if mains.iter().all(Option::is_none) {
+                    return Vec::new();
+                }
+                mains
+                    .into_iter()
+                    .map(|main| main.unwrap_or_else(|| NO_KEY.to_string()))
+                    .collect()
+            }
             Keys::Every(id) => keys::shown(id),
             Keys::Then(a, b) => match (keys::first(a), keys::first(b)) {
                 (Some(a), Some(b)) => vec![format!("{a} then {b}")],
@@ -540,12 +554,13 @@ impl Workspace {
         let shown = line.keys.shown();
         // A key taken away in keys.json leaves the line saying so, rather
         // than looking like a key that was forgotten.
-        let none = shown.is_empty().then(|| {
+        let no_key = || {
             div()
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child("no key")
-        });
+                .child(NO_KEY)
+        };
+        let none = shown.is_empty().then(no_key);
         // However many keys keys.json gives a line, they wrap rather than
         // cover its words, and the line grows to hold them.
         let keys = div()
@@ -558,10 +573,12 @@ impl Workspace {
             .gap(px(S6))
             .children(shown.iter().map(|combo| {
                 let steps: Vec<&str> = combo.split(" then ").collect();
-                if steps.len() > 1 {
-                    chord(&steps, t)
+                if combo == NO_KEY {
+                    no_key().into_any_element()
+                } else if steps.len() > 1 {
+                    chord(&steps, t).into_any_element()
                 } else {
-                    keycap(combo, t)
+                    keycap(combo, t).into_any_element()
                 }
             }))
             .children(none);
@@ -737,7 +754,7 @@ fn query_words(query: &str) -> Vec<String> {
 // What a line can be found by: its words and the names of its keys.
 fn line_words(line: &Line) -> Vec<String> {
     let mut words = text_words(line.action);
-    for combo in line.keys.shown() {
+    for combo in line.keys.shown().iter().filter(|combo| *combo != NO_KEY) {
         for step in combo.split(" then ") {
             words.extend(step.split('+').filter(|k| !k.is_empty()).map(String::from));
         }
@@ -894,6 +911,31 @@ mod tests {
     fn chords_are_found_by_either_key() {
         assert!(found("alt b").contains(&"new tab in a git worktree"));
         assert!(found("ctrl ,").contains(&"settings"));
+    }
+
+    fn keys_of(action: &str) -> Vec<String> {
+        GROUPS
+            .iter()
+            .flat_map(|(_, lines)| lines.iter())
+            .find(|line| line.action == action)
+            .map(|line| line.keys.shown())
+            .unwrap_or_default()
+    }
+
+    // One of a pair without a key says so in its place, so the other never
+    // reads as if it did both; with neither, the line says it once.
+    #[test]
+    fn a_pair_missing_one_key_says_so_in_its_place() {
+        crate::keys::set_for_test("prev-tab", &[]);
+        assert_eq!(keys_of("next and previous tab"), ["alt+j", "no key"]);
+        crate::keys::set_for_test("next-tab", &[]);
+        assert!(keys_of("next and previous tab").is_empty());
+        // The placeholder is not a key to search by.
+        crate::keys::set_for_test("next-tab", &["alt+j"]);
+        assert!(!found("no").contains(&"next and previous tab"));
+        // Tab numbers pulled apart group into ranges.
+        crate::keys::set_for_test("select-tab-3", &["alt+3"]);
+        assert_eq!(keys_of("jump to a tab"), ["ctrl+1–2", "alt+3", "ctrl+4–9"]);
     }
 
     // Three errors and two warnings fit the three toasts that show at once,

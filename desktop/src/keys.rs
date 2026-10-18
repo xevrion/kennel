@@ -761,6 +761,18 @@ thread_local! {
     static LIVE: RefCell<Live> = RefCell::new(Live::new(platform::SYSTEM));
 }
 
+// Gives `id` these keys, as keys.json would, for a test on this thread.
+#[cfg(test)]
+pub fn set_for_test(id: &str, texts: &[&str]) {
+    LIVE.with_borrow_mut(|live| {
+        let system = live.system;
+        live.keys[index(id).expect("an entry")] = texts
+            .iter()
+            .map(|text| Key::parse(text, system).expect("a key"))
+            .collect();
+    });
+}
+
 pub fn index(id: &str) -> Option<usize> {
     ENTRIES.iter().position(|entry| entry.id == id)
 }
