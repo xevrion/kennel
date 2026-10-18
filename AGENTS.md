@@ -43,7 +43,7 @@ desktop/             the desktop app (GPUI), where new features go
   build.rs           the Windows icon and version info; nothing elsewhere
 scripts/bench.sh     memory, CPU and startup numbers for the README
 scripts/check-macos.sh  cargo check for macOS, on Linux
-scripts/icons.sh     the app icon's PNGs and kennel.ico, from its SVGs
+scripts/icons.sh     the app icon's PNGs, kennel.ico and the macOS and Windows tray icons
 scripts/licenses.sh  the THIRD_PARTY_* license files, from Cargo.lock
 ```
 
@@ -87,13 +87,14 @@ scripts/check-macos.sh clippy              # clippy for macOS, -D warnings
 
 All four pass, and all four have to keep passing. The port is not finished:
 where `desktop/src/platform/macos` and `windows` have no real code yet they
-fall back to the plainest honest thing (no memory figure, no notification,
-no tray, no doorbell, no keeping the machine awake), each marked with the
-port task that fills it, listed in `desktop/src/platform/mod.rs`. With
-neither a doorbell nor a tray nothing could bring a closed window back, so
-on Windows for now closing the window with agents running asks to quit
-(`Workspace::keeps_running`). The TUI does not run on Windows; `kennel`
-there says so and exits.
+fall back to the plainest honest thing (no memory figure, no doorbell, no
+keeping the machine awake), each marked with the port task that fills it,
+listed in `desktop/src/platform/mod.rs`. Notifications there go through
+gpui (`platform/gpui_notify.rs`) and the tray through tray-icon
+(`tray/tray_icon.rs`). With neither a doorbell nor a tray nothing could
+bring a closed window back, so on Windows with the tray turned off, closing
+the window with agents running asks to quit (`Workspace::keeps_running`).
+The TUI does not run on Windows; `kennel` there says so and exits.
 
 - **Windows** builds are real executables for a Windows PC: `cargo xwin`
   with the `wintest` profile (root `Cargo.toml`), which is for testing only.
@@ -102,14 +103,17 @@ there says so and exits.
   C runtime is linked in (`.cargo/config.toml`), and `desktop/build.rs`
   embeds `assets/kennel.ico` and the version. Needs the
   `x86_64-pc-windows-msvc` target, `cargo install cargo-xwin`, clang, lld
-  and llvm.
+  and llvm. Toasts go by the AppUserModelID `io.github.xevrion.kennel`
+  (`gpui_notify::APP_ID`); a Start menu shortcut needs the same id for them
+  to carry kennel's icon.
 - **macOS** can only be type-checked here; building and running need a
   Mac. The script checks a copy of the checkout against a patched copy of
   gpui-pre-apple that it generates in `~/.cache/kennel-macos-check`, so
   `Cargo.lock` stays as it is. Needs the `aarch64-apple-darwin` target and
   rsync.
-- `desktop/assets/kennel.ico` comes from `scripts/icons.sh` (needs
-  icoutils); run it again whenever the icon changes.
+- `desktop/assets/kennel.ico` and the macOS and Windows tray icons
+  (`desktop/assets/tray/mac-*`, `win-*`) come from `scripts/icons.sh`
+  (needs icoutils and ImageMagick); run it again whenever the icon changes.
 
 ## Rules
 
@@ -173,7 +177,11 @@ plays motion ten times slower so a screenshot can catch it halfway.
   (`desktop/assets/fonts`).
 - alacritty_terminal hangs when a grid holding a wide character is resized
   to one column; `src/term.rs` clamps grids to at least two.
-- The word "tray" is written out by hand in `desktop/src/notify.rs`
-  (`still_running`) and `ui/workspace.rs` (`how_to_quit`); the quit key
-  there comes from `keys::last("quit")`. On macOS the tray is the menu bar,
-  so change both together when it lands.
+- On macOS the tray is the menu bar. What says how to quit
+  (`still_running` in `desktop/src/notify.rs`, `how_to_quit` in
+  `ui/workspace.rs`) names it with `notify::TRAY` and `notify::NO_TRAY`,
+  never a hand-written "tray"; the quit key there comes from
+  `keys::last("quit")`. The settings row's label still says "tray".
+- tray-icon lets a process set its menu and click handlers only once, so
+  `tray/tray_icon.rs` installs them once and routes them to the `Tray`
+  that is up.
