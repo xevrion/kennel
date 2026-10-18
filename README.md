@@ -6,6 +6,7 @@
 
 <h4 align="center">
   <a href="#install">Install</a> |
+  <a href="#how-kennel-is-different">How it's different</a> |
   <a href="#what-you-get">Features</a> |
   <a href="#how-it-works">How it works</a> |
   <a href="desktop/README.md">Full guide</a> |
@@ -43,6 +44,29 @@ folder, same session, resumed with `claude --resume <id>` or `codex resume <id>`
 
 It is native: Rust and [GPUI](https://www.gpui.rs), the GPU UI framework Zed is built on. There
 is no browser engine inside, no account, and no network connection of its own.
+
+## How kennel is different
+
+Most tools for coding agents are one of two kinds. Agent IDEs and orchestrators want you to
+start new sessions inside their own app, often through their own chat window. Terminal
+multiplexers keep agents running, but lose them on a reboot and can't tell you which one is
+waiting on you. kennel is neither:
+
+- **It starts from the sessions you already have.** Any Claude or Codex session on your disk,
+  started from any terminal on any date, opens in a tab and resumes by its exact id. Nothing
+  to import, and nothing has to be started inside kennel first.
+- **It runs the real CLI, untouched.** No chat window of its own and no wrapper around the
+  agent: a tab runs `claude` or `codex` exactly as it ships, so a new CLI feature works in
+  kennel the day it comes out.
+- **It installs nothing into your agents.** No hooks, no plugins, no edits to `~/.claude` or
+  `~/.codex`, and it never reads your login. Working, waiting and finished come from what the
+  CLIs already report.
+- **Tabs sleep.** A tab you aren't using can stop its process, use no memory, and wake into the
+  same session when you press enter. Keeping fifteen tabs costs only what the awake ones use.
+- **It is native and stays offline.** No browser engine, about 160 MB for kennel and five tabs,
+  and no network connection of its own.
+- **It doesn't run your work for you.** No task board and no agent of its own. kennel keeps
+  your sessions in order and tells you which one needs you; what the agents do is up to you.
 
 ## Why it exists
 
