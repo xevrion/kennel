@@ -19,7 +19,7 @@ function Swatch({ theme, size = 18 }: { theme: Theme; size?: number }) {
 
 // The theme lives on <html data-theme>, set before the first paint by the
 // layout's script and afterwards by applyTheme.
-const readTheme = () => document.documentElement.dataset.theme ?? "kennel-dark";
+const readTheme = () => document.documentElement.dataset.theme ?? "kennel";
 function watchTheme(changed: () => void) {
   const observer = new MutationObserver(changed);
   observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
@@ -28,7 +28,7 @@ function watchTheme(changed: () => void) {
 
 export function ThemePicker() {
   const [open, setOpen] = useState(false);
-  const current = useSyncExternalStore(watchTheme, readTheme, () => "kennel-dark");
+  const current = useSyncExternalStore(watchTheme, readTheme, () => "kennel");
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -47,7 +47,7 @@ export function ThemePicker() {
 
   const pick = (theme: Theme) => applyTheme(theme, true);
   const theme = THEMES.find((t) => t.id === current) ?? THEMES[0];
-  const dark = THEMES.filter((t) => t.dark);
+  const dark = THEMES.filter((t) => t.dark && t.id !== "kennel");
   const light = THEMES.filter((t) => !t.dark);
 
   return (
@@ -74,8 +74,19 @@ export function ThemePicker() {
         }}
       >
         <p className="px-2 pt-1 pb-2 text-[12px] text-subtle">
-          The page wears every theme the app ships. Pick one.
+          Try the page in any theme the app ships.
         </p>
+        <button
+          type="button"
+          onClick={() => pick(THEMES[0])}
+          aria-pressed={current === "kennel"}
+          className={`mb-1.5 flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12.5px] transition-colors duration-150 ${
+            current === "kennel" ? "bg-raised text-fg" : "text-muted hover:bg-raised hover:text-fg"
+          }`}
+        >
+          <Swatch theme={THEMES[0]} size={14} />
+          kennel, the site&rsquo;s own
+        </button>
         {[dark, light].map((group, i) => (
           <div key={i} className="grid grid-cols-2 gap-0.5 sm:grid-cols-3">
             {group.map((t) => (

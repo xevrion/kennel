@@ -36,11 +36,11 @@ const cells = ROWS_Y.flatMap((y, row) =>
 function fill(light: Light) {
   switch (light) {
     case "working":
-      return "var(--color-accent)";
+      return "var(--color-working)";
     case "waiting":
       return "var(--color-warn)";
     case "idle":
-      return "color-mix(in oklab, var(--color-warn) 62%, var(--color-mantle))";
+      return "color-mix(in oklab, var(--color-accent) 55%, var(--color-mantle))";
     case "asleep":
       return "var(--color-page)";
   }
@@ -53,6 +53,7 @@ export function NightDemo() {
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   const total = wins.reduce((n, w) => n + w.mb, 0);
+  const toggleRef = useRef<() => void>(() => {});
   useEffect(() => {
     const controls = animate(shown, total, {
       duration: 0.7,
@@ -86,6 +87,16 @@ export function NightDemo() {
       setWins(WINDOWS);
     }
   };
+
+  // alt+shift+z anywhere on the page, as in the app.
+  useEffect(() => {
+    toggleRef.current = toggle;
+  });
+  useEffect(() => {
+    const run = () => toggleRef.current();
+    window.addEventListener("kennel:sleep", run);
+    return () => window.removeEventListener("kennel:sleep", run);
+  }, []);
 
   return (
     <div className="mx-auto w-full max-w-[520px]">

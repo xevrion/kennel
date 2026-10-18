@@ -16,6 +16,7 @@ export function themeVars(theme: Theme): Record<string, string> {
     "--k-fg": theme.fg,
     "--k-muted": theme.muted,
     "--k-accent": theme.accent,
+    "--k-working": theme.working ?? theme.accent,
     "--k-ok": theme.ok,
     "--k-warn": theme.warn,
     "--k-danger": theme.danger,

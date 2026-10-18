@@ -9,6 +9,8 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { CopyCommand } from "@/components/copy-command";
+import { HeroPanes } from "@/components/hero-panes";
+import { PageKeys } from "@/components/page-keys";
 import { InstallTabs } from "@/components/install-tabs";
 import { Keys } from "@/components/marks";
 import { NightDemo } from "@/components/night-demo";
@@ -38,6 +40,7 @@ export default function Home() {
         <Faq />
       </main>
       <Footer />
+      <PageKeys />
     </>
   );
 }
@@ -88,13 +91,16 @@ function Nav() {
 function Hero() {
   return (
     <section id="top" className="pt-16 pb-20 sm:pt-24">
-      <Wrap>
+      <Wrap className="relative">
+        <div className="absolute -top-4 -right-2 hidden origin-top-right scale-[0.82] xl:block">
+          <HeroPanes />
+        </div>
         <p className="rise flex items-center gap-2.5 font-mono text-[12px] text-subtle" style={{ animationDelay: "0ms" }}>
           <span className="size-1.5 rounded-full bg-ok" aria-hidden />
           free and open source, for claude code and codex
         </p>
         <h1
-          className="rise mt-6 text-[clamp(3.1rem,9.4vw,8.5rem)] leading-[0.9] font-semibold tracking-[-0.055em]"
+          className="rise relative mt-6 text-[clamp(3rem,8.4vw,7.4rem)] leading-[0.9] font-semibold tracking-[-0.008em]"
           style={{ animationDelay: "70ms" }}
         >
           Your agents,
@@ -125,8 +131,9 @@ function Hero() {
 
         <div className="rise mt-16" style={{ animationDelay: "320ms", animationDuration: "1000ms" }}>
           <WindowDemo />
-          <p className="mt-4 text-[13px] text-subtle">
-            A live copy of the app, not a video. Click a sleeping tab to wake it.
+          <p className="mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-subtle">
+            A live copy of the app, not a video. Click a sleeping tab to wake it. This page knows
+            kennel&rsquo;s keys too: try <Keys keys="alt+/" />
           </p>
         </div>
       </Wrap>
@@ -138,7 +145,7 @@ function Head({ eyebrow, title, children }: { eyebrow: React.ReactNode; title: R
   return (
     <div>
       <p className="font-mono text-[12px] text-accent">{eyebrow}</p>
-      <h2 className="mt-4 text-[clamp(2.1rem,4.8vw,3.9rem)] leading-[0.98] font-semibold tracking-[-0.045em]">
+      <h2 className="mt-4 text-[clamp(2.1rem,4.8vw,3.9rem)] leading-[0.98] font-semibold tracking-[-0.018em]">
         {title}
       </h2>
       {children && <div className="mt-6 max-w-[48ch] space-y-4 text-[16.5px] leading-relaxed text-muted">{children}</div>}
@@ -210,7 +217,7 @@ function Sleep() {
 
 function NeedsYou() {
   return (
-    <section className="border-t border-line py-24">
+    <section id="needs" className="scroll-mt-14 border-t border-line py-24">
       <Wrap className="grid grid-cols-1 items-center gap-14 lg:grid-cols-[1fr_1fr]">
         <Head eyebrow="alt+u" title={<>Know which one<br />needs you.</>}>
           <p>
@@ -305,7 +312,7 @@ function Numbers() {
             key={n.label}
             className={`py-14 ${i % 2 ? "pl-6 sm:pl-10" : ""} ${i > 0 ? "lg:border-l lg:border-line lg:pl-10" : ""} ${i % 2 ? "border-l border-line" : ""} ${i > 1 ? "border-t border-line lg:border-t-0" : ""}`}
           >
-            <p className="font-mono text-[clamp(2.6rem,6vw,4.5rem)] leading-none font-medium tracking-[-0.06em] tabular-nums">
+            <p className="font-mono text-[clamp(2.6rem,6vw,4.5rem)] leading-none font-medium tracking-[-0.03em] tabular-nums">
               {n.value}
               <span className="ml-1 text-[0.45em] tracking-[-0.02em] text-subtle">{n.unit}</span>
             </p>
@@ -331,7 +338,7 @@ function Install() {
     <section id="install" className="scroll-mt-14 border-t border-line py-28">
       <Wrap>
         <div className="mx-auto max-w-[760px] text-center">
-          <h2 className="text-[clamp(2.4rem,6vw,4.75rem)] leading-[0.95] font-semibold tracking-[-0.05em]">
+          <h2 className="text-[clamp(2.4rem,6vw,4.75rem)] leading-[0.95] font-semibold tracking-[-0.02em]">
             Bring your agents <span className="text-accent">home.</span>
           </h2>
           <p className="mt-5 text-[16.5px] text-muted">
@@ -411,7 +418,7 @@ function Footer() {
         </nav>
       </Wrap>
       <p
-        className="mt-8 -mb-[0.22em] text-center text-[clamp(6rem,27vw,24rem)] leading-[0.8] font-semibold tracking-[-0.07em] text-raised select-none"
+        className="mt-8 -mb-[0.22em] text-center text-[clamp(6rem,27vw,24rem)] leading-[0.8] font-semibold tracking-[-0.055em] text-raised font-display select-none"
         aria-hidden
       >
         kennel

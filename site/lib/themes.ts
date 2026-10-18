@@ -2,6 +2,8 @@
 // upstream theme is MIT; see the credits there). Regenerate when that changes.
 
 export type Theme = {
+  // The status color of a working tab, when it isn't the accent.
+  working?: string;
   id: string;
   name: string;
   dark: boolean;
@@ -16,7 +18,11 @@ export type Theme = {
   blue: string;
 };
 
+// The site's own colors, from kennel's icon. Not one of the app's themes.
+export const BRAND: Theme = {id: "kennel", name: "kennel", dark: true, bg: "#16161a", bgAlt: "#121215", fg: "#ececef", muted: "#a9a9b3", accent: "#ffa21a", working: "#f4f4f6", ok: "#74d99f", warn: "#ffc94a", danger: "#ff6b5b", blue: "#8ab4ff"};
+
 export const THEMES: Theme[] = [
+  BRAND,
   {id: "kennel-dark", name: "kennel dark", dark: true, bg: "#1e1e2e", bgAlt: "#181825", fg: "#cdd6f4", muted: "#a6adc8", accent: "#cba6f7", ok: "#a6e3a1", warn: "#f9e2af", danger: "#f38ba8", blue: "#89b4fa"},
   {id: "catppuccin-mocha", name: "catppuccin mocha", dark: true, bg: "#1e1e2e", bgAlt: "#181825", fg: "#cdd6f4", muted: "#a6adc8", accent: "#cba6f7", ok: "#a6e3a1", warn: "#f9e2af", danger: "#f38ba8", blue: "#89b4fa"},
   {id: "catppuccin-macchiato", name: "catppuccin macchiato", dark: true, bg: "#24273a", bgAlt: "#1e2030", fg: "#cad3f5", muted: "#a5adcb", accent: "#c6a0f6", ok: "#a6da95", warn: "#eed49f", danger: "#ed8796", blue: "#8aadf4"},

@@ -19,7 +19,7 @@ export function StatusMark({ status }: { status: Status }) {
       aria-label={statusLabel[status]}
     >
       {status === "working" && (
-        <svg viewBox="0 0 10 10" className="spin size-2.5 text-accent" fill="none">
+        <svg viewBox="0 0 10 10" className="spin size-2.5 text-working" fill="none">
           <path
             d="M5 .75A4.25 4.25 0 1 1 .75 5"
             stroke="currentColor"

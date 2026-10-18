@@ -164,7 +164,9 @@ export function WindowDemo() {
   const open = (tab: Tab) => {
     if (phase !== "open") return;
     setActive(tab.id);
-    if (tab.status === "asleep") wake(tab.id, "running");
+    // Awake again, it is back to what it was doing.
+    const was = TABS.find((t) => t.id === tab.id)?.status;
+    if (tab.status === "asleep") wake(tab.id, was && was !== "asleep" ? was : "running");
   };
 
   const restart = () => {
@@ -195,7 +197,7 @@ export function WindowDemo() {
     <div className="w-full">
       <div className="relative overflow-hidden rounded-[14px] bg-base surface">
         <div
-          className="flex flex-col transition-[opacity,transform,filter] duration-300 ease-(--ease-out) md:h-[520px] md:flex-row"
+          className="flex flex-col transition-[opacity,transform,filter] duration-300 ease-(--ease-out) md:h-[468px] md:flex-row"
           style={{
             opacity: hidden ? 0 : 1,
             transform: hidden ? "scale(0.985)" : "none",
@@ -205,7 +207,7 @@ export function WindowDemo() {
         >
           {/* Sidebar */}
           <aside className="flex flex-col border-line bg-mantle md:w-[248px] md:flex-none md:border-r">
-            <div className="flex h-10 items-center gap-2 px-3.5">
+            <div className="flex h-11 items-center gap-2 px-3.5 pt-1">
               <span className="text-[13px] font-semibold">kennel</span>
               <span className="ml-auto font-mono text-[11px] tabular-nums text-subtle">
                 {awake.length}/{tabs.length}
@@ -402,14 +404,18 @@ function Terminal({ tab, play }: { tab: Tab; play: boolean }) {
           className={play ? "line-in" : undefined}
           style={play ? { animationDelay: `${120 + i * 55}ms` } : undefined}
         >
-          <TermLine line={l} path={tab.path} />
+          <TermLine line={l} path={tab.path} agent={tab.agent} />
         </div>
       ))}
     </div>
   );
 }
 
-function TermLine({ line, path }: { line: Line & { cmd?: boolean }; path: string }) {
+function Caret() {
+  return <span className="caret inline-block h-[1.1em] w-[0.55em] translate-y-[3px] bg-fg/80" />;
+}
+
+function TermLine({ line, path, agent }: { line: Line & { cmd?: boolean }; path: string; agent: Agent }) {
   switch (line.k) {
     case "you":
       return (
@@ -438,11 +444,18 @@ function TermLine({ line, path }: { line: Line & { cmd?: boolean }; path: string
     case "dim":
       return <p className={`truncate ${line.cmd ? "mb-2 text-subtle" : "text-accent"}`}>{line.t}</p>;
     case "prompt":
+      // Each program's own input: claude and codex draw a box to type in,
+      // a shell its prompt.
+      if (agent === "shell")
+        return (
+          <p className="mt-1 text-fg">
+            <span className="text-blue">{path}</span> <span className="text-subtle">$</span> <Caret />
+          </p>
+        );
       return (
-        <p className="mt-1 text-fg">
-          <span className="text-blue">{path}</span> <span className="text-subtle">$</span>{" "}
-          <span className="caret inline-block h-[1.1em] w-[0.55em] translate-y-[3px] bg-fg/80" />
-        </p>
+        <div className="mt-3 rounded-md border border-line-strong px-3 py-1.5 text-fg">
+          <span className="text-subtle">{agent === "claude" ? ">" : "›"}</span> <Caret />
+        </div>
       );
   }
 }

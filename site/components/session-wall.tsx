@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { AgentGlyph, Keys, type Agent } from "./marks";
 
@@ -69,6 +69,10 @@ const TITLES: [string, string, Agent, string][] = [
 ];
 
 const ROWS = 8;
+// Pixels a second the slowest row moves, and how quickly the wall gathers
+// or loses speed: about a third of a second to most of the way.
+const SPEED = 22;
+const EASE_TIME = 0.32;
 
 function Chip({ t, q }: { t: (typeof TITLES)[number]; q: string }) {
   const [title, folder, agent, said] = t;
@@ -77,8 +81,8 @@ function Chip({ t, q }: { t: (typeof TITLES)[number]; q: string }) {
   const dim = q.length > 0 && !hit;
   return (
     <span
-      className={`inline-flex flex-none items-center gap-2 rounded-lg px-3 py-1.5 font-mono text-[13.5px] whitespace-nowrap transition-[opacity,background-color,color] duration-200 ${
-        hit ? "bg-accent/20 text-fg" : "text-muted"
+      className={`inline-flex flex-none items-center gap-2 rounded-lg px-3 py-1.5 font-mono text-[13px] whitespace-nowrap transition-[opacity,background-color,color] duration-300 ease-(--ease-out) ${
+        hit ? "bg-accent/15 text-fg" : "text-muted"
       }`}
       style={{ opacity: dim ? 0.12 : hit ? 1 : 0.5 }}
     >
@@ -89,9 +93,66 @@ function Chip({ t, q }: { t: (typeof TITLES)[number]; q: string }) {
   );
 }
 
+// The rows drift on their own clock instead of a CSS animation, so that
+// stopping (a pointer over the wall, or a search) slows them to a halt and
+// letting go brings them back up to speed, rather than freezing in place.
+function useDrift(rows: React.RefObject<(HTMLDivElement | null)[]>, held: boolean) {
+  const target = useRef(1);
+  const kick = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let speed = 1;
+    let frame = 0;
+    let last = 0;
+    let visible = false;
+    const offsets = new Array(ROWS).fill(0);
+    const step = (now: number) => {
+      const dt = last ? Math.min((now - last) / 1000, 0.05) : 0;
+      last = now;
+      speed += (target.current - speed) * (1 - Math.exp(-dt / EASE_TIME));
+      if (Math.abs(target.current - speed) < 0.001) speed = target.current;
+      rows.current.forEach((row, r) => {
+        if (!row) return;
+        const half = row.scrollWidth / 2;
+        const v = SPEED * (1 + (r % 3) * 0.35) * (r % 2 ? -1 : 1);
+        offsets[r] = (((offsets[r] - v * speed * dt) % half) + half) % half;
+        row.style.transform = `translate3d(${-offsets[r]}px,0,0)`;
+      });
+      // At rest and meant to stay there, nothing ticks.
+      if (visible && !(speed === 0 && target.current === 0)) frame = requestAnimationFrame(step);
+      else frame = 0;
+    };
+    const start = () => {
+      if (!frame && visible) {
+        last = 0;
+        frame = requestAnimationFrame(step);
+      }
+    };
+    kick.current = start;
+    const io = new IntersectionObserver(([e]) => {
+      visible = e.isIntersecting;
+      start();
+    });
+    const first = rows.current[0]?.parentElement?.parentElement;
+    if (first) io.observe(first);
+    return () => {
+      io.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [rows]);
+
+  useEffect(() => {
+    target.current = held ? 0 : 1;
+    kick.current();
+  }, [held]);
+}
+
 export function SessionWall() {
   const [query, setQuery] = useState("");
+  const [over, setOver] = useState(false);
   const q = query.trim().toLowerCase();
+  const rowEls = useRef<(HTMLDivElement | null)[]>([]);
   const rows = useMemo(
     () =>
       Array.from({ length: ROWS }, (_, r) => {
@@ -102,19 +163,26 @@ export function SessionWall() {
       }),
     [],
   );
+  useDrift(rowEls, over || q.length > 0);
   const found = q ? TITLES.filter((t) => `${t[0]} ${t[1]} ${t[3]}`.toLowerCase().includes(q)) : [];
 
   return (
-    <div className="wall relative">
+    <div
+      className="relative"
+      onPointerEnter={(e) => e.pointerType === "mouse" && setOver(true)}
+      onPointerLeave={() => setOver(false)}
+    >
       <div
         className="space-y-2.5 overflow-hidden py-2 [mask-image:linear-gradient(90deg,transparent,black_12%,black_88%,transparent)]"
         aria-hidden
       >
         {rows.map((row, r) => (
-          <div key={r} className="flex w-max">
+          <div key={r} className="flex">
             <div
-              className={`drift flex gap-2 pr-2 ${r % 2 ? "back" : ""}`}
-              style={{ ["--drift" as string]: `${150 + r * 23}s` }}
+              ref={(el) => {
+                rowEls.current[r] = el;
+              }}
+              className="flex gap-2 pr-2 will-change-transform"
             >
               {[...row, ...row].map((t, i) => (
                 <Chip key={i} t={t} q={q} />
@@ -125,29 +193,31 @@ export function SessionWall() {
       </div>
 
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center px-5">
-        <div className="pointer-events-auto w-full max-w-[520px] rounded-2xl bg-base/95 p-1.5 backdrop-blur surface">
-          <label className="flex h-12 items-center gap-3 rounded-xl bg-mantle px-4 shadow-[0_0_0_1px_transparent] transition-shadow duration-150 focus-within:shadow-[0_0_0_1.5px_var(--color-accent)]">
-            <Search className="size-4 flex-none text-subtle" strokeWidth={1.75} aria-hidden />
+        <label className="pointer-events-auto block w-full max-w-[540px] cursor-text rounded-2xl bg-base/90 backdrop-blur-md transition-shadow duration-200 ease-(--ease-out) surface focus-within:shadow-[0_0_0_1.5px_color-mix(in_oklab,var(--color-accent)_70%,transparent),0_30px_60px_-30px_rgb(0_0_0/0.55)]">
+          <span className="flex h-14 items-center gap-3 px-5">
+            <Search className="size-[18px] flex-none text-subtle" strokeWidth={1.75} aria-hidden />
             <input
+              id="session-search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="search every session: try auth, twice or tray"
-              className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-subtle focus-visible:outline-none"
+              className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-fg outline-none placeholder:text-subtle"
               aria-label="search sessions"
               spellCheck={false}
+              autoComplete="off"
             />
             <span className="hidden sm:inline-flex">
               <Keys keys="alt+g" />
             </span>
-          </label>
-          <p className="px-3 pt-2.5 pb-1.5 text-[12.5px] text-subtle" aria-live="polite">
+          </span>
+          <span className="block border-t border-line px-5 py-3 text-[12.5px] text-subtle" aria-live="polite">
             {q
               ? found.length
                 ? `${found.length} session${found.length === 1 ? "" : "s"}, by title, folder or something the agent said. Enter opens one in a tab.`
                 : `Nothing says “${query.trim()}”. Try “auth”.`
               : `${TITLES.length} sessions from every project, from any terminal, any date.`}
-          </p>
-        </div>
+          </span>
+        </label>
       </div>
     </div>
   );

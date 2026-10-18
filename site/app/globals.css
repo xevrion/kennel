@@ -1,18 +1,20 @@
 @import "tailwindcss";
 
-/* The page wears kennel's themes. These are kennel dark's colors; the theme
-   picker swaps the --k-* values for any of the app's 31 themes. */
+/* kennel's own colors, from its icon: graphite panes and the amber dot of
+   a tab waiting on you. The theme picker swaps the --k-* values for any of
+   the app's 31 themes. */
 :root {
-  --k-page: #11111b;
-  --k-bg: #1e1e2e;
-  --k-bg-alt: #181825;
-  --k-fg: #cdd6f4;
-  --k-muted: #a6adc8;
-  --k-accent: #cba6f7;
-  --k-ok: #a6e3a1;
-  --k-warn: #f9e2af;
-  --k-danger: #f38ba8;
-  --k-blue: #89b4fa;
+  --k-page: #0d0d0f;
+  --k-bg: #16161a;
+  --k-bg-alt: #121215;
+  --k-fg: #ececef;
+  --k-muted: #a9a9b3;
+  --k-accent: #ffa21a;
+  --k-working: #f4f4f6;
+  --k-ok: #74d99f;
+  --k-warn: #ffc94a;
+  --k-danger: #ff6b5b;
+  --k-blue: #8ab4ff;
   --k-shadow: 0 0 0 0 transparent;
 }
 
@@ -28,13 +30,15 @@
   --color-muted: var(--k-muted);
   --color-subtle: color-mix(in oklab, var(--k-muted) 80%, var(--k-bg));
   --color-accent: var(--k-accent);
+  --color-working: var(--k-working);
   --color-ok: var(--k-ok);
   --color-warn: var(--k-warn);
   --color-danger: var(--k-danger);
   --color-blue: var(--k-blue);
 
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-sans: var(--font-text), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-bricolage), var(--font-text), ui-sans-serif, sans-serif;
+  --font-mono: var(--font-code), ui-monospace, monospace;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -76,13 +80,25 @@ h3 {
   text-wrap: balance;
 }
 
+h1,
+h2 {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
 p {
   text-wrap: pretty;
 }
 
+/* One focus style, for the keyboard only: a thin ring a little off the
+   edge, following its corners. Fields show focus on their box instead. */
 :focus-visible {
-  outline: 2px solid var(--k-accent);
-  outline-offset: 2px;
+  outline: 1.5px solid color-mix(in oklab, var(--k-accent) 75%, transparent);
+  outline-offset: 3px;
+}
+input:focus-visible,
+textarea:focus-visible {
+  outline: none;
 }
 
 /* Every pressable thing answers the press. */
@@ -144,23 +160,6 @@ p {
   }
 }
 
-/* The session wall drifts, a row at a time. */
-.drift {
-  animation: drift var(--drift, 90s) linear infinite;
-}
-.drift.back {
-  animation-direction: reverse;
-}
-.wall:has(input:not(:placeholder-shown)) .drift,
-.wall:hover .drift {
-  animation-play-state: paused;
-}
-@keyframes drift {
-  to {
-    transform: translateX(-50%);
-  }
-}
-
 /* A notification card: placed by --y, --s and --o, and a new one drops in
    from above. */
 .toast {
@@ -174,6 +173,22 @@ p {
 @starting-style {
   .toast {
     transform: translateY(-28px) scale(0.98);
+    opacity: 0;
+  }
+}
+
+/* The halo of a tab that just started waiting on you, as the app draws it. */
+.halo {
+  animation: halo 2.4s var(--ease-out) infinite;
+}
+@keyframes halo {
+  from {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70%,
+  to {
+    transform: scale(2.1);
     opacity: 0;
   }
 }
@@ -208,8 +223,8 @@ details[open]::details-content {
   .line-in {
     animation: fade 200ms ease both;
   }
-  .drift,
-  .flicker {
+  .flicker,
+  .halo {
     animation: none;
   }
   .spin {
