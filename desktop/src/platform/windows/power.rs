@@ -47,15 +47,18 @@ pub async fn inhibit() -> Result<Lock, Error> {
         })?;
     match answered.recv().await {
         Ok(true) => Ok(Lock { _release: release }),
-        _ => Err(io::Error::other(
+        _ => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
             "Windows refused to keep the machine awake",
         )),
     }
 }
 
-// SetThreadExecutionState has no reason to fail twice.
-pub fn hopeless(_: &Error) -> bool {
-    true
+// SetThreadExecutionState has no reason to refuse twice. A thread that
+// could not start may be a passing shortage, asked again when the wish
+// starts over.
+pub fn hopeless(err: &Error) -> bool {
+    err.kind() == io::ErrorKind::Unsupported
 }
 
 // Windows calls `resumed` on a thread of its own for each suspend and
