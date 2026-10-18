@@ -96,8 +96,11 @@ pub struct TerminalColors {
 impl Global for Tokens {}
 
 // Paths, ages and keys are machine data, so they are set in mono; the contrast
-// with the sans names separates them without a fourth color.
-pub const MONO: &str = "JetBrains Mono";
+// with the sans names separates them without a fourth color. The family is
+// the grid's, picked at start (assets::load_fonts) before any of it is drawn.
+pub fn mono() -> &'static str {
+    crate::terminal::family()
+}
 
 // Average advances, close enough to size text before layout: JetBrains Mono
 // at 12 and 11 px, and the sans at 13 px.
@@ -309,7 +312,7 @@ fn push(t: &Tokens, cx: &mut App) {
         theme.radius = px(6.);
         theme.radius_lg = px(12.);
         theme.font_size = px(13.);
-        theme.mono_font_family = MONO.into();
+        theme.mono_font_family = mono().into();
         theme.mono_font_size = px(12.);
     });
 }

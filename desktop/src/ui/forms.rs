@@ -9,7 +9,7 @@ use super::controls::{
     Kind, bare_input, dialog_description, dialog_title, input_frame, key_button, keycap, start,
 };
 use super::style::{S2, S4, S6, S8, S16, S20, S24, Type, TypeExt};
-use super::theme::{self, MONO, Tokens};
+use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::ENV;
 use crate::keys;
@@ -204,7 +204,7 @@ impl Workspace {
                 });
                 div().flex().flex_col().child(label).child(
                     input_frame(&t, focused)
-                        .font_family(MONO)
+                        .font_family(mono())
                         .child(bare_input(input, 13., 30.)),
                 )
             };

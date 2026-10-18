@@ -23,7 +23,7 @@ use super::marks;
 use super::style::{
     H_INPUT, H_MENU_ITEM, R_SEGMENT, R_SM, S2, S4, S6, S8, S16, S20, Type, TypeExt,
 };
-use super::theme::{self, Elevation, MONO, Tokens};
+use super::theme::{self, Elevation, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::app::Kennel;
 use crate::keys;
@@ -403,7 +403,7 @@ fn list_row(row: Row, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> 
         .h(px(H_MENU_ITEM))
         .px(px(S6))
         .rounded(px(R_SM))
-        .font_family(MONO)
+        .font_family(mono())
         .text_size(px(13.))
         .text_color(if selected {
             t.text_primary
@@ -766,7 +766,7 @@ impl Workspace {
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
         let field = input_frame(&t, focused && error.is_none())
             .when(error.is_some(), |el| el.border_color(t.danger))
-            .font_family(MONO)
+            .font_family(mono())
             .child(
                 div()
                     .flex_1()
@@ -1035,7 +1035,7 @@ fn worktree_section(
     };
     let field = input_frame(t, focused && !bad)
         .when(bad, |el| el.border_color(t.danger))
-        .font_family(MONO)
+        .font_family(mono())
         .child(
             div()
                 .flex_1()

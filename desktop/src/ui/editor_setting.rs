@@ -10,7 +10,7 @@ use gpui_kit::*;
 
 use super::controls::{bare_input, input_frame};
 use super::style::{S4, Type, TypeExt};
-use super::theme::{MONO, Tokens};
+use super::theme::{Tokens, mono};
 use super::workspace::Workspace;
 use crate::open_file;
 
@@ -56,7 +56,7 @@ impl Workspace {
             .child(
                 input_frame(t, focused)
                     .w_full()
-                    .font_family(MONO)
+                    .font_family(mono())
                     .child(bare_input(&field.input, 12., 16.)),
             )
             .when(broken, |el| {

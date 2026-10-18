@@ -13,7 +13,7 @@ pub use still::still;
 mod spots;
 
 pub use find::{FIND_CONTEXT, OpenFind};
-pub use metrics::pick_family;
+pub use metrics::{family, pick_family};
 pub use spots::{LinkContext, Target};
 
 use std::cell::Cell;
