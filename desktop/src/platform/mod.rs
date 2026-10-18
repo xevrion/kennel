@@ -49,7 +49,8 @@ compile_error!(
 //   `set_read_timeout` and `set_write_timeout`. doorbell.rs counts on them
 //   so a silent peer never hangs it, so a system without native timeouts
 //   must emulate them (on Windows, a named pipe read overlapped and
-//   cancelled with `CancelIoEx`, say).
+//   cancelled with `CancelIoEx`, say). It is `Send` and `Debug`: a quit
+//   request carries the caller's stream to the UI thread, which answers it.
 // - `address(dir)`: where the kennel holding the lock on `dir` listens. It
 //   is also handed to claude tabs as KENNEL_SOCKET.
 // - `listen(address)`: clears what a crashed kennel left there and listens,
