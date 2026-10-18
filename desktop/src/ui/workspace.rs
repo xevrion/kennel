@@ -6,12 +6,14 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::sessions::Session;
 
+use super::attend::Minute;
 use super::branches::Branches;
 use super::cards::Welcome;
 use super::composer::Prompts;
 use super::confirm::ConfirmDialog;
 use super::forms::{AgentForm, EnvForm};
 use super::fx::Fx;
+use super::inbox::Inbox;
 use super::marks::{SPIN_STEP, Shape};
 use super::menu::{Leaving, Menu};
 use super::meter::Meter;
@@ -29,6 +31,8 @@ use super::toasts::Toasts;
 use super::usage::UsageState;
 use crate::actions::CONTEXT;
 use crate::app::{Confirm, Kennel, Tab};
+use crate::attention::Attention;
+use crate::awake::Awake;
 use crate::doorbell::Open;
 use crate::notify;
 use crate::prefs::{self, Prefs};
@@ -52,6 +56,8 @@ pub enum Overlay {
     Env(EnvForm),
     // Usage limits and memory, a popover under the sidebar's header.
     Usage,
+    // What happened across tabs (alt+i).
+    Inbox(Inbox),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -112,6 +118,12 @@ pub struct Workspace {
     pub(super) prompts: Prompts,
     // Tabs stopped on the usage limit, to continue (resume.rs).
     pub(super) resume: Resume,
+    // Redraws the rows' waiting and working timers once a minute.
+    pub(super) minute: Minute,
+    // Every finish, question and exit, for the inbox.
+    pub(super) attention: Attention,
+    // The lock that keeps the machine awake while an agent works.
+    pub(super) awake: Awake,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -191,6 +203,9 @@ impl Workspace {
             next_task: None,
             prompts: Prompts::default(),
             resume: Resume::default(),
+            minute: Minute::default(),
+            attention: Attention::default(),
+            awake: Awake::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -281,8 +296,12 @@ impl Workspace {
             if !window.is_window_active() {
                 this.end_peek(cx);
             }
+            this.focus_changed(window.is_window_active(), cx);
         });
         self.watching_window = vec![appearance, visibility, bounds, activation];
+        // The observer only hears changes: a window that opens already
+        // active would never end the time away the closed one started.
+        self.focus_changed(window.is_window_active(), cx);
         let entity = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             entity
@@ -305,6 +324,7 @@ impl Workspace {
         }
         self.window = None;
         self.watching_window.clear();
+        self.attention.left(Instant::now());
         // Nothing is on screen to spin or animate.
         self.spin = None;
         self.set_meter_visible(false, cx);
@@ -550,6 +570,7 @@ impl Workspace {
                 self.help_filter.focus_handle(cx)
             }
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
+            Overlay::Inbox(_) => self.overlay_focus.clone(),
         };
         self.present(&overlay, cx);
         self.onboarding_saw(&overlay, cx);
@@ -590,6 +611,7 @@ impl Render for Workspace {
         let mode = self.sidebar_mode(window);
         let drawn = self.animate(mode, window, cx);
         self.sync_spin(mode, cx);
+        self.sync_minute(cx);
         let sidebar = (drawn != SidebarMode::Hidden).then(|| self.render_sidebar(drawn, cx));
         let (docked, floating) = match drawn {
             SidebarMode::Floating => (None, sidebar.map(|s| self.float(s, &t, cx))),
@@ -801,6 +823,8 @@ impl Workspace {
             .on_action(cx.listener(Self::yes))
             .on_action(cx.listener(Self::no))
             .on_action(cx.listener(Self::toggle_worktree))
+            .on_action(cx.listener(Self::show_inbox))
+            .on_action(cx.listener(Self::mark_all_read))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
                     cx.stop_propagation();

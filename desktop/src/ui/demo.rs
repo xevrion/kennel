@@ -627,6 +627,70 @@ impl Workspace {
                     self.read_stall(id, cx);
                 }
             }
+            // since=N:MIN says the tab at place N has been in its state for
+            // MIN minutes, for the rows' waiting and working timers.
+            "since" => {
+                let (place, minutes) = arg.split_once(':').unwrap_or((arg, "0"));
+                let back = std::time::Duration::from_secs(60 * minutes.parse().unwrap_or(0));
+                let at = std::time::Instant::now().checked_sub(back);
+                if let (Some(tab), Some(at)) = (
+                    place
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|i| self.kennel.tabs.get_mut(i)),
+                    at,
+                ) {
+                    tab.changed = at;
+                }
+            }
+            // inbox opens it as alt+i does; inbox-read marks everything read
+            // (r), inbox-go goes to the selected event's tab (enter).
+            "inbox" => self.open_inbox(window, cx),
+            "inbox-read" => self.mark_all_read(&crate::actions::MarkAllRead, window, cx),
+            "inbox-go" => {
+                if let Some(Overlay::Inbox(inbox)) = self.overlay.take() {
+                    self.submit_inbox(inbox, window, cx);
+                }
+            }
+            // away-for=MIN: as if the window went to the back MIN minutes
+            // ago and just came back, which shows the "while you were away"
+            // summary. nap=N puts the tab at place N to sleep as the idle
+            // timer would.
+            "away-for" => {
+                let back = std::time::Duration::from_secs(60 * arg.parse().unwrap_or(0));
+                if let Some(since) = std::time::Instant::now().checked_sub(back) {
+                    self.attention.left_at(since);
+                }
+                self.focus_changed(true, cx);
+            }
+            "nap" => {
+                if let Some(tab) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.tabs.get_mut(i))
+                {
+                    tab.stop();
+                    let id = tab.id;
+                    let idle = std::time::Duration::from_secs(3600);
+                    self.attend(id, crate::attention::What::Slept(idle), cx);
+                }
+            }
+            // attend=N:KIND notes an inbox event for the tab at place N, as
+            // its program would: finished, waiting, failed or exited.
+            "attend" => {
+                use crate::attention::What;
+                let (place, kind) = arg.split_once(':').unwrap_or((arg, "finished"));
+                let what = match kind {
+                    "waiting" => What::Waiting,
+                    "failed" => What::Failed,
+                    "exited" => What::Exited(1),
+                    _ => What::Finished,
+                };
+                let tab = place.parse::<usize>().ok();
+                if let Some(id) = tab.and_then(|i| self.kennel.tabs.get(i)).map(|t| t.id) {
+                    self.attend_as(id, what, window.is_window_active(), cx);
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }

@@ -6,6 +6,7 @@ use gpui_kit::*;
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::{Idle, Slept, Tab};
+use crate::attention::What;
 use crate::procs::{self, Reading, Sample};
 
 // Memory is read this often while the window shows. Hidden, only sleeping
@@ -199,6 +200,14 @@ impl Workspace {
         // From the tray with the window closed, a toast would wait for the
         // window and say it hours late. The tray's menu shows the result.
         let say = by_hand && self.has_window();
+        // Slept on the timer, they go in the inbox and the away summary.
+        if !by_hand {
+            for &id in &ids {
+                let after = self.kennel.by_id(id).and_then(|t| t.slept.as_ref());
+                let idle = after.map_or(Duration::ZERO, |s| s.after);
+                self.attend(id, What::Slept(idle), cx);
+            }
+        }
         if say && ids.is_empty() {
             self.toast(slept_toast(&slept), false, cx);
         } else if say {

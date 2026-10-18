@@ -11,7 +11,8 @@ use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::actions::{
     CloseTab, HideSleeping, MoveTabDown, NeedsYou, NewFolder, NewTab, NextTab, OpenSession,
-    QueueMessage, QuickSwitch, RenameTab, ReopenTab, Settings, ShowUsage, SleepIdle, ToggleSidebar,
+    QueueMessage, QuickSwitch, RenameTab, ReopenTab, Settings, ShowInbox, ShowUsage, SleepIdle,
+    ToggleSidebar,
 };
 
 // The same keys as the TUI, so muscle memory carries over. Each action lists
@@ -56,7 +57,7 @@ impl Line {
     }
 }
 
-const TABS: [Line; 18] = [
+const TABS: [Line; 19] = [
     Line::new("new tab", &["alt+n"], &[&NewTab]),
     Line::new("new tab in a git worktree", &["alt+n then alt+b"], &[]),
     Line::new("new tab that starts on a task", &["alt+n then alt+t"], &[]),
@@ -73,6 +74,11 @@ const TABS: [Line; 18] = [
         &[&QuickSwitch],
     ),
     Line::new("go to the tab that needs you", &["alt+u"], &[&NeedsYou]),
+    Line::new(
+        "inbox: what finished, asked or exited",
+        &["alt+i"],
+        &[&ShowInbox],
+    ),
     Line::on_tab("next and previous tab", &["alt+j", "alt+k"], &[&NextTab]),
     Line::on_tab(
         "move the tab down and up",
@@ -592,7 +598,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 29);
+        assert_eq!(found("  ").len(), 30);
     }
 
     #[test]

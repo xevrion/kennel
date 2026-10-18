@@ -61,7 +61,7 @@ const REPEAT_EVERY: Duration = Duration::from_millis(80);
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 9] = [
+pub(super) const SWITCHES: [&str; 10] = [
     "sidebar",
     "asleep",
     "confirm",
@@ -71,6 +71,7 @@ pub(super) const SWITCHES: [&str; 9] = [
     "claude-usage",
     "auto-continue",
     "tips",
+    "keep-awake",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -128,6 +129,7 @@ enum Setting {
     Agents,
     GettingStarted,
     Tips,
+    KeepAwake,
 }
 
 // One line of the page: where it lives, what it says, and the other words
@@ -245,6 +247,13 @@ const ENTRIES: &[Entry] = &[
         label: "notify when a background tab finishes",
         description: "or when it waits on you. click to jump to it",
         keywords: "notification notifications desktop waiting",
+    },
+    Entry {
+        setting: Setting::KeepAwake,
+        section: Section::Background,
+        label: "keep the computer awake while agents work",
+        description: "it won't go to sleep on its own while a tab works. the screen still locks, and closing the lid still sleeps",
+        keywords: "suspend power laptop lid battery inhibit",
     },
     Entry {
         setting: Setting::ClaudeUsage,
@@ -753,6 +762,10 @@ impl Workspace {
                     self.schedule_resume(cx);
                 }
             }
+            "keep-awake" => {
+                self.prefs.keep_awake = !self.prefs.keep_awake;
+                self.sync_awake(cx);
+            }
             _ => return,
         }
         self.save_prefs();
@@ -1228,6 +1241,10 @@ impl Workspace {
             Setting::AutoContinue => {
                 let on = self.prefs.auto_continue;
                 knob(self, "auto-continue", on)
+            }
+            Setting::KeepAwake => {
+                let on = self.prefs.keep_awake;
+                knob(self, "keep-awake", on)
             }
             Setting::SleepIdle => segmented(
                 SleepAfter::ALL.map(|after| {
@@ -1952,7 +1969,11 @@ mod tests {
             .filter(|e| e.matches("sleep"))
             .map(|e| e.setting)
             .collect();
-        assert_eq!(found, [Setting::HideAsleep, Setting::SleepIdle]);
+        // Keeping the computer from sleeping is found by "sleep" too.
+        assert_eq!(
+            found,
+            [Setting::HideAsleep, Setting::SleepIdle, Setting::KeepAwake]
+        );
     }
 
     #[test]

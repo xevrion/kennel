@@ -13,6 +13,7 @@ use super::theme;
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::{Reopened, Run, Status};
+use crate::attention::What;
 use crate::doorbell::Open;
 use crate::notify::{self, Heard, News};
 use crate::terminal::{TerminalEvent, TerminalView};
@@ -29,6 +30,11 @@ impl Workspace {
     ) {
         let Some(mut launch) = self.kennel.launch(index, fresh) else {
             self.next_task = None;
+            if let Some(tab) = self.kennel.tabs.get(index)
+                && matches!(tab.status, Status::Failed(_))
+            {
+                self.attend_as(tab.id, What::Failed, window.is_window_active(), cx);
+            }
             self.save(cx);
             cx.notify();
             return;
@@ -49,7 +55,11 @@ impl Workspace {
                 });
                 tab.launched(Run::new(view, events), Instant::now());
             }
-            Err(err) => tab.status = Status::Failed(err),
+            Err(err) => {
+                tab.status = Status::Failed(err);
+                let id = tab.id;
+                self.attend_as(id, What::Failed, window.is_window_active(), cx);
+            }
         }
         self.save(cx);
         self.schedule_tick(cx);
@@ -75,6 +85,7 @@ impl Workspace {
                     && !follows
                 {
                     self.announce(id, news, cx);
+                    self.attend_news(id, news, cx);
                 }
                 if let Some(before) = before {
                     self.prompts_heard(id, before, *activity);
@@ -95,6 +106,7 @@ impl Workspace {
                 self.prompts_stopped(id, false, cx);
                 self.resume_stopped(id, cx);
                 self.kennel.exited(id, *code, last_lines.clone());
+                self.attend(id, What::Exited(*code), cx);
                 // Only the active tab's exit moves focus (to its card). Any
                 // other tab's would pull focus out of the find bar, and the
                 // rest of a query would go to the program as keystrokes.
@@ -116,6 +128,7 @@ impl Workspace {
                 }
             }
         }
+        self.sync_awake(cx);
         cx.notify();
     }
 
@@ -203,6 +216,7 @@ impl Workspace {
         if !self.kennel.focus(index) {
             return;
         }
+        self.attention.seen_tab(self.kennel.tabs[index].id);
         // Tab switches move focus without the window losing it, so the
         // programs hear about it from kennel, like in the TUI.
         if let Some(view) = before {
@@ -228,6 +242,7 @@ impl Workspace {
             tab.stop();
             self.prompts_stopped(id, false, cx);
             self.resume_stopped(id, cx);
+            self.sync_awake(cx);
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -239,6 +254,8 @@ impl Workspace {
         };
         self.prompts_stopped(id, true, cx);
         self.resume_stopped(id, cx);
+        self.attention.forget_tab(id);
+        self.sync_awake(cx);
         match self.kennel.remember_closed(&tab) {
             Ok(()) => {
                 let undo = self.kennel.closed.first().map(|closed| Act::Reopen {

@@ -268,6 +268,9 @@ pub struct Prefs {
     // "continue" typed in once the limit resets (see resume_at.rs), instead
     // of only the ones you ask it for.
     pub auto_continue: bool,
+    // Whether the machine is kept from suspending while an agent works
+    // (awake.rs).
+    pub keep_awake: bool,
 }
 
 impl Default for Prefs {
@@ -293,6 +296,7 @@ impl Default for Prefs {
             tray: true,
             onboarding: Onboarding::fresh(),
             auto_continue: false,
+            keep_awake: true,
         }
     }
 }
@@ -342,12 +346,14 @@ mod tests {
             claude_usage: false,
             tray: false,
             auto_continue: true,
+            keep_awake: false,
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
         assert_eq!(load(tmp.path()), prefs);
         let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
         assert!(text.contains(r#""sleep_idle": "1h""#), "{text}");
+        assert!(text.contains(r#""keep_awake": false"#), "{text}");
         // A file from before the setting existed never sleeps anything.
         fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
         assert_eq!(load(tmp.path()).sidebar_width, 320.);
@@ -359,6 +365,7 @@ mod tests {
         assert!(load(tmp.path()).claude_usage);
         assert!(load(tmp.path()).tray);
         assert!(!load(tmp.path()).auto_continue);
+        assert!(load(tmp.path()).keep_awake);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

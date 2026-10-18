@@ -1,0 +1,220 @@
+use std::time::{Duration, Instant, SystemTime};
+
+use gpui_kit::*;
+use kennel::term::Activity;
+
+use super::controls::{TOOLTIP_DELAY, tooltip};
+use super::style::{S8, Type, TypeExt};
+use super::theme::{MONO_11, Tokens};
+use super::toasts::{Act, Note};
+use super::workspace::Workspace;
+use crate::app::Tab;
+use crate::attention::{self, What, next_minute, wall_of};
+use crate::awake::{self, Step};
+use crate::clock::clock;
+use crate::notify::News;
+
+// Keeps the rows' timers ("waiting 12m", "4m") true without drawing every
+// frame: one timer, set for the next moment any of them turns over to a
+// new minute, and none at all while no tab waits or works.
+#[derive(Default)]
+pub struct Minute {
+    due: Option<Instant>,
+    _task: Option<Task<()>>,
+    // sync_awake's own look ahead, for when the working tabs go quiet.
+    awake: Option<Task<()>>,
+}
+
+impl Workspace {
+    // Notes what a tab did for the inbox. What happens in the tab in front
+    // of you is listed as seen already.
+    pub(super) fn attend(&mut self, id: u64, what: What, cx: &mut Context<Workspace>) {
+        let active = self.window_active(cx);
+        self.attend_as(id, what, active, cx);
+    }
+
+    // The same from inside an update of the window, where asking the handle
+    // whether it is active fails: the caller passes what its window says.
+    pub(super) fn attend_as(
+        &mut self,
+        id: u64,
+        what: What,
+        window_active: bool,
+        cx: &mut Context<Workspace>,
+    ) {
+        let looking = self.kennel.tab().map(|t| t.id) == Some(id) && window_active;
+        let (now, wall) = (Instant::now(), SystemTime::now());
+        self.attention.record(id, what, looking, now, wall);
+        cx.notify();
+    }
+
+    pub(super) fn attend_news(&mut self, id: u64, news: News, cx: &mut Context<Workspace>) {
+        let what = match news {
+            News::Finished => What::Finished,
+            News::Waiting => What::Waiting,
+        };
+        self.attend(id, what, cx);
+    }
+
+    // The window came to the front or went to the back (or closed). Back
+    // after 10 minutes or more, one toast sums up what happened meanwhile,
+    // and the tab you are on counts as seen.
+    pub(super) fn focus_changed(&mut self, active: bool, cx: &mut Context<Workspace>) {
+        let now = Instant::now();
+        if !active {
+            self.attention.left(now);
+            return;
+        }
+        if let Some(since) = self.attention.back(now) {
+            self.say_while_away(since, now, cx);
+        }
+        if let Some(id) = self.kennel.tab().map(|t| t.id) {
+            self.attention.seen_tab(id);
+        }
+        cx.notify();
+    }
+
+    fn say_while_away(&mut self, since: Instant, now: Instant, cx: &mut Context<Workspace>) {
+        let waits: Vec<Duration> = self
+            .kennel
+            .tabs
+            .iter()
+            .filter(|tab| tab.running() && tab.activity == Activity::Blocked)
+            .map(|tab| now.saturating_duration_since(tab.changed))
+            .collect();
+        if let Some(digest) = self.attention.digest(since, &waits) {
+            let text = format!("while you were away. {digest}");
+            self.notice(Note::Away, text, Some(Act::Inbox), cx);
+        }
+    }
+
+    // Holds the machine awake exactly while some tab's agent works and the
+    // setting is on (awake.rs). Called whenever a tab's activity may have
+    // changed: a status report, an exit, a sleep, a close, and each minute
+    // the rows' timers turn over.
+    pub(super) fn sync_awake(&mut self, cx: &mut Context<Workspace>) {
+        let now = Instant::now();
+        // A tab stuck at "working" (an agent killed mid-turn, a hung one)
+        // stops counting once it has been quiet a while.
+        let last = self
+            .kennel
+            .tabs
+            .iter()
+            .filter(|tab| tab.activity == Activity::Working)
+            .filter_map(|tab| tab.view())
+            .map(|view| view.read(cx).last_output())
+            .filter(|at| now.saturating_duration_since(*at) < awake::QUIET)
+            .max();
+        let want = self.prefs.keep_awake && last.is_some();
+        // Looks again when the last of them would go quiet, so the lock goes
+        // even with the window closed and nothing else happening.
+        match last.filter(|_| want) {
+            Some(last) if self.minute.awake.is_none() => {
+                let due = last + awake::QUIET;
+                self.minute.awake = Some(cx.spawn(async move |this, cx| {
+                    let wait = due.saturating_duration_since(Instant::now());
+                    cx.background_executor().timer(wait).await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.minute.awake = None;
+                        this.sync_awake(cx);
+                    });
+                }));
+            }
+            Some(_) => {}
+            None => self.minute.awake = None,
+        }
+        if self.awake.want(want) != Step::Ask {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let lock = awake::inhibit().await;
+            let _ = this.update(cx, |this, _| match lock {
+                Ok(lock) => this.awake.answered(Some(lock)),
+                Err(err) => {
+                    let hopeless = awake::hopeless(&err);
+                    if this.awake.failed(hopeless) {
+                        let more = if hopeless { "; not asking again" } else { "" };
+                        eprintln!("kennel-desktop: could not keep the machine awake: {err}{more}");
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    // Called while drawing, like sync_spin: arms or drops the minute timer
+    // for what is on screen now. The inbox's ages count too while it is open.
+    pub(super) fn sync_minute(&mut self, cx: &mut Context<Workspace>) {
+        let ages = self.inbox_ages();
+        let starts = self
+            .kennel
+            .tabs
+            .iter()
+            .filter(|tab| timed(tab))
+            .map(|tab| tab.changed)
+            .chain(ages);
+        let due = next_minute(starts, Instant::now());
+        if due == self.minute.due {
+            return;
+        }
+        self.minute.due = due;
+        self.minute._task = due.map(|due| {
+            cx.spawn(async move |this, cx| {
+                let wait = due.saturating_duration_since(Instant::now());
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.minute.due = None;
+                    // A quiet tab that started printing again counts again.
+                    this.sync_awake(cx);
+                    cx.notify();
+                });
+            })
+        });
+    }
+
+    // The quiet time at the end of a row's second line: how long the agent
+    // has waited on you, in the warn color, or how long it has worked. The
+    // tooltip says since when. Comes with the px it takes, gap and all, so
+    // the path can give way to it.
+    pub(super) fn row_timer(
+        &self,
+        tab: &Tab,
+        muted: Hsla,
+        t: &Tokens,
+    ) -> Option<(Stateful<Div>, Pixels)> {
+        if !timed(tab) {
+            return None;
+        }
+        let now = Instant::now();
+        let label = attention::timer(tab.activity, now.saturating_duration_since(tab.changed))?;
+        let width = px(MONO_11 * label.chars().count() as f32 + S8);
+        let (color, doing) = match tab.activity {
+            Activity::Blocked => (t.warn_text, "waiting on you"),
+            _ => (muted, "working"),
+        };
+        // Worked out only when the tooltip shows: rows redraw with every
+        // spinner step while an agent works.
+        let changed = tab.changed;
+        let tip = move |window: &mut Window, cx: &mut App| {
+            let (now, wall_now) = (Instant::now(), SystemTime::now());
+            let since = clock(wall_of(changed, now, wall_now), wall_now);
+            tooltip(format!("{doing} since {since}"), None)(window, cx)
+        };
+        let timer = div()
+            .id(("row-timer", tab.id))
+            .flex_none()
+            .ml(px(S8))
+            .typ(Type::MonoSmall)
+            .text_color(color)
+            .tooltip(tip)
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .child(label);
+        Some((timer, width))
+    }
+}
+
+// A running agent that waits on you or works has a timer.
+fn timed(tab: &Tab) -> bool {
+    tab.run().is_some_and(|run| run.started)
+        && matches!(tab.activity, Activity::Blocked | Activity::Working)
+}

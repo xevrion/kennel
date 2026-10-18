@@ -25,6 +25,8 @@ pub const NEW_TAB: &str = "NewTab";
 // The composer for a tab's next message (ui/composer.rs), where esc closes
 // it and enter queues.
 pub const COMPOSER: &str = "Composer";
+// The inbox, which has no text field, so r is free to mark everything read.
+pub const INBOX: &str = "Inbox";
 
 gpui_kit::actions!(
     kennel,
@@ -57,8 +59,11 @@ gpui_kit::actions!(
         ShowUsage,
         QueueMessage,
         CloseComposer,
+        ShowInbox,
     ]
 );
+
+gpui_kit::actions!(inbox, [MarkAllRead]);
 
 gpui_kit::actions!(
     overlay,
@@ -128,6 +133,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-=", ZoomIn, root),
         KeyBinding::new("ctrl--", ZoomOut, root),
         KeyBinding::new("ctrl-0", ZoomReset, root),
+        // What happened in the other tabs: i for inbox.
+        KeyBinding::new("alt-i", ShowInbox, root),
     ]);
     cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), SelectTab(n - 1), root)));
     cx.bind_keys([
@@ -157,6 +164,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-a", QueueMessage, root),
         KeyBinding::new("escape", CloseComposer, Some(COMPOSER)),
     ]);
+    cx.bind_keys([KeyBinding::new("r", MarkAllRead, Some(INBOX))]);
     cx.bind_keys([
         KeyBinding::new("left", Prev, Some(MENU)),
         KeyBinding::new("right", Next, Some(MENU)),

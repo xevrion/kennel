@@ -49,8 +49,9 @@ pub const FOOTER: Pixels = px(44.);
 // move to its tooltip so the words never get cut.
 const JUMP_WORDS_FROM: Pixels = px(310.);
 const JUMP_KEYS_FROM: Pixels = DEFAULT_WIDTH;
-// Below this the header has room for the awake count's number only.
-const AWAKE_WORD_FROM: Pixels = px(232.);
+// Below this the header has room for the awake count's number only. The
+// inbox button took 28 px of what was 232 px.
+const AWAKE_WORD_FROM: Pixels = px(244.);
 
 // How long ctrl is held on its own before the rows show their numbers: long
 // enough that ctrl+c and ctrl+1 never flash them.
@@ -686,6 +687,7 @@ impl Workspace {
                 )
             })
             .child(div().flex_1())
+            .child(self.render_inbox_button(t, cx))
             .child(
                 icon_button("sidebar-new-folder", assets::FOLDER_PLUS, t)
                     .tooltip(tooltip("new folder", Some("ctrl+shift+n")))

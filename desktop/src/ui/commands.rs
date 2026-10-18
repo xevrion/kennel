@@ -505,6 +505,10 @@ impl Workspace {
             Some(Overlay::Picker(picker)) => picker.step(step),
             Some(Overlay::Switcher(switcher)) => switcher.step(step),
             Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel, &self.branches),
+            Some(Overlay::Inbox(inbox)) => {
+                let listed = self.attention.listed();
+                inbox.step(step, &listed, self.attention.unread())
+            }
             // The theme cards take the arrow keys themselves.
             Some(Overlay::Settings(_)) => return cx.propagate(),
             _ => return,
@@ -553,6 +557,7 @@ impl Workspace {
             Some(Overlay::Settings(_) | Overlay::Usage) => self.close_overlay(window, cx),
             Some(Overlay::Agent(form)) => self.submit_agent(form, window, cx),
             Some(Overlay::Env(form)) => self.submit_env(form, window, cx),
+            Some(Overlay::Inbox(inbox)) => self.submit_inbox(inbox, window, cx),
             None => {}
         }
     }

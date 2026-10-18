@@ -2,6 +2,7 @@
 // controls) lands before the views built on it, so parts of it go unused
 // until they are: the allows below go once every view is on it.
 
+mod attend;
 mod branches;
 mod cards;
 #[allow(dead_code)]
@@ -17,6 +18,7 @@ mod forms;
 #[allow(dead_code)]
 mod fx;
 mod help;
+mod inbox;
 pub mod locked;
 mod marks;
 mod menu;
