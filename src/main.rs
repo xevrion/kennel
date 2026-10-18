@@ -6,7 +6,6 @@ mod theme;
 mod ui;
 
 use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc::{RecvTimeoutError, sync_channel};
@@ -22,7 +21,7 @@ use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, SetTitle, disable_raw_mode, enable_raw_mode,
 };
 use kennel::term::{Colors, Rgb};
-use kennel::{launch, paths, state};
+use kennel::{launch, paths, platform, state};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
@@ -72,6 +71,10 @@ fn main() -> ExitCode {
             _ => dir = Some(PathBuf::from(arg)),
         }
     }
+    if let Some(why) = platform::NO_TUI {
+        eprintln!("kennel: {why}");
+        return ExitCode::FAILURE;
+    }
     let home = launch::home();
     let default_dir = match dir {
         Some(d) => paths::expand_home(&d.to_string_lossy(), &home),
@@ -81,7 +84,7 @@ fn main() -> ExitCode {
         eprintln!("kennel: {} is not a folder", default_dir.display());
         return ExitCode::FAILURE;
     }
-    let default_dir = default_dir.canonicalize().unwrap_or(default_dir);
+    let default_dir = platform::canonical(&default_dir);
 
     let state_dir = state::dir();
     let _lock = match state::lock(&state_dir) {
@@ -243,7 +246,6 @@ fn outer_colors() -> (Option<Colors>, Vec<u8>) {
         return (None, Vec::new());
     }
     let mut stdin = io::stdin();
-    let fd = stdin.as_raw_fd();
     let deadline = Instant::now() + Duration::from_millis(300);
     let mut raw = Vec::new();
     let mut buf = [0u8; 256];
@@ -254,7 +256,7 @@ fn outer_colors() -> (Option<Colors>, Vec<u8>) {
             break;
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() || !readable(fd, left) {
+        if left.is_zero() || !platform::stdin_ready(left) {
             break;
         }
         match stdin.read(&mut buf) {
@@ -299,17 +301,6 @@ fn split_replies(raw: &[u8]) -> (Vec<u8>, Vec<u8>) {
         }
     }
     (replies, typed)
-}
-
-fn readable(fd: i32, timeout: Duration) -> bool {
-    let mut pfd = libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
-    // SAFETY: pfd is a valid pollfd that outlives the call, and nfds is 1.
-    unsafe { libc::poll(&raw mut pfd, 1, ms) > 0 }
 }
 
 fn osc_color(text: &str, prefix: &str) -> Option<Rgb> {
