@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use gpui_kit::component::input::{InputEvent, MoveToEnd, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -14,7 +16,9 @@ use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::actions::{COMPOSER, CloseComposer, QueueMessage};
 use crate::app::Tab;
+use crate::notify::News;
 use crate::queue::{Queue, When};
+use crate::{resume_at, usage};
 
 // The composer's widest, so a line of text stays easy to read.
 const WIDTH: f32 = 640.;
@@ -27,6 +31,10 @@ const NARROW: f32 = 560.;
 pub struct Prompts {
     pub queue: Queue,
     pub composer: Option<Composer>,
+    // Tabs whose turn just ended with a message queued: it goes in after
+    // the screen read for a usage limit (send_due), or, while the composer
+    // is open on the tab, once that closes.
+    due: HashSet<u64>,
 }
 
 // The small box over the bottom of a tab's terminal that holds its next
@@ -81,6 +89,13 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         self.save_composer_draft(cx);
+        // Another tab's composer goes, and a message it held back with it.
+        let other = (self.prompts.composer.take())
+            .map(|c| c.tab)
+            .filter(|&tab| tab != id);
+        if let Some(other) = other {
+            self.send_due(other, cx);
+        }
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
@@ -109,15 +124,20 @@ impl Workspace {
         cx.notify();
     }
 
-    // Esc: a queued message stays as it was; anything else typed is kept as
-    // the tab's draft for the next time.
+    // Esc: a queued message stays as it was, and goes in now if its turn
+    // ended while it was open; anything else typed is kept as the tab's
+    // draft for the next time.
     pub(super) fn close_composer(
         &mut self,
         _: &CloseComposer,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        let tab = self.prompts.composer.as_ref().map(|c| c.tab);
         self.drop_composer(cx);
+        if let Some(tab) = tab {
+            self.send_due(tab, cx);
+        }
         self.focus_active(window, cx);
         cx.notify();
     }
@@ -139,23 +159,28 @@ impl Workspace {
         }
     }
 
-    // Enter: queued, or typed in at once when the agent is free. Empty takes
-    // a queued message away.
+    // Enter: queued, or typed in at once when the agent is free. On a tab
+    // stopped by the usage limit it is queued, and goes in at the reset in
+    // place of "continue". Empty takes a queued message away.
     pub(super) fn submit_composer(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         let Some(composer) = self.prompts.composer.take() else {
             return;
         };
         let id = composer.tab;
+        self.prompts.due.remove(&id);
         let text = composer.input.read(cx).value().to_string();
         let tab = self.kennel.by_id(id);
-        let free = tab.is_some_and(|t| t.activity == Activity::Idle);
+        let stalled = self.resume.stalls.get(id).is_some();
+        let free = !stalled && tab.is_some_and(|t| t.activity == Activity::Idle);
         match tab.and_then(Tab::view).cloned() {
             Some(view) if free && !text.trim().is_empty() => {
                 self.prompts.queue.set(id, "");
                 view.update(cx, |view, cx| view.send_message(text.trim(), cx));
             }
             _ => {
-                self.prompts.queue.set(id, &text);
+                if self.prompts.queue.set(id, &text) && stalled {
+                    self.arm_continue(id, true, cx);
+                }
             }
         }
         self.focus_active(window, cx);
@@ -164,6 +189,7 @@ impl Workspace {
 
     fn remove_queued(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
         self.prompts.queue.set(id, "");
+        self.prompts.due.remove(&id);
         if self.prompts.composer.as_ref().is_some_and(|c| c.tab == id) {
             self.prompts.composer = None;
         }
@@ -171,36 +197,74 @@ impl Workspace {
         cx.notify();
     }
 
-    // A tab's agent went from `before` to `after`: at the end of a turn its
-    // queued message goes in. While you edit it in the composer it waits,
-    // and enter then types it in, the agent being free.
-    pub(super) fn prompts_heard(
-        &mut self,
-        id: u64,
-        before: Activity,
-        after: Activity,
-        cx: &mut Context<Workspace>,
-    ) {
-        if self.prompts.composer.as_ref().is_some_and(|c| c.tab == id) {
-            return;
-        }
-        let Some(text) = self.prompts.queue.due(id, before, after) else {
-            return;
-        };
-        if let Some(view) = self.kennel.by_id(id).and_then(Tab::view).cloned() {
-            view.update(cx, |view, cx| view.send_message(&text, cx));
+    // A tab's agent went from `before` to `after`. The end of a turn makes
+    // its queued message due; it goes in after the screen read (send_due).
+    // Working again means it waits for the end of that turn instead.
+    pub(super) fn prompts_heard(&mut self, id: u64, before: Activity, after: Activity) {
+        if after == Activity::Working {
+            self.prompts.due.remove(&id);
+        } else if self.prompts.queue.due(id, before, after) {
+            self.prompts.due.insert(id);
         }
     }
 
-    // You typed into a tab. Returns whether that changed anything shown.
-    pub(super) fn prompts_typed(&mut self, id: u64, cx: &mut Context<Workspace>) -> bool {
+    // Whether the turn that just ended hands a queued message in: the
+    // "finished" notice is left out then, as the work goes on.
+    pub(super) fn prompt_follows(&self, id: u64, before: Activity, after: Activity) -> bool {
+        self.prompts.queue.due(id, before, after)
+    }
+
+    // After a turn ended and kennel read the tab's screen for a usage limit
+    // (resume.rs), or after the composer that held it closed: a due message
+    // goes in if the agent is still free. On the limit it waits for the
+    // reset, which it arms; the turn did end, so that is announced.
+    pub(super) fn send_due(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        if !self.prompts.due.contains(&id)
+            || self.prompts.composer.as_ref().is_some_and(|c| c.tab == id)
+            || self.reading_screen(id)
+        {
+            return;
+        }
+        self.prompts.due.remove(&id);
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        if tab.activity != Activity::Idle || self.prompts.queue.queued(id).is_none() {
+            return;
+        }
+        if self.resume.stalls.get(id).is_some() {
+            self.arm_continue(id, true, cx);
+            self.announce(id, News::Finished, cx);
+            return;
+        }
+        let Some(view) = tab.view().cloned() else {
+            return;
+        };
+        if let Some(text) = self.prompts.queue.take(id) {
+            view.update(cx, |view, cx| view.send_message(&text, cx));
+            cx.notify();
+        }
+    }
+
+    // You typed into a tab; `edits` when it changed the prompt. Returns
+    // whether that changed anything shown.
+    pub(super) fn prompts_typed(
+        &mut self,
+        id: u64,
+        edits: bool,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
         let Some(activity) = self.kennel.by_id(id).map(|t| t.activity) else {
             return false;
         };
-        if !self.prompts.queue.typed(id, activity) {
+        if !edits {
             return false;
         }
-        let text = "you typed in the tab, so the message waits as a draft. alt+a edits it";
+        let due = self.prompts.due.remove(&id);
+        if !self.prompts.queue.typed(id, activity, due) {
+            return false;
+        }
+        let text = "you typed, so the message is a draft again. alt+a";
         self.toast(text.into(), false, cx);
         true
     }
@@ -208,6 +272,7 @@ impl Workspace {
     // The tab closed, slept or exited. A closed tab's messages go with it;
     // a sleeping one keeps its queued message for after it wakes.
     pub(super) fn prompts_stopped(&mut self, id: u64, closed: bool, cx: &App) {
+        self.prompts.due.remove(&id);
         if self.prompts.composer.as_ref().is_some_and(|c| c.tab == id) {
             self.drop_composer(cx);
         }
@@ -229,14 +294,19 @@ impl Workspace {
         let id = tab.id;
         let label = tab.spec.label().to_string();
         let queued = self.prompts.queue.queued(id).is_some();
+        let stall = self.resume.stalls.get(id);
         let when = When::of(tab.activity);
-        let says = match when {
-            When::Now => format!("{label} is free, so enter sends it now"),
-            When::AfterTurn => format!("sends when {label} finishes"),
-            When::AfterAnswer => format!("{label} is asking you something. sends after"),
+        let says = match (stall, when) {
+            (Some(stall), _) => format!(
+                "{label} is at its limit. sends at {}",
+                resume_at::clock_label(stall.resets_at, usage::now())
+            ),
+            (None, When::Now) => format!("{label} is free. enter sends now"),
+            (None, When::AfterTurn) => format!("sends when {label} finishes"),
+            (None, When::AfterAnswer) => format!("{label} needs you. sends after"),
         };
-        let action = match when {
-            When::Now => "send",
+        let action = match (stall, when) {
+            (None, When::Now) => "send",
             _ => "queue",
         };
         // Grown to hold its lines, like the folder environment's field: the
@@ -313,12 +383,20 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Option<Stateful<Div>> {
         let id = tab.id;
-        let text = self.prompts.queue.queued(id)?;
-        let tip = format!(
-            "sends when {} finishes: {}",
-            tab.spec.label(),
-            fit(text, 60)
-        );
+        let text = fit(self.prompts.queue.queued(id)?, 60);
+        let label = tab.spec.label();
+        // Free with a message still queued: you said no to a question, or
+        // the tab slept and woke. Nothing will send it by itself then.
+        let tip = match self.resume.stalls.get(id) {
+            Some(stall) => format!(
+                "sends at {} in place of continue: {text}",
+                resume_at::clock_label(stall.resets_at, usage::now())
+            ),
+            None if tab.activity == Activity::Idle => {
+                format!("{label} is free. click, then enter sends it: {text}")
+            }
+            None => format!("sends when {label} finishes: {text}"),
+        };
         Some(
             mark_chip("queued-mark", "queued".into(), false, t)
                 .tooltip(tooltip(tip, Some("alt+a")))

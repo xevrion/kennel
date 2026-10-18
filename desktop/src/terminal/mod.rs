@@ -77,9 +77,29 @@ pub enum TerminalEvent {
     // The element measured a new grid for this pane. The shell resizes the
     // other running tabs to match and starts new tabs at this size.
     GridChanged(GridSize),
-    // You typed or pasted something into the program. A queued message
-    // (see queue.rs) is taken back when this happens while the agent works.
-    Typed,
+    // A key you pressed, or a paste, reached the program. `edits` when it
+    // changed the prompt (see edits_prompt); a queued message (queue.rs) is
+    // taken back for those while the agent works, not for ctrl+o or arrows.
+    Typed { edits: bool },
+}
+
+// Whether a key's bytes change what sits in an agent's prompt: enter,
+// shift+enter, backspace and its kin, delete, esc, ctrl+c, ctrl+u, ctrl+w.
+// Text and pastes always do and arrive by another path.
+fn edits_prompt(bytes: &[u8]) -> bool {
+    matches!(
+        bytes,
+        b"\r"
+            | b"\x1b\r"
+            | b"\x7f"
+            | b"\x08"
+            | b"\x1b\x7f"
+            | b"\x1b[3~"
+            | b"\x1b"
+            | b"\x03"
+            | b"\x15"
+            | b"\x17"
+    )
 }
 
 pub struct TerminalView {
@@ -438,11 +458,11 @@ impl TerminalView {
     }
 
     // Anything typed or pasted jumps back to the live screen.
-    fn input(&mut self, bytes: Vec<u8>, cx: &mut Context<TerminalView>) {
+    fn input(&mut self, bytes: Vec<u8>, edits: bool, cx: &mut Context<TerminalView>) {
         self.screen.clear_selection();
         self.pty.send(bytes);
         self.scroll_to_bottom(cx);
-        cx.emit(TerminalEvent::Typed);
+        cx.emit(TerminalEvent::Typed { edits });
     }
 
     // A message kennel types in for you (queue.rs): pasted, then enter a
@@ -466,7 +486,7 @@ impl TerminalView {
 
     fn paste_text(&mut self, text: &str, cx: &mut Context<TerminalView>) {
         let bytes = keys::paste(text, self.screen.modes().bracketed_paste);
-        self.input(bytes, cx);
+        self.input(bytes, true, cx);
     }
 
     // Files dropped on the pane arrive as their paths, pasted like
@@ -497,7 +517,8 @@ impl TerminalView {
         }
         if let Some(bytes) = input::key_bytes(keystroke, modes) {
             cx.stop_propagation();
-            self.input(bytes, cx);
+            let edits = edits_prompt(&bytes);
+            self.input(bytes, edits, cx);
         }
     }
 
@@ -600,7 +621,25 @@ fn quote(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     // Not super::*: gpui's own test attribute would come with it.
-    use super::{Path, PathBuf, dropped, quote};
+    use super::{Path, PathBuf, dropped, edits_prompt, quote};
+
+    #[test]
+    fn only_editing_keys_count_as_typing() {
+        for bytes in [&b"\r"[..], b"\x1b\r", b"\x7f", b"\x1b", b"\x03", b"\x15"] {
+            assert!(edits_prompt(bytes), "{bytes:?}");
+        }
+        // ctrl+o, shift+tab, arrows, ctrl+r and ctrl+t leave the prompt be.
+        for bytes in [
+            &b"\x0f"[..],
+            b"\x1b[Z",
+            b"\x1b[A",
+            b"\x1bOB",
+            b"\x12",
+            b"\x14",
+        ] {
+            assert!(!edits_prompt(bytes), "{bytes:?}");
+        }
+    }
 
     #[test]
     fn dropped_paths_are_quoted_only_when_needed() {

@@ -584,7 +584,7 @@ impl Workspace {
                     for &activity in steps {
                         let before = self.kennel.by_id(id).map_or(activity, |t| t.activity);
                         self.kennel.set_activity(id, activity);
-                        self.prompts_heard(id, before, activity, cx);
+                        self.prompts_heard(id, before, activity);
                         self.resume_heard(id, before, activity, cx);
                     }
                 }

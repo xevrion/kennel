@@ -4,8 +4,11 @@ use kennel::keys;
 use kennel::term::Activity;
 
 // "Send when the agent is free": one message per tab, written while its
-// agent works and typed into the tab the moment its turn ends. Nothing here
-// is saved; a queued message lives as long as kennel runs.
+// agent works and typed into the tab once its turn ends, as soon as kennel
+// has read the screen for a usage limit (ui/resume.rs). A turn that ended
+// on the limit keeps it until the reset, where it goes in place of
+// "continue". Nothing here is saved; a queued message lives as long as
+// kennel runs.
 //
 // It only ever goes in when the agent's own report says its turn is over
 // (working, then idle), so it can never land on a permission question: a
@@ -79,21 +82,24 @@ impl Queue {
         }
     }
 
-    // The message to type in, once, when the tab's agent goes from
+    // Whether the tab's queued message comes due as its agent goes from
     // `before` to `after`: only at the end of a turn.
-    pub fn due(&mut self, tab: u64, before: Activity, after: Activity) -> Option<String> {
-        if before == Activity::Working && after == Activity::Idle {
-            self.queued.remove(&tab)
-        } else {
-            None
-        }
+    pub fn due(&self, tab: u64, before: Activity, after: Activity) -> bool {
+        before == Activity::Working && after == Activity::Idle && self.queued.contains_key(&tab)
     }
 
-    // You typed into the tab while its agent was in `activity`. Answering
-    // a question it asked leaves the message queued; typing while it works
-    // takes it back as a draft. Returns whether it did.
-    pub fn typed(&mut self, tab: u64, activity: Activity) -> bool {
-        if activity != Activity::Working {
+    // The queued message, taken off to be typed in.
+    pub fn take(&mut self, tab: u64) -> Option<String> {
+        self.queued.remove(&tab)
+    }
+
+    // You typed into the tab while its agent was in `activity`; `due` while
+    // the message is on its way in, the turn just over. Answering a question
+    // the agent asked leaves the message queued; typing while it works, or
+    // as the message goes in, takes it back as a draft. Returns whether it
+    // did.
+    pub fn typed(&mut self, tab: u64, activity: Activity, due: bool) -> bool {
+        if activity != Activity::Working && !due {
             return false;
         }
         let Some(text) = self.queued.remove(&tab) else {
@@ -143,12 +149,13 @@ mod tests {
         let mut q = Queue::default();
         assert!(q.set(1, "  run the tests  "));
         assert_eq!(q.queued(1), Some("run the tests"));
-        assert_eq!(q.due(1, Idle, Working), None);
-        assert_eq!(q.due(1, Working, Blocked), None);
-        assert_eq!(q.due(1, Blocked, Working), None);
-        assert_eq!(q.due(1, Working, Idle).as_deref(), Some("run the tests"));
-        assert_eq!(q.due(1, Working, Idle), None);
-        assert_eq!(q.queued(1), None);
+        assert!(!q.due(1, Idle, Working));
+        assert!(!q.due(1, Working, Blocked));
+        assert!(!q.due(1, Blocked, Working));
+        assert!(q.due(1, Working, Idle));
+        assert_eq!(q.take(1).as_deref(), Some("run the tests"));
+        assert!(!q.due(1, Working, Idle));
+        assert_eq!(q.take(1), None);
     }
 
     #[test]
@@ -157,7 +164,7 @@ mod tests {
         q.set(1, "next");
         // Saying no to a permission question ends the turn straight from
         // blocked. You are at the tab then, so it waits for the next turn.
-        assert_eq!(q.due(1, Blocked, Idle), None);
+        assert!(!q.due(1, Blocked, Idle));
         assert_eq!(q.queued(1), Some("next"));
     }
 
@@ -165,14 +172,19 @@ mod tests {
     fn typing_while_it_works_takes_it_back() {
         let mut q = Queue::default();
         q.set(1, "next");
-        assert!(!q.typed(1, Blocked));
+        assert!(!q.typed(1, Blocked, false));
+        assert!(!q.typed(1, Idle, false));
         assert_eq!(q.queued(1), Some("next"));
-        assert!(q.typed(1, Working));
+        assert!(q.typed(1, Working, false));
         assert_eq!(q.queued(1), None);
         assert_eq!(q.draft(1), Some("next"));
         assert_eq!(q.text(1), "next");
-        assert_eq!(q.due(1, Working, Idle), None);
-        assert!(!q.typed(1, Working));
+        assert!(!q.due(1, Working, Idle));
+        assert!(!q.typed(1, Working, false));
+        // Typed just as the turn ended, before it went in.
+        q.set(2, "then this");
+        assert!(q.typed(2, Idle, true));
+        assert_eq!(q.draft(2), Some("then this"));
     }
 
     #[test]

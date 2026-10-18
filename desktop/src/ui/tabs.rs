@@ -70,18 +70,24 @@ impl Workspace {
             }
             TerminalEvent::Activity(activity) => {
                 let before = self.kennel.by_id(id).map(|t| t.activity);
-                if let Some(news) = self.kennel.set_activity(id, *activity) {
+                let follows = before.is_some_and(|b| self.prompt_follows(id, b, *activity));
+                if let Some(news) = self.kennel.set_activity(id, *activity)
+                    && !follows
+                {
                     self.announce(id, news, cx);
                 }
                 if let Some(before) = before {
-                    self.prompts_heard(id, before, *activity, cx);
+                    self.prompts_heard(id, before, *activity);
                     self.resume_heard(id, before, *activity, cx);
                 }
             }
             // Every key typed lands here, so it redraws nothing unless a
-            // queued message went back to being a draft.
-            TerminalEvent::Typed => {
-                if !self.prompts_typed(id, cx) {
+            // queued message went back to being a draft or a limit stop
+            // was cleared.
+            TerminalEvent::Typed { edits } => {
+                let drafted = self.prompts_typed(id, *edits, cx);
+                let cleared = self.resume_typed(id, cx);
+                if !(drafted || cleared) {
                     return;
                 }
             }
@@ -115,7 +121,7 @@ impl Workspace {
 
     // Tells the desktop when an agent finishes or needs you in a tab you are
     // not looking at: another tab, or any tab while the window is not focused.
-    fn announce(&mut self, id: u64, news: News, cx: &mut Context<Workspace>) {
+    pub(super) fn announce(&mut self, id: u64, news: News, cx: &mut Context<Workspace>) {
         let active = self.kennel.tab().map(|t| t.id);
         let focused = self.window_active(cx);
         if !notify::wanted(self.prefs.notify, id, active, focused) {

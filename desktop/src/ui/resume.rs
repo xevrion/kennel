@@ -68,12 +68,31 @@ impl Workspace {
         }
     }
 
+    // You pressed a key in the tab: you took it over, so kennel no longer
+    // types continue into it, which would land after what you typed. Any
+    // key, as up recalls an old prompt. Returns whether a stop was cleared.
+    pub(super) fn resume_typed(&mut self, id: u64, cx: &mut Context<Workspace>) -> bool {
+        let had = self.resume.stalls.clear(id);
+        if had {
+            self.schedule_resume(cx);
+        }
+        had
+    }
+
+    // Whether the end of the tab's turn waits on its screen read still.
+    pub(super) fn reading_screen(&self, id: u64) -> bool {
+        self.resume.checks.contains_key(&id)
+    }
+
+    // Then a message queued for the end of the turn goes in, unless the
+    // turn ended on the limit.
     fn check_screen(&mut self, id: u64, cx: &mut Context<Workspace>) {
         let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SETTLE).await;
             let _ = this.update(cx, |this, cx| {
                 this.resume.checks.remove(&id);
                 this.read_stall(id, cx);
+                this.send_due(id, cx);
             });
         });
         self.resume.checks.insert(id, task);
@@ -158,8 +177,9 @@ impl Workspace {
         })
     }
 
-    // Types "continue" into each armed tab whose limit has reset, if it is
-    // still idle; one that went on by itself, or waits on you, is left alone.
+    // Types "continue" into each armed tab whose limit has reset, or the
+    // message queued for it, if it is still idle; one that went on by
+    // itself, or waits on you, is left alone.
     fn continue_due(&mut self, cx: &mut Context<Workspace>) {
         let due = self.resume.stalls.due(usage::now());
         let mut continued = Vec::new();
@@ -174,7 +194,8 @@ impl Workspace {
                 continue;
             }
             continued.push(fit(&tab.name(), 24));
-            view.update(cx, |view, cx| view.send_message(CONTINUE, cx));
+            let text = (self.prompts.queue.take(id)).unwrap_or_else(|| CONTINUE.into());
+            view.update(cx, |view, cx| view.send_message(&text, cx));
         }
         match continued.as_slice() {
             [] => {}
