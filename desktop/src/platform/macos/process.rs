@@ -11,16 +11,25 @@ use std::{mem, ptr};
 pub use crate::platform::unix::make_executable;
 pub use crate::platform::unix::{exit_on_cancel, spawn_in_group, stop_group, stop_on_cancel};
 
-// `sh -c line`, as on Linux, and dying with the bridge as there: a watcher
-// stands in for Linux's PR_SET_PDEATHSIG (see linux/process.rs for why).
+// `sh -c line`, as on Linux, and dying with the bridge as there, along with
+// what it started: a watcher stands in for Linux's PR_SET_PDEATHSIG (see
+// linux/process.rs for why).
 pub fn status_line_command(line: &str) -> Command {
     let bridge = process::id() as libc::pid_t;
+    // Counted before the fork, since sysconf isn't async-signal-safe.
+    // SAFETY: sysconf only reads a limit.
+    let files = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) }.clamp(3, MOST_FILES) as libc::c_int;
     let mut command = Command::new("sh");
-    // SAFETY: between fork and exec only async-signal-safe calls run: getpid,
-    // fork, sysconf, close, kqueue, kevent, kill and _exit.
+    // SAFETY: between fork and exec this calls getpid, fork, waitpid,
+    // close, kqueue, kevent, kill and _exit, and reads errno. kqueue and
+    // kevent are plain system calls. fork is the one POSIX no longer lists
+    // as async-signal-safe, because it runs atfork handlers; it is assumed
+    // safe here because the bridge registers none of its own and, when it
+    // starts sh, has at most one other thread, which is done reading its
+    // input.
     unsafe {
         command.pre_exec(move || {
-            watch(bridge);
+            watch(bridge, files);
             Ok(())
         });
     }
@@ -32,21 +41,36 @@ pub fn status_line_command(line: &str) -> Command {
 // raised one that would take long to walk.
 const MOST_FILES: libc::c_long = 65536;
 
-// Forks a watcher off the process about to become sh, which ends it once
-// the bridge is gone (or was already) and ends itself once sh is. Without
-// a fork, sh simply runs unwatched.
+fn interrupted() -> bool {
+    // SAFETY: reads this thread's errno.
+    unsafe { *libc::__error() == libc::EINTR }
+}
+
+// Starts a watcher for the process about to become sh, which ends sh and
+// everything it started once the bridge is gone (or was already), and ends
+// itself once sh is. The watcher is a grandchild that launchd adopts, so it
+// is no child of your command's, which a command that waits for all its
+// children would wait on. Without a fork, sh simply runs unwatched.
 //
-// SAFETY: only async-signal-safe calls, as status_line_command needs.
-unsafe fn watch(bridge: libc::pid_t) {
+// SAFETY: only the calls status_line_command lists.
+unsafe fn watch(bridge: libc::pid_t, files: libc::c_int) {
     unsafe {
         let shell = libc::getpid();
-        if libc::fork() != 0 {
+        let middle = libc::fork();
+        if middle < 0 {
             return;
+        }
+        if middle > 0 {
+            while libc::waitpid(middle, ptr::null_mut(), 0) < 0 && interrupted() {}
+            return;
+        }
+        // The middle process: starts the watcher and leaves it to launchd.
+        if libc::fork() != 0 {
+            libc::_exit(0);
         }
         // A pipe the watcher kept open would keep your command's input or
         // output from ever ending.
-        let files = libc::sysconf(libc::_SC_OPEN_MAX).clamp(3, MOST_FILES);
-        for fd in 0..files as libc::c_int {
+        for fd in 0..files {
             libc::close(fd);
         }
         let queue = libc::kqueue();
@@ -64,9 +88,17 @@ unsafe fn watch(bridge: libc::pid_t) {
         let changes = [exit_of(bridge), exit_of(shell)];
         let mut heard: libc::kevent = mem::zeroed();
         // A bridge gone before this asks comes back as an error about it.
-        let got = libc::kevent(queue, changes.as_ptr(), 2, &mut heard, 1, ptr::null());
+        // Adding the same events again after a signal changes nothing.
+        let got = loop {
+            let got = libc::kevent(queue, changes.as_ptr(), 2, &mut heard, 1, ptr::null());
+            if got >= 0 || !interrupted() {
+                break got;
+            }
+        };
         if got == 1 && heard.ident == bridge as libc::uintptr_t {
-            libc::kill(shell, libc::SIGKILL);
+            // sh leads a process group of its own (spawn_in_group), so this
+            // ends everything it started too, the watcher included.
+            libc::kill(-shell, libc::SIGKILL);
         }
         libc::_exit(0);
     }
