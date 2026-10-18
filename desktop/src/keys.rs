@@ -40,12 +40,21 @@ pub struct Entry {
 }
 
 impl Entry {
-    // Whether its keys work while a terminal has focus, where a key without
-    // a modifier would take typing meant for the program.
+    // Whether its keys work while a terminal has focus, where the programs
+    // in the tabs have keys of their own.
     pub fn in_terminal(&self) -> bool {
         self.binds
             .iter()
             .any(|&(context, _)| context == CONTEXT || context == KEY_CONTEXT)
+    }
+
+    // Whether its keys work where something takes typing: a terminal, or a
+    // dialog's text fields. GPUI runs a matching key before a field gets
+    // the character, so a key without a modifier would eat that letter.
+    pub fn takes_typing(&self) -> bool {
+        self.binds.iter().any(|&(context, _)| {
+            [CONTEXT, KEY_CONTEXT, NEW_TAB, ENV, FIND_CONTEXT].contains(&context)
+        })
     }
 }
 

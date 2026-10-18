@@ -241,13 +241,14 @@ fn check(key: &Key, id: &str, entry: &Entry, system: System) -> Result<Option<St
     let spelling = key.spelling();
     let in_terminal = entry.in_terminal();
     let modified = key.ctrl || key.alt || key.cmd;
-    if in_terminal && !modified && !key.is_function_key() && key.name != "insert" {
+    if entry.takes_typing() && !modified && !key.is_function_key() && key.name != "insert" {
         let held = match system {
             System::Mac => "cmd, ctrl or option",
             System::Linux | System::Windows => "ctrl or alt",
         };
         return Err(format!(
-            "{label} has no {held}, so it would take typing away from the tab"
+            "{label} has no {held}, so it would take typing away from the tab or the \
+             dialog's fields"
         ));
     }
     if let Some(why) = reserved(key, &spelling, system) {
@@ -501,8 +502,8 @@ mod tests {
             [
                 "keys.json: \"nxt-tab\" is not one of kennel's actions. did you mean next-tab?",
                 "keys.json: new-tab: banana in \"ctrl+banana\" is not a key kennel knows",
-                "keys.json: y has no ctrl or alt, so it would take typing away from the tab, \
-                 so sleep-tab keeps its keys",
+                "keys.json: y has no ctrl or alt, so it would take typing away from the tab \
+                 or the dialog's fields, so sleep-tab keeps its keys",
                 "keys.json: rename-tab takes a key, a list of keys, or null for none",
             ]
         );
@@ -513,8 +514,25 @@ mod tests {
         assert_eq!(keys_of(&keys, "show-usage", linux), ["alt+shift+l"]);
     }
 
+    // GPUI runs a dialog's key before its text field gets the character, so
+    // {"focus-task": "t"} would eat every t typed in the new tab dialog.
     #[test]
-    fn plain_keys_are_fine_where_no_terminal_has_focus() {
+    fn plain_keys_are_refused_where_a_dialog_takes_typing() {
+        for (id, key) in [
+            ("focus-task", "t"),
+            ("toggle-worktree", "shift+b"),
+            ("env-save", "s"),
+        ] {
+            let text = format!(r#"{{"keys": {{"{id}": "{key}"}}}}"#);
+            let (keys, problems) = read(&text, System::Linux);
+            assert_eq!(errors(&problems).len(), 1, "{id}: {key}");
+            assert!(problems[0].text.contains("the dialog's fields"), "{id}");
+            assert_eq!(keys, default_keys(System::Linux), "{id}");
+        }
+    }
+
+    #[test]
+    fn plain_keys_are_fine_where_nothing_takes_typing() {
         let (keys, problems) = read(r#"{"keys": {"wake-tab": ["enter", "w"]}}"#, System::Linux);
         assert_eq!(keys_of(&keys, "wake-tab", System::Linux), ["enter", "w"]);
         assert!(problems.is_empty());
