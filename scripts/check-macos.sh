@@ -63,13 +63,14 @@ fi
 
 # A copy of the checkout: tracked files plus new ones git doesn't ignore, so
 # uncommitted work is checked too. Copied fresh each run, with modification
-# times kept so cargo only rechecks what changed.
+# times kept so cargo only rechecks what changed. git still lists tracked
+# files deleted but not yet staged; rsync skips those instead of failing.
 src="$cache/kennel"
 rm -rf "$src"
 mkdir -p "$src"
 (cd "$repo" && git ls-files -z --cached --others --exclude-standard -- \
     Cargo.toml Cargo.lock .cargo src desktop LICENSE README.md) |
-    rsync -a --from0 --files-from=- "$repo/" "$src/"
+    rsync -a --ignore-missing-args --from0 --files-from=- "$repo/" "$src/"
 
 # The patched gpui-pre-apple, made once per version from cargo's own copy.
 apple_manifest=$(cd "$src/desktop" && cargo metadata --format-version 1 --filter-platform "$target" |
