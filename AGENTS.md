@@ -105,7 +105,12 @@ The TUI does not run on Windows; `kennel` there says so and exits.
   `x86_64-pc-windows-msvc` target, `cargo install cargo-xwin`, clang, lld
   and llvm. Toasts go by the AppUserModelID `io.github.xevrion.kennel`
   (`gpui_notify::APP_ID`); a Start menu shortcut needs the same id for them
-  to carry kennel's icon.
+  to carry kennel's icon. gpui writes
+  `HKCU\Software\Classes\AppUserModelId\io.github.xevrion.kennel` (its
+  display name) the first time a toast shows and never removes it, so the
+  installer should create the Start menu shortcut with
+  `System.AppUserModel.ID` set to that id (and may add an `IconUri` under
+  that key), and uninstalling should delete the key.
 - **macOS** can only be type-checked here; building and running need a
   Mac. The script checks a copy of the checkout against a patched copy of
   gpui-pre-apple that it generates in `~/.cache/kennel-macos-check`, so
@@ -184,4 +189,7 @@ plays motion ten times slower so a screenshot can catch it halfway.
   `keys::last("quit")`. The settings row's label still says "tray".
 - tray-icon lets a process set its menu and click handlers only once, so
   `tray/tray_icon.rs` installs them once and routes them to the `Tray`
-  that is up.
+  that is up. On macOS picking from the menu bar menu, or the "quit
+  kennel" notification button, does not activate the app, so the window
+  stays behind the app in front until `Workspace::reveal` also calls
+  `cx.activate(true)` (the window lane's `bring_to_front`).
