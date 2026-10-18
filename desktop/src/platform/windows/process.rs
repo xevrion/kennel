@@ -42,11 +42,16 @@ pub fn stop_group(group: &mut Group, _: Duration) {
 }
 
 // cmd.exe, which every Windows has. The line goes to it as it is, since cmd
-// reads its command line its own way and not by C's quoting rules. 3c runs
+// reads its command line its own way and not by C's quoting rules. In one
+// pair of quotes with /S, cmd takes off exactly that pair, so a line like
+// `"C:\Program Files\x.exe" "--arg"` keeps its own; /D skips the AutoRun
+// commands in the registry, which could print into the status line. 3c runs
 // it through Git Bash or PowerShell, as claude does.
 pub fn status_line_command(line: &str) -> Command {
     let mut command = Command::new("cmd");
-    command.arg("/C").raw_arg(line);
+    command
+        .args(["/D", "/S", "/C"])
+        .raw_arg(format!("\"{line}\""));
     command
 }
 
