@@ -25,8 +25,10 @@ use super::theme::{self, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::assets;
 use crate::keys;
+use crate::platform::{self, System};
 use crate::prefs::{
-    AccentChoice, FONT_MAX, FONT_MIN, Prefs, SleepAfter, THEME_DARK, THEME_LIGHT, ThemeChoice,
+    AccentChoice, FONT_MAX, FONT_MIN, OptionAsMeta, Prefs, SleepAfter, THEME_DARK, THEME_LIGHT,
+    ThemeChoice,
 };
 
 // The sheet: a nav down the left, the settings scrolling on the right.
@@ -134,6 +136,7 @@ enum Setting {
     KeepAwake,
     KeepScreens,
     Editor,
+    OptionAsMeta,
 }
 
 // One line of the page: where it lives, what it says, and the other words
@@ -246,6 +249,14 @@ const ENTRIES: &[Entry] = &[
         label: "open files in",
         description: "the command a click on src/foo.rs:42 runs. {file} {line} {col} are filled in",
         keywords: "editor path line click code zed nvim vim visual",
+    },
+    // Only on a Mac (see the filter in blocks).
+    Entry {
+        setting: Setting::OptionAsMeta,
+        section: Section::Tabs,
+        label: "use option as meta",
+        description: "option+b sends esc b, like alt elsewhere. off, option types characters like é. one side leaves the other for typing",
+        keywords: "option alt meta keyboard mac esc accents typing",
     },
     Entry {
         setting: Setting::KeepRunning,
@@ -1098,6 +1109,7 @@ impl Workspace {
             let mut entries: Vec<&Entry> = ENTRIES
                 .iter()
                 .filter(|e| e.section == section)
+                .filter(|e| e.setting != Setting::OptionAsMeta || platform::SYSTEM == System::Mac)
                 .filter(|e| match e.setting {
                     Setting::DarkThemes => shown.iter().any(|(dark, _)| *dark),
                     Setting::LightThemes => shown.iter().any(|(dark, _)| !*dark),
@@ -1294,6 +1306,25 @@ impl Workspace {
                 let on = self.prefs.keep_screens;
                 knob(self, "keep-screens", on)
             }
+            Setting::OptionAsMeta => segmented(
+                OptionAsMeta::ALL.map(|option| {
+                    segment(
+                        ("option-as-meta", option as usize),
+                        option.label(),
+                        None,
+                        option == self.prefs.option_as_meta,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.prefs.option_as_meta = option;
+                        cx.set_global(option);
+                        this.save_prefs();
+                        cx.notify();
+                    }))
+                }),
+                t,
+            )
+            .into_any_element(),
             Setting::SleepIdle => segmented(
                 SleepAfter::ALL.map(|after| {
                     segment(

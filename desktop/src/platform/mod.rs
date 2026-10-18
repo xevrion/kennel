@@ -18,6 +18,7 @@
 //! | notify: desktop notifications | the freedesktop server on the session bus | none yet (3e) | none yet (3e) |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
 //! | window: how the window opens | server-side decorations, `app_id` kennel | the native title bar (3d) | the native title bar (3d) |
+//! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | power: staying awake while agents work, hearing the machine wake | logind | not yet (3b: an IOKit power assertion) | not yet (3b: `SetThreadExecutionState`) |
 //! | time: the local wall clock | the C library | the C library | the C runtime |
@@ -118,6 +119,11 @@ pub use imp::clipboard;
 
 // How the window opens: `window_options(saved_size)`.
 pub use imp::window;
+
+// Keys as the system reports them: `alt_sides()`, which Alt (Option) keys
+// are held as (left, right), or None where the system doesn't say or kennel
+// doesn't need to know. terminal/input.rs keeps the rules for every system.
+pub use imp::input;
 
 // The terminal's fonts.
 //

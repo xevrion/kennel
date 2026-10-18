@@ -250,6 +250,7 @@ impl Workspace {
         // never that one was there from the start.
         workspace.tray = workspace.prefs.tray;
         workspace.share_editor_setting(cx);
+        cx.set_global(workspace.prefs.option_as_meta);
         workspace.attach(window, cx);
         if let Some(warning) = warning {
             let home = format!("{}/", workspace.kennel.home.display());

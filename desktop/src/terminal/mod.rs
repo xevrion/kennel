@@ -26,6 +26,8 @@ use kennel::keys;
 use kennel::launch::Launch;
 use kennel::term::{Activity, ActivityScan, Colors, Link, Screen};
 
+use crate::platform;
+use crate::prefs::OptionAsMeta;
 use crate::pty::{Pty, PtyEvent};
 use crate::ui::theme;
 use element::TermElement;
@@ -547,12 +549,19 @@ impl TerminalView {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<TerminalView>) {
-        let keystroke = &event.keystroke;
-        if input::is_text(keystroke) {
+        let option = cx.try_global::<OptionAsMeta>().copied().unwrap_or_default();
+        let press = input::read(
+            &event.keystroke,
+            event.prefer_character_input,
+            platform::SYSTEM,
+            option,
+            platform::input::alt_sides,
+        );
+        let input::Press::Key(keystroke) = press else {
             return;
-        }
+        };
         let modes = self.screen.modes();
-        if let Some(pages) = input::scrollback(keystroke)
+        if let Some(pages) = input::scrollback(&keystroke)
             && !modes.alt_screen
         {
             let page = i32::from(self.size.rows.saturating_sub(1)).max(1);
@@ -560,7 +569,7 @@ impl TerminalView {
             self.scroll(pages * page, cx);
             return;
         }
-        if let Some(bytes) = input::key_bytes(keystroke, modes) {
+        if let Some(bytes) = input::key_bytes(&keystroke, modes) {
             cx.stop_propagation();
             let edits = edits_prompt(&bytes);
             self.input(bytes, edits, cx);

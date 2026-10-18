@@ -12,10 +12,10 @@ use gpui_kit::*;
 use kennel::file_links::{self, Spot};
 use kennel::term::Link;
 
-use super::{TerminalEvent, TerminalView};
+use super::{TerminalEvent, TerminalView, input};
 use crate::images::{self, Fit, Source};
 use crate::open_file::{self, Place};
-use crate::platform::process;
+use crate::platform::{self, process};
 use crate::ui::controls::popover_surface;
 use crate::ui::style::{R_SM, S2, S4, S6, S8, Type, TypeExt};
 use crate::ui::theme::{self, Elevation};
@@ -121,10 +121,11 @@ impl TerminalView {
     ) -> Option<(Target, Link)> {
         use alacritty_terminal::grid::Dimensions;
         let geometry = self.geometry?;
-        if mods.shift && !mods.control {
+        let held = input::link_held(mods, platform::SYSTEM);
+        if mods.shift && !held {
             return None;
         }
-        if !mods.control && self.reports_mouse(mods) {
+        if !held && self.reports_mouse(mods) {
             return None;
         }
         let (col, row, _) = geometry.cell(position);
@@ -134,7 +135,7 @@ impl TerminalView {
             row,
             scrolled: self.screen.scrolled(),
             size: (grid.columns(), grid.screen_lines()),
-            control: mods.control,
+            control: held,
         };
         let mut memo = self.hover_memo.borrow_mut();
         let same_cell = memo.as_ref().filter(|m| m.key == key);
@@ -173,7 +174,7 @@ impl TerminalView {
         if let Spot::File {
             path, line: None, ..
         } = &spot
-            && !mods.control
+            && !input::link_held(mods, platform::SYSTEM)
             && !file_links::is_image(std::path::Path::new(path))
         {
             return None;
@@ -387,14 +388,15 @@ impl TerminalView {
         let start = geometry.cell_bounds(first.1, first.0, 1);
         let end = geometry.cell_bounds(last.1, last.0, 1);
         let needs_ctrl = self.reports_mouse(Modifiers::default());
+        let link_click = input::link_click(platform::SYSTEM);
         let content = match &card.target {
             Target::File(place) => {
                 let click = if needs_ctrl || place.line.is_none() {
-                    "ctrl+click to "
+                    link_click
                 } else {
-                    "click to "
+                    "click"
                 };
-                file_chip(format!("{click}{}", card.says), &t)
+                file_chip(format!("{click} to {}", card.says), &t)
             }
             target => {
                 let source = self.links.source(target)?;
@@ -406,7 +408,7 @@ impl TerminalView {
                     Target::Pasted(n) => format!("image #{n}, pasted"),
                     _ => String::new(),
                 };
-                let open = if needs_ctrl { "ctrl+click" } else { "click" };
+                let open = if needs_ctrl { link_click } else { "click" };
                 thumb_card(name, loaded, open, &t)
             }
         };

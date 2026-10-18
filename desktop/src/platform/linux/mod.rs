@@ -2,6 +2,7 @@
 
 pub mod clipboard;
 pub mod fonts;
+pub mod input;
 pub mod ipc;
 pub mod memory;
 pub mod notify;
