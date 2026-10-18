@@ -42,6 +42,7 @@ function openSessions() {
 
 export function PageKeys() {
   const sheet = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
 
   const close = () => sheet.current?.open && sheet.current.close();
 
@@ -50,7 +51,10 @@ export function PageKeys() {
       const d = sheet.current;
       if (!d) return;
       if (d.open) d.close();
-      else d.showModal();
+      else {
+        d.showModal();
+        panel.current?.focus();
+      }
       return;
     }
     close();
@@ -105,7 +109,13 @@ export function PageKeys() {
       aria-labelledby="kk-title"
       onClick={(e) => e.target === e.currentTarget && close()}
     >
-      <div className="panel p-1.5 shadow-[0_0_0_1px_var(--rule),inset_0_1px_0_rgb(255_255_255/0.04),0_40px_100px_-30px_rgb(0_0_0/0.9),0_16px_32px_-16px_rgb(0_0_0/0.6)]">
+      {/* Focus lands on the sheet itself, not on its first button: opening
+          with alt+/ shouldn't greet you with a ring around esc. */}
+      <div
+        ref={panel}
+        tabIndex={-1}
+        className="kk-panel panel p-1.5 shadow-[0_0_0_1px_var(--rule-hi),inset_0_1px_0_rgb(255_255_255/0.05),0_40px_100px_-30px_rgb(0_0_0/0.9),0_16px_32px_-16px_rgb(0_0_0/0.6)]"
+      >
         <div className="flex h-11 items-center justify-between pr-1.5 pl-3">
           <h2 id="kk-title" className="t-label text-ash">
             kennel&rsquo;s keys
@@ -137,7 +147,7 @@ export function PageKeys() {
           ))}
         </ul>
 
-        <div className="mx-3 my-1.5 h-px bg-rule" />
+        <div className="-mx-1.5 my-1.5 h-px bg-rule" />
         <p className="t-label px-3 pt-1.5 pb-1.5 text-smoke">in the app</p>
         <ul>
           {APP.map((k) => (
@@ -148,7 +158,7 @@ export function PageKeys() {
           ))}
         </ul>
 
-        <p className="t-small mt-1.5 border-t border-rule px-3 pt-3 pb-2 text-smoke">
+        <p className="t-small -mx-1.5 mt-1.5 border-t border-rule px-[18px] pt-3 pb-2 text-smoke">
           Every key can be changed in keys.json.
         </p>
       </div>

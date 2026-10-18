@@ -74,7 +74,9 @@ export function InstallTabs() {
   return (
     <div className="mx-auto w-full max-w-[640px]">
       <div className="panel">
-        <div role="tablist" aria-label="your system" className="relative flex h-12 items-center gap-1 border-b border-rule px-2" onKeyDown={onKey}>
+        {/* Padded so each tab's mark starts on the panel's content edge
+            (12px, 24px from sm), the same line as the command below. */}
+        <div role="tablist" aria-label="your system" className="relative flex h-12 items-center gap-1 border-b border-rule sm:px-3" onKeyDown={onKey}>
           {SYSTEMS.map((s, i) => {
             const on = s.id === system;
             return (
@@ -126,7 +128,7 @@ export function InstallTabs() {
                   Builds kennel and installs it for your user, with an icon and a menu entry. No sudo. Needs Rust and a
                   few system libraries, listed in the{" "}
                   <a
-                    className="text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash"
+                    className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash"
                     href={`${REPO}/blob/main/CONTRIBUTING.md#building`}
                   >
                     guide

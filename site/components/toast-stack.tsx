@@ -65,7 +65,9 @@ const FIRST: Note[] = [
 ];
 
 const SHOWN = 4;
-const FAN = 82;
+const CARD = 68; // a card's height
+const PEEK = 14; // how much of each card behind shows
+const FAN = 82; // a card's step when the stack fans out
 
 function ago(s: number) {
   return s < 60 ? "now" : `${Math.floor(s / 60)}m`;
@@ -85,6 +87,9 @@ export function ToastStack() {
   // What the line beside the button says after a jump; null for its usual hint.
   const [hint, setHint] = useState<string | null>(null);
   const [heard, setHeard] = useState("");
+  // The strip row a card just came from: it brightens once, so the card and
+  // its tab read as one event. `n` remounts the light for each new event.
+  const [ping, setPing] = useState<{ tab: number; n: number } | null>(null);
 
   const box = useRef<HTMLDivElement>(null);
   const rowEls = useRef<(HTMLLIElement | null)[]>([]);
@@ -132,6 +137,7 @@ export function ToastStack() {
       live.current.clock = at;
       setClock(at);
       setRows(nextRows);
+      setPing({ tab, n: note.id });
       // Finished cards past the stack drop off; waiting ones stay until
       // you answer them.
       setNotes((ns) =>
@@ -186,6 +192,7 @@ export function ToastStack() {
       setLeaving(id);
       setLifted(null);
       setRows((rs) => rs.map((r, i) => (i === tab ? { ...r, status: "working", since: 0 } : r)));
+      setPing({ tab, n: -id });
       jumpTl.at(240, () => {
         leavingId.current = null;
         setNotes((ns) => ns.filter((n) => n.id !== id));
@@ -285,6 +292,9 @@ export function ToastStack() {
   };
   const fanned = open && canFan;
   const inbox = notes.filter((n) => n.id !== leaving).length;
+  // A card on its way out no longer holds its place: the ones behind it
+  // close up while it lifts away.
+  const out = notes.findIndex((n) => n.id === leaving);
 
   return (
     <div ref={ref} data-live={shown ? "on" : "off"}>
@@ -308,6 +318,7 @@ export function ToastStack() {
                   data-active={active === i}
                   data-waiting={r.status === "waiting"}
                 >
+                  {ping?.tab === i && <span key={ping.n} aria-hidden className="needs-ping" />}
                   <span aria-hidden className="needs-bar" />
                   <span className="mt-[3px] self-start">
                     <StatusMark status={r.status} />
@@ -330,8 +341,11 @@ export function ToastStack() {
               ))}
             </ul>
             <div className="flex h-9 items-center justify-between border-t border-app-line px-3.5 text-[10.5px] text-app-muted">
-              <span className="inline-flex h-5 items-center rounded-[6px] bg-white/[0.05] px-2 text-app-fg shadow-[inset_0_0_0_1px_var(--app-line)] tabular-nums">
-                inbox {inbox}
+              <span className="inline-flex h-5 items-center gap-[1ch] rounded-[6px] bg-white/[0.05] px-2 text-app-fg shadow-[inset_0_0_0_1px_var(--app-line)] tabular-nums">
+                inbox
+                <span key={inbox} className="needs-count">
+                  {inbox}
+                </span>
               </span>
               <span className="inline-flex gap-[3px]" aria-hidden>
                 <span className="rounded-[4px] px-1 leading-4 shadow-[inset_0_0_0_1px_var(--app-line)]">alt</span>
@@ -340,11 +354,12 @@ export function ToastStack() {
             </div>
           </AppWindow>
 
+          <div className="needs-side" data-open={fanned}>
           <div className="needs-stack-area">
             <div
               data-stack
               className="needs-hit"
-              style={{ height: fanned ? (Math.min(notes.length, SHOWN) - 1) * FAN + 68 : 68 + 3 * 11 }}
+              style={{ height: (Math.max(1, Math.min(notes.length, SHOWN)) - 1) * (fanned ? FAN : PEEK - CARD * 0.05) + CARD }}
               tabIndex={0}
               aria-label="kennel notifications, newest first"
               onPointerEnter={(e) => e.pointerType === "mouse" && setFan(true)}
@@ -353,11 +368,12 @@ export function ToastStack() {
               onBlur={() => setFan(false)}
             >
               <ul className="needs-cards" data-open={fanned}>
-                {notes.map((n, i) => {
+                {notes.map((n, k) => {
+                  const i = out >= 0 && k > out ? k - 1 : k;
                   const gone = i >= SHOWN;
                   const isLeaving = n.id === leaving;
                   const isLifted = n.id === lifted;
-                  const y = isLeaving ? -18 : fanned ? i * FAN : gone ? 3 * 14 : i * 14;
+                  const y = isLeaving ? -18 : fanned ? i * FAN : gone ? (SHOWN - 1) * PEEK : i * PEEK;
                   const sc = fanned || isLeaving ? 1 : gone ? 0.85 : 1 - i * 0.05;
                   const o = isLeaving || gone ? 0 : 1;
                   return (
@@ -373,11 +389,11 @@ export function ToastStack() {
                           "--y": `${y - (isLifted && !fanned ? 6 : 0)}px`,
                           "--s": sc,
                           "--o": o,
-                          zIndex: 20 - i,
+                          zIndex: isLeaving ? 21 : 20 - i,
                         } as React.CSSProperties
                       }
                     >
-                      <div className="needs-inner" style={{ opacity: i === 0 || fanned ? 1 : 0 }}>
+                      <div className="needs-inner" style={{ opacity: (i === 0 && !isLeaving) || fanned ? 1 : 0 }}>
                         <p className="flex items-center gap-2.5">
                           {n.status === "waiting" ? (
                             <StatusMark key={isLifted ? `h${n.id}` : n.id} status="waiting" halo={isLifted} label={false} />
@@ -402,20 +418,23 @@ export function ToastStack() {
               </ul>
             </div>
           </div>
+          {/* Under the stack, and out of the way while it fans over them. */}
+          <div className="needs-controls">
+            <KeyButton labels={["jump to the one waiting longest"]} keys="alt+u" onClick={jump} />
+            {/* 20px leading keeps the column a whole number of pixels tall,
+                so the centred stack lands on whole pixels. */}
+            <span className="t-small grid leading-5 text-smoke" aria-live="polite">
+              <span key={hint ?? "usual"} className="needs-hint [grid-area:1/1]">
+                {hint ?? (canFan ? "hover the stack to read every card" : "the inbox keeps what you missed")}
+              </span>
+            </span>
+          </div>
+          </div>
         </div>
       </div>
       <p className="sr-only" aria-live="polite">
         {heard}
       </p>
-
-      <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-3">
-        <KeyButton labels={["jump to the one waiting longest"]} keys="alt+u" onClick={jump} />
-        <span className="t-small grid text-smoke" aria-live="polite">
-          <span key={hint ?? "usual"} className="[grid-area:1/1] transition-opacity duration-200 starting:opacity-0">
-            {hint ?? (canFan ? "hover the stack to read every card" : "the inbox keeps what you missed")}
-          </span>
-        </span>
-      </div>
     </div>
   );
 }

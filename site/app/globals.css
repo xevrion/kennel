@@ -111,90 +111,97 @@ body {
   color: var(--night);
 }
 
-h1,
-h2,
-h3 {
-  text-wrap: balance;
-}
-p {
-  text-wrap: pretty;
+/* In the base layer, so `text-balance` and friends on an element still win. */
+@layer base {
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
 }
 
 /* ---------- type ---------- */
 
-/* Display: Funnel Display. Big, tight, weight 500; never bold. */
-.t-hero {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: clamp(3rem, 1.1rem + 6.6vw, 7.25rem);
-  line-height: 0.92;
-  letter-spacing: -0.045em;
-}
-.t-h2 {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: clamp(2.25rem, 1.2rem + 3.6vw, 4.25rem);
-  line-height: 0.98;
-  letter-spacing: -0.035em;
-}
-.t-h3 {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: clamp(1.375rem, 1.1rem + 0.8vw, 1.75rem);
-  line-height: 1.12;
-  letter-spacing: -0.022em;
-}
-.t-title {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: 1.1875rem;
-  line-height: 1.3;
-  letter-spacing: -0.012em;
-}
-/* Text: Funnel Sans. */
-.t-lede {
-  font-size: clamp(1.0625rem, 0.95rem + 0.4vw, 1.1875rem);
-  line-height: 1.55;
-  letter-spacing: -0.006em;
-  color: var(--ash);
-}
-.t-lede b,
-.t-body b {
-  font-weight: 500;
-  color: var(--chalk);
-}
-.t-body {
-  font-size: 1rem;
-  line-height: 1.6;
-  color: var(--ash);
-}
-.t-small {
-  font-size: 0.875rem;
-  line-height: 1.55;
-  color: var(--ash);
-}
-/* Mono: Martian Mono, a touch narrow. Labels are lowercase, like the app. */
-.t-label {
-  font-family: var(--font-mono);
-  font-variation-settings: "wdth" 87.5;
-  font-size: 11.5px;
-  line-height: 1.4;
-  letter-spacing: 0.01em;
-  color: var(--ash);
-}
-.t-data {
-  font-family: var(--font-mono);
-  font-variation-settings: "wdth" 87.5;
-  font-weight: 300;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.045em;
-  line-height: 1;
-}
-.t-code {
-  font-family: var(--font-mono);
-  font-variation-settings: "wdth" 87.5;
-  font-size: 0.875em;
-  letter-spacing: 0;
+/* In the components layer, so a utility on the same element (a color, a
+   size) changes that one property: `t-label text-smoke` is smoke. */
+@layer components {
+  /* Display: Funnel Display. Big, tight, weight 500; never bold. */
+  .t-hero {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: clamp(3rem, 1.1rem + 6.6vw, 7.25rem);
+    line-height: 0.92;
+    letter-spacing: -0.045em;
+  }
+  .t-h2 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: clamp(2.25rem, 1.2rem + 3.6vw, 4.25rem);
+    line-height: 0.98;
+    letter-spacing: -0.035em;
+  }
+  .t-h3 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: clamp(1.375rem, 1.1rem + 0.8vw, 1.75rem);
+    line-height: 1.12;
+    letter-spacing: -0.022em;
+  }
+  .t-title {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: 1.1875rem;
+    line-height: 1.3;
+    letter-spacing: -0.012em;
+  }
+  /* Text: Funnel Sans. */
+  .t-lede {
+    font-size: clamp(1.0625rem, 0.95rem + 0.4vw, 1.1875rem);
+    line-height: 1.55;
+    letter-spacing: -0.006em;
+    color: var(--ash);
+  }
+  .t-lede b,
+  .t-body b {
+    font-weight: 500;
+    color: var(--chalk);
+  }
+  .t-body {
+    font-size: 1rem;
+    line-height: 1.6;
+    color: var(--ash);
+  }
+  .t-small {
+    font-size: 0.875rem;
+    line-height: 1.55;
+    color: var(--ash);
+  }
+  /* Mono: Martian Mono, a touch narrow. Labels are lowercase, like the app. */
+  .t-label {
+    font-family: var(--font-mono);
+    font-variation-settings: "wdth" 87.5;
+    font-size: 11.5px;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+    color: var(--ash);
+  }
+  .t-data {
+    font-family: var(--font-mono);
+    font-variation-settings: "wdth" 87.5;
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.045em;
+    line-height: 1;
+  }
+  .t-code {
+    font-family: var(--font-mono);
+    font-variation-settings: "wdth" 87.5;
+    font-size: 0.875em;
+    letter-spacing: 0;
+  }
 }
 
 /* ---------- focus: one ring, never two ---------- */
@@ -202,10 +209,11 @@ p {
 :focus {
   outline: none;
 }
+/* The ring is an outline, never a box-shadow, so a control keeps its own
+   ring and lip (which are box-shadows) while it has focus. */
 :focus-visible {
   outline: 2px solid var(--porch);
   outline-offset: 3px;
-  box-shadow: none;
 }
 /* Rows packed inside a panel (a menu, a tab strip) draw the same ring just
    inside their edge, so it doesn't run into the panel's edge or a tab's

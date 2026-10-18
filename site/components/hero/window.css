@@ -82,9 +82,16 @@
     transform: scale(0.2);
   }
 }
+/* Falling asleep never leaves a blank: the hollow ring starts faint and
+   settles in slowly. */
 .kw-mark-sleep {
   display: inline-flex;
-  animation: kw-fade 900ms var(--ease-sleep) both;
+  animation: kw-mark-sleep 900ms var(--ease-sleep) both;
+}
+@keyframes kw-mark-sleep {
+  from {
+    opacity: 0.2;
+  }
 }
 
 /* Memory in a sleeping tab's row goes out once it reaches 0. */
@@ -124,6 +131,10 @@
 .kw-fade-in {
   animation: kw-fade 200ms ease both;
 }
+/* Another tab's pane comes up under the click. */
+.kw-swap {
+  animation: kw-fade 160ms var(--ease-ui) both;
+}
 @keyframes kw-fade {
   from {
     opacity: 0;
@@ -140,24 +151,45 @@
 
 /* ---------- picker ---------- */
 
+/* Slides down from under the pane header and settles; leaves faster than
+   it came. A transition, so a quick alt+g twice reverses mid-way. */
 .kw-picker {
+  transform-origin: 50% 0;
   transition:
     opacity 140ms var(--ease-ui),
     transform 140ms var(--ease-ui);
 }
 .kw-picker[data-open="false"] {
   opacity: 0;
-  transform: translateY(-8px);
+  transform: translateY(-6px) scale(0.985);
   pointer-events: none;
 }
 .kw-picker[data-open="true"] {
   transition-duration: 180ms;
 }
-.kw-option {
-  transition: background-color 120ms ease;
+/* The pane dims behind it, so the picker is the one thing to look at. */
+.kw-scrim {
+  background: rgb(8 8 10 / 0.42);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms var(--ease-ui);
 }
-.kw-option[aria-selected="true"] {
+.kw-scrim[data-open="true"] {
+  opacity: 1;
+  transition-duration: 180ms;
+}
+.kw-hi {
   background-color: rgb(255 255 255 / 0.07);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.04);
+  transition:
+    transform 180ms var(--ease-ui),
+    opacity 120ms ease;
+}
+.kw-hi[data-on="false"] {
+  opacity: 0;
+}
+.kw-option {
+  transition: color 120ms ease;
 }
 
 /* ---------- the porchlight under a waiting row ---------- */
@@ -196,10 +228,21 @@
   height: 14px;
   margin: -7px 0 0 -7px;
   pointer-events: none;
+  opacity: 0;
   transition:
     transform 600ms var(--ease-move),
-    opacity 300ms ease;
+    opacity 300ms var(--ease-wake);
   z-index: 5;
+}
+.kw-pointer[data-on="true"] {
+  opacity: 1;
+}
+.kw-pointer-body {
+  transform: scale(0.7);
+  transition: transform 360ms var(--ease-wake);
+}
+.kw-pointer[data-on="true"] .kw-pointer-body {
+  transform: none;
 }
 .kw-ring {
   position: absolute;
@@ -257,6 +300,9 @@
   }
   .kw-picker[data-open="false"] {
     transform: none;
+  }
+  .kw-hi {
+    transition: opacity 120ms ease;
   }
   .kw-glow {
     transition: opacity 400ms ease;

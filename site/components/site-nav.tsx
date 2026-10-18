@@ -30,6 +30,11 @@ export function SiteNav() {
   }, []);
 
   const path = active && NAMES[active] ? NAMES[active] : "";
+  // Keep the last name while the path fades out, so it fades as words
+  // instead of blinking empty first.
+  const [lastPath, setLastPath] = useState(path);
+  if (path && path !== lastPath) setLastPath(path);
+  const shownPath = path || lastPath;
 
   return (
     <header
@@ -41,18 +46,29 @@ export function SiteNav() {
         <a href="#top" className="-m-1 flex items-center rounded-(--radius-chip) p-1" aria-label="kennel, back to top">
           <Wordmark size={24} />
         </a>
-        <p className="t-label hidden min-w-0 items-center text-smoke md:flex" aria-live="off">
+        {/* The path only shows once there is somewhere to be: a bare "~/"
+            at the top read as a placeholder. */}
+        <p
+          className={`t-label hidden min-w-0 items-center text-smoke transition-opacity duration-(--dur-wake) ease-(--ease-wake) md:flex ${
+            path ? "opacity-100" : "opacity-0"
+          }`}
+          aria-hidden={!path}
+        >
           <span>~/</span>
-          <span key={path} className="nav-path truncate text-ash">
-            {path}
+          <span key={shownPath} className="nav-path truncate text-ash">
+            {shownPath}
           </span>
         </p>
-        <nav aria-label="sections" className="ml-auto hidden items-center gap-6 lg:flex">
+        {/* Links carry their own 32 px box, so the hit area is generous and
+            the focus ring sits around the word with room, on the control
+            radius, instead of hugging the letters. */}
+        <nav aria-label="sections" className="-mr-2 ml-auto hidden items-center gap-2 lg:flex">
           {LINKS.map((s) => (
             <a
               key={s.id}
               href={`#${s.id}`}
-              className={`rounded-sm text-[14px] transition-colors duration-150 hover:text-chalk ${
+              aria-current={active === s.id ? "location" : undefined}
+              className={`inline-flex h-8 items-center rounded-(--radius-control) px-2 text-[14px] transition-colors duration-(--dur-hover) hover:text-chalk ${
                 active === s.id ? "text-chalk" : "text-ash"
               }`}
             >

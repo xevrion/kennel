@@ -28,20 +28,18 @@ const CLIS: { name: string; mark: Mark }[] = [
 ];
 
 function Glyph({ mark }: { mark: Mark }) {
-  if (mark === "claude" || mark === "codex" || mark === "shell") return <AgentGlyph agent={mark} />;
-  if (mark === "pi")
-    return (
-      <span aria-hidden className="flex size-3.5 flex-none items-center justify-center font-sans text-[13px] leading-none">
-        π
-      </span>
-    );
+  if (mark === "claude" || mark === "codex" || mark === "shell" || mark === "pi") return <AgentGlyph agent={mark} />;
   const Icon = { bot: Bot, star: Star, cpu: Cpu, terminal: Terminal }[mark];
   // Same 1.5 px stroke as the drawn glyphs beside them.
   return <Icon aria-hidden className="size-3.5 flex-none" strokeWidth={1.5} absoluteStrokeWidth />;
 }
 
+// A chip is a pane: 36 px, radius 6, graphite, a 1 px ring drawn inside its
+// edge (so it lands on whole pixels and the chip stays 36 px) and the lit
+// top edge every page surface has. The glyph side gets 2 px less padding,
+// so the chip looks even.
 const CHIP =
-  "t-label flex h-9 flex-none items-center gap-2 rounded-(--radius-chip) px-3.5 transition-[color,box-shadow] duration-(--dur-hover) ease-(--ease-ui)";
+  "t-label flex h-9 flex-none items-center gap-2 rounded-(--radius-chip) transition-[color,box-shadow] duration-(--dur-hover) ease-(--ease-ui)";
 
 export function Agents() {
   return (
@@ -52,19 +50,25 @@ export function Agents() {
           session id; the rest start in the right folder.
         </p>
       </Wrap>
-      <Marquee className="mt-8" speed={26} gap={10} fade={96}>
+      <Marquee className="mt-8" speed={26} gap={10} fade={64}>
         {CLIS.map((c) => (
           <span
             key={c.name}
-            className={`${CHIP} group/chip bg-graphite text-ash shadow-[0_0_0_1px_var(--rule)] hover:text-chalk hover:shadow-[0_0_0_1px_var(--rule-hi)]`}
+            data-chip
+            className={`${CHIP} group/chip bg-graphite pr-3.5 pl-3 text-ash shadow-[inset_0_0_0_1px_var(--rule),inset_0_1px_0_rgb(255_255_255/0.035)] hover:text-chalk hover:shadow-[inset_0_0_0_1px_var(--rule-hi),inset_0_1px_0_rgb(255_255_255/0.05)]`}
           >
-            <span className="text-smoke transition-colors duration-(--dur-hover) group-hover/chip:text-chalk">
+            <span className="text-smoke transition-colors duration-(--dur-hover) ease-(--ease-ui) group-hover/chip:text-chalk">
               <Glyph mark={c.mark} />
             </span>
             {c.name}
           </span>
         ))}
-        <span className={`${CHIP} border border-dashed border-rule-hi text-smoke hover:text-ash`}>any other cli</span>
+        <span
+          data-chip
+          className={`${CHIP} border border-dashed border-rule-hi px-3.5 text-smoke hover:text-ash`}
+        >
+          any other cli
+        </span>
       </Marquee>
     </Section>
   );

@@ -38,7 +38,7 @@ function Lit({ on, i }: { on: boolean; i: number }) {
   return (
     <span
       aria-hidden
-      className={`relative flex size-[9px] flex-none items-center justify-center rounded-full border-[1.5px] transition-colors duration-(--dur-wake) ${on ? "border-lamp" : "border-soot"}`}
+      className={`relative flex size-2 flex-none items-center justify-center rounded-full border-[1.5px] transition-colors duration-(--dur-wake) ${on ? "border-lamp" : "border-soot"}`}
       style={{ transitionDelay: on ? `${200 + i * 90}ms` : "0ms" }}
     >
       <span
@@ -66,8 +66,12 @@ function Column({
 }) {
   return (
     <div className={`md:row-span-6 md:grid md:grid-rows-subgrid ${className}`}>
-      <h3 className="t-label flex h-12 items-center gap-2.5 px-5 text-ash sm:px-7">
-        {lit !== undefined ? <Lit on={lit} i={-2} /> : <StatusMark status="asleep" label={false} />}
+      {/* The head sits on the rows' own grid: its mark over theirs, its
+          words over their titles. */}
+      <h3 className="t-label grid h-12 grid-cols-[10px_1fr] items-center gap-x-4 px-5 text-ash sm:px-7">
+        <span className="flex justify-center">
+          {lit !== undefined ? <Lit on={lit} i={-2} /> : <StatusMark status="asleep" label={false} />}
+        </span>
         {head}
       </h3>
       <ul className="contents">

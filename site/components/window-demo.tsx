@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion, useScroll, useTransform } from "motion/react";
-import { FolderPlus, PanelLeft, Plus, Search, Settings } from "lucide-react";
+import { Columns2, Ellipsis, FolderPlus, PanelLeft, Plus, Search, Settings } from "lucide-react";
 import { AppWindow } from "@/components/ui/app-window";
 import { statusLabel } from "@/components/ui/marks";
 import { useSeen, useVisible, usePrefersReducedMotion } from "@/lib/use-visible";
@@ -23,7 +23,8 @@ import css from "./hero/styles";
 
 // The hero's window: a live copy of kennel that plays a short session on
 // its own while it is on screen. A tab works, then waits on you; a pointer
-// opens it and wakes a sleeping one into its exact session; an idle tab
+// opens it, you answer and it works again; the pointer wakes a sleeping
+// tab into its exact session; an idle tab
 // goes to sleep and gives its memory back; alt+g opens the session picker.
 // Hover or focus a tab and the script stops so you can use it; it starts
 // over 4 s after you leave it alone.
@@ -47,7 +48,7 @@ function initial(stream: boolean): State {
   const tabs: Record<string, TabState> = {};
   for (const t of TABS) {
     const shown = t.id === "login" && stream ? 0 : t.id === "hero" ? 5 : t.lines.length;
-    tabs[t.id] = { status: t.status, mb: t.status === "asleep" ? 0 : t.mb, shown, resumed: false };
+    tabs[t.id] = { status: t.status, mb: t.status === "asleep" ? 0 : t.mb, shown, resumed: false, draft: "" };
   }
   return { extra: null, tabs, active: "login", picker: CLOSED, keysLit: false };
 }
@@ -222,14 +223,17 @@ export function WindowDemo() {
     const dark = TABS[3];
     const notes = TABS[4];
 
+    const asks = hero.waitAt ?? hero.lines.length;
+
     if (rm) {
       // Reduced motion: no pointer, no streaming; the state changes every
       // 3 s with a short cross-fade.
       at(3000, () => {
-        patch(hero.id, { status: "waiting", shown: hero.lines.length });
+        patch(hero.id, { status: "waiting", shown: asks });
         select(hero.id);
       });
       at(6000, () => {
+        patch(hero.id, { status: "running", shown: hero.lines.length });
         select(dark.id);
         wake(dark);
       });
@@ -245,7 +249,7 @@ export function WindowDemo() {
     // 1. The working tab streams its lines.
     stream(login.id, 0, login.lines.length, [260, 300, 200, 320, 260, 220, 300, 240], 200);
     // 2. Another tab finishes and waits on you; the porchlight moves under it.
-    at(2400, () => patch(hero.id, { status: "waiting", shown: hero.lines.length }));
+    at(2400, () => patch(hero.id, { status: "waiting", shown: asks }));
     // 3. A pointer goes over and opens it.
     at(2900, showPointer);
     at(3000, () => pointAt(hero.id));
@@ -253,27 +257,34 @@ export function WindowDemo() {
       click();
       select(hero.id);
     });
-    // 4. Then wakes a sleeping tab into the same session.
-    at(4500, () => pointAt(dark.id));
-    at(5140, () => {
+    // 4. You answer, and it gets back to work.
+    at(4080, () => patch(hero.id, { draft: "1" }));
+    at(4440, () => {
+      patch(hero.id, { draft: "", status: "working", shown: asks + 1 });
+      const end = stream(hero.id, asks + 1, hero.lines.length, [520, 300, 220, 260]);
+      later(uTimers, end + 320, () => patch(hero.id, { status: "running" }));
+    });
+    // 5. Then the pointer wakes a sleeping tab into the same session.
+    at(5000, () => pointAt(dark.id));
+    at(5640, () => {
       click();
       select(dark.id);
       wake(dark);
     });
-    at(5800, hidePointer);
-    // 5. An idle tab falls asleep and gives its memory back.
-    at(6600, () => sleep(notes.id, notes.mb));
-    // 6. alt+g: the picker slides over the pane and finds "auth".
-    at(7700, () => setState((s) => ({ ...s, keysLit: true })));
+    at(6300, hidePointer);
+    // 6. An idle tab falls asleep and gives its memory back.
+    at(7000, () => sleep(notes.id, notes.mb));
+    // 7. alt+g: the picker slides over the pane and finds "auth".
+    at(8100, () => setState((s) => ({ ...s, keysLit: true })));
     if (!narrow) {
-      at(7820, () => setPicker({ open: true, q: "", hi: 0, user: false }));
-      "auth".split("").forEach((_, i) => at(8100 + i * 90, () => setPicker({ q: "auth".slice(0, i + 1), hi: 0 })));
-      at(8650, () => setPicker({ hi: 1 }));
-      at(9500, () => setState((s) => ({ ...s, keysLit: false, picker: { ...s.picker, open: false } })));
+      at(8220, () => setPicker({ open: true, q: "", hi: 0, user: false }));
+      "auth".split("").forEach((_, i) => at(8500 + i * 90, () => setPicker({ q: "auth".slice(0, i + 1), hi: 0 })));
+      at(9050, () => setPicker({ hi: 1 }));
+      at(9900, () => setState((s) => ({ ...s, keysLit: false, picker: { ...s.picker, open: false } })));
     } else {
-      at(8600, () => setState((s) => ({ ...s, keysLit: false })));
+      at(9000, () => setState((s) => ({ ...s, keysLit: false })));
     }
-    at(10600, () => restartRef.current());
+    at(11000, () => restartRef.current());
   }, [click, hidePointer, patch, pointAt, select, setPicker, showPointer, sleep, stream, wake]);
 
   // Start over: fade the window's contents out, reset, fade in, play.
@@ -413,8 +424,15 @@ export function WindowDemo() {
       if (!flags.current.on || flags.current.narrow) return;
       e.preventDefault();
       // The same key closes it again, as in the app.
-      if (flags.current.userPicker) closePicker();
-      else openPicker();
+      if (flags.current.userPicker) return closePicker();
+      openPicker();
+      // From the top of the page the window only peeks in under the fold,
+      // so the picker would open out of sight: bring the window up first,
+      // at once (a key never waits on a scroll).
+      const r = outer.current?.getBoundingClientRect();
+      if (r && r.top + 420 > window.innerHeight) {
+        window.scrollBy({ top: r.top - 80, behavior: "instant" });
+      }
     };
     window.addEventListener("kennel:picker", onPicker);
     return () => window.removeEventListener("kennel:picker", onPicker);
@@ -451,9 +469,13 @@ export function WindowDemo() {
   // ---------- scroll-linked settle (lg and up) ----------
 
   const { scrollY } = useScroll();
+  // A lift only, in whole pixels, and no transform at all once it rests: a
+  // scaled or half-pixel layer paints every 1 px line and the terminal text
+  // soft, and this window is the first thing people look at closely.
   const settle = useTransform(scrollY, (v) => {
-    const e = 1 - Math.min(1, Math.max(0, v / 280));
-    return `translateY(${(40 * e).toFixed(2)}px) scale(${(1 + 0.04 * e).toFixed(4)})`;
+    const p = Math.min(1, Math.max(0, v / 280));
+    const y = Math.round(40 * (1 - p) * (1 - p));
+    return y === 0 ? "none" : `translate3d(0, ${y}px, 0)`;
   });
   const settleOn = lg && !reduce && fit.mode === "full";
 
@@ -538,16 +560,23 @@ export function WindowDemo() {
 
   const paneEl = !narrow && (
     <section ref={pane} className="relative flex min-w-0 flex-1 flex-col" aria-label={`${active.name}, the open tab`}>
-      <header className="flex h-11 flex-none items-center gap-2.5 border-b border-app-line px-4 text-[12.5px]">
-        <span className="truncate font-sans text-[13px] font-semibold tracking-[-0.01em] text-app-fg">{active.name}</span>
-        <span className="truncate font-term text-[11.5px] text-app-muted">{active.path}</span>
-        <span className="flex flex-none items-center gap-1.5 font-sans text-app-muted">
-          <Mark status={ast.status} />
-          {statusLabel[ast.status]}
+      <header className="flex h-11 flex-none items-center gap-3 border-b border-app-line pr-3 pl-4 text-[12.5px]">
+        {/* Keyed by tab, so the title cross-fades with the pane below it. */}
+        <span key={active.id} className={`${reduce ? css.fadeIn : css.swap} flex min-w-0 items-center gap-2.5`}>
+          <span className="truncate font-sans text-[13px] font-semibold tracking-[-0.01em] text-app-fg">{active.name}</span>
+          <span className="truncate font-term text-[11.5px] text-app-muted">{active.path}</span>
+          <span className="flex flex-none items-center gap-1.5 font-sans text-app-muted">
+            <Mark status={ast.status} />
+            {statusLabel[ast.status]}
+          </span>
+          {ast.status !== "asleep" && (
+            <span className="flex-none font-term text-[11.5px] tabular-nums text-app-muted">· {ast.mb} MB</span>
+          )}
         </span>
-        {ast.status !== "asleep" && (
-          <span className="flex-none font-term text-[11.5px] tabular-nums text-app-muted">· {ast.mb} MB</span>
-        )}
+        <span aria-hidden className="ml-auto flex flex-none items-center gap-3 text-app-muted">
+          <Columns2 className="size-3.5" strokeWidth={1.5} />
+          <Ellipsis className="size-3.5" strokeWidth={1.5} />
+        </span>
       </header>
       {ast.status === "asleep" ? (
         <AsleepPane key={`zz-${active.id}`} def={active} />
@@ -561,6 +590,7 @@ export function WindowDemo() {
           reduce={reduce}
         />
       )}
+      <div aria-hidden data-open={state.picker.open} className={`${css.scrim} absolute inset-0 z-[9]`} />
       <Picker
         open={state.picker.open}
         q={state.picker.q}
@@ -601,10 +631,7 @@ export function WindowDemo() {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) inside.current.focus = false;
       }}
     >
-      <motion.div
-        className={narrow || scaled ? "" : "xl:w-[calc(100%+(100vw-100%)/2+56px)]"}
-        style={{ transform: settleOn ? settle : "none", transformOrigin: "50% 100%" }}
-      >
+      <motion.div style={{ transform: settleOn ? settle : "none" }}>
         <div
           style={scaled ? { width: W, transform: `scale(${fit.k})`, transformOrigin: "0 0" } : undefined}
         >

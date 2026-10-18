@@ -7,7 +7,9 @@ import { SECTIONS } from "@/lib/sections";
 // runs the full width of the page; you can search it.
 export function Sessions() {
   return (
-    <Section {...SECTIONS.sessions} className="overflow-x-clip pb-[clamp(5rem,9vw,8.5rem)]">
+    // The wall's own padding and faded bottom edge already read as space,
+    // so the section closes a little sooner than the usual rhythm.
+    <Section {...SECTIONS.sessions} className="overflow-x-clip pb-[clamp(3.5rem,7vw,6.5rem)]">
       <Wrap className="grid grid-cols-1 gap-6 pt-[clamp(2.5rem,5vw,4.5rem)] lg:grid-cols-2 lg:items-end lg:gap-8">
         <SectionHead title={["Every session", "you ever ran."]} />
         <p className="t-lede max-w-[46ch] lg:justify-self-end">

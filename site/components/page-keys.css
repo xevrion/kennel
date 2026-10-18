@@ -30,6 +30,12 @@
   }
 }
 
+/* The sheet takes focus when it opens (so Tab starts inside it) without
+   drawing a ring around the whole panel. */
+.kk-panel:focus-visible {
+  outline: none;
+}
+
 .kk-sheet::backdrop {
   background: rgb(12 12 13 / 0);
   transition:

@@ -137,10 +137,12 @@ export function CarvedWordmark() {
   };
 
   return (
+    // At most 1x, so its panes are the wall's panes pixel for pixel, with
+    // crisp 1px outlines; on the content's left edge, like the text above.
     <div
       ref={ref}
-      className="relative mx-auto w-full max-w-[1120px] overflow-hidden"
-      style={{ aspectRatio: `${VIEW_W} / ${SHOWN_H}` }}
+      className="relative w-full overflow-hidden"
+      style={{ aspectRatio: `${VIEW_W} / ${SHOWN_H}`, maxWidth: VIEW_W }}
     >
       <svg
         ref={svg}

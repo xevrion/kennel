@@ -6,7 +6,7 @@ import { REPO } from "@/lib/sections";
 
 // The footer: logo and the trademark line, links, where kennel runs today
 // (written like a tab list, in the marks' own meanings), and "kennel"
-// carved out of panes at the very bottom, bleeding off the page.
+// carved out of panes, standing whole on the page's bottom edge.
 
 const LINKS = [
   ["GitHub", REPO],
@@ -27,20 +27,20 @@ export function Footer() {
     <footer className="relative overflow-hidden border-t border-rule">
       <Wrap className="grid gap-x-10 gap-y-8 pt-12 sm:pt-14 md:grid-cols-[1fr_auto]">
         <div>
-          <a href="#" aria-label="kennel, back to the top" className="inline-flex rounded-(--radius-control)">
+          <a href="#top" aria-label="kennel, back to the top" className="inline-flex rounded-(--radius-control)">
             <Wordmark size={22} />
           </a>
-          <p className="t-small mt-4 max-w-[44ch] text-smoke">
+          <p className="t-small mt-4 max-w-[52ch] text-smoke">
             kennel is an independent project, not affiliated with Anthropic or OpenAI. Claude Code and Codex are their
             trademarks.
           </p>
         </div>
         <nav aria-label="links" className="md:pt-0.5">
-          <ul className="t-small flex flex-wrap gap-x-6 gap-y-2">
+          <ul className="t-small flex flex-wrap gap-x-4 gap-y-2 sm:gap-x-6">
             {LINKS.map(([label, href]) => (
               <li key={label}>
                 <a
-                  className="rounded-[4px] text-ash transition-colors duration-(--dur-hover) hover:text-chalk"
+                  className="rounded-(--radius-key) text-ash transition-colors duration-(--dur-hover) hover:text-chalk"
                   href={href}
                 >
                   {label}

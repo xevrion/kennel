@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { setActiveSection, useActiveSection } from "@/lib/active-section";
+import { getActiveSection, setActiveSection, useActiveSection } from "@/lib/active-section";
 import { Keys } from "./keys";
 
 // The page frame (DESIGN.md, "Frame"): two hairline rails run the length of
@@ -86,9 +86,16 @@ export function Section({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => e.isIntersecting && setActiveSection(id), {
-      rootMargin: "-45% 0px -50% 0px",
-    });
+    // Leaving the middle of the screen with nothing taking its place (into
+    // the footer, or a jump past it) lets go, so the nav never names a
+    // section that is off screen.
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (e.isIntersecting) setActiveSection(id);
+        else if (getActiveSection() === id) setActiveSection("");
+      },
+      { rootMargin: "-45% 0px -50% 0px" },
+    );
     io.observe(el);
     return () => io.disconnect();
   }, [id]);

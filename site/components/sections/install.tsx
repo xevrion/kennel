@@ -24,7 +24,7 @@ export function Install() {
               </Fragment>,
             ]}
           />
-          <p className="t-lede mx-auto mt-5 max-w-[46ch]">
+          <p className="t-lede mx-auto mt-5 max-w-[46ch] text-balance">
             Free and MIT licensed. You need claude or codex on your PATH for agent tabs.
           </p>
         </div>

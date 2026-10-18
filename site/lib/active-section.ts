@@ -15,6 +15,10 @@ export function setActiveSection(id: string) {
   for (const l of listeners) l();
 }
 
+export function getActiveSection() {
+  return current;
+}
+
 function subscribe(l: () => void) {
   listeners.add(l);
   return () => listeners.delete(l);

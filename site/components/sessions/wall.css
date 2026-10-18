@@ -6,20 +6,22 @@
   mask-image: linear-gradient(to bottom, transparent, black 64px, black calc(100% - 64px), transparent);
 }
 
+/* ---------- a session on the wall ---------- */
+
 .ks-item {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  height: 30px;
+  height: 32px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-chip);
   font-family: var(--font-term);
   font-size: 14px;
   line-height: 1;
   white-space: nowrap;
   opacity: 0.55;
   transition:
-    opacity 200ms ease,
+    opacity 200ms var(--ease-ui),
     background-color var(--dur-hover) ease,
     box-shadow var(--dur-hover) ease;
 }
@@ -29,10 +31,11 @@
 .ks-item[data-state="dim"] {
   opacity: 0.18;
 }
+/* The one up and down have picked: a pane behind it, like a picker row. */
 .ks-item[data-hi="true"] {
   background-color: var(--pane);
   box-shadow:
-    0 0 0 1px var(--rule-hi),
+    inset 0 0 0 1px var(--rule-hi),
     inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
 
@@ -43,6 +46,9 @@
 .ks-item[data-state="hit"] .ks-glyph {
   color: var(--ash);
 }
+.ks-item[data-hi="true"] .ks-glyph {
+  color: var(--lamp);
+}
 
 .ks-title {
   position: relative;
@@ -52,7 +58,8 @@
 .ks-item[data-state="hit"] .ks-title {
   color: var(--chalk);
 }
-/* A match is underlined in lamplight, drawn from the left. */
+/* A match is underlined in lamplight, drawn from the left. It goes away
+   faster than it comes, and from the same side. */
 .ks-title::after {
   content: "";
   position: absolute;
@@ -64,51 +71,131 @@
   background: var(--lamp);
   transform: scaleX(0);
   transform-origin: left center;
-  transition: transform var(--dur-wake) var(--ease-wake);
+  transition: transform 140ms var(--ease-ui);
 }
 .ks-item[data-state="hit"] .ks-title::after {
   transform: scaleX(1);
+  transition: transform var(--dur-wake) var(--ease-wake);
 }
 
 .ks-project {
   color: var(--smoke);
 }
 
-/* Night pooled behind the field so it reads over the moving rows. */
+/* ---------- the field ---------- */
+
+/* Night pooled behind the field so it reads over the moving rows. Strong
+   under the field and the line below it, gone a little past its ends,
+   where matches park. */
 .ks-clearing {
-  background: radial-gradient(closest-side, rgb(12 12 13 / 0.92), rgb(12 12 13 / 0.6) 55%, transparent);
+  width: min(820px, 140%);
+  height: 240px;
+  background: radial-gradient(
+    closest-side,
+    rgb(12 12 13 / 0.94),
+    rgb(12 12 13 / 0.86) 62%,
+    rgb(12 12 13 / 0.4) 82%,
+    transparent
+  );
+}
+
+.ks-field {
+  display: flex;
+  height: 52px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 0 16px;
+  border-radius: var(--radius-card);
+  background: var(--pane);
+  cursor: text;
+  box-shadow:
+    0 0 0 1px var(--rule-hi),
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 24px 60px -24px rgb(0 0 0 / 0.9),
+    0 8px 24px -12px rgb(0 0 0 / 0.6);
+  transition: box-shadow var(--dur-hover) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ks-field:hover {
+    box-shadow:
+      0 0 0 1px rgb(237 236 231 / 0.2),
+      inset 0 1px 0 rgb(255 255 255 / 0.05),
+      0 24px 60px -24px rgb(0 0 0 / 0.9),
+      0 8px 24px -12px rgb(0 0 0 / 0.6);
+  }
+}
+
+.ks-icon {
+  color: var(--smoke);
+  transition: color var(--dur-hover) ease;
+}
+.ks-field:focus-within .ks-icon,
+.ks-field[data-query="true"] .ks-icon {
+  color: var(--ash);
 }
 
 /* The field's right side: alt+g at rest, a clear key while you type. */
 .ks-swap {
   transition:
-    opacity var(--dur-hover) ease,
-    transform var(--dur-hover) var(--ease-ui),
-    filter var(--dur-hover) ease;
+    opacity 200ms var(--ease-ui),
+    transform 300ms var(--ease-ui),
+    filter 200ms var(--ease-ui);
 }
 .ks-swap[data-on="false"] {
   opacity: 0;
-  transform: scale(0.9);
-  filter: blur(2px);
+  transform: scale(0.25);
+  filter: blur(4px);
   pointer-events: none;
 }
+/* The clear key is small; its hit area is not. */
+.ks-clear::before {
+  content: "";
+  position: absolute;
+  inset: -12px -10px;
+}
 
-/* The row that says what opened. */
+/* ---------- under the field ---------- */
+
+/* The row that says what opened: arrives in 220 ms, leaves in 140. */
 .ks-opened {
+  border-radius: var(--radius-control);
+  background: var(--graphite);
+  box-shadow:
+    0 0 0 1px var(--rule),
+    inset 0 1px 0 rgb(255 255 255 / 0.035),
+    0 12px 28px -16px rgb(0 0 0 / 0.7);
   transition:
-    opacity 180ms var(--ease-ui),
-    transform 180ms var(--ease-ui);
+    opacity var(--dur-wake) var(--ease-wake),
+    transform var(--dur-wake) var(--ease-wake);
 }
 .ks-opened[data-on="false"] {
   opacity: 0;
-  transform: translateY(-6px);
+  transform: translateY(-4px);
   pointer-events: none;
+  transition:
+    opacity 140ms var(--ease-ui),
+    transform 140ms var(--ease-ui);
 }
+
+/* Working, then running: the marks swap like icons do. */
+.ks-mark {
+  transition:
+    opacity 200ms var(--ease-ui),
+    transform 300ms var(--ease-ui),
+    filter 200ms var(--ease-ui);
+}
+.ks-mark[data-on="false"] {
+  opacity: 0;
+  transform: scale(0.25);
+  filter: blur(4px);
+}
+
 .ks-note {
-  transition: opacity 180ms ease;
+  transition: opacity 180ms var(--ease-ui);
 }
 .ks-note[data-on="false"] {
   opacity: 0;
+  transition-duration: 120ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -116,7 +203,8 @@
     transform: none;
   }
   /* The underline fades in instead of drawing across. */
-  .ks-title::after {
+  .ks-title::after,
+  .ks-item[data-state="hit"] .ks-title::after {
     transform: none;
     opacity: 0;
     transition: opacity 200ms ease;
@@ -124,7 +212,8 @@
   .ks-item[data-state="hit"] .ks-title::after {
     opacity: 1;
   }
-  .ks-swap[data-on="false"] {
+  .ks-swap[data-on="false"],
+  .ks-mark[data-on="false"] {
     transform: none;
     filter: none;
   }

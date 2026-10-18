@@ -191,14 +191,21 @@ export function NightDemo() {
   return (
     <div ref={ref} data-live={shown ? "on" : "off"} className="mx-auto w-full max-w-[460px]">
       <div ref={house} className="house">
-        <svg viewBox="0 0 400 92" className="house-roof" aria-hidden>
+        {/* The outline, in the house's own 400 x 384 box: the roof (the one
+            stroke at chalk 25%), two walls from under its eaves, and the
+            ground they stand on, both at the hairline's 14%. */}
+        <svg viewBox="0 0 400 384" className="house-frame" fill="none" strokeLinecap="round" aria-hidden>
           <path
-            d="M26 90 L200 12 L374 90"
-            fill="none"
+            d="M24 96 L200 14 L376 96"
             stroke="rgb(237 236 231 / 0.25)"
             strokeWidth={1.5}
-            strokeLinecap="round"
             strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+          <path
+            d="M34 91.3 V380 M366 91.3 V380 M10 380 H390"
+            stroke="rgb(237 236 231 / 0.14)"
+            strokeWidth={1.5}
             vectorEffect="non-scaling-stroke"
           />
         </svg>
@@ -222,10 +229,21 @@ export function NightDemo() {
               onClick={() => press(i)}
             >
               {w.light === "waiting" && <span aria-hidden className="house-glow" />}
+              <span aria-hidden className="house-bloom" />
               <span aria-hidden className="house-lit">
-                {w.light === "working" && (
-                  <svg viewBox="0 0 10 10" fill="none" className="house-arc spin">
+                {w.light === "working" ? (
+                  <svg viewBox="0 0 10 10" fill="none" className="house-mark spin">
                     <path d="M5 .75A4.25 4.25 0 1 1 .75 5" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 13 10" fill="none" className="house-mark house-prompt">
+                    <path
+                      d="M1.25 2 4.5 5 1.25 8M7 8.25h4.75"
+                      stroke="currentColor"
+                      strokeWidth={1.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
                   </svg>
                 )}
               </span>
@@ -240,42 +258,44 @@ export function NightDemo() {
             </button>
           ))}
         </div>
-        <div aria-hidden className="house-ground" />
       </div>
 
-      <div className="mt-7 flex items-end justify-between gap-6">
-        <p className="flex items-baseline gap-2">
-          <span className="t-data text-[32px] text-chalk">{count}</span>
-          <span className="t-label text-smoke">awake</span>
-        </p>
-        <p className="flex items-baseline gap-2">
-          <span ref={mbEl} className="t-data text-[32px] text-chalk">
-            {fmt(memory(START))}
-          </span>
-          <span className="t-label text-smoke">MB</span>
-        </p>
-      </div>
-      <p className="t-label mt-2 text-right text-smoke">example memory per tab, not a measurement</p>
-
-      <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-3">
-        <KeyButton
-          labels={["put idle tabs to sleep", "wake them again"]}
-          showing={mode === "sleep" ? 0 : 1}
-          keys="alt+shift+z"
-          onClick={toggle}
-        />
-        <span className="t-small grid text-smoke" aria-live="polite">
-          {(["hint", "why"] as const).map((k) => (
-            <span
-              key={k}
-              aria-hidden={k !== said}
-              className="[grid-area:1/1] transition-opacity duration-200 ease-(--ease-ui)"
-              style={k === said ? undefined : { opacity: 0 }}
-            >
-              {k === "hint" ? "or click a window to wake or sleep one tab" : "never while its agent works or waits on you"}
+      {/* Readout and controls line up with the house's walls. */}
+      <div className="px-[8.5%]">
+        <div className="mt-6 flex items-baseline justify-between gap-6">
+          <p className="flex items-baseline gap-2">
+            <span className="t-data text-[32px] text-chalk">{count}</span>
+            <span className="t-label text-smoke">awake</span>
+          </p>
+          <p className="flex items-baseline gap-2">
+            <span ref={mbEl} className="t-data text-[32px] text-chalk">
+              {fmt(memory(START))}
             </span>
-          ))}
-        </span>
+            <span className="t-label text-smoke">MB</span>
+          </p>
+        </div>
+        <p className="t-label mt-2.5 text-right text-smoke">example figures, not a measurement</p>
+
+        <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-3">
+          <KeyButton
+            labels={["put idle tabs to sleep", "wake them again"]}
+            showing={mode === "sleep" ? 0 : 1}
+            keys="alt+shift+z"
+            onClick={toggle}
+          />
+          <span className="t-small grid text-smoke" aria-live="polite">
+            {(["hint", "why"] as const).map((k) => (
+              <span
+                key={k}
+                aria-hidden={k !== said}
+                className="[grid-area:1/1] transition-[opacity,filter] duration-200 ease-(--ease-ui)"
+                style={k === said ? undefined : { opacity: 0, filter: "blur(2px)" }}
+              >
+                {k === "hint" ? "or click a window to wake or sleep one tab" : "never while its agent works or waits on you"}
+              </span>
+            ))}
+          </span>
+        </div>
       </div>
     </div>
   );

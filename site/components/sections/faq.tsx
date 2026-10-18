@@ -49,7 +49,7 @@ export function Faq() {
           <p className="t-small mt-5 text-smoke">
             Something else?{" "}
             <a
-              className="text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash"
+              className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash"
               href={`${REPO}/issues`}
             >
               Ask on GitHub
@@ -74,7 +74,7 @@ export function Faq() {
                   <path d="M8 3v10M3 8h10" />
                 </svg>
               </summary>
-              <p className="t-small max-w-[58ch] pr-8 pb-6 text-[15px] opacity-0 transition-opacity duration-200 ease-(--ease-ui) group-open:opacity-100 group-open:delay-75">
+              <p className="t-small max-w-[58ch] pr-8 pb-6 text-[15px]-translate-y-1 opacity-0 transition-[opacity,translate] duration-200 ease-(--ease-ui) group-open:translate-y-0 group-open:opacity-100 group-open:delay-75 motion-reduce:translate-y-0">
                 {f.a}
               </p>
             </details>

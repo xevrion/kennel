@@ -1,5 +1,10 @@
-/* 04 Sleep: the kennel at night. A pitched roof over a 4 x 4 grid of pane
-   windows, one per tab. Plain CSS with a "house-" prefix.
+/* 04 Sleep: the kennel at night. A pitched roof and two walls standing on
+   the ground, around a 4 x 4 grid of pane windows, one per tab. Plain CSS
+   with a "house-" prefix.
+
+   The house is drawn in a 400 x 384 box and keeps that shape at every
+   width (the outline is one SVG in the same box; the grid sits in it in
+   container units), so roof, walls, ground and windows always line up.
 
    Every window is drawn in layers so that only opacity ever changes: the
    dark pane with its soot outline is always there, and the lamplight sits
@@ -9,28 +14,29 @@
   position: relative;
   isolation: isolate;
   container-type: inline-size;
+  aspect-ratio: 400 / 384;
 }
 
-.house-roof {
-  display: block;
+.house-frame {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: auto;
+  height: 100%;
   overflow: visible;
+  pointer-events: none;
 }
 
+/* In the 400-wide box: windows from x 54 to 346, 18 apart; rows 22 apart
+   from y 112. */
 .house-grid {
+  position: absolute;
+  top: 29.1667%;
+  left: 13.5%;
+  right: 13.5%;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  column-gap: 4.4cqw;
-  row-gap: 5.6cqw;
-  padding: 3.6cqw 12.5cqw 0;
-}
-
-.house-ground {
-  height: 1.5px;
-  margin-top: 5.6cqw;
-  border-radius: 1px;
-  background: rgb(237 236 231 / 0.12);
+  column-gap: 4.5cqw;
+  row-gap: 5.5cqw;
 }
 
 /* ---------- a window ---------- */
@@ -45,49 +51,63 @@
   box-shadow: inset 0 0 0 1.5px var(--soot);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: transform var(--dur-press) var(--ease-ui);
+  transition:
+    transform var(--dur-press) var(--ease-ui),
+    box-shadow var(--dur-hover) ease;
 }
 .house-win:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 @media (hover: hover) and (pointer: fine) {
   .house-win[data-light="asleep"]:hover {
-    box-shadow: inset 0 0 0 1.5px rgb(237 236 231 / 0.2);
+    box-shadow: inset 0 0 0 1.5px rgb(237 236 231 / 0.22);
   }
 }
 
+/* The light in the room: lamplight, a touch brighter at the top like the
+   icon's front pane, with a lit top edge and a faint shade at the sill. */
 .house-lit {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  /* Lamplight, a touch brighter at the top like the icon's front pane, and
-     two faint lines of the terminal inside it, so a lit window reads as a
-     pane with a session in it, not a blank tile. */
-  background:
-    linear-gradient(rgb(12 12 13 / 0.12), rgb(12 12 13 / 0.12)) 16% 62% / 44% 5.5% no-repeat,
-    linear-gradient(rgb(12 12 13 / 0.12), rgb(12 12 13 / 0.12)) 16% 79% / 28% 5.5% no-repeat,
-    linear-gradient(rgb(246 241 228 / 0.9), rgb(246 241 228 / 0.8));
+  background: linear-gradient(rgb(246 241 228 / 0.92), rgb(246 241 228 / 0.8));
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.5),
-    0 0 24px rgb(246 241 228 / 0.25);
+    inset 0 1px 0 rgb(255 255 255 / 0.55),
+    inset 0 -1px 0 rgb(12 12 13 / 0.1);
   opacity: 0;
   transition: opacity 900ms var(--ease-sleep);
 }
-.house-win[data-light="working"] .house-lit,
-.house-win[data-light="idle"] .house-lit {
+/* The light it throws around itself. It lingers a moment after the room
+   goes dark, the way a warm lamp does. */
+.house-bloom {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow: 0 0 24px rgb(246 241 228 / 0.25);
+  opacity: 0;
+  transition: opacity 1400ms var(--ease-sleep);
+}
+.house-win[data-light="working"] :is(.house-lit, .house-bloom),
+.house-win[data-light="idle"] :is(.house-lit, .house-bloom) {
   opacity: 1;
   transition: opacity var(--dur-wake) var(--ease-wake);
 }
 
-/* A working window shows its spinner, drawn in the night's color on the
-   lamplight. */
-.house-arc {
+/* What the lit pane shows, drawn in the night's color on the lamplight,
+   top left like the icon's prompt: a turning arc while the agent works, a
+   prompt while the tab sits awake and idle. */
+.house-mark {
   position: absolute;
-  top: 13%;
-  left: 9.5%;
-  width: 19%;
+  top: 16%;
+  left: 11%;
+  width: 18%;
   height: auto;
-  color: rgb(12 12 13 / 0.7);
+  overflow: visible;
+  color: rgb(12 12 13 / 0.62);
+}
+.house-prompt {
+  width: 23%;
 }
 
 .house-wait {
@@ -121,21 +141,22 @@
 .house-name {
   position: absolute;
   z-index: 2;
-  top: calc(100% + 5px);
+  top: calc(100% + 6px);
   left: 50%;
   display: flex;
   height: 20px;
   align-items: center;
-  gap: 6px;
   padding: 0 7px;
   border-radius: var(--radius-chip);
   background: var(--graphite);
-  box-shadow: 0 0 0 1px var(--rule-hi), 0 6px 16px -6px rgb(0 0 0 / 0.7);
+  box-shadow:
+    0 0 0 1px var(--rule-hi),
+    0 6px 16px -6px rgb(0 0 0 / 0.7);
   color: var(--chalk);
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transform: translate(-50%, -2px);
+  transform: translate(-50%, -3px);
   transition:
     opacity var(--dur-hover) var(--ease-ui),
     transform var(--dur-hover) var(--ease-ui);
@@ -156,14 +177,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .house-lit,
-  .house-win[data-light="working"] .house-lit,
-  .house-win[data-light="idle"] .house-lit {
+  .house-bloom,
+  .house-win[data-light="working"] :is(.house-lit, .house-bloom),
+  .house-win[data-light="idle"] :is(.house-lit, .house-bloom) {
     transition: opacity 200ms ease;
   }
   .house-win:active {
     transform: none;
   }
-  .house-name {
+  .house-name,
+  .house-win:focus-visible .house-name {
     transform: translate(-50%, 0);
   }
 }

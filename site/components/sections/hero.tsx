@@ -74,9 +74,18 @@ export function Hero() {
 
         <Reveal className="mt-14 lg:mt-16" delay={200}>
           <WindowDemo />
-          <p className="t-small mt-5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-smoke">
-            A live copy of the app, not a video. Click a sleeping tab to wake it. This page knows
-            kennel&rsquo;s keys too: try <Keys keys="alt+/" />
+          {/* On a touch screen it says tap, and leaves out the keys. */}
+          <p className="t-small mt-5 max-w-[68ch] text-smoke">
+            A live copy of the app, not a video.{" "}
+            <span className="pointer-coarse:hidden">Click</span>
+            <span className="hidden pointer-coarse:inline">Tap</span> a sleeping tab to wake it.
+            <span className="pointer-coarse:hidden">
+              {" "}
+              This page knows kennel&rsquo;s keys too: try{" "}
+              <span className="whitespace-nowrap">
+                <Keys keys="alt+/" />
+              </span>
+            </span>
           </p>
         </Reveal>
       </Wrap>

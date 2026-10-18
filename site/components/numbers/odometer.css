@@ -12,6 +12,9 @@
 .ko-strip {
   display: block;
   transform: translateY(1em);
+  /* A little vertical smear while it rolls, gone as it lands: speed you
+     can see, not a blur you notice. */
+  filter: blur(0.04em);
 }
 .ko-strip > span {
   display: block;
@@ -19,16 +22,23 @@
 }
 .ko-on .ko-strip {
   transform: translateY(calc(var(--to) * -1em));
-  transition: transform 600ms var(--ease-wake);
+  filter: blur(0);
+  transition:
+    transform 600ms var(--ease-wake),
+    filter 600ms var(--ease-wake);
   transition-delay: var(--d);
 }
 
 .ko-unit {
   opacity: 0;
+  transform: translateY(0.25em);
 }
 .ko-on .ko-unit {
   opacity: 1;
-  transition: opacity 400ms ease;
+  transform: none;
+  transition:
+    opacity 400ms var(--ease-wake),
+    transform 500ms var(--ease-wake);
   transition-delay: var(--d);
 }
 
@@ -37,7 +47,12 @@
   .ko-strip,
   .ko-on .ko-strip {
     transform: translateY(calc(var(--to) * -1em));
+    filter: none;
     transition: none;
+  }
+  .ko-unit,
+  .ko-on .ko-unit {
+    transform: none;
   }
   .ko-col {
     opacity: 0;

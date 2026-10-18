@@ -17,7 +17,7 @@ export function Numbers() {
     // A band, like 01: shorter than a full section, no heading.
     <Section {...SECTIONS.numbers} className="pb-[clamp(3rem,6vw,4.5rem)]">
       <Wrap>
-        <dl className="grid grid-cols-2 border-b border-rule lg:grid-cols-4">
+        <dl className="grid grid-cols-2 border-y border-rule lg:grid-cols-4">
           {NUMBERS.map((n, i) => (
             <div
               key={n.label}
@@ -33,7 +33,7 @@ export function Numbers() {
         <p className="t-small py-5 text-smoke">
           Measured on one laptop with five shell tabs.{" "}
           <a
-            className="text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash"
+            className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash"
             href={`${REPO}/blob/main/desktop/README.md#numbers`}
           >
             How, and how to check it yourself

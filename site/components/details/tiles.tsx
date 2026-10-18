@@ -1,7 +1,7 @@
 "use client";
 
 import { Bot, Cpu, Folder, GitBranch, Star, Terminal } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Keys } from "@/components/ui/keys";
 import { AgentGlyph } from "@/components/ui/marks";
 import { useSeen } from "@/lib/use-visible";
@@ -200,7 +200,7 @@ const PRESETS: { name: string; mark: React.ReactNode }[] = [
   { name: "gemini", mark: <Star {...ICON} /> },
   { name: "cursor", mark: <Cpu {...ICON} /> },
   { name: "aider", mark: <Terminal {...ICON} /> },
-  { name: "pi", mark: <span className="font-sans text-[12px] leading-none">π</span> },
+  { name: "pi", mark: <AgentGlyph agent="pi" className="size-3" /> },
   { name: "opencode", mark: <Bot {...ICON} /> },
   { name: "shell", mark: <AgentGlyph agent="shell" className="size-3" /> },
 ];
@@ -326,17 +326,34 @@ const ITEMS: Item[] = [
   { title: "31 themes", text: "Every one checked for contrast, light and dark.", crop: () => <Themes /> },
 ];
 
+// A screen you touch can't hover, so there each tile plays its bit once as
+// it comes into view instead (data-play), and then rests.
+const NO_HOVER = "(hover: none)";
+function subscribeHover(on: () => void) {
+  const mq = window.matchMedia(NO_HOVER);
+  mq.addEventListener("change", on);
+  return () => mq.removeEventListener("change", on);
+}
+const useNoHover = () =>
+  useSyncExternalStore(
+    subscribeHover,
+    () => window.matchMedia(NO_HOVER).matches,
+    () => false,
+  );
+
 function Tile({ item, index }: { item: Item; index: number }) {
   // Only the "continue" crop needs to know: it types once on view, and
   // again each time the pointer comes onto the tile.
   const types = index === 1;
   const [ref, seen] = useSeen<HTMLDivElement>("0px 0px -15% 0px");
   const [hovers, setHovers] = useState(0);
+  const touch = useNoHover();
   const run = types && seen ? 1 + hovers : 0;
   return (
     <div
       ref={ref}
       className={s.tile}
+      data-play={touch && seen ? "" : undefined}
       onPointerEnter={types ? (e) => e.pointerType === "mouse" && seen && setHovers((n) => n + 1) : undefined}
     >
       <div className={s.crop} aria-hidden>
@@ -353,7 +370,9 @@ function Tile({ item, index }: { item: Item; index: number }) {
 
 export function Tiles() {
   return (
-    <div className="mt-14 grid grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-2 lg:grid-cols-4 lg:gap-y-12">
+    // Four across only from xl: at 1024 a quarter of the column is too
+    // narrow for the crops' lines, which wrapped mid-phrase.
+    <div className="mt-14 grid grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-2 xl:grid-cols-4 xl:gap-y-12">
       {ITEMS.map((item, i) => (
         <Tile key={item.title} item={item} index={i} />
       ))}

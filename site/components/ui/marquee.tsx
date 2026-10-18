@@ -74,6 +74,11 @@ export function Marquee({
       x = (x + v * dt) % (half || 1);
       tr.style.transform = `translate3d(${reverse ? x - half : -x}px, 0, 0)`;
       if (v === 0 && target === 0) {
+        // Park on a whole device pixel, so the items' 1 px edges are sharp
+        // while it stands still.
+        const dpr = window.devicePixelRatio || 1;
+        const o = reverse ? x - half : -x;
+        tr.style.transform = `translate3d(${Math.round(o * dpr) / dpr}px, 0, 0)`;
         raf = 0;
         return;
       }

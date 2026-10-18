@@ -78,13 +78,18 @@ export function NightWall() {
     const key = (col: number, row: number) => row * 1024 + col;
 
     function layout() {
-      W = window.innerWidth;
+      // The page's own width, without the scrollbar, so the canvas is not
+      // stretched over it and every lit pane lands on its outline.
+      W = document.documentElement.clientWidth;
       H = window.innerHeight;
       dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(H * dpr);
+      canvas.style.width = `${W}px`;
+      canvas.style.height = `${H}px`;
       // Columns line up with the middle of the page.
-      x0 = (((W / 2 - PANE_W / 2) % PITCH_X) + PITCH_X) % PITCH_X;
+      // Whole pixels, so 1 px outlines stay sharp.
+      x0 = Math.round((((W / 2 - PANE_W / 2) % PITCH_X) + PITCH_X) % PITCH_X);
       grid.style.backgroundPosition = `${x0}px 0`;
       hero.style.backgroundPosition = `${x0}px 0`;
       onScroll(true);
@@ -188,7 +193,7 @@ export function NightWall() {
             const a = tint * fall * weight(x, y);
             if (a > 0.02) {
               ctx.beginPath();
-              ctx.roundRect(x, y, PANE_W, PANE_H, RADIUS);
+              ctx.roundRect(x + 0.5, y + 0.5, PANE_W - 1, PANE_H - 1, RADIUS);
               ctx.fillStyle = `rgba(255,162,26,${(a * 0.75).toFixed(3)})`;
               ctx.fill();
             }
@@ -211,7 +216,9 @@ export function NightWall() {
         if (y < -PITCH_Y || y > H) continue;
         const a = l.a * weight(x, y);
         ctx.beginPath();
-        ctx.roundRect(x, y, PANE_W, PANE_H, RADIUS);
+        // The same box as the outline tile: inset half a pixel, so a 1 px
+        // stroke sits on whole pixels.
+        ctx.roundRect(x + 0.5, y + 0.5, PANE_W - 1, PANE_H - 1, RADIUS);
         if (l.porch) {
           ctx.fillStyle = `rgba(255,162,26,${(a * 0.7).toFixed(3)})`;
           ctx.fill();
@@ -242,7 +249,8 @@ export function NightWall() {
       const y = window.scrollY;
       const dy = y - lastY;
       lastY = y;
-      off = y * parallax;
+      // Whole pixels too: a fractional drift blurs every outline.
+      off = Math.round(y * parallax);
       grid.style.transform = `translate3d(0, ${-(off % PITCH_Y)}px, 0)`;
       hero.style.transform = grid.style.transform;
       heroFactor = Math.max(0, 1 - y / (H * 0.8));
@@ -387,7 +395,7 @@ export function NightWall() {
           maskImage: "linear-gradient(to bottom, black 0%, black 30%, transparent 72%)",
         }}
       />
-      <canvas ref={canvasRef} className="absolute inset-0 size-full" />
+      <canvas ref={canvasRef} className="absolute top-0 left-0" />
       <div className="absolute inset-0 opacity-[0.035]" style={{ backgroundImage: GRAIN, backgroundSize: "180px" }} />
     </div>
   );

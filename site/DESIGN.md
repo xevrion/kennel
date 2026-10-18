@@ -47,7 +47,7 @@ stops.
 | `Braille` | the braille spinner from the shared ticker, `active` from `useVisible` |
 | `AgentGlyph` | claude / codex / shell glyphs |
 | `AppWindow` | the frame every app drawing lives in; `glow={{x,y}}` puts porchlight under it |
-| `Marquee` | eases to a stop on hover/focus, back up on leave, runs only on screen; `held` stops it from outside with the same glide |
+| `Marquee` | eases to a stop on hover/focus, back up on leave, runs only on screen, parks on a whole device pixel so its items' 1 px edges stay sharp; `held` stops it from outside with the same glide |
 | `CopyCommand` | `$ command` + copy button with icon crossfade; `wrap` shows a long command whole, on as many lines as it needs |
 | `Wordmark`, `PorchDot` | logo; the porch full stop (hero H1 and install H2 only) |
 | `Arrow`, `Chevron`, `GitHubMark` | drawn icons; never type arrow glyphs |
@@ -134,7 +134,9 @@ One ring everywhere, from `globals.css`: `outline: 2px solid var(--porch);
 outline-offset: 3px`. `.on-porch` (porch buttons) turns it chalk. Fields
 ring their wrapper (`.field:has(:focus-visible)`, offset 2 px). Rows packed
 inside a panel (menus, tab strips, sidebar rows) add `.focus-inset`, which
-draws the same ring 2 px inside their edge. Never add
+draws the same ring 2 px inside their edge. The ring is only an outline:
+a control keeps its own ring and lip (box-shadows) while focused. Inline
+text links take the key radius (4), so their ring isn't a hard box. Never add
 `ring-*` or box-shadow on focus; never `outline: none` without a
 replacement. Every interactive thing in a drawing must be reachable and
 show this ring.
@@ -254,7 +256,7 @@ marked "may improve"; keep it true.
   "working", "waiting on you", "running", "asleep") in `t-label`, which
   teaches the alphabet the rest of the page uses. Under the H1: lede on
   the left, install command on the right (as the stub). Then the live
-  window, wide, bleeding off the right edge of the viewport at xl
+  window, the full width of the content column, all four corners in view
   (container overflow visible, page overflow clipped by body).
 - **Eyebrow**: `LitMark lit` + `free and open source · for claude code
   and codex` (`t-label`, ash). Not a pill.
@@ -273,17 +275,20 @@ marked "may improve"; keep it true.
   status MB"; terminal body in JetBrains Mono; footer rows "new tab alt n",
   "open a session alt g", "settings ctrl ,").
   - **Scroll-linked settle (lg+ only, not under reduced motion)**: over
-    the first 280 px of scroll, the window goes from `scale(1.04)
-    translateY(40px)` to rest, origin bottom centre, and the sidebar's
+    the first 280 px of scroll, the window lifts from `translateY(40px)`
+    to rest (whole pixels, ease-out over the scroll, `transform: none` at
+    rest; no scale, which painted the window's 1 px lines and text
+    soft), and the sidebar's
     rows slide in 8 px from the left with 40 ms stagger. `useScroll` +
     `useTransform` from `motion/react`, applied as `transform` strings.
-  - **Self-playing session (8-10 s loop, only while visible)**: the
+  - **Self-playing session (about 11 s loop, only while visible)**: the
     working tab's terminal streams lines (one per 150-350 ms); it
     finishes and turns **waiting** (porchlight ring, halo, and the window's
     `glow` moves under that row); a soft fake pointer (14 px ring, chalk
     40%, breathing scale 0.96-1.06 over 2.8 s) glides (ease-move, 600 ms)
-    to it and clicks (ripple 0.4 to 1.4 over 460 ms); it wakes into the
-    same session (`claude --resume <id>` line appears, status working). An
+    to it and clicks (ripple 0.4 to 1.4 over 460 ms); you answer (`1`
+    typed in its prompt, enter) and it works again; then it wakes a
+    sleeping tab into the same session (`claude --resume <id>` line appears, status working). An
     idle tab falls **asleep** (row dims to 60%, mark hollows, MB counts
     down to 0 in tabular figures). Then `alt+g` shows (keycaps light up)
     and a session picker slides over the pane (180 ms ease-ui, no
@@ -292,7 +297,8 @@ marked "may improve"; keep it true.
   - **Hands on**: hovering or focusing a sidebar row stops the script
     (eases out the pointer) and shows that tab; clicking a sleeping tab
     wakes it; `alt+g` on the page opens the picker in the window if the
-    hero is on screen, otherwise jumps to Sessions. The script resumes 4 s
+    hero is on screen (bringing the window up at once when it only peeks
+    in under the fold), otherwise jumps to Sessions. The script resumes 4 s
     after the last interaction.
   - Under the window, `t-small` smoke: "A live copy of the app, not a
     video. Click a sleeping tab to wake it. This page knows kennel's keys
@@ -347,16 +353,22 @@ marked "may improve"; keep it true.
   there, asleep, and the one you were on picks up its exact session with
   `claude --resume`."
 - **Drawing** (rebuild of `plug-demo.tsx`): a compact `AppWindow`
-  (sidebar of 6 tabs + footer "3 awake · ... MB") with a power cord drawn
-  as one SVG path (1.5 px, chalk 30%) running to a plug and a wall socket
-  drawn as a pane.
-  - **Drag the plug** out (pointer capture, 1:1 with the grab offset,
-    rubber-band past the socket's reach). Released less than halfway: it
-    springs back (thrown spring). Past halfway or flung (velocity >
-    0.4 px/ms): unplugged.
-  - **Unplugged**: the window's contents go dark in 300 ms (sleep curve)
-    to a black glass with the ring kept; `wall({ type: "sleep" })` so the
-    page's lights go out with it; the label row reads "power off".
+  (sidebar of 6 tabs + footer "3 awake · ... MB") with its power cord
+  hanging from the window's bottom edge to a plug in a wall socket under
+  its right edge (drawn in profile in `components/restart/art.tsx`; the
+  cord is three strokes, a ring, a core and a sheen, hanging through a
+  spring-driven belly). The status line sits under the window, level
+  with the plug.
+  - **Drag the plug** (pointer capture, 1:1 with the grab offset). While
+    the prongs are in, it pulls out stiffly and barely moves sideways; it
+    unplugs the moment they leave. Out of the wall it follows the pointer
+    within the cord's reach, which gives a little rather than stopping
+    hard; near the socket and lined up, it pushes itself in with a click.
+  - **Unplugged**: the screen folds to a line of lamplight and goes out
+    (460 ms), then `wall({ type: "sleep" })` so the page's lights go out
+    with it; the label row reads "power off". Plugged back, the line opens
+    back into the picture (620 ms), then `wall({ type: "burst" })` from
+    the window.
   - **Plugged back** (drag, or the pane button "plug it back in"): boot.
     Window fades up (220 ms), every tab appears asleep (hollow rings),
     then the active tab wakes: its row lights, the pane prints `$ claude
@@ -377,7 +389,8 @@ marked "may improve"; keep it true.
   hour or four. kennel never puts one to sleep while its agent works,
   waits on you or runs a build."
 - **Drawing** (rebuild of `night-demo.tsx`): **the kennel at night**, the
-  brand's house: a pitched roof (two 1.5 px strokes, chalk 25%) over a 4 x
+  brand's house: a pitched roof (1.5 px, chalk 25%) and two walls standing
+  on the ground (1.5 px, chalk 14%) around a 4 x
   4 grid of pane windows (4 : 3, radius 1/6 h), each a tab with its name
   in `t-label` under it on hover/focus. Lit windows: lamplight fill 85%
   with a soft lamplight bloom (box-shadow 0 0 24px lamp/25%); one waiting
@@ -386,7 +399,8 @@ marked "may improve"; keep it true.
   fills: brightness is lamplight, amber only means waiting.
   - Readout under the house in `t-data` 32 px: `3 awake` and memory in
     MB that counts down (tabular). Memory numbers in the drawing are
-    illustrative per-tab figures; don't present a total as measured.
+    illustrative per-tab figures; don't present a total as measured. A
+    smoke footnote under it says so: "example figures, not a measurement".
   - Pane button with keycaps `alt shift z`: "put idle tabs to sleep".
     Idle windows go out one by one (70 ms stagger, 900 ms sleep curve),
     the working and waiting ones stay lit (a smoke note says why:
@@ -445,7 +459,8 @@ marked "may improve"; keep it true.
 ### 07 Small things (`sections/details.tsx`, package C)
 
 - **Heading**: `The small things, / done for you.`
-- 8 tiles in a 4 x 2 grid (2 x 4 on md, 1 column on phone). Each tile:
+- 8 tiles in a 4 x 2 grid from xl (2 x 4 from md to lg, where a quarter
+  of the column is too narrow for the crops; 1 column on phone). Each tile:
   a 120 px tall crop of a tiny live UI built in HTML (inside a graphite
   pane with the app's colors), then `t-title` 16 px and one `t-small`
   line. The crops: a limits bar ("5h · 42% · resets 14:00", static); a
@@ -545,8 +560,10 @@ prefix per component (`kw-` window, `ks-` sessions, `plug-`, `house-`,
 imported for their side effect. CSS modules (`*.module.css`) work too:
 `next.config.ts` runs Tailwind only on plain stylesheets.
 
-`.panel` and `.window` sit in the components layer, so a utility on the
-same element (`rounded-*`, `bg-*`) changes that one property.
+`.panel`, `.window` and the type classes (`.t-*`) sit in the components
+layer, and the `h1`-`h3` / `p` wrapping rules in the base layer, so a
+utility on the same element (`rounded-*`, `bg-*`, `text-smoke`,
+`text-[16px]`, `text-balance`) changes that one property. No `!` needed.
 
 ## Done means
 

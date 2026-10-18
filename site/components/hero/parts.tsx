@@ -7,7 +7,8 @@ import { AgentGlyph, Braille, StatusMark, statusLabel, type Status } from "@/com
 import { matchSessions, resumeLine, type DiskSession, type Line, type TabDef } from "./data";
 import css from "./styles";
 
-export type TabState = { status: Status; mb: number; shown: number; resumed: boolean };
+/** `draft` is what is typed into the tab's prompt and not sent yet. */
+export type TabState = { status: Status; mb: number; shown: number; resumed: boolean; draft?: string };
 
 // A status mark that wakes (scale 0.2 to 1, 220 ms) or falls asleep (a slow
 // fade) whenever its state changes.
@@ -73,9 +74,9 @@ export const Row = forwardRef<HTMLButtonElement, RowProps>(function Row(
           <Mark status={st.status} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className={`block truncate font-sans text-[13px] leading-[18px] ${selected ? "font-medium" : ""} text-app-fg`}>
-            {def.name}
-          </span>
+          {/* One weight whether selected or not, so a name never reflows
+              as the selection moves; the row's fill says which is open. */}
+          <span className="block truncate font-sans text-[13px] leading-[18px] text-app-fg">{def.name}</span>
           <span className="flex items-center gap-1 font-term text-[11px] leading-4 text-app-muted">
             {def.branch && <GitBranch className="size-[11px] flex-none opacity-80" strokeWidth={1.5} aria-hidden />}
             <span className="truncate">
@@ -84,7 +85,9 @@ export const Row = forwardRef<HTMLButtonElement, RowProps>(function Row(
             </span>
           </span>
         </span>
-        <span className="flex h-[34px] flex-none flex-col items-end justify-between pt-[2px]">
+        {/* The glyph centres on the name's line (18 px), the MB sits on the
+            path's line, as in the app. */}
+        <span className="flex h-[34px] flex-none flex-col items-end justify-between pt-[3px]">
           <AgentGlyph agent={def.agent} className="size-3 text-app-muted" />
           <span
             data-gone={asleep && st.mb === 0}
@@ -135,7 +138,19 @@ function Caret() {
   return <span aria-hidden className="caret ml-px inline-block h-[1.05em] w-[0.55em] translate-y-[2px] bg-app-fg/75" />;
 }
 
-function TermLine({ line, def, live }: { line: Line; def: TabDef; live: boolean }) {
+function TermLine({
+  line,
+  def,
+  live,
+  last,
+  draft,
+}: {
+  line: Line;
+  def: TabDef;
+  live: boolean;
+  last: boolean;
+  draft: string;
+}) {
   switch (line.k) {
     case "you":
       return (
@@ -177,15 +192,19 @@ function TermLine({ line, def, live }: { line: Line; def: TabDef; live: boolean 
         </p>
       );
     case "prompt":
+      // A prompt you have already answered scrolls away with the reply.
+      if (!last) return null;
       if (def.agent === "shell")
         return (
           <p className="text-app-fg">
-            <span className="text-app-muted">{def.path} $</span> <Caret />
+            <span className="text-app-muted">{def.path} $</span> {draft}
+            <Caret />
           </p>
         );
       return (
         <div className="mt-3 rounded-[6px] px-3 py-1.5 text-app-fg shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]">
-          <span className="text-app-muted">&gt;</span> <Caret />
+          <span className="text-app-muted">&gt;</span> {draft}
+          <Caret />
         </div>
       );
   }
@@ -212,14 +231,18 @@ export function Terminal({
   const working = st.status === "working" && lines[lines.length - 1]?.k !== "spin";
   if (working) lines.push({ k: "spin", t: st.resumed && st.shown < def.lines.length ? "Resuming" : "Working" });
   const [atMount] = useState(() => (fresh ? 0 : lines.length));
+  // Switching tabs cross-fades the pane (a quick 160 ms, so a click never
+  // waits on it); lines that arrive after that slide in on their own.
   return (
-    <div className={`flex-1 overflow-hidden px-4 py-3 font-term text-[12.5px] leading-[1.75] ${reduce ? css.fadeIn : ""}`}>
+    <div
+      className={`${reduce ? css.fadeIn : css.swap} flex-1 overflow-hidden px-4 py-3 font-term text-[12.5px] leading-[1.75]`}
+    >
       {lines.map((l, i) => (
         <div
           key={working && i === lines.length - 1 ? "tail" : `${l.k}-${i}`}
           className={i >= atMount ? css.lineIn : undefined}
         >
-          <TermLine line={l} def={def} live={live} />
+          <TermLine line={l} def={def} live={live} last={i >= lines.length - (working ? 2 : 1)} draft={st.draft ?? ""} />
         </div>
       ))}
     </div>
@@ -263,7 +286,7 @@ export function Picker({
     <div
       data-open={open}
       inert={!open}
-      className={`${css.picker} absolute top-10 left-1/2 z-10 w-[min(540px,calc(100%-48px))] -translate-x-1/2`}
+      className={`${css.picker} absolute top-[60px] right-0 left-0 z-10 mx-auto w-[min(540px,calc(100%-48px))]`}
     >
       <div className="field overflow-hidden rounded-[12px] bg-app-side shadow-[0_0_0_1px_rgb(255_255_255/0.1),inset_0_1px_0_rgb(255_255_255/0.05),0_24px_60px_-20px_rgb(0_0_0/0.8),0_8px_20px_-10px_rgb(0_0_0/0.6)]">
         <label className="flex h-11 items-center gap-2.5 border-b border-app-line px-3.5">
@@ -288,9 +311,20 @@ export function Picker({
           />
           <span className="font-term text-[11px] text-app-muted tabular-nums">{list.length} found</span>
         </label>
-        <ul id="hero-picker-list" role="listbox" aria-label="sessions" className="p-1.5">
+        <ul id="hero-picker-list" role="listbox" aria-label="sessions" className="relative p-1.5">
+              {/* One highlight that slides between rows instead of each row
+              lighting on its own: the eye follows it. */}
+          <li
+            aria-hidden
+            role="presentation"
+            data-on={list.length > 0}
+            className={`${css.hi} pointer-events-none absolute top-1.5 right-1.5 left-1.5 h-[30px] rounded-[6px]`}
+            style={{ transform: `translateY(${Math.min(hi, Math.max(0, list.length - 1)) * 30}px)` }}
+          />
           {list.length === 0 && (
-            <li className="px-2.5 py-2 font-sans text-[12.5px] text-app-muted">Nothing matches that.</li>
+            <li className="flex h-[30px] items-center px-2.5 font-sans text-[12.5px] text-app-muted">
+              no session matches &ldquo;{q.trim()}&rdquo;
+            </li>
           )}
           {list.map((s, i) => (
             <li
@@ -300,7 +334,7 @@ export function Picker({
               aria-selected={i === hi}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(s)}
-              className={`${css.option} flex h-[30px] cursor-default items-center gap-2.5 rounded-[6px] px-2.5`}
+              className={`${css.option} relative flex h-[30px] cursor-default items-center gap-2.5 rounded-[6px] px-2.5`}
             >
               <AgentGlyph agent={s.agent} className="size-3 text-app-muted" />
               <span className="truncate font-sans text-[13px] text-app-fg">{s.title}</span>
@@ -324,15 +358,18 @@ export function FakePointer({ x, y, on, clicks, jump }: PointerState) {
   return (
     <div
       aria-hidden
+      data-on={on}
       className={css.pointer}
       style={{
         transform: `translate3d(${x}px, ${y}px, 0)`,
-        opacity: on ? 1 : 0,
-        transition: jump ? "opacity 300ms ease" : undefined,
+        transition: jump ? "opacity 300ms var(--ease-wake)" : undefined,
       }}
     >
-      <span key={`p${clicks}`} className={`absolute inset-0 ${clicks ? css.press : ""}`}>
-        <span className={css.ring} />
+      {/* Arrives a little small and grows into place; leaves the same way. */}
+      <span className={`${css.pointerBody} absolute inset-0`}>
+        <span key={`p${clicks}`} className={`absolute inset-0 ${clicks ? css.press : ""}`}>
+          <span className={css.ring} />
+        </span>
       </span>
       {clicks > 0 && <span key={`r${clicks}`} className={css.ripple} />}
     </div>

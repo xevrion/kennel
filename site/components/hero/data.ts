@@ -20,6 +20,9 @@ export type TabDef = {
   wakesTo: Status;
   mb: number;
   session?: string;
+  /** For a tab that asks you something: how many lines it shows while it
+      waits. The lines after that are your answer and what it does next. */
+  waitAt?: number;
   lines: Line[];
 };
 
@@ -77,6 +80,7 @@ export const TABS: TabDef[] = [
     wakesTo: "running",
     mb: 288,
     session: "c7d2f8e1-5a4b-4c3d-8e9f-1a2b3c4d5e6f",
+    waitAt: 7,
     lines: [
       { k: "you", t: "rewrite the hero so it says what we do in one line" },
       { k: "agent", t: "Three options:" },
@@ -84,6 +88,12 @@ export const TABS: TabDef[] = [
       { k: "out", t: "2. Every agent session, in one window." },
       { k: "out", t: "3. Close it, reboot, crash. Your tabs come back." },
       { k: "agent", t: "Which one should I use?" },
+      { k: "prompt", t: "" },
+      // Your answer, and what it does with it.
+      { k: "you", t: "1" },
+      { k: "agent", t: "Going with 1." },
+      { k: "tool", t: "Update(app/page.tsx)" },
+      { k: "out", t: "Updated 1 line" },
       { k: "prompt", t: "" },
     ],
   },

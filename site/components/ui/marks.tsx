@@ -16,6 +16,9 @@ import { BRAILLE, useTick } from "@/lib/ticker";
 
 export type Status = "working" | "waiting" | "running" | "asleep";
 export type Agent = "claude" | "codex" | "shell";
+// Glyphs a preset carries in the app; pi's is drawn here too, so it sits on
+// the same 14 px box and stroke as the rest instead of being a typed letter.
+type Glyph = Agent | "pi";
 
 export const statusLabel: Record<Status, string> = {
   working: "working",
@@ -92,7 +95,7 @@ export function Braille({ active, className = "" }: { active: boolean; className
   );
 }
 
-export function AgentGlyph({ agent, className = "" }: { agent: Agent; className?: string }) {
+export function AgentGlyph({ agent, className = "" }: { agent: Glyph; className?: string }) {
   const common = {
     viewBox: "0 0 14 14",
     fill: "none",
@@ -111,6 +114,12 @@ export function AgentGlyph({ agent, className = "" }: { agent: Agent; className?
     return (
       <svg {...common} strokeLinejoin="round">
         <path d="M7 1.75 12.25 7 7 12.25 1.75 7z" />
+      </svg>
+    );
+  if (agent === "pi")
+    return (
+      <svg {...common} strokeLinecap="round">
+        <path d="M2.5 4h9M5.25 4v7M9 4v5.5c0 .9.5 1.5 1.5 1.5" />
       </svg>
     );
   return (

@@ -40,6 +40,10 @@
 .kt-tile:hover .kt-arc {
   animation: kt-turn 0.9s linear infinite;
 }
+/* On a touch screen: three turns, ending where it started. */
+.kt-tile[data-play] .kt-arc {
+  animation: kt-turn 0.9s linear 3;
+}
 @keyframes kt-turn {
   to {
     transform: rotate(360deg);
@@ -61,7 +65,7 @@
   background: var(--lamp);
   opacity: 0.35;
 }
-.kt-tile:hover .kt-cell-on {
+:is(.kt-tile:hover, .kt-tile[data-play]) .kt-cell-on {
   animation: kt-refill 420ms var(--ease-wake) both;
   animation-delay: calc(var(--i) * 32ms);
 }
@@ -128,7 +132,7 @@
 
 /* ---------- queue and worktree: a row arriving ---------- */
 
-.kt-tile:hover .kt-arrive {
+:is(.kt-tile:hover, .kt-tile[data-play]) .kt-arrive {
   animation: kt-arrive 360ms var(--ease-wake) both;
 }
 @keyframes kt-arrive {
@@ -137,7 +141,7 @@
     transform: translateY(6px);
   }
 }
-.kt-tile:hover .kt-slide {
+:is(.kt-tile:hover, .kt-tile[data-play]) .kt-slide {
   animation: kt-slide 380ms var(--ease-wake) both;
 }
 @keyframes kt-slide {
@@ -157,7 +161,7 @@
     opacity 140ms var(--ease-ui),
     transform 140ms var(--ease-ui);
 }
-.kt-tile:hover .kt-pop {
+:is(.kt-tile:hover, .kt-tile[data-play]) .kt-pop {
   opacity: 1;
   transform: none;
   transition-duration: 200ms;
@@ -177,11 +181,11 @@
     background-color var(--dur-hover) ease,
     box-shadow var(--dur-hover) ease;
 }
-.kt-tile:hover .kt-preset {
+:is(.kt-tile:hover, .kt-tile[data-play]) .kt-preset {
   color: var(--app-fg);
   transition-delay: calc(var(--i) * 40ms);
 }
-.kt-tile:hover .kt-preset-box {
+:is(.kt-tile:hover, .kt-tile[data-play]) .kt-preset-box {
   background: rgb(236 236 239 / 0.07);
   box-shadow: inset 0 0 0 1px rgb(236 236 239 / 0.16);
   transition-delay: calc(var(--i) * 40ms);
@@ -205,10 +209,10 @@
   transform-origin: left;
   transition: transform var(--dur-wake) var(--ease-ui);
 }
-.kt-tile:hover .kt-path {
+:is(.kt-tile:hover, .kt-tile[data-play]) .kt-path {
   color: var(--app-fg);
 }
-.kt-tile:hover .kt-path::after {
+:is(.kt-tile:hover, .kt-tile[data-play]) .kt-path::after {
   transform: none;
   transition-delay: 120ms;
 }
@@ -236,12 +240,34 @@
   transform: translateY(-3px);
   transition-delay: calc(var(--i) * 40ms);
 }
+/* On a touch screen each pane lifts and settles back, one after another. */
+.kt-tile[data-play] .kt-swatch {
+  animation: kt-lift 900ms both;
+  animation-delay: calc(200ms + var(--i) * 60ms);
+}
+@keyframes kt-lift {
+  0% {
+    transform: none;
+    animation-timing-function: var(--ease-wake);
+  }
+  30% {
+    transform: translateY(-3px);
+    animation-timing-function: var(--ease-sleep);
+  }
+  100% {
+    transform: none;
+  }
+}
 
 /* ---------- reduced motion: the same states, faded instead of moved ---------- */
 
 @media (prefers-reduced-motion: reduce) {
-  .kt-tile:hover .kt-arc {
+  .kt-tile:hover .kt-arc,
+  .kt-tile[data-play] .kt-arc {
     animation-duration: 2.4s;
+  }
+  .kt-tile[data-play] .kt-swatch {
+    animation: none;
   }
   .kt-typed .kt-ch {
     animation: none;
@@ -257,12 +283,12 @@
   .kt-typed .kt-after {
     animation: kt-fade 400ms ease 700ms both;
   }
-  .kt-tile:hover .kt-arrive,
-  .kt-tile:hover .kt-slide {
+  :is(.kt-tile:hover, .kt-tile[data-play]) .kt-arrive,
+  :is(.kt-tile:hover, .kt-tile[data-play]) .kt-slide {
     animation: kt-fade 240ms ease both;
   }
   .kt-pop,
-  .kt-tile:hover .kt-pop,
+  :is(.kt-tile:hover, .kt-tile[data-play]) .kt-pop,
   .kt-pointer,
   .kt-tile:hover .kt-pointer,
   .kt-tile:hover .kt-swatch {
