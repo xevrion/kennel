@@ -23,7 +23,10 @@ src/                 core library shared by both apps, plus the older TUI
   state.rs           tabs.json: load, save, folders, lock
   term.rs            alacritty_terminal wrapper and the OSC status reports
   git.rs             branches and worktrees
+  platform/          what differs between Linux, macOS and Windows, one file each
 desktop/             the desktop app (GPUI), where new features go
+  src/platform/      the same for the app: one folder per system, one file per concern
+  src/tray/          the tray icon; mod.rs picks the backend for the system
   src/app.rs         Kennel: tabs, folders, wake, sleep, close
   src/prefs.rs       desktop.json, the settings page's preferences
   src/keys.rs        every key you can change: ids, defaults per system, labels
@@ -82,12 +85,12 @@ scripts/check-macos.sh                     # cargo check for aarch64-apple-darwi
 scripts/check-macos.sh clippy              # clippy for macOS, -D warnings
 ```
 
-Until the Windows and macOS platform code lands, both stop at the
-`compile_error!` stub in `src/platform/windows.rs` or `src/platform/macos.rs`
-(Windows clippy also flags a unix-only test in `src/launch.rs`). Every
-dependency, GPUI's Windows and macOS crates included, compiles before that.
-kennel-desktop's own stubs in `desktop/src/platform` come next, once the
-core library compiles.
+All four pass, and all four have to keep passing. The port is not finished:
+where `desktop/src/platform/macos` and `windows` have no real code yet they
+fall back to the plainest honest thing (no memory figure, no notification,
+no tray, no doorbell, no keeping the machine awake), each marked with the
+port task that fills it, listed in `desktop/src/platform/mod.rs`. The TUI
+does not run on Windows; `kennel` there says so and exits.
 
 - **Windows** builds are real executables for a Windows PC: `cargo xwin`
   with the `wintest` profile (root `Cargo.toml`), which is for testing only.
@@ -113,6 +116,14 @@ core library compiles.
 - **Never lose a user's data.** New fields in `tabs.json` and `desktop.json`
   are optional with defaults, and a file written by an older kennel loads
   unchanged. Closing a tab never deletes a transcript.
+- **Keep systems apart in the platform modules.** Anything that differs
+  between Linux, macOS and Windows lives in `src/platform/` (shared with the
+  TUI) or `desktop/src/platform/`, behind an item every system provides with
+  the same signature. No `cfg(target_os)`, `cfg(windows)` or `cfg(unix)`
+  anywhere else, except the tray backend choice in `desktop/src/tray/mod.rs`.
+  A rule only one system follows but that is plain logic (PATHEXT, the file
+  names Windows refuses) is a function in `mod.rs` that takes its inputs as
+  arguments, so the Linux tests cover it.
 - **Test against a throwaway state folder.** Set `KENNEL_STATE_DIR` (and a
   fake `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` for anything that scans
   sessions). Never run tests against a real user's tabs.

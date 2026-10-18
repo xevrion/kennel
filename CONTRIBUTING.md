@@ -40,11 +40,15 @@ folder: `KENNEL_STATE_DIR=/tmp/kennel-test cargo run`.
 
 ### Windows and macOS
 
-kennel is being ported to Windows and macOS. Until that lands, builds for
-both stop at the `compile_error!` stubs in `src/platform` (and then in
-`desktop/src/platform`). The scripts below already work from a Linux machine
-up to that point, and keep everything they write under `~/.cache`
-(`KENNEL_WINDOWS_DIR` and `KENNEL_MACOS_CHECK_DIR` move it elsewhere):
+kennel is being ported to Windows and macOS. Both already build from a
+Linux machine with the scripts below, but much of what makes kennel useful
+there is still to come: memory figures, notifications, the tray, a second
+launch finding the first, and more (the table in
+`desktop/src/platform/mod.rs` says what each system has). Code that differs
+between systems goes in `src/platform` or `desktop/src/platform`, never
+behind a `cfg` anywhere else. The scripts keep everything they write under
+`~/.cache` (`KENNEL_WINDOWS_DIR` and `KENNEL_MACOS_CHECK_DIR` move it
+elsewhere):
 
 - **Windows:** `desktop/packaging/windows/build.sh` cross-compiles
   `kennel-desktop.exe` with [cargo-xwin](https://github.com/rust-cross/cargo-xwin)
