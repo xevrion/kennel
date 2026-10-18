@@ -18,7 +18,7 @@
 //! | notify: desktop notifications | the freedesktop server on the session bus | none yet (3e) | none yet (3e) |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
 //! | window: how the window opens | server-side decorations, `app_id` kennel | the native title bar (3d) | the native title bar (3d) |
-//! | power: staying awake while agents work, hearing the machine wake | logind | not yet | not yet |
+//! | power: staying awake while agents work, hearing the machine wake | logind | not yet (3b: an IOKit power assertion) | not yet (3b: `SetThreadExecutionState`) |
 //! | time: the local wall clock | the C library | the C library | the C runtime |
 //! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` | `System::Mac` | `System::Windows` |
 //!

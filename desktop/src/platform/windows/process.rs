@@ -64,8 +64,9 @@ pub fn exe_path() -> Option<PathBuf> {
     env::current_exe().ok()
 }
 
-// 3b: another process's folder is in its PEB, which only a debugger API
-// reads.
+// 3b: NtQueryInformationProcess and ReadProcessMemory of the PEB's
+// CurrentDirectory, which needs only PROCESS_QUERY_INFORMATION and
+// PROCESS_VM_READ on a process of the same user.
 pub fn cwd(_: u32) -> Option<PathBuf> {
     None
 }

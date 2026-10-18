@@ -1,7 +1,7 @@
-//! Sleep. Not written for Windows yet, and no port task has it so far:
-//! SetThreadExecutionState would keep the machine awake, and a
-//! power-broadcast message say when it woke. Until then kennel says once that
-//! it can't keep the machine awake, and a timer counts only time awake.
+//! Sleep. Not written for Windows yet; 3b, which has processes and the
+//! machine, writes it: SetThreadExecutionState keeps the machine awake, and
+//! a power-broadcast message says when it woke. Until then kennel says once
+//! that it can't keep the machine awake, and a timer counts only time awake.
 
 use std::io;
 

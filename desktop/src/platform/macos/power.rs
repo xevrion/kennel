@@ -1,7 +1,8 @@
-//! Sleep. Not written for macOS yet, and no port task has it so far: an IOKit
-//! power assertion would keep the machine awake, and NSWorkspace's
-//! didWakeNotification say when it woke. Until then kennel says once that it
-//! can't keep the machine awake, and a timer counts only time awake.
+//! Sleep. Not written for macOS yet; 3b, which has processes and the
+//! machine, writes it: an IOKit power assertion keeps the machine awake, and
+//! NSWorkspace's didWakeNotification says when it woke. Until then kennel
+//! says once that it can't keep the machine awake, and a timer counts only
+//! time awake.
 
 use std::io;
 
