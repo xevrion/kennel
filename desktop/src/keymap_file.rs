@@ -241,7 +241,10 @@ fn check(key: &Key, id: &str, entry: &Entry, system: System) -> Result<Option<St
     let spelling = key.spelling();
     let in_terminal = entry.in_terminal();
     let modified = key.ctrl || key.alt || key.cmd;
-    if entry.takes_typing() && !modified && !key.is_function_key() && key.name != "insert" {
+    // Shift+insert pastes in terminals, as kennel's own paste does; insert
+    // alone is vim's, mc's and the text fields'.
+    let insert = key.name == "insert" && (key.shift || key.ctrl);
+    if entry.takes_typing() && !modified && !key.is_function_key() && !insert {
         let held = match system {
             System::Mac => "cmd, ctrl or option",
             System::Linux | System::Windows => "ctrl or alt",
@@ -315,11 +318,14 @@ fn reserved(key: &Key, spelling: &str, system: System) -> Option<&'static str> {
     }
 }
 
-// Who already uses a key in a tab: claude and codex, and the line editor
-// of your shell.
+// Who already uses a key in a tab: claude and codex, the line editor of
+// your shell, and full-screen programs.
 fn used_in_tabs(key: &Key) -> Option<&'static str> {
     let only_ctrl = key.ctrl && !key.alt && !key.shift && !key.cmd;
     let only_alt = key.alt && !key.ctrl && !key.shift && !key.cmd;
+    if key.is_function_key() && !key.ctrl && !key.alt && !key.cmd {
+        return Some("htop, mc and other full-screen programs use it");
+    }
     let letter = key.name.len() == 1 && key.name.chars().all(|c| c.is_ascii_lowercase());
     if only_ctrl {
         return match key.name.as_str() {
@@ -536,10 +542,26 @@ mod tests {
         let (keys, problems) = read(r#"{"keys": {"wake-tab": ["enter", "w"]}}"#, System::Linux);
         assert_eq!(keys_of(&keys, "wake-tab", System::Linux), ["enter", "w"]);
         assert!(problems.is_empty());
-        let (_, problems) = read(
-            r#"{"keys": {"paste": ["shift+insert", "f6"]}}"#,
-            System::Linux,
+    }
+
+    #[test]
+    fn insert_needs_shift_and_function_keys_come_with_a_warning() {
+        let linux = System::Linux;
+        let (keys, problems) = read(r#"{"keys": {"paste": ["shift+insert", "f6"]}}"#, linux);
+        assert_eq!(keys_of(&keys, "paste", linux), ["shift+insert", "f6"]);
+        assert!(errors(&problems).is_empty());
+        assert_eq!(
+            problems,
+            [Problem::warning(
+                "kennel takes f6 from every tab. htop, mc and other full-screen programs use it"
+                    .into()
+            )]
         );
+        // Insert alone is vim's and the text fields'.
+        let (_, problems) = read(r#"{"keys": {"new-tab": "insert"}}"#, linux);
+        assert_eq!(errors(&problems).len(), 1);
+        // With ctrl, a function key is free.
+        let (_, problems) = read(r#"{"keys": {"new-tab": "ctrl+f6"}}"#, linux);
         assert!(problems.is_empty());
     }
 
