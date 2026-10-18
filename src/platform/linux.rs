@@ -5,8 +5,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 pub use super::unix::{
-    BACKSLASH_ESCAPES, NO_TUI, SEPARATORS, canonical, file_name, find_program, hide_console,
-    is_program, names_a_path, private, stdin_ready,
+    BACKSLASH_ESCAPES, NO_TUI, SEPARATORS, canonical, file_name, find_program, find_program_on,
+    hide_console, is_program, names_a_path, private, stdin_ready,
 };
 #[cfg(test)]
 pub use super::unix::{is_private, symlink_dir};
@@ -57,6 +57,11 @@ mod tests {
         fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(is_program(&file));
         assert!(!is_program(tmp.path()));
+        // Only on the PATH it is given.
+        let path = tmp.path().as_os_str();
+        assert_eq!(find_program_on("script", Some(path)), Some(file));
+        assert_eq!(find_program_on("script", None), None);
+        assert_eq!(find_program_on("sh", Some(path)), None);
     }
 
     #[test]

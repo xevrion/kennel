@@ -6,7 +6,7 @@
 //! Windows.
 
 use std::env;
-use std::ffi::{OsString, c_void};
+use std::ffi::{OsStr, OsString, c_void};
 use std::io;
 use std::mem;
 use std::ops::{Deref, DerefMut};
@@ -240,15 +240,18 @@ pub fn exe_path() -> Option<PathBuf> {
 
 // A tab's programs.
 
-// kennel's own PATH, searched by PATHEXT so npm's extension-less shim is
-// never picked (see pty.rs). A folder that sets its own PATH for its tabs
-// keeps portable-pty's search of it, which can still pick the shim.
+// The PATH the tab's program will see, its own when its variables set one
+// (a folder's settings, or the status line putting kennel's folder first),
+// else kennel's, searched by PATHEXT so npm's extension-less shim is never
+// picked (see pty.rs).
 pub fn program_path(program: &str, env: &[(String, String)]) -> Option<PathBuf> {
-    let own_path = env.iter().any(|(key, _)| key.eq_ignore_ascii_case("PATH"));
-    if own_path || kennel::platform::names_a_path(program) {
+    if kennel::platform::names_a_path(program) {
         return None;
     }
-    kennel::platform::find_program(program)
+    match tree::windows_tab_path(env) {
+        Some(path) => kennel::platform::find_program_on(program, Some(OsStr::new(path))),
+        None => kennel::platform::find_program(program),
+    }
 }
 
 // The tab's job object, which ends everything in it when the tab's `Tree`

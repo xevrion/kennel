@@ -29,8 +29,8 @@
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;
 
-// Process trees and the busy rules, as plain logic every system's memory
-// and process files share.
+// Process trees, the busy rules and which PATH a tab's program is found on,
+// as plain logic every system's memory and process files share.
 mod tree;
 
 #[cfg(target_os = "linux")]

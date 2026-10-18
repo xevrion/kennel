@@ -41,7 +41,8 @@ impl Pty {
         // On Windows portable-pty's own lookup tries the bare name in each
         // PATH folder before PATHEXT, so it finds npm's extension-less
         // `claude` shim first, which CreateProcess can't start; there the
-        // platform hands over the full path of `claude.cmd` instead.
+        // platform hands over the full path of `claude.cmd` instead, found
+        // on the PATH the tab will see.
         let mut command = launch.command();
         let program = process::program_path(&launch.program, &launch.env);
         if let Some(program) = &program {

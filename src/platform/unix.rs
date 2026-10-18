@@ -3,6 +3,7 @@
 //! terminal.
 
 use std::env;
+use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -20,10 +21,14 @@ pub fn names_a_path(program: &str) -> bool {
 }
 
 pub fn find_program(name: &str) -> Option<PathBuf> {
+    find_program_on(name, env::var_os("PATH").as_deref())
+}
+
+pub fn find_program_on(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
     if names_a_path(name) {
         return None;
     }
-    super::search_path(&[name], env::var_os("PATH").as_deref(), is_program)
+    super::search_path(&[name], path, is_program)
 }
 
 // A file someone may execute. Whether this user may is for exec to say; a

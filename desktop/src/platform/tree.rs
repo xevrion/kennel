@@ -233,6 +233,17 @@ pub fn windows_busy(
     })
 }
 
+// The PATH a tab's program is looked up on: the tab's own when its variables
+// set one, else None for kennel's. Windows reads `Path` and `PATH` as one
+// variable, and the last one set is what the program gets.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn windows_tab_path(env: &[(String, String)]) -> Option<&str> {
+    env.iter()
+        .rev()
+        .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
+        .map(|(_, path)| path.as_str())
+}
+
 // The root and its descendants by the parent ids in a snapshot, for a tab
 // whose program could not be put in a job. Windows hands an exited
 // process's id to the next process that starts, and its children keep
@@ -442,6 +453,27 @@ mod tests {
         let n = names(&[(30, "claude.exe"), (31, "pwsh.exe")]);
         assert_eq!(windows_busy(false, 30, &[30], &n), Some(false));
         assert_eq!(windows_busy(false, 30, &[30, 31], &n), Some(true));
+    }
+
+    #[test]
+    fn a_windows_tab_finds_its_program_on_its_own_path() {
+        let vars = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs
+                .iter()
+                .map(|&(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        assert_eq!(windows_tab_path(&vars(&[])), None);
+        assert_eq!(windows_tab_path(&vars(&[("PATHEXT", ".EXE")])), None);
+        assert_eq!(
+            windows_tab_path(&vars(&[("Path", r"C:\a"), ("TERM", "x")])),
+            Some(r"C:\a")
+        );
+        // The last one set wins, in any case.
+        assert_eq!(
+            windows_tab_path(&vars(&[("PATH", r"C:\a"), ("path", r"C:\kennel;C:\a")])),
+            Some(r"C:\kennel;C:\a")
+        );
     }
 
     #[test]

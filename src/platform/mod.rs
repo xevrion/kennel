@@ -63,7 +63,8 @@ pub use imp::default_shell;
 // checked with `is_program` as it is, and only a bare name is looked up on
 // PATH by `find_program`, the way the system would when it starts it.
 // `find_program` never searches for a path and returns None for one.
-pub use imp::{find_program, is_program, names_a_path};
+// `find_program_on` searches another PATH the same way, a tab's own say.
+pub use imp::{find_program, find_program_on, is_program, names_a_path};
 
 // Variables from the terminal kennel was started in that must not reach a
 // tab, on top of the ones every system shares (see launch.rs).

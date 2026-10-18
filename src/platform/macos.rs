@@ -7,8 +7,8 @@ use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 
 pub use super::unix::{
-    BACKSLASH_ESCAPES, NO_TUI, SEPARATORS, canonical, file_name, find_program, hide_console,
-    is_program, names_a_path, private, stdin_ready,
+    BACKSLASH_ESCAPES, NO_TUI, SEPARATORS, canonical, file_name, find_program, find_program_on,
+    hide_console, is_program, names_a_path, private, stdin_ready,
 };
 #[cfg(test)]
 pub use super::unix::{is_private, symlink_dir};
