@@ -88,12 +88,21 @@ scripts/check-macos.sh clippy              # clippy for macOS, -D warnings
 All four pass, and all four have to keep passing. The port is not finished:
 where `desktop/src/platform/macos` and `windows` have no real code yet they
 fall back to the plainest honest thing (no memory figure, no notification,
-no tray, no doorbell, no keeping the machine awake), each marked with the
-port task that fills it, listed in `desktop/src/platform/mod.rs`. With
-neither a doorbell nor a tray nothing could bring a closed window back, so
-on Windows for now closing the window with agents running asks to quit
-(`Workspace::keeps_running`). The TUI does not run on Windows; `kennel`
-there says so and exits.
+no tray, no keeping the machine awake), each marked with the port task
+that fills it, listed in `desktop/src/platform/mod.rs`. The doorbell works
+everywhere (a named pipe on Windows), so closing the window with agents
+running leaves them running; only a kennel whose doorbell could not open
+and that has no tray asks to quit instead (`Workspace::keeps_running`).
+The TUI does not run on Windows; `kennel` there says so and exits.
+
+`kennel-desktop.exe` is a GUI program with no console window of its own:
+the forms that print and exit (`open` to a running kennel, `quit`,
+`--help`) borrow the terminal's console (`platform::console`), and the app
+that goes on running never does. On Windows a claude tab names the status
+line bridge as `kennel-desktop statusline` with kennel's folder first on
+its PATH, and passes `--settings` as a file in the state folder's
+`statusline/`, since Git Bash and PowerShell, which claude runs status
+lines with there, can't share a quoted path.
 
 - **Windows** builds are real executables for a Windows PC: `cargo xwin`
   with the `wintest` profile (root `Cargo.toml`), which is for testing only.
