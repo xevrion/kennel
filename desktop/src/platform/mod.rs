@@ -173,7 +173,7 @@ pub enum Bridge {
     // The binary's full path, quoted for sh, with the settings inline on
     // claude's command line: claude runs the command with sh.
     Quoted,
-    // The binary's bare name, with its folder first on the tab's PATH, and
+    // The binary's bare name, with its folder on the tab's PATH, and
     // the settings in a file. Claude on Windows runs the command with Git
     // Bash, which eats a path's backslashes, or else PowerShell, which reads
     // a quoted path as a string and not a command; a bare name works in both.
@@ -330,6 +330,26 @@ pub(crate) fn windows_program(
     found
 }
 
+// Where one of the command line's outputs goes on Windows, by its handle's
+// file type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) enum Output {
+    File,
+    Pipe,
+    // No handle, a console, or anything else.
+    Other,
+}
+
+// Which of stdout and stderr the command line points at the parent's
+// console: each one a shell didn't redirect to a file or a pipe. A GUI
+// program started from a console gets no handle for those, or a console
+// handle it can't write to until it attaches.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn to_console(outputs: [Output; 2]) -> [bool; 2] {
+    outputs.map(|output| !matches!(output, Output::File | Output::Pipe))
+}
+
 // What the systems' implementations hand back, the same on every system.
 // procs.rs and notify.rs re-export them for the rest of the app.
 
@@ -450,6 +470,16 @@ mod tests {
         let edge = PathBuf::from(format!("/{}", "a".repeat(103 - "/desktop.sock".len() - 1)));
         assert_eq!(edge.join("desktop.sock").as_os_str().len(), 103);
         assert_eq!(mac_socket(&edge, Some(tmp), 1), edge.join("desktop.sock"));
+    }
+
+    #[test]
+    fn only_what_a_shell_did_not_redirect_goes_to_the_console() {
+        use Output::{File, Other, Pipe};
+        assert_eq!(to_console([Other, Other]), [true, true]);
+        // `2> err.txt`: the help still reaches the terminal.
+        assert_eq!(to_console([Other, File]), [true, false]);
+        assert_eq!(to_console([Pipe, Other]), [false, true]);
+        assert_eq!(to_console([File, Pipe]), [false, false]);
     }
 
     #[test]

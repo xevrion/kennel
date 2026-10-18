@@ -5,38 +5,81 @@
 //! runs in Git Bash or PowerShell, as claude runs it.
 
 use std::env;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::ptr;
 use std::sync::Once;
-use std::sync::atomic::{AtomicU32, Ordering};
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType,
+    OPEN_EXISTING,
+};
 use windows_sys::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
-    SetConsoleCtrlHandler,
+    SetStdHandle,
 };
-use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
-use windows_sys::core::BOOL;
 
 use super::process::Group;
-use crate::platform::Bridge;
+use crate::platform::{Bridge, Output};
 
-// Only when neither output has somewhere to go already: a shell that
-// redirects it (`kennel-desktop --help > help.txt`, or Git Bash's pipes)
-// has handed its own handles over, and those stay. A shell does not wait for
-// a GUI program, so the lines land after its next prompt.
+// Each output a shell redirected (`kennel-desktop --help > help.txt`, `2>`,
+// or Git Bash's pipes) stays where it goes; the others, which have nowhere
+// to go or are a console this program isn't attached to, go to the parent's
+// console (platform::to_console). A shell does not wait for a GUI program,
+// so the lines land after its next prompt.
 pub fn attach_parent_console() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let none = |handle: HANDLE| handle.is_null() || handle as isize == -1;
-        // SAFETY: GetStdHandle only reads this process's standard handles,
-        // and AttachConsole fails harmlessly when there is no parent console.
-        unsafe {
-            if none(GetStdHandle(STD_OUTPUT_HANDLE)) && none(GetStdHandle(STD_ERROR_HANDLE)) {
-                AttachConsole(ATTACH_PARENT_PROCESS);
+        let streams = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
+        // SAFETY: only reads this process's standard handles.
+        let outputs = streams.map(|stream| output(unsafe { GetStdHandle(stream) }));
+        let reopen = crate::platform::to_console(outputs);
+        if !reopen.contains(&true) {
+            return;
+        }
+        // SAFETY: fails harmlessly when there is no parent console.
+        if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } == 0 {
+            return;
+        }
+        let name: Vec<u16> = "CONOUT$".encode_utf16().chain(iter::once(0)).collect();
+        // SAFETY: `name` ends in a NUL. The handle is kept open for as long
+        // as the program runs, as standard handles are.
+        let console = unsafe {
+            CreateFileW(
+                name.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                ptr::null(),
+                OPEN_EXISTING,
+                0,
+                ptr::null_mut(),
+            )
+        };
+        if console == INVALID_HANDLE_VALUE {
+            return;
+        }
+        for (stream, reopen) in streams.into_iter().zip(reopen) {
+            if reopen {
+                // SAFETY: sets this process's standard handle, which std
+                // looks up on every write.
+                unsafe { SetStdHandle(stream, console) };
             }
         }
     });
+}
+
+fn output(handle: HANDLE) -> Output {
+    if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+        return Output::Other;
+    }
+    // SAFETY: only asks what kind of file the handle is.
+    match unsafe { GetFileType(handle) } {
+        FILE_TYPE_DISK => Output::File,
+        FILE_TYPE_PIPE => Output::Pipe,
+        _ => Output::Other,
+    }
 }
 
 pub const BRIDGE: Bridge = Bridge::ByName;
@@ -76,32 +119,10 @@ pub fn status_line_command(line: &str) -> Command {
     command
 }
 
-// The child stop_on_cancel names, once there is one.
-static CHILD: AtomicU32 = AtomicU32::new(0);
+// Nothing to hear: claude ends a status line run with TerminateProcess,
+// which no handler sees, and the bridge is a GUI program that never has a
+// console, so no ctrl+c or console close reaches it either. Your status
+// line goes with the bridge once 3b's job object (kill on close) holds it.
+pub fn exit_on_cancel() {}
 
-// Runs on a thread of its own that Windows starts for the console event.
-unsafe extern "system" fn cancelled(_: u32) -> BOOL {
-    let child = CHILD.load(Ordering::Relaxed);
-    if child != 0 {
-        // SAFETY: the handle is checked before use and closed after.
-        unsafe {
-            let process = OpenProcess(PROCESS_TERMINATE, 0, child);
-            if !process.is_null() {
-                TerminateProcess(process, 1);
-                CloseHandle(process);
-            }
-        }
-    }
-    std::process::exit(0)
-}
-
-// Claude ends a status line run with TerminateProcess, which no handler
-// hears; this covers ctrl+c and a closed console, when the bridge has one.
-pub fn exit_on_cancel() {
-    // SAFETY: registers a handler that lives as long as the program.
-    unsafe { SetConsoleCtrlHandler(Some(cancelled), 1) };
-}
-
-pub fn stop_on_cancel(group: &Group) {
-    CHILD.store(group.id(), Ordering::Relaxed);
-}
+pub fn stop_on_cancel(_: &Group) {}

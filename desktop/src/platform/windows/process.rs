@@ -40,8 +40,8 @@ pub fn stop_group(group: &mut Group, _: Duration) {
     let _ = group.child.wait();
 }
 
-// Your status line runs in Git Bash or PowerShell, as claude runs it, and a
-// console event stops it (console.rs).
+// Your status line runs in Git Bash or PowerShell, as claude runs it
+// (console.rs).
 pub use super::console::{exit_on_cancel, status_line_command, stop_on_cancel};
 
 pub fn exe_path() -> Option<PathBuf> {
