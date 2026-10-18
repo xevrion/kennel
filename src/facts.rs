@@ -1,0 +1,789 @@
+use std::cmp::Reverse;
+use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use memchr::memmem::Finder;
+use serde::Deserialize;
+use serde::de::{self, Deserializer, SeqAccess, Visitor};
+use serde_json::Value;
+
+use crate::provider::Provider;
+use crate::search::Texts;
+use crate::sessions::typed;
+use crate::text::parse_iso;
+
+// What one session did, for the session library: how long it went on, what
+// you asked first, its last few messages, the files it changed and the
+// commands it ran. Read from the transcript when the library asks for it;
+// the caller keeps it in memory, and nothing is ever written.
+
+// Past this, only a transcript's head (for the first prompt) and its last
+// this much are read: nearly all of a huge one is tool output, and the end
+// is what you remember.
+const FILE_CAP: u64 = 256 * 1024 * 1024;
+const HEAD_CAP: u64 = 2 * 1024 * 1024;
+// Messages kept from the end, and how much of each.
+pub const LAST: usize = 6;
+const CHARS: usize = 600;
+const FIRST_CHARS: usize = 1200;
+const COMMAND_CHARS: usize = 240;
+// Different files and commands kept at most, for a session that ran
+// thousands of them.
+const KEEP: usize = 500;
+// A longer quiet stretch between two records is a break, not work.
+const BREAK: i64 = 15 * 60;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Facts {
+    // The first thing you typed.
+    pub first: Option<String>,
+    // How many prompts you typed.
+    pub turns: usize,
+    // The last few messages, yours and the agent's, oldest first. Text
+    // only: tool calls, their output and thinking are left out.
+    pub last: Vec<Said>,
+    // The files its edits touched, the most edited first.
+    pub files: Vec<Count>,
+    // The commands it ran, the latest first.
+    pub commands: Vec<Count>,
+    // The first and last record's time, as unix seconds.
+    pub started: Option<i64>,
+    pub ended: Option<i64>,
+    // Seconds between records, leaving out breaks: about how long it was
+    // worked on.
+    pub active: u64,
+    // The transcript was too big to read whole: what is counted comes from
+    // its end.
+    pub partial: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub user: bool,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Count {
+    pub what: String,
+    pub times: usize,
+}
+
+// None when `stop` was set first, so a half read session never passes for
+// a whole one.
+pub fn read(provider: Provider, path: &Path, stop: &AtomicBool) -> Option<Facts> {
+    read_capped(provider, path, stop, FILE_CAP)
+}
+
+fn read_capped(provider: Provider, path: &Path, stop: &AtomicBool, cap: u64) -> Option<Facts> {
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let mut reader = Reader::new(provider);
+    if len > cap {
+        reader.facts.partial = true;
+        let head = BufReader::new(file.by_ref().take(HEAD_CAP.min(cap)));
+        if !reader.feed(head, stop, true) {
+            return None;
+        }
+        // One byte early, so a line that starts right at the cut is kept.
+        file.seek(SeekFrom::Start(len - cap - 1)).ok()?;
+        let mut tail = BufReader::with_capacity(256 * 1024, file.take(cap + 1));
+        tail.read_until(b'\n', &mut Vec::new()).ok()?;
+        if !reader.feed(tail, stop, false) {
+            return None;
+        }
+    } else if !reader.feed(BufReader::with_capacity(256 * 1024, file), stop, false) {
+        return None;
+    }
+    Some(reader.finish())
+}
+
+struct Reader {
+    provider: Provider,
+    facts: Facts,
+    last: VecDeque<Said>,
+    files: Tally,
+    commands: Tally,
+    // The latest record's time so far, which the next one's gap is
+    // measured from.
+    latest: Option<i64>,
+    find: Finders,
+}
+
+// Most lines are tool output; these pick out the few worth parsing.
+struct Finders {
+    stamp: Finder<'static>,
+    user: Finder<'static>,
+    assistant: Finder<'static>,
+    tool_result: Finder<'static>,
+    text: Finder<'static>,
+    user_message: Finder<'static>,
+    agent_message: Finder<'static>,
+    calls: [Finder<'static>; 3],
+}
+
+const STAMP: &[u8] = br#""timestamp":""#;
+
+impl Reader {
+    fn new(provider: Provider) -> Reader {
+        Reader {
+            provider,
+            facts: Facts::default(),
+            last: VecDeque::new(),
+            files: Tally::default(),
+            commands: Tally::default(),
+            latest: None,
+            find: Finders {
+                stamp: Finder::new(STAMP),
+                user: Finder::new(br#""type":"user""#),
+                assistant: Finder::new(br#""type":"assistant""#),
+                tool_result: Finder::new(br#""tool_result""#),
+                text: Finder::new(br#""type":"text""#),
+                user_message: Finder::new(br#""user_message""#),
+                agent_message: Finder::new(br#""agent_message""#),
+                calls: [
+                    Finder::new(br#""function_call""#),
+                    Finder::new(br#""custom_tool_call""#),
+                    Finder::new(br#""local_shell_call""#),
+                ],
+            },
+        }
+    }
+
+    // False when stopped part way. The head of a big file is read only up
+    // to its first prompt.
+    fn feed(&mut self, mut lines: impl BufRead, stop: &AtomicBool, head: bool) -> bool {
+        let mut line = Vec::new();
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return false;
+            }
+            line.clear();
+            if lines.read_until(b'\n', &mut line).unwrap_or(0) == 0 {
+                return true;
+            }
+            if let Some(at) = self.stamp(&line) {
+                self.time(at, head);
+            }
+            match self.provider {
+                Provider::Claude => self.claude(&line, head),
+                Provider::Codex => self.codex(&line, head),
+                Provider::Shell => {}
+            }
+            if head && self.facts.first.is_some() {
+                return true;
+            }
+        }
+    }
+
+    // The record's own time. Claude and Codex both write it compact, and a
+    // timestamp inside a string (a tool's output) has its quotes escaped,
+    // so it never matches.
+    fn stamp(&self, line: &[u8]) -> Option<i64> {
+        let at = self.find.stamp.find(line)? + STAMP.len();
+        let rest = &line[at..];
+        let end = memchr::memchr(b'"', rest)?;
+        parse_iso(std::str::from_utf8(&rest[..end]).ok()?)
+    }
+
+    fn time(&mut self, at: i64, head: bool) {
+        let facts = &mut self.facts;
+        facts.started = Some(facts.started.map_or(at, |s| s.min(at)));
+        if head {
+            return;
+        }
+        facts.ended = Some(facts.ended.map_or(at, |e| e.max(at)));
+        if let Some(latest) = self.latest {
+            let gap = at - latest;
+            if gap > 0 && gap <= BREAK {
+                facts.active += gap as u64;
+            }
+        }
+        self.latest = Some(self.latest.map_or(at, |l| l.max(at)));
+    }
+
+    fn said(&mut self, user: bool, text: &str, head: bool) {
+        if user && self.facts.first.is_none() {
+            self.facts.first = Some(clip(text, FIRST_CHARS)).filter(|t| !t.is_empty());
+        }
+        if head {
+            return;
+        }
+        let text = clip(text, CHARS);
+        if text.is_empty() {
+            return;
+        }
+        if user {
+            self.facts.turns += 1;
+        }
+        self.last.push_back(Said { user, text });
+        if self.last.len() > LAST {
+            self.last.pop_front();
+        }
+    }
+
+    fn claude(&mut self, line: &[u8], head: bool) {
+        if self.find.user.find(line).is_some() {
+            // A tool's output comes back as a user message with nothing you
+            // typed in it.
+            if self.find.tool_result.find(line).is_some() && self.find.text.find(line).is_none() {
+                return;
+            }
+            let Ok(r) = serde_json::from_slice::<ClaudeUser>(line) else {
+                return;
+            };
+            if r.kind.as_deref() != Some("user")
+                || r.is_meta
+                || r.is_sidechain
+                || r.is_compact_summary
+            {
+                return;
+            }
+            let Some(Texts(parts)) = r.message.and_then(|m| m.content) else {
+                return;
+            };
+            let typed: Vec<String> = parts.iter().filter_map(|p| typed(p)).collect();
+            self.said(true, &typed.join(" "), head);
+        } else if !head && self.find.assistant.find(line).is_some() {
+            let Ok(r) = serde_json::from_slice::<ClaudeAssistant>(line) else {
+                return;
+            };
+            if r.kind.as_deref() != Some("assistant") || r.is_sidechain {
+                return;
+            }
+            let Some(Parts(parts)) = r.message.and_then(|m| m.content) else {
+                return;
+            };
+            let mut text = Vec::new();
+            for part in parts {
+                match part.kind.as_deref() {
+                    Some("text") => text.extend(part.text),
+                    Some("tool_use") => self.claude_tool(part.name.as_deref(), part.input),
+                    _ => {}
+                }
+            }
+            self.said(false, &text.join(" "), head);
+        }
+    }
+
+    fn claude_tool(&mut self, name: Option<&str>, input: Option<Value>) {
+        let Some(input) = input else {
+            return;
+        };
+        let field = |key: &str| input.get(key).and_then(Value::as_str);
+        match name {
+            Some("Edit" | "MultiEdit" | "Write") => {
+                if let Some(path) = field("file_path") {
+                    self.files.add(path);
+                }
+            }
+            Some("NotebookEdit") => {
+                if let Some(path) = field("notebook_path") {
+                    self.files.add(path);
+                }
+            }
+            Some("Bash") => {
+                if let Some(command) = field("command") {
+                    self.commands.add(&clip(command, COMMAND_CHARS));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Codex writes each message twice; its events hold just what you typed
+    // and what it answered. Tool calls are response items.
+    fn codex(&mut self, line: &[u8], head: bool) {
+        if self.find.user_message.find(line).is_some()
+            || self.find.agent_message.find(line).is_some()
+        {
+            let Ok(r) = serde_json::from_slice::<CodexLine>(line) else {
+                return;
+            };
+            if r.kind != "event_msg" {
+                return;
+            }
+            let user = match r.payload.kind.as_deref() {
+                Some("user_message") => true,
+                Some("agent_message") => false,
+                _ => return,
+            };
+            if let Some(message) = r.payload.message {
+                self.said(user, &message, head);
+            }
+        } else if !head && self.find.calls.iter().any(|f| f.find(line).is_some()) {
+            let Ok(r) = serde_json::from_slice::<CodexLine>(line) else {
+                return;
+            };
+            if r.kind == "response_item" {
+                self.codex_call(r.payload);
+            }
+        }
+    }
+
+    fn codex_call(&mut self, call: CodexPayload) {
+        let name = call.name.as_deref().unwrap_or("");
+        match call.kind.as_deref() {
+            Some("custom_tool_call") if name == "apply_patch" => {
+                if let Some(patch) = call.input {
+                    self.patch(&patch);
+                }
+            }
+            Some("function_call") => {
+                let Some(args) = call
+                    .arguments
+                    .and_then(|a| serde_json::from_str::<CodexArgs>(&a).ok())
+                else {
+                    return;
+                };
+                if name == "apply_patch" {
+                    if let Some(patch) = args.input {
+                        self.patch(&patch);
+                    }
+                    return;
+                }
+                match (args.command, args.cmd) {
+                    (Some(command), _) => self.codex_command(command),
+                    (None, Some(cmd)) => self.commands.add(&clip(&cmd, COMMAND_CHARS)),
+                    (None, None) => {}
+                }
+            }
+            Some("local_shell_call") => {
+                if let Some(command) = call.action.and_then(|a| a.get("command").cloned()) {
+                    self.codex_command(command);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // A command as Codex hands it to its shell: a list of words, or one
+    // string. A patch sent through the shell changes files instead.
+    fn codex_command(&mut self, command: Value) {
+        let words: Vec<String> = match command {
+            Value::String(text) => vec![text],
+            Value::Array(list) => list
+                .into_iter()
+                .filter_map(|w| w.as_str().map(String::from))
+                .collect(),
+            _ => return,
+        };
+        match words.as_slice() {
+            [tool, patch, ..] if tool == "apply_patch" => self.patch(patch),
+            [] => {}
+            words => self
+                .commands
+                .add(&clip(&command_line(words), COMMAND_CHARS)),
+        }
+    }
+
+    fn patch(&mut self, patch: &str) {
+        for line in patch.lines() {
+            let path = ["Add File: ", "Update File: ", "Delete File: ", "Move to: "]
+                .iter()
+                .find_map(|head| line.strip_prefix("*** ")?.strip_prefix(head));
+            if let Some(path) = path.map(str::trim).filter(|p| !p.is_empty()) {
+                self.files.add(path);
+            }
+        }
+    }
+
+    fn finish(mut self) -> Facts {
+        self.facts.last = self.last.into();
+        self.facts.files = self.files.most_first();
+        self.facts.commands = self.commands.latest_first();
+        self.facts
+    }
+}
+
+// `bash -lc 'cargo test'` is the command `cargo test`.
+fn command_line(words: &[String]) -> String {
+    match words {
+        [shell, flag, script]
+            if ["bash", "sh", "zsh", "/bin/bash", "/bin/sh", "/bin/zsh"]
+                .contains(&shell.as_str())
+                && (flag == "-lc" || flag == "-c") =>
+        {
+            script.clone()
+        }
+        _ => words.join(" "),
+    }
+}
+
+// Whitespace collapsed and at most `max` characters, with an ellipsis when
+// cut.
+fn clip(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    for (i, word) in text.split_whitespace().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(word);
+        if out.len() > max * 4 {
+            break;
+        }
+    }
+    if let Some((cut, _)) = out.char_indices().nth(max) {
+        out.truncate(cut);
+        out.truncate(out.trim_end().len());
+        out.push('…');
+    }
+    out
+}
+
+// How many times each thing came up, and when it last did.
+#[derive(Default)]
+struct Tally {
+    counts: HashMap<String, (usize, u64)>,
+    seen: u64,
+}
+
+impl Tally {
+    fn add(&mut self, what: &str) {
+        if what.is_empty() || (self.counts.len() >= KEEP && !self.counts.contains_key(what)) {
+            return;
+        }
+        self.seen += 1;
+        let entry = self.counts.entry(what.to_string()).or_default();
+        entry.0 += 1;
+        entry.1 = self.seen;
+    }
+
+    fn most_first(self) -> Vec<Count> {
+        let mut all: Vec<(String, (usize, u64))> = self.counts.into_iter().collect();
+        all.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(b.1.1.cmp(&a.1.1)));
+        counts(all)
+    }
+
+    fn latest_first(self) -> Vec<Count> {
+        let mut all: Vec<(String, (usize, u64))> = self.counts.into_iter().collect();
+        all.sort_by_key(|(_, (_, last))| Reverse(*last));
+        counts(all)
+    }
+}
+
+fn counts(all: Vec<(String, (usize, u64))>) -> Vec<Count> {
+    all.into_iter()
+        .map(|(what, (times, _))| Count { what, times })
+        .collect()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClaudeUser {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    #[serde(default)]
+    is_meta: bool,
+    #[serde(default)]
+    is_sidechain: bool,
+    #[serde(default)]
+    is_compact_summary: bool,
+    message: Option<UserMessage>,
+}
+
+#[derive(Deserialize)]
+struct UserMessage {
+    content: Option<Texts>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClaudeAssistant {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    #[serde(default)]
+    is_sidechain: bool,
+    message: Option<AssistantMessage>,
+}
+
+#[derive(Deserialize)]
+struct AssistantMessage {
+    content: Option<Parts>,
+}
+
+// One block of an answer: text, a tool call with its input, or something
+// else (thinking), whose fields are skipped.
+#[derive(Deserialize)]
+struct Part {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    text: Option<String>,
+    name: Option<String>,
+    input: Option<Value>,
+}
+
+// An answer's content: a plain string, or a list of blocks.
+struct Parts(Vec<Part>);
+
+impl<'de> Deserialize<'de> for Parts {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Parts, D::Error> {
+        struct Visit;
+        impl<'de> Visitor<'de> for Visit {
+            type Value = Parts;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a string or a list of blocks")
+            }
+
+            fn visit_str<E: de::Error>(self, text: &str) -> Result<Parts, E> {
+                Ok(Parts(vec![Part {
+                    kind: Some("text".into()),
+                    text: Some(text.to_string()),
+                    name: None,
+                    input: None,
+                }]))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Parts, A::Error> {
+                let mut parts = Vec::new();
+                while let Some(part) = seq.next_element::<Part>()? {
+                    parts.push(part);
+                }
+                Ok(Parts(parts))
+            }
+        }
+        d.deserialize_any(Visit)
+    }
+}
+
+#[derive(Deserialize)]
+struct CodexLine {
+    #[serde(rename = "type")]
+    kind: String,
+    payload: CodexPayload,
+}
+
+#[derive(Deserialize)]
+struct CodexPayload {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    message: Option<String>,
+    name: Option<String>,
+    // A function call's arguments, as a JSON string.
+    arguments: Option<String>,
+    // A custom tool's input, such as a patch.
+    input: Option<String>,
+    // A local shell call's command.
+    action: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct CodexArgs {
+    command: Option<Value>,
+    cmd: Option<String>,
+    input: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use serde_json::json;
+
+    use super::*;
+
+    fn write(dir: &Path, name: &str, lines: &[Value]) -> PathBuf {
+        let path = dir.join(name);
+        let text: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        fs::write(&path, text.join("\n") + "\n").unwrap();
+        path
+    }
+
+    fn facts(provider: Provider, path: &Path) -> Facts {
+        read(provider, path, &AtomicBool::new(false)).unwrap()
+    }
+
+    fn whats(counts: &[Count]) -> Vec<(&str, usize)> {
+        counts.iter().map(|c| (c.what.as_str(), c.times)).collect()
+    }
+
+    fn claude_fixture() -> Vec<Value> {
+        let tool =
+            |name: &str, input: Value| json!({"type": "tool_use", "name": name, "input": input});
+        vec![
+            json!({"type": "mode", "cwd": "/w", "timestamp": "2026-10-17T10:00:00.000Z"}),
+            json!({"type": "user", "timestamp": "2026-10-17T10:00:00.000Z",
+                "message": {"content": "fix the\n  login bug"}}),
+            json!({"type": "user", "isMeta": true, "timestamp": "2026-10-17T10:00:01.000Z",
+                "message": {"content": "<system-reminder>x</system-reminder>"}}),
+            json!({"type": "assistant", "timestamp": "2026-10-17T10:01:00.000Z", "message": {"content": [
+                {"type": "thinking", "thinking": "secret"},
+                {"type": "text", "text": "Looking at auth.rs."},
+                tool("Bash", json!({"command": "cargo test\n  login"})),
+                tool("Edit", json!({"file_path": "/w/src/auth.rs", "old_string": "a", "new_string": "b"})),
+                tool("Read", json!({"file_path": "/w/src/main.rs"})),
+            ]}}),
+            json!({"type": "user", "timestamp": "2026-10-17T10:02:00.000Z",
+                "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": "ok \"timestamp\":\"x\""}]}}),
+            json!({"type": "assistant", "isSidechain": true, "timestamp": "2026-10-17T10:03:00.000Z",
+                "message": {"content": [tool("Bash", json!({"command": "rm -rf sub"})), {"type": "text", "text": "sub says"}]}}),
+            // An hour's break: not counted as work.
+            json!({"type": "user", "timestamp": "2026-10-17T11:03:00.000Z",
+                "message": {"content": [{"type": "text", "text": "<system-reminder>r</system-reminder>"},
+                    {"type": "text", "text": "now the tests"}]}}),
+            json!({"type": "assistant", "timestamp": "2026-10-17T11:05:00.000Z", "message": {"content": [
+                tool("Write", json!({"file_path": "/w/tests/login.rs", "content": "fn t() {}"})),
+                tool("MultiEdit", json!({"file_path": "/w/src/auth.rs", "edits": []})),
+                tool("NotebookEdit", json!({"notebook_path": "/w/n.ipynb"})),
+                tool("Bash", json!({"command": "git status"})),
+                tool("Bash", json!({"command": "cargo test login"})),
+                {"type": "text", "text": "All green."},
+            ]}}),
+            json!({"type": "ai-title", "aiTitle": "Login fix"}),
+        ]
+    }
+
+    #[test]
+    fn claude_says_what_it_did() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), "s.jsonl", &claude_fixture());
+        let f = facts(Provider::Claude, &path);
+        assert_eq!(f.first.as_deref(), Some("fix the login bug"));
+        assert_eq!(f.turns, 2);
+        let last: Vec<(bool, &str)> = f.last.iter().map(|s| (s.user, s.text.as_str())).collect();
+        assert_eq!(
+            last,
+            [
+                (true, "fix the login bug"),
+                (false, "Looking at auth.rs."),
+                (true, "now the tests"),
+                (false, "All green."),
+            ]
+        );
+        assert_eq!(
+            whats(&f.files),
+            [
+                ("/w/src/auth.rs", 2),
+                ("/w/n.ipynb", 1),
+                ("/w/tests/login.rs", 1)
+            ]
+        );
+        assert_eq!(
+            whats(&f.commands),
+            [("cargo test login", 2), ("git status", 1)]
+        );
+        // 10:00 to 10:03, then 11:03 to 11:05; the hour between is a break.
+        assert_eq!(f.active, 5 * 60);
+        assert_eq!(f.started, parse_iso("2026-10-17T10:00:00Z"));
+        assert_eq!(f.ended, parse_iso("2026-10-17T11:05:00Z"));
+        assert!(!f.partial);
+    }
+
+    #[test]
+    fn codex_says_what_it_did() {
+        let dir = tempfile::tempdir().unwrap();
+        let call = |name: &str, args: Value| {
+            json!({"timestamp": "2026-10-17T10:01:00Z", "type": "response_item",
+                "payload": {"type": "function_call", "name": name, "arguments": args.to_string()}})
+        };
+        let lines = [
+            json!({"timestamp": "2026-10-17T10:00:00Z", "type": "session_meta",
+                "payload": {"id": "019d", "cwd": "/w", "base_instructions": {"text": "user_message"}}}),
+            json!({"timestamp": "2026-10-17T10:00:00Z", "type": "event_msg",
+                "payload": {"type": "user_message", "message": "make the build fast", "images": []}}),
+            call(
+                "shell",
+                json!({"command": ["bash", "-lc", "cargo build"], "workdir": "/w"}),
+            ),
+            json!({"timestamp": "2026-10-17T10:01:00Z", "type": "response_item",
+                "payload": {"type": "function_call_output", "call_id": "c", "output": "function_call"}}),
+            call(
+                "shell",
+                json!({"command": ["apply_patch", "*** Begin Patch\n*** Update File: src/a.rs\n@@\n*** End Patch"]}),
+            ),
+            call("exec_command", json!({"cmd": "rg needle"})),
+            call("shell", json!({"command": ["ls", "-la"]})),
+            json!({"timestamp": "2026-10-17T10:02:00Z", "type": "response_item",
+                "payload": {"type": "custom_tool_call", "name": "apply_patch",
+                    "input": "*** Begin Patch\n*** Add File: b.rs\n+x\n*** Update File: src/a.rs\n*** Move to: src/c.rs\n*** End Patch"}}),
+            json!({"timestamp": "2026-10-17T10:02:30Z", "type": "response_item",
+                "payload": {"type": "local_shell_call", "action": {"type": "exec", "command": ["bash", "-lc", "cargo build"]}}}),
+            json!({"timestamp": "2026-10-17T10:03:00Z", "type": "event_msg",
+                "payload": {"type": "agent_message", "message": "Cached the deps."}}),
+        ];
+        let path = write(dir.path(), "rollout-x.jsonl", &lines);
+        let f = facts(Provider::Codex, &path);
+        assert_eq!(f.first.as_deref(), Some("make the build fast"));
+        assert_eq!(f.turns, 1);
+        assert_eq!(f.last.len(), 2);
+        assert_eq!(
+            whats(&f.files),
+            [("src/a.rs", 2), ("src/c.rs", 1), ("b.rs", 1)]
+        );
+        assert_eq!(
+            whats(&f.commands),
+            [("cargo build", 2), ("ls -la", 1), ("rg needle", 1)]
+        );
+        assert_eq!(f.active, 3 * 60);
+    }
+
+    #[test]
+    fn only_the_last_messages_are_kept_and_long_ones_are_cut() {
+        let dir = tempfile::tempdir().unwrap();
+        let long = "word ".repeat(400);
+        let mut lines: Vec<Value> = (0..10)
+            .map(|i| json!({"type": "user", "message": {"content": format!("prompt {i}")}}))
+            .collect();
+        lines.push(json!({"type": "user", "message": {"content": long}}));
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let f = facts(Provider::Claude, &path);
+        assert_eq!(f.turns, 11);
+        assert_eq!(f.last.len(), LAST);
+        assert_eq!(f.last[0].text, "prompt 5");
+        let cut = &f.last[LAST - 1].text;
+        assert!(cut.ends_with('…') && cut.chars().count() <= CHARS + 1);
+        assert_eq!(f.first.as_deref(), Some("prompt 0"));
+        assert_eq!((f.started, f.active), (None, 0));
+    }
+
+    #[test]
+    fn a_big_transcript_is_read_from_its_head_and_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines: Vec<Value> = (0..40)
+            .map(|i| json!({"type": "user", "message": {"content": format!("message {i:02}")}}))
+            .collect();
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let line = lines[0].to_string().len() as u64 + 1;
+        let f = read_capped(Provider::Claude, &path, &AtomicBool::new(false), 10 * line).unwrap();
+        assert!(f.partial);
+        assert_eq!(f.first.as_deref(), Some("message 00"));
+        assert_eq!(f.turns, 10);
+        assert_eq!(f.last.last().map(|s| s.text.as_str()), Some("message 39"));
+    }
+
+    #[test]
+    fn a_stopped_or_missing_read_is_none_and_junk_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), "s.jsonl", &claude_fixture());
+        assert!(read(Provider::Claude, &path, &AtomicBool::new(true)).is_none());
+        assert!(
+            read(
+                Provider::Claude,
+                &dir.path().join("gone"),
+                &AtomicBool::new(false)
+            )
+            .is_none()
+        );
+        fs::write(&path, "{\"type\":\"user\",\n\u{0}\n{not json\n").unwrap();
+        assert_eq!(facts(Provider::Claude, &path), Facts::default());
+    }
+
+    #[test]
+    fn clipping_collapses_and_cuts_on_characters() {
+        assert_eq!(clip("  a\n\tb  ", 10), "a b");
+        assert_eq!(clip("ééééé", 3), "ééé…");
+        assert_eq!(clip("abc def", 4), "abc…");
+        assert_eq!(clip("", 4), "");
+        assert_eq!(
+            command_line(&["bash".into(), "-lc".into(), "make".into()]),
+            "make"
+        );
+        assert_eq!(command_line(&["git".into(), "status".into()]), "git status");
+    }
+}

@@ -382,7 +382,7 @@ impl Format for Claude {
 // A message's text: a plain string, or the text blocks of a list. Read by
 // hand so the rest of the list, tool output and images, is skipped as it is
 // parsed instead of copied first, which is what an untagged enum does.
-struct Texts(Vec<String>);
+pub(crate) struct Texts(pub(crate) Vec<String>);
 
 impl<'de> Deserialize<'de> for Texts {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Texts, D::Error> {
