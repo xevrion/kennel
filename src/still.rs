@@ -14,6 +14,7 @@ use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 
+use crate::platform;
 use crate::term::{Colors, Screen};
 
 pub const DIR: &str = "screens";
@@ -238,14 +239,7 @@ pub fn save(state: &Path, name: &str, contents: &[u8]) -> io::Result<()> {
     let dir = state.join(DIR);
     let mut builder = fs::DirBuilder::new();
     let mut options = OpenOptions::new();
-    // Unix permission bits; this belongs in the platform module once it
-    // has a place for private files.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-        builder.mode(0o700);
-        options.mode(0o600);
-    }
+    platform::private(&mut builder, &mut options);
     builder.recursive(true).create(&dir)?;
     let tmp = dir.join(format!("{name}.tmp"));
     let mut file = options.write(true).create(true).truncate(true).open(&tmp)?;
@@ -410,12 +404,7 @@ mod tests {
         save(state, "aa", &file).unwrap();
         save(state, "bb", &file).unwrap();
         fs::write(state.join(DIR).join("cc.tmp"), "half").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let meta = fs::metadata(state.join(DIR).join("aa")).unwrap();
-            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
-        }
+        assert!(platform::is_private(&state.join(DIR).join("aa")));
         assert_eq!(load(state, "aa").unwrap().last_lines(1), ["hello"]);
         assert_eq!(prune(state, ["aa"]), 2);
         assert!(load(state, "bb").is_none());
