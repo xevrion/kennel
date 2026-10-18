@@ -18,6 +18,7 @@
 //! | notify: desktop notifications | the freedesktop server on the session bus |
 //! | clipboard: the primary selection | gpui's |
 //! | window: how the window opens | server-side decorations, `app_id` kennel |
+//! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` |
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;
@@ -111,8 +112,8 @@ pub use imp::window;
 // tests on Linux cover the macOS and Windows tables too.
 pub use imp::SYSTEM;
 
-// Each build runs on one system, so the other two are only ever compared
-// against, and built by the tests.
+// A build runs on one system, so the others are only compared against, and
+// built by the tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(test), allow(dead_code))]
 pub enum System {

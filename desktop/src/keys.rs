@@ -9,7 +9,11 @@
 // in actions.rs and the surfaces that bind them.
 
 use std::cell::RefCell;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::SystemTime;
 
 use gpui_kit::{Action, App, DummyKeyboardMapper, KeyBinding, KeyBindingContextPredicate, Unbind};
 
@@ -20,6 +24,7 @@ use crate::actions::{
     ShowInbox, ShowUsage, SleepIdle, SleepTab, Submit, ToggleSidebar, ToggleWorktree, WakeTab,
     ZoomIn, ZoomOut, ZoomReset,
 };
+use crate::keymap_file::{self, Problem};
 use crate::platform::{self, System};
 use crate::terminal::{CopySelection, FIND_CONTEXT, KEY_CONTEXT, OpenFind, Paste};
 use crate::ui::quicklook::{CloseLook, LOOK_CONTEXT, LookAtImages};
@@ -32,6 +37,16 @@ pub struct Entry {
     // first is the action itself, which a click on its line in the key
     // sheet runs. A second lets the same key close what it opened.
     pub binds: &'static [(&'static str, &'static dyn Action)],
+}
+
+impl Entry {
+    // Whether its keys work while a terminal has focus, where a key without
+    // a modifier would take typing meant for the program.
+    pub fn in_terminal(&self) -> bool {
+        self.binds
+            .iter()
+            .any(|&(context, _)| context == CONTEXT || context == KEY_CONTEXT)
+    }
 }
 
 // In the order of the key sheet, roughly. keys.json names them by id, so an
@@ -487,7 +502,6 @@ impl Key {
 
     // The way keys.json and kennel's own tables write it, with the
     // modifiers always in the same order: the same key reads the same.
-    #[cfg_attr(not(test), expect(dead_code))]
     pub fn spelling(&self) -> String {
         let mut parts = self.modifiers(["ctrl", "alt", "shift", "cmd"]);
         parts.push(&self.name);
@@ -555,6 +569,10 @@ impl Key {
             .filter_map(|(held, name)| held.then_some(name))
             .collect()
     }
+
+    pub fn is_function_key(&self) -> bool {
+        function_key(&self.name).is_some()
+    }
 }
 
 // f1 to f24, as a number.
@@ -570,6 +588,12 @@ struct Live {
     // What `bind` gave GPUI: keystroke, context and action name, so the
     // next `bind` can take exactly that back.
     bound: Vec<(String, &'static str, &'static str)>,
+    // keys.json, and when it was last changed as of reading it: None for
+    // no file.
+    file: Option<PathBuf>,
+    stamp: Option<SystemTime>,
+    // What reading it at start found wrong, until the window shows it.
+    problems: Vec<Problem>,
 }
 
 impl Live {
@@ -578,8 +602,86 @@ impl Live {
             system,
             keys: default_keys(system),
             bound: Vec::new(),
+            file: None,
+            stamp: None,
+            problems: Vec::new(),
         }
     }
+
+    // Reads keys.json as it is now.
+    fn read(&mut self) -> Vec<Problem> {
+        let Some(file) = &self.file else {
+            return Vec::new();
+        };
+        self.stamp = stamp(file);
+        let text = match fs::read_to_string(file) {
+            Ok(text) => text,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(err) => {
+                self.keys = default_keys(self.system);
+                return vec![Problem {
+                    error: true,
+                    text: format!("{}: could not read it: {err}", keymap_file::FILE),
+                }];
+            }
+        };
+        let (keys, problems) = keymap_file::read(&text, self.system);
+        self.keys = keys;
+        problems
+    }
+}
+
+fn stamp(file: &Path) -> Option<SystemTime> {
+    fs::metadata(file).and_then(|m| m.modified()).ok()
+}
+
+// Reads keys.json from the state folder at start, before `bind`. What it
+// finds wrong waits for the window, through `take_problems`.
+pub fn load(state_dir: &Path) {
+    LIVE.with_borrow_mut(|live| {
+        live.file = Some(state_dir.join(keymap_file::FILE));
+        live.problems = live.read();
+    });
+}
+
+pub fn take_problems() -> Vec<Problem> {
+    LIVE.with_borrow_mut(|live| std::mem::take(&mut live.problems))
+}
+
+// Where keys.json is, or would be.
+pub fn file() -> Option<PathBuf> {
+    LIVE.with_borrow(|live| live.file.clone())
+}
+
+// What reading keys.json again changed.
+pub struct Reread {
+    // The ids whose keys are not their defaults now.
+    pub changed: Vec<&'static str>,
+    pub problems: Vec<Problem>,
+}
+
+// Reads keys.json again if it changed since it was last read, and binds
+// what it says. No watcher and no timer: the window calls this when it
+// comes to the front and when settings opens, and a file that hasn't
+// changed costs one stat.
+pub fn reread(cx: &mut App) -> Option<Reread> {
+    let reread = LIVE.with_borrow_mut(|live| {
+        let file = live.file.as_ref()?;
+        if stamp(file) == live.stamp {
+            return None;
+        }
+        let problems = live.read();
+        let defaults = default_keys(live.system);
+        let changed = ENTRIES
+            .iter()
+            .zip(live.keys.iter().zip(&defaults))
+            .filter(|(_, (now, default))| now != default)
+            .map(|(entry, _)| entry.id)
+            .collect();
+        Some(Reread { changed, problems })
+    })?;
+    bind(cx);
+    Some(reread)
 }
 
 // ENTRIES' default keys on a system, parsed.

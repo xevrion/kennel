@@ -89,6 +89,65 @@ Closing a tab never deletes its session, so it can come back: `ctrl+shift+t` reo
 
 In the new tab dialog, `up` / `down` pick what the tab runs and `alt+b` turns "in a new worktree" on or off (see below). In the folder environment dialog `enter` starts a new line and `ctrl+s` saves; in the add-agent form `tab` moves to the next field.
 
+## Your own keys
+
+kennel's keys are yours to change in `keys.json`, in kennel's state folder next to `desktop.json` (`~/.local/state/kennel/keys.json`, or `$KENNEL_STATE_DIR/keys.json`). kennel never writes it; make it by hand:
+
+```json
+{
+  "version": 1,
+  "keys": {
+    "new-tab": "ctrl+t",
+    "next-tab": ["alt+j", "ctrl+pagedown"],
+    "sleep-tab": null
+  }
+}
+```
+
+- An action named in the file gets exactly the keys it lists: one key, a list, or `null` / `[]` for none. Actions it doesn't name keep their own.
+- Keys are written like everywhere in kennel, `ctrl`, `alt`, `shift` and `super` (or `cmd`) joined by `+`, any case and order; `ctrl++` is the plus key, and `mod` is `ctrl` (`cmd` on a Mac). Keys can be a character, `enter`, `tab`, `space`, `esc`, `backspace`, `delete`, `insert`, `home`, `end`, `pgup`, `pgdn`, the arrows or `f1` to `f24`.
+- A key you give one action is taken from any other that had it, which a toast mentions. Two entries asking for the same key leave it with the first.
+- A key that works while a terminal has focus needs `ctrl` or `alt` (or is a function key), or it would take your typing. A key claude, codex or your shell already use (`ctrl+r`, `alt+b`) works, with a note that the tab won't get it any more.
+- Mistakes are told in a toast and skip only their own entry. A file that isn't valid JSON is ignored whole, and kennel's own keys apply until it reads.
+- kennel reads the file again when its window comes to the front and when settings opens, so a change shows without a restart. The key sheet (`alt+/`), tooltips, buttons and hints all show your keys.
+
+Keys inside a dialog, a menu, the find bar or a confirm (arrows, `enter`, `esc`, `tab`, `y` / `n`) stay as they are. The actions, with their keys on Linux:
+
+| id | what | keys |
+|---|---|---|
+| `new-tab` | new tab | `alt+n` |
+| `open-session` | open a session | `alt+g`, `ctrl+shift+p` |
+| `quick-switch` | go to a tab or folder by name | `ctrl+shift+k` |
+| `needs-you` | go to the tab that needs you | `alt+u` |
+| `inbox` | the inbox | `alt+i` |
+| `queue-message` | the tab's next message | `alt+a` |
+| `next-tab`, `prev-tab` | next / previous tab | `alt+j`, `ctrl+tab` / `alt+k`, `ctrl+shift+tab` |
+| `select-tab-1` … `select-tab-9` | jump to a tab | `ctrl+1` … `ctrl+9` |
+| `move-tab-down`, `move-tab-up` | move the tab | `alt+shift+j` / `alt+shift+k` |
+| `rename-tab` | rename the tab | `alt+e` |
+| `note-tab` | the tab's note | `alt+shift+e` |
+| `sleep-tab` | sleep the tab | `alt+z` |
+| `sleep-idle` | sleep every idle tab | `alt+shift+z` |
+| `wake-tab` | wake a tab, on its card | `enter` |
+| `retry-tab` | try a failed start again, on its card | `alt+r` |
+| `close-tab` | close the tab | `alt+w`, `ctrl+shift+w` |
+| `reopen-tab` | reopen the tab you closed | `ctrl+shift+t` |
+| `new-folder` | new folder | `ctrl+shift+n` |
+| `toggle-sidebar` | show or hide the sidebar | `alt+s` |
+| `show-images` | look at the tab's images | `alt+shift+i` |
+| `hide-sleeping` | hide or show sleeping tabs | `alt+shift+h` |
+| `show-usage` | usage and memory | `alt+l` |
+| `zoom-in`, `zoom-out`, `zoom-reset` | terminal font | `ctrl+=`, `ctrl++`, `ctrl+shift+=` / `ctrl+-` / `ctrl+0` |
+| `copy`, `paste` | in a terminal | `ctrl+shift+c` / `ctrl+shift+v`, `shift+insert` |
+| `find` | find in the terminal | `ctrl+shift+f` |
+| `settings` | settings | `ctrl+,` |
+| `help` | the key sheet | `alt+/`, `alt+shift+/`, `alt+?` |
+| `quit` | quit | `alt+q`, `ctrl+shift+q` |
+| `close-window` | close the window, tabs keep running | none |
+| `toggle-worktree` | "in a new worktree", in the new tab dialog | `alt+b` |
+| `focus-task` | the task field, in the new tab dialog | `alt+t` |
+| `env-save` | save, in the folder environment dialog | `ctrl+s` |
+
 ## While agents work
 
 **Start with a task.** In the new tab dialog, `alt+t` jumps to the task field: a new claude or codex tab starts working on it right away.

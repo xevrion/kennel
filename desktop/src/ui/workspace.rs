@@ -245,6 +245,7 @@ impl Workspace {
             let home = format!("{}/", workspace.kennel.home.display());
             workspace.toast(warning.replace(&home, "~/"), true, cx);
         }
+        workspace.say_key_problems(crate::keys::take_problems(), cx);
         match open {
             Some(open) => workspace.open_dir(open, window, cx),
             None if !workspace.kennel.tabs.is_empty() => {
@@ -318,6 +319,9 @@ impl Workspace {
             this.hold_toasts(!window.is_window_active(), cx);
             if !window.is_window_active() {
                 this.end_peek(cx);
+            } else {
+                // Back from an editor, maybe with keys.json changed in it.
+                this.reread_keys(cx);
             }
             this.focus_changed(window.is_window_active(), cx);
         });
@@ -629,6 +633,7 @@ impl Workspace {
         self.end_preview(window, cx);
         if matches!(overlay, Overlay::Settings(_)) {
             self.reload_agents(cx);
+            self.reread_keys(cx);
         }
         self.opened += 1;
         let focus = match &overlay {

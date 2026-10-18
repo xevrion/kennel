@@ -2,6 +2,7 @@ use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::paths::tilde;
 
 use super::controls::{
     accent_bar, bare_input, chord, empty_state, hint, icon, input_frame, keycap, section_label,
@@ -9,6 +10,7 @@ use super::controls::{
 use super::style::{INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S20, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
+use crate::keymap_file::{self, Problem};
 use crate::keys;
 
 // A line's keys, by the ids in keys.rs, so a key changed in keys.json shows
@@ -458,14 +460,26 @@ impl Workspace {
             let first = column(wide).gap(px(S16)).children(groups).children(mouse);
             (first, column(wide))
         } else {
-            let first = column(wide).children(groups.next());
+            // Where your own keys go, under the tabs while there is room
+            // beside them, else last.
+            let footer = self.keys_file_line(&t);
+            let (beside, last) = if wide {
+                (Some(footer), None)
+            } else {
+                (None, Some(footer))
+            };
+            let first = column(wide)
+                .gap(px(S16))
+                .children(groups.next())
+                .children(beside);
             (
                 first,
                 column(wide)
                     .gap(px(S16))
                     .children(groups)
                     .children(mouse)
-                    .children(self.render_replay(&t, cx)),
+                    .children(self.render_replay(&t, cx))
+                    .children(last),
             )
         };
         // Two columns fit a laptop screen; stacked, or in a window too short,
@@ -612,6 +626,69 @@ impl Workspace {
             .child(keys)
             .on_click(cx.listener(move |this, _, window, cx| this.try_line(line, window, cx)))
             .into_any_element()
+    }
+}
+
+// keys.json: where it is said, and read again.
+impl Workspace {
+    // The sheet's last word: the keys are yours, and where to change them.
+    fn keys_file_line(&self, t: &Tokens) -> Div {
+        let file = keys::file()
+            .map(|file| tilde(&file, &self.kennel.home))
+            .unwrap_or_else(|| keymap_file::FILE.to_string());
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(S2))
+            .px(px(INSET_X))
+            .typ(Type::Small)
+            .text_color(t.text_muted)
+            .child("keys are yours to change, in")
+            .child(div().text_color(t.text_secondary).child(file))
+    }
+
+    // Reads keys.json again if it changed, and says what it did: which
+    // actions have your keys now, and anything wrong in the file.
+    pub(super) fn reread_keys(&mut self, cx: &mut Context<Workspace>) {
+        let Some(reread) = keys::reread(cx) else {
+            return;
+        };
+        let file = keymap_file::FILE;
+        let text = match reread.changed.as_slice() {
+            [] => format!("{file} read. every key is kennel's own"),
+            changed if changed.len() <= 4 => {
+                format!("{file} read. yours now: {}", changed.join(", "))
+            }
+            changed => format!(
+                "{file} read. yours now: {} and {} more",
+                changed[..3].join(", "),
+                changed.len() - 3
+            ),
+        };
+        self.done(text, cx);
+        self.say_key_problems(reread.problems, cx);
+    }
+
+    // Errors stack, one toast each, up to a few; warnings share one.
+    pub(super) fn say_key_problems(&mut self, problems: Vec<Problem>, cx: &mut Context<Workspace>) {
+        const SHOWN: usize = 3;
+        let (errors, warnings): (Vec<Problem>, Vec<Problem>) =
+            problems.into_iter().partition(|p| p.error);
+        for error in errors.iter().take(SHOWN) {
+            self.toast(error.text.clone(), true, cx);
+        }
+        if errors.len() > SHOWN {
+            let more = errors.len() - SHOWN;
+            let text = format!("{}: {more} more mistakes like these", keymap_file::FILE);
+            self.toast(text, true, cx);
+        }
+        if let Some(first) = warnings.first() {
+            let text = match warnings.len() {
+                1 => first.text.clone(),
+                n => format!("{} ({} more notes like it)", first.text, n - 1),
+            };
+            self.toast(text, false, cx);
+        }
     }
 }
 
