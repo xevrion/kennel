@@ -1,0 +1,69 @@
+//! The few Objective-C messages kennel sends AppKit itself, for what GPUI
+//! has no say in. objc_msgSend has no type of its own: each helper calls it
+//! through the exact C signature of the methods it is meant for, which is
+//! sound on arm64 and x86_64 as long as none returns a struct or a float.
+
+use std::ffi::{CStr, c_char, c_void};
+
+pub type Id = *mut c_void;
+
+#[link(name = "objc", kind = "dylib")]
+unsafe extern "C" {
+    fn objc_getClass(name: *const c_char) -> Id;
+    fn sel_registerName(name: *const c_char) -> Id;
+    fn objc_msgSend();
+}
+
+// A class by name, null when there is none.
+pub fn class(name: &CStr) -> Id {
+    // SAFETY: a lookup by a NUL-terminated name, which changes nothing.
+    unsafe { objc_getClass(name.as_ptr()) }
+}
+
+// `[receiver selector]` for a method that takes nothing and returns an
+// object. A null receiver answers null, as messages to nil do.
+//
+// SAFETY: `selector` must name such a method of `receiver`, sent from the
+// main thread when it is an AppKit object.
+pub unsafe fn ask(receiver: Id, selector: &CStr) -> Id {
+    type Message = unsafe extern "C" fn(Id, Id) -> Id;
+    unsafe {
+        let message = std::mem::transmute::<unsafe extern "C" fn(), Message>(objc_msgSend);
+        message(receiver, sel_registerName(selector.as_ptr()))
+    }
+}
+
+// `[receiver selector]` for a method that takes nothing and returns an
+// NSUInteger, such as a bit mask. A null receiver answers 0.
+//
+// SAFETY: as for `ask`.
+pub unsafe fn ask_number(receiver: Id, selector: &CStr) -> u64 {
+    type Message = unsafe extern "C" fn(Id, Id) -> u64;
+    unsafe {
+        let message = std::mem::transmute::<unsafe extern "C" fn(), Message>(objc_msgSend);
+        message(receiver, sel_registerName(selector.as_ptr()))
+    }
+}
+
+// `[receiver selector:argument]` for a method that takes one object (nil
+// allowed) and returns nothing.
+//
+// SAFETY: as for `ask`.
+pub unsafe fn tell(receiver: Id, selector: &CStr, argument: Id) {
+    type Message = unsafe extern "C" fn(Id, Id, Id);
+    unsafe {
+        let message = std::mem::transmute::<unsafe extern "C" fn(), Message>(objc_msgSend);
+        message(receiver, sel_registerName(selector.as_ptr()), argument);
+    }
+}
+
+// `[NSApplication sharedApplication]`, the one application object, or null
+// when AppKit isn't there.
+pub fn application() -> Id {
+    let class = class(c"NSApplication");
+    if class.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: sharedApplication takes nothing and returns the application.
+    unsafe { ask(class, c"sharedApplication") }
+}

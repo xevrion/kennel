@@ -8,6 +8,7 @@ pub mod input;
 pub mod ipc;
 pub mod memory;
 pub mod notify;
+mod objc;
 pub mod power;
 pub mod process;
 pub mod time;
