@@ -14,6 +14,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::facts::{self, Facts};
+use kennel::git::Checkout;
 use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::search::{self, Hit, Index};
@@ -34,8 +35,8 @@ use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, ThisFolder};
 use crate::app::Confirm;
-use crate::clock::clock;
-use crate::platform;
+use crate::clock::{MONTHS, clock};
+use crate::platform::{self, LocalTime};
 
 // The session library: every claude and codex session on disk on one page,
 // by project or by day, with what the selected one did beside the list.
@@ -59,11 +60,15 @@ const DETAIL_MAX: f32 = 420.;
 // view its folder.
 const LENGTH: f32 = 136.;
 const AGE: f32 = 36.;
+// The day view's "14:03", "tue" or "oct 12".
+const AGE_DAYS: f32 = 48.;
 const FOLDER: f32 = 132.;
 // Below this list width the length column gives way to the title.
 const LENGTH_FROM: f32 = 520.;
 // Typing a word does not search inside per letter.
 const DEBOUNCE: Duration = Duration::from_millis(120);
+// A project lists its newest this many until you type or narrow to it.
+const NEWEST: usize = 5;
 // A row in view reads its transcript only up to this size, since all it
 // shows is the length; a bigger one is read once it is selected.
 const ROW_READ_CAP: u64 = 16 * 1024 * 1024;
@@ -77,6 +82,7 @@ const COMMANDS_SHOWN: usize = 6;
 // final answer.
 const SAID_LINES: usize = 3;
 const FINAL_LINES: usize = 6;
+const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const TITLES: &str = "search sessions by title or folder";
 const INSIDE: &str = "search what you and the agents said";
 
@@ -87,8 +93,9 @@ pub enum View {
     Days,
 }
 
-// One line of the list: a group's heading, or a session. Every line is as
-// tall as the next, so headings sit at the bottom of a row's height.
+// One line of the list: a group's heading, a session, or the sessions a
+// project holds past its newest few. Every line is as tall as the next, so
+// headings sit at the bottom of a row's height.
 #[derive(Clone, Debug, PartialEq)]
 enum Line {
     Heading {
@@ -98,14 +105,25 @@ enum Line {
     },
     // An index into Workspace::sessions.
     Session(usize),
+    // `count` more sessions in the project at `folder`, the newest of them
+    // `next`.
+    More {
+        folder: PathBuf,
+        count: usize,
+        next: usize,
+    },
 }
 
 impl Line {
     fn session(&self) -> Option<usize> {
         match self {
             Line::Session(i) => Some(*i),
-            Line::Heading { .. } => None,
+            Line::Heading { .. } | Line::More { .. } => None,
         }
+    }
+
+    fn selectable(&self) -> bool {
+        !matches!(self, Line::Heading { .. })
     }
 }
 
@@ -117,6 +135,8 @@ pub struct Shelf {
     // Counts what was put on the shelf, so the oldest can go first.
     serial: u64,
     view: View,
+    // The project each folder sessions ran in belongs to (project_of).
+    projects: HashMap<PathBuf, PathBuf>,
 }
 
 struct Shelved {
@@ -168,6 +188,11 @@ impl Shelf {
 
     fn folder_gone(&self, s: &Session) -> bool {
         self.shelved(s).is_some_and(|e| e.folder_gone)
+    }
+
+    // The folder itself until its project is known.
+    fn project<'a>(&'a self, cwd: &'a Path) -> &'a Path {
+        self.projects.get(cwd).map_or(cwd, PathBuf::as_path)
     }
 
     fn facts(&self, s: &Session) -> Option<&Facts> {
@@ -292,6 +317,8 @@ pub struct Library {
     search: Option<Task<()>>,
     wants: Arc<Mutex<Wants>>,
     reader: Option<Task<()>>,
+    // Working out the projects of folders not seen before.
+    finding: Option<Task<()>>,
     stop: Stop,
     _changes: Subscription,
 }
@@ -344,6 +371,7 @@ impl Library {
             search: None,
             wants: Arc::default(),
             reader: None,
+            finding: None,
             stop: Stop(Arc::default()),
             _changes: changes,
         }
@@ -367,6 +395,16 @@ impl Library {
         self.lines.get(self.selected).and_then(Line::session)
     }
 
+    // The session the selection stays on when the list is made again: the
+    // selected one, or for a project's "more" line the newest of the
+    // sessions folded into it, whose project's line it finds again.
+    fn held(&self) -> Option<usize> {
+        match self.lines.get(self.selected)? {
+            Line::Session(i) | Line::More { next: i, .. } => Some(*i),
+            Line::Heading { .. } => None,
+        }
+    }
+
     pub fn step(&mut self, step: isize) {
         self.keep = None;
         self.chosen = true;
@@ -378,7 +416,7 @@ impl Library {
         self.selected = at;
         // A heading right above the first row scrolls into view with it.
         let shown = match at.checked_sub(1) {
-            Some(above) if self.lines[above].session().is_none() => above,
+            Some(above) if !self.lines[above].selectable() => above,
             _ => at,
         };
         self.scroll.scroll_to_item(shown, ScrollStrategy::Nearest);
@@ -392,7 +430,7 @@ fn stepped(lines: &[Line], from: usize, step: isize) -> usize {
         return 0;
     };
     let at = (from as isize + step).clamp(0, last as isize) as usize;
-    let ok = |&i: &usize| lines[i].session().is_some();
+    let ok = |&i: &usize| lines[i].selectable();
     let (ahead, behind) = if step < 0 {
         ((0..=at).rev().find(ok), (at..=last).find(ok))
     } else {
@@ -412,6 +450,29 @@ pub(super) fn local_day(time: SystemTime) -> Option<i64> {
     ))
 }
 
+// When a row in the day view was last written, `days` before today, in the
+// words its group uses: the time today and yesterday, the weekday this
+// week, the date before that.
+fn day_stamp(at: SystemTime, days: i64) -> String {
+    at.duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_secs()).ok())
+        .and_then(platform::time::local)
+        .map_or_else(String::new, |at| stamp(at, days))
+}
+
+fn stamp(at: LocalTime, days: i64) -> String {
+    match days {
+        ..=1 => format!("{:02}:{:02}", at.hour, at.minute),
+        2..=6 => WEEKDAYS[at.weekday.clamp(0, 6) as usize].to_string(),
+        _ => format!(
+            "{} {}",
+            MONTHS[(at.month - 1).clamp(0, 11) as usize],
+            at.day
+        ),
+    }
+}
+
 // The day group a session falls in, `days` before today.
 fn day_title(days: i64) -> &'static str {
     match days {
@@ -422,50 +483,113 @@ fn day_title(days: i64) -> &'static str {
     }
 }
 
+// The project a folder belongs to: the git checkout it is in, a worktree's
+// own clone, so a repository's subfolders and worktrees are one project.
+// A checkout at or above the home folder (dotfiles kept in git) would take
+// in every folder, so it doesn't count. Stats and small reads: off the UI
+// thread.
+fn project_of(cwd: &Path, home: &Path) -> PathBuf {
+    match Checkout::find(cwd) {
+        Some(checkout) if !home.starts_with(&checkout.top) => checkout.main(),
+        _ => cwd.to_path_buf(),
+    }
+}
+
+// A folder's name, or its whole path for one with none, such as the root.
+fn folder_name(path: &Path, home: &Path) -> String {
+    path.file_name()
+        .map_or_else(|| tilde(path, home), |n| n.to_string_lossy().into_owned())
+}
+
+// Where a session ran inside its project, for a row under the project's
+// heading: the subfolder, or a worktree's name.
+fn within(cwd: &Path, project: &Path, home: &Path) -> Option<String> {
+    if cwd == project {
+        return None;
+    }
+    match cwd.strip_prefix(project) {
+        Ok(inside) => Some(inside.display().to_string()),
+        Err(_) => Some(folder_name(cwd, home)),
+    }
+}
+
+// One group of the list, as arrange makes it.
+struct Group {
+    title: String,
+    // A project's folder; None for a day.
+    folder: Option<PathBuf>,
+    members: Vec<usize>,
+}
+
 // The list as the page shows it: `list` (newest first) cut to the sessions
-// `keep` leaves, in groups by folder (the folder worked in last first) or
-// by day.
-fn arrange(
-    list: &[Session],
+// `keep` leaves, in groups by project (the one worked in last first) or by
+// day. With `cap`, a project lists only its newest few and a line for the
+// rest.
+fn arrange<'a>(
+    list: &'a [Session],
     keep: impl Fn(usize) -> bool,
     view: View,
     days_ago: impl Fn(SystemTime) -> i64,
+    project: impl Fn(&'a Path) -> &'a Path,
+    cap: Option<usize>,
     home: &Path,
 ) -> Vec<Line> {
-    let mut groups: Vec<(String, Option<String>, Vec<usize>)> = Vec::new();
+    let mut groups: Vec<Group> = Vec::new();
     match view {
         View::Projects => {
             let mut at: HashMap<&Path, usize> = HashMap::new();
             for i in (0..list.len()).filter(|&i| keep(i)) {
-                let cwd = list[i].cwd.as_path();
-                let group = *at.entry(cwd).or_insert_with(|| {
-                    let name = cwd
-                        .file_name()
-                        .map_or_else(|| tilde(cwd, home), |n| n.to_string_lossy().into_owned());
-                    groups.push((name, Some(tilde(cwd, home)), Vec::new()));
+                let folder = project(list[i].cwd.as_path());
+                let group = *at.entry(folder).or_insert_with(|| {
+                    groups.push(Group {
+                        title: folder_name(folder, home),
+                        folder: Some(folder.to_path_buf()),
+                        members: Vec::new(),
+                    });
                     groups.len() - 1
                 });
-                groups[group].2.push(i);
+                groups[group].members.push(i);
             }
         }
         View::Days => {
             for i in (0..list.len()).filter(|&i| keep(i)) {
                 let title = day_title(days_ago(list[i].modified));
                 match groups.last_mut() {
-                    Some((last, _, members)) if *last == title => members.push(i),
-                    _ => groups.push((title.to_string(), None, vec![i])),
+                    Some(last) if last.title == title => last.members.push(i),
+                    _ => groups.push(Group {
+                        title: title.to_string(),
+                        folder: None,
+                        members: vec![i],
+                    }),
                 }
             }
         }
     }
     let mut lines = Vec::new();
-    for (title, path, members) in groups {
+    for Group {
+        title,
+        folder,
+        members,
+    } in groups
+    {
         lines.push(Line::Heading {
             title,
-            path,
+            path: folder.as_deref().map(|f| tilde(f, home)),
             count: members.len(),
         });
-        lines.extend(members.into_iter().map(Line::Session));
+        // Never a line for just one more: it would take that row anyway.
+        let shown = match (cap, &folder) {
+            (Some(cap), Some(_)) if members.len() > cap + 1 => cap,
+            _ => members.len(),
+        };
+        lines.extend(members[..shown].iter().map(|&i| Line::Session(i)));
+        if let (Some(folder), Some(&next)) = (folder, members.get(shown)) {
+            lines.push(Line::More {
+                folder,
+                count: members.len() - shown,
+                next,
+            });
+        }
     }
     lines
 }
@@ -568,13 +692,16 @@ impl Workspace {
     // Makes the list again for the query, the view and what it is narrowed
     // to, keeping the selected session selected when it is still there.
     pub(super) fn refilter_library(&mut self, cx: &mut Context<Workspace>) {
+        self.find_projects(cx);
         let Some(Overlay::Library(library)) = &mut self.overlay else {
             return;
         };
         let list = self.sessions.as_deref().unwrap_or_default();
-        let selected = library.selected_session().and_then(|i| list.get(i));
         if library.keep.is_none() {
-            library.keep = selected.map(|s| s.id.clone());
+            library.keep = library
+                .held()
+                .and_then(|i| list.get(i))
+                .map(|s| s.id.clone());
         }
         if library.inside {
             self.search_library(cx);
@@ -591,10 +718,13 @@ impl Workspace {
             .collect();
         let home = &self.kennel.home;
         let kennel = &self.kennel;
+        let shelf = &self.shelf;
         let (folder, agent) = (library.folder.clone(), library.agent);
         let keep = |i: usize| {
             let s = &list[i];
-            if folder.as_ref().is_some_and(|f| *f != s.cwd)
+            if folder
+                .as_deref()
+                .is_some_and(|f| f != shelf.project(&s.cwd))
                 || agent.is_some_and(|a| a != s.provider)
             {
                 return false;
@@ -612,14 +742,71 @@ impl Workspace {
             (Some(today), Some(day)) => today - day,
             _ => i64::MAX,
         };
-        library.lines = arrange(list, keep, library.view, days_ago, home);
+        // The overview lists each project's newest few; typing or narrowing
+        // to a project lists all it has.
+        let cap = (words.is_empty() && folder.is_none()).then_some(NEWEST);
+        let project = |cwd| shelf.project(cwd);
+        library.lines = arrange(list, keep, library.view, days_ago, project, cap, home);
+        // The kept session's row, or the line its project's older sessions
+        // fold into.
         let kept = library.keep.as_ref().and_then(|id| {
-            library
-                .lines
-                .iter()
-                .position(|line| line.session().is_some_and(|i| list[i].id == *id))
+            let i = list.iter().position(|s| s.id == *id)?;
+            let folder = shelf.project(&list[i].cwd);
+            library.lines.iter().position(|line| match line {
+                Line::Session(at) => *at == i,
+                Line::More { folder: f, .. } => f == folder,
+                Line::Heading { .. } => false,
+            })
         });
         library.select(stepped(&library.lines, kept.unwrap_or(0), 0));
+    }
+
+    // Works out, off the UI thread, the project of every folder sessions
+    // ran in that is not known yet, then groups the list again.
+    fn find_projects(&mut self, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return;
+        };
+        if library.finding.is_some() {
+            return;
+        }
+        let list = self.sessions.as_deref().unwrap_or_default();
+        let mut unknown: Vec<PathBuf> = list
+            .iter()
+            .filter(|s| !self.shelf.projects.contains_key(&s.cwd))
+            .map(|s| s.cwd.clone())
+            .collect();
+        if unknown.is_empty() {
+            return;
+        }
+        unknown.sort_unstable();
+        unknown.dedup();
+        let home = self.kennel.home.clone();
+        library.finding = Some(cx.spawn(async move |this, cx| {
+            let found: Vec<(PathBuf, PathBuf)> = cx
+                .background_spawn(async move {
+                    unknown
+                        .into_iter()
+                        .map(|cwd| {
+                            let project = project_of(&cwd, &home);
+                            (cwd, project)
+                        })
+                        .collect()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.shelf.projects.extend(found);
+                let Some(Overlay::Library(library)) = &mut this.overlay else {
+                    return;
+                };
+                library.finding = None;
+                // Matches found inside are listed without groups.
+                if !library.inside {
+                    this.refilter_library(cx);
+                }
+                cx.notify();
+            });
+        }));
     }
 
     // The session list is about to be replaced by `new`, read again in a new
@@ -634,7 +821,10 @@ impl Workspace {
         let old = self.sessions.as_deref().unwrap_or_default();
         let selected = library.selected_session();
         if library.keep.is_none() {
-            library.keep = selected.and_then(|i| old.get(i)).map(|s| s.id.clone());
+            library.keep = library
+                .held()
+                .and_then(|i| old.get(i))
+                .map(|s| s.id.clone());
         }
         if !library.inside {
             return;
@@ -670,8 +860,13 @@ impl Workspace {
         let query = library.query(cx);
         let list = self.sessions.as_deref().unwrap_or_default();
         let (folder, agent) = (library.folder.clone(), library.agent);
+        let shelf = &self.shelf;
         let places: Vec<usize> = (0..list.len())
-            .filter(|&i| folder.as_ref().is_none_or(|f| *f == list[i].cwd))
+            .filter(|&i| {
+                folder
+                    .as_deref()
+                    .is_none_or(|f| f == shelf.project(&list[i].cwd))
+            })
             .filter(|&i| agent.is_none_or(|a| a == list[i].provider))
             .collect();
         if search::needle(&query).is_none() || places.is_empty() {
@@ -792,13 +987,28 @@ impl Workspace {
     fn library_folder(&mut self, cx: &mut Context<Workspace>) {
         let list = self.sessions.as_deref().unwrap_or_default();
         if let Some(Overlay::Library(library)) = &mut self.overlay {
-            library.folder = match library.folder {
-                Some(_) => None,
-                None => library
-                    .selected_session()
-                    .and_then(|i| list.get(i))
-                    .map(|s| s.cwd.clone()),
+            library.folder = match (&library.folder, library.lines.get(library.selected)) {
+                (Some(_), _) => None,
+                (None, Some(Line::Session(i))) => list
+                    .get(*i)
+                    .map(|s| self.shelf.project(&s.cwd).to_path_buf()),
+                (None, Some(Line::More { folder, .. })) => Some(folder.clone()),
+                (None, _) => None,
             };
+        }
+        self.refilter_library(cx);
+        cx.notify();
+    }
+
+    // A project's "N more" line: every session in it, the selection on the
+    // first one not listed before.
+    fn library_more(&mut self, at: usize, cx: &mut Context<Workspace>) {
+        let list = self.sessions.as_deref().unwrap_or_default();
+        if let Some(Overlay::Library(library)) = &mut self.overlay
+            && let Some(Line::More { folder, next, .. }) = library.lines.get(at)
+        {
+            library.keep = list.get(*next).map(|s| s.id.clone());
+            library.folder = Some(folder.clone());
         }
         self.refilter_library(cx);
         cx.notify();
@@ -857,7 +1067,9 @@ impl Workspace {
             .selected_session()
             .and_then(|i| self.sessions.as_ref()?.get(i).cloned());
         let Some(session) = session else {
+            let selected = library.selected;
             self.overlay = Some(Overlay::Library(library));
+            self.library_more(selected, cx);
             return;
         };
         let had = self.kennel.with_session(&session.id).is_some();
@@ -1264,22 +1476,49 @@ impl Workspace {
         };
         let inner = list_width - px(2. * (LIST_PAD + INSET_X));
         let lengths = inner >= px(LENGTH_FROM);
+        let by_day = library.view == View::Days && !inside;
         let folders = library.view == View::Days || inside;
         let folder_chars = ((FOLDER - S8) / MONO_12).floor() as usize;
+        let today = local_day(now);
         let pressed = t.selected_hover;
         range
             .filter_map(|ix| {
                 let line = library.lines.get(ix)?;
+                let selected = ix == library.selected;
                 let i = match line {
                     Line::Heading { title, path, count } => {
                         return Some(
                             heading(title, path.as_deref(), *count, &t).into_any_element(),
                         );
                     }
+                    Line::More { folder, count, .. } => {
+                        let name = folder_name(folder, home);
+                        return Some(
+                            more_row(*count, &name, selected, &t)
+                                .id(("library-row", ix))
+                                .active(move |s| s.bg(pressed))
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| this.library_more(ix, cx)),
+                                )
+                                .into_any_element(),
+                        );
+                    }
                     Line::Session(i) => *i,
                 };
                 let s = list.get(i)?;
-                let selected = ix == library.selected;
+                // In the day view the groups are calendar days, so the time
+                // reads as one too.
+                let when = match (by_day, today, local_day(s.modified)) {
+                    (true, Some(today), Some(day)) => day_stamp(s.modified, today - day),
+                    _ => age(s.modified, now),
+                };
+                // Under a project's heading, where in the project it ran
+                // when that is not the project's own folder.
+                let folder = if folders {
+                    Some(folder_name(&s.cwd, home))
+                } else {
+                    within(&s.cwd, self.shelf.project(&s.cwd), home)
+                };
                 let open = self
                     .kennel
                     .with_session(&s.id)
@@ -1289,15 +1528,10 @@ impl Workspace {
                 let row = Row {
                     label: self.kennel.label(s).to_string(),
                     provider: s.provider,
-                    folder: folders.then(|| {
-                        let name = s.cwd.file_name().map_or_else(
-                            || tilde(&s.cwd, home),
-                            |n| n.to_string_lossy().into_owned(),
-                        );
-                        start(&name, folder_chars)
-                    }),
+                    folder: folder.map(|name| start(&name, folder_chars)),
                     length: lengths.then(|| facts.map(length).unwrap_or_default()),
-                    age: age(s.modified, now),
+                    age: when,
+                    age_width: if by_day { AGE_DAYS } else { AGE },
                     open,
                     live: open.is_none() && s.is_live(),
                     gone: open.is_none() && self.shelf.folder_gone(s),
@@ -1615,12 +1849,19 @@ impl Workspace {
             return div();
         };
         let list = self.sessions.as_deref().unwrap_or_default();
-        let sessions = library
-            .lines
-            .iter()
-            .filter(|l| l.session().is_some())
-            .count();
-        let groups = library.lines.len() - sessions;
+        // Counted from the headings, which count the sessions folded into a
+        // project's "more" line too; matches found inside have none.
+        let (mut sessions, mut groups, mut rows) = (0, 0, 0);
+        for line in &library.lines {
+            match line {
+                Line::Heading { count, .. } => (sessions, groups) = (sessions + count, groups + 1),
+                Line::Session(_) => rows += 1,
+                Line::More { .. } => {}
+            }
+        }
+        if groups == 0 {
+            sessions = rows;
+        }
         let narrowed =
             library.folder.is_some() || library.agent.is_some() || !query.trim().is_empty();
         // An empty list says so itself, so it has no count.
@@ -1660,16 +1901,28 @@ impl Workspace {
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(pressed))
         .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)));
-        let folder = match (&library.folder, library.selected_session()) {
-            (Some(_), _) => action_hint("library-folder", "every folder", t),
-            (None, Some(_)) => action_hint("library-folder", "this folder", t),
-            (None, None) => None,
+        let selected = library.lines.get(library.selected);
+        let folder = match (&library.folder, selected) {
+            (Some(_), _) => action_hint("library-folder", "every project", t),
+            (None, Some(Line::Session(_))) => action_hint("library-folder", "this project", t),
+            (None, _) => None,
         };
-        let enter = library
-            .selected_session()
-            .and_then(|i| list.get(i))
-            .filter(|s| self.kennel.with_session(&s.id).is_some() || !self.shelf.folder_gone(s))
-            .map(|s| hint("enter", self.enter_label(s), t).into_any_element());
+        // The other view, said while nothing is narrowed and the footer has
+        // room for it.
+        let view = (!narrowed && !library.inside)
+            .then(|| match library.view {
+                View::Projects => action_hint("library-days", "by day", t),
+                View::Days => action_hint("library-days", "by project", t),
+            })
+            .flatten();
+        let enter = match selected {
+            Some(Line::More { .. }) => Some(hint("enter", "show all", t).into_any_element()),
+            _ => library
+                .selected_session()
+                .and_then(|i| list.get(i))
+                .filter(|s| self.kennel.with_session(&s.id).is_some() || !self.shelf.folder_gone(s))
+                .map(|s| hint("enter", self.enter_label(s), t).into_any_element()),
+        };
         let esc = if library.narrowed(cx) {
             "clear"
         } else {
@@ -1677,6 +1930,7 @@ impl Workspace {
         };
         let hints = [mode.into_any_element()]
             .into_iter()
+            .chain(view.map(IntoElement::into_any_element))
             .chain(folder.map(IntoElement::into_any_element))
             .chain(enter)
             .chain([hint("esc", esc, t).into_any_element()]);
@@ -1745,6 +1999,30 @@ impl Workspace {
         }
         cx.notify();
     }
+}
+
+// The older sessions a project holds past its newest few; enter or a click
+// lists them all.
+fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
+    div()
+        .relative()
+        .flex()
+        .items_center()
+        .gap(px(S6))
+        .w_full()
+        .h(px(ROW))
+        .px(px(INSET_X))
+        .pl(px(INSET_X + MARK + MARK_GAP))
+        .rounded(px(R_SM))
+        .cursor_pointer()
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .when(selected, |el| {
+            el.bg(t.selected)
+                .text_color(t.text_secondary)
+                .child(accent_bar(ROW, t))
+        })
+        .child(format!("{count} more in {name}"))
 }
 
 // A group's heading: a folder's name with its path, or a day, and how many
@@ -1845,6 +2123,7 @@ struct Row<'a> {
     // None where the list is too narrow for it; empty until read.
     length: Option<String>,
     age: String,
+    age_width: f32,
     open: Option<Shape>,
     // Another terminal is probably writing the session.
     live: bool,
@@ -1932,7 +2211,7 @@ impl Row<'_> {
             .child(title)
             .children(self.folder.map(|f| column(FOLDER, f).justify_start()))
             .children(self.length.map(|l| column(LENGTH, l)))
-            .child(column(AGE, self.age));
+            .child(column(self.age_width, self.age));
         let snippet = self.hit.map(|hit| {
             let found = HighlightStyle {
                 color: Some(t.text_primary),
@@ -1974,8 +2253,9 @@ impl Row<'_> {
 mod tests {
     use super::{
         Known, Line, ROW_READ_CAP, SHELVED, Shelf, View, Want, arrange, count_sessions, day_title,
-        length, short_file, stepped, whole_title, worked,
+        length, project_of, short_file, stamp, stepped, whole_title, within, worked,
     };
+    use crate::platform::LocalTime;
     use kennel::facts::Facts;
     use kennel::provider::Provider;
     use kennel::sessions::Session;
@@ -2019,10 +2299,106 @@ mod tests {
         (now.duration_since(at).unwrap().as_secs() / 86_400) as i64
     }
 
+    // Every folder its own project.
+    fn same(cwd: &Path) -> &Path {
+        cwd
+    }
+
+    #[test]
+    fn the_overview_lists_a_projects_newest_few_and_a_line_for_the_rest() {
+        let home = Path::new("/home/me");
+        let lines = arrange(
+            &list(),
+            |_| true,
+            View::Projects,
+            days_ago,
+            same,
+            Some(1),
+            home,
+        );
+        assert_eq!(
+            lines,
+            [
+                heading("api", Some("~/api"), 3),
+                Line::Session(0),
+                Line::More {
+                    folder: "/home/me/api".into(),
+                    count: 2,
+                    next: 2,
+                },
+                // Never a line for just one more.
+                heading("web", Some("~/web"), 2),
+                Line::Session(1),
+                Line::Session(3),
+            ]
+        );
+        // The line can be selected, the heading can't.
+        assert_eq!(stepped(&lines, 1, 1), 2);
+        assert_eq!(stepped(&lines, 2, 1), 4);
+    }
+
+    #[test]
+    fn a_repositorys_subfolders_and_worktrees_are_one_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let (repo, home) = (root.join("repo"), root.join("home"));
+        let worktree = root.join("repo.worktrees/fix");
+        let linked = repo.join(".git/worktrees/fix");
+        for d in [&repo.join("src/ui"), &linked, &worktree, &home] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(linked.join("commondir"), "../..\n").unwrap();
+        std::fs::write(
+            worktree.join(".git"),
+            format!("gitdir: {}\n", linked.display()),
+        )
+        .unwrap();
+        assert_eq!(project_of(&repo.join("src/ui"), &home), repo);
+        assert_eq!(project_of(&worktree, &home), repo);
+        let plain = root.join("plain");
+        assert_eq!(project_of(&plain, &home), plain);
+        // Dotfiles kept in git at the home folder don't swallow every folder.
+        std::fs::create_dir_all(home.join(".git")).unwrap();
+        let notes = home.join("notes");
+        assert_eq!(project_of(&notes, &home), notes);
+
+        assert_eq!(within(&repo, &repo, &home), None);
+        assert_eq!(
+            within(&repo.join("src/ui"), &repo, &home).as_deref(),
+            Some("src/ui")
+        );
+        assert_eq!(within(&worktree, &repo, &home).as_deref(), Some("fix"));
+    }
+
+    #[test]
+    fn the_day_view_says_times_weekdays_and_dates() {
+        let at = LocalTime {
+            year: 2026,
+            month: 10,
+            day: 12,
+            hour: 9,
+            minute: 5,
+            weekday: 1,
+            day_of_year: 284,
+        };
+        assert_eq!(stamp(at, 0), "09:05");
+        assert_eq!(stamp(at, 1), "09:05");
+        assert_eq!(stamp(at, 3), "mon");
+        assert_eq!(stamp(at, 9), "oct 12");
+    }
+
     #[test]
     fn projects_group_by_folder_worked_in_last_first() {
         let home = Path::new("/home/me");
-        let lines = arrange(&list(), |_| true, View::Projects, days_ago, home);
+        let lines = arrange(
+            &list(),
+            |_| true,
+            View::Projects,
+            days_ago,
+            same,
+            None,
+            home,
+        );
         assert_eq!(
             lines,
             [
@@ -2036,14 +2412,22 @@ mod tests {
             ]
         );
         // Narrowed, a folder with nothing left has no heading.
-        let lines = arrange(&list(), |i| i == 3, View::Projects, days_ago, home);
+        let lines = arrange(
+            &list(),
+            |i| i == 3,
+            View::Projects,
+            days_ago,
+            same,
+            None,
+            home,
+        );
         assert_eq!(lines, [heading("web", Some("~/web"), 1), Line::Session(3)]);
     }
 
     #[test]
     fn days_group_today_yesterday_this_week_and_older() {
         let home = Path::new("/home/me");
-        let lines = arrange(&list(), |_| true, View::Days, days_ago, home);
+        let lines = arrange(&list(), |_| true, View::Days, days_ago, same, Some(1), home);
         assert_eq!(
             lines,
             [
@@ -2060,12 +2444,20 @@ mod tests {
         );
         assert_eq!(day_title(-1), "today");
         assert_eq!(day_title(7), "older");
-        assert!(arrange(&[], |_| true, View::Days, days_ago, home).is_empty());
+        assert!(arrange(&[], |_| true, View::Days, days_ago, same, None, home).is_empty());
     }
 
     #[test]
     fn stepping_skips_headings() {
-        let lines = arrange(&list(), |_| true, View::Projects, days_ago, Path::new("/"));
+        let lines = arrange(
+            &list(),
+            |_| true,
+            View::Projects,
+            days_ago,
+            same,
+            None,
+            Path::new("/"),
+        );
         assert_eq!(stepped(&lines, 0, 0), 1);
         assert_eq!(stepped(&lines, 3, 1), 5);
         assert_eq!(stepped(&lines, 5, -1), 3);
