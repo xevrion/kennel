@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
+  <!-- kennel in the macOS menu bar: the pane stack of ../kennel-symbolic.svg
+       in a square as tall as the menu bar, 22 pt. macOS draws it as a
+       template image, from its alpha alone, in the menu bar's own colors.
+       scripts/icons.sh renders it at 44 px, two pixels to a unit of the
+       16 px grid, so it stays sharp on Retina screens. -->
+  <path transform="translate(3 2.5)" fill="#000" fill-rule="evenodd" d="M5 2H14a1 1 0 0 1 1 1V11H14V3H5ZM3 4H12a1 1 0 0 1 1 1V13H12V5H3ZM2 6H10a1 1 0 0 1 1 1V14a1 1 0 0 1 -1 1H2a1 1 0 0 1 -1 -1V7a1 1 0 0 1 1 -1ZM7 8V10H9V8ZM3 9V10H4V11H5V12H4V13H3V14H4V13H5V12H6V11H5V10H4V9ZM7 13V14H10V13Z"/>
+</svg>
