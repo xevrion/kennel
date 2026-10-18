@@ -217,7 +217,7 @@ Turn "show claude usage" off in settings and new claude tabs start exactly as th
 
 ## Memory and idle tabs
 
-Each running tab shows how much memory its program and everything it started use, rounded to two digits ("810 MB", "2.4 GB"): at the end of its row's second line and in the pane header next to its status. Hover the awake count at the top of the sidebar for kennel's own share and all the tabs together, or click it (`alt+l`) to see them next to your usage limits. The figures are PSS (shared libraries count once) read from `/proc` every 5 seconds, only while the window is on screen, so Linux only for now. A daemon a program starts in a session of its own, like `claude daemon run`, outlives the tab, so it isn't counted.
+Each running tab shows how much memory its program and everything it started use, rounded to two digits ("810 MB", "2.4 GB"): at the end of its row's second line and in the pane header next to its status. Hover the awake count at the top of the sidebar for kennel's own share and all the tabs together, or click it (`alt+l`) to see them next to your usage limits. The figures are read every 5 seconds, only while the window is on screen: on Linux PSS (shared libraries count once) from `/proc`; on macOS the physical footprint, what Activity Monitor shows; on Windows the private working set, what Task Manager shows. A daemon a program starts in a session of its own, like `claude daemon run`, outlives the tab, so it isn't counted. On Windows each tab's programs run in a job object that ends all of them when the tab closes or sleeps, so there the figure counts every process in it, a daemon too unless it asked to leave the job.
 
 A sleeping tab gives all of that back, and waking it resumes the same session. Settings can do it for you: "put idle tabs to sleep after" never (the default), 15 minutes, 1 hour or 4 hours. `alt+shift+z` does it now for every idle tab and says how much it freed. Either way kennel only sleeps a tab when all of this holds, so nothing you are waiting on is lost:
 
@@ -225,6 +225,8 @@ A sleeping tab gives all of that back, and waking it resumes the same session. S
 - its agent is idle, not working or waiting on you (a shell has no status, so it counts as idle);
 - nothing in it is still at work: a shell running a build or `sleep 1000`, holding a job in the background (`bun run dev &`) or a stopped one (ctrl+z), or an agent running a command, in the background too, keeps running;
 - its processes could be read (if not, kennel doesn't guess), and a new codex tab has found its session id, so waking resumes that session and not your last one.
+
+Windows has no process groups or terminal foreground to tell a prompt from a running command, so there a shell tab counts as busy while anything but the shell runs in it, and an agent while any shell runs below it. An agent whose MCP servers start through `cmd /c` never counts as idle there.
 
 A tab put to sleep this way says so on its card, for example "slept after 1 h idle, frees 810 MB".
 
