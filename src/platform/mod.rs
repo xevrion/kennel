@@ -240,16 +240,29 @@ pub(crate) fn windows_find(
 
 // Two paths as the same text, for systems whose file names ignore case
 // (macOS by default, Windows always). `backslash` reads `\` and `/` as one
-// separator, as Windows does. A separator at the end means nothing.
+// separator, as Windows does, and drops the `\\?\` that dunce keeps on a
+// path it can't safely shorten (one past MAX_PATH, say), which a transcript
+// never writes. A separator at the end means nothing, unless it is all the
+// root has (`/`, `C:\`).
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub(crate) fn same_text(a: &Path, b: &Path, backslash: bool) -> bool {
     let key = |path: &Path| {
         let mut text = path.to_string_lossy().into_owned();
         if backslash {
             text = text.replace('\\', "/");
+            if let Some(share) = text.strip_prefix("//?/UNC/") {
+                text = format!("//{share}");
+            } else if let Some(local) = text.strip_prefix("//?/") {
+                text = local.to_string();
+            }
         }
-        let text = text.trim_end_matches('/');
-        text.to_lowercase()
+        let mut end = text.trim_end_matches('/').len();
+        let kept = &text[..end];
+        let root = kept.is_empty() || (backslash && kept.ends_with(':') && !kept.contains('/'));
+        if root && end < text.len() {
+            end += 1;
+        }
+        text[..end].to_lowercase()
     };
     key(a) == key(b)
 }
@@ -496,9 +509,25 @@ mod tests {
             p(r"C:\Users\Me\Coding\app"),
             true
         ));
+        // The prefix dunce keeps on a long path, against the transcript's.
+        assert!(same_text(
+            p(r"\\?\C:\Users\me\api"),
+            p(r"C:\Users\me\api"),
+            true
+        ));
+        assert!(same_text(
+            p(r"\\?\UNC\server\share\api"),
+            p(r"\\server\share\api"),
+            true
+        ));
+        // A root keeps its slash: `C:\` is not `C:`, the drive's own folder.
+        assert!(same_text(p(r"C:\"), p("c:/"), true));
+        assert!(!same_text(p(r"C:\"), p("C:"), true));
         // macOS: case goes, but a backslash is a character in a name there.
         assert!(same_text(p("/Users/Me/API"), p("/users/me/api"), false));
         assert!(!same_text(p(r"/Users/a\b"), p("/Users/a/b"), false));
+        assert!(same_text(p("/"), p("/"), false));
+        assert!(!same_text(p("/"), p(""), false));
     }
 
     #[test]
