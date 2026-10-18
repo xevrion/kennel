@@ -279,14 +279,55 @@ impl Screen {
             }
         };
         let (url, start, end) = link.filter(|(url, _, _)| openable(url))?;
-        let mut spans: Vec<(u16, u16, u16)> = Vec::new();
-        for cell in &line[start..end] {
-            match spans.last_mut() {
-                Some((row, _, last)) if *row == cell.row => *last = cell.col + cell.width - 1,
-                _ => spans.push((cell.row, cell.col, cell.col + cell.width - 1)),
+        let spans = spans(&line[start..end]);
+        Some(Link { url, spans })
+    }
+
+    // Like link_at, for whatever `find` picks out of the text of a logical
+    // line (char ranges, end exclusive): the one under a visible cell, and
+    // the cells it covers.
+    pub fn find_at<T>(
+        &self,
+        col: u16,
+        row: u16,
+        find: impl Fn(&[char]) -> Vec<(usize, usize, T)>,
+    ) -> Option<(T, Spans)> {
+        let line = self.logical_line(row);
+        let at = line.iter().position(|c| (c.col, c.row) == (col, row))?;
+        let text: Vec<char> = line.iter().map(|c| c.c).collect();
+        let (start, end, item) = find(&text)
+            .into_iter()
+            .find(|(start, end, _)| (*start..*end).contains(&at))?;
+        Some((item, spans(&line[start..end.min(line.len())])))
+    }
+
+    // The text of every logical line, the scrollback's and the screen's,
+    // oldest first, with wrapped rows joined.
+    pub fn all_lines(&self) -> Vec<String> {
+        let grid = self.term.grid();
+        let cols = grid.columns();
+        let mut lines = Vec::new();
+        let mut text = String::new();
+        for y in grid.topmost_line().0..grid.screen_lines() as i32 {
+            let row = &grid[Line(y)];
+            for x in 0..cols {
+                let cell = &row[Column(x)];
+                if !cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    text.push(cell.c);
+                }
+            }
+            if !row[Column(cols - 1)].flags.contains(Flags::WRAPLINE) {
+                lines.push(text.trim_end().to_string());
+                text.clear();
             }
         }
-        Some(Link { url, spans })
+        if !text.is_empty() {
+            lines.push(text.trim_end().to_string());
+        }
+        lines
     }
 
     // The visible row and the rows it wraps from and onto, cell by cell,
@@ -461,6 +502,20 @@ struct LineCell {
     row: u16,
     width: u16,
     link: Option<String>,
+}
+
+// The (row, first col, last col) runs a stretch of a logical line covers.
+pub type Spans = Vec<(u16, u16, u16)>;
+
+fn spans(cells: &[LineCell]) -> Spans {
+    let mut spans: Spans = Vec::new();
+    for cell in cells {
+        match spans.last_mut() {
+            Some((row, _, last)) if *row == cell.row => *last = cell.col + cell.width - 1,
+            _ => spans.push((cell.row, cell.col, cell.col + cell.width - 1)),
+        }
+    }
+    spans
 }
 
 const SCHEMES: [&str; 4] = ["https://", "http://", "file://", "mailto:"];
@@ -763,6 +818,37 @@ mod tests {
         // "https://exampl" ends the first row, "e.com/long/path" starts the next.
         assert_eq!(link.spans, [(0, 6, 19), (1, 0, 14)]);
         assert_eq!(s.link_at(0, 0), None);
+    }
+
+    #[test]
+    fn found_items_cover_their_cells_across_wraps() {
+        let mut s = Screen::new(12, 3);
+        s.feed(b"see src/main.rs:42 ok", &COLORS);
+        let paths = |text: &[char]| {
+            crate::file_links::find(text)
+                .into_iter()
+                .map(|f| (f.start, f.end, f.spot))
+                .collect()
+        };
+        let (spot, spans) = s.find_at(2, 1, paths).unwrap();
+        assert_eq!(
+            spot,
+            crate::file_links::Spot::File {
+                path: "src/main.rs".into(),
+                line: Some(42),
+                col: None
+            }
+        );
+        // "see src/main" fills the first row, ".rs:42" starts the next.
+        assert_eq!(spans, [(0, 4, 11), (1, 0, 5)]);
+        assert!(s.find_at(0, 0, paths).is_none());
+    }
+
+    #[test]
+    fn all_lines_joins_wraps_and_reaches_the_scrollback() {
+        let mut s = Screen::new(10, 2);
+        s.feed(b"one\r\ntwo\r\nthree is long\r\nfour", &COLORS);
+        assert_eq!(s.all_lines(), ["one", "two", "three is long", "four"]);
     }
 
     #[test]

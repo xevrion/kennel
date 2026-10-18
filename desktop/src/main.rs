@@ -5,7 +5,10 @@ mod attention;
 mod awake;
 mod clock;
 mod doorbell;
+mod images;
+mod live_cwd;
 mod notify;
+mod open_file;
 mod platform;
 mod prefs;
 mod procs;
@@ -226,6 +229,7 @@ fn run(
             ui::theme::init(&prefs, cx);
             actions::bind(cx);
             terminal::bind(cx);
+            ui::quicklook::bind(cx);
             let options = window_options(size(px(prefs.window_width), px(prefs.window_height)));
             let tray = prefs.tray;
             // Not gpui_kit::open_window: its Root binds tab to focus the next

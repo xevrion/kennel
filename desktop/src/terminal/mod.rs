@@ -10,6 +10,9 @@ mod palette;
 mod still;
 
 pub use still::still;
+mod spots;
+
+pub use spots::{LinkContext, Target};
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -84,6 +87,8 @@ pub enum TerminalEvent {
     // changed the prompt (see edits_prompt); a queued message (queue.rs) is
     // taken back for those while the agent works, not for ctrl+o or arrows.
     Typed { edits: bool },
+    // A click on a file, an image or a pasted image in the output.
+    Open(Target),
 }
 
 // Whether a key's bytes change what sits in an agent's prompt: enter,
@@ -112,6 +117,9 @@ pub struct TerminalView {
     size: GridSize,
     focus: FocusHandle,
     started: bool,
+    // A line to type once the program has printed something, so a shell
+    // has read its rc files and a typeahead flush there can't eat it.
+    typeahead: Option<Vec<u8>>,
     activity: Activity,
     scan: ActivityScan,
     // When the child last printed anything. An agent at work keeps drawing
@@ -140,7 +148,13 @@ pub struct TerminalView {
     // The link under the pointer, underlined, and one pressed on: it opens
     // when the button comes up without the pointer having dragged.
     hover_link: Option<Link>,
-    click_link: Option<(String, Point<Pixels>)>,
+    click_link: Option<(Target, Point<Pixels>)>,
+    // Where the pointer is over the pane, so output can find what is under
+    // it now; the card for a path resting there; what paths are relative to.
+    pointer: Option<(Point<Pixels>, Modifiers)>,
+    card: Option<spots::Card>,
+    hover_memo: std::cell::RefCell<Option<spots::HoverMemo>>,
+    links: LinkContext,
     // What the child was last told about focus, so it hears each change once.
     focus_reported: Cell<bool>,
     // The find bar while it is open, and the query it last had, offered
@@ -203,6 +217,7 @@ impl TerminalView {
             size,
             focus: cx.focus_handle(),
             started: false,
+            typeahead: None,
             activity: Activity::Idle,
             scan: ActivityScan::default(),
             last_output: Instant::now(),
@@ -220,6 +235,10 @@ impl TerminalView {
             last_motion: None,
             hover_link: None,
             click_link: None,
+            pointer: None,
+            card: None,
+            hover_memo: Default::default(),
+            links: LinkContext::default(),
             focus_reported: Cell::new(false),
             find: None,
             last_query: String::new(),
@@ -237,6 +256,15 @@ impl TerminalView {
     // What the screen shows now, as a screen file (see kennel::still).
     pub fn still(&self) -> Vec<u8> {
         kennel::still::capture(&self.screen)
+    }
+
+    // Types `bytes` once the program is up (see typeahead).
+    pub fn write_once_started(&mut self, bytes: Vec<u8>) {
+        if self.started {
+            self.write(bytes);
+        } else {
+            self.typeahead = Some(bytes);
+        }
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -277,6 +305,8 @@ impl TerminalView {
     pub fn scroll(&mut self, lines: i32, cx: &mut Context<TerminalView>) {
         self.screen.scroll(lines);
         self.caught_up();
+        // Other text is under a resting pointer now.
+        self.hover_after_output(cx);
         cx.notify();
     }
 
@@ -391,6 +421,9 @@ impl TerminalView {
         }
         let changed = |this: &mut TerminalView, window: &mut Window, cx: &mut Context<_>| {
             this.report_focus(this.focused(window));
+            // A dialog or another window took the keys: the card would
+            // float over it.
+            this.card = None;
             cx.notify();
         };
         self.watching_focus = Some((
@@ -416,6 +449,7 @@ impl TerminalView {
         }
         self.find_after_output(mark);
         self.bar_after_output(mark);
+        self.hover_after_output(cx);
         self.schedule_flush(cx);
         // A synchronized update shows nothing new until it ends.
         if self.screen.sync_deadline().is_none() {
@@ -426,6 +460,7 @@ impl TerminalView {
     fn output(&mut self, bytes: &[u8], cx: &mut Context<TerminalView>) {
         // The text under the pointer may have moved; the next move finds it.
         self.hover_link = None;
+        self.stale_hover();
         self.last_output = Instant::now();
         if let Some(activity) = self.scan.feed(bytes)
             && activity != self.activity
@@ -439,6 +474,9 @@ impl TerminalView {
         self.pty.send(reply);
         if !self.started {
             self.started = true;
+            if let Some(line) = self.typeahead.take() {
+                self.write(line);
+            }
             cx.emit(TerminalEvent::Started);
         }
     }
@@ -564,6 +602,7 @@ impl Render for TerminalView {
             .size_full()
             .child(terminal)
             .children(self.render_find(window, cx))
+            .children(self.render_card(window, cx))
     }
 }
 
@@ -614,7 +653,7 @@ fn dropped(paths: &[PathBuf]) -> (String, usize) {
 // the line editor reads those as keys even inside quotes (ctrl+u wipes the
 // line, a newline runs it), and a file's name is whatever whoever made it
 // chose, so a downloaded file could type a command of its own.
-fn quote(path: &Path) -> Option<String> {
+pub(crate) fn quote(path: &Path) -> Option<String> {
     let text = path.to_string_lossy();
     if text.chars().any(char::is_control) {
         return None;

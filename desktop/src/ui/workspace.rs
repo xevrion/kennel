@@ -11,6 +11,7 @@ use super::branches::Branches;
 use super::cards::Welcome;
 use super::composer::Prompts;
 use super::confirm::ConfirmDialog;
+use super::editor_setting::EditorField;
 use super::forms::{AgentForm, EnvForm};
 use super::fx::Fx;
 use super::inbox::Inbox;
@@ -21,6 +22,7 @@ use super::motion::Motion;
 use super::new_tab::NewTab;
 use super::onboarding::Guide;
 use super::picker::Picker;
+use super::quicklook::QuickLook;
 use super::resume::Resume;
 use super::screens::Screens;
 use super::settings::SettingsPage;
@@ -127,6 +129,10 @@ pub struct Workspace {
     pub(super) awake: Awake,
     // Sleeping tabs' last screens (screens.rs).
     pub(super) screens: Screens,
+    // An image from a tab's output, shown over everything but dialogs.
+    pub(super) look: Option<QuickLook>,
+    // The settings field for the editor command, while the sheet shows it.
+    pub(super) editor_field: Option<EditorField>,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -211,6 +217,8 @@ impl Workspace {
             attention: Attention::default(),
             awake: Awake::default(),
             screens: Screens::default(),
+            look: None,
+            editor_field: None,
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -223,6 +231,7 @@ impl Workspace {
             _quit: quit,
         };
         workspace.kennel.hide_asleep = workspace.prefs.hide_asleep;
+        workspace.share_editor_setting(cx);
         workspace.attach(window, cx);
         if let Some(warning) = warning {
             let home = format!("{}/", workspace.kennel.home.display());
@@ -341,6 +350,9 @@ impl Workspace {
         self.overlay = None;
         self.leaving = None;
         self.fx.overlay.hide(true);
+        if self.look.take().is_some() {
+            crate::images::release_full(cx);
+        }
         self.new_tab_folder = None;
         for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
             view.update(cx, |view, cx| view.window_closed(cx));
@@ -422,6 +434,10 @@ impl Workspace {
         if self.overlay.is_some() || self.rename.is_some() {
             return;
         }
+        if let Some(look) = &self.look {
+            window.focus(&look.focus_handle(), cx);
+            return;
+        }
         // An open composer keeps the keys while its tab is the one shown.
         if let Some(composer) = &self.prompts.composer
             && self.kennel.tab().is_some_and(|t| t.id == composer.tab)
@@ -493,6 +509,7 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 this.looking = None;
                 if this.kennel.learn(found, Instant::now()) {
+                    this.refresh_links(cx);
                     this.save(cx);
                 }
                 this.schedule_tick(cx);
@@ -678,6 +695,7 @@ impl Render for Workspace {
             .children(floating)
             .children(toast)
             .children(self.render_popover_exit(window, cx))
+            .children(self.render_quicklook(window, cx))
             .children(self.render_overlay(window, cx))
     }
 }
@@ -817,6 +835,7 @@ impl Workspace {
             .on_action(cx.listener(Self::zoom_reset))
             .on_action(cx.listener(Self::show_usage))
             .on_action(cx.listener(Self::queue_message))
+            .on_action(cx.listener(Self::look_at_images))
             .on_action(cx.listener(Self::up))
             .on_action(cx.listener(Self::down))
             .on_action(cx.listener(Self::page_up))

@@ -60,7 +60,7 @@ const INHERITED_PREFIXES: [&str; 6] = [
 // The two lists above hold what every system shares. Variables only one
 // system's terminals set go in platform::INHERITED_EXTRA and
 // INHERITED_PREFIXES_EXTRA instead.
-fn inherited(key: &str) -> bool {
+pub fn inherited(key: &str) -> bool {
     INHERITED.contains(&key)
         || platform::INHERITED_EXTRA.contains(&key)
         || INHERITED_PREFIXES

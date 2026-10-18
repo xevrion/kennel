@@ -274,6 +274,9 @@ pub struct Prefs {
     // Whether a tab going to sleep leaves its last screen in the state
     // folder, for its card to show (see kennel::still).
     pub keep_screens: bool,
+    // The command a click on src/foo.rs:42 in a tab runs, with {file},
+    // {line} and {col} filled in. Empty picks one (see open_file.rs).
+    pub editor: String,
 }
 
 impl Default for Prefs {
@@ -301,6 +304,7 @@ impl Default for Prefs {
             auto_continue: false,
             keep_awake: true,
             keep_screens: true,
+            editor: String::new(),
         }
     }
 }
@@ -351,6 +355,7 @@ mod tests {
             tray: false,
             auto_continue: true,
             keep_awake: false,
+            editor: "zed {file}:{line}".into(),
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
@@ -371,6 +376,7 @@ mod tests {
         assert!(!load(tmp.path()).auto_continue);
         assert!(load(tmp.path()).keep_awake);
         assert!(load(tmp.path()).keep_screens);
+        assert_eq!(load(tmp.path()).editor, "");
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

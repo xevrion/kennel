@@ -118,6 +118,9 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-t", ReopenTab, root),
         // Plan limits, as in usage limits.
         KeyBinding::new("alt-l", ShowUsage, root),
+        // The quick look on the tab's images, beside alt+i for the inbox. Not
+        // taken by claude, codex or a shell's line editor.
+        KeyBinding::new("alt-shift-i", crate::ui::quicklook::LookAtImages, root),
         KeyBinding::new("ctrl-shift-p", OpenSession, root),
         // Not ctrl+k: claude, codex and the shell all kill to the end of the
         // line with it, and alt+k is the previous tab.

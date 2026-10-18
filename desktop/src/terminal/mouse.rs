@@ -7,7 +7,7 @@ use gpui_kit::{
     ScrollWheelEvent, Task, TouchPhase, Window, px,
 };
 use kennel::keys::{self, KeyCode, KeyEvent, KeyModifiers};
-use kennel::term::{Link, Mouse};
+use kennel::term::Mouse;
 
 use super::TerminalView;
 use crate::platform::clipboard;
@@ -84,27 +84,9 @@ fn selection_type(click_count: usize) -> SelectionType {
 impl TerminalView {
     // Shift always selects, so text can be copied out of programs that use
     // the mouse themselves.
-    fn reports_mouse(&self, mods: Modifiers) -> bool {
+    pub(super) fn reports_mouse(&self, mods: Modifiers) -> bool {
         let modes = self.screen.modes();
         modes.mouse != Mouse::Off && modes.sgr_mouse && !mods.shift
-    }
-
-    // A link the pointer would open: always with ctrl held, and on a plain
-    // click whenever the program isn't using the mouse itself.
-    fn link_under(&self, position: Point<Pixels>, mods: Modifiers) -> Option<Link> {
-        let geometry = self.geometry?;
-        if !mods.control && self.reports_mouse(mods) {
-            return None;
-        }
-        let (col, row, _) = geometry.cell(position);
-        self.screen.link_at(col, row)
-    }
-
-    fn hover(&mut self, link: Option<Link>, cx: &mut Context<TerminalView>) {
-        if link != self.hover_link {
-            self.hover_link = link;
-            cx.notify();
-        }
     }
 
     fn grid_point(&self, col: u16, row: u16) -> GridPoint {
@@ -118,6 +100,8 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<TerminalView>,
     ) {
+        // A click that only brings the pane into focus opens nothing.
+        let was_focused = self.focus.is_focused(window);
         window.focus(&self.focus, cx);
         let Some(geometry) = self.geometry else {
             return;
@@ -125,13 +109,16 @@ impl TerminalView {
         let (col, row, side) = geometry.cell(event.position);
         self.click_link = None;
         if event.button == MouseButton::Left
-            && let Some(link) = self.link_under(event.position, event.modifiers)
+            && let Some((target, _)) = self.target_under(event.position, event.modifiers)
         {
             if event.modifiers.control {
-                cx.open_url(&link.url);
+                self.open_target(target, cx);
                 return;
             }
-            self.click_link = Some((link.url, event.position));
+            // The second click of a double click selects the word.
+            if was_focused && event.click_count == 1 {
+                self.click_link = Some((target, event.position));
+            }
         }
         if self.reports_mouse(event.modifiers) {
             if let Some(code) = button_code(event.button) {
@@ -186,10 +173,11 @@ impl TerminalView {
         // A tab, a folder or files from outside dragged across the pane
         // move with the button held, but that press was never the program's.
         let hovered = hovered && !cx.has_active_drag();
-        let link = hovered
-            .then(|| self.link_under(event.position, event.modifiers))
+        self.pointer = hovered.then_some((event.position, event.modifiers));
+        let found = hovered
+            .then(|| self.target_under(event.position, event.modifiers))
             .flatten();
-        self.hover(link, cx);
+        self.hover(found, cx);
         if !hovered || !self.reports_mouse(event.modifiers) {
             return;
         }
@@ -211,14 +199,14 @@ impl TerminalView {
 
     pub(super) fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<TerminalView>) {
         // A click, not a drag: open the link instead of selecting.
-        if let Some((url, at)) = self.click_link.take() {
+        if let Some((target, at)) = self.click_link.take() {
             let moved = (event.position.x - at.x)
                 .abs()
                 .max((event.position.y - at.y).abs());
             if moved < CLICK_SLOP {
                 self.drag = None;
                 self.screen.clear_selection();
-                cx.open_url(&url);
+                self.open_target(target, cx);
                 cx.notify();
                 return;
             }

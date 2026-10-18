@@ -132,6 +132,7 @@ enum Setting {
     Tips,
     KeepAwake,
     KeepScreens,
+    Editor,
 }
 
 // One line of the page: where it lives, what it says, and the other words
@@ -235,6 +236,13 @@ const ENTRIES: &[Entry] = &[
         label: "show where sleeping tabs stopped",
         description: "keeps each one's last screen on disk until it wakes or closes",
         keywords: "asleep screen card disk privacy",
+    },
+    Entry {
+        setting: Setting::Editor,
+        section: Section::Tabs,
+        label: "open files in",
+        description: "the command a click on src/foo.rs:42 runs. {file} {line} {col} are filled in",
+        keywords: "editor path line click code zed nvim vim visual",
     },
     Entry {
         setting: Setting::KeepRunning,
@@ -1284,6 +1292,7 @@ impl Workspace {
                 let on = self.prefs.onboarding.tips;
                 knob(self, "tips", on)
             }
+            Setting::Editor => self.editor_control(window, t, cx),
             Setting::DarkThemes | Setting::LightThemes | Setting::Agents => {
                 div().into_any_element()
             }

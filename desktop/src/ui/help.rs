@@ -105,8 +105,13 @@ const TABS: [Line; 19] = [
 
 const FOLDERS: [Line; 1] = [Line::new("new folder", &["ctrl+shift+n"], &[&NewFolder])];
 
-const VIEW: [Line; 7] = [
+const VIEW: [Line; 8] = [
     Line::new("show or hide the sidebar", &["alt+s"], &[&ToggleSidebar]),
+    Line::on_tab(
+        "look at the tab's images",
+        &["alt+shift+i"],
+        &[&crate::ui::quicklook::LookAtImages],
+    ),
     Line::new(
         "hide or show sleeping tabs",
         &["alt+shift+h"],
@@ -598,7 +603,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 30);
+        assert_eq!(found("  ").len(), 31);
     }
 
     #[test]

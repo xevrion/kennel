@@ -14,6 +14,7 @@ mod confirm;
 pub mod controls;
 #[cfg(debug_assertions)]
 pub mod demo;
+mod editor_setting;
 mod forms;
 #[allow(dead_code)]
 mod fx;
@@ -33,6 +34,7 @@ mod palettes;
 mod pane;
 mod picker;
 mod pins;
+pub mod quicklook;
 mod resume;
 mod screens;
 mod settings;
