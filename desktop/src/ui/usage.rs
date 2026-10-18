@@ -63,8 +63,9 @@ impl Workspace {
         };
         let config = self.kennel.roots(tab.spec.folder.as_deref()).claude;
         let own = statusline::own_status_line(&config, &tab.spec.cwd);
-        let socket = doorbell::socket(self.kennel.state_dir());
-        statusline::bridge(launch, &exe, tab.id, &socket, own.as_ref());
+        let state = self.kennel.state_dir();
+        let socket = doorbell::socket(state);
+        statusline::bridge(launch, &exe, tab.id, &socket, own.as_ref(), state);
     }
 
     // A claude tab's status line said something.

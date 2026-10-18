@@ -1,6 +1,8 @@
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::sync::mpsc;
@@ -11,7 +13,7 @@ use kennel::launch::Launch;
 use serde_json::{Map, Value, json};
 
 use crate::doorbell;
-use crate::platform::process;
+use crate::platform::{self, Bridge, console, process};
 use crate::usage::Report;
 
 // How kennel hears a claude tab's usage without touching your Claude
@@ -29,6 +31,10 @@ use crate::usage::Report;
 // line command with the same input, so the bar at the bottom of claude
 // looks the same as without kennel. With no status line of your own it
 // prints nothing.
+//
+// On Windows the command is the bare `kennel-desktop statusline`, with
+// kennel's folder first on the tab's PATH, and the settings are a file in
+// kennel's state folder (see platform::Bridge).
 
 pub const ARG: &str = "statusline";
 // Set by kennel on the claude tabs it starts: which tab, and where the
@@ -48,23 +54,118 @@ const STDIN_MAX: u64 = 4 * 1024 * 1024;
 const KEPT: [&str; 3] = ["padding", "refreshInterval", "hideVimModeIndicator"];
 
 // Adds the bridge to a claude tab's command. `own` is your status line
-// object, whose padding and refresh interval are kept.
-pub fn bridge(launch: &mut Launch, exe: &Path, tab: u64, socket: &Path, own: Option<&Value>) {
+// object, whose padding and refresh interval are kept. Where claude needs
+// the settings in a file (platform::Bridge), it goes in `state`, kennel's
+// own folder.
+pub fn bridge(
+    launch: &mut Launch,
+    exe: &Path,
+    tab: u64,
+    socket: &Path,
+    own: Option<&Value>,
+    state: &Path,
+) {
+    bridge_as(console::BRIDGE, launch, exe, tab, socket, own, state);
+}
+
+fn bridge_as(
+    how: Bridge,
+    launch: &mut Launch,
+    exe: &Path,
+    tab: u64,
+    socket: &Path,
+    own: Option<&Value>,
+    state: &Path,
+) {
+    let by_name = match how {
+        Bridge::ByName => on_path(exe, &launch.env, env::var_os("PATH")),
+        Bridge::Quoted => None,
+    };
+    let settings = match by_name {
+        Some((name, path)) => {
+            set_var(&mut launch.env, "PATH", path);
+            let settings = settings(&name, own);
+            match settings_file(state, &settings) {
+                Some(file) => file.to_string_lossy().into_owned(),
+                None => settings,
+            }
+        }
+        None => settings(&quote(&exe.to_string_lossy()), own),
+    };
     launch.args.push("--settings".into());
-    launch.args.push(settings(exe, own));
+    launch.args.push(settings);
     launch.env.push((TAB_VAR.into(), tab.to_string()));
     launch
         .env
         .push((SOCKET_VAR.into(), socket.to_string_lossy().into_owned()));
 }
 
-fn settings(exe: &Path, own: Option<&Value>) -> String {
+// The bare name claude's shell finds kennel by, and the tab's PATH with
+// kennel's folder first: the PATH the tab sets already, else kennel's own.
+// None when the name would need quoting, or the folder can't go on a PATH.
+fn on_path(
+    exe: &Path,
+    vars: &[(String, String)],
+    own: Option<OsString>,
+) -> Option<(String, String)> {
+    let name = exe.file_stem()?.to_str()?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+    if name.is_empty() || !name.chars().all(plain) {
+        return None;
+    }
+    let base = match vars.iter().rev().find(|(key, _)| is_path(key)) {
+        Some((_, path)) => Some(OsString::from(path)),
+        None => own,
+    };
+    let folder = exe.parent()?.to_path_buf();
+    let rest = base
+        .as_deref()
+        .map(env::split_paths)
+        .into_iter()
+        .flatten()
+        .filter(|dir| *dir != folder);
+    let path = env::join_paths(iter::once(folder.clone()).chain(rest)).ok()?;
+    Some((name.to_string(), path.into_string().ok()?))
+}
+
+// Windows spells it Path, and reads any case as the same variable.
+fn is_path(key: &str) -> bool {
+    key.eq_ignore_ascii_case("PATH")
+}
+
+fn set_var(vars: &mut Vec<(String, String)>, key: &str, value: String) {
+    vars.retain(|(k, _)| !is_path(k));
+    vars.push((key.into(), value));
+}
+
+// The settings as a file in kennel's state folder, named for what it holds,
+// so tabs that need the same one share it and it never changes once
+// written. None when it can't be written, and the settings go inline.
+fn settings_file(state: &Path, settings: &str) -> Option<PathBuf> {
+    let dir = state.join("statusline");
+    let file = dir.join(format!(
+        "{:016x}.json",
+        platform::fnv1a(settings.as_bytes())
+    ));
+    if fs::read(&file).is_ok_and(|held| held == settings.as_bytes()) {
+        return Some(file);
+    }
+    fs::create_dir_all(&dir).ok()?;
+    // Whole or not at all, for a claude starting from it in another tab.
+    let partial = dir.join(format!(".{}.partial", std::process::id()));
+    fs::write(&partial, settings).ok()?;
+    if fs::rename(&partial, &file).is_err() {
+        let _ = fs::remove_file(&partial);
+        return None;
+    }
+    Some(file)
+}
+
+// `command` is how claude's shell names kennel.
+fn settings(command: &str, own: Option<&Value>) -> String {
     let mut line = Map::new();
     line.insert("type".into(), "command".into());
-    line.insert(
-        "command".into(),
-        format!("{} {ARG}", quote(&exe.to_string_lossy())).into(),
-    );
+    line.insert("command".into(), format!("{command} {ARG}").into());
     if let Some(own) = own.and_then(Value::as_object) {
         for key in KEPT {
             if let Some(value) = own.get(key) {
@@ -253,6 +354,7 @@ mod tests {
             4,
             Path::new("/run/k.sock"),
             Some(&own),
+            Path::new("/nonexistent"),
         );
         let at = launch.args.iter().position(|a| a == "--settings").unwrap();
         let settings: Value = serde_json::from_str(&launch.args[at + 1]).unwrap();
@@ -281,6 +383,106 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(echoed.stdout, b"/opt/it's here/kennel-desktop");
+    }
+
+    #[test]
+    fn by_name_the_bridge_puts_kennel_on_path_and_its_settings_in_a_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        let exe = Path::new("/opt/kennel app/kennel-desktop");
+        let own = json!({"type": "command", "command": "x", "padding": 1});
+        let add = |launch: &mut Launch| {
+            bridge_as(
+                Bridge::ByName,
+                launch,
+                exe,
+                7,
+                Path::new(r"\\.\pipe\kennel-me-0"),
+                Some(&own),
+                &state,
+            )
+        };
+        let (mut launch, _) = kennel::launch::start(Provider::Claude, Path::new("/tmp"));
+        // The folder's own PATH, in whatever case it is spelled, is the base.
+        launch
+            .env
+            .push(("Path".into(), "/usr/bin:/opt/kennel app".into()));
+        add(&mut launch);
+        let paths: Vec<_> = launch.env.iter().filter(|(k, _)| is_path(k)).collect();
+        assert_eq!(
+            paths,
+            [&("PATH".to_string(), "/opt/kennel app:/usr/bin".to_string())]
+        );
+        let at = launch.args.iter().position(|a| a == "--settings").unwrap();
+        let file = PathBuf::from(&launch.args[at + 1]);
+        assert_eq!(file.parent(), Some(state.join("statusline").as_path()));
+        let settings: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(
+            settings,
+            json!({"statusLine": {
+                "type": "command",
+                "command": "kennel-desktop statusline",
+                "padding": 1,
+            }})
+        );
+        assert!(launch.env.contains(&(TAB_VAR.into(), "7".into())));
+        assert!(
+            launch
+                .env
+                .contains(&(SOCKET_VAR.into(), r"\\.\pipe\kennel-me-0".into()))
+        );
+        // Another tab with the same settings shares the file; nothing else
+        // is left in the folder.
+        let (mut again, _) = kennel::launch::start(Provider::Claude, Path::new("/tmp"));
+        add(&mut again);
+        assert_eq!(again.args[again.args.len() - 1], launch.args[at + 1]);
+        assert_eq!(fs::read_dir(state.join("statusline")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn by_name_needs_a_plain_name_and_a_folder_that_fits_on_path() {
+        let path = Some(OsString::from("/usr/bin:/bin"));
+        assert_eq!(
+            on_path(Path::new("/opt/k/kennel-desktop"), &[], path.clone()),
+            Some(("kennel-desktop".into(), "/opt/k:/usr/bin:/bin".into()))
+        );
+        // Already first, or somewhere else on it: it is moved to the front.
+        assert_eq!(
+            on_path(
+                Path::new("/bin/kennel-desktop"),
+                &[],
+                Some("/usr/bin:/bin".into())
+            ),
+            Some(("kennel-desktop".into(), "/bin:/usr/bin".into()))
+        );
+        assert_eq!(
+            on_path(Path::new("/opt/k/kennel-desktop"), &[], None),
+            Some(("kennel-desktop".into(), "/opt/k".into()))
+        );
+        // A name a shell would split, and a folder with the PATH separator.
+        assert_eq!(
+            on_path(Path::new("/opt/k/my kennel"), &[], path.clone()),
+            None
+        );
+        assert_eq!(on_path(Path::new("/opt/a:b/kennel"), &[], path), None);
+        // When it can't be by name, the quoted path goes inline as on unix.
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut launch, _) = kennel::launch::start(Provider::Claude, Path::new("/tmp"));
+        bridge_as(
+            Bridge::ByName,
+            &mut launch,
+            Path::new("/opt/k/my kennel"),
+            1,
+            Path::new("/run/k.sock"),
+            None,
+            tmp.path(),
+        );
+        let settings: Value = serde_json::from_str(launch.args.last().unwrap()).unwrap();
+        assert_eq!(
+            settings["statusLine"]["command"],
+            "'/opt/k/my kennel' statusline"
+        );
+        assert!(!launch.env.iter().any(|(k, _)| is_path(k)));
     }
 
     #[test]

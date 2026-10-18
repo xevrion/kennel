@@ -1,3 +1,8 @@
+// No console window of its own on Windows; the command line's forms borrow
+// the terminal's (platform::console). The one cfg outside the platform
+// modules, since only the crate root can say it.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod actions;
 mod app;
 mod assets;
@@ -33,6 +38,7 @@ use kennel::{launch, paths};
 
 use crate::app::Kennel;
 use crate::doorbell::{Answer, Doorbell, Open, Quit, Quitting, Ring};
+use crate::platform::console;
 use crate::prefs::Prefs;
 use crate::ui::locked::Locked;
 use crate::ui::workspace::{Workspace, window_options};
@@ -136,7 +142,12 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some(statusline::ARG) {
         return statusline::run();
     }
-    let args = match parse_args(std::env::args().skip(1)) {
+    let parsed = parse_args(std::env::args().skip(1));
+    // Every form but starting the app prints and exits.
+    if !matches!(parsed, Ok(Parsed::Run(_))) {
+        console::attach_parent_console();
+    }
+    let args = match parsed {
         Ok(Parsed::Run(args)) => args,
         Ok(Parsed::Quit(force)) => return quit(force),
         Ok(Parsed::Help) => {
@@ -158,6 +169,7 @@ fn main() -> ExitCode {
         None => std::env::current_dir().unwrap_or_else(|_| home.clone()),
     };
     if !default_dir.is_dir() {
+        console::attach_parent_console();
         eprintln!("kennel-desktop: {} is not a folder", default_dir.display());
         return ExitCode::FAILURE;
     }
@@ -172,6 +184,7 @@ fn main() -> ExitCode {
     let lock = match state::lock(&state_dir) {
         Ok(lock) => lock,
         Err(err) => {
+            console::attach_parent_console();
             eprintln!(
                 "kennel-desktop: could not lock {}: {err}",
                 state_dir.display()
@@ -183,6 +196,7 @@ fn main() -> ExitCode {
     // tab in DIR if one was named.
     let asks_for_tab = args.open || (lock.is_none() && args.dir.is_some());
     if let (true, Err(err)) = (asks_for_tab, open.check()) {
+        console::attach_parent_console();
         eprintln!("kennel-desktop: {err}");
         return ExitCode::FAILURE;
     }
@@ -194,7 +208,11 @@ fn main() -> ExitCode {
         };
         // The compositor has the last word on raising the window, so say
         // what happened for anyone who ran this from a terminal.
-        match doorbell::ring(&state_dir, &ask) {
+        let answer = doorbell::ring(&state_dir, &ask);
+        if matches!(answer, Answer::Done | Answer::Refused(_)) {
+            console::attach_parent_console();
+        }
+        match answer {
             Answer::Done => {
                 match ask {
                     Ring::Focus => {

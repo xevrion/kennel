@@ -12,8 +12,9 @@
 //!
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|
-//! | ipc: the doorbell a second launch rings | a unix socket in the state folder | the same | none yet (3c: a named pipe), so with no tray either, closing the window with agents running asks to quit |
-//! | process: groups, stopping them, the status line command, a process's folder | process groups, `killpg`, `sh -c` that dies with its parent, `/proc` | the same without dying with the parent (3c), no folder (3b) | the child alone (3b: job objects), `cmd /C` (3c), no folder (3b) |
+//! | ipc: the doorbell a second launch rings | a unix socket in the state folder | the same, in $TMPDIR when the folder's path is too long for one | a named pipe for this user and state folder, closed to other machines and users |
+//! | process: groups, stopping them, the status line command, a process's folder | process groups, `killpg`, `sh -c` that dies with its parent, `/proc` | the same, dying with the parent through a watcher, no folder (3b) | the child alone (3b: job objects), Git Bash or PowerShell, no folder (3b) |
+//! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use, and whether it is busy | `/proc` | unknown (3b: libproc) | unknown (3b: Toolhelp) |
 //! | notify: desktop notifications | the freedesktop server on the session bus | none yet (3e) | none yet (3e) |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
@@ -25,6 +26,8 @@
 //! "3b" and the like name the port task that fills a gap; until then the
 //! gap is the plainest honest fallback (no reading, no notification), never
 //! a crash.
+
+use std::path::{Path, PathBuf};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;
@@ -66,7 +69,21 @@ compile_error!(
 //   way out.
 // - `connect(address)`: None when nobody listens.
 // - `path_bytes` and `path_from_bytes`: how a folder's path crosses the wire.
+// - Ringing hands the running kennel the right to bring its window to the
+//   front, where the system asks for that (Windows).
 pub use imp::ipc;
+
+// What runs outside a terminal.
+//
+// - `attach_parent_console()`: lets what the command line prints reach the
+//   terminal it was typed in, for the forms that print and exit. A Windows
+//   GUI program has no console of its own. Never for the app that goes on
+//   running, or closing that terminal would close kennel.
+// - `BRIDGE`: how claude's status line command names kennel (see `Bridge`).
+// - `program(name)`: what to start for a CLI kennel runs without a terminal
+//   (`codex app-server`): the name as it is, or on Windows the program
+//   behind npm's `.cmd` wrapper, whose arguments cmd would read again.
+pub use imp::console;
 
 // Child processes and their process groups.
 //
@@ -148,6 +165,171 @@ pub enum System {
     Windows,
 }
 
+// How claude's status line command names `kennel-desktop statusline`.
+// A build makes only its own system's, and the tests not always the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum Bridge {
+    // The binary's full path, quoted for sh, with the settings inline on
+    // claude's command line: claude runs the command with sh.
+    Quoted,
+    // The binary's bare name, with its folder first on the tab's PATH, and
+    // the settings in a file. Claude on Windows runs the command with Git
+    // Bash, which eats a path's backslashes, or else PowerShell, which reads
+    // a quoted path as a string and not a command; a bare name works in both.
+    // A file keeps the JSON's quotes away from npm's claude.cmd, which cmd
+    // reads again.
+    ByName,
+}
+
+// FNV-1a, which stays the same across Rust versions and builds, so two
+// kennels of different versions name the same doorbell and the same file.
+pub fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &b| {
+        (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+// A short name for a state folder, for a doorbell that cannot live inside
+// it. Case and the kind of slash don't count, nor a slash at the end, so
+// the same folder typed two ways rings the same kennel.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn state_key(dir: &Path) -> u64 {
+    let text = dir.to_string_lossy().replace('\\', "/").to_lowercase();
+    fnv1a(text.trim_end_matches('/').as_bytes())
+}
+
+// The Windows doorbell: a pipe named for the user and the state folder.
+// The user, so another account's kennel never answers; the folder, so a
+// kennel run with its own KENNEL_STATE_DIR (a test, say) does not ring the
+// one you work in, as on unix where the socket is in the folder.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn pipe_name(user: &str, dir: &Path) -> PathBuf {
+    let user = user.replace(['\\', '/'], "-");
+    PathBuf::from(format!(r"\\.\pipe\kennel-{user}-{:016x}", state_key(dir)))
+}
+
+// What a macOS socket's path may take: sun_path is 104 bytes there, the
+// last one for the NUL.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const MAC_SOCKET_ROOM: usize = 103;
+
+// The macOS doorbell: `desktop.sock` in the state folder, as on Linux,
+// unless that path is too long for a socket (a deep KENNEL_STATE_DIR), and
+// then one named for the user and the folder in $TMPDIR, which macOS keeps
+// per user and short. If even that is too long the folder's path stays, and
+// kennel runs without a doorbell rather than somewhere shared.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn mac_socket(dir: &Path, tmp: Option<&Path>, uid: u32) -> PathBuf {
+    let inside = dir.join("desktop.sock");
+    let fits = |path: &Path| path.as_os_str().len() <= MAC_SOCKET_ROOM;
+    if fits(&inside) {
+        return inside;
+    }
+    tmp.filter(|tmp| tmp.is_absolute())
+        .map(|tmp| tmp.join(format!("kennel-{uid}-{:016x}.sock", state_key(dir))))
+        .filter(|path| fits(path))
+        .unwrap_or(inside)
+}
+
+// The Git Bash claude runs status lines with on Windows: the one
+// CLAUDE_CODE_GIT_BASH_PATH names, else the bash.exe that comes with the
+// git.exe on PATH (in `Git\cmd`, `Git\bin` or `Git\mingw64\bin`; bash is in
+// `Git\bin`), else the one in Program Files. Never a bash.exe found on PATH
+// by itself: System32's is WSL's.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn git_bash(
+    named: Option<PathBuf>,
+    git: Option<PathBuf>,
+    program_files: Option<PathBuf>,
+    is_file: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    let beside_git = git
+        .as_deref()
+        .and_then(Path::parent)
+        .into_iter()
+        .flat_map(|dir| dir.ancestors().take(3))
+        .map(|dir| dir.join("bin").join("bash.exe"));
+    let installed = program_files.map(|dir| dir.join("Git").join("bin").join("bash.exe"));
+    named
+        .into_iter()
+        .chain(beside_git)
+        .chain(installed)
+        .find(|bash| is_file(bash))
+}
+
+// Where npm keeps the native codex.exe that its `codex.cmd` (in `shims`)
+// starts through node: in the platform package next to or under
+// @openai/codex, or in @openai/codex itself in older releases.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn npm_codex(shims: &Path, arch: &str) -> Vec<PathBuf> {
+    let (triple, package) = match arch {
+        "aarch64" => ("aarch64-pc-windows-msvc", "codex-win32-arm64"),
+        _ => ("x86_64-pc-windows-msvc", "codex-win32-x64"),
+    };
+    let modules = shims.join("node_modules").join("@openai");
+    let codex = modules.join("codex");
+    let platform = [
+        codex.join("node_modules").join("@openai").join(package),
+        modules.join(package),
+        codex.clone(),
+    ];
+    let mut found: Vec<PathBuf> = platform
+        .iter()
+        .map(|root| {
+            root.join("vendor")
+                .join(triple)
+                .join("bin")
+                .join("codex.exe")
+        })
+        .collect();
+    found.push(
+        codex
+            .join("vendor")
+            .join(triple)
+            .join("codex")
+            .join("codex.exe"),
+    );
+    found
+}
+
+// What Windows starts for a CLI kennel runs itself: what PATH found (by
+// PATHEXT), except that npm's codex.cmd gives way to the codex.exe it would
+// start, so codex's arguments reach it as they are and no node runs in
+// between. The name as it was when PATH has nothing, so starting it fails
+// the usual way.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_program(
+    name: &str,
+    found: Option<PathBuf>,
+    arch: &str,
+    is_file: impl Fn(&Path) -> bool,
+) -> PathBuf {
+    let Some(found) = found else {
+        return PathBuf::from(name);
+    };
+    let has = |ext: &str| {
+        found
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+    };
+    let codex = found
+        .file_stem()
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("codex"));
+    if codex && (has("cmd") || has("bat")) {
+        let native = found
+            .parent()
+            .map(|shims| npm_codex(shims, arch))
+            .unwrap_or_default()
+            .into_iter()
+            .find(|exe| is_file(exe));
+        if let Some(native) = native {
+            return native;
+        }
+    }
+    found
+}
+
 // What the systems' implementations hand back, the same on every system.
 // procs.rs and notify.rs re-export them for the rest of the app.
 
@@ -196,4 +378,178 @@ pub enum Heard {
     Closed(u32),
     // The server stopped or started, so the ids kennel holds mean nothing.
     Restarted,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hash_is_fnv1a() {
+        // The published test vectors, so it never changes under kennel.
+        assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
+        assert_eq!(fnv1a(b"foobar"), 0x85944171f73967e8);
+    }
+
+    #[test]
+    fn a_pipe_is_named_for_the_user_and_the_state_folder() {
+        let sid = "S-1-5-21-1004336348-1177238915-682003330-1001";
+        let dir = Path::new(r"C:\Users\me\AppData\Local\kennel");
+        let name = pipe_name(sid, dir);
+        let text = name.to_str().unwrap();
+        assert!(text.starts_with(&format!(r"\\.\pipe\kennel-{sid}-")));
+        assert_eq!(text.len(), r"\\.\pipe\kennel-".len() + sid.len() + 17);
+        // The same folder typed another way is the same doorbell.
+        for same in [
+            r"c:\users\me\appdata\local\kennel",
+            r"C:/Users/me/AppData/Local/kennel/",
+        ] {
+            assert_eq!(pipe_name(sid, Path::new(same)), name);
+        }
+        // Another folder or another user is another one.
+        assert_ne!(pipe_name(sid, Path::new(r"C:\kennel-test")), name);
+        assert_ne!(pipe_name("S-1-5-21-1-2-3-1002", dir), name);
+        // A name the user picked can't add a level to the pipe's name.
+        let odd = pipe_name(r"DOMAIN\me", dir);
+        assert!(!odd.to_str().unwrap()[r"\\.\pipe\".len()..].contains('\\'));
+    }
+
+    #[test]
+    fn a_mac_socket_moves_to_tmpdir_only_when_it_must() {
+        let tmp = Path::new("/var/folders/x1/abcdefgh/T");
+        let short = Path::new("/Users/me/Library/Application Support/kennel");
+        assert_eq!(
+            mac_socket(short, Some(tmp), 501),
+            short.join("desktop.sock")
+        );
+        let deep = PathBuf::from(format!(
+            "/Users/me/{}/kennel",
+            "very-long-folder/".repeat(6)
+        ));
+        let moved = mac_socket(&deep, Some(tmp), 501);
+        assert_eq!(moved.parent(), Some(tmp));
+        let name = moved.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("kennel-501-") && name.ends_with(".sock"));
+        assert!(moved.as_os_str().len() <= MAC_SOCKET_ROOM);
+        // Two deep folders don't share one.
+        let other = deep.join("other");
+        assert_ne!(mac_socket(&other, Some(tmp), 501), moved);
+        // With no usable TMPDIR, or one too long itself, it stays put and
+        // binding it fails, so kennel runs without a doorbell.
+        assert_eq!(mac_socket(&deep, None, 501), deep.join("desktop.sock"));
+        assert_eq!(
+            mac_socket(&deep, Some(Path::new("relative")), 501),
+            deep.join("desktop.sock")
+        );
+        assert_eq!(
+            mac_socket(&deep, Some(&deep), 501),
+            deep.join("desktop.sock")
+        );
+        // Exactly 103 bytes still fits.
+        let edge = PathBuf::from(format!("/{}", "a".repeat(103 - "/desktop.sock".len() - 1)));
+        assert_eq!(edge.join("desktop.sock").as_os_str().len(), 103);
+        assert_eq!(mac_socket(&edge, Some(tmp), 1), edge.join("desktop.sock"));
+    }
+
+    #[test]
+    fn git_bash_is_found_the_way_claude_finds_it() {
+        let files = [
+            "/c/Git/bin/bash.exe",
+            "/c/Program Files/Git/bin/bash.exe",
+            "/d/tools/bash.exe",
+        ];
+        let is_file = |path: &Path| files.iter().any(|f| Path::new(f) == path);
+        let program_files = Some(PathBuf::from("/c/Program Files"));
+        let find = |named: Option<&str>, git: Option<&str>| {
+            git_bash(
+                named.map(PathBuf::from),
+                git.map(PathBuf::from),
+                program_files.clone(),
+                is_file,
+            )
+        };
+        let bash = Some(PathBuf::from("/c/Git/bin/bash.exe"));
+        for git in [
+            "/c/Git/cmd/git.exe",
+            "/c/Git/bin/git.exe",
+            "/c/Git/mingw64/bin/git.exe",
+        ] {
+            assert_eq!(find(None, Some(git)), bash, "{git}");
+        }
+        // The variable wins, when it names a file.
+        assert_eq!(
+            find(Some("/d/tools/bash.exe"), Some("/c/Git/cmd/git.exe")),
+            Some(PathBuf::from("/d/tools/bash.exe"))
+        );
+        assert_eq!(
+            find(Some("/d/none/bash.exe"), Some("/c/Git/cmd/git.exe")),
+            bash
+        );
+        // No git on PATH: the usual install, else nothing.
+        assert_eq!(
+            find(None, None),
+            Some(PathBuf::from("/c/Program Files/Git/bin/bash.exe"))
+        );
+        assert_eq!(git_bash(None, None, None, is_file), None);
+    }
+
+    #[test]
+    fn npm_codex_gives_way_to_its_native_binary() {
+        let shims = Path::new("/c/Users/me/AppData/Roaming/npm");
+        let nested = shims.join(
+            "node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
+        );
+        let cmd = shims.join("codex.cmd");
+        let only = |file: PathBuf| move |path: &Path| path == file;
+        assert_eq!(
+            windows_program("codex", Some(cmd.clone()), "x86_64", only(nested.clone())),
+            nested
+        );
+        // Hoisted, on arm, and the older layouts.
+        for (arch, file) in [
+            (
+                "x86_64",
+                "node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
+            ),
+            (
+                "aarch64",
+                "node_modules/@openai/codex/node_modules/@openai/codex-win32-arm64/vendor/aarch64-pc-windows-msvc/bin/codex.exe",
+            ),
+            (
+                "x86_64",
+                "node_modules/@openai/codex/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
+            ),
+            (
+                "x86_64",
+                "node_modules/@openai/codex/vendor/x86_64-pc-windows-msvc/codex/codex.exe",
+            ),
+        ] {
+            let file = shims.join(file);
+            assert_eq!(
+                windows_program("codex", Some(cmd.clone()), arch, only(file.clone())),
+                file
+            );
+        }
+        // Without the binary the wrapper is all there is.
+        assert_eq!(
+            windows_program("codex", Some(cmd.clone()), "x86_64", |_| false),
+            cmd
+        );
+        // A native install, or another program, is started as found.
+        let exe = PathBuf::from("/c/Users/me/.local/bin/codex.exe");
+        assert_eq!(
+            windows_program("codex", Some(exe.clone()), "x86_64", |_| true),
+            exe
+        );
+        let claude = shims.join("claude.cmd");
+        assert_eq!(
+            windows_program("claude", Some(claude.clone()), "x86_64", |_| true),
+            claude
+        );
+        assert_eq!(
+            windows_program("codex", None, "x86_64", |_| true),
+            PathBuf::from("codex")
+        );
+    }
 }

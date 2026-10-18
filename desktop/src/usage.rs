@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::platform::process;
+use crate::platform::{console, process};
 
 // Claude and Codex usage limits, read only the ways their own CLIs hand them
 // out. kennel never reads or sends a login token: Anthropic's terms keep
@@ -377,8 +377,12 @@ fn codex_answer(response: &Value, at: i64) -> Option<Limits> {
 // model. The server is stopped once it answers or after `wait`, in its own
 // process group: `codex` is often npm's node wrapper, which starts the real
 // binary and does not pass SIGKILL on.
+//
+// On Windows the program is npm's native codex.exe when `codex` is its
+// codex.cmd (platform::console::program), and it opens no console window.
 pub fn ask_codex(program: &str, home: &Path, wait: Duration) -> Result<Limits, String> {
-    let mut command = Command::new(program);
+    let mut command = Command::new(console::program(program));
+    kennel::platform::hide_console(&mut command);
     command
         // Nothing this asks for runs a tool, so nothing needs approving, and
         // plugins have no business starting.
