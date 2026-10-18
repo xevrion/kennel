@@ -1,9 +1,8 @@
 // The local wall clock, for tooltips like "waiting on you since 14:02".
-//
-// Platform note: this reads the time zone through POSIX localtime_r, so it
-// belongs in the platform module once that lands; Windows needs its own.
 
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::platform;
 
 const MONTHS: [&str; 12] = [
     "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
@@ -22,23 +21,14 @@ struct Local {
 
 fn local(time: SystemTime) -> Option<Local> {
     let secs = time.duration_since(UNIX_EPOCH).ok()?.as_secs();
-    let secs = libc::time_t::try_from(secs).ok()?;
-    // SAFETY: localtime_r only writes the tm it is given, and both
-    // pointers live for the call.
-    let tm = unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&secs, &mut tm).is_null() {
-            return None;
-        }
-        tm
-    };
+    let at = platform::time::local(i64::try_from(secs).ok()?)?;
     Some(Local {
-        year: tm.tm_year,
-        day_of_year: tm.tm_yday,
-        month: usize::try_from(tm.tm_mon).ok()?.min(11),
-        day: tm.tm_mday,
-        hour: tm.tm_hour,
-        minute: tm.tm_min,
+        year: at.year,
+        day_of_year: at.day_of_year,
+        month: usize::try_from(at.month - 1).ok()?.min(11),
+        day: at.day,
+        hour: at.hour,
+        minute: at.minute,
     })
 }
 

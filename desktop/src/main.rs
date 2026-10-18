@@ -8,7 +8,6 @@ mod doorbell;
 mod images;
 mod keymap_file;
 mod keys;
-mod live_cwd;
 mod notify;
 mod open_file;
 mod platform;
@@ -22,7 +21,6 @@ mod terminal;
 mod tray;
 mod ui;
 mod usage;
-mod wake_watch;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

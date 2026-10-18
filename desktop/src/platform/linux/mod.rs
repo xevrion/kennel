@@ -4,7 +4,9 @@ pub mod clipboard;
 pub mod ipc;
 pub mod memory;
 pub mod notify;
+pub mod power;
 pub mod process;
+pub mod time;
 pub mod window;
 
 pub const SYSTEM: super::System = super::System::Linux;

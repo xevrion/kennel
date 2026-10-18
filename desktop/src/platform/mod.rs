@@ -10,15 +10,21 @@
 //! those two. No `cfg` on the target system belongs anywhere else; the core
 //! library has its own `kennel::platform` for what the TUI shares.
 //!
-//! | concern | Linux |
-//! |---|---|
-//! | ipc: the doorbell a second launch rings | a unix socket in the state folder |
-//! | process: groups, stopping them, the status line command | process groups, `killpg`, `sh -c` that dies with its parent |
-//! | memory: what a tab's programs use, and whether it is busy | `/proc` |
-//! | notify: desktop notifications | the freedesktop server on the session bus |
-//! | clipboard: the primary selection | gpui's |
-//! | window: how the window opens | server-side decorations, `app_id` kennel |
-//! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` |
+//! | concern | Linux | macOS | Windows |
+//! |---|---|---|---|
+//! | ipc: the doorbell a second launch rings | a unix socket in the state folder | the same | none yet (3c: a named pipe) |
+//! | process: groups, stopping them, the status line command, a process's folder | process groups, `killpg`, `sh -c` that dies with its parent, `/proc` | the same without dying with the parent (3c), no folder (3b) | the child alone (3b: job objects), `cmd /C` (3c), no folder (3b) |
+//! | memory: what a tab's programs use, and whether it is busy | `/proc` | unknown (3b: libproc) | unknown (3b: Toolhelp) |
+//! | notify: desktop notifications | the freedesktop server on the session bus | none yet (3e) | none yet (3e) |
+//! | clipboard: the primary selection | gpui's | none, by design | none, by design |
+//! | window: how the window opens | server-side decorations, `app_id` kennel | the native title bar (3d) | the native title bar (3d) |
+//! | power: staying awake while agents work, hearing the machine wake | logind | not yet | not yet |
+//! | time: the local wall clock | the C library | the C library | the C runtime |
+//! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` | `System::Mac` | `System::Windows` |
+//!
+//! "3b" and the like name the port task that fills a gap; until then the
+//! gap is the plainest honest fallback (no reading, no notification), never
+//! a crash.
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;
@@ -40,7 +46,7 @@ use windows as imp;
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 compile_error!(
-    "kennel-desktop runs on Linux so far, with macOS and Windows on the way. A port means \
+    "kennel-desktop builds for Linux, macOS and Windows. A port to another system means \
      adding a folder next to linux/ that provides the same items."
 );
 
@@ -81,6 +87,9 @@ pub use imp::ipc;
 // - `exit_on_cancel()` and `stop_on_cancel(group)`: when claude cancels the
 //   bridge, the group is stopped and the bridge exits.
 // - `exe_path()`: the running binary, for the command claude runs.
+// - `cwd(pid)`: the folder a process is in now, which for a shell is where
+//   you cd'd to, so a relative path it printed resolves against that. None
+//   where the system won't say, and paths resolve against the tab's folder.
 // - `make_executable(path)`, for tests that stand a script in for a program.
 pub use imp::process;
 
@@ -105,6 +114,20 @@ pub use imp::clipboard;
 
 // How the window opens: `window_options(saved_size)`.
 pub use imp::window;
+
+// Sleep.
+//
+// - `inhibit()`: a `Lock` that keeps the machine from suspending for as
+//   long as it is held, or an `Error` that says why not; `hopeless(error)`
+//   when asking again could never work (nothing to ask), so kennel stops.
+// - `wakes()`: a stream that yields once each time the machine wakes from
+//   sleep, or None where nobody says.
+pub use imp::power;
+
+// The local wall clock: `local(unix_seconds) -> Option<LocalTime>`, and
+// `to_unix(year, month, day, hour, minute) -> Option<i64>`, where a day past
+// the month's end rolls over into the next, as C's mktime does.
+pub use imp::time;
 
 // Which system this is, for what keys.rs keeps as plain data for all three:
 // the default keys, how a key is written, and the keys the system takes for
@@ -142,6 +165,21 @@ pub struct Sample {
     pub own: Option<u64>,
     // (tab id, pid, reading) for each root asked about.
     pub tabs: Vec<(u64, u32, Reading)>,
+}
+
+// A moment on the local wall clock, in the machine's time zone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocalTime {
+    pub year: i32,
+    // 1 to 12.
+    pub month: i32,
+    pub day: i32,
+    pub hour: i32,
+    pub minute: i32,
+    // 0 is Sunday.
+    pub weekday: i32,
+    // 0 is January 1st.
+    pub day_of_year: i32,
 }
 
 // What the notification server tells kennel.

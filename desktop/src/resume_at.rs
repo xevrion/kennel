@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+// The machine's clock: what a unix time reads as here, and back.
+use crate::platform::time::{local, to_unix};
 use crate::usage::Limits;
 
 // "Continue when the limit resets": a claude or codex tab whose turn ended
@@ -189,49 +191,6 @@ fn month(word: &str) -> Option<i32> {
 fn day(word: &str) -> Option<i32> {
     let digits = word.trim_end_matches(|c: char| c.is_ascii_alphabetic());
     digits.parse().ok().filter(|d| (1..=31).contains(d))
-}
-
-// A moment as this machine's clock shows it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Local {
-    pub year: i32,
-    // 1 to 12.
-    pub month: i32,
-    pub day: i32,
-    pub hour: i32,
-    pub minute: i32,
-    // 0 is Sunday.
-    pub weekday: i32,
-}
-
-pub fn local(unix: i64) -> Option<Local> {
-    let time: libc::time_t = unix;
-    // SAFETY: localtime_r only writes the tm it is given.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let done = unsafe { libc::localtime_r(&time, &mut tm) };
-    (!done.is_null()).then_some(Local {
-        year: tm.tm_year + 1900,
-        month: tm.tm_mon + 1,
-        day: tm.tm_mday,
-        hour: tm.tm_hour,
-        minute: tm.tm_min,
-        weekday: tm.tm_wday,
-    })
-}
-
-// Local date and time to unix seconds; a day past the month's end rolls
-// over, as mktime does.
-pub fn to_unix(year: i32, month: i32, day: i32, hour: i32, minute: i32) -> Option<i64> {
-    // SAFETY: mktime reads and normalizes the tm it is given.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    tm.tm_year = year - 1900;
-    tm.tm_mon = month - 1;
-    tm.tm_mday = day;
-    tm.tm_hour = hour;
-    tm.tm_min = minute;
-    tm.tm_isdst = -1;
-    let at = unsafe { libc::mktime(&mut tm) };
-    (at != -1).then_some(at)
 }
 
 // When the account can work again by its usage limits: the latest reset of

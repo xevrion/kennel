@@ -1,6 +1,6 @@
 //! Process groups and signals as on any unix, plus PR_SET_PDEATHSIG so your
 //! status line command dies with the bridge, and /proc's way of naming a
-//! binary that was replaced while kennel ran.
+//! binary that was replaced while kennel ran and the folder a process is in.
 
 use std::env;
 use std::os::unix::process::CommandExt;
@@ -49,4 +49,17 @@ pub fn exe_path() -> Option<PathBuf> {
         Some(path) => PathBuf::from(path),
         None => exe,
     })
+}
+
+pub fn cwd(pid: u32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn our_own_folder_reads_back() {
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(super::cwd(std::process::id()), Some(here));
+    }
 }
