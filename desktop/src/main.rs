@@ -235,6 +235,12 @@ fn main() -> ExitCode {
 // `kennel-desktop quit`: rings the running kennel and says what it does.
 fn quit(force: bool) -> ExitCode {
     let state_dir = state::dir();
+    // Without a lock file kennel has never run here, and taking the lock
+    // just to find that out would create the state folder.
+    if !state_dir.join("lock").exists() {
+        eprintln!("kennel is not running");
+        return ExitCode::SUCCESS;
+    }
     match state::lock(&state_dir) {
         Ok(Some(_)) => {
             eprintln!("kennel is not running");
