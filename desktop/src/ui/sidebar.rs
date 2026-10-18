@@ -1075,7 +1075,6 @@ impl Workspace {
     }
 }
 
-// "3 more" at a clipped edge of the list; a click scrolls a page that way.
 // Quitting for good, for when no panel shows the tray. It asks first while
 // tabs run, as alt+q does.
 fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
@@ -1085,6 +1084,7 @@ fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
         .on_click(cx.listener(|this, _, window, cx| this.quit(&Quit, window, cx)))
 }
 
+// "3 more" at a clipped edge of the list; a click scrolls a page that way.
 fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
     let chevron = if down {
         IconName::ChevronDown
