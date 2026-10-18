@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
 
-use gpui_kit::{Action, App, DummyKeyboardMapper, KeyBinding, KeyBindingContextPredicate, Unbind};
+use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, Unbind};
 
 use crate::actions::{
     CARD, CONTEXT, CloseTab, CloseWindow, ENV, FocusTask, Help, HideSleeping, MoveTabDown,
@@ -517,10 +517,25 @@ impl Key {
         parts.join("+")
     }
 
-    // GPUI's spelling, for a KeyBinding.
-    fn gpui(&self) -> String {
+    // GPUI's spelling, for a KeyBinding. A Mac reports shift with any
+    // character but a letter as the shifted character without shift (⇧⌘]
+    // arrives as cmd-}), and GPUI matches a binding's key and modifiers
+    // exactly, so there the binding is spelled that way too, as Zed's own
+    // macOS keymap does. The label still reads ⇧⌘].
+    fn gpui(&self, system: System) -> String {
+        let mut chars = self.name.chars();
+        let one_char = chars.next().filter(|_| chars.next().is_none());
+        let shift_dropped = system == System::Mac
+            && self.shift
+            && one_char.is_some_and(|c| !c.is_ascii_lowercase());
         let mut parts = self.modifiers(["ctrl", "alt", "shift", "cmd"]);
-        parts.push(&self.name);
+        let name = if shift_dropped {
+            parts.retain(|part| *part != "shift");
+            us_shifted(&self.name).unwrap_or(&self.name)
+        } else {
+            &self.name
+        };
+        parts.push(name);
         parts.join("-")
     }
 
@@ -582,6 +597,39 @@ impl Key {
     pub fn is_function_key(&self) -> bool {
         function_key(&self.name).is_some()
     }
+}
+
+// The character shift types on a US keyboard's key, for a key that is one
+// character other than a letter: "]" gives "}". None for a letter, a named
+// key, or a character no US key types unshifted.
+fn us_shifted(name: &str) -> Option<&'static str> {
+    const PAIRS: [(&str, &str); 21] = [
+        ("1", "!"),
+        ("2", "@"),
+        ("3", "#"),
+        ("4", "$"),
+        ("5", "%"),
+        ("6", "^"),
+        ("7", "&"),
+        ("8", "*"),
+        ("9", "("),
+        ("0", ")"),
+        ("-", "_"),
+        ("=", "+"),
+        ("[", "{"),
+        ("]", "}"),
+        ("\\", "|"),
+        (";", ":"),
+        ("'", "\""),
+        (",", "<"),
+        (".", ">"),
+        ("/", "?"),
+        ("`", "~"),
+    ];
+    PAIRS
+        .iter()
+        .find(|(plain, _)| *plain == name)
+        .map(|(_, shifted)| *shifted)
 }
 
 // f1 to f24, as a number.
@@ -819,13 +867,25 @@ pub fn action(id: &str) -> Option<&'static dyn Action> {
 // Hands GPUI the keys as they are now, in place of what the last call
 // handed it. GPUI cannot remove a binding, so each one handed before is
 // unbound, and the new ones, added after, win over those.
+//
+// The keystrokes go through the system's keyboard mapper, as Zed's keymap
+// does: on Windows it turns shift and a key into the shifted character
+// (ctrl+shift+= into ctrl-+), the way Windows reports it. On Linux it
+// changes nothing, and on the Mac `Key::gpui` has already done that.
 pub fn bind(cx: &mut App) {
+    let mapper = cx.keyboard_mapper().clone();
+    let load = |keystroke: &str, action: Box<dyn Action>, context: &str| {
+        let predicate =
+            KeyBindingContextPredicate::parse(context).expect("key contexts are plain names");
+        let predicate = Some(Rc::new(predicate));
+        KeyBinding::load(keystroke, action, predicate, false, None, mapper.as_ref()).ok()
+    };
     let (unbind, bindings, bound) = LIVE.with_borrow(|live| {
         let unbind: Vec<KeyBinding> = live
             .bound
             .iter()
-            .map(|(keystroke, context, name)| {
-                KeyBinding::new(keystroke, Unbind((*name).into()), Some(context))
+            .filter_map(|(keystroke, context, name)| {
+                load(keystroke, Box::new(Unbind((*name).into())), context)
             })
             .collect();
         let mut bindings = Vec::new();
@@ -833,18 +893,8 @@ pub fn bind(cx: &mut App) {
         for (entry, keys) in ENTRIES.iter().zip(&live.keys) {
             for key in keys {
                 for &(context, action) in entry.binds {
-                    let keystroke = key.gpui();
-                    let predicate = KeyBindingContextPredicate::parse(context)
-                        .expect("key contexts are plain names");
-                    let binding = KeyBinding::load(
-                        &keystroke,
-                        action.boxed_clone(),
-                        Some(Rc::new(predicate)),
-                        false,
-                        None,
-                        &DummyKeyboardMapper,
-                    );
-                    if let Ok(binding) = binding {
+                    let keystroke = key.gpui(live.system);
+                    if let Some(binding) = load(&keystroke, action.boxed_clone(), context) {
                         bindings.push(binding);
                         bound.push((keystroke, context, action.name()));
                     }
@@ -904,7 +954,8 @@ mod tests {
         for (entry, keys) in ENTRIES.iter().zip(default_keys(System::Linux)) {
             for key in keys {
                 for (context, action) in entry.binds {
-                    bound.push(format!("{context} {} {}", key.gpui(), action.name()));
+                    let keystroke = key.gpui(System::Linux);
+                    bound.push(format!("{context} {keystroke} {}", action.name()));
                 }
             }
         }
@@ -970,10 +1021,12 @@ mod tests {
         let linux = System::Linux;
         let key = Key::parse("Shift+Ctrl+K", linux).unwrap();
         assert_eq!(key.spelling(), "ctrl+shift+k");
-        assert_eq!(key.gpui(), "ctrl-shift-k");
-        assert_eq!(Key::parse("ctrl++", linux).unwrap().gpui(), "ctrl-+");
-        assert_eq!(Key::parse("ctrl+-", linux).unwrap().gpui(), "ctrl--");
-        assert_eq!(Key::parse("alt+?", linux).unwrap().gpui(), "alt-?");
+        assert_eq!(key.gpui(linux), "ctrl-shift-k");
+        let gpui = |text| Key::parse(text, linux).unwrap().gpui(linux);
+        assert_eq!(gpui("ctrl++"), "ctrl-+");
+        assert_eq!(gpui("ctrl+-"), "ctrl--");
+        assert_eq!(gpui("alt+?"), "alt-?");
+        assert_eq!(gpui("alt+shift+/"), "alt-shift-/");
         assert_eq!(Key::parse("ctrl+pgdn", linux).unwrap().name, "pagedown");
         assert_eq!(Key::parse("option+x", linux).unwrap().spelling(), "alt+x");
         assert_eq!(Key::parse("f5", linux).unwrap().spelling(), "f5");
@@ -1047,6 +1100,34 @@ mod tests {
             }
         }
         assert!(!mac.iter().flatten().any(|k| k.ctrl && k.alt));
+    }
+
+    // A Mac reports ⇧⌘] as cmd-}, and GPUI matches exactly, so a binding
+    // with shift and any one character but a letter would never fire.
+    #[test]
+    fn the_mac_binds_shifted_characters_as_it_reports_them() {
+        let mac = System::Mac;
+        for key in default_keys(mac).iter().flatten() {
+            let gpui = key.gpui(mac);
+            let name = gpui.rsplit('-').next().unwrap_or_default();
+            let letter = name.len() == 1 && name.chars().all(|c| c.is_ascii_lowercase());
+            assert!(
+                !gpui.contains("shift-") || letter || name.chars().count() > 1,
+                "{gpui}"
+            );
+        }
+        let key = |text| Key::parse(text, mac).unwrap();
+        assert_eq!(key("shift+cmd+]").gpui(mac), "cmd-}");
+        assert_eq!(key("shift+cmd+[").gpui(mac), "cmd-{");
+        assert_eq!(key("cmd+shift+/").gpui(mac), "cmd-?");
+        assert_eq!(key("shift+cmd+=").gpui(mac), "cmd-+");
+        assert_eq!(key("shift+cmd+3").gpui(mac), "cmd-#");
+        // Letters and named keys keep shift, and the label keeps the key.
+        assert_eq!(key("shift+cmd+t").gpui(mac), "shift-cmd-t");
+        assert_eq!(key("shift+cmd+down").gpui(mac), "shift-cmd-down");
+        assert_eq!(key("shift+cmd+]").label(mac), "⇧⌘]");
+        // Elsewhere shift stays: Linux binds both spellings itself.
+        assert_eq!(key("shift+ctrl+]").gpui(System::Linux), "ctrl-shift-]");
     }
 
     #[test]
