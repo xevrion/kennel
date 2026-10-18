@@ -1,7 +1,8 @@
 //! Desktop notifications as Windows toasts, which gpui shows; see
 //! ../gpui_notify.rs. A toast with a tab's tag replaces that tab's last one,
-//! and a click on it, or on it in the notification center later, comes back
-//! to kennel, which brings the window up on that tab.
+//! and a click on the toast comes back to kennel while it runs, which brings
+//! the window up on that tab (whether a click in the notification center
+//! later does is untested); with kennel gone, clicking one does nothing.
 //!
 //! Toasts belong to an AppUserModelID, `gpui_notify::APP_ID`, which
 //! `identify` gives the process. gpui registers it under

@@ -4,10 +4,14 @@
 //! its notification server itself (linux/notify.rs).
 //!
 //! gpui names a notification by a tag where the freedesktop server hands out
-//! ids, so kennel's ids become tags ("kennel-7"). A tab's next notification
-//! reuses its id (notify::Shown), so the same tag replaces it on screen, and a
-//! click comes back as that id. Ids are never handed out twice, so a click on
-//! an old notification cannot land on a newer one.
+//! ids, so kennel's ids become tags that carry the process id as well
+//! ("kennel-4242-7"). A tab's next notification reuses its id
+//! (notify::Shown), so the same tag replaces it on screen, and a click comes
+//! back as that id. Ids are never handed out twice within a run, so a click
+//! on an old notification cannot land on a newer one. The notification
+//! center keeps notifications from earlier runs, whose ids meant other tabs:
+//! a click on one of those lands on no tab (macOS only activates kennel for
+//! it), and a new run's notifications never replace them.
 //!
 //! gpui shows and dismisses notifications only through the App on the main
 //! thread, while `close` runs on a background thread too. So `connect` starts
@@ -21,7 +25,7 @@ use std::collections::HashSet;
 use std::io;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use async_channel::{Receiver, Sender};
 use futures_lite::stream::{Boxed, StreamExt};
@@ -41,6 +45,10 @@ pub const APP_ID: &str = "io.github.xevrion.kennel";
 const PREFIX: &str = "kennel-";
 // The "quit kennel" button's action.
 const QUIT: &str = "quit";
+
+// Whether `connect` has run. gpui takes one handler for clicks, and each
+// call would add another quit hook and task, so it runs once per process.
+static CONNECTED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Debug)]
 pub struct Bus {
@@ -66,6 +74,12 @@ pub fn identify(cx: &App) {
 }
 
 pub async fn connect(cx: &AsyncApp) -> io::Result<Bus> {
+    if CONNECTED.swap(true, Ordering::Relaxed) {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "kennel already listens for notification clicks",
+        ));
+    }
     let (requests, asked) = async_channel::unbounded();
     let (clicks, heard) = async_channel::unbounded();
     // Notes with the quit button still up, which is to say the one that
@@ -183,12 +197,20 @@ fn note(id: u32, title: &str, body: &str, quit: bool) -> SystemNotification {
 }
 
 fn tag(id: u32) -> String {
-    format!("{PREFIX}{id}")
+    format!("{}{id}", run_prefix())
 }
 
-// 0 is notify.rs's "no notification", so no tag stands for it.
+// Only this run's tags: an earlier run's ids meant other tabs. 0 is
+// notify.rs's "no notification", so no tag stands for it.
 fn id_of(tag: &str) -> Option<u32> {
-    tag.strip_prefix(PREFIX)?.parse().ok().filter(|&id| id != 0)
+    tag.strip_prefix(run_prefix().as_str())?
+        .parse()
+        .ok()
+        .filter(|&id| id != 0)
+}
+
+fn run_prefix() -> String {
+    format!("{PREFIX}{}-", std::process::id())
 }
 
 #[cfg(test)]
@@ -218,19 +240,30 @@ mod tests {
 
     #[test]
     fn ids_become_tags_and_come_back() {
-        assert_eq!(tag(7), "kennel-7");
-        assert_eq!(id_of("kennel-7"), Some(7));
-        assert_eq!(id_of("kennel-0"), None);
-        assert_eq!(id_of("kennel-x"), None);
-        assert_eq!(id_of("other-7"), None);
+        let pid = std::process::id();
+        assert_eq!(tag(7), format!("kennel-{pid}-7"));
+        assert_eq!(id_of(&tag(7)), Some(7));
+        assert_eq!(id_of(&format!("kennel-{pid}-0")), None);
+        assert_eq!(id_of(&format!("kennel-{pid}-x")), None);
+        assert_eq!(id_of(&format!("other-{pid}-7")), None);
+        // A tag without the process id, or another process's, is not ours.
+        assert_eq!(id_of("kennel-7"), None);
+        assert_eq!(id_of(&format!("kennel-{}-7", pid.wrapping_add(1))), None);
     }
 
     #[test]
     fn a_click_on_the_body_or_the_quit_button_is_heard() {
-        assert_eq!(heard(&click("kennel-3", None)), Some(Heard::Clicked(3)));
-        assert_eq!(heard(&click("kennel-3", Some(QUIT))), Some(Heard::Quit(3)));
-        assert_eq!(heard(&click("kennel-3", Some("reply"))), None);
+        assert_eq!(heard(&click(&tag(3), None)), Some(Heard::Clicked(3)));
+        assert_eq!(heard(&click(&tag(3), Some(QUIT))), Some(Heard::Quit(3)));
+        assert_eq!(heard(&click(&tag(3), Some("reply"))), None);
         assert_eq!(heard(&click("something-else", None)), None);
+    }
+
+    #[test]
+    fn a_click_on_an_earlier_runs_notification_is_not_heard() {
+        let earlier = format!("kennel-{}-3", std::process::id().wrapping_add(1));
+        assert_eq!(heard(&click(&earlier, None)), None);
+        assert_eq!(heard(&click(&earlier, Some(QUIT))), None);
     }
 
     #[test]
@@ -254,7 +287,7 @@ mod tests {
                 Request::Close(_) => unreachable!(),
             })
             .collect();
-        assert_eq!(tags, ["kennel-1", "kennel-2", "kennel-1"]);
+        assert_eq!(tags, [tag(1), tag(2), tag(1)]);
         assert_eq!(bus.post(0, "web", "claude finished", false).unwrap(), 3);
     }
 
