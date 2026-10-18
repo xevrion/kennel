@@ -1,7 +1,13 @@
-//! macOS: not ported yet. The port adds one file per concern here, each
-//! providing the items linux/ does, and uses ../unix.rs where macOS behaves
-//! like Linux.
+//! macOS, one file per concern. See ../mod.rs for what each provides, and
+//! ../unix.rs for what macOS does the way Linux does.
 
-compile_error!("kennel-desktop does not run on macOS yet: src/platform/macos is a stub");
+pub mod clipboard;
+pub mod ipc;
+pub mod memory;
+pub mod notify;
+pub mod power;
+pub mod process;
+pub mod time;
+pub mod window;
 
 pub const SYSTEM: super::System = super::System::Mac;

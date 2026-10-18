@@ -182,8 +182,10 @@ pub struct LocalTime {
     pub day_of_year: i32,
 }
 
-// What the notification server tells kennel.
+// What the notification server tells kennel. Only Linux hears anything
+// until 3e.
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub enum Heard {
     Clicked(u32),
     // The "quit kennel" button on the notification `show_with_quit` showed.
