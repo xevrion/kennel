@@ -26,14 +26,26 @@ use crate::text::parse_iso;
 // is what you remember.
 const FILE_CAP: u64 = 256 * 1024 * 1024;
 const HEAD_CAP: u64 = 2 * 1024 * 1024;
-// Messages kept from the end, and how much of each.
-pub const LAST: usize = 6;
+// Messages kept from the end, and how much of each: the last two
+// exchanges.
+pub const LAST: usize = 4;
 const CHARS: usize = 600;
 const FIRST_CHARS: usize = 1200;
 const COMMAND_CHARS: usize = 240;
-// Different files and commands kept at most, for a session that ran
-// thousands of them.
+// Different files and commands counted at most, for a session that ran
+// thousands of them, and how many of those are handed over; the rest are
+// only counted.
 const KEEP: usize = 500;
+const LISTED: usize = 32;
+// The tools Codex runs commands with. Others, such as MCP tools, may also
+// take a `command` that is not one.
+const SHELLS: [&str; 5] = [
+    "shell",
+    "shell_command",
+    "exec_command",
+    "container.exec",
+    "local_shell",
+];
 // A longer quiet stretch between two records is a break, not work.
 const BREAK: i64 = 15 * 60;
 
@@ -43,13 +55,17 @@ pub struct Facts {
     pub first: Option<String>,
     // How many prompts you typed.
     pub turns: usize,
-    // The last few messages, yours and the agent's, oldest first. Text
-    // only: tool calls, their output and thinking are left out.
+    // The last few messages, yours and the agent's, oldest first, with the
+    // last thing the agent said in each turn. Text only: tool calls, their
+    // output and thinking are left out.
     pub last: Vec<Said>,
-    // The files its edits touched, the most edited first.
+    // The files its edits touched, the most edited first, and how many
+    // different ones there were.
     pub files: Vec<Count>,
-    // The commands it ran, the latest first.
+    pub files_total: usize,
+    // The commands it ran, the latest first, and how many different ones.
     pub commands: Vec<Count>,
+    pub commands_total: usize,
     // The first and last record's time, as unix seconds.
     pub started: Option<i64>,
     pub ended: Option<i64>,
@@ -154,8 +170,9 @@ impl Reader {
         }
     }
 
-    // False when stopped part way. The head of a big file is read only up
-    // to its first prompt.
+    // False when stopped part way, or when the file could not be read to
+    // its end, so a cut short read never passes for a whole one. The head
+    // of a big file is read only up to its first prompt.
     fn feed(&mut self, mut lines: impl BufRead, stop: &AtomicBool, head: bool) -> bool {
         let mut line = Vec::new();
         loop {
@@ -163,8 +180,10 @@ impl Reader {
                 return false;
             }
             line.clear();
-            if lines.read_until(b'\n', &mut line).unwrap_or(0) == 0 {
-                return true;
+            match lines.read_until(b'\n', &mut line) {
+                Ok(0) => return true,
+                Ok(_) => {}
+                Err(_) => return false,
             }
             if let Some(at) = self.stamp(&line) {
                 self.time(at, head);
@@ -219,6 +238,13 @@ impl Reader {
         }
         if user {
             self.facts.turns += 1;
+        }
+        // An answer comes in several records, and an agent narrates before
+        // its tool calls ("Let me look at the tests."): only the last thing
+        // it said in a turn is kept, so your prompts never drop out.
+        if !user && let Some(previous) = self.last.back_mut().filter(|p| !p.user) {
+            previous.text = text;
+            return;
         }
         self.last.push_back(Said { user, text });
         if self.last.len() > LAST {
@@ -333,7 +359,7 @@ impl Reader {
                     self.patch(&patch);
                 }
             }
-            Some("function_call") => {
+            Some("function_call") if name == "apply_patch" || SHELLS.contains(&name) => {
                 let Some(args) = call
                     .arguments
                     .and_then(|a| serde_json::from_str::<CodexArgs>(&a).ok())
@@ -348,7 +374,7 @@ impl Reader {
                 }
                 match (args.command, args.cmd) {
                     (Some(command), _) => self.codex_command(command),
-                    (None, Some(cmd)) => self.commands.add(&clip(&cmd, COMMAND_CHARS)),
+                    (None, Some(cmd)) => self.script(&cmd),
                     (None, None) => {}
                 }
             }
@@ -362,7 +388,7 @@ impl Reader {
     }
 
     // A command as Codex hands it to its shell: a list of words, or one
-    // string. A patch sent through the shell changes files instead.
+    // string.
     fn codex_command(&mut self, command: Value) {
         let words: Vec<String> = match command {
             Value::String(text) => vec![text],
@@ -372,12 +398,18 @@ impl Reader {
                 .collect(),
             _ => return,
         };
-        match words.as_slice() {
-            [tool, patch, ..] if tool == "apply_patch" => self.patch(patch),
-            [] => {}
-            words => self
-                .commands
-                .add(&clip(&command_line(words), COMMAND_CHARS)),
+        if !words.is_empty() {
+            self.script(&command_line(&words));
+        }
+    }
+
+    // What a shell ran. A patch sent through it, as `apply_patch` with the
+    // patch after it or in a heredoc, changes files instead.
+    fn script(&mut self, script: &str) {
+        if script.trim_start().starts_with("apply_patch") || script.contains("*** Begin Patch") {
+            self.patch(script);
+        } else {
+            self.commands.add(&clip(script, COMMAND_CHARS));
         }
     }
 
@@ -394,24 +426,40 @@ impl Reader {
 
     fn finish(mut self) -> Facts {
         self.facts.last = self.last.into();
+        self.facts.files_total = self.files.counts.len();
+        self.facts.commands_total = self.commands.counts.len();
         self.facts.files = self.files.most_first();
         self.facts.commands = self.commands.latest_first();
         self.facts
     }
 }
 
-// `bash -lc 'cargo test'` is the command `cargo test`.
+// `bash -lc 'cargo test'` is the command `cargo test`, and so is
+// `powershell.exe -NoProfile -Command "cargo test"` or `cmd /c "cargo test"`.
 fn command_line(words: &[String]) -> String {
-    match words {
-        [shell, flag, script]
-            if ["bash", "sh", "zsh", "/bin/bash", "/bin/sh", "/bin/zsh"]
-                .contains(&shell.as_str())
-                && (flag == "-lc" || flag == "-c") =>
-        {
-            script.clone()
+    if let [shell, flags @ .., script] = words {
+        // By its file name, wherever it lives and on whichever system.
+        let name = shell.rsplit(['/', '\\']).next().unwrap_or(shell);
+        let name = name.to_lowercase();
+        let name = name.strip_suffix(".exe").unwrap_or(&name);
+        let is =
+            |flag: &String, options: &[&str]| options.iter().any(|o| flag.eq_ignore_ascii_case(o));
+        let wrapped = match (name, flags) {
+            ("bash" | "sh" | "zsh" | "fish" | "dash", [flag]) => is(flag, &["-c", "-lc"]),
+            ("bash" | "sh" | "zsh" | "fish" | "dash", [login, flag]) => {
+                is(login, &["-l", "--login"]) && is(flag, &["-c"])
+            }
+            ("powershell" | "pwsh", [options @ .., flag]) => {
+                is(flag, &["-command", "-c"]) && options.iter().all(|o| o.starts_with('-'))
+            }
+            ("cmd", [flag]) => is(flag, &["/c"]),
+            _ => false,
+        };
+        if wrapped {
+            return script.clone();
         }
-        _ => words.join(" "),
     }
+    words.join(" ")
 }
 
 // Whitespace collapsed and at most `max` characters, with an ellipsis when
@@ -466,8 +514,10 @@ impl Tally {
     }
 }
 
+// The first LISTED, which is all a reader keeps in memory per session.
 fn counts(all: Vec<(String, (usize, u64))>) -> Vec<Count> {
     all.into_iter()
+        .take(LISTED)
         .map(|(what, (times, _))| Count { what, times })
         .collect()
 }
@@ -699,6 +749,18 @@ mod tests {
             ),
             call("exec_command", json!({"cmd": "rg needle"})),
             call("shell", json!({"command": ["ls", "-la"]})),
+            // A patch through the shell, in a heredoc, as a list and as one
+            // string.
+            call(
+                "shell",
+                json!({"command": ["bash", "-lc", "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: src/d.rs\n@@\n-a\n+b\n*** End Patch\nEOF\n"]}),
+            ),
+            call(
+                "shell_command",
+                json!({"command": "apply_patch <<'EOF'\n*** Begin Patch\n*** Delete File: old.rs\n*** End Patch\nEOF"}),
+            ),
+            // Not a shell, though it takes a command.
+            call("mcp__db__query", json!({"command": "select 1"})),
             json!({"timestamp": "2026-10-17T10:02:00Z", "type": "response_item",
                 "payload": {"type": "custom_tool_call", "name": "apply_patch",
                     "input": "*** Begin Patch\n*** Add File: b.rs\n+x\n*** Update File: src/a.rs\n*** Move to: src/c.rs\n*** End Patch"}}),
@@ -714,13 +776,67 @@ mod tests {
         assert_eq!(f.last.len(), 2);
         assert_eq!(
             whats(&f.files),
-            [("src/a.rs", 2), ("src/c.rs", 1), ("b.rs", 1)]
+            [
+                ("src/a.rs", 2),
+                ("src/c.rs", 1),
+                ("b.rs", 1),
+                ("old.rs", 1),
+                ("src/d.rs", 1)
+            ]
         );
         assert_eq!(
             whats(&f.commands),
             [("cargo build", 2), ("ls -la", 1), ("rg needle", 1)]
         );
+        assert_eq!((f.files_total, f.commands_total), (5, 3));
         assert_eq!(f.active, 3 * 60);
+    }
+
+    #[test]
+    fn an_answer_in_many_records_keeps_its_last_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let answer = |text: &str| json!({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}});
+        let tool = json!({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "input": {"command": "cargo test"}}]}});
+        let lines = [
+            json!({"type": "user", "message": {"content": "first"}}),
+            answer("Done with that."),
+            json!({"type": "user", "message": {"content": "now the tests"}}),
+            answer("Let me look at the code first."),
+            tool.clone(),
+            answer("Now the tests."),
+            tool,
+            answer("All green: 12 passed."),
+        ];
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let f = facts(Provider::Claude, &path);
+        let last: Vec<(bool, &str)> = f.last.iter().map(|s| (s.user, s.text.as_str())).collect();
+        assert_eq!(
+            last,
+            [
+                (true, "first"),
+                (false, "Done with that."),
+                (true, "now the tests"),
+                (false, "All green: 12 passed."),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_busy_session_counts_more_than_it_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines: Vec<Value> = (0..KEEP + 10)
+            .map(|i| {
+                json!({"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "name": "Bash", "input": {"command": format!("echo {i}")}}]}})
+            })
+            .collect();
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let f = facts(Provider::Claude, &path);
+        assert_eq!(f.commands_total, KEEP);
+        assert_eq!(f.commands.len(), LISTED);
+        // The latest of the ones counted comes first.
+        assert_eq!(f.commands[0].what, format!("echo {}", KEEP - 1));
     }
 
     #[test]
@@ -735,7 +851,7 @@ mod tests {
         let f = facts(Provider::Claude, &path);
         assert_eq!(f.turns, 11);
         assert_eq!(f.last.len(), LAST);
-        assert_eq!(f.last[0].text, "prompt 5");
+        assert_eq!(f.last[0].text, "prompt 7");
         let cut = &f.last[LAST - 1].text;
         assert!(cut.ends_with('…') && cut.chars().count() <= CHARS + 1);
         assert_eq!(f.first.as_deref(), Some("prompt 0"));
@@ -780,10 +896,32 @@ mod tests {
         assert_eq!(clip("ééééé", 3), "ééé…");
         assert_eq!(clip("abc def", 4), "abc…");
         assert_eq!(clip("", 4), "");
+        let line = |words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+            command_line(&words)
+        };
+        assert_eq!(line(&["bash", "-lc", "make"]), "make");
+        assert_eq!(line(&["/usr/bin/zsh", "-lc", "make"]), "make");
+        assert_eq!(line(&["bash", "-l", "-c", "make"]), "make");
         assert_eq!(
-            command_line(&["bash".into(), "-lc".into(), "make".into()]),
-            "make"
+            line(&["powershell.exe", "-NoProfile", "-Command", "cargo test"]),
+            "cargo test"
         );
-        assert_eq!(command_line(&["git".into(), "status".into()]), "git status");
+        assert_eq!(
+            line(&[
+                r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+                "-Command",
+                "dir"
+            ]),
+            "dir"
+        );
+        assert_eq!(line(&["pwsh", "-c", "dir"]), "dir");
+        assert_eq!(line(&["cmd.exe", "/C", "dir"]), "dir");
+        assert_eq!(line(&["git", "status"]), "git status");
+        assert_eq!(line(&["bash", "script.sh"]), "bash script.sh");
+        assert_eq!(
+            line(&["powershell", "notes.ps1", "-c"]),
+            "powershell notes.ps1 -c"
+        );
     }
 }

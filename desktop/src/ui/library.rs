@@ -1381,7 +1381,7 @@ impl Workspace {
                     .into_any_element(),
             );
         }
-        blocks.push(section("files changed", Some(facts.files.len()), t).into_any_element());
+        blocks.push(section("files changed", Some(facts.files_total), t).into_any_element());
         if facts.files.is_empty() {
             blocks.push(note("none", t).into_any_element());
         }
@@ -1391,14 +1391,13 @@ impl Workspace {
             );
         }
         if let Some(more) = facts
-            .files
-            .len()
+            .files_total
             .checked_sub(FILES_SHOWN)
             .filter(|n| *n > 0)
         {
             blocks.push(note(&format!("{more} more"), t).into_any_element());
         }
-        blocks.push(section("commands", Some(facts.commands.len()), t).into_any_element());
+        blocks.push(section("commands", Some(facts.commands_total), t).into_any_element());
         if facts.commands.is_empty() {
             blocks.push(note("none", t).into_any_element());
         }
@@ -1406,8 +1405,7 @@ impl Workspace {
             blocks.push(counted(&command.what, command.times, t).into_any_element());
         }
         if let Some(more) = facts
-            .commands
-            .len()
+            .commands_total
             .checked_sub(COMMANDS_SHOWN)
             .filter(|n| *n > 0)
         {
