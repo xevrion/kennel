@@ -237,7 +237,11 @@ impl Workspace {
         };
         workspace.kennel.hide_asleep = workspace.prefs.hide_asleep;
         // Taken as there until the tray says otherwise, which it does at
-        // once on a panel without one.
+        // once on a panel without one. So for the first frames there the
+        // footer has no quit button, then gains it and the jump field
+        // narrows. Starting from false would shift it on every panel with a
+        // tray instead: ksni says when the host goes and comes back, but
+        // never that one was there from the start.
         workspace.tray = workspace.prefs.tray;
         workspace.share_editor_setting(cx);
         workspace.attach(window, cx);

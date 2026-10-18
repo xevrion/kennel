@@ -110,3 +110,8 @@ plays motion ten times slower so a screenshot can catch it halfway.
   (`desktop/assets/fonts`).
 - alacritty_terminal hangs when a grid holding a wide character is resized
   to one column; `src/term.rs` clamps grids to at least two.
+- The quit key and the word "tray" are written out by hand in
+  `desktop/src/notify.rs` (`still_running`), `ui/settings.rs` (the keep
+  running entry), `ui/workspace.rs` (`how_to_quit`) and `ui/sidebar.rs`
+  (`quit_button`). They are right for Linux today; when Quit can be rebound,
+  or on macOS (`cmd+q`, "menu bar"), change them together.
