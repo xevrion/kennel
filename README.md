@@ -49,8 +49,8 @@ is no browser engine inside, no account, and no network connection of its own.
 
 Most tools for coding agents are one of two kinds. Agent IDEs and orchestrators want you to
 start new sessions inside their own app, often through their own chat window. Terminal
-multiplexers keep agents running, but lose them on a reboot and can't tell you which one is
-waiting on you. kennel is neither:
+workspaces run your agents in panes inside the terminal you already use. kennel is a desktop
+app built around your sessions instead:
 
 - **It starts from the sessions you already have.** Any Claude or Codex session on your disk,
   started from any terminal on any date, opens in a tab and resumes by its exact id. Nothing
