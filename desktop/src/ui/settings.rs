@@ -138,7 +138,8 @@ enum Setting {
 
 // One line of the page: where it lives, what it says, and the other words
 // someone might search it by. A key in the words is written {id}, by its
-// id in keys.rs, so it reads as the key you have now.
+// id in keys.rs, so it reads as the key you have now, and the words about
+// it go in [brackets] with it, to go when keys.json takes the key away.
 struct Entry {
     setting: Setting,
     section: Section,
@@ -166,7 +167,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::FontSize,
         section: Section::Appearance,
         label: "terminal font size",
-        description: "{zoom-in} bigger, {zoom-out} smaller, {zoom-reset} resets",
+        description: "[{zoom-in} bigger, ][{zoom-out} smaller, ][{zoom-reset} resets]",
         keywords: "zoom text font size bigger smaller",
     },
     Entry {
@@ -188,20 +189,20 @@ const ENTRIES: &[Entry] = &[
         section: Section::Tabs,
         label: "new tabs run",
         description: "what the new tab dialog starts on",
-        keywords: "claude codex shell agent program default {new-tab}",
+        keywords: "claude codex shell agent program default[ {new-tab}]",
     },
     Entry {
         setting: Setting::Sidebar,
         section: Section::Tabs,
         label: "show the sidebar",
-        description: "{toggle-sidebar}, or the button at its top",
+        description: "[{toggle-sidebar}, or ]the button at its top",
         keywords: "sidebar hide panel",
     },
     Entry {
         setting: Setting::HideAsleep,
         section: Section::Tabs,
         label: "hide sleeping tabs",
-        description: "{hide-sleeping}. the tab you're on always shows",
+        description: "[{hide-sleeping}. ]the tab you're on always shows",
         keywords: "asleep sidebar exited",
     },
     Entry {
@@ -209,7 +210,7 @@ const ENTRIES: &[Entry] = &[
         section: Section::Tabs,
         label: "ask before closing a running tab",
         description: "",
-        keywords: "confirm close {close-tab}",
+        keywords: "confirm close[ {close-tab}]",
     },
     Entry {
         setting: Setting::SleepIdle,
@@ -280,7 +281,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::ClaudeUsage,
         section: Section::Background,
         label: "show claude usage",
-        description: "{show-usage}. claude tabs started from now on tell kennel through its status line",
+        description: "[{show-usage}. ]claude tabs started from now on tell kennel through its status line",
         keywords: "limits usage status line cost context",
     },
     Entry {

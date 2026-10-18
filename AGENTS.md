@@ -84,7 +84,8 @@ The TUI at the repo root (`cargo run` there) shares the core library and
   A key kennel binds that people may want elsewhere is an entry in
   `desktop/src/keys.rs`, with an id and its default keys on every system,
   and the UI shows it with `keys::first("id")` (or `{id}` in text passed
-  through `keys::fill`), never a hard-coded label.
+  through `keys::fill`, with the words about the key in `[brackets]` so
+  they go when keys.json takes it away), never a hard-coded label.
 
 ## Style
 

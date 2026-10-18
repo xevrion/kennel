@@ -832,10 +832,43 @@ pub fn with_key(said: &str, id: &str, does: &str) -> String {
     }
 }
 
-// `text` with each {id} in it written as that action's main key, or as
-// "no key": "{zoom-in} bigger" reads "ctrl+= bigger". Braces around
-// anything else stay as they are.
+// `text` with each {id} in it written as that action's main key: "{zoom-in}
+// bigger" reads "ctrl+= bigger". A clause in square brackets goes whole
+// when an {id} in it has no key, so "[{hide-sleeping}. ]the tab you're on
+// always shows" never reads "no key. the tab…", and a comma left at either
+// end goes with it. A bare {id} with no key reads "no key". Braces and
+// brackets around anything else stay as they are.
 pub fn fill(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('[') {
+        out.push_str(&fill_ids(&rest[..open]));
+        let after = &rest[open + 1..];
+        let clause = after
+            .find(']')
+            .map(|close| (&after[..close], &after[close + 1..]))
+            .filter(|(inside, _)| !ids_in(inside).is_empty());
+        match clause {
+            Some((inside, tail)) => {
+                if ids_in(inside).iter().all(|id| first(id).is_some()) {
+                    out.push_str(&fill_ids(inside));
+                }
+                rest = tail;
+            }
+            None => {
+                out.push('[');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(&fill_ids(rest));
+    out.trim_start_matches([',', ' '])
+        .trim_end_matches([',', ' '])
+        .to_string()
+}
+
+// `text` with each {id} written as its main key, or "no key".
+fn fill_ids(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(open) = rest.find('{') {
@@ -857,6 +890,22 @@ pub fn fill(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+// The ids written {id} in `text`.
+fn ids_in(text: &str) -> Vec<&str> {
+    let mut ids = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        rest = &rest[open + 1..];
+        if let Some(close) = rest.find('}')
+            && index(&rest[..close]).is_some()
+        {
+            ids.push(&rest[..close]);
+            rest = &rest[close + 1..];
+        }
+    }
+    ids
 }
 
 // What a key of `id` runs.
@@ -1144,6 +1193,21 @@ mod tests {
         );
         assert_eq!(fill("{close-window} closes"), "no key closes");
         assert_eq!(fill("{file}:{line} {"), "{file}:{line} {");
+        // A clause in brackets goes whole when its key is gone.
+        assert_eq!(
+            fill("[{close-window}, or ]the button at its top"),
+            "the button at its top"
+        );
+        assert_eq!(fill("see them[. {quit} quits]"), "see them. alt+q quits");
+        assert_eq!(
+            fill("[{zoom-in} bigger, ][{close-window} closes, ][{zoom-reset} resets]"),
+            "ctrl+= bigger, ctrl+0 resets"
+        );
+        assert_eq!(
+            fill("[{zoom-in} bigger, ][{close-window} closes]"),
+            "ctrl+= bigger"
+        );
+        assert_eq!(fill("[a note] and [{nothing}]"), "[a note] and [{nothing}]");
         assert_eq!(action("new-tab").unwrap().name(), "kennel::NewTab");
     }
 }
