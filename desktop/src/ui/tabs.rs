@@ -279,7 +279,7 @@ impl Workspace {
                 let text = keys::with_key(&closed, "reopen-tab", "reopens it");
                 self.notice(Note::Done, text, undo, cx);
             }
-            // ctrl+shift+t still works until kennel quits.
+            // The reopen-tab key still brings it back until kennel quits.
             Err(err) => self.toast(format!("could not save closed tabs: {err}"), true, cx),
         }
         if let Some(view) = self.kennel.tab().and_then(|t| t.view()) {
