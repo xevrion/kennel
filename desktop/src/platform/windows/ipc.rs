@@ -1,8 +1,10 @@
 //! The doorbell is a named pipe, `\\.\pipe\kennel-<user's SID>-<state
 //! folder>` (see platform::pipe_name). Other machines can't reach it
-//! (PIPE_REJECT_REMOTE_CLIENTS), and other users can't write to it: a pipe
-//! made without a security descriptor lets only its maker, SYSTEM and
-//! administrators write. The first kennel makes it with
+//! (PIPE_REJECT_REMOTE_CLIENTS), and other users can't open it at all: its
+//! ACL lets in only this user and SYSTEM (Security). Should Windows not say
+//! who the user is, it gets the default ACL instead, under which only its
+//! maker, SYSTEM and administrators can write, but anyone can connect and
+//! read. The first kennel makes it with
 //! FILE_FLAG_FIRST_PIPE_INSTANCE, so a pipe someone else made first is never
 //! shared, and a caller checks the pipe it reached belongs to its own user
 //! before saying anything. A pipe goes with the process that made it, so a
@@ -19,19 +21,22 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::thread;
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_OPERATION_ABORTED,
-    ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE,
-    INVALID_HANDLE_VALUE, LocalFree, SetLastError,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_NO_DATA,
+    ERROR_OPERATION_ABORTED, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE,
+    GetLastError, HANDLE, INVALID_HANDLE_VALUE, LocalFree, SetLastError,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, GetSecurityInfo, SE_KERNEL_OBJECT,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
+    SDDL_REVISION_1, SE_KERNEL_OBJECT,
 };
 use windows_sys::Win32::Security::{
     EqualSid, GetTokenInformation, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-    TOKEN_INFORMATION_CLASS, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
+    SECURITY_ATTRIBUTES, TOKEN_INFORMATION_CLASS, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner,
+    TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
@@ -56,6 +61,14 @@ const BUFFER: u32 = 4096;
 const BUSY_WAIT_MS: u32 = 2000;
 // No timeout, in a timeout's AtomicU64.
 const FOREVER: u64 = u64::MAX;
+// How long a new kennel waits for the one before it to let go of the pipe:
+// about a second, in short steps (see listen).
+const HANDOVER_TRIES: u32 = 20;
+const HANDOVER_WAIT: Duration = Duration::from_millis(50);
+// How often the listener tries again to make the next instance when
+// Windows wouldn't, before it gives up the doorbell (see accept).
+const REMAKE_TRIES: u32 = 5;
+const REMAKE_WAIT: Duration = Duration::from_millis(100);
 
 // A kernel handle, closed when dropped.
 #[derive(Debug)]
@@ -262,6 +275,8 @@ static LISTENING: Mutex<Vec<(PathBuf, Shared)>> = Mutex::new(Vec::new());
 
 pub struct Listener {
     name: Vec<u16>,
+    // Every instance is made with it, so it lives as long as this.
+    security: Option<Security>,
     shared: Shared,
 }
 
@@ -289,7 +304,11 @@ impl Listener {
                 if waiting.closed {
                     return None;
                 }
-                waiting.pipe.as_ref()?.0
+                waiting.pipe.as_ref().map(|pipe| pipe.0)
+            };
+            let Some(pipe) = pipe else {
+                self.remake()?;
+                continue;
             };
             let connected = overlapped(pipe, None, |call| {
                 // SAFETY: the instance stays open until `closed` is set and
@@ -329,11 +348,38 @@ impl Listener {
                 // kennel goes on without a doorbell instead of spinning.
                 Err(_) => return None,
             }
-            let next = create(&self.name, false).ok();
+            // When Windows won't make the next one now, the next accept
+            // tries again (remake) before giving up.
+            let next = self.create().ok();
             let mut waiting = lock(&self.shared);
             let caller = mem::replace(&mut waiting.pipe, next)?;
             return Some(Ok(Stream::new(caller)));
         }
+    }
+
+    fn create(&self) -> io::Result<Handle> {
+        create(&self.name, false, self.security.as_ref())
+    }
+
+    // Makes the instance to wait on when there was none, trying a few times
+    // before the doorbell goes for the rest of the session. None when it
+    // still can't, or the listener closed meanwhile.
+    fn remake(&self) -> Option<()> {
+        for _ in 0..REMAKE_TRIES {
+            if let Ok(pipe) = self.create() {
+                let mut waiting = lock(&self.shared);
+                if waiting.closed {
+                    return None;
+                }
+                waiting.pipe = Some(pipe);
+                return Some(());
+            }
+            thread::sleep(REMAKE_WAIT);
+            if lock(&self.shared).closed {
+                return None;
+            }
+        }
+        None
     }
 }
 
@@ -349,14 +395,19 @@ impl Iterator for Incoming<'_> {
     }
 }
 
-fn create(name: &[u16], first: bool) -> io::Result<Handle> {
+fn create(name: &[u16], first: bool, security: Option<&Security>) -> io::Result<Handle> {
     let mut open = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
     if first {
         open |= FILE_FLAG_FIRST_PIPE_INSTANCE;
     }
     let mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
-    // SAFETY: `name` ends in a NUL; no security attributes means the
-    // default ACL, described at the top.
+    let attributes = security.map(|security| SECURITY_ATTRIBUTES {
+        nLength: mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: security.0,
+        bInheritHandle: 0,
+    });
+    // SAFETY: `name` ends in a NUL, and the descriptor lives as long as the
+    // listener; without one Windows uses the default ACL (see the top).
     let pipe = unsafe {
         CreateNamedPipeW(
             name.as_ptr(),
@@ -366,13 +417,56 @@ fn create(name: &[u16], first: bool) -> io::Result<Handle> {
             BUFFER,
             BUFFER,
             0,
-            ptr::null(),
+            attributes.as_ref().map_or(ptr::null(), ptr::from_ref),
         )
     };
     if pipe == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
     Ok(Handle(pipe))
+}
+
+// Who may open the pipe: this user and SYSTEM, and nobody else, not even to
+// read. The default ACL lets everyone read, so another user could connect
+// and keep the one listener waiting on a line that never comes.
+struct Security(PSECURITY_DESCRIPTOR);
+
+// SAFETY: the descriptor is memory only this value frees, and Windows only
+// reads it.
+unsafe impl Send for Security {}
+unsafe impl Sync for Security {}
+
+impl Drop for Security {
+    fn drop(&mut self) {
+        // SAFETY: allocated by ConvertStringSecurityDescriptorToSecurityDescriptorW.
+        unsafe { LocalFree(self.0) };
+    }
+}
+
+impl Security {
+    // None when Windows won't say who this is, and the pipe gets the
+    // default ACL.
+    fn for_user() -> Option<Security> {
+        let user = Sid::of_token(TokenUser)?.text()?;
+        // A protected DACL (P: nothing inherited) granting all access (GA)
+        // to the user and to SYSTEM (SY).
+        let sddl: Vec<u16> = format!("D:P(A;;GA;;;{user})(A;;GA;;;SY)")
+            .encode_utf16()
+            .chain(iter::once(0))
+            .collect();
+        let mut descriptor = ptr::null_mut();
+        // SAFETY: `sddl` ends in a NUL; Windows allocates the descriptor,
+        // which the returned value frees.
+        let made = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                ptr::null_mut(),
+            )
+        };
+        (made != 0).then_some(Security(descriptor))
+    }
 }
 
 // A SID out of this process's token, kept in the buffer the token wrote it
@@ -478,18 +572,42 @@ pub fn address(dir: &Path) -> PathBuf {
 }
 
 // A pipe left by a crash went with its process, so there is nothing to
-// clear: a pipe there now belongs to someone else, and kennel runs without
-// a doorbell.
+// clear. Only the kennel holding the lock listens, and main.rs lets go of
+// the lock as it quits, before Windows has closed the pipe it served
+// (`kennel-desktop quit && kennel-desktop` can land there), so a pipe that
+// is there is almost always that kennel's, about to go: this waits for it
+// for a moment. One still there after that belongs to someone else, and
+// kennel runs without a doorbell.
 pub fn listen(address: &Path) -> Option<Listener> {
     let name = wide(address);
-    let pipe = create(&name, true).ok()?;
+    let security = Security::for_user();
+    let mut tries = 0;
+    let pipe = loop {
+        match create(&name, true, security.as_ref()) {
+            Ok(pipe) => break pipe,
+            Err(e)
+                if tries < HANDOVER_TRIES
+                    && [ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY]
+                        .map(|code| Some(code as i32))
+                        .contains(&e.raw_os_error()) =>
+            {
+                tries += 1;
+                thread::sleep(HANDOVER_WAIT);
+            }
+            Err(_) => return None,
+        }
+    };
     let shared = Shared::new(Mutex::new(Waiting {
         closed: false,
         pipe: Some(pipe),
     }));
     let mut listening = LISTENING.lock().unwrap_or_else(|p| p.into_inner());
     listening.push((address.to_path_buf(), shared.clone()));
-    Some(Listener { name, shared })
+    Some(Listener {
+        name,
+        security,
+        shared,
+    })
 }
 
 // Stops the listener at `address` in this process, whichever thread waits
