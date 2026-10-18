@@ -115,6 +115,9 @@ mod tests {
                 session: None,
                 folder: None,
                 agent: None,
+                note: None,
+                pinned: false,
+                screen: None,
             };
             kennel.insert(spec, None);
         }

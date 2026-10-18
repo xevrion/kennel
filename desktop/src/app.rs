@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use gpui_kit::{Entity, Subscription};
 use kennel::agents::{self, Agent};
 use kennel::closed::{self, Closed};
-use kennel::folders::{self, Folder, rank};
+use kennel::folders::{self, Folder, group, rank};
 use kennel::launch::{self, Launch, Roots};
 use kennel::paths::{folder_name, tilde};
 use kennel::provider::Provider;
@@ -124,6 +124,9 @@ pub struct Tab {
     // terminal keeps: launched, a status change, or you leaving it.
     pub quiet_since: Instant,
     pub slept: Option<Slept>,
+    // Where unpinning puts a tab pinned in this run: before this tab, when
+    // that one is still in the tab's folder.
+    pub unpin_before: Option<u64>,
     discovery: Option<Discovery>,
     title_due: Option<Instant>,
 }
@@ -140,6 +143,7 @@ impl Tab {
             changed: Instant::now(),
             quiet_since: Instant::now(),
             slept: None,
+            unpin_before: None,
             discovery: None,
             title_due: None,
         }
@@ -432,20 +436,26 @@ impl Kennel {
         self.folders.iter().position(|f| f.id == id)
     }
 
-    pub fn rank_of(&self, index: usize) -> usize {
-        rank(&self.folders, self.tabs[index].spec.folder.as_deref())
+    // Pinned tabs first, then each folder's, then those in no folder.
+    pub fn group_of(&self, index: usize) -> usize {
+        group(&self.folders, &self.tabs[index].spec)
     }
 
+    // The tabs that sit under the folder in the sidebar: a pinned tab keeps
+    // its folder but sits above them all.
     pub fn in_folder(&self, id: &str) -> impl Iterator<Item = &Tab> {
         self.tabs
             .iter()
-            .filter(move |t| t.spec.folder.as_deref() == Some(id))
+            .filter(move |t| t.spec.folder.as_deref() == Some(id) && !t.spec.pinned)
     }
 
     // A collapsed folder hides its tabs, except the active one: the tab you
-    // are looking at always has a row. So does hiding sleeping tabs.
+    // are looking at always has a row. So does hiding sleeping tabs. Pinned
+    // tabs always have one too, which is what pinning is for.
     pub fn hidden(&self, index: usize) -> bool {
-        index != self.active && (self.folded(index) || self.hide_asleep && self.asleep(index))
+        index != self.active
+            && !self.tabs[index].spec.pinned
+            && (self.folded(index) || self.hide_asleep && self.asleep(index))
     }
 
     fn folded(&self, index: usize) -> bool {
@@ -472,7 +482,7 @@ impl Kennel {
             return 0;
         }
         (0..self.tabs.len())
-            .filter(|&i| i != self.active && !self.folded(i) && self.asleep(i))
+            .filter(|&i| self.hidden(i) && !self.folded(i))
             .count()
     }
 
@@ -480,6 +490,7 @@ impl Kennel {
     pub fn folder_asleep(&self, id: &str) -> bool {
         let mut tabs = (0..self.tabs.len())
             .filter(|&i| self.tabs[i].spec.folder.as_deref() == Some(id))
+            .filter(|&i| !self.tabs[i].spec.pinned)
             .peekable();
         self.hide_asleep
             && tabs.peek().is_some()
@@ -527,21 +538,25 @@ impl Kennel {
     }
 
     // The folder goes and its tabs stay, as the first tabs in no folder.
-    // Returns how many tabs it held.
-    pub fn delete_folder(&mut self, id: &str) -> usize {
+    // Returns how many tabs it showed, and how many pinned tabs, drawn
+    // above it, were in it too and lose its settings.
+    pub fn delete_folder(&mut self, id: &str) -> (usize, usize) {
         let Some(index) = self.folder_index(id) else {
-            return 0;
+            return (0, 0);
         };
         self.folders.remove(index);
-        let mut held = 0;
+        let (mut held, mut pinned) = (0, 0);
         for tab in &mut self.tabs {
             if tab.spec.folder.as_deref() == Some(id) {
                 tab.spec.folder = None;
-                held += 1;
+                match tab.spec.pinned {
+                    true => pinned += 1,
+                    false => held += 1,
+                }
             }
         }
         self.arrange();
-        held
+        (held, pinned)
     }
 
     // Moves a folder, with its tabs, to place `to` among the folders.
@@ -559,51 +574,111 @@ impl Kennel {
         true
     }
 
-    fn order(&self) -> Vec<(u64, Option<String>)> {
+    fn order(&self) -> Vec<Spot> {
         self.tabs
             .iter()
-            .map(|t| (t.id, t.spec.folder.clone()))
+            .map(|t| (t.id, t.spec.folder.clone(), t.spec.pinned))
             .collect()
     }
 
     // Puts a tab in `folder` (None for no folder), right before the tab
     // `before` when that one is in the same folder, else at the folder's end.
-    // Returns whether anything changed.
+    // A pinned tab put in a folder is pinned no more. Returns whether
+    // anything changed.
     pub fn place(&mut self, id: u64, folder: Option<String>, before: Option<u64>) -> bool {
-        let order = self.order();
-        let placed = placed(&order, &self.folders, id, folder, before);
-        if placed == order {
-            return false;
-        }
-        let active = self.tab().map(|t| t.id);
-        let mut old: Vec<Option<Tab>> = self.tabs.drain(..).map(Some).collect();
-        for (id, folder) in placed {
-            let Some(mut tab) = old.iter_mut().find_map(|t| t.take_if(|t| t.id == id)) else {
-                continue;
-            };
-            tab.spec.folder = folder;
-            self.tabs.push(tab);
-        }
-        self.active = active.and_then(|a| self.index_of(a)).unwrap_or(0);
-        true
+        self.put(id, folder, false, before)
     }
 
     // Whether place would change anything, for drawing the drop line only
     // where a drop does something.
     pub fn would_place(&self, id: u64, folder: Option<String>, before: Option<u64>) -> bool {
         let order = self.order();
-        placed(&order, &self.folders, id, folder, before) != order
+        placed(&order, &self.folders, (id, folder, false), before) != order
+    }
+
+    // Pins a tab, right before the pinned tab `before`, else after the
+    // pinned tabs. It keeps its folder, for its environment and for coming
+    // back to it when unpinned.
+    pub fn pin(&mut self, id: u64, before: Option<u64>) -> bool {
+        let Some(index) = self.index_of(id) else {
+            return false;
+        };
+        let folder = self.tabs[index].spec.folder.clone();
+        if !self.tabs[index].spec.pinned {
+            let mine = self.group_of(index);
+            let next = (self.tabs.get(index + 1))
+                .filter(|_| self.group_of(index + 1) == mine)
+                .map(|t| t.id);
+            self.tabs[index].unpin_before = next;
+        }
+        self.put(id, folder, true, before)
+    }
+
+    pub fn would_pin(&self, id: u64, before: Option<u64>) -> bool {
+        let Some(tab) = self.by_id(id) else {
+            return false;
+        };
+        let order = self.order();
+        let spot = (id, tab.spec.folder.clone(), true);
+        placed(&order, &self.folders, spot, before) != order
+    }
+
+    // Back to its folder, where it was if this run pinned it, else at the
+    // folder's end, or among the tabs in no folder.
+    pub fn unpin(&mut self, id: u64) -> bool {
+        let Some(tab) = self.by_id(id).filter(|t| t.spec.pinned) else {
+            return false;
+        };
+        let (folder, before) = (tab.spec.folder.clone(), tab.unpin_before);
+        self.put(id, folder, false, before)
+    }
+
+    fn put(&mut self, id: u64, folder: Option<String>, pinned: bool, before: Option<u64>) -> bool {
+        let order = self.order();
+        let placed = placed(&order, &self.folders, (id, folder, pinned), before);
+        if placed == order {
+            return false;
+        }
+        let active = self.tab().map(|t| t.id);
+        let mut old: Vec<Option<Tab>> = self.tabs.drain(..).map(Some).collect();
+        for (id, folder, pinned) in placed {
+            let Some(mut tab) = old.iter_mut().find_map(|t| t.take_if(|t| t.id == id)) else {
+                continue;
+            };
+            tab.spec.folder = folder;
+            tab.spec.pinned = pinned;
+            self.tabs.push(tab);
+        }
+        self.active = active.and_then(|a| self.index_of(a)).unwrap_or(0);
+        true
+    }
+
+    // An empty note clears it.
+    pub fn set_note(&mut self, id: u64, text: &str) {
+        if let Some(tab) = self.by_id_mut(id) {
+            tab.spec.note = tidy_note(text);
+        }
     }
 
     // Whether the active tab can move that way, into the next group at the
-    // edge of its own (see folders::step).
+    // edge of its own (see folders::step). Pinned tabs move among
+    // themselves, and nothing moves into them.
     pub fn can_move(&self, index: usize, down: bool) -> bool {
-        let rank = self.rank_of(index);
-        if down {
-            index + 1 < self.tabs.len() || rank < self.folders.len()
+        let group = self.group_of(index);
+        let neighbor = if down {
+            Some(index + 1).filter(|&i| i < self.tabs.len())
         } else {
-            index > 0 || rank > 0
+            index.checked_sub(1)
+        };
+        if neighbor.is_some_and(|n| self.group_of(n) == group) {
+            return true;
         }
+        group != 0
+            && if down {
+                group <= self.folders.len()
+            } else {
+                group > 1
+            }
     }
 
     // Returns whether the active tab changed.
@@ -669,15 +744,15 @@ impl Kennel {
             self.closed.retain(|c| c.tab.session.as_deref() != Some(id));
         }
         let id = self.alloc_id();
-        let rank = rank(&self.folders, spec.folder.as_deref());
+        let mine = group(&self.folders, &spec);
         let mut tab = Tab::new(id, spec);
         tab.title = title;
         self.left_active();
         let index = match self.tab() {
             None => 0,
-            Some(active) if active.spec.folder == tab.spec.folder => self.active + 1,
+            Some(_) if self.group_of(self.active) == mine => self.active + 1,
             Some(_) => (0..self.tabs.len())
-                .filter(|&i| self.rank_of(i) <= rank)
+                .filter(|&i| self.group_of(i) <= mine)
                 .count(),
         };
         self.tabs.insert(index, tab);
@@ -697,7 +772,11 @@ impl Kennel {
     // Remembers a tab that was just closed, so ctrl+shift+t or the picker
     // can bring it back as it was.
     pub fn remember_closed(&mut self, tab: &Tab) -> io::Result<()> {
-        let entry = Closed::new(tab.spec.clone(), tab.title.clone());
+        let mut spec = tab.spec.clone();
+        // Its saved screen goes with the tab: reopening starts it again
+        // at once, so the screen would never show.
+        spec.screen = None;
+        let entry = Closed::new(spec, tab.title.clone());
         closed::remember(&mut self.closed, entry);
         self.save_closed()
     }
@@ -920,27 +999,43 @@ impl Kennel {
     }
 }
 
-// The tab order after taking tab `id` out and putting it in `folder`: before
-// `before` if that tab is in the same folder, else at the end of the folder.
-fn placed(
-    order: &[(u64, Option<String>)],
-    folders: &[Folder],
-    id: u64,
-    folder: Option<String>,
-    before: Option<u64>,
-) -> Vec<(u64, Option<String>)> {
-    let mut placed: Vec<(u64, Option<String>)> =
-        order.iter().filter(|(t, _)| *t != id).cloned().collect();
-    let rank_of = |f: &Option<String>| rank(folders, f.as_deref());
-    let goal = rank_of(&folder);
+// A tab's place in the sidebar's groups: its id, folder and whether it is
+// pinned.
+type Spot = (u64, Option<String>, bool);
+
+// The longest note kept, in characters: a line, not a page.
+pub const NOTE_MAX: usize = 200;
+
+// A note as one line of ordinary text: a pasted paragraph, or one with
+// line breaks from a hand-edited tabs.json, would make a card as tall as
+// it. None when nothing is left.
+pub fn tidy_note(text: &str) -> Option<String> {
+    let words: Vec<&str> = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let line: String = words.join(" ").chars().take(NOTE_MAX).collect();
+    let line = line.trim_end();
+    (!line.is_empty()).then(|| line.to_string())
+}
+
+// The tab order after taking the tab out and putting it back as `spot` says:
+// before `before` if that tab is in the same group, else at the group's end.
+fn placed(order: &[Spot], folders: &[Folder], spot: Spot, before: Option<u64>) -> Vec<Spot> {
+    let id = spot.0;
+    let mut placed: Vec<Spot> = order.iter().filter(|s| s.0 != id).cloned().collect();
+    let group_of = |(_, folder, pinned): &Spot| {
+        if *pinned {
+            0
+        } else {
+            1 + rank(folders, folder.as_deref())
+        }
+    };
+    let goal = group_of(&spot);
     let at = before
-        .and_then(|b| {
-            placed
-                .iter()
-                .position(|(t, f)| *t == b && rank_of(f) == goal)
-        })
-        .unwrap_or_else(|| placed.iter().filter(|(_, f)| rank_of(f) <= goal).count());
-    placed.insert(at, (id, folder));
+        .and_then(|b| placed.iter().position(|s| s.0 == b && group_of(s) == goal))
+        .unwrap_or_else(|| placed.iter().filter(|s| group_of(s) <= goal).count());
+    placed.insert(at, spot);
     placed
 }
 
@@ -1038,6 +1133,9 @@ mod tests {
             session: None,
             folder: None,
             agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
         }
     }
 
@@ -1129,6 +1227,100 @@ mod tests {
         assert!(!k.place(a, Some(work.clone()), Some(c)));
         assert!(k.would_place(d, None, Some(id_of(&k, "b"))));
         assert!(!k.would_place(d, None, None));
+    }
+
+    // Pinned tabs with a * in front.
+    fn pins(k: &Kennel) -> Vec<String> {
+        layout(k)
+            .into_iter()
+            .zip(&k.tabs)
+            .map(|(name, t)| {
+                if t.spec.pinned {
+                    format!("*{name}")
+                } else {
+                    name
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pinning_puts_tabs_on_top_and_unpinning_puts_them_back() {
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        let work = k.new_folder("work");
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(|n| id_of(&k, n));
+        k.place(a, Some(work.clone()), None);
+        k.place(b, Some(work.clone()), None);
+        k.place(c, Some(work.clone()), None);
+        assert_eq!(pins(&k), ["work/a", "work/b", "work/c", "d"]);
+        assert!(k.pin(b, None));
+        assert!(k.pin(d, None));
+        assert_eq!(pins(&k), ["*work/b", "*d", "work/a", "work/c"]);
+        // The active tab follows its tab, and pinning again does nothing.
+        assert_eq!(k.tabs[k.active].name(), "d");
+        assert!(!k.pin(d, None));
+        // Pinned tabs reorder among themselves, before a pinned tab.
+        assert!(k.would_pin(d, Some(b)));
+        assert!(k.pin(d, Some(b)));
+        assert_eq!(pins(&k), ["*d", "*work/b", "work/a", "work/c"]);
+        // Back where it was, between a and c, and d to the loose tabs.
+        assert!(k.unpin(b));
+        assert!(k.unpin(d));
+        assert!(!k.unpin(d));
+        assert_eq!(pins(&k), ["work/a", "work/b", "work/c", "d"]);
+        // Dropped into a folder, a pinned tab is pinned no more.
+        k.pin(d, None);
+        assert!(k.place(d, Some(work.clone()), None));
+        assert_eq!(pins(&k), ["work/a", "work/b", "work/c", "work/d"]);
+    }
+
+    #[test]
+    fn pinned_tabs_stay_in_sight_and_move_among_themselves() {
+        let mut k = kennel(&["a", "b", "c"]);
+        let work = k.new_folder("work");
+        let [a, b, c] = ["a", "b", "c"].map(|n| id_of(&k, n));
+        k.place(a, Some(work.clone()), None);
+        k.place(b, Some(work.clone()), None);
+        k.pin(a, None);
+        k.toggle_folder(&work);
+        k.hide_asleep = true;
+        k.focus(k.index_of(c).unwrap());
+        // a sleeps in a folded folder but is pinned: still on show, and
+        // not counted as the folder's.
+        assert_eq!(pins(&k), ["*work/a", "work/b", "c"]);
+        assert!(!k.hidden(0) && k.hidden(1));
+        assert_eq!(k.hidden_asleep(), 0);
+        assert_eq!(k.in_folder(&work).count(), 1);
+        assert_eq!(k.nth_visible(0, false), Some(0));
+        // Moves stop at the pinned group's edge both ways.
+        assert!(!k.can_move(0, true) && !k.can_move(0, false));
+        k.focus(0);
+        assert!(!k.move_tab(1));
+        k.pin(c, None);
+        assert!(k.can_move(0, true));
+        assert!(k.move_tab(1));
+        assert_eq!(pins(&k), ["*c", "*work/a", "work/b"]);
+        // A new tab made from a pinned one goes in its folder, not the pins.
+        let mut new = spec("e");
+        new.folder = Some(work.clone());
+        assert_eq!(k.insert(new, None), 3);
+        assert_eq!(pins(&k), ["*c", "*work/a", "work/b", "work/e"]);
+    }
+
+    #[test]
+    fn notes_trim_and_an_empty_one_clears() {
+        let mut k = kennel(&["a"]);
+        let a = id_of(&k, "a");
+        k.set_note(a, "  waiting on ci  ");
+        assert_eq!(k.tabs[0].spec.note.as_deref(), Some("waiting on ci"));
+        k.set_note(a, "   ");
+        assert_eq!(k.tabs[0].spec.note, None);
+        k.set_note(a, "two\nlines\t and\x07 a bell");
+        assert_eq!(k.tabs[0].spec.note.as_deref(), Some("two lines and a bell"));
+        k.set_note(a, &"ab ".repeat(100));
+        let long = k.tabs[0].spec.note.clone().unwrap();
+        assert_eq!(long.chars().count(), NOTE_MAX);
+        assert_eq!(tidy_note("\x1b\n"), None);
     }
 
     #[test]
@@ -1236,10 +1428,17 @@ mod tests {
         k.place(id_of(&k, "c"), Some(work.clone()), None);
         k.rename_folder(&work, "  ");
         assert_eq!(k.folder(&work).unwrap().name, "work");
-        assert_eq!(k.delete_folder(&work), 1);
+        assert_eq!(k.delete_folder(&work), (1, 0));
         assert_eq!(names(&k), ["c", "a", "b"]);
         assert_eq!(k.tabs[k.active].name(), "c");
         assert!(k.folders.is_empty());
+        // A pinned tab in it is counted apart: the folder never showed it.
+        let fun = k.new_folder("fun");
+        k.place(id_of(&k, "a"), Some(fun.clone()), None);
+        k.place(id_of(&k, "b"), Some(fun.clone()), None);
+        assert!(k.pin(id_of(&k, "b"), None));
+        assert_eq!(k.delete_folder(&fun), (1, 1));
+        assert!(k.tabs.iter().all(|t| t.spec.folder.is_none()));
     }
 
     #[test]
@@ -1435,7 +1634,10 @@ mod tests {
         tab.provider = Provider::Claude;
         tab.session = Some("s1".into());
         tab.folder = Some(work.clone());
+        tab.screen = Some("abc".into());
         k.insert(tab.clone(), Some("fix the parser".into()));
+        // The saved screen is deleted on close, so its name isn't kept.
+        tab.screen = None;
         k.insert(spec("b"), None);
         let closed = k.remove(id_of(&k, "a")).unwrap();
         k.remember_closed(&closed).unwrap();

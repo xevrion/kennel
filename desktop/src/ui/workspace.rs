@@ -22,6 +22,7 @@ use super::new_tab::NewTab;
 use super::onboarding::Guide;
 use super::picker::Picker;
 use super::resume::Resume;
+use super::screens::Screens;
 use super::settings::SettingsPage;
 use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
 use super::switcher::Switcher;
@@ -124,6 +125,8 @@ pub struct Workspace {
     pub(super) attention: Attention,
     // The lock that keeps the machine awake while an agent works.
     pub(super) awake: Awake,
+    // Sleeping tabs' last screens (screens.rs).
+    pub(super) screens: Screens,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -155,7 +158,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Workspace {
-        let quit = cx.on_app_quit(|this, _| {
+        let quit = cx.on_app_quit(|this, cx| {
+            this.keep_all_screens(cx);
             this.kennel.stop_all();
             this.save_prefs();
             // Left up, "kennel is still running" would outlive kennel in the
@@ -206,6 +210,7 @@ impl Workspace {
             minute: Minute::default(),
             attention: Attention::default(),
             awake: Awake::default(),
+            screens: Screens::default(),
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -231,6 +236,7 @@ impl Workspace {
             None => {}
         }
         workspace.schedule_tick(cx);
+        workspace.prune_screens(cx);
         workspace.focus_active(window, cx);
         #[cfg(debug_assertions)]
         workspace.demo(window, cx);
@@ -825,6 +831,7 @@ impl Workspace {
             .on_action(cx.listener(Self::toggle_worktree))
             .on_action(cx.listener(Self::show_inbox))
             .on_action(cx.listener(Self::mark_all_read))
+            .on_action(cx.listener(Self::note_tab))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
                     cx.stop_propagation();

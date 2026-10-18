@@ -25,13 +25,16 @@ mod menu;
 mod meter;
 pub mod motion;
 mod new_tab;
+mod notes;
 mod onboarding;
 mod overlay;
 #[allow(dead_code)]
 mod palettes;
 mod pane;
 mod picker;
+mod pins;
 mod resume;
+mod screens;
 mod settings;
 mod sidebar;
 mod spring;

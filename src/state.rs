@@ -30,6 +30,17 @@ pub struct TabSpec {
     // in that folder instead of refusing the whole file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    // A line of your own about what the tab is for, shown under its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    // Pinned tabs sit above the folders. The tab keeps its folder, so its
+    // folder's environment still applies and unpinning puts it back there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    // The file in the state folder's screens/ that holds what the tab showed
+    // when it last went to sleep (see kennel::still).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<String>,
 }
 
 impl TabSpec {
@@ -211,6 +222,9 @@ mod tests {
                     session: Some("da7e08a2-7f5e-4155-8d7d-ae2a7bee9911".into()),
                     folder: None,
                     agent: None,
+                    note: None,
+                    pinned: false,
+                    screen: None,
                 },
                 TabSpec {
                     name: None,
@@ -219,6 +233,9 @@ mod tests {
                     session: None,
                     folder: None,
                     agent: None,
+                    note: None,
+                    pinned: false,
+                    screen: None,
                 },
             ],
             folders: Vec::new(),
@@ -277,6 +294,27 @@ mod tests {
         assert_eq!(value["tabs"][1]["agent"], "opencode");
         assert!(!text.contains("\"agent\": null"), "{text}");
         assert_eq!(load(tmp.path()), (state, None));
+    }
+
+    #[test]
+    fn notes_pins_and_screens_round_trip_and_stay_out_of_plain_tabs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = sample();
+        state.tabs[1].note = Some("waiting on ci, then merge".into());
+        state.tabs[1].pinned = true;
+        state.tabs[1].screen = Some("0f1e".into());
+        save(tmp.path(), &state).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["tabs"][1]["note"], "waiting on ci, then merge");
+        assert_eq!(value["tabs"][1]["pinned"], true);
+        let plain = value["tabs"][0].as_object().unwrap();
+        assert!(!plain.contains_key("note") && !plain.contains_key("pinned"));
+        assert!(!plain.contains_key("screen"), "{text}");
+        // Pinned tabs come first when loaded.
+        let (loaded, _) = load(tmp.path());
+        assert_eq!(loaded.tabs[0], state.tabs[1]);
+        assert_eq!(loaded.active, 0);
     }
 
     #[test]

@@ -691,6 +691,50 @@ impl Workspace {
                     self.attend_as(id, what, window.is_window_active(), cx);
                 }
             }
+            // pin=N and unpin=N pin the tab at place N or put it back, as the
+            // tab menu does.
+            "pin" | "unpin" => {
+                if let Some(id) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.tabs.get(i))
+                    .map(|t| t.id)
+                {
+                    match name {
+                        "pin" => self.kennel.pin(id, None),
+                        _ => self.kennel.unpin(id),
+                    };
+                }
+            }
+            // note=N:TEXT sets the note of the tab at place N, underscores
+            // for spaces; note-edit opens the active tab's note field.
+            "note" => {
+                if let Some((at, text)) = arg.split_once(':')
+                    && let Some(id) = at
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|i| self.kennel.tabs.get(i))
+                        .map(|t| t.id)
+                {
+                    self.kennel.set_note(id, &text.replace('_', " "));
+                }
+            }
+            "note-edit" => {
+                if let Some(id) = active {
+                    self.start_note(id, window, cx);
+                }
+            }
+            // sleep=N puts the tab at place N to sleep, as alt+z does on it.
+            "sleep" => {
+                if let Some(id) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.tabs.get(i))
+                    .map(|t| t.id)
+                {
+                    self.sleep(id, window, cx);
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
     }

@@ -61,7 +61,7 @@ const REPEAT_EVERY: Duration = Duration::from_millis(80);
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 10] = [
+pub(super) const SWITCHES: [&str; 11] = [
     "sidebar",
     "asleep",
     "confirm",
@@ -72,6 +72,7 @@ pub(super) const SWITCHES: [&str; 10] = [
     "auto-continue",
     "tips",
     "keep-awake",
+    "keep-screens",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -130,6 +131,7 @@ enum Setting {
     GettingStarted,
     Tips,
     KeepAwake,
+    KeepScreens,
 }
 
 // One line of the page: where it lives, what it says, and the other words
@@ -226,6 +228,13 @@ const ENTRIES: &[Entry] = &[
         label: "show tips",
         description: "a one-time note when something new happens, like a tab waiting on you",
         keywords: "tips hints onboarding learn",
+    },
+    Entry {
+        setting: Setting::KeepScreens,
+        section: Section::Tabs,
+        label: "show where sleeping tabs stopped",
+        description: "keeps each one's last screen on disk until it wakes or closes",
+        keywords: "asleep screen card disk privacy",
     },
     Entry {
         setting: Setting::KeepRunning,
@@ -766,6 +775,7 @@ impl Workspace {
                 self.prefs.keep_awake = !self.prefs.keep_awake;
                 self.sync_awake(cx);
             }
+            "keep-screens" => return self.set_keep_screens(!self.prefs.keep_screens, cx),
             _ => return,
         }
         self.save_prefs();
@@ -1245,6 +1255,10 @@ impl Workspace {
             Setting::KeepAwake => {
                 let on = self.prefs.keep_awake;
                 knob(self, "keep-awake", on)
+            }
+            Setting::KeepScreens => {
+                let on = self.prefs.keep_screens;
+                knob(self, "keep-screens", on)
             }
             Setting::SleepIdle => segmented(
                 SleepAfter::ALL.map(|after| {
@@ -1969,10 +1983,16 @@ mod tests {
             .filter(|e| e.matches("sleep"))
             .map(|e| e.setting)
             .collect();
-        // Keeping the computer from sleeping is found by "sleep" too.
+        // Sleeping tabs' screens, and keeping the computer from sleeping, are
+        // found by "sleep" too.
         assert_eq!(
             found,
-            [Setting::HideAsleep, Setting::SleepIdle, Setting::KeepAwake]
+            [
+                Setting::HideAsleep,
+                Setting::SleepIdle,
+                Setting::KeepScreens,
+                Setting::KeepAwake
+            ]
         );
     }
 

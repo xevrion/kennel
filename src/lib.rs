@@ -16,5 +16,6 @@ pub mod provider;
 pub mod search;
 pub mod sessions;
 pub mod state;
+pub mod still;
 pub mod term;
 pub mod text;

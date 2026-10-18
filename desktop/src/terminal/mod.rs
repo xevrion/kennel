@@ -7,6 +7,9 @@ mod layout;
 mod metrics;
 mod mouse;
 mod palette;
+mod still;
+
+pub use still::still;
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -229,6 +232,11 @@ impl TerminalView {
 
     pub fn write(&self, bytes: Vec<u8>) {
         self.pty.send(bytes);
+    }
+
+    // What the screen shows now, as a screen file (see kennel::still).
+    pub fn still(&self) -> Vec<u8> {
+        kennel::still::capture(&self.screen)
     }
 
     pub fn pid(&self) -> Option<u32> {

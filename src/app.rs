@@ -398,6 +398,9 @@ impl App {
             session: None,
             folder: None,
             agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         let index = self.insert(spec, None);
         self.start(index, true);
@@ -419,6 +422,9 @@ impl App {
             session: Some(session.id.clone()),
             folder: None,
             agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         let index = self.insert(spec, Some(session.title.clone()));
         self.start(index, false);
@@ -436,6 +442,9 @@ impl App {
             self.active + 1
         };
         self.tabs.insert(index, tab);
+        // After a pinned tab it would land among the pinned ones, which it
+        // isn't; this takes it down to its own folder.
+        let index = folders::arrange(&mut self.tabs, &self.folders, index, |t| &mut t.spec);
         self.send_focus(false);
         self.active = index;
         index

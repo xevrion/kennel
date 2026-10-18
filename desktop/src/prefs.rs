@@ -271,6 +271,9 @@ pub struct Prefs {
     // Whether the machine is kept from suspending while an agent works
     // (awake.rs).
     pub keep_awake: bool,
+    // Whether a tab going to sleep leaves its last screen in the state
+    // folder, for its card to show (see kennel::still).
+    pub keep_screens: bool,
 }
 
 impl Default for Prefs {
@@ -297,6 +300,7 @@ impl Default for Prefs {
             onboarding: Onboarding::fresh(),
             auto_continue: false,
             keep_awake: true,
+            keep_screens: true,
         }
     }
 }
@@ -366,6 +370,7 @@ mod tests {
         assert!(load(tmp.path()).tray);
         assert!(!load(tmp.path()).auto_continue);
         assert!(load(tmp.path()).keep_awake);
+        assert!(load(tmp.path()).keep_screens);
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

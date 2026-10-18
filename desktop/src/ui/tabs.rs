@@ -28,6 +28,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        self.drop_screen(index, cx);
         let Some(mut launch) = self.kennel.launch(index, fresh) else {
             self.next_task = None;
             if let Some(tab) = self.kennel.tabs.get(index)
@@ -238,6 +239,7 @@ impl Workspace {
     }
 
     pub(super) fn sleep(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.keep_screen(id, cx);
         if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.running()) {
             tab.stop();
             self.prompts_stopped(id, false, cx);
@@ -256,6 +258,7 @@ impl Workspace {
         self.resume_stopped(id, cx);
         self.attention.forget_tab(id);
         self.sync_awake(cx);
+        self.discard_screen(&tab, cx);
         match self.kennel.remember_closed(&tab) {
             Ok(()) => {
                 let undo = self.kennel.closed.first().map(|closed| Act::Reopen {
@@ -329,6 +332,9 @@ impl Workspace {
             session: None,
             folder: self.new_folder_for_tab(),
             agent,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         self.add(spec, window, cx);
     }
@@ -358,6 +364,9 @@ impl Workspace {
             session: None,
             folder: None,
             agent,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         self.add(spec, window, cx);
     }
@@ -400,6 +409,9 @@ impl Workspace {
             session: Some(session.id.clone()),
             folder: self.kennel.folder_for(session, wanted),
             agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         self.report_blur(cx);
         let listed = self.kennel.closed.len();

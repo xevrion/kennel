@@ -12,6 +12,7 @@ use super::controls::{
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
+use super::notes::HeaderNote;
 use super::style::{
     H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, INSET_X, MEMORY_WORTH_SHOWING, R_SM, R_XS, S4, S6,
     S8, S10, S12, S20, S24, Type, TypeExt,
@@ -70,6 +71,8 @@ impl Workspace {
                 // sight: then it sits in the middle, or at the top.
                 let top = (height * share).min(((height - px(tall)) / 2.).max(px(S24)));
                 let empty = self.kennel.tab().is_none();
+                // A sleeping tab's last screen, dimmed behind its card.
+                let still = self.render_still(cx);
                 div()
                     .id("card")
                     .key_context(CARD)
@@ -86,6 +89,7 @@ impl Workspace {
                         true => self.welcome_keys(el, cx),
                         false => self.card_keys(el, cx),
                     })
+                    .children(still)
                     .child(content)
                     .into_any_element()
             }
@@ -291,11 +295,13 @@ impl Workspace {
                     .map(procs::size);
                 let usage = self.tab_usage(tab);
                 let copied = self.fx.copied.as_ref().is_some_and(|(id, _)| *id == tab.id);
+                let note = self.header_note(tab, mode, t);
                 let place = Place {
                     room,
                     memory,
                     usage,
                     copied,
+                    note,
                 };
                 el.child(tab_heading(tab, &self.kennel.home, place, t, cx))
                     .children(self.queue_mark(tab, t, cx))
@@ -444,6 +450,8 @@ struct Place {
     usage: Option<String>,
     // The path was just copied: the header says so where it was.
     copied: bool,
+    // The tab's note, beside its name; it gives way after the path.
+    note: Option<HeaderNote>,
 }
 
 // Name, path, status and memory on one line, in `room`. The path gives way
@@ -463,6 +471,7 @@ fn tab_heading(
         memory,
         usage,
         copied,
+        note,
     } = place;
     let id = tab.id;
     let name = tab.name();
@@ -478,7 +487,11 @@ fn tab_heading(
     let memory_width = memory
         .as_ref()
         .map_or(px(0.), |m| px(MONO_12) * m.len() as f32 + px(S8));
-    let path_room = room - name_width - px(S8) - says_width - memory_width;
+    // In a narrow pane the note gives way too, after the path.
+    let note_room = room - name_width - px(S8) - says_width - memory_width - px(S8);
+    let (note, note_width) = note.and_then(|n| n.fit(note_room)).unzip();
+    let note_width = note_width.map_or(px(0.), |w| w + px(S8));
+    let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
     let path_chars = (path_room / px(MONO_12)).floor().max(0.) as usize;
     let shown = start(&path, path_chars);
     let shortened = shown != path;
@@ -579,6 +592,7 @@ fn tab_heading(
         .items_baseline()
         .gap(px(S8))
         .child(title)
+        .children(note)
         .child(copy);
     div()
         .flex()

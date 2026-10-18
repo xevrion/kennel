@@ -44,6 +44,10 @@ enum Item {
     FolderUp,
     FolderDown,
     DeleteFolder,
+    AddNote,
+    EditNote,
+    Pin,
+    Unpin,
 }
 
 // Past this many folders to move a tab to, they go in a submenu.
@@ -82,6 +86,10 @@ impl Item {
             Item::Fold => "collapse".into(),
             Item::Unfold => "expand".into(),
             Item::DeleteFolder => "delete folder".into(),
+            Item::AddNote => "add a note…".into(),
+            Item::EditNote => "edit the note…".into(),
+            Item::Pin => "pin to the top".into(),
+            Item::Unpin => "unpin".into(),
         }
     }
 
@@ -93,6 +101,7 @@ impl Item {
             Item::MoveUp => "alt+shift+k",
             Item::MoveDown => "alt+shift+j",
             Item::Close => "alt+w",
+            Item::AddNote | Item::EditNote => "alt+shift+e",
             _ => "",
         }
     }
@@ -118,6 +127,9 @@ impl Item {
             Item::Environment => "icons/settings-2.svg",
             Item::Fold => "icons/chevron-up.svg",
             Item::Unfold => "icons/chevron-down.svg",
+            Item::AddNote | Item::EditNote => assets::NOTE,
+            Item::Pin => assets::PIN,
+            Item::Unpin => assets::PIN_OFF,
         }
     }
 
@@ -146,13 +158,27 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
         Some(name) => kennel.agent(name).is_some_and(|a| a.resume.is_some()),
         None => !tab.spec.is_shell(),
     };
-    let mut entries = vec![Some((Item::Rename, true)), Some((toggle, true))];
+    let note = match tab.spec.note {
+        Some(_) => Item::EditNote,
+        None => Item::AddNote,
+    };
+    let mut entries = vec![
+        Some((Item::Rename, true)),
+        Some((note, true)),
+        Some((toggle, true)),
+    ];
     // Waking an agent's tab always resumes, which a CLI with nothing to
     // resume in that folder may refuse; this is the way out.
     if agent.is_some() && resumes && !tab.running() {
         entries.push(Some((Item::NewSession, true)));
     }
+    let pin = if tab.spec.pinned {
+        Item::Unpin
+    } else {
+        Item::Pin
+    };
     entries.extend([
+        Some((pin, true)),
         Some((Item::MoveUp, kennel.can_move(index, false))),
         Some((Item::MoveDown, kennel.can_move(index, true))),
     ]);
@@ -166,7 +192,7 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
         entries.extend(moves);
         entries.push(Some((Item::MoveToNew, true)));
     }
-    if tab.spec.folder.is_some() {
+    if tab.spec.folder.is_some() && !tab.spec.pinned {
         entries.push(Some((Item::TakeOut, true)));
     }
     entries.extend([
@@ -578,6 +604,9 @@ impl Workspace {
                 }
             }
             Item::Close => self.ask_close(id, window, cx),
+            Item::AddNote | Item::EditNote => self.start_note(id, window, cx),
+            Item::Pin if self.kennel.pin(id, None) => self.save(cx),
+            Item::Unpin if self.kennel.unpin(id) => self.save(cx),
             _ => {}
         }
         cx.notify();
@@ -614,14 +643,21 @@ impl Workspace {
             // Deleting a folder closes nothing, so it needs no question.
             Item::DeleteFolder => {
                 let name = self.kennel.folders[index].name.clone();
-                let held = self.kennel.delete_folder(&id);
+                let (held, pinned) = self.kennel.delete_folder(&id);
                 self.save(cx);
                 let tabs = match held {
                     0 => String::new(),
                     1 => ", its tab stays".into(),
                     n => format!(", its {n} tabs stay"),
                 };
-                self.done(format!("deleted {}{tabs}", fit(&name, 24)), cx);
+                // Pinned tabs drawn above it were in it too, and lose its
+                // settings without a sign.
+                let pins = match pinned {
+                    0 => String::new(),
+                    1 => ", 1 pinned tab leaves it".into(),
+                    n => format!(", {n} pinned tabs leave it"),
+                };
+                self.done(format!("deleted {}{tabs}{pins}", fit(&name, 24)), cx);
             }
             _ => {}
         }
@@ -981,6 +1017,9 @@ mod tests {
             session: None,
             folder: None,
             agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         kennel.insert(shell, None);
         let id = kennel.tabs[0].id;

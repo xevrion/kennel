@@ -1004,6 +1004,9 @@ mod tests {
             session: Some("s1".into()),
             folder: None,
             agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
         };
         let title = Some("fix the parser".into());
         closed::remember(&mut k.closed, Closed::new(tab, title));

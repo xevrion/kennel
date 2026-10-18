@@ -60,6 +60,7 @@ gpui_kit::actions!(
         QueueMessage,
         CloseComposer,
         ShowInbox,
+        NoteTab,
     ]
 );
 
@@ -135,6 +136,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-0", ZoomReset, root),
         // What happened in the other tabs: i for inbox.
         KeyBinding::new("alt-i", ShowInbox, root),
+        // Next to alt+e, which renames.
+        KeyBinding::new("alt-shift-e", NoteTab, root),
     ]);
     cx.bind_keys((1..=9).map(|n| KeyBinding::new(&format!("ctrl-{n}"), SelectTab(n - 1), root)));
     cx.bind_keys([

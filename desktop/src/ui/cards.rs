@@ -204,6 +204,7 @@ impl Workspace {
                             .tooltip_show_delay(TOOLTIP_DELAY)
                     }),
             )
+            .children(self.card_note(tab, GLYPH, &t))
             // Asleep without you asking: say so, so it doesn't look like a
             // crash.
             .when_some(tab.slept.map(|s| s.describe()), |el, slept| {

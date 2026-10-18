@@ -1,7 +1,8 @@
-//! Folders group tabs in the sidebar. The folders come first, in their own
-//! order, and the tabs in no folder follow them. The tab list is kept in that
-//! same order, so a folder's tabs always sit next to each other and the next
-//! and previous tab keys walk the sidebar from top to bottom.
+//! Folders group tabs in the sidebar. Pinned tabs come first, then the
+//! folders in their own order, and the tabs in no folder follow them. The
+//! tab list is kept in that same order, so a folder's tabs always sit next
+//! to each other and the next and previous tab keys walk the sidebar from
+//! top to bottom.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -105,6 +106,16 @@ pub fn rank(folders: &[Folder], folder: Option<&str>) -> usize {
         .unwrap_or(folders.len())
 }
 
+// The place of a tab's group in the sidebar: the pinned tabs come first,
+// then each folder's tabs, then the tabs in no folder.
+pub fn group(folders: &[Folder], spec: &TabSpec) -> usize {
+    if spec.pinned {
+        0
+    } else {
+        1 + rank(folders, spec.folder.as_deref())
+    }
+}
+
 // Puts the tabs in sidebar order, keeping their order within each group, and
 // forgets folder ids that name no folder. Returns where the tab at `active`
 // ended up.
@@ -119,11 +130,10 @@ pub fn arrange<T>(
         .enumerate()
         .map(|(i, mut tab)| {
             let s = spec(&mut tab);
-            let rank = rank(folders, s.folder.as_deref());
-            if rank == folders.len() {
+            if rank(folders, s.folder.as_deref()) == folders.len() {
                 s.folder = None;
             }
-            (rank, i, tab)
+            (group(folders, s), i, tab)
         })
         .collect();
     keyed.sort_by_key(|&(rank, i, _)| (rank, i));
@@ -141,7 +151,8 @@ pub fn arrange<T>(
 // its group it changes group instead of place: going down past a folder's
 // last tab makes it the first tab of the next group, which can be an empty
 // folder, and going up works the same way. Returns the tab's new index, or
-// None when it is already at the very top or bottom.
+// None when it is already at the very top or bottom. Pinned tabs only move
+// among themselves, and moving never pins a tab: that takes pinning it.
 pub fn step<T>(
     tabs: &mut [T],
     folders: &[Folder],
@@ -149,24 +160,27 @@ pub fn step<T>(
     down: bool,
     spec: impl Fn(&mut T) -> &mut TabSpec,
 ) -> Option<usize> {
-    let rank_at = |tabs: &mut [T], i: usize| rank(folders, spec(&mut tabs[i]).folder.as_deref());
-    let mine = rank_at(tabs, index);
+    let group_at = |tabs: &mut [T], i: usize| group(folders, spec(&mut tabs[i]));
+    let mine = group_at(tabs, index);
     let neighbor = if down {
         Some(index + 1).filter(|&i| i < tabs.len())
     } else {
         index.checked_sub(1)
     };
     if let Some(neighbor) = neighbor
-        && rank_at(tabs, neighbor) == mine
+        && group_at(tabs, neighbor) == mine
     {
         tabs.swap(index, neighbor);
         return Some(neighbor);
     }
-    let next = if down { mine + 1 } else { mine.checked_sub(1)? };
-    if next > folders.len() {
+    if mine == 0 {
         return None;
     }
-    spec(&mut tabs[index]).folder = folders.get(next).map(|f| f.id.clone());
+    let next = if down { mine + 1 } else { mine - 1 };
+    if next == 0 || next > folders.len() + 1 {
+        return None;
+    }
+    spec(&mut tabs[index]).folder = folders.get(next - 1).map(|f| f.id.clone());
     Some(index)
 }
 
@@ -183,6 +197,9 @@ mod tests {
             session: None,
             folder: folder.map(String::from),
             agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
         }
     }
 
@@ -265,6 +282,47 @@ mod tests {
         assert_eq!(layout(&tabs), ["work/b", "a", "c"]);
         assert_eq!(step(&mut tabs, &folders, 2, true, |t| t), None);
         assert_eq!(step(&mut tabs, &folders, 0, false, |t| t), None);
+    }
+
+    fn pinned(name: &str, folder: Option<&str>) -> TabSpec {
+        TabSpec {
+            pinned: true,
+            ..tab(name, folder)
+        }
+    }
+
+    #[test]
+    fn pinned_tabs_come_first_and_keep_their_folder() {
+        let folders = [folder("work")];
+        let mut tabs = vec![
+            tab("a", Some("work")),
+            pinned("p", Some("work")),
+            tab("b", None),
+            pinned("q", None),
+        ];
+        let active = arrange(&mut tabs, &folders, 2, |t| t);
+        assert_eq!(layout(&tabs), ["work/p", "q", "work/a", "b"]);
+        assert!(tabs[0].pinned && tabs[1].pinned);
+        assert_eq!(active, 3);
+    }
+
+    #[test]
+    fn pinned_tabs_move_among_themselves_only() {
+        let folders = [folder("work")];
+        let mut tabs = vec![
+            pinned("p", None),
+            pinned("q", Some("work")),
+            tab("a", Some("work")),
+        ];
+        assert_eq!(step(&mut tabs, &folders, 0, true, |t| t), Some(1));
+        assert_eq!(layout(&tabs), ["work/q", "p", "work/a"]);
+        // At the pinned group's edge they stay put, and so does the first
+        // tab under it: moving up never pins it.
+        assert_eq!(step(&mut tabs, &folders, 1, true, |t| t), None);
+        assert_eq!(step(&mut tabs, &folders, 0, false, |t| t), None);
+        assert_eq!(step(&mut tabs, &folders, 2, false, |t| t), None);
+        assert_eq!(layout(&tabs), ["work/q", "p", "work/a"]);
+        assert!(!tabs[2].pinned);
     }
 
     #[test]
