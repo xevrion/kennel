@@ -14,9 +14,12 @@
 # Everything it writes goes under ~/.cache/kennel-windows (or
 # $KENNEL_WINDOWS_DIR), never into the repo:
 #   target/          cargo's build folder, 2 to 4 GB; delete it to get the
-#                    space back
+#                    space back. Its x86_64-pc-windows-msvc/wintest/
+#                    incremental/ keeps kennel's own crates quick to rebuild
+#                    and grows with every rebuild; delete just that when it
+#                    gets big
 #   kennel-desktop/  the folder to copy to the PC: kennel-desktop.exe, the
-#                    shader sources, run.bat and the licenses
+#                    shader sources, run.bat, a README.txt and the licenses
 #
 # GPUI's Windows renderer compiles its shaders when the app starts in these
 # builds, reading them from the folder they had on this machine (the path is
@@ -41,7 +44,7 @@ build | clippy)
     shift
     ;;
 -h | --help)
-    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
 esac
@@ -136,6 +139,18 @@ if errorlevel 1 (
     exit /b 1
 )
 start "" "%~dp0kennel-desktop.exe"
+EOF
+sed 's/$/\r/' >"$out/README.txt" <<EOF
+This is a test build of kennel. Start it with run.bat, not by opening
+kennel-desktop.exe directly.
+
+kennel-desktop.exe compiles its shaders when it starts, from this folder on
+the drive it runs from:
+
+    $windows_path
+
+run.bat copies the files in the shaders folder there first. Started any
+other way, kennel can't draw its window.
 EOF
 ls -l "$out"
 echo "done. copy $out to the Windows PC and double-click run.bat"
