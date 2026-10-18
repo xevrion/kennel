@@ -128,6 +128,8 @@ pub type Stream = UnixStream;
 
 const SOCKET: &str = "desktop.sock";
 
+// macOS moves it out of a folder whose path is too long (macos/ipc.rs).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn address(dir: &Path) -> PathBuf {
     dir.join(SOCKET)
 }

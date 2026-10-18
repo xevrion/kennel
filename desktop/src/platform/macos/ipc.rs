@@ -1,7 +1,39 @@
 //! The doorbell is a unix socket, `desktop.sock` in the state folder, as on
 //! Linux. macOS limits a socket's path to 104 bytes; the default state folder
-//! fits, and 3c adds a fallback in $TMPDIR for a long KENNEL_STATE_DIR.
+//! fits, and a long KENNEL_STATE_DIR moves the socket to the user's
+//! temporary folder.
 
-pub use crate::platform::unix::{
-    Stream, address, close, connect, listen, path_bytes, path_from_bytes,
-};
+use std::env;
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
+
+pub use crate::platform::unix::{Stream, close, connect, listen, path_bytes, path_from_bytes};
+
+pub fn address(dir: &Path) -> PathBuf {
+    let tmp = user_temp_dir().or_else(|| env::var_os("TMPDIR").map(PathBuf::from));
+    // SAFETY: getuid only reads the process's own user id.
+    let uid = unsafe { libc::getuid() };
+    crate::platform::mac_socket(dir, tmp.as_deref(), uid)
+}
+
+// The per-user folder launchd sets TMPDIR from, asked for directly: a launch
+// whose environment has no TMPDIR or another one (over ssh, `env -i`, some
+// scripts) still finds the same socket. None when the system won't say.
+fn user_temp_dir() -> Option<PathBuf> {
+    let mut buf = vec![0u8; libc::PATH_MAX as usize];
+    // SAFETY: confstr writes at most `buf.len()` bytes, its NUL included,
+    // and returns the size the whole value needs.
+    let len = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_TEMP_DIR,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    if len <= 1 || len > buf.len() {
+        return None;
+    }
+    buf.truncate(len - 1);
+    Some(PathBuf::from(OsString::from_vec(buf)))
+}

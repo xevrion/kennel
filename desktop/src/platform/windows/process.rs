@@ -2,7 +2,7 @@
 //! a job object: everything the child starts lands in it too, and ending the
 //! job ends them all. A tab's program gets a job of its own that ends with
 //! the tab, since closing a pseudoconsole hangs up nobody the way closing a
-//! unix terminal does. 3c runs your status line the way claude does on
+//! unix terminal does. Your status line runs the way claude runs it on
 //! Windows.
 
 use std::env;
@@ -215,24 +215,9 @@ pub fn stop_group(group: &mut Group, grace: Duration) {
     let _ = group.child.wait();
 }
 
-// cmd.exe, which every Windows has. The line goes to it as it is, since cmd
-// reads its command line its own way and not by C's quoting rules. In one
-// pair of quotes with /S, cmd takes off exactly that pair, so a line like
-// `"C:\Program Files\x.exe" "--arg"` keeps its own; /D skips the AutoRun
-// commands in the registry, which could print into the status line. 3c runs
-// it through Git Bash or PowerShell, as claude does.
-pub fn status_line_command(line: &str) -> Command {
-    let mut command = Command::new("cmd");
-    command
-        .args(["/D", "/S", "/C"])
-        .raw_arg(format!("\"{line}\""));
-    command
-}
-
-// 3c: SetConsoleCtrlHandler.
-pub fn exit_on_cancel() {}
-
-pub fn stop_on_cancel(_: &Group) {}
+// Your status line runs in Git Bash or PowerShell, as claude runs it
+// (console.rs).
+pub use super::console::{exit_on_cancel, status_line_command, stop_on_cancel};
 
 pub fn exe_path() -> Option<PathBuf> {
     env::current_exe().ok()

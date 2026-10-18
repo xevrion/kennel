@@ -41,6 +41,8 @@ kennel-desktop quit --force              # stops every tab without asking
 
 `quit` asks the running kennel to quit. With nothing running it quits at once and the command returns once it is gone; while tabs run, its window comes up with the same question `ctrl+shift+q` asks, and the command says so and returns. `--force` skips the question. A kennel that isn't running is fine (exit code 0); the TUI or an older kennel-desktop holding the tabs can't be asked, and that is exit code 1. (A folder called quit opens with `kennel-desktop ./quit` or `open quit`.)
 
+On Windows (being ported) these work from PowerShell, cmd and Git Bash alike. `kennel-desktop.exe` has no console window of its own, so in PowerShell and cmd its lines appear after the next prompt; press enter for a fresh one. Those two don't wait for it either, so the exit code of `quit` never reaches `%ERRORLEVEL%` or `$LASTEXITCODE`: run it from a batch file or Git Bash, or in PowerShell as `Start-Process -Wait -PassThru kennel-desktop quit`. A second launch, from a terminal or the Start menu, brings the running kennel's window to the front.
+
 ## Closing the window
 
 Closing the window while tabs are running, from the compositor or from kennel's own close button, closes only the window: the agents keep working, finished and waiting notifications still come, and one notification says kennel is still running. Open kennel again from the app menu or a terminal, or click any kennel notification, and the window comes back exactly as it was, scrollback and all. Dialogs and the find bar close with the window. `alt+q` or `ctrl+shift+q` quits for real and stops every tab, asking first while tabs run.
@@ -214,6 +216,8 @@ Everything kennel reads about sessions follows those two variables, from its own
 - **Codex**: when the popover opens, at most every 5 minutes, kennel asks `codex app-server` for the account's limits, the way Codex's own app does (no prompt, nothing goes to a model), and stops it after 15 seconds. If that fails, it shows the newest limits in Codex's session files, with their age.
 
 Turn "show claude usage" off in settings and new claude tabs start exactly as they did before. Two things to know with it on: claude hides some of its footer hints (like "esc to interrupt") whenever a status line is set, so if you had none, kennel's claude tabs lose them too; and a status line from managed settings, `disableAllHooks` or `allowManagedHooksOnly` being set, or a folder you haven't trusted yet keeps the bridge from running, so those tabs report nothing (the cached figures still show). Your own status line command runs with `sh -c`, as claude runs hook commands, so an inline command written for bash only may show nothing. The TUI doesn't run the bridge.
+
+On Windows claude runs status lines with Git Bash, or PowerShell without it, so kennel's claude tabs get kennel's folder at the end of their `PATH` (first only when another `kennel-desktop` would be found before it) and the status line `kennel-desktop statusline` by name, with the settings in a file in kennel's state folder (`statusline\`), and your own status line runs with Git Bash or PowerShell the same way. For Codex's limits kennel starts the `codex.exe` that npm's `codex.cmd` would start, when it finds one. Not yet tried on a Windows PC: whether claude shows the status line when it runs it with PowerShell rather than Git Bash, and whether the mouse pointer flashes busy while claude refreshes it, since `kennel-desktop.exe` is a windowed program.
 
 ## Memory and idle tabs
 
