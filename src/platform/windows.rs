@@ -3,6 +3,7 @@
 //! either slash.
 
 use std::env;
+use std::ffi::OsStr;
 use std::fs::{DirBuilder, OpenOptions};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -47,12 +48,12 @@ pub fn names_a_path(program: &str) -> bool {
 // would bring in: a program installed since kennel started is found once
 // kennel restarts.
 pub fn find_program(name: &str) -> Option<PathBuf> {
-    super::windows_find(
-        name,
-        env::var_os("PATH").as_deref(),
-        env::var_os("PATHEXT").as_deref(),
-        Path::is_file,
-    )
+    find_program_on(name, env::var_os("PATH").as_deref())
+}
+
+// The same search over another PATH, such as one a tab sets for itself.
+pub fn find_program_on(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
+    super::windows_find(name, path, env::var_os("PATHEXT").as_deref(), Path::is_file)
 }
 
 // Windows has no exec bit: what it starts is a file with an extension from

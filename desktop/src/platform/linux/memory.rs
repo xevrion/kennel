@@ -3,33 +3,19 @@
 use std::collections::HashMap;
 use std::fs;
 
+use crate::platform::tree::{self, Stat};
 use crate::platform::{Reading, Sample};
-
-// The fields of /proc/PID/stat this module looks at.
-struct Stat {
-    // Named sh, bash, zsh, fish or dash.
-    shell: bool,
-    // 'T' or 't' when stopped.
-    state: char,
-    ppid: u32,
-    pgrp: i32,
-    session: i32,
-    // The controlling terminal, 0 for none.
-    tty: i32,
-    // The terminal's foreground process group.
-    tpgid: i32,
-}
 
 pub fn sample(roots: &[(u64, u32)]) -> Sample {
     let table = processes();
-    let children = children(&table);
+    let children = tree::children(&table);
     let tabs = roots
         .iter()
         .map(|&(tab, pid)| {
-            let tree = tree(pid, &table, &children);
+            let tree = tree::tree(pid, &table, &children);
             let reading = Reading {
-                bytes: total(&tree),
-                busy: busy(pid, &tree, &table),
+                bytes: tree::total(&tree, memory),
+                busy: tree::busy(pid, &tree, &table),
             };
             (tab, pid, reading)
         })
@@ -63,51 +49,6 @@ fn processes() -> HashMap<u32, Stat> {
         .collect()
 }
 
-fn children(table: &HashMap<u32, Stat>) -> HashMap<u32, Vec<u32>> {
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    for (&pid, stat) in table {
-        children.entry(stat.ppid).or_default().push(pid);
-    }
-    children
-}
-
-// The process and the descendants that end with it, the process first.
-// A child that started a session of its own (setsid) and is no shell is
-// a daemon, like `claude daemon run`: closing the tab's terminal does not
-// reach it, so neither its memory nor its children's count as the tab's.
-// A shell in a session of its own is a command an agent runs, which does
-// end with it.
-fn tree(root: u32, table: &HashMap<u32, Stat>, children: &HashMap<u32, Vec<u32>>) -> Vec<u32> {
-    let session = |pid| table.get(&pid).map(|s: &Stat| s.session);
-    let top = session(root);
-    let mut found = vec![root];
-    let mut next = 0;
-    while let Some(&pid) = found.get(next) {
-        next += 1;
-        let Some(kids) = children.get(&pid) else {
-            continue;
-        };
-        // A pid can't be its own ancestor, but a racy read of /proc
-        // could make it look like one; never loop on it.
-        found.extend(kids.iter().filter(|&&kid| {
-            let Some(stat) = table.get(&kid) else {
-                return false;
-            };
-            kid != root
-                && (stat.shell || Some(stat.session) == top || Some(stat.session) == session(pid))
-        }));
-    }
-    found
-}
-
-// Processes that went away mid-read count as nothing; a tree where none
-// could be read is unknown.
-fn total(pids: &[u32]) -> Option<u64> {
-    pids.iter()
-        .filter_map(|&pid| memory(pid))
-        .reduce(|a, b| a + b)
-}
-
 // In bytes: PSS where the kernel lets us read it, so libraries shared by
 // several processes count once, else RSS.
 fn memory(pid: u32) -> Option<u64> {
@@ -128,45 +69,13 @@ fn kilobytes(text: &str, key: &str) -> Option<u64> {
         .and_then(|n| n.parse().ok())
 }
 
-// Whether sleeping the tab rooted at `root` would kill work in progress.
-// `tree` is what tree() found under it. No terminal at all (tpgid -1)
-// says nothing either way.
-fn busy(root: u32, tree: &[u32], table: &HashMap<u32, Stat>) -> Option<bool> {
-    let top = table.get(&root)?;
-    if top.tpgid <= 0 {
-        return None;
-    }
-    // A shell at its prompt is the terminal's foreground process group;
-    // a command it runs gets a group of its own and the terminal with it.
-    if top.tpgid != top.pgrp {
-        return Some(true);
-    }
-    let shell_tab = top.shell;
-    let mut below = tree.iter().skip(1).filter_map(|pid| table.get(pid));
-    Some(below.any(|stat| {
-        // A job stopped with ctrl+z, like an editor with unsaved work:
-        // the hangup a sleeping tab sends would end it.
-        matches!(stat.state, 'T' | 't')
-            // A shell's background job (`bun run dev &`) keeps the
-            // terminal but runs in a group of its own, and bash and zsh
-            // pass their hangup on to it.
-            || (shell_tab && stat.pgrp != top.pgrp && stat.tty == top.tty)
-            // An agent runs each command through a shell, in the
-            // background too: a dev server it started dies with it.
-            || (!shell_tab && stat.shell)
-    }))
-}
-
-fn is_shell(name: &str) -> bool {
-    matches!(name, "sh" | "bash" | "zsh" | "fish" | "dash")
-}
-
 // The command name sits in parentheses and can hold spaces and
 // parentheses itself, so the fields are counted from the last ')'.
 fn parse_stat(text: &str) -> Option<Stat> {
     let close = text.rfind(')')?;
     let name = &text[text.find('(')? + 1..close];
     let mut fields = text[close + 1..].split_whitespace();
+    // 'T' or 't' when stopped.
     let state = fields.next()?.chars().next()?;
     let ppid = fields.next()?.parse().ok()?;
     let pgrp = fields.next()?.parse().ok()?;
@@ -174,8 +83,8 @@ fn parse_stat(text: &str) -> Option<Stat> {
     let tty = fields.next()?.parse().ok()?;
     let tpgid = fields.next()?.parse().ok()?;
     Some(Stat {
-        shell: is_shell(name),
-        state,
+        shell: tree::unix_shell(name),
+        stopped: matches!(state, 'T' | 't'),
         ppid,
         pgrp,
         session,
@@ -189,6 +98,7 @@ mod tests {
     use std::process::{Command, Stdio};
 
     use super::*;
+    use crate::platform::tree::{busy, children, tree};
 
     // Lines shaped like /proc/PID/stat, cut after tpgid:
     // pid (name) state ppid pgrp session tty tpgid.
@@ -220,9 +130,11 @@ mod tests {
         let line = "4242 (my (odd) name) T 100 4242 4243 34817 4300 4194304 0";
         let stat = parse_stat(line).unwrap();
         assert_eq!(
-            (stat.state, stat.ppid, stat.pgrp, stat.session),
-            ('T', 100, 4242, 4243)
+            (stat.stopped, stat.ppid, stat.pgrp, stat.session),
+            (true, 100, 4242, 4243)
         );
+        assert!(parse_stat("7 (vim) t 1 7 7 0 -1 0").unwrap().stopped);
+        assert!(!parse_stat("7 (vim) S 1 7 7 0 -1 0").unwrap().stopped);
         assert_eq!((stat.tty, stat.tpgid, stat.shell), (34817, 4300, false));
         assert!(parse_stat("7 (zsh) S 1 7 7 0 -1 0").unwrap().shell);
         assert!(!parse_stat("7 (zsh2) S 1 7 7 0 -1 0").unwrap().shell);

@@ -10,8 +10,8 @@ use kennel::platform::{find_program, is_program, names_a_path};
 use crate::platform::memory;
 pub use crate::platform::{Reading, Sample};
 
-// Reads every root's process tree. It walks every process on the system, so
-// it runs off the UI thread. `roots` are (tab id, pid of the tab's program).
+// Reads every root's process tree. It reads the tabs' processes, which can
+// mean every process on the system, so it runs off the UI thread. `roots` are (tab id, pid of the tab's program).
 pub fn sample(roots: &[(u64, u32)]) -> Sample {
     memory::sample(roots)
 }

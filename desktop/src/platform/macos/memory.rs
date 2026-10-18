@@ -1,23 +1,123 @@
-//! What a tab's programs use. 3b reads it through libproc; until then every
-//! reading is unknown, which shows no figure and never sleeps a tab on a
-//! guess.
+//! What a tab's programs use, and whether its shell is busy, read through
+//! libproc: each tab's processes found by asking for children
+//! (proc_listchildpids), each one described by proc_pidinfo, and its memory
+//! from proc_pid_rusage. The rules are Linux's (tree.rs).
 
+use std::ffi::c_int;
+use std::mem;
+
+use crate::platform::tree::{self, Stat};
 use crate::platform::{Reading, Sample};
 
 pub fn sample(roots: &[(u64, u32)]) -> Sample {
+    let (table, children) = tree::walk(roots.iter().map(|&(_, pid)| pid), children, stat);
+    let tabs = roots
+        .iter()
+        .map(|&(tab, pid)| {
+            let tree = tree::tree(pid, &table, &children);
+            let reading = Reading {
+                bytes: tree::total(&tree, memory),
+                busy: tree::busy(pid, &tree, &table),
+            };
+            (tab, pid, reading)
+        })
+        .collect();
     Sample {
-        own: None,
-        tabs: roots
-            .iter()
-            .map(|&(tab, pid)| (tab, pid, Reading::default()))
-            .collect(),
+        own: memory(std::process::id()),
+        tabs,
     }
 }
 
-// Whether a process is there. A zombie still counts until 3b reads its
-// status through libproc.
+// Whether a process is still there and not just waiting to be reaped.
 #[cfg(test)]
 pub fn alive(pid: u32) -> bool {
-    // SAFETY: signal 0 only checks that the process exists.
-    i32::try_from(pid).is_ok_and(|pid| unsafe { libc::kill(pid, 0) } == 0)
+    // SZOMB in sys/proc.h.
+    const ZOMBIE: u32 = 5;
+    bsd_info(pid).is_some_and(|info| info.pbi_status != ZOMBIE)
+}
+
+fn bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
+    let pid = c_int::try_from(pid).ok()?;
+    // SAFETY: an all-zero proc_bsdinfo is valid, and the pointer and size
+    // describe it.
+    let mut info: libc::proc_bsdinfo = unsafe { mem::zeroed() };
+    let size = mem::size_of_val(&info) as c_int;
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            std::ptr::from_mut(&mut info).cast(),
+            size,
+        )
+    };
+    (read == size).then_some(info)
+}
+
+fn stat(pid: u32) -> Option<Stat> {
+    let info = bsd_info(pid)?;
+    // proc_bsdinfo has no session, which tells a daemon from the tab's own.
+    // SAFETY: getsid only reads its argument.
+    let session = unsafe { libc::getsid(pid as libc::pid_t) };
+    if session < 0 {
+        return None;
+    }
+    let comm: Vec<u8> = info.pbi_comm.iter().map(|&c| c as u8).collect();
+    Some(tree::mac_stat(
+        &comm,
+        info.pbi_status,
+        info.pbi_ppid,
+        info.pbi_pgid,
+        info.e_tdev,
+        info.e_tpgid,
+        session,
+    ))
+}
+
+// The pids whose parent is `pid`. libproc's count has been the number of
+// pids on some releases and of bytes on others, so the buffer starts zeroed
+// and what reads as zero is no pid (0 is the kernel, nobody's child).
+fn children(pid: u32) -> Vec<u32> {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return Vec::new();
+    };
+    let mut room = 64;
+    loop {
+        let mut pids = vec![0 as libc::pid_t; room];
+        let bytes = mem::size_of_val(pids.as_slice()) as c_int;
+        // SAFETY: the buffer is `bytes` long.
+        let count = unsafe { libc::proc_listchildpids(pid, pids.as_mut_ptr().cast(), bytes) };
+        let Ok(count) = usize::try_from(count) else {
+            return Vec::new();
+        };
+        // A full buffer may have left some out: ask again with more room.
+        if count >= room && room < 16 * 1024 {
+            room *= 4;
+            continue;
+        }
+        return pids
+            .into_iter()
+            .take(count)
+            .filter_map(|kid| u32::try_from(kid).ok().filter(|&kid| kid != 0))
+            .collect();
+    }
+}
+
+// In bytes: the physical footprint, what Activity Monitor shows as a
+// process's memory. It counts the process's own pages, compressed ones
+// included, and not the shared libraries' pages that PSS gives each a share
+// of. Allowed for the user's own processes.
+fn memory(pid: u32) -> Option<u64> {
+    let pid = c_int::try_from(pid).ok()?;
+    // SAFETY: an all-zero rusage_info_v4 is valid; proc_pid_rusage writes
+    // one for RUSAGE_INFO_V4 into the pointer it is given.
+    let mut usage: libc::rusage_info_v4 = unsafe { mem::zeroed() };
+    let done = unsafe {
+        libc::proc_pid_rusage(
+            pid,
+            libc::RUSAGE_INFO_V4,
+            std::ptr::from_mut(&mut usage).cast(),
+        )
+    };
+    (done == 0 && usage.ri_phys_footprint > 0).then_some(usage.ri_phys_footprint)
 }

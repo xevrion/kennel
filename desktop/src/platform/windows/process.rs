@@ -1,19 +1,173 @@
-//! Child processes. Windows has no process groups to signal: 3b puts each
-//! group in a job object that ends together, and 3c runs your status line
-//! the way claude does on Windows. Until then a group is its child alone.
+//! Child processes. Windows has no process groups to signal, so a group is
+//! a job object: everything the child starts lands in it too, and ending the
+//! job ends them all. A tab's program gets a job of its own that ends with
+//! the tab, since closing a pseudoconsole hangs up nobody the way closing a
+//! unix terminal does. 3c runs your status line the way claude does on
+//! Windows.
 
 use std::env;
+use std::ffi::{OsStr, OsString, c_void};
 use std::io;
+use std::mem;
 use std::ops::{Deref, DerefMut};
+use std::os::windows::ffi::OsStringExt;
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::{Child, Command};
-use std::time::Duration;
+use std::ptr;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    SetInformationJobObject, TerminateJobObject,
+};
+use windows_sys::Win32::System::Threading::{
+    IsWow64Process, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_BASIC_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, PROCESS_VM_READ,
+};
+
+use crate::platform::tree;
+
+// A handle kennel opened, closed when dropped.
+pub(super) struct Handle(HANDLE);
+
+// SAFETY: a kernel handle is a number valid in the whole process; Windows
+// lets any thread use or close it.
+unsafe impl Send for Handle {}
+unsafe impl Sync for Handle {}
+
+impl Handle {
+    // Takes over a handle Windows just returned, which must be valid.
+    pub(super) fn own(handle: HANDLE) -> Handle {
+        Handle(handle)
+    }
+
+    pub(super) fn raw(&self) -> HANDLE {
+        self.0
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // SAFETY: the handle is kennel's own and closed only here.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+// The process `pid`, for what `access` allows, or None when it is gone or
+// Windows refuses.
+pub(super) fn open(pid: u32, access: PROCESS_ACCESS_RIGHTS) -> Option<Handle> {
+    // SAFETY: OpenProcess only reads its arguments.
+    let handle = unsafe { OpenProcess(access, 0, pid) };
+    (!handle.is_null()).then_some(Handle(handle))
+}
+
+// A job object. Processes a member starts join it, and none may break away.
+// node and bun put each child they start in a job of their own that lets it
+// break away silently, and a silent breakaway leaves every job above that
+// allows breaking away too: were this one to allow it, an agent's commands
+// and MCP servers would leave the tab's job and outlive it. The cost is that
+// a program asking outright to break away (CREATE_BREAKAWAY_FROM_JOB) from
+// inside a tab is refused with ERROR_ACCESS_DENIED; node, bun, Rust and
+// Python never ask unless told to.
+pub(super) struct Job(Handle);
+
+impl Job {
+    // With `kill_on_close`, closing the last handle to the job ends
+    // everything in it, kennel exiting or crashing included.
+    fn new(kill_on_close: bool) -> Option<Job> {
+        // SAFETY: both arguments may be null: no security attributes, no name.
+        let job = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
+        if job.is_null() {
+            return None;
+        }
+        let job = Job(Handle(job));
+        // SAFETY: an all-zero JOBOBJECT_EXTENDED_LIMIT_INFORMATION is valid.
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { mem::zeroed() };
+        limits.BasicLimitInformation.LimitFlags = if kill_on_close {
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        } else {
+            0
+        };
+        // SAFETY: the pointer and size describe `limits`, which lives for
+        // the call.
+        let set = unsafe {
+            SetInformationJobObject(
+                job.0.raw(),
+                JobObjectExtendedLimitInformation,
+                ptr::from_ref(&limits).cast(),
+                mem::size_of_val(&limits) as u32,
+            )
+        };
+        (set != 0).then_some(job)
+    }
+
+    fn assign(&self, process: HANDLE) -> bool {
+        // SAFETY: both handles are open; the process one needs
+        // PROCESS_SET_QUOTA and PROCESS_TERMINATE.
+        unsafe { AssignProcessToJobObject(self.0.raw(), process) != 0 }
+    }
+
+    fn terminate(&self) {
+        // SAFETY: the job handle is open.
+        unsafe { TerminateJobObject(self.0.raw(), 1) };
+    }
+
+    // The ids of every process in the job now, or None if Windows won't say.
+    pub(super) fn pids(&self) -> Option<Vec<u32>> {
+        // The list is a header and then one id per process, each as wide as
+        // a pointer.
+        let header = mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList)
+            / mem::size_of::<usize>();
+        let mut room = 64;
+        loop {
+            let mut buffer = vec![0usize; header + room];
+            let bytes = mem::size_of_val(buffer.as_slice()) as u32;
+            // SAFETY: the buffer is `bytes` long and aligned for the header.
+            let ok = unsafe {
+                QueryInformationJobObject(
+                    self.0.raw(),
+                    JobObjectBasicProcessIdList,
+                    buffer.as_mut_ptr().cast::<c_void>(),
+                    bytes,
+                    ptr::null_mut(),
+                )
+            } != 0;
+            // SAFETY: the buffer starts with the header, zeroed or filled in.
+            let list = unsafe { &*buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
+            let (assigned, listed) = (
+                list.NumberOfAssignedProcesses as usize,
+                list.NumberOfProcessIdsInList as usize,
+            );
+            if ok && listed >= assigned {
+                let ids = &buffer[header..header + listed.min(room)];
+                return Some(ids.iter().map(|&id| id as u32).collect());
+            }
+            // Too many to fit: more room, up to a size no tab reaches.
+            if assigned <= room || room >= 16 * 1024 {
+                return None;
+            }
+            room = assigned + 16;
+        }
+    }
+}
+
+// Process groups.
 
 pub struct Group {
     child: Child,
+    // None if Windows wouldn't make or fill one; the child then stands alone.
+    job: Option<Job>,
 }
 
 impl Deref for Group {
@@ -30,14 +184,34 @@ impl DerefMut for Group {
     }
 }
 
+// The job ends its processes only when stopped, not when dropped, so what
+// a status line command sends to the background is left to finish as on
+// unix. kennel runs without a console of its own, so a console program it
+// starts would open a window; the command gets none (this sets its creation
+// flags). What the child starts before it joins the job, in the moment
+// after it starts, stays out of it.
 pub fn spawn_in_group(command: &mut Command) -> io::Result<Group> {
-    command.spawn().map(|child| Group { child })
+    kennel::platform::hide_console(command);
+    let child = command.spawn()?;
+    let job = Job::new(false).filter(|job| job.assign(child.as_raw_handle()));
+    Ok(Group { child, job })
 }
 
-// TerminateProcess on the child alone: what it started lives on until 3b's
-// job object takes the whole tree with it.
-pub fn stop_group(group: &mut Group, _: Duration) {
-    let _ = group.child.kill();
+// No signal reaches a process in another console, so nothing asks first: a
+// child given `grace` gets that long to end by itself (codex's app-server
+// does once its input closes), then the whole job goes, then the child is
+// reaped.
+pub fn stop_group(group: &mut Group, grace: Duration) {
+    let deadline = Instant::now() + grace;
+    while Instant::now() < deadline && !matches!(group.child.try_wait(), Ok(Some(_))) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    match &group.job {
+        Some(job) => job.terminate(),
+        None => {
+            let _ = group.child.kill();
+        }
+    }
     let _ = group.child.wait();
 }
 
@@ -64,11 +238,153 @@ pub fn exe_path() -> Option<PathBuf> {
     env::current_exe().ok()
 }
 
-// 3b: NtQueryInformationProcess and ReadProcessMemory of the PEB's
-// CurrentDirectory, which needs only PROCESS_QUERY_INFORMATION and
-// PROCESS_VM_READ on a process of the same user.
-pub fn cwd(_: u32) -> Option<PathBuf> {
-    None
+// A tab's programs.
+
+// The PATH the tab's program will see, its own when its variables set one
+// (a folder's settings, or the status line putting kennel's folder first),
+// else kennel's, searched by PATHEXT so npm's extension-less shim is never
+// picked (see pty.rs).
+pub fn program_path(program: &str, env: &[(String, String)]) -> Option<PathBuf> {
+    if kennel::platform::names_a_path(program) {
+        return None;
+    }
+    match tree::windows_tab_path(env) {
+        Some(path) => kennel::platform::find_program_on(program, Some(OsStr::new(path))),
+        None => kennel::platform::find_program(program),
+    }
+}
+
+// The tab's job object, which ends everything in it when the tab's `Tree`
+// drops. Registered by the program's pid, so memory.rs can list the tab's
+// processes by it.
+pub struct Tree {
+    pid: u32,
+    job: Arc<Job>,
+}
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        let mut trees = TREES.lock().unwrap_or_else(|e| e.into_inner());
+        trees.retain(|tree| !(tree.pid == self.pid && Arc::ptr_eq(&tree.job, &self.job)));
+        // The last handle to the job closes with `self.job`, or with the
+        // copy memory.rs holds while it reads it, ending the processes.
+    }
+}
+
+struct Held {
+    pid: u32,
+    job: Arc<Job>,
+    // The tab runs a shell rather than an agent, for the busy rule.
+    shell: bool,
+}
+
+static TREES: Mutex<Vec<Held>> = Mutex::new(Vec::new());
+
+// Puts the program in a job that ends with the tab. Whatever the program
+// started in the moment before this ran stays out, as with spawn_in_group.
+pub fn hold_tree(pid: u32, program: &str) -> Option<Tree> {
+    let job = Job::new(true)?;
+    let process = open(pid, PROCESS_SET_QUOTA | PROCESS_TERMINATE)?;
+    if !job.assign(process.raw()) {
+        return None;
+    }
+    let job = Arc::new(job);
+    let held = Held {
+        pid,
+        job: job.clone(),
+        shell: tree::windows_shell(program),
+    };
+    TREES.lock().unwrap_or_else(|e| e.into_inner()).push(held);
+    Some(Tree { pid, job })
+}
+
+// The job holding the tab whose program is `pid`, and whether that program
+// is a shell. The newest registration wins: a pid Windows reused while an
+// older tab still held its exited program's job is the new tab's.
+pub(super) fn tree_of(pid: u32) -> Option<(Arc<Job>, bool)> {
+    let trees = TREES.lock().unwrap_or_else(|e| e.into_inner());
+    let held = trees.iter().rev().find(|held| held.pid == pid)?;
+    Some((held.job.clone(), held.shell))
+}
+
+// A process's folder.
+
+// Where a 64-bit process keeps its current folder, which is what Windows
+// changes when it cds: the PEB's ProcessParameters pointer, and in those
+// parameters CurrentDirectory.DosPath, a UNICODE_STRING (length in bytes,
+// then the address of its UTF-16 text). Not in Microsoft's documented
+// structures, but the same since Windows XP x64; debuggers and process
+// explorers read it the same way.
+const PEB_PARAMETERS: usize = 0x20;
+const PARAMETERS_CURRENT_DIRECTORY: usize = 0x38;
+const STRING_BUFFER: usize = 8;
+
+// PowerShell keeps its location to itself and leaves the process's folder
+// where it started, so in a PowerShell tab this is the tab's folder, as if
+// unknown; cmd and Git Bash move it.
+pub fn cwd(pid: u32) -> Option<PathBuf> {
+    // The offsets above are a 64-bit process's.
+    if mem::size_of::<usize>() != 8 {
+        return None;
+    }
+    let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ)?;
+    let mut wow64 = 0;
+    // SAFETY: the handle is open with PROCESS_QUERY_LIMITED_INFORMATION.
+    // A 32-bit process keeps its folder in its own 32-bit PEB.
+    if unsafe { IsWow64Process(process.raw(), &mut wow64) } == 0 || wow64 != 0 {
+        return None;
+    }
+    // SAFETY: an all-zero PROCESS_BASIC_INFORMATION is valid, and the
+    // pointer and size describe it.
+    let mut info: PROCESS_BASIC_INFORMATION = unsafe { mem::zeroed() };
+    let status = unsafe {
+        NtQueryInformationProcess(
+            process.raw(),
+            ProcessBasicInformation,
+            ptr::from_mut(&mut info).cast(),
+            mem::size_of_val(&info) as u32,
+            ptr::null_mut(),
+        )
+    };
+    let peb = info.PebBaseAddress as usize;
+    if status < 0 || peb == 0 {
+        return None;
+    }
+    let parameters: usize = read(&process, peb + PEB_PARAMETERS)?;
+    let folder = parameters + PARAMETERS_CURRENT_DIRECTORY;
+    let length: u16 = read(&process, folder)?;
+    let text: usize = read(&process, folder + STRING_BUFFER)?;
+    let mut wide = vec![0u16; usize::from(length) / 2];
+    if wide.is_empty() || text == 0 || !read_into(&process, text, &mut wide) {
+        return None;
+    }
+    // NTFS allows names that aren't valid UTF-16, so the text is kept as
+    // Windows gave it.
+    let path = PathBuf::from(OsString::from_wide(&wide));
+    Some(kennel::platform::canonical(&path))
+}
+
+// A plain value from another process's memory.
+fn read<T: Copy + Default>(process: &Handle, at: usize) -> Option<T> {
+    let mut value = [T::default()];
+    read_into(process, at, &mut value).then_some(value[0])
+}
+
+fn read_into<T: Copy>(process: &Handle, at: usize, into: &mut [T]) -> bool {
+    let size = mem::size_of_val(into);
+    let mut done = 0;
+    // SAFETY: `into` is `size` bytes kennel owns; Windows checks the other
+    // process's side and fails rather than reading what isn't mapped.
+    let ok = unsafe {
+        ReadProcessMemory(
+            process.raw(),
+            at as *const c_void,
+            into.as_mut_ptr().cast(),
+            size,
+            &mut done,
+        )
+    };
+    ok != 0 && done == size
 }
 
 // Windows runs a file by its extension, not a mode bit.

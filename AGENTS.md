@@ -89,8 +89,8 @@ scripts/check-macos.sh clippy              # clippy for macOS, -D warnings
 
 All four pass, and all four have to keep passing. The port is not finished:
 where `desktop/src/platform/macos` and `windows` have no real code yet they
-fall back to the plainest honest thing (no memory figure, no notification,
-no tray, no doorbell, no keeping the machine awake), each marked with the
+fall back to the plainest honest thing (no notification, no tray, no
+doorbell), each marked with the
 port task that fills it, listed in `desktop/src/platform/mod.rs`. With
 neither a doorbell nor a tray nothing could bring a closed window back, so
 on Windows for now closing the window with agents running asks to quit

@@ -8,6 +8,7 @@ use async_channel::{Receiver, Sender};
 use kennel::launch::{self, Launch};
 use portable_pty::{ChildKiller, MasterPty, PtySize, native_pty_system};
 
+use crate::platform::process;
 use crate::terminal::GridSize;
 
 const READ_BUF: usize = 64 * 1024;
@@ -26,6 +27,10 @@ pub struct Pty {
     killer: Box<dyn ChildKiller + Send + Sync>,
     exited: Arc<AtomicBool>,
     pid: Option<u32>,
+    // Ends what the program started when the tab stops or sleeps, where
+    // the terminal closing wouldn't (Windows). Last, so it goes after the
+    // terminal has closed.
+    _tree: Option<process::Tree>,
 }
 
 impl Pty {
@@ -33,16 +38,27 @@ impl Pty {
         let pty = native_pty_system()
             .openpty(pty_size(size))
             .map_err(|e| format!("could not open a terminal: {e}"))?;
-        // 3b: on Windows, hand it kennel::platform::find_program's full path.
-        // portable-pty's own lookup tries the bare name in each PATH folder
-        // before PATHEXT, so it finds npm's extension-less `claude` shim
-        // first, which CreateProcess can't start.
+        // On Windows portable-pty's own lookup tries the bare name in each
+        // PATH folder before PATHEXT, so it finds npm's extension-less
+        // `claude` shim first, which CreateProcess can't start; there the
+        // platform hands over the full path of `claude.cmd` instead, found
+        // on the PATH the tab will see.
+        let mut command = launch.command();
+        let program = process::program_path(&launch.program, &launch.env);
+        if let Some(program) = &program {
+            command.get_argv_mut()[0] = program.clone().into_os_string();
+        }
         let mut child = pty
             .slave
-            .spawn_command(launch.command())
+            .spawn_command(command)
             .map_err(|e| launch::spawn_error(&launch.program, &e.to_string()))?;
         drop(pty.slave);
         let pid = child.process_id();
+        let program = program.map_or_else(
+            || launch.program.clone(),
+            |path| path.to_string_lossy().into_owned(),
+        );
+        let tree = pid.and_then(|pid| process::hold_tree(pid, &program));
 
         let master = pty.master;
         let mut killer = child.clone_killer();
@@ -83,6 +99,7 @@ impl Pty {
             killer,
             exited,
             pid,
+            _tree: tree,
         };
         Ok((pty, received))
     }
