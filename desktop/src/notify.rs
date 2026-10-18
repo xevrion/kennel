@@ -32,17 +32,18 @@ impl News {
 pub const STILL_RUNNING: &str = "kennel is still running";
 
 // It also says how to quit for good: from the tray when a panel shows
-// kennel's icon, else with the key once the window is back. The note's own
-// "quit kennel" button does it too, where the server shows buttons.
-pub fn still_running(tabs: usize, tray: bool) -> String {
+// kennel's icon, else with `quit_key` once the window is back, or its
+// sidebar's button when keys.json took the key away. The note's own "quit
+// kennel" button does it too, where the server shows buttons.
+pub fn still_running(tabs: usize, tray: bool, quit_key: Option<&str>) -> String {
     let tabs = match tabs {
         1 => "1 tab keeps".to_string(),
         n => format!("{n} tabs keep"),
     };
-    let quit = if tray {
-        "or quit from the tray"
-    } else {
-        "and ctrl+shift+q to quit"
+    let quit = match (tray, quit_key) {
+        (true, _) => "or quit from the tray".to_string(),
+        (false, Some(key)) => format!("and {key} to quit"),
+        (false, None) => "and quit from its sidebar".to_string(),
     };
     format!("{tabs} going. click here or open kennel again to see them, {quit}")
 }
@@ -179,13 +180,17 @@ mod tests {
 
     #[test]
     fn the_still_running_text_counts_tabs() {
-        assert!(still_running(1, true).starts_with("1 tab keeps going"));
-        assert!(still_running(3, true).starts_with("3 tabs keep going"));
+        let key = Some("ctrl+shift+q");
+        assert!(still_running(1, true, key).starts_with("1 tab keeps going"));
+        assert!(still_running(3, true, key).starts_with("3 tabs keep going"));
     }
 
     #[test]
     fn the_still_running_text_says_how_to_quit_without_a_tray() {
-        assert!(still_running(2, true).ends_with("or quit from the tray"));
-        assert!(still_running(2, false).ends_with("ctrl+shift+q to quit"));
+        let key = Some("ctrl+shift+q");
+        assert!(still_running(2, true, key).ends_with("or quit from the tray"));
+        assert!(still_running(2, false, key).ends_with("ctrl+shift+q to quit"));
+        // keys.json took the key away: the sidebar's button is left.
+        assert!(still_running(2, false, None).ends_with("quit from its sidebar"));
     }
 }

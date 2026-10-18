@@ -6,7 +6,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{TOOLTIP_DELAY, action_tooltip, icon, icon_button, keycap, tooltip};
+use super::controls::{TOOLTIP_DELAY, action_tooltip, icon, icon_button, keycap, last_key_tooltip};
 use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
 use super::style::{
@@ -1078,10 +1078,10 @@ impl Workspace {
 }
 
 // Quitting for good, for when no panel shows the tray. It asks first while
-// tabs run, as alt+q does.
+// tabs run, as the quit key does, which its tooltip names as settings does.
 fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
     icon_button("footer-quit", assets::POWER, t)
-        .tooltip(tooltip("quit kennel", Some("ctrl+shift+q")))
+        .tooltip(last_key_tooltip("quit kennel", "quit"))
         .tooltip_show_delay(TOOLTIP_DELAY)
         .on_click(cx.listener(|this, _, window, cx| this.quit(&Quit, window, cx)))
 }

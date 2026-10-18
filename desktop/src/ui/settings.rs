@@ -250,9 +250,9 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::KeepRunning,
         section: Section::Background,
         label: "keep agents running when the window is closed",
-        // Searched only: the row shows Workspace::how_to_quit, which knows
-        // whether there is a tray.
-        description: "open kennel again to see them. quit from the tray or with {quit}",
+        // Workspace::how_to_quit says it, as it knows whether there is a
+        // tray, and the search reads it there.
+        description: "",
         keywords: "close window quit background tray sidebar",
     },
     Entry {
@@ -1100,7 +1100,12 @@ impl Workspace {
                 .filter(|e| match e.setting {
                     Setting::DarkThemes => shown.iter().any(|(dark, _)| *dark),
                     Setting::LightThemes => shown.iter().any(|(dark, _)| !*dark),
-                    _ => query.is_empty() || e.matches(query) || self.agent_matches(e, query),
+                    _ => {
+                        query.is_empty()
+                            || e.matches(query)
+                            || self.agent_matches(e, query)
+                            || self.quit_hint_matches(e, query)
+                    }
                 })
                 .collect();
             if entries.is_empty() {
@@ -1157,7 +1162,7 @@ impl Workspace {
                         // Whether there is a tray to quit from is only known
                         // while kennel runs.
                         let description = match setting {
-                            Setting::KeepRunning => self.how_to_quit().to_string(),
+                            Setting::KeepRunning => self.how_to_quit(),
                             _ => entry.description(),
                         };
                         blocks.push(
@@ -1183,6 +1188,12 @@ impl Workspace {
                 .agents
                 .iter()
                 .any(|a| a.name.to_lowercase().contains(query))
+    }
+
+    // The keep-running row says how to quit as kennel runs now, so it is
+    // searched by what it says.
+    fn quit_hint_matches(&self, entry: &Entry, query: &str) -> bool {
+        entry.setting == Setting::KeepRunning && self.how_to_quit().contains(query)
     }
 
     fn section_heading(&self, section: Section, first: bool, t: &Tokens) -> AnyElement {

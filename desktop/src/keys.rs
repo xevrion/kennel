@@ -735,6 +735,12 @@ pub fn first(id: &str) -> Option<String> {
     shown(id).into_iter().next()
 }
 
+// The last key of `id`, for a hint that names the key other apps use when
+// kennel lists its own first: quit's ctrl+shift+q after alt+q.
+pub fn last(id: &str) -> Option<String> {
+    shown(id).pop()
+}
+
 // The main key of `id`, or nothing: a keycap given nothing draws nothing.
 pub fn key(id: &str) -> String {
     first(id).unwrap_or_default()
@@ -1039,6 +1045,8 @@ mod tests {
         assert_eq!(shown("quit"), ["alt+q", "ctrl+shift+q"]);
         assert_eq!(first("new-tab").as_deref(), Some("alt+n"));
         assert_eq!(first("close-window"), None);
+        assert_eq!(last("quit").as_deref(), Some("ctrl+shift+q"));
+        assert_eq!(last("close-window"), None);
         assert_eq!(key("close-window"), "");
         assert_eq!(
             fill("{zoom-in} bigger, {zoom-out} smaller"),

@@ -726,10 +726,27 @@ pub fn action_tooltip(
     text: impl Into<SharedString>,
     id: &'static str,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    looked_up_tooltip(text, id, keys::first)
+}
+
+// The same with the action's last key, for one whose last is the key other
+// apps use: quit's ctrl+shift+q.
+pub fn last_key_tooltip(
+    text: impl Into<SharedString>,
+    id: &'static str,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    looked_up_tooltip(text, id, keys::last)
+}
+
+fn looked_up_tooltip(
+    text: impl Into<SharedString>,
+    id: &'static str,
+    look_up: fn(&str) -> Option<String>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
     move |_, cx| {
         let text = text.clone();
-        let keys = keys::first(id).map(SharedString::from);
+        let keys = look_up(id).map(SharedString::from);
         cx.new(|_| Tip { text, keys }).into()
     }
 }

@@ -37,6 +37,7 @@ use crate::app::{Confirm, Kennel, Tab};
 use crate::attention::Attention;
 use crate::awake::Awake;
 use crate::doorbell::{self, Open, Quitting};
+use crate::keys;
 use crate::notify;
 use crate::prefs::{self, Prefs};
 
@@ -245,7 +246,7 @@ impl Workspace {
             let home = format!("{}/", workspace.kennel.home.display());
             workspace.toast(warning.replace(&home, "~/"), true, cx);
         }
-        workspace.say_key_problems(crate::keys::take_problems(), cx);
+        workspace.say_key_problems(keys::take_problems(), cx);
         match open {
             Some(open) => workspace.open_dir(open, window, cx),
             None if !workspace.kennel.tabs.is_empty() => {
@@ -413,11 +414,21 @@ impl Workspace {
     }
 
     // How to quit for good while the window is closed, for the settings.
-    pub(super) fn how_to_quit(&self) -> &'static str {
-        if self.tray {
-            "open kennel again to see them. quit from the tray or with ctrl+shift+q"
-        } else {
-            "open kennel again to see them. no tray here, so quit from the sidebar or ctrl+shift+q"
+    // The key is quit's last, ctrl+shift+q by default, the one other
+    // terminals use.
+    pub(super) fn how_to_quit(&self) -> String {
+        let key = keys::last("quit");
+        match (self.tray, key) {
+            (true, Some(key)) => {
+                format!("open kennel again to see them. quit from the tray or with {key}")
+            }
+            (true, None) => "open kennel again to see them. quit from the tray".into(),
+            (false, Some(key)) => format!(
+                "open kennel again to see them. no tray here, so quit from the sidebar or {key}"
+            ),
+            (false, None) => {
+                "open kennel again to see them. no tray here, so quit from the sidebar".into()
+            }
         }
     }
 
@@ -601,7 +612,7 @@ impl Workspace {
             return;
         };
         let replaces = self.running_note;
-        let body = notify::still_running(running, self.tray);
+        let body = notify::still_running(running, self.tray, keys::last("quit").as_deref());
         cx.spawn(async move |this, cx| {
             let shown = notify::show_with_quit(&bus, replaces, notify::STILL_RUNNING, &body);
             let Ok(id) = shown.await else {
