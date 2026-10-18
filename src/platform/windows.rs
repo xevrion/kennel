@@ -47,14 +47,12 @@ pub fn names_a_path(program: &str) -> bool {
 // would bring in: a program installed since kennel started is found once
 // kennel restarts.
 pub fn find_program(name: &str) -> Option<PathBuf> {
-    if names_a_path(name) {
-        return None;
-    }
-    let names = super::pathext_names(name, env::var_os("PATHEXT").as_deref());
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    super::search_path(&names, env::var_os("PATH").as_deref(), |path| {
-        path.is_file()
-    })
+    super::windows_find(
+        name,
+        env::var_os("PATH").as_deref(),
+        env::var_os("PATHEXT").as_deref(),
+        Path::is_file,
+    )
 }
 
 // Windows has no exec bit: what it starts is a file with an extension from

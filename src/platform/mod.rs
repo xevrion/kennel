@@ -165,20 +165,26 @@ pub(crate) fn windows_shell(
         .unwrap_or_else(|| shell_or(comspec, "cmd.exe"))
 }
 
-// What PATHEXT holds when it is not set: the extensions of the programs
-// cmd.exe starts on its own.
+// The extensions of the programs kennel can start: CreateProcess runs .exe
+// and .com itself and .bat and .cmd through cmd. Also what PATHEXT holds
+// when it is not set.
 const PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
 
-// PATHEXT's extensions in its order, lower case, each with its dot.
+// PATHEXT's extensions in its order, lower case, each with its dot, keeping
+// only those kennel can start. The default PATHEXT also lists .vbs, .js and
+// others, which need a program of their own to run, so a stray `codex.js`
+// earlier on PATH must not win over `codex.cmd`.
 fn extensions(pathext: Option<&OsStr>) -> Vec<String> {
     let pathext = pathext
         .and_then(OsStr::to_str)
         .filter(|p| !p.trim().is_empty())
         .unwrap_or(PATHEXT);
+    let startable = PATHEXT.to_ascii_lowercase();
+    let startable: Vec<&str> = startable.split(';').collect();
     pathext
         .split(';')
         .map(|ext| ext.trim().to_ascii_lowercase())
-        .filter(|ext| ext.len() > 1 && ext.starts_with('.'))
+        .filter(|ext| startable.contains(&ext.as_str()))
         .collect()
 }
 
@@ -212,6 +218,24 @@ pub(crate) fn pathext_names(name: &str, pathext: Option<&OsStr>) -> Vec<String> 
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn windows_names_a_path(program: &str) -> bool {
     program.contains(['/', '\\', ':'])
+}
+
+// Windows' `find_program`, with what it reads from the system passed in so
+// the tests run anywhere: never a path, and a bare name only with one of
+// PATHEXT's extensions, in each PATH folder in turn.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_find(
+    name: &str,
+    path: Option<&OsStr>,
+    pathext: Option<&OsStr>,
+    is_file: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    if windows_names_a_path(name) {
+        return None;
+    }
+    let names = pathext_names(name, pathext);
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    search_path(&names, path, is_file)
 }
 
 // Two paths as the same text, for systems whose file names ignore case
@@ -399,29 +423,31 @@ mod tests {
             pathext_names("claude", None),
             ["claude.com", "claude.exe", "claude.bat", "claude.cmd"]
         );
-        let pathext = OsString::from(".EXE;.CMD;;.PS1;bad");
+        // Only what kennel can start, in PATHEXT's order and whatever its
+        // case; .ps1, .js and junk are left out.
+        let pathext = OsString::from(".CMD;.Exe;;.PS1;.JS;bad");
         let pathext = Some(pathext.as_os_str());
-        assert_eq!(
-            pathext_names("codex", pathext),
-            ["codex.exe", "codex.cmd", "codex.ps1"]
-        );
+        assert_eq!(pathext_names("codex", pathext), ["codex.cmd", "codex.exe"]);
         // A name that has its extension already is tried as it is.
         assert_eq!(pathext_names("claude.CMD", pathext), ["claude.CMD"]);
         // Any other dot is part of the name.
         assert_eq!(
             pathext_names("python3.12", pathext),
-            ["python3.12.exe", "python3.12.cmd", "python3.12.ps1"]
+            ["python3.12.cmd", "python3.12.exe"]
         );
         assert!(has_pathext("Tool.Exe", None));
         assert!(!has_pathext(".exe", None));
         assert!(!has_pathext("claude", None));
+        assert!(!has_pathext("codex.js", pathext));
     }
 
     #[test]
     fn the_npm_shim_is_skipped_for_its_cmd() {
         // npm's install folder, then the native installer's: the shim and its
-        // .cmd come first on PATH, and the .cmd is what runs.
+        // .cmd come first on PATH, and the .cmd is what runs. A stray .js
+        // comes before both.
         let listing = [
+            "/stray/codex.js",
             "/npm/claude",
             "/npm/claude.cmd",
             "/npm/codex",
@@ -430,18 +456,21 @@ mod tests {
             "/bin/git.exe",
         ];
         let runnable = |p: &Path| listing.iter().any(|l| Path::new(l) == p);
-        let path = std::env::join_paths(["/npm", "/bin"]).unwrap();
+        let path = std::env::join_paths(["/stray", "/npm", "/bin"]).unwrap();
         let path = Some(path.as_os_str());
-        let search = |name: &str| {
-            let names = pathext_names(name, None);
-            let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            search_path(&names, path, runnable)
-        };
-        assert_eq!(search("claude"), Some(PathBuf::from("/npm/claude.cmd")));
-        assert_eq!(search("codex"), Some(PathBuf::from("/npm/codex.cmd")));
-        assert_eq!(search("git"), Some(PathBuf::from("/bin/git.exe")));
-        assert_eq!(search("claude.exe"), Some(PathBuf::from("/bin/claude.exe")));
-        assert_eq!(search("nope"), None);
+        // What Windows has by default, .JS included.
+        let pathext = OsString::from(".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC");
+        let pathext = Some(pathext.as_os_str());
+        let find = |name: &str| windows_find(name, path, pathext, runnable);
+        assert_eq!(find("claude"), Some(PathBuf::from("/npm/claude.cmd")));
+        assert_eq!(find("codex"), Some(PathBuf::from("/npm/codex.cmd")));
+        assert_eq!(find("git"), Some(PathBuf::from("/bin/git.exe")));
+        assert_eq!(find("claude.exe"), Some(PathBuf::from("/bin/claude.exe")));
+        assert_eq!(find("nope"), None);
+        // A path is never looked up, even one whose file is listed.
+        assert_eq!(find(r"C:\x"), None);
+        assert_eq!(find("/npm/claude.cmd"), None);
+        assert_eq!(find("C:claude"), None);
     }
 
     #[test]
