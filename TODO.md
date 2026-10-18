@@ -80,7 +80,7 @@ roadmap, next after the port.
 - [ ] Before launch, on the real screen (niri): drag a file from a file
       manager onto a tab (only X11 drops were tested), click the awake count
       twice (the popover should close, not reopen), and run
-      `scripts/bench.sh --other orca` against a real app.
+      `scripts/bench.sh --other <process>` against a real app.
 - [ ] The tab menu has the same outside-click catcher as the usage popover
       had: clicking its own button while it is open may reopen it.
 - [ ] **Ghostty-like terminal fidelity** (decide the approach first, see

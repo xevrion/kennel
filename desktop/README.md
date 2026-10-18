@@ -252,7 +252,7 @@ To measure on your machine, and against another app:
 
 ```sh
 scripts/bench.sh --bin target/desktop/kennel-desktop     # opens its own kennel, yours is left alone
-scripts/bench.sh --other orca                            # start orca first, with 5 terminals open
+scripts/bench.sh --other <process>                       # start that app first, with 5 terminals open
 scripts/bench.sh --help                                  # what it does, and how
 ```
 

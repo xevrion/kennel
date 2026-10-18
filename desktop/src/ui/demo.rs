@@ -784,7 +784,7 @@ fn fake_session() -> Session {
         provider: Provider::Claude,
         id: "00000000-0000-4000-8000-000000000000".into(),
         cwd: "/tmp".into(),
-        title: "T3code missing sessions".into(),
+        title: "fix missing sessions after import".into(),
         modified: SystemTime::now(),
         config: "/tmp/.claude".into(),
         path: "/tmp/.claude/projects/-tmp/00000000-0000-4000-8000-000000000000.jsonl".into(),

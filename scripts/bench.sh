@@ -6,7 +6,7 @@
 #
 #   scripts/bench.sh                          # kennel-desktop on PATH, 5 shell tabs
 #   scripts/bench.sh --bin target/desktop/kennel-desktop --tabs 10
-#   scripts/bench.sh --other orca             # orca too: start it yourself first
+#   scripts/bench.sh --other <process>        # another app too: start it yourself first
 #
 # kennel runs from a private state folder made for the run (a new
 # KENNEL_STATE_DIR), so your own kennel, its tabs and its window are left
