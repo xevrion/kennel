@@ -16,7 +16,7 @@ pub const BACKSLASH_ESCAPES: bool = false;
 // The TUI waits on the terminal with poll(2) and reads its answers as unix
 // terminals send them; nobody has made it work in a Windows console.
 pub const NO_TUI: Option<&str> =
-    Some("kennel's terminal UI runs on Linux and macOS only. On Windows, run kennel-desktop.");
+    Some("the terminal UI runs on Linux and macOS only. On Windows, run kennel-desktop.");
 
 // Windows Terminal names its session and profile, and ConEmu and VS Code's
 // terminal set their own; a shell that sees them in a tab thinks it runs
