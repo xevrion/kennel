@@ -415,9 +415,10 @@ const MAC: Table = &[
     ("focus-task", &["alt+cmd+t"]),
     ("env-save", &["cmd+s"]),
     // Option types characters into the library's search field, and cmd+a
-    // selects all in it.
+    // selects all in it. cmd+f is find everywhere else on a Mac, so
+    // narrowing to a project takes shift.
     ("library-days", &["cmd+d"]),
-    ("library-folder", &["cmd+f"]),
+    ("library-folder", &["shift+cmd+f"]),
     ("library-agent", &["cmd+j"]),
 ];
 

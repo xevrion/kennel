@@ -146,7 +146,7 @@ const TABS: [Line; 22] = [
         RUNS,
     ),
     Line::new(
-        "there, one folder, one agent, by day",
+        "in the library: this project, one agent, by day",
         Keys::Main(&["library-folder", "library-agent", "library-days"]),
         TEXT,
     ),
@@ -821,11 +821,7 @@ mod tests {
         assert_eq!(found("ALT+SHIFT+Z"), ["sleep every idle tab but this one"]);
         assert_eq!(
             found("folder"),
-            [
-                "there, one folder, one agent, by day",
-                "go to a tab or folder by name",
-                "new folder"
-            ]
+            ["go to a tab or folder by name", "new folder"]
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
@@ -850,7 +846,7 @@ mod tests {
             ("there, search inside the sessions", &["tab"]),
             ("every session, by project or by day", &["alt+shift+g"]),
             (
-                "there, one folder, one agent, by day",
+                "in the library: this project, one agent, by day",
                 &["alt+f", "alt+c", "alt+d"],
             ),
             ("go to a tab or folder by name", &["ctrl+shift+k"]),

@@ -70,7 +70,9 @@ gpui_kit::actions!(
 
 gpui_kit::actions!(inbox, [MarkAllRead]);
 
-gpui_kit::actions!(library, [ByDay, ThisFolder, NextAgent, PickSessions]);
+gpui_kit::actions!(library, [ByDay, ThisFolder, NextAgent]);
+
+gpui_kit::actions!(pick_up, [PickSessions]);
 
 gpui_kit::actions!(
     overlay,

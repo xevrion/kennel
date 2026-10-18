@@ -242,7 +242,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::PickUp,
         section: Section::Tabs,
         label: "offer yesterday's sessions when kennel starts",
-        description: "once a day, the ones no tab has, to bring back with one key",
+        description: "once a day, the sessions no tab has, back with one key",
         keywords: "pick up resume continue left off yesterday sessions library start",
     },
     Entry {
