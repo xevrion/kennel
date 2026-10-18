@@ -271,6 +271,13 @@ first.
 - Tabs on another machine: A folder whose tabs run on a server and resume by
   session id.
 - Two tabs side by side: Watch an agent and its dev server at the same time.
+- Browser use: An agent can open, see and click the web app it is building.
+  Ways in, smallest first: show a tab's dev server URL on its row and open
+  it in your browser; start a tab with a browser MCP server (Chrome
+  DevTools or Playwright) passed on the command line (`claude --mcp-config`,
+  `codex -c mcp_servers...`), so nothing is written to `~/.claude` or
+  `~/.codex`; or a browser pane inside kennel, the costliest, since GPUI has
+  no web view.
 
 ### Decided against for now
 
