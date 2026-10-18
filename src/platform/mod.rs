@@ -268,10 +268,12 @@ pub(crate) fn same_text(a: &Path, b: &Path, backslash: bool) -> bool {
 }
 
 // Names Windows keeps for devices: a file called `con` or `nul.txt` can't
-// be made.
-const DEVICES: [&str; 22] = [
-    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+// be made. The digits include the superscript ¹ ² ³, which Windows reads as
+// 1 2 3 there.
+const DEVICES: [&str; 32] = [
+    "con", "prn", "aux", "nul", "conin$", "conout$", "com0", "com1", "com2", "com3", "com4",
+    "com5", "com6", "com7", "com8", "com9", "com¹", "com²", "com³", "lpt0", "lpt1", "lpt2", "lpt3",
+    "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9", "lpt¹", "lpt²", "lpt³",
 ];
 
 // A name Windows accepts for a file: its forbidden characters become `-`, a
@@ -289,7 +291,7 @@ pub(crate) fn windows_file_name(text: &str) -> String {
         .collect();
     let name = name.trim_end_matches(['.', ' ']);
     let stem = name.split('.').next().unwrap_or_default();
-    if DEVICES.contains(&stem.to_ascii_lowercase().as_str()) {
+    if DEVICES.contains(&stem.to_lowercase().as_str()) {
         return format!("{stem}-{}", &name[stem.len()..]);
     }
     if name.is_empty() {
@@ -538,6 +540,8 @@ mod tests {
         assert_eq!(windows_file_name("con"), "con-");
         assert_eq!(windows_file_name("NUL.txt"), "NUL-.txt");
         assert_eq!(windows_file_name("lpt1"), "lpt1-");
+        assert_eq!(windows_file_name("CONIN$"), "CONIN$-");
+        assert_eq!(windows_file_name("COM¹.log"), "COM¹-.log");
         assert_eq!(windows_file_name("console"), "console");
         assert_eq!(windows_file_name("v1. "), "v1");
         assert_eq!(windows_file_name(". "), "-");
