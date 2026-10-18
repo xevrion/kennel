@@ -1,17 +1,23 @@
 use std::path::{Path, PathBuf};
 
+use crate::platform::SEPARATORS;
+
+// `~/Coding/api`, or `~\Coding\api` on Windows.
 pub fn tilde(path: &Path, home: &Path) -> String {
     match path.strip_prefix(home) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Ok(rest) => format!("~/{}", rest.display()),
+        Ok(rest) => format!("~{}{}", SEPARATORS[0], rest.display()),
         Err(_) => path.display().to_string(),
     }
 }
 
+// On Windows both `~/x` and `~\x` are the home folder's x.
 pub fn expand_home(text: &str, home: &Path) -> PathBuf {
     match text.strip_prefix('~') {
         Some("") => home.to_path_buf(),
-        Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
+        Some(rest) if rest.starts_with(SEPARATORS) => {
+            home.join(rest.trim_start_matches(SEPARATORS))
+        }
         _ => PathBuf::from(text),
     }
 }
@@ -26,7 +32,8 @@ pub fn folder_name(path: &Path) -> String {
 // Shell-style Tab completion for the new-tab folder input: completes to the
 // longest common prefix of matching directories and lists them.
 pub fn complete_dir(text: &str, home: &Path) -> (Option<String>, Vec<String>) {
-    let (parent, prefix) = match text.rfind('/') {
+    // Every separator is one byte, so the slices stay on char boundaries.
+    let (parent, prefix) = match text.rfind(SEPARATORS) {
         Some(i) => (&text[..=i], &text[i + 1..]),
         None => ("", text),
     };
@@ -52,7 +59,7 @@ pub fn complete_dir(text: &str, home: &Path) -> (Option<String>, Vec<String>) {
             .collect()
     });
     let completed = if names.len() == 1 {
-        format!("{parent}{common}/")
+        format!("{parent}{common}{}", SEPARATORS[0])
     } else {
         format!("{parent}{common}")
     };

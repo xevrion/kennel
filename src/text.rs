@@ -3,6 +3,8 @@ use std::time::{Duration, SystemTime};
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use crate::{paths, platform};
+
 pub fn fit(text: &str, width: usize) -> String {
     if text.width() <= width {
         return text.to_string();
@@ -44,30 +46,34 @@ pub fn wrap(text: &str, width: usize) -> Vec<String> {
 
 // Like fish: ~/Coding/iitj-5th-sem/os-lab becomes ~/C/iitj-5th-sem/os-lab when
 // it doesn't fit, shortening from the left and always keeping the last part.
+// Written with the system's separator, so `~\C\api` on Windows.
 pub fn short_path(path: &Path, home: &Path, width: usize) -> String {
-    let full = match path.strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
-    };
+    shorten(paths::tilde(path, home), platform::SEPARATORS[0], width)
+}
+
+fn shorten(full: String, separator: char, width: usize) -> String {
     if full.width() <= width {
         return full;
     }
-    let mut parts: Vec<String> = full.split('/').map(String::from).collect();
+    let mut parts: Vec<String> = full.split(separator).map(String::from).collect();
     let last = parts.len().saturating_sub(1);
+    let sep = separator.to_string();
     for i in 0..last {
         let part = &parts[i];
-        if part.is_empty() || part == "~" {
+        // A Windows drive (`C:`) says where the path is, like the leading
+        // slash it takes the place of.
+        let drive = separator == '\\' && i == 0 && part.ends_with(':');
+        if part.is_empty() || part == "~" || drive {
             continue;
         }
         let keep = if part.starts_with('.') { 2 } else { 1 };
         parts[i] = part.chars().take(keep).collect();
-        let joined = parts.join("/");
+        let joined = parts.join(&sep);
         if joined.width() <= width {
             return joined;
         }
     }
-    fit(&parts.join("/"), width)
+    fit(&parts.join(&sep), width)
 }
 
 pub fn age(modified: SystemTime, now: SystemTime) -> String {
@@ -125,6 +131,16 @@ mod tests {
         assert_eq!(short_path(home, home, 10), "~");
         assert_eq!(short_path(Path::new("/tmp/a"), home, 10), "/tmp/a");
         assert_eq!(short_path(p, home, 10).width(), 10);
+    }
+
+    #[test]
+    fn windows_paths_shorten_by_backslash_and_keep_the_drive() {
+        let short = |full: &str, width| shorten(full.into(), '\\', width);
+        let p = r"~\Coding\iitj-5th-sem\operating-systems-lab";
+        assert_eq!(short(p, 60), p);
+        assert_eq!(short(p, 34), r"~\C\i\operating-systems-lab");
+        assert_eq!(short(r"C:\tools\agents\aider", 16), r"C:\t\a\aider");
+        assert_eq!(short(r"~\.config\x", 8), r"~\.c\x");
     }
 
     #[test]
