@@ -203,6 +203,14 @@ impl Workspace {
         }
     }
 
+    // KENNEL_DEMO's toast-act: a click on the newest toast's action.
+    #[cfg(debug_assertions)]
+    pub(super) fn act_newest(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(serial) = self.toasts.list.last().map(|t| t.serial) {
+            self.act(serial, window, cx);
+        }
+    }
+
     fn act(&mut self, serial: u64, window: &mut Window, cx: &mut Context<Workspace>) {
         let act = self
             .toasts

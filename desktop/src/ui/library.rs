@@ -1946,7 +1946,7 @@ impl Workspace {
     // library-down=N moves the selection; library-open is enter and
     // library-esc is esc. pick-up offers what was worked on in the last
     // three days, whatever the settings and the day; pick-up-all and
-    // pick-up-pick answer it as enter and p do.
+    // pick-up-pick answer it as enter and p do; pick-up-key=e presses e.
     pub(super) fn library_demo(
         &mut self,
         name: &str,
@@ -1990,11 +1990,21 @@ impl Workspace {
                 let since = now - Duration::from_secs(3 * 86_400);
                 let accounts = self.kennel.accounts();
                 let today = local_day(now).unwrap_or_default();
-                let found = kennel::sessions::scan_since(&accounts, since);
-                self.show_pick_up(found, today, cx);
+                let mut found = kennel::sessions::scan_since(&accounts, since);
+                found.retain(|s| s.cwd.is_dir());
+                self.show_pick_up(found, today, false, cx);
             }
             "pick-up-all" => self.pick_up_all(window, cx),
             "pick-up-pick" => self.pick_up_pick(window, cx),
+            // A key pressed through the window, as a keyboard would, so
+            // the capture that hands early keys on to the terminal runs.
+            "pick-up-key" => {
+                if let Ok(keystroke) = Keystroke::parse(arg) {
+                    window.defer(cx, move |window, cx| {
+                        window.dispatch_keystroke(keystroke, cx);
+                    });
+                }
+            }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
         cx.notify();

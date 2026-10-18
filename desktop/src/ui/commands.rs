@@ -563,11 +563,8 @@ impl Workspace {
             Some(Overlay::Inbox(inbox)) => self.submit_inbox(inbox, window, cx),
             Some(Overlay::Library(library)) => self.submit_library(library, window, cx),
             Some(Overlay::PickUp(offer)) => {
-                let settled = offer.settled();
                 self.overlay = Some(Overlay::PickUp(offer));
-                if settled {
-                    self.pick_up_all(window, cx);
-                }
+                self.pick_up_all(window, cx);
             }
             None => {}
         }

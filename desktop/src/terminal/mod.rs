@@ -520,6 +520,28 @@ impl TerminalView {
         cx.emit(TerminalEvent::Typed { edits });
     }
 
+    // A key pressed at this terminal that a dialog opening that moment
+    // caught (ui/pick_up.rs), typed here as if it had come straight here:
+    // text as its characters, other keys encoded as key_down would.
+    pub fn type_key(&mut self, keystroke: &Keystroke, cx: &mut Context<TerminalView>) {
+        let option = cx.try_global::<OptionAsMeta>().copied().unwrap_or_default();
+        let press = input::read(
+            keystroke,
+            false,
+            platform::SYSTEM,
+            option,
+            platform::input::alt_sides,
+        );
+        let bytes = match press {
+            input::Press::Text => keystroke.key_char.clone().map(String::into_bytes),
+            input::Press::Key(keystroke) => input::key_bytes(&keystroke, self.screen.modes()),
+        };
+        if let Some(bytes) = bytes {
+            let edits = edits_prompt(&bytes);
+            self.input(bytes, edits, cx);
+        }
+    }
+
     // A message kennel types in for you (queue.rs): pasted, then enter a
     // moment later. Claude reads a paste and an enter that arrive together
     // as a new line inside the paste, not as sending it.

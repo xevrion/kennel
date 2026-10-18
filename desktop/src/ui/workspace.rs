@@ -152,6 +152,9 @@ pub struct Workspace {
     // A key was pressed since kennel started; the pick-up offer then stays
     // away, as you are already at work.
     pub(super) typed: bool,
+    // The pick-up offer, made while the window was in the background, until
+    // you come to it.
+    pub(super) waiting_offer: Option<PickUp>,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -243,6 +246,7 @@ impl Workspace {
             editor_field: None,
             shelf: Shelf::default(),
             typed: false,
+            waiting_offer: None,
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -355,6 +359,7 @@ impl Workspace {
             } else {
                 // Back from an editor, maybe with keys.json changed in it.
                 this.reread_keys(cx);
+                this.pick_up_on_return(window, cx);
             }
             this.focus_changed(window.is_window_active(), cx);
         });
@@ -982,9 +987,10 @@ impl Workspace {
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
                 this.peek_modifiers(e.modifiers, window, cx)
             }))
-            .capture_key_down(cx.listener(|this, _: &KeyDownEvent, _, cx| {
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 this.typed = true;
-                this.end_peek(cx)
+                this.end_peek(cx);
+                this.pick_up_early_key(e, window, cx);
             }))
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.end_peek(cx)))
             .on_mouse_move(cx.listener(|this, _, _, cx| this.end_peek(cx)))

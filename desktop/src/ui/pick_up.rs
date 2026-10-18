@@ -30,8 +30,8 @@ use crate::platform;
 // see is what comes back. The rest stay a key away in the library.
 const OFFER: usize = 6;
 // Keys pressed this soon after the offer appears were meant for what was
-// there before it, so they don't answer it. A comparison when a key comes,
-// not a timer.
+// there before it, so they go on to the terminal. A comparison when a key
+// comes, not a timer.
 const GRACE: Duration = Duration::from_millis(600);
 // Never further back than this, however long kennel was away.
 const BACK: Duration = Duration::from_secs(7 * 86_400);
@@ -56,12 +56,14 @@ pub struct PickUp {
     sessions: Vec<Session>,
     total: usize,
     said: String,
+    // The local day it is offered on, as days since 1970.
+    today: i64,
     shown: Instant,
 }
 
 impl PickUp {
-    // Whether enter or p answer the offer yet.
-    pub(super) fn settled(&self) -> bool {
+    // Whether keys answer the offer yet (pick_up_early_key).
+    fn settled(&self) -> bool {
         self.shown.elapsed() >= GRACE
     }
 }
@@ -88,14 +90,20 @@ impl Workspace {
         };
         let accounts = self.kennel.accounts();
         cx.spawn(async move |this, cx| {
+            // A session whose folder is gone can't start again, so it
+            // isn't offered.
             let found = cx
-                .background_spawn(async move { sessions::scan_since(&accounts, since) })
+                .background_spawn(async move {
+                    let mut found = sessions::scan_since(&accounts, since);
+                    found.retain(|s| s.cwd.is_dir());
+                    found
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                // Already at work, or away from the window: keys pressed
-                // next are for a terminal. It offers again next start.
-                if !this.typed && this.window_active(cx) {
-                    this.show_pick_up(found, today, cx);
+                // Already at work: keys pressed next are for a terminal. It
+                // offers again next start.
+                if !this.typed {
+                    this.show_pick_up(found, today, true, cx);
                 }
             });
         })
@@ -104,12 +112,15 @@ impl Workspace {
 
     // The offer, if anything is left to offer once the sessions with a tab,
     // the ones still being written somewhere else and the ones you closed
-    // on purpose are left out. It waits for nothing: with a dialog already
-    // up, it doesn't show at all today.
+    // on purpose are left out. With a dialog already up it doesn't show at
+    // all today. With `wait`, a window in the background holds it until
+    // you come to the window, so it never takes keys meant for a window
+    // you switch to it from.
     pub(super) fn show_pick_up(
         &mut self,
         found: Vec<Session>,
         today: i64,
+        wait: bool,
         cx: &mut Context<Workspace>,
     ) {
         let has_tab = |id: &str| self.kennel.with_session(id).is_some();
@@ -128,21 +139,65 @@ impl Workspace {
             .and_then(|at| WEEKDAYS.get(at.weekday as usize).copied())
             .unwrap_or("last week");
         let said = said(&ages, weekday, offer.len());
-        let mut pick_up = PickUp {
+        let pick_up = PickUp {
             total: offer.len(),
             sessions: offer.into_iter().take(OFFER).collect(),
             said,
+            today,
             shown: Instant::now(),
         };
         self.if_shown(cx, move |this, window, cx| {
-            if this.overlay.is_some() {
+            if wait && !window.is_window_active() {
+                this.waiting_offer = Some(pick_up);
                 return;
             }
-            this.prefs.picked_up_on = Some(today);
-            this.save_prefs();
-            pick_up.shown = Instant::now();
-            this.open_overlay(Overlay::PickUp(pick_up), window, cx);
+            this.present_pick_up(pick_up, window, cx);
         });
+    }
+
+    // A key pressed as the offer appears was typed at what was there
+    // before it: the offer steps aside and the key goes on to the terminal,
+    // so nothing typed is lost. esc still just closes it.
+    pub(super) fn pick_up_early_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let early = matches!(&self.overlay, Some(Overlay::PickUp(offer)) if !offer.settled());
+        if !early || event.keystroke.key == "escape" {
+            return;
+        }
+        cx.stop_propagation();
+        self.close_overlay(window, cx);
+        if let Some(view) = self.kennel.tab().and_then(|t| t.view()) {
+            view.update(cx, |view, cx| view.type_key(&event.keystroke, cx));
+        }
+    }
+
+    // The window just became the active one: an offer held for it shows,
+    // unless keys were pressed in the meantime.
+    pub(super) fn pick_up_on_return(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(pick_up) = self.waiting_offer.take()
+            && !self.typed
+        {
+            self.present_pick_up(pick_up, window, cx);
+        }
+    }
+
+    fn present_pick_up(
+        &mut self,
+        mut pick_up: PickUp,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.overlay.is_some() {
+            return;
+        }
+        self.prefs.picked_up_on = Some(pick_up.today);
+        self.save_prefs();
+        pick_up.shown = Instant::now();
+        self.open_overlay(Overlay::PickUp(pick_up), window, cx);
     }
 
     // Takes back the tabs enter just brought back, the toast's undo. One
@@ -209,8 +264,8 @@ impl Workspace {
         self.read_branches(cx);
         self.focus_active(window, cx);
         let text = match added.len() {
-            1 => "1 session back in the sidebar, asleep".to_string(),
-            n => format!("{n} sessions back in the sidebar, asleep"),
+            1 => "1 session back, asleep".to_string(),
+            n => format!("{n} sessions back, asleep"),
         };
         let undo = (!added.is_empty()).then_some(Act::Unpick(added));
         self.notice(Note::Done, text, undo, cx);
@@ -325,11 +380,9 @@ impl Workspace {
                     .child("they come back asleep, so nothing starts until you go to one"),
             )
             .child(dialog_footer().child(later).child(pick).child(open))
-            .on_action(cx.listener(|this, _: &PickSessions, window, cx| {
-                if matches!(&this.overlay, Some(Overlay::PickUp(offer)) if offer.settled()) {
-                    this.pick_up_pick(window, cx);
-                }
-            }))
+            .on_action(
+                cx.listener(|this, _: &PickSessions, window, cx| this.pick_up_pick(window, cx)),
+            )
             .into_any_element()
     }
 }
