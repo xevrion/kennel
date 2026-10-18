@@ -3,27 +3,54 @@ use gpui_kit::{
     Bounds, Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, Pixels, Point, Size, Window,
     font, point, px, size,
 };
+use std::sync::OnceLock;
+
 use kennel::term::{GRID_MIN_COLS, GRID_MIN_ROWS};
 
-use crate::assets;
-
-pub const FONT_FAMILY: &str = "JetBrains Mono";
+use crate::platform::fonts;
 
 // Space between the pane's edge and the grid: the same 12 px the header and
 // the sidebar inset their text by, so the prompt lines up under the name.
 pub const PAD_X: Pixels = px(12.);
 pub const PAD_Y: Pixels = px(8.);
 
-// Monospace fonts with the symbols claude and codex draw (⏺ ⎿ ✳ ⏵) as
-// text. Families that are not installed are skipped.
-const TEXT_FALLBACKS: [&str; 3] = ["Adwaita Mono", "Noto Sans Symbols 2", "Symbola"];
+static FAMILY: OnceLock<&'static str> = OnceLock::new();
+
+// The grid's font family, picked once at start from the system's list.
+pub fn pick_family(installed: impl FnOnce() -> Vec<String>) {
+    let _ = FAMILY.set(first_installed(fonts::MONO, installed));
+}
+
+pub fn family() -> &'static str {
+    FAMILY.get().copied().unwrap_or(fonts::MONO[0])
+}
+
+// The first of `choices` that is installed, else the last, which the system
+// always has. GPUI would draw a family that is missing in a sans, so the
+// grid would come apart. One choice is taken as it is, without asking.
+fn first_installed(
+    choices: &[&'static str],
+    installed: impl FnOnce() -> Vec<String>,
+) -> &'static str {
+    let [rest @ .., last] = choices else {
+        return "";
+    };
+    if rest.is_empty() {
+        return last;
+    }
+    let installed = installed();
+    rest.iter()
+        .copied()
+        .find(|family| installed.iter().any(|name| name == family))
+        .unwrap_or(last)
+}
 
 // Regular, bold, italic and bold italic, built once. Ligatures stay off
 // because the grid needs exactly one glyph per cell.
 #[derive(Clone)]
 pub struct TermFont {
     text: [Font; 4],
-    // The same with the bundled color emoji first, for wide chars and emoji
+    // The same with the color emoji first, for wide chars and emoji
     // sequences; Symbola and the like have black and white emoji of their
     // own. Text-style symbols like ⏺ stay on the text chain.
     emoji: [Font; 4],
@@ -31,9 +58,10 @@ pub struct TermFont {
 }
 
 impl TermFont {
-    pub fn new(family: &'static str, size: Pixels) -> TermFont {
-        let text_chain: Vec<String> = TEXT_FALLBACKS.map(String::from).into();
-        let mut emoji_chain = vec![assets::EMOJI_FAMILY.to_string()];
+    pub fn new(size: Pixels) -> TermFont {
+        let family = family();
+        let text_chain: Vec<String> = fonts::SYMBOLS.iter().map(|f| f.to_string()).collect();
+        let mut emoji_chain = vec![fonts::EMOJI_FAMILY.to_string()];
         emoji_chain.extend(text_chain.iter().cloned());
         let variants = |chain: Vec<String>| {
             let fallbacks = FontFallbacks::from_fonts(chain);
@@ -175,6 +203,30 @@ mod tests {
             cols: 80,
             rows: 24,
         }
+    }
+
+    #[test]
+    fn the_grid_takes_the_first_font_installed() {
+        let windows = &["JetBrains Mono", "Cascadia Mono", "Consolas"];
+        let have = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            move || names
+        };
+        assert_eq!(
+            first_installed(windows, have(&["Arial", "Cascadia Mono", "Consolas"])),
+            "Cascadia Mono"
+        );
+        assert_eq!(
+            first_installed(windows, have(&["JetBrains Mono", "Consolas"])),
+            "JetBrains Mono"
+        );
+        // Nothing found: the one every system of that kind has.
+        assert_eq!(first_installed(windows, have(&[])), "Consolas");
+        // Linux names one and never asks what is installed.
+        assert_eq!(
+            first_installed(&["JetBrains Mono"], || panic!("asked")),
+            "JetBrains Mono"
+        );
     }
 
     #[test]

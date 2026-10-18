@@ -45,12 +45,14 @@ zbus = { version = "5", default-features = false, features = ["async-io"] }
 
 [target.'cfg(windows)'.dependencies]
 # Job objects, the process walk and memory, a process's folder, keeping the
-# machine awake, the doorbell's named pipe, the parent's console, and handing
+# machine awake, the doorbell's named pipe, the parent's console, the title
+# bar's tint through DWM, and handing
 # the running kennel the right to come to the front. Already in the tree
 # through GPUI and others.
 windows-sys = { version = "0.61", features = [
     "Wdk_System_Threading",
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
@@ -66,6 +68,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# The window's native handle, to tint its title bar through DWM. Already in
+# the tree through GPUI, so it adds no crate.
+raw-window-handle = "0.6"
 
 [build-dependencies]
 # The Windows icon and version info (build.rs). GPUI already builds it for

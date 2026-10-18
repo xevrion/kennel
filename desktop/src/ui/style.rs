@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui_kit::*;
 
-use super::theme::MONO;
+use super::theme::mono;
 
 // Spacing, on a 4 px grid with a few 2 px steps for tight spots. Inside a
 // control (icon to label) 6, between sibling controls 8, between a label and
@@ -144,7 +144,7 @@ pub trait TypeExt: Styled + Sized {
     fn typ(self, role: Type) -> Self {
         let (size, line, weight) = role.metrics();
         let family = if role.mono() {
-            Some(SharedString::from(MONO))
+            Some(SharedString::from(mono()))
         } else {
             SANS.get().cloned()
         };

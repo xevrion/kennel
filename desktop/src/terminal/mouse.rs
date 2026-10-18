@@ -9,8 +9,8 @@ use gpui_kit::{
 use kennel::keys::{self, KeyCode, KeyEvent, KeyModifiers};
 use kennel::term::Mouse;
 
-use super::TerminalView;
-use crate::platform::clipboard;
+use super::{TerminalView, input};
+use crate::platform::{self, clipboard};
 
 // How often a drag held above or below the grid scrolls one more line.
 const AUTOSCROLL_EVERY: Duration = Duration::from_millis(50);
@@ -111,7 +111,7 @@ impl TerminalView {
         if event.button == MouseButton::Left
             && let Some((target, _)) = self.target_under(event.position, event.modifiers)
         {
-            if event.modifiers.control {
+            if input::link_held(event.modifiers, platform::SYSTEM) {
                 self.open_target(target, cx);
                 return;
             }

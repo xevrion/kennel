@@ -137,6 +137,50 @@ impl SleepAfter {
     }
 }
 
+// On a Mac, which Option keys a terminal reads as meta (Alt elsewhere):
+// option+b sends esc b, so a shell moves back a word and claude and codex
+// get their alt keys. Off, Option types characters (é, ü, @ on many
+// layouts), as in Terminal.app; one side keeps the other for typing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OptionAsMeta {
+    #[default]
+    Off,
+    Left,
+    Right,
+    Both,
+}
+
+impl OptionAsMeta {
+    pub const ALL: [OptionAsMeta; 4] = [
+        OptionAsMeta::Off,
+        OptionAsMeta::Left,
+        OptionAsMeta::Right,
+        OptionAsMeta::Both,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            OptionAsMeta::Off => "off",
+            OptionAsMeta::Left => "left",
+            OptionAsMeta::Right => "right",
+            OptionAsMeta::Both => "both",
+        }
+    }
+
+    fn is_off(&self) -> bool {
+        *self == OptionAsMeta::Off
+    }
+}
+
+// A side this version doesn't know reads as off, so Option keeps typing.
+fn lenient_option<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<OptionAsMeta, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 // Where the getting started list at the bottom of the sidebar stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -277,6 +321,13 @@ pub struct Prefs {
     // The command a click on src/foo.rs:42 in a tab runs, with {file},
     // {line} and {col} filled in. Empty picks one (see open_file.rs).
     pub editor: String,
+    // Only a Mac has the setting. Left out of the file while off, so the
+    // file elsewhere stays as it was.
+    #[serde(
+        deserialize_with = "lenient_option",
+        skip_serializing_if = "OptionAsMeta::is_off"
+    )]
+    pub option_as_meta: OptionAsMeta,
 }
 
 impl Default for Prefs {
@@ -305,6 +356,7 @@ impl Default for Prefs {
             keep_awake: true,
             keep_screens: true,
             editor: String::new(),
+            option_as_meta: OptionAsMeta::Off,
         }
     }
 }
@@ -449,6 +501,31 @@ mod tests {
         };
         save(tmp.path(), &showing).unwrap();
         assert_eq!(load(tmp.path()), showing);
+    }
+
+    #[test]
+    fn option_as_meta_is_written_only_when_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        save(tmp.path(), &Prefs::default()).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(!text.contains("option_as_meta"), "{text}");
+        let left = Prefs {
+            option_as_meta: OptionAsMeta::Left,
+            ..Prefs::default()
+        };
+        save(tmp.path(), &left).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(text.contains(r#""option_as_meta": "left""#), "{text}");
+        assert_eq!(load(tmp.path()), left);
+        // A side from a later version types characters, and costs nothing else.
+        fs::write(
+            tmp.path().join(FILE),
+            r#"{"option_as_meta": "middle", "font_size": 16}"#,
+        )
+        .unwrap();
+        let newer = load(tmp.path());
+        assert_eq!(newer.option_as_meta, OptionAsMeta::Off);
+        assert_eq!(newer.font_size, 16.);
     }
 
     #[test]

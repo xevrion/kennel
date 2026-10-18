@@ -1,0 +1,15 @@
+//! The terminal's fonts on Linux.
+
+pub const MONO: &[&str] = &["JetBrains Mono"];
+
+// Monospace fonts with the symbols claude and codex draw (⏺ ⎿ ✳ ⏵) as
+// text. Families that are not installed are skipped.
+pub const SYMBOLS: &[&str] = &["Adwaita Mono", "Noto Sans Symbols 2", "Symbola"];
+
+// GPUI draws emoji in color from bitmap (CBDT) fonts, but draws the COLRv1
+// build of Noto Color Emoji that Fedora and others ship blank or gray. This
+// is the CBDT build under a family name of its own, so it can be asked for by
+// name; assets/fonts/make-kennel-emoji.py says what changed and why.
+pub const EMOJI_FAMILY: &str = "Kennel Emoji";
+
+pub const BUNDLED: &[&[u8]] = &[include_bytes!("../../../assets/fonts/KennelEmoji.ttf")];

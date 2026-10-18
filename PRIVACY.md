@@ -39,6 +39,9 @@ belong to Claude and Codex.
   caches in `.claude.json`.
 - **What the CLIs report in the terminal**, the escape sequences that say whether an agent is
   working or waiting on you.
+- **Your login shell's environment, on a Mac**, when kennel is opened from Finder or the Dock:
+  it runs your shell once at start and keeps the variables it ends up with (your `PATH`, so
+  `claude` and `codex` are found) in memory for the tabs, as a terminal would.
 
 kennel never writes to `~/.claude`, `~/.codex` or any other tool's files, never installs
 hooks or plugins, and never reads your Claude or Codex login.

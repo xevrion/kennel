@@ -2,6 +2,9 @@ use std::borrow::Cow;
 
 use gpui_kit::{AssetSource, Result, SharedString};
 
+use crate::platform::fonts;
+use crate::terminal;
+
 pub const CLAUDE: &str = "kennel/claude.svg";
 pub const CODEX: &str = "kennel/codex.svg";
 pub const SHELL: &str = "kennel/shell.svg";
@@ -56,17 +59,21 @@ const OWN: &[(&str, &[u8])] = &[
     (POWER, include_bytes!("../assets/icons/power.svg")),
 ];
 
-// GPUI draws emoji in color from bitmap (CBDT) fonts, but draws the COLRv1
-// build of Noto Color Emoji that Fedora and others ship blank or gray. This
-// is the CBDT build under a family name of its own, so it can be asked for by
-// name; assets/fonts/make-kennel-emoji.py says what changed and why.
-pub const EMOJI_FAMILY: &str = "Kennel Emoji";
-const EMOJI: &[u8] = include_bytes!("../assets/fonts/KennelEmoji.ttf");
+// The color emoji family names and titles fall back to: on Linux kennel's
+// own, which it carries (see platform/linux/fonts.rs), elsewhere the
+// system's.
+pub const EMOJI_FAMILY: &str = fonts::EMOJI_FAMILY;
 
+// The fonts kennel carries, then the terminal's family, picked from what is
+// installed now that they are.
 pub fn load_fonts(cx: &mut gpui_kit::App) {
-    if let Err(err) = cx.text_system().add_fonts(vec![Cow::Borrowed(EMOJI)]) {
-        eprintln!("kennel-desktop: could not load the emoji font: {err}");
+    if !fonts::BUNDLED.is_empty() {
+        let bundled = fonts::BUNDLED.iter().map(|f| Cow::Borrowed(*f)).collect();
+        if let Err(err) = cx.text_system().add_fonts(bundled) {
+            eprintln!("kennel-desktop: could not load the emoji font: {err}");
+        }
     }
+    terminal::pick_family(|| cx.text_system().all_font_names());
 }
 
 pub struct Assets;

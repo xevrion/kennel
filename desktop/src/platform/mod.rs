@@ -18,7 +18,10 @@
 //! | memory: what a tab's programs use, and whether it is busy | `/proc`, PSS | libproc, the physical footprint | the tab's job object and Toolhelp, the private working set |
 //! | notify: desktop notifications | the freedesktop server on the session bus | none yet (3e) | none yet (3e) |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
-//! | window: how the window opens | server-side decorations, `app_id` kennel | the native title bar (3d) | the native title bar (3d) |
+//! | window: how the window opens, its menus, its title bar's colors | server-side decorations, `app_id` kennel | the native title bar, the app menu | the native title bar, tinted to the theme through DWM |
+//! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
+//! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
+//! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
 //! | power: staying awake while agents work, hearing the machine wake | logind | an IOKit power assertion, IOKit's system power notifications | `SetThreadExecutionState`, suspend and resume notifications |
 //! | time: the local wall clock | the C library | the C library | the C runtime |
 //! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` | `System::Mac` | `System::Windows` |
@@ -144,8 +147,34 @@ pub use imp::notify;
 // `write_primary`. Systems without one read None and write nothing.
 pub use imp::clipboard;
 
-// How the window opens: `window_options(saved_size)`.
+// The window.
+//
+// - `window_options(saved_size)`: how it opens.
+// - `app_menus(cx)`: the menu bar, where the system has one (the Mac's),
+//   with whatever its items need to work. Nothing elsewhere.
+// - `match_theme(window, dark, chrome, text)`: a title bar the system draws
+//   takes the theme's light or dark and, where it can, its colors.
 pub use imp::window;
+
+// Keys as the system reports them: `alt_sides()`, which Alt (Option) keys
+// are held as (left, right), or None where the system doesn't say or kennel
+// doesn't need to know. terminal/input.rs keeps the rules for every system.
+pub use imp::input;
+
+// The terminal's fonts.
+//
+// - `MONO`: the families to draw the grid in, best first. The first one
+//   installed is used, and the last is always there, so a grid never falls
+//   back to a sans; a list of one is used as it is.
+// - `SYMBOLS`: fallbacks for the symbols claude and codex draw as text.
+// - `EMOJI_FAMILY`: the color emoji family, first for wide characters.
+// - `BUNDLED`: font files kennel carries and loads at start.
+pub use imp::fonts;
+
+// The environment kennel starts tabs with: `adopt_login_environment()`
+// copies the login shell's variables into kennel's own, once, before any
+// thread starts, where a launch from the desktop doesn't get them.
+pub use imp::env;
 
 // Sleep.
 //
@@ -413,6 +442,55 @@ pub enum Heard {
     Restarted,
 }
 
+// Rules only one system follows, written as plain functions of their inputs
+// so the tests on Linux cover them.
+
+// The variables a login shell printed with `env -0` after `marker`: what
+// comes before the marker is whatever the shell's startup files printed,
+// and a last entry without its NUL was cut short. Names that only describe
+// that shell (its folder, its depth, its terminal) are left out, and so is
+// anything that isn't UTF-8.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn login_variables(output: &[u8], marker: &str) -> Vec<(String, String)> {
+    const SHELLS_OWN: [&str; 9] = [
+        "_",
+        "PWD",
+        "OLDPWD",
+        "SHLVL",
+        "TERM",
+        "TERM_PROGRAM",
+        "TERM_PROGRAM_VERSION",
+        "COLUMNS",
+        "LINES",
+    ];
+    let marker = marker.as_bytes();
+    let Some(at) = output
+        .windows(marker.len())
+        .rposition(|window| window == marker)
+    else {
+        return Vec::new();
+    };
+    let mut entries: Vec<&[u8]> = output[at + marker.len()..].split(|&b| b == 0).collect();
+    // The piece after the last NUL is never a whole entry.
+    entries.pop();
+    entries
+        .into_iter()
+        .filter_map(|entry| {
+            let entry = std::str::from_utf8(entry).ok()?;
+            let (name, value) = entry.split_once('=')?;
+            (!name.is_empty() && !SHELLS_OWN.contains(&name))
+                .then(|| (name.to_string(), value.to_string()))
+        })
+        .collect()
+}
+
+// A color as Windows' COLORREF: 0x00BBGGRR.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn colorref(color: gpui_kit::Rgba) -> u32 {
+    let byte = |c: f32| (c.clamp(0., 1.) * 255.).round() as u32;
+    byte(color.r) | byte(color.g) << 8 | byte(color.b) << 16
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -594,5 +672,39 @@ mod tests {
             windows_program("codex", None, "x86_64", |_| true),
             PathBuf::from("codex")
         );
+    }
+
+    #[test]
+    fn a_login_shells_variables_come_after_its_chatter() {
+        let output = b"welcome back\n__K__PATH=/opt/homebrew/bin:/usr/bin\0\
+            HOME=/Users/me\0PWD=/Users/me\0SHLVL=2\0EMPTY=\0EQ=a=b\0bad\0=x\0cut";
+        assert_eq!(
+            login_variables(output, "__K__"),
+            [
+                ("PATH", "/opt/homebrew/bin:/usr/bin"),
+                ("HOME", "/Users/me"),
+                ("EMPTY", ""),
+                ("EQ", "a=b"),
+            ]
+            .map(|(n, v)| (n.to_string(), v.to_string()))
+        );
+        // A startup file that prints the marker itself comes before the
+        // real one, which is the last.
+        let echoed = b"__K__junk\0__K__A=1\0";
+        assert_eq!(
+            login_variables(echoed, "__K__"),
+            [("A".to_string(), "1".to_string())]
+        );
+        assert!(login_variables(b"no marker A=1\0", "__K__").is_empty());
+        assert!(login_variables(b"__K__A=\xff\0", "__K__").is_empty());
+    }
+
+    #[test]
+    fn colors_are_written_blue_green_red() {
+        let rgba = |r, g, b| gpui_kit::Rgba { r, g, b, a: 1. };
+        assert_eq!(colorref(rgba(1., 0., 0.)), 0x0000_00ff);
+        assert_eq!(colorref(rgba(0., 1., 0.)), 0x0000_ff00);
+        assert_eq!(colorref(rgba(0., 0., 1.)), 0x00ff_0000);
+        assert_eq!(colorref(rgba(0.5, 2., -1.)), 0x0000_ff80);
     }
 }

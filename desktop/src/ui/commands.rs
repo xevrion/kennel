@@ -138,7 +138,7 @@ impl Workspace {
         self.start_rename(Renaming::Folder(folder), window, cx);
     }
 
-    pub(super) fn settings(
+    pub(crate) fn settings(
         &mut self,
         _: &Settings,
         window: &mut Window,

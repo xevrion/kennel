@@ -10,7 +10,7 @@ use kennel::term::Screen;
 
 use super::element::{Line, paint_block, shape};
 use super::layout::{self, BgRect, BlockCell, Segment};
-use super::metrics::{FONT_FAMILY, Geometry, Metrics, PAD_X, PAD_Y, TermFont};
+use super::metrics::{Geometry, Metrics, PAD_X, PAD_Y, TermFont};
 use super::palette::Palette;
 use crate::ui::theme;
 
@@ -23,7 +23,7 @@ pub struct StillElement {
 pub fn still(screen: Rc<Screen>, font_size: Pixels) -> StillElement {
     StillElement {
         screen,
-        font: TermFont::new(FONT_FAMILY, font_size),
+        font: TermFont::new(font_size),
     }
 }
 

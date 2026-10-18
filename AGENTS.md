@@ -190,6 +190,14 @@ plays motion ten times slower so a screenshot can catch it halfway.
 - GPUI drops fallback fonts that lack an "m" glyph and cannot draw COLRv1
   emoji, which is why kennel bundles its own bitmap emoji font
   (`desktop/assets/fonts`).
+- GPUI draws a font family it can't find in a sans, which would break the
+  terminal's grid, so each system's `fonts::MONO` ends with a family that
+  system always has (Menlo, Consolas). Linux names only JetBrains Mono.
+- A Mac app opened from Finder or the Dock gets launchd's bare PATH, so
+  `main` copies the login shell's environment in, and leaves the `/` such
+  an app starts in for the home folder
+  (`platform::env::adopt_login_environment`), before anything starts a
+  thread. Keep it first.
 - alacritty_terminal hangs when a grid holding a wide character is resized
   to one column; `src/term.rs` clamps grids to at least two.
 - The word "tray" is written out by hand in `desktop/src/notify.rs`

@@ -13,6 +13,7 @@ pub use still::still;
 mod spots;
 
 pub use find::{FIND_CONTEXT, OpenFind};
+pub use metrics::{family, pick_family};
 pub use spots::{LinkContext, Target};
 
 use std::cell::Cell;
@@ -25,10 +26,12 @@ use kennel::keys;
 use kennel::launch::Launch;
 use kennel::term::{Activity, ActivityScan, Colors, Link, Screen};
 
+use crate::platform::{self, System};
+use crate::prefs::OptionAsMeta;
 use crate::pty::{Pty, PtyEvent};
 use crate::ui::theme;
 use element::TermElement;
-use metrics::{FONT_FAMILY, Geometry, Metrics, PAD_X, PAD_Y, TermFont};
+use metrics::{Geometry, Metrics, PAD_X, PAD_Y, TermFont};
 use palette::Palette;
 
 // One pump turn takes at most this much output. When more is already queued
@@ -164,6 +167,8 @@ pub struct TerminalView {
     // a new one on the same tabs, and then it is watched again there.
     watching_focus: Option<(WindowId, [Subscription; 3])>,
     flush: Option<Task<()>>,
+    // How dropped files' paths are typed in, for the program in the tab.
+    quoting: Quoting,
     _pump: Task<()>,
 }
 
@@ -184,7 +189,12 @@ impl TerminalView {
         cx: &mut App,
     ) -> Result<Entity<TerminalView>, String> {
         let (pty, events) = Pty::spawn(launch, size)?;
-        Ok(cx.new(|cx| TerminalView::new(pty, events, size, colors, font_size, cx)))
+        let quoting = Quoting::of(platform::SYSTEM, &launch.program);
+        Ok(cx.new(|cx| {
+            let mut view = TerminalView::new(pty, events, size, colors, font_size, cx);
+            view.quoting = quoting;
+            view
+        }))
     }
 
     fn new(
@@ -222,7 +232,7 @@ impl TerminalView {
             news_below: false,
             palette: Palette::new(&theme::tokens(cx).terminal),
             theme: theme::tokens(cx).id,
-            font: TermFont::new(FONT_FAMILY, font_size),
+            font: TermFont::new(font_size),
             metrics: None,
             geometry: None,
             preedit: String::new(),
@@ -243,6 +253,7 @@ impl TerminalView {
             bar: element::Bar::default(),
             watching_focus: None,
             flush: None,
+            quoting: Quoting::Posix,
             _pump: pump,
         }
     }
@@ -294,7 +305,7 @@ impl TerminalView {
     // resizes the child to match.
     pub fn set_font_size(&mut self, size: Pixels, cx: &mut Context<TerminalView>) {
         if self.font.size != size {
-            self.font = TermFont::new(FONT_FAMILY, size);
+            self.font = TermFont::new(size);
             self.metrics = None;
             cx.notify();
         }
@@ -538,7 +549,7 @@ impl TerminalView {
     // (an image, an @ file) and a shell sees words it can use. Returns how
     // many were left out for having control characters in their names.
     pub fn paste_paths(&mut self, paths: &[PathBuf], cx: &mut Context<TerminalView>) -> usize {
-        let (text, skipped) = dropped(paths);
+        let (text, skipped) = dropped(paths, self.quoting);
         if !text.is_empty() {
             self.paste_text(&text, cx);
         }
@@ -546,12 +557,19 @@ impl TerminalView {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<TerminalView>) {
-        let keystroke = &event.keystroke;
-        if input::is_text(keystroke) {
+        let option = cx.try_global::<OptionAsMeta>().copied().unwrap_or_default();
+        let press = input::read(
+            &event.keystroke,
+            event.prefer_character_input,
+            platform::SYSTEM,
+            option,
+            platform::input::alt_sides,
+        );
+        let input::Press::Key(keystroke) = press else {
             return;
-        }
+        };
         let modes = self.screen.modes();
-        if let Some(pages) = input::scrollback(keystroke)
+        if let Some(pages) = input::scrollback(&keystroke)
             && !modes.alt_screen
         {
             let page = i32::from(self.size.rows.saturating_sub(1)).max(1);
@@ -559,7 +577,7 @@ impl TerminalView {
             self.scroll(pages * page, cx);
             return;
         }
-        if let Some(bytes) = input::key_bytes(keystroke, modes) {
+        if let Some(bytes) = input::key_bytes(&keystroke, modes) {
             cx.stop_propagation();
             let edits = edits_prompt(&bytes);
             self.input(bytes, edits, cx);
@@ -624,14 +642,58 @@ fn event_len(event: &PtyEvent) -> usize {
     }
 }
 
+// How the program in a tab wants a path quoted when it is typed in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quoting {
+    // sh, bash, zsh, fish: single quotes (see quote). fish on Windows
+    // reads `\\` inside them as one backslash, so a UNC path dropped on it
+    // loses one; a known limit.
+    Posix,
+    // PowerShell: single quotes too, but a quote inside is doubled.
+    PowerShell,
+    // nushell on Windows: single quotes, which it reads with no escapes,
+    // where double quotes would take `\U` in `C:\Users` for one.
+    Nu,
+    // cmd.exe, and claude and codex on Windows: double quotes, as Windows
+    // Terminal pastes a dropped file. Windows refuses `"` in a file name.
+    Cmd,
+}
+
+impl Quoting {
+    // By the program's name. On Linux and the Mac every tab gets what a
+    // unix shell reads, as it always has; on Windows a POSIX shell (Git
+    // Bash, MSYS) still does, PowerShell and nushell get their own, and everything else,
+    // cmd and the agents, double quotes.
+    pub fn of(system: System, program: &str) -> Quoting {
+        if system != System::Windows {
+            return Quoting::Posix;
+        }
+        let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+        let name = name.to_ascii_lowercase();
+        let name = name.strip_suffix(".exe").unwrap_or(&name);
+        match name {
+            "pwsh" | "powershell" => Quoting::PowerShell,
+            "nu" => Quoting::Nu,
+            "sh" | "bash" | "zsh" | "fish" | "dash" => Quoting::Posix,
+            _ => Quoting::Cmd,
+        }
+    }
+}
+
 // Dropped paths as a shell would want them typed: each quoted only when it
 // has to be, one space between them and one after, so the next drop or
 // word doesn't run into the last path. Also says how many paths it left out.
-fn dropped(paths: &[PathBuf]) -> (String, usize) {
+fn dropped(paths: &[PathBuf], quoting: Quoting) -> (String, usize) {
     let mut text = String::new();
     let mut skipped = 0;
     for path in paths {
-        match quote(path) {
+        let quoted = match quoting {
+            Quoting::Posix => quote(path),
+            Quoting::PowerShell => quote_powershell(path),
+            Quoting::Nu => quote_nu(path),
+            Quoting::Cmd => quote_cmd(path),
+        };
+        match quoted {
             Some(quoted) => {
                 text.push_str(&quoted);
                 text.push(' ');
@@ -663,10 +725,73 @@ pub(crate) fn quote(path: &Path) -> Option<String> {
     Some(format!("'{}'", text.replace('\'', r"'\''")))
 }
 
+// PowerShell reads nothing inside single quotes but the quote itself, which
+// it takes doubled, and it counts the curly quotes as quotes too. Bare,
+// besides `$` and backticks it splits on commas and reads @, #, {} and ()
+// at the start of a word, so only plain names go unquoted.
+fn quote_powershell(path: &Path) -> Option<String> {
+    let text = path.to_string_lossy();
+    if text.chars().any(char::is_control) {
+        return None;
+    }
+    let plain = |c: char| c.is_alphanumeric() || r"\/:._-".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        return Some(text.into_owned());
+    }
+    let mut quoted = String::from("'");
+    for c in text.chars() {
+        if matches!(c, '\'' | '‘' | '’' | '‚' | '‛') {
+            quoted.push(c);
+        }
+        quoted.push(c);
+    }
+    quoted.push('\'');
+    Some(quoted)
+}
+
+// nushell reads nothing inside single quotes, but they can't hold a quote;
+// a name with one goes in a raw string, r#'…'#, with as many #s as it
+// takes for the name not to end it early. Bare, it reads $, (), [], {},
+// commas and more, so as for PowerShell only plain names go unquoted.
+fn quote_nu(path: &Path) -> Option<String> {
+    let text = path.to_string_lossy();
+    if text.chars().any(char::is_control) {
+        return None;
+    }
+    let plain = |c: char| c.is_alphanumeric() || r"\/:._-".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        return Some(text.into_owned());
+    }
+    if !text.contains('\'') {
+        return Some(format!("'{text}'"));
+    }
+    let mut hashes = String::from("#");
+    while text.contains(&format!("'{hashes}")) {
+        hashes.push('#');
+    }
+    Some(format!("r{hashes}'{text}'{hashes}"))
+}
+
+// Double quotes when the name has a space or a character cmd treats as an
+// operator or separator, the same list cmd's own file name completion
+// quotes for. `%` still expands inside them, which nothing typed can stop,
+// though cmd leaves a name that is no variable as it is.
+fn quote_cmd(path: &Path) -> Option<String> {
+    let text = path.to_string_lossy();
+    if text.chars().any(|c| c.is_control() || c == '"') {
+        return None;
+    }
+    let special = |c: char| c.is_whitespace() || "&()[]{}^=;!'+,`~<>|".contains(c);
+    if !text.is_empty() && !text.chars().any(special) {
+        return Some(text.into_owned());
+    }
+    Some(format!("\"{text}\""))
+}
+
 #[cfg(test)]
 mod tests {
     // Not super::*: gpui's own test attribute would come with it.
-    use super::{Path, PathBuf, dropped, edits_prompt, quote};
+    use super::{Path, PathBuf, Quoting, System, dropped, edits_prompt, quote};
 
     #[test]
     fn only_editing_keys_count_as_typing() {
@@ -700,7 +825,7 @@ mod tests {
         .map(PathBuf::from)
         .collect();
         assert_eq!(
-            dropped(&paths),
+            dropped(&paths, Quoting::Posix),
             (
                 concat!(
                     "/home/me/shot.png ",
@@ -727,6 +852,98 @@ mod tests {
             .into_iter()
             .map(PathBuf::from)
             .collect();
-        assert_eq!(dropped(&paths), ("/ok.png '/also ok' ".to_string(), 1));
+        assert_eq!(
+            dropped(&paths, Quoting::Posix),
+            ("/ok.png '/also ok' ".to_string(), 1)
+        );
+        for quoting in [Quoting::PowerShell, Quoting::Nu, Quoting::Cmd] {
+            assert_eq!(dropped(&paths, quoting).1, 1, "{quoting:?}");
+        }
+    }
+
+    #[test]
+    fn each_shell_gets_quotes_it_reads() {
+        let of = Quoting::of;
+        for program in ["pwsh", "powershell", "/usr/bin/pwsh", "claude", "cmd.exe"] {
+            assert_eq!(of(System::Linux, program), Quoting::Posix, "{program}");
+            assert_eq!(of(System::Mac, program), Quoting::Posix, "{program}");
+        }
+        let windows = |program| of(System::Windows, program);
+        assert_eq!(
+            windows(r"C:\Program Files\PowerShell\7\pwsh.exe"),
+            Quoting::PowerShell
+        );
+        assert_eq!(windows("powershell.exe"), Quoting::PowerShell);
+        assert_eq!(windows("PWSH.EXE"), Quoting::PowerShell);
+        assert_eq!(windows(r"C:\Program Files\nu\bin\nu.exe"), Quoting::Nu);
+        assert_eq!(of(System::Linux, "nu"), Quoting::Posix);
+        assert_eq!(
+            windows(r"C:\Program Files\Git\bin\bash.exe"),
+            Quoting::Posix
+        );
+        assert_eq!(windows(r"C:\Windows\system32\cmd.exe"), Quoting::Cmd);
+        assert_eq!(windows(r"C:\Users\me\.local\bin\claude.exe"), Quoting::Cmd);
+        assert_eq!(
+            windows(r"C:\Users\me\AppData\Roaming\npm\codex.cmd"),
+            Quoting::Cmd
+        );
+    }
+
+    #[test]
+    fn windows_paths_are_quoted_for_cmd_and_powershell() {
+        let paths: Vec<PathBuf> = [
+            r"C:\Users\me\shot.png",
+            r"C:\Users\me\My Shots\day 1.png",
+            r"C:\tmp\it's here",
+            r"C:\tmp\a&b",
+            r"C:\tmp\$HOME,x",
+            r"C:\tmp\naïve\日本",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+        assert_eq!(
+            dropped(&paths, Quoting::Cmd).0,
+            concat!(
+                r"C:\Users\me\shot.png ",
+                r#""C:\Users\me\My Shots\day 1.png" "#,
+                r#""C:\tmp\it's here" "#,
+                r#""C:\tmp\a&b" "#,
+                r#""C:\tmp\$HOME,x" "#,
+                r"C:\tmp\naïve\日本 ",
+            )
+        );
+        assert_eq!(
+            dropped(&paths, Quoting::PowerShell).0,
+            concat!(
+                r"C:\Users\me\shot.png ",
+                r"'C:\Users\me\My Shots\day 1.png' ",
+                r"'C:\tmp\it''s here' ",
+                r"'C:\tmp\a&b' ",
+                r"'C:\tmp\$HOME,x' ",
+                r"C:\tmp\naïve\日本 ",
+            )
+        );
+        assert_eq!(
+            dropped(&[PathBuf::from("C:\\tmp\\it’s")], Quoting::PowerShell).0,
+            "'C:\\tmp\\it’’s' "
+        );
+        assert_eq!(
+            dropped(&paths, Quoting::Nu).0,
+            concat!(
+                r"C:\Users\me\shot.png ",
+                r"'C:\Users\me\My Shots\day 1.png' ",
+                r"r#'C:\tmp\it's here'# ",
+                r"'C:\tmp\a&b' ",
+                r"'C:\tmp\$HOME,x' ",
+                r"C:\tmp\naïve\日本 ",
+            )
+        );
+        assert_eq!(
+            dropped(&[PathBuf::from(r"C:\tmp\a'#b")], Quoting::Nu).0,
+            r"r##'C:\tmp\a'#b'## "
+        );
+        // Windows refuses a quote in a name; one that has it anyway is left out.
+        assert_eq!(dropped(&[PathBuf::from("a\"b")], Quoting::Cmd).1, 1);
     }
 }
