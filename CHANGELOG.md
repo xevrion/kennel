@@ -14,6 +14,10 @@ The first release. Everything below is new.
   agent CLI. Every tab comes back after a restart and resumes its exact session.
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
   terminal, and `tab` in there searches inside all of them.
+- The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
+  with what the selected one did (its first prompt, where it stopped, the files it changed
+  and the commands it ran), and once a day at start an offer to pick up yesterday's sessions
+  that no tab has.
 - A status dot on every tab (working, waiting on you, finished, asleep), read from what the
   CLIs report themselves. `alt+u` jumps to the tab that has waited longest, and the inbox
   (`alt+i`) lists what finished or asked while you were elsewhere.

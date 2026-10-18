@@ -22,7 +22,8 @@ Everything kennel stores is in one folder on your machine:
 - `tabs.json`: each tab's name, folder, program, session id, note, and the last screen a
   sleeping tab showed, so you can see what it was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.
-- `desktop.json` and `keys.json`: your settings and your own keys.
+- `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
+  when kennel last ran and the day it last offered to pick up your sessions.
 - `agents.json`: agent CLIs you added yourself.
 - A lock file and a socket (a named pipe on Windows) so a second kennel finds the first.
 
@@ -33,7 +34,9 @@ belong to Claude and Codex.
 
 - **Your session transcripts**, from where Claude and Codex keep them (`~/.claude/projects`,
   `~/.codex/sessions`), to list your sessions in `alt+g` and to search inside them. The search
-  index lives in memory only and is never written to disk.
+  index lives in memory only and is never written to disk. The session library
+  (`alt+shift+g`) reads them too, for what a session did (its prompts and answers, the files
+  it edited and the commands it ran), and keeps that in memory only until kennel quits.
 - **Claude's own settings files**, read only, to find and run your status line command (see
   "Usage limits" in the [full guide](desktop/README.md)), and the one usage entry Claude Code
   caches in `.claude.json`.
