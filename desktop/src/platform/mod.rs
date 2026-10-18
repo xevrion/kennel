@@ -16,7 +16,7 @@
 //! | process: groups, stopping them, the status line command, a process's folder, a tab's tree | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup | the same, dying with the parent through a watcher, libproc, the hangup | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it |
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use, and whether it is busy | `/proc`, PSS | libproc, the physical footprint | the tab's job object and Toolhelp, the private working set |
-//! | notify: desktop notifications | the freedesktop server on the session bus | none yet (3e) | none yet (3e) |
+//! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
 //! | window: how the window opens, its menus, its title bar's colors | server-side decorations, `app_id` kennel | the native title bar, the app menu | the native title bar, tinted to the theme through DWM |
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
@@ -38,6 +38,10 @@ mod unix;
 // Process trees, the busy rules and which PATH a tab's program is found on,
 // as plain logic every system's memory and process files share.
 mod tree;
+// Notifications through gpui, which macOS and Windows use. Built on Linux
+// too, for its tests.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+mod gpui_notify;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -141,6 +145,8 @@ pub use imp::memory;
 //   foreground task with `cx` and `Bus` is a channel to it.
 // - `show_with_quit`: `show` with a "quit kennel" button, heard as
 //   `Heard::Quit`, where the system's notifications have buttons.
+// - `identify(cx)`: tells the system who kennel is, before any window opens.
+//   macOS and Windows share gpui_notify.rs.
 pub use imp::notify;
 
 // The primary selection, which middle click pastes: `read_primary` and
@@ -429,8 +435,8 @@ pub struct LocalTime {
     pub day_of_year: i32,
 }
 
-// What the notification server tells kennel. Only Linux hears anything
-// until 3e.
+// What the notification server tells kennel. gpui says only what was
+// clicked, so on macOS and Windows nothing is heard as closed or restarted.
 #[derive(Debug, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub enum Heard {

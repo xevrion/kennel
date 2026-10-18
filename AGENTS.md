@@ -45,7 +45,7 @@ site/                the website (Next.js, bun): `bun dev` there; it copies the 
                      colors, status marks and icons, so change both together
 scripts/bench.sh     memory, CPU and startup numbers for the README
 scripts/check-macos.sh  cargo check for macOS, on Linux
-scripts/icons.sh     the app icon's PNGs and kennel.ico, from its SVGs
+scripts/icons.sh     the app icon's PNGs, kennel.ico and the macOS and Windows tray icons
 scripts/licenses.sh  the THIRD_PARTY_* license files, from Cargo.lock
 ```
 
@@ -87,14 +87,15 @@ scripts/check-macos.sh                     # cargo check for aarch64-apple-darwi
 scripts/check-macos.sh clippy              # clippy for macOS, -D warnings
 ```
 
-All four pass, and all four have to keep passing. The port is not finished:
-where `desktop/src/platform/macos` and `windows` have no real code yet they
-fall back to the plainest honest thing (no notification, no tray), each
-marked with the port task that fills it, listed in
-`desktop/src/platform/mod.rs`. The doorbell works
-everywhere (a named pipe on Windows), so closing the window with agents
-running leaves them running; only a kennel whose doorbell could not open
-and that has no tray asks to quit instead (`Workspace::keeps_running`).
+All four pass, and all four have to keep passing. Every row of the table in
+`desktop/src/platform/mod.rs` has real code on all three systems now, but
+none of it has run on a Mac yet and little of it on Windows, so treat it
+as untested until someone has. Notifications there
+go through gpui (`platform/gpui_notify.rs`) and the tray through tray-icon
+(`tray/tray_icon.rs`). The doorbell works everywhere (a named pipe on
+Windows), so closing the window with agents running leaves them running;
+only a kennel whose doorbell could not open and that has no tray asks to
+quit instead (`Workspace::keeps_running`).
 The TUI does not run on Windows; `kennel` there says so and exits.
 
 `kennel-desktop.exe` is a GUI program with no console window of its own:
@@ -119,14 +120,22 @@ runs the bridge, named instead of `kennel-desktop statusline`.
   C runtime is linked in (`.cargo/config.toml`), and `desktop/build.rs`
   embeds `assets/kennel.ico` and the version. Needs the
   `x86_64-pc-windows-msvc` target, `cargo install cargo-xwin`, clang, lld
-  and llvm.
+  and llvm. Toasts go by the AppUserModelID `io.github.xevrion.kennel`
+  (`gpui_notify::APP_ID`); a Start menu shortcut needs the same id for them
+  to carry kennel's icon. gpui writes
+  `HKCU\Software\Classes\AppUserModelId\io.github.xevrion.kennel` (its
+  display name) the first time a toast shows and never removes it, so the
+  installer should create the Start menu shortcut with
+  `System.AppUserModel.ID` set to that id (and may add an `IconUri` under
+  that key), and uninstalling should delete the key.
 - **macOS** can only be type-checked here; building and running need a
   Mac. The script checks a copy of the checkout against a patched copy of
   gpui-pre-apple that it generates in `~/.cache/kennel-macos-check`, so
   `Cargo.lock` stays as it is. Needs the `aarch64-apple-darwin` target and
   rsync.
-- `desktop/assets/kennel.ico` comes from `scripts/icons.sh` (needs
-  icoutils); run it again whenever the icon changes.
+- `desktop/assets/kennel.ico` and the macOS and Windows tray icons
+  (`desktop/assets/tray/mac-*`, `win-*`) come from `scripts/icons.sh`
+  (needs icoutils and ImageMagick); run it again whenever the icon changes.
 
 ## Rules
 
@@ -200,7 +209,14 @@ plays motion ten times slower so a screenshot can catch it halfway.
   thread. Keep it first.
 - alacritty_terminal hangs when a grid holding a wide character is resized
   to one column; `src/term.rs` clamps grids to at least two.
-- The word "tray" is written out by hand in `desktop/src/notify.rs`
-  (`still_running`) and `ui/workspace.rs` (`how_to_quit`); the quit key
-  there comes from `keys::last("quit")`. On macOS the tray is the menu bar,
-  so change both together when it lands.
+- On macOS the tray is the menu bar. What says how to quit
+  (`still_running` in `desktop/src/notify.rs`, `how_to_quit` in
+  `ui/workspace.rs`) names it with `notify::TRAY` and `notify::NO_TRAY`,
+  never a hand-written "tray"; the quit key there comes from
+  `keys::last("quit")`. The settings row's label still says "tray".
+- tray-icon lets a process set its menu and click handlers only once, so
+  `tray/tray_icon.rs` installs them once and routes them to the `Tray`
+  that is up. On macOS picking from the menu bar menu, or the "quit
+  kennel" notification button, does not activate the app, so the window
+  stays behind the app in front until `Workspace::reveal` also calls
+  `cx.activate(true)` (the window lane's `bring_to_front`).

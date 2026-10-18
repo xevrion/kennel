@@ -6,21 +6,20 @@
 // nothing while kennel is idle. Every system shows the same `entries`, each
 // in its own way, and picking one sends a `TrayCommand` back.
 
-// The menu and the icons are drawn only by sni.rs so far; macOS and Windows
-// draw them once 3e's backend lands.
-#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
-
 use std::io::Cursor;
 
+// Linux: a StatusNotifierItem through ksni.
 #[cfg(target_os = "linux")]
 mod sni;
 #[cfg(target_os = "linux")]
 use sni as imp;
 
+// macOS and Windows: tray-icon's menu bar item and notification area icon,
+// each with its own look below.
 #[cfg(any(target_os = "macos", windows))]
-mod none;
+mod tray_icon;
 #[cfg(any(target_os = "macos", windows))]
-use none as imp;
+use self::tray_icon as imp;
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 compile_error!(
@@ -28,11 +27,56 @@ compile_error!(
      sni.rs that provides the same `Tray`."
 );
 
-// `Tray::start(model, commands, cx)` puts the icon up and returns at once;
+// `Tray::start(model, commands, cx)` puts the icon up and returns at once,
+// and says through `TrayCommand::Hosted` whether anything shows it;
 // `tray.show(model)` replaces what it shows. Without a tray to show in, both
 // do nothing anyone can see. Dropping the `Tray` takes the icon down, so a
 // switch can turn it off and on again by keeping an `Option<Tray>`.
 pub use imp::Tray;
+
+// The menu bar on macOS: a template image, which macOS draws in the menu
+// bar's own colors, light or dark, and a menu on any click, as menu bar
+// items open.
+#[cfg(target_os = "macos")]
+const LOOK: tray_icon::Look = tray_icon::Look {
+    icons: &MENU_BAR,
+    attention: &MENU_BAR_ATTENTION,
+    click_opens: false,
+    with_icon: ::tray_icon::TrayIconBuilder::with_icon_templated,
+    set_icon: ::tray_icon::TrayIcon::set_icon_templated,
+};
+
+// The notification area on Windows: the app icon as drawn, a click to bring
+// the window up and a right click for the menu, as Windows apps do.
+#[cfg(windows)]
+const LOOK: tray_icon::Look = tray_icon::Look {
+    icons: &NOTIFICATION_AREA,
+    attention: &NOTIFICATION_AREA_ATTENTION,
+    click_opens: true,
+    with_icon: ::tray_icon::TrayIconBuilder::with_icon,
+    set_icon: ::tray_icon::TrayIcon::set_icon,
+};
+
+// Drawn by scripts/icons.sh. The menu bar is 22 pt tall, drawn at 2x for
+// Retina screens; macOS halves it on the rest.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+const MENU_BAR: [&[u8]; 1] = [include_bytes!("../../assets/tray/mac-44.png")];
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+const MENU_BAR_ATTENTION: [&[u8]; 1] = [include_bytes!("../../assets/tray/mac-attention-44.png")];
+// For 100%, 150% and 200% scaling; Windows shrinks the nearest larger one
+// for the sizes between.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const NOTIFICATION_AREA: [&[u8]; 3] = [
+    include_bytes!("../../assets/tray/win-16.png"),
+    include_bytes!("../../assets/tray/win-24.png"),
+    include_bytes!("../../assets/tray/win-32.png"),
+];
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const NOTIFICATION_AREA_ATTENTION: [&[u8]; 3] = [
+    include_bytes!("../../assets/tray/win-attention-16.png"),
+    include_bytes!("../../assets/tray/win-attention-24.png"),
+    include_bytes!("../../assets/tray/win-attention-32.png"),
+];
 
 // Rows for tabs that need you, before the rest go under "… n more".
 const ROWS: usize = 5;
@@ -74,6 +118,35 @@ pub enum TrayCommand {
     // Not picked by anyone: whether something on the bus hosts the icon,
     // said when that changes, so kennel can name other ways to quit.
     Hosted(bool),
+}
+
+// The menu on macOS and Windows names its items by strings and hands back
+// the name of the one picked, so each command has one.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+impl TrayCommand {
+    pub fn id(self) -> String {
+        match self {
+            TrayCommand::Show => "show".into(),
+            TrayCommand::ShowTab(tab) => format!("tab-{tab}"),
+            TrayCommand::NeedsYou => "needs-you".into(),
+            TrayCommand::NewTab => "new-tab".into(),
+            TrayCommand::SleepIdle => "sleep-idle".into(),
+            TrayCommand::Quit => "quit".into(),
+            // Never on a menu.
+            TrayCommand::Hosted(_) => String::new(),
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<TrayCommand> {
+        Some(match id {
+            "show" => TrayCommand::Show,
+            "needs-you" => TrayCommand::NeedsYou,
+            "new-tab" => TrayCommand::NewTab,
+            "sleep-idle" => TrayCommand::SleepIdle,
+            "quit" => TrayCommand::Quit,
+            _ => TrayCommand::ShowTab(id.strip_prefix("tab-")?.parse().ok()?),
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,6 +222,32 @@ impl TrayModel {
         entries.push(item(quit, Some(TrayCommand::Quit)));
         entries
     }
+}
+
+// A menu label as macOS and Windows menus should show it. Both read one
+// ampersand as "underline the next letter" and drop it, so a tab named
+// "R&D" doubles it, and Windows shows what follows a tab character as the
+// item's shortcut, so that becomes a space.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub fn menu_label(label: &str) -> String {
+    label.replace('&', "&&").replace('\t', " ")
+}
+
+// The tooltip where it is one line, with kennel's name first.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub fn tooltip_line(model: &TrayModel) -> String {
+    format!("kennel · {}", model.tooltip())
+}
+
+// Which of the icons, `sizes` px wide, to show at `wanted` px: the smallest
+// that is at least as big, as shrinking blurs less than stretching, else the
+// biggest.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub fn fitting(sizes: &[u32], wanted: u32) -> Option<usize> {
+    let bigger = (0..sizes.len())
+        .filter(|&i| sizes[i] >= wanted)
+        .min_by_key(|&i| sizes[i]);
+    bigger.or_else(|| (0..sizes.len()).max_by_key(|&i| sizes[i]))
 }
 
 // A bundled PNG as 8-bit RGBA: its width, height and pixels. None means the
@@ -290,6 +389,124 @@ mod tests {
         };
         assert!(!model.wants_you());
         assert_eq!(model.tooltip(), "2 awake");
+    }
+
+    #[test]
+    fn every_menu_command_survives_its_id() {
+        let commands = [
+            TrayCommand::Show,
+            TrayCommand::ShowTab(42),
+            TrayCommand::NeedsYou,
+            TrayCommand::NewTab,
+            TrayCommand::SleepIdle,
+            TrayCommand::Quit,
+        ];
+        for command in commands {
+            assert_eq!(TrayCommand::from_id(&command.id()), Some(command));
+        }
+        // What the menu names on its own: headings, greyed-out items.
+        assert_eq!(TrayCommand::from_id(""), None);
+        assert_eq!(TrayCommand::from_id("17"), None);
+        assert_eq!(TrayCommand::from_id("tab-"), None);
+        assert_eq!(TrayCommand::from_id("tab-x"), None);
+        assert_eq!(TrayCommand::from_id(&TrayCommand::Hosted(true).id()), None);
+        // Every row of a full menu is told apart from the rest.
+        let model = TrayModel {
+            waiting: rows(&[1, 2]),
+            finished: rows(&[3]),
+            awake: 3,
+            sleepable: true,
+        };
+        let mut ids: Vec<String> = model
+            .entries()
+            .into_iter()
+            .filter_map(|entry| match entry {
+                Entry::Item(_, Some(command)) => Some(command.id()),
+                _ => None,
+            })
+            .collect();
+        let count = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), count);
+    }
+
+    #[test]
+    fn ampersands_in_tab_names_show() {
+        assert_eq!(menu_label("R&D · claude"), "R&&D · claude");
+        assert_eq!(menu_label("a\tb"), "a b");
+        assert_eq!(menu_label("show kennel"), "show kennel");
+    }
+
+    #[test]
+    fn the_one_line_tooltip_names_kennel() {
+        let model = TrayModel {
+            waiting: rows(&[1, 2]),
+            ..TrayModel::default()
+        };
+        assert_eq!(tooltip_line(&model), "kennel · 2 tabs wait on you");
+    }
+
+    #[test]
+    fn the_icon_fitting_the_scale_is_picked() {
+        let sizes = [16, 24, 32];
+        // 100%, 125%, 150%, 200% and 250% scaling.
+        assert_eq!(fitting(&sizes, 16), Some(0));
+        assert_eq!(fitting(&sizes, 20), Some(1));
+        assert_eq!(fitting(&sizes, 24), Some(1));
+        assert_eq!(fitting(&sizes, 32), Some(2));
+        assert_eq!(fitting(&sizes, 40), Some(2));
+        assert_eq!(fitting(&[44], 16), Some(0));
+        assert_eq!(fitting(&[], 16), None);
+    }
+
+    fn decoded(pngs: &[&[u8]]) -> Vec<(u32, u32, Vec<u8>)> {
+        pngs.iter()
+            .map(|png| rgba(png).expect("RGBA PNG"))
+            .collect()
+    }
+
+    fn sizes(icons: &[(u32, u32, Vec<u8>)]) -> Vec<(u32, u32)> {
+        icons.iter().map(|(w, h, _)| (*w, *h)).collect()
+    }
+
+    // Whether the badge's amber dot is there, at three quarters of the way
+    // across and down. The app icon has a smaller amber dot of its own, up
+    // on its front pane.
+    fn badged((size, _, pixels): &(u32, u32, Vec<u8>)) -> bool {
+        let at = (size * 3 / 4 * size + size * 3 / 4) as usize * 4;
+        let p = &pixels[at..at + 4];
+        p[0] > 230 && p[1] > 140 && p[2] < 40 && p[3] == 255
+    }
+
+    #[test]
+    fn the_menu_bar_icons_are_templates_and_only_one_has_the_dot() {
+        let plain = decoded(&MENU_BAR);
+        let attention = decoded(&MENU_BAR_ATTENTION);
+        assert_eq!(sizes(&plain), [(44, 44)]);
+        assert_eq!(sizes(&attention), [(44, 44)]);
+        // A template is drawn from its alpha alone, so it is black.
+        for (_, _, pixels) in plain.iter().chain(&attention) {
+            assert!(
+                pixels
+                    .chunks_exact(4)
+                    .all(|p| p[3] == 0 || p[..3] == [0, 0, 0])
+            );
+        }
+        // The dot sits in the bottom right corner, where the stack is clear.
+        let corner = |pixels: &[u8]| pixels[(36 * 44 + 36) * 4 + 3];
+        assert_eq!(corner(&plain[0].2), 0);
+        assert_eq!(corner(&attention[0].2), 255);
+    }
+
+    #[test]
+    fn the_notification_area_icons_come_at_three_scales_and_only_one_set_has_the_dot() {
+        let plain = decoded(&NOTIFICATION_AREA);
+        let attention = decoded(&NOTIFICATION_AREA_ATTENTION);
+        assert_eq!(sizes(&plain), [(16, 16), (24, 24), (32, 32)]);
+        assert_eq!(sizes(&attention), sizes(&plain));
+        assert!(!plain.iter().any(badged));
+        assert!(attention.iter().all(badged));
     }
 
     #[test]

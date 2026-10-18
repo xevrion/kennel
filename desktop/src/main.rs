@@ -373,6 +373,9 @@ fn run(
     });
     app.run(move |cx| {
         gpui_kit::init(cx);
+        // Before any window, which on Windows takes its taskbar
+        // grouping from the identity its toasts go by.
+        notify::identify(cx);
         assets::load_fonts(cx);
         ui::theme::init(&prefs, cx);
         actions::bind(cx);

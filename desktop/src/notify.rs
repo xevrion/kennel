@@ -4,7 +4,10 @@ use std::time::{Duration, Instant};
 // Desktop notifications: what is said and when. Reaching the system's
 // notifications is platform::notify's.
 pub use crate::platform::Heard;
-pub use crate::platform::notify::{Bus, close, connect, heard, show, show_with_quit, signals};
+pub use crate::platform::notify::{
+    Bus, close, connect, heard, identify, show, show_with_quit, signals,
+};
+use crate::platform::{SYSTEM, System};
 
 // A tab that keeps flipping between working and idle gets one notification in
 // this long, not one per flip.
@@ -31,6 +34,19 @@ impl News {
 // goes on out of sight without a word.
 pub const STILL_RUNNING: &str = "kennel is still running";
 
+// What the tray is called where kennel runs, for "quit from the tray", and
+// how to say kennel has no icon there. macOS keeps it in the menu bar, which
+// is always there even when kennel's icon is not.
+pub const TRAY: &str = tray_words(SYSTEM).0;
+pub const NO_TRAY: &str = tray_words(SYSTEM).1;
+
+const fn tray_words(system: System) -> (&'static str, &'static str) {
+    match system {
+        System::Mac => ("menu bar", "no menu bar icon"),
+        System::Linux | System::Windows => ("tray", "no tray here"),
+    }
+}
+
 // It also says how to quit for good: from the tray when a panel shows
 // kennel's icon, else with `quit_key` once the window is back, or its
 // sidebar's button when keys.json took the key away. The note's own "quit
@@ -41,7 +57,7 @@ pub fn still_running(tabs: usize, tray: bool, quit_key: Option<&str>) -> String 
         n => format!("{n} tabs keep"),
     };
     let quit = match (tray, quit_key) {
-        (true, _) => "or quit from the tray".to_string(),
+        (true, _) => format!("or quit from the {TRAY}"),
         (false, Some(key)) => format!("and {key} to quit"),
         (false, None) => "and quit from its sidebar".to_string(),
     };
@@ -192,5 +208,12 @@ mod tests {
         assert!(still_running(2, false, key).ends_with("ctrl+shift+q to quit"));
         // keys.json took the key away: the sidebar's button is left.
         assert!(still_running(2, false, None).ends_with("quit from its sidebar"));
+    }
+
+    #[test]
+    fn the_tray_is_the_menu_bar_on_macos() {
+        assert_eq!(tray_words(System::Linux), ("tray", "no tray here"));
+        assert_eq!(tray_words(System::Windows), ("tray", "no tray here"));
+        assert_eq!(tray_words(System::Mac), ("menu bar", "no menu bar icon"));
     }
 }
