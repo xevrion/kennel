@@ -1,461 +1,636 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { motion, useScroll, useTransform } from "motion/react";
+import { FolderPlus, PanelLeft, Plus, Search, Settings } from "lucide-react";
+import { AppWindow } from "@/components/ui/app-window";
+import { statusLabel } from "@/components/ui/marks";
+import { useSeen, useVisible, usePrefersReducedMotion } from "@/lib/use-visible";
+import { matchSessions, tabFromSession, TABS, type DiskSession, type TabDef } from "./hero/data";
 import {
-  ChevronDown,
-  Folder,
-  FolderPlus,
-  GitBranch,
-  PanelLeft,
-  Plus,
-  Power,
-  Search,
-  Settings,
-} from "lucide-react";
-import { AgentGlyph, Keys, StatusMark, type Agent, type Status } from "./marks";
+  AsleepPane,
+  FakePointer,
+  FolderHead,
+  Foot,
+  Mark,
+  Picker,
+  Row,
+  Terminal,
+  type PointerState,
+  type TabState,
+} from "./hero/parts";
+import css from "./hero/styles";
 
-type Line = { k: "you" | "agent" | "tool" | "out" | "dim" | "prompt"; t: string };
+// The hero's window: a live copy of kennel that plays a short session on
+// its own while it is on screen. A tab works, then waits on you; a pointer
+// opens it and wakes a sleeping one into its exact session; an idle tab
+// goes to sleep and gives its memory back; alt+g opens the session picker.
+// Hover or focus a tab and the script stops so you can use it; it starts
+// over 4 s after you leave it alone.
 
-type Tab = {
-  id: string;
-  name: string;
-  folder: string;
-  path: string;
-  agent: Agent;
-  status: Status;
-  mb: number;
-  session?: string;
-  lines: Line[];
+const W = 860; // design width when the window has to be scaled down
+const H = 560;
+const SIDEBAR = 264;
+
+type PickerState = { open: boolean; q: string; hi: number; user: boolean };
+type State = {
+  extra: TabDef | null;
+  tabs: Record<string, TabState>;
+  active: string;
+  picker: PickerState;
+  keysLit: boolean;
 };
 
-const TABS: Tab[] = [
-  {
-    id: "login",
-    name: "fix login 500",
-    folder: "api",
-    path: "~/Coding/api",
-    agent: "claude",
-    status: "working",
-    mb: 312,
-    session: "4b1e9a07-2c5d-4f1e-9a3b-7d0c2e8f6a14",
-    lines: [
-      { k: "you", t: "login returns 500 when the email has a plus sign in it" },
-      { k: "agent", t: "I'll check how the email is parsed before the lookup." },
-      { k: "tool", t: "Read(src/auth/login.rs)" },
-      { k: "out", t: "Read 84 lines" },
-      { k: "agent", t: 'The email is URL-decoded twice, so "+" turns into a space.' },
-      { k: "tool", t: "Update(src/auth/login.rs)" },
-      { k: "out", t: "Updated 2 lines, removed 1" },
-      { k: "dim", t: "✻ Running the tests… (esc to interrupt)" },
-    ],
-  },
-  {
-    id: "limiter",
-    name: "rate limiter",
-    folder: "api",
-    path: "~/Coding/api",
-    agent: "codex",
-    status: "asleep",
-    mb: 268,
-    session: "019a3c2e-77b1-7d40-9f12-5c1d0e8a4b3f",
-    lines: [
-      { k: "you", t: "add a token bucket limiter to the public routes" },
-      { k: "agent", t: "Added RateLimit middleware: 60 requests a minute per key." },
-      { k: "out", t: "src/middleware/rate_limit.rs (new)" },
-      { k: "out", t: "src/routes.rs: public routes go through it" },
-      { k: "dim", t: "cargo test: 14 passed" },
-      { k: "prompt", t: "" },
-    ],
-  },
-  {
-    id: "hero",
-    name: "hero copy",
-    folder: "site",
-    path: "~/Coding/site",
-    agent: "claude",
-    status: "waiting",
-    mb: 288,
-    session: "c7d2f8e1-5a4b-4c3d-8e9f-1a2b3c4d5e6f",
-    lines: [
-      { k: "you", t: "rewrite the hero so it says what we do in one line" },
-      { k: "agent", t: "Three options:" },
-      { k: "out", t: "1. Your agents, exactly where you left them." },
-      { k: "out", t: "2. Every agent session, in one window." },
-      { k: "out", t: "3. Close it, reboot, crash. Your tabs come back." },
-      { k: "agent", t: "Which one should I use?" },
-      { k: "prompt", t: "" },
-    ],
-  },
-  {
-    id: "dark",
-    name: "dark mode",
-    folder: "site",
-    path: "~/Coding/site",
-    agent: "claude",
-    status: "asleep",
-    mb: 295,
-    session: "9e8d7c6b-1f2e-4d3c-a4b5-6c7d8e9f0a1b",
-    lines: [
-      { k: "you", t: "add a dark mode switch to the settings page" },
-      { k: "agent", t: "Done. It follows the system until you pick one." },
-      { k: "tool", t: "Update(app/settings/page.tsx)" },
-      { k: "out", t: "3 files changed" },
-      { k: "prompt", t: "" },
-    ],
-  },
-  {
-    id: "notes",
-    name: "release notes",
-    folder: "",
-    path: "~/Coding/kennel",
-    agent: "codex",
-    status: "running",
-    mb: 241,
-    session: "019a40b7-3e21-7c55-8d0a-2f6e9b1c4d72",
-    lines: [
-      { k: "you", t: "draft the notes for 0.1.0 from the changelog" },
-      { k: "agent", t: "Wrote RELEASE.md: six headline features and the install steps." },
-      { k: "prompt", t: "" },
-    ],
-  },
-  {
-    id: "dots",
-    name: "dotfiles",
-    folder: "",
-    path: "~/.dotfiles",
-    agent: "shell",
-    status: "asleep",
-    mb: 6,
-    lines: [{ k: "prompt", t: "" }],
-  },
-];
+const CLOSED: PickerState = { open: false, q: "", hi: 0, user: false };
 
-type Phase = "open" | "closing" | "closed" | "opening";
+function initial(stream: boolean): State {
+  const tabs: Record<string, TabState> = {};
+  for (const t of TABS) {
+    const shown = t.id === "login" && stream ? 0 : t.id === "hero" ? 5 : t.lines.length;
+    tabs[t.id] = { status: t.status, mb: t.status === "asleep" ? 0 : t.mb, shown, resumed: false };
+  }
+  return { extra: null, tabs, active: "login", picker: CLOSED, keysLit: false };
+}
 
-function resumeCommand(tab: Tab) {
-  if (tab.agent === "claude") return `claude --resume ${tab.session}`;
-  if (tab.agent === "codex") return `codex resume ${tab.session}`;
-  return null;
+type Fit = { mode: "full" | "scaled" | "narrow"; k: number };
+
+function later(bucket: React.RefObject<number[]>, ms: number, fn: () => void) {
+  bucket.current.push(window.setTimeout(fn, ms));
+}
+function clear(bucket: React.RefObject<number[]>) {
+  bucket.current.forEach(clearTimeout);
+  bucket.current = [];
 }
 
 export function WindowDemo() {
-  const [tabs, setTabs] = useState(TABS);
-  const [active, setActive] = useState("login");
-  // Which tab just woke, so only its lines play in. Switching between awake
-  // tabs happens all day, so that stays instant.
-  const [woke, setWoke] = useState<{ id: string; n: number } | null>(null);
-  const [phase, setPhase] = useState<Phase>("open");
-  const timers = useRef<number[]>([]);
+  const reduce = usePrefersReducedMotion();
+  const [state, setState] = useState<State>(() => initial(true));
+  const [pointer, setPointer] = useState<PointerState>({ x: 600, y: 300, on: false, clicks: 0, jump: true });
+  const [dip, setDip] = useState(false);
+  const [fit, setFit] = useState<Fit>({ mode: "full", k: 1 });
+  const [lg, setLg] = useState(false);
+  const [glow, setGlow] = useState<{ x: number; y: number } | null>(null);
 
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const outer = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const rows = useRef<Record<string, HTMLButtonElement | null>>({});
+  const opener = useRef<HTMLElement | null>(null);
+  const [liveRef, on] = useVisible<HTMLDivElement>("0px");
+  const [seenRef, seen] = useSeen<HTMLDivElement>();
 
-  const later = (ms: number, fn: () => void) => {
-    timers.current.push(window.setTimeout(fn, ms));
-  };
+  // Timers live here, in three buckets: the script's steps, the effects of
+  // actions (a tab streaming its lines, memory counting down), and the
+  // wait before the script starts again.
+  const sTimers = useRef<number[]>([]);
+  const uTimers = useRef<number[]>([]);
+  const resumeTimer = useRef(0);
+  const holding = useRef(false);
+  const inside = useRef({ hover: false, focus: false });
+  const started = useRef(false);
+  const flags = useRef({ reduce, narrow: false, on: false, userPicker: false });
+  flags.current.reduce = reduce;
+  flags.current.narrow = fit.mode === "narrow";
+  flags.current.on = on;
+  flags.current.userPicker = state.picker.open && state.picker.user;
 
-  const wake = (id: string, status: Status) => {
-    setTabs((ts) => ts.map((t) => (t.id === id ? { ...t, status: "working" } : t)));
-    setWoke((w) => ({ id, n: (w?.n ?? 0) + 1 }));
-    later(900, () =>
-      setTabs((ts) => ts.map((t) => (t.id === id ? { ...t, status } : t))),
-    );
-  };
-
-  const open = (tab: Tab) => {
-    if (phase !== "open") return;
-    setActive(tab.id);
-    // Awake again, it is back to what it was doing.
-    const was = TABS.find((t) => t.id === tab.id)?.status;
-    if (tab.status === "asleep") wake(tab.id, was && was !== "asleep" ? was : "running");
-  };
-
-  const restart = () => {
-    if (phase !== "open") return;
-    setPhase("closing");
-    later(320, () => setPhase("closed"));
-    later(1500, () => {
-      // Everything comes back asleep, as kennel does after a restart.
-      setTabs((ts) => ts.map((t) => ({ ...t, status: "asleep" })));
-      setWoke(null);
-      setPhase("opening");
-    });
-    // Long enough for the rows' staggered entrance to finish.
-    later(2150, () => {
-      setPhase("open");
-      const original = TABS.find((t) => t.id === active);
-      wake(active, original?.status === "asleep" ? "running" : (original?.status ?? "running"));
-    });
-  };
-
-  const current = tabs.find((t) => t.id === active)!;
-  const awake = tabs.filter((t) => t.status !== "asleep");
-  const groups = groupTabs(tabs);
-  const hidden = phase === "closing" || phase === "closed";
-  const playing = woke?.id === current.id;
-
-  return (
-    <div className="w-full">
-      <div className="relative overflow-hidden rounded-[14px] bg-base surface">
-        <div
-          className="flex flex-col transition-[opacity,transform,filter] duration-300 ease-(--ease-out) md:h-[468px] md:flex-row"
-          style={{
-            opacity: hidden ? 0 : 1,
-            transform: hidden ? "scale(0.985)" : "none",
-            filter: hidden ? "blur(4px)" : "none",
-          }}
-          aria-hidden={hidden}
-        >
-          {/* Sidebar */}
-          <aside className="flex flex-col border-line bg-mantle md:w-[248px] md:flex-none md:border-r">
-            <div className="flex h-11 items-center gap-2 px-3.5 pt-1">
-              <span className="text-[13px] font-semibold">kennel</span>
-              <span className="ml-auto font-mono text-[11px] tabular-nums text-subtle">
-                {awake.length}/{tabs.length}
-              </span>
-              <FolderPlus className="size-3.5 text-subtle" strokeWidth={1.5} aria-hidden />
-              <Plus className="size-3.5 text-subtle" strokeWidth={1.5} aria-hidden />
-              <PanelLeft className="size-3.5 text-subtle" strokeWidth={1.5} aria-hidden />
-            </div>
-            <nav className="flex-1 space-y-0.5 px-2 pb-2" aria-label="tabs">
-              {groups.map((g, gi) => (
-                <div key={g.folder || `loose-${gi}`}>
-                  {g.folder && (
-                    <div className="flex h-8 items-center gap-1.5 px-1.5 text-[12.5px] text-muted">
-                      <ChevronDown className="size-3 text-subtle" strokeWidth={1.75} aria-hidden />
-                      <Folder className="size-3.5 text-subtle" strokeWidth={1.5} aria-hidden />
-                      <span>{g.folder}</span>
-                      <span className="ml-auto pr-1 font-mono text-[11px] text-subtle">
-                        {g.tabs.length}
-                      </span>
-                    </div>
-                  )}
-                  {g.tabs.map((tab) => (
-                    <Row
-                      key={tab.id}
-                      tab={tab}
-                      indent={!!g.folder}
-                      selected={tab.id === active}
-                      onClick={() => open(tab)}
-                      delay={phase === "opening" ? tabs.indexOf(tab) * 40 : null}
-                    />
-                  ))}
-                </div>
-              ))}
-            </nav>
-            <div className="hidden space-y-0.5 border-t border-line p-2 md:block">
-              <Foot icon={<Plus className="size-3.5" strokeWidth={1.5} />} label="new tab" keys="alt+n" />
-              <Foot icon={<Search className="size-3.5" strokeWidth={1.5} />} label="open a session" keys="alt+g" />
-              <Foot icon={<Settings className="size-3.5" strokeWidth={1.5} />} label="settings" keys="ctrl+," />
-            </div>
-          </aside>
-
-          {/* Pane */}
-          <section className="flex h-[340px] min-w-0 flex-1 flex-col border-t border-line md:h-auto md:border-t-0">
-            <header className="flex h-10 flex-none items-center gap-2 border-b border-line px-4 text-[12.5px]">
-              <span className="truncate font-semibold">{current.name}</span>
-              <span className="hidden truncate font-mono text-[11.5px] text-subtle sm:inline">
-                {current.path}
-              </span>
-              <span className="flex items-center gap-1.5 text-muted">
-                <StatusMark status={current.status} />
-                <span className="hidden sm:inline">{statusWord(current.status)}</span>
-              </span>
-              {current.status !== "asleep" && (
-                <span className="font-mono text-[11.5px] tabular-nums text-subtle">
-                  {current.mb} MB
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={restart}
-                className="press relative ml-auto flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted transition-colors duration-150 hover:bg-raised hover:text-fg"
-              >
-                <Power className="size-3.5" strokeWidth={1.75} aria-hidden />
-                close kennel
-              </button>
-            </header>
-            <Terminal key={`${current.id}-${playing ? woke?.n : "still"}`} tab={current} play={playing} />
-          </section>
-        </div>
-
-        {/* While it is closed */}
-        <div
-          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-center transition-opacity duration-300"
-          style={{ opacity: phase === "closed" ? 1 : 0 }}
-          aria-live="polite"
-        >
-          {phase === "closed" && (
-            <>
-              <p className="text-[15px] font-medium">kennel is closed</p>
-              <p className="max-w-[28ch] text-[13px] text-subtle">
-                Your sessions stay on disk. Opening it again…
-              </p>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+  const defs = state.extra ? [...TABS, state.extra] : TABS;
+  const defOf = useCallback(
+    (id: string) => (state.extra?.id === id ? state.extra : TABS.find((t) => t.id === id)) as TabDef,
+    [state.extra],
   );
-}
 
-function statusWord(s: Status) {
-  return s === "waiting" ? "waiting on you" : s;
-}
+  // ---------- fit: full width, scaled from a fixed design, or sidebar only ----------
 
-function groupTabs(tabs: Tab[]) {
-  const groups: { folder: string; tabs: Tab[] }[] = [];
-  for (const t of tabs) {
-    const last = groups[groups.length - 1];
-    if (last && last.folder === t.folder) last.tabs.push(t);
-    else groups.push({ folder: t.folder, tabs: [t] });
-  }
-  return groups;
-}
+  useLayoutEffect(() => {
+    const el = outer.current;
+    if (!el) return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const measure = () => {
+      const w = el.clientWidth;
+      const vw = window.innerWidth;
+      setLg(mq.matches);
+      if (vw < 520) setFit({ mode: "narrow", k: 1 });
+      else if (w >= 940) setFit({ mode: "full", k: 1 });
+      else setFit({ mode: "scaled", k: w / W });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
-function Row({
-  tab,
-  indent,
-  selected,
-  onClick,
-  delay,
-}: {
-  tab: Tab;
-  indent: boolean;
-  selected: boolean;
-  onClick: () => void;
-  delay: number | null;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-current={selected ? "true" : undefined}
-      className={`relative flex w-full items-start gap-2.5 rounded-lg py-2 pr-2.5 text-left transition-colors duration-150 ${
-        indent ? "pl-5" : "pl-2.5"
-      } ${selected ? "bg-raised" : "hover:bg-raised/60"} ${delay !== null ? "rise" : ""}`}
-      style={delay !== null ? { animationDelay: `${delay}ms`, animationDuration: "420ms" } : undefined}
-    >
-      {selected && (
-        <span className="absolute top-2 bottom-2 left-0 w-[3px] rounded-full bg-accent" aria-hidden />
+  // ---------- geometry, in the frame's own (unscaled) pixels ----------
+
+  const rel = useCallback((el: Element) => {
+    const f = frame.current!;
+    const fr = f.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const k = fr.width / (f.offsetWidth || 1);
+    return { x: (r.left - fr.left) / k, y: (r.top - fr.top) / k, w: r.width / k, h: r.height / k };
+  }, []);
+
+  // ---------- actions ----------
+
+  const patch = useCallback((id: string, p: Partial<TabState>) => {
+    setState((s) => ({ ...s, tabs: { ...s.tabs, [id]: { ...s.tabs[id], ...p } } }));
+  }, []);
+
+  const select = useCallback((id: string) => setState((s) => (s.active === id ? s : { ...s, active: id })), []);
+
+  // Stream a tab's lines in, one every 150-350 ms.
+  const stream = useCallback(
+    (id: string, from: number, to: number, gaps: number[], start = 0) => {
+      let t = start;
+      for (let n = from + 1; n <= to; n++) {
+        t += gaps[(n - from - 1) % gaps.length];
+        later(uTimers, t, () => patch(id, { shown: n }));
+      }
+      return t;
+    },
+    [patch],
+  );
+
+  // Wake a sleeping tab into its exact session: the resume command, then
+  // what it had on screen, then it settles.
+  const wake = useCallback(
+    (def: TabDef) => {
+      if (flags.current.reduce) {
+        patch(def.id, { status: def.wakesTo, resumed: true, shown: def.lines.length, mb: def.mb });
+        return;
+      }
+      patch(def.id, { status: "working", resumed: true, shown: 0, mb: def.mb });
+      const end = stream(def.id, 0, def.lines.length, [150, 170, 140, 190], 220);
+      later(uTimers, end + 380, () => patch(def.id, { status: def.wakesTo }));
+    },
+    [patch, stream],
+  );
+
+  // Put a tab to sleep: its mark goes hollow and its memory counts down.
+  const sleep = useCallback(
+    (id: string, from: number) => {
+      patch(id, { status: "asleep" });
+      if (flags.current.reduce) {
+        patch(id, { mb: 0 });
+        return;
+      }
+      const steps = 14;
+      for (let i = 1; i <= steps; i++) {
+        const p = i / steps;
+        const eased = 1 - Math.pow(1 - p, 2);
+        later(uTimers, 120 + i * 64, () => patch(id, { mb: Math.round(from * (1 - eased)) }));
+      }
+    },
+    [patch],
+  );
+
+  const pointAt = useCallback(
+    (id: string, glide = true) => {
+      const el = rows.current[id];
+      if (!el || !frame.current) return;
+      const r = rel(el);
+      setPointer((p) => ({ ...p, x: r.x + Math.min(132, r.w * 0.55), y: r.y + r.h / 2, jump: !glide }));
+    },
+    [rel],
+  );
+
+  const showPointer = useCallback(() => {
+    const p = pane.current && frame.current && !flags.current.narrow ? rel(pane.current) : null;
+    setPointer((s) => ({
+      ...s,
+      x: p ? p.x + p.w * 0.42 : 200,
+      y: p ? p.y + p.h * 0.6 : 360,
+      jump: true,
+      on: true,
+    }));
+  }, [rel]);
+
+  const hidePointer = useCallback(() => setPointer((p) => ({ ...p, on: false })), []);
+  const click = useCallback(() => setPointer((p) => ({ ...p, clicks: p.clicks + 1, jump: false })), []);
+
+  const setPicker = useCallback((p: Partial<PickerState>) => setState((s) => ({ ...s, picker: { ...s.picker, ...p } })), []);
+
+  // ---------- the script ----------
+
+  const play = useCallback(() => {
+    clear(sTimers);
+    const at = (ms: number, fn: () => void) => later(sTimers, ms, fn);
+    const { reduce: rm, narrow } = flags.current;
+    const login = TABS[0];
+    const hero = TABS[2];
+    const dark = TABS[3];
+    const notes = TABS[4];
+
+    if (rm) {
+      // Reduced motion: no pointer, no streaming; the state changes every
+      // 3 s with a short cross-fade.
+      at(3000, () => {
+        patch(hero.id, { status: "waiting", shown: hero.lines.length });
+        select(hero.id);
+      });
+      at(6000, () => {
+        select(dark.id);
+        wake(dark);
+      });
+      at(9000, () => sleep(notes.id, notes.mb));
+      if (!narrow) {
+        at(12000, () => setState((s) => ({ ...s, keysLit: true, picker: { open: true, q: "auth", hi: 1, user: false } })));
+        at(15000, () => setState((s) => ({ ...s, keysLit: false, picker: CLOSED })));
+      }
+      at(narrow ? 12000 : 18000, () => restartRef.current());
+      return;
+    }
+
+    // 1. The working tab streams its lines.
+    stream(login.id, 0, login.lines.length, [260, 300, 200, 320, 260, 220, 300, 240], 200);
+    // 2. Another tab finishes and waits on you; the porchlight moves under it.
+    at(2400, () => patch(hero.id, { status: "waiting", shown: hero.lines.length }));
+    // 3. A pointer goes over and opens it.
+    at(2900, showPointer);
+    at(3000, () => pointAt(hero.id));
+    at(3640, () => {
+      click();
+      select(hero.id);
+    });
+    // 4. Then wakes a sleeping tab into the same session.
+    at(4500, () => pointAt(dark.id));
+    at(5140, () => {
+      click();
+      select(dark.id);
+      wake(dark);
+    });
+    at(5800, hidePointer);
+    // 5. An idle tab falls asleep and gives its memory back.
+    at(6600, () => sleep(notes.id, notes.mb));
+    // 6. alt+g: the picker slides over the pane and finds "auth".
+    at(7700, () => setState((s) => ({ ...s, keysLit: true })));
+    if (!narrow) {
+      at(7820, () => setPicker({ open: true, q: "", hi: 0, user: false }));
+      "auth".split("").forEach((_, i) => at(8100 + i * 90, () => setPicker({ q: "auth".slice(0, i + 1), hi: 0 })));
+      at(8650, () => setPicker({ hi: 1 }));
+      at(9500, () => setState((s) => ({ ...s, keysLit: false, picker: { ...s.picker, open: false } })));
+    } else {
+      at(8600, () => setState((s) => ({ ...s, keysLit: false })));
+    }
+    at(10600, () => restartRef.current());
+  }, [click, hidePointer, patch, pointAt, select, setPicker, showPointer, sleep, stream, wake]);
+
+  // Start over: fade the window's contents out, reset, fade in, play.
+  const restart = useCallback(() => {
+    clear(sTimers);
+    clear(uTimers);
+    hidePointer();
+    setDip(true);
+    later(uTimers, 240, () => {
+      setState(initial(!flags.current.reduce));
+      setPointer((p) => ({ ...p, on: false, clicks: 0, jump: true }));
+      setDip(false);
+      play();
+    });
+  }, [hidePointer, play]);
+  const restartRef = useRef(restart);
+  useEffect(() => {
+    restartRef.current = restart;
+  });
+
+  // Run only while on screen and nobody is using the window.
+  useEffect(() => {
+    if (!on) {
+      clear(sTimers);
+      hidePointer();
+      return;
+    }
+    if (holding.current) return;
+    if (!started.current) {
+      started.current = true;
+      if (flags.current.reduce) setState(initial(false));
+      play();
+    } else restartRef.current();
+  }, [on, play, hidePointer]);
+
+  // Reduced motion changes after the first frame (it's read on mount).
+  useEffect(() => {
+    if (!started.current) return;
+    restartRef.current();
+  }, [reduce]);
+
+  useEffect(
+    () => () => {
+      clear(sTimers);
+      clear(uTimers);
+      clearTimeout(resumeTimer.current);
+    },
+    [],
+  );
+
+  // ---------- hands on ----------
+
+  const scheduleResume = useCallback(() => {
+    clearTimeout(resumeTimer.current);
+    resumeTimer.current = window.setTimeout(function check() {
+      const { hover, focus } = inside.current;
+      if (hover || focus || flags.current.userPicker) {
+        resumeTimer.current = window.setTimeout(check, 4000);
+        return;
+      }
+      holding.current = false;
+      if (flags.current.on) restartRef.current();
+    }, 4000);
+  }, []);
+
+  const hold = useCallback(() => {
+    holding.current = true;
+    clear(sTimers);
+    hidePointer();
+    setState((s) => (s.picker.open && !s.picker.user ? { ...s, picker: CLOSED, keysLit: false } : { ...s, keysLit: false }));
+    scheduleResume();
+  }, [hidePointer, scheduleResume]);
+
+  const openTab = useCallback(
+    (def: TabDef) => {
+      hold();
+      select(def.id);
+      if (state.tabs[def.id]?.status === "asleep") wake(def);
+    },
+    [hold, select, state.tabs, wake],
+  );
+
+  const openPicker = useCallback(() => {
+    if (flags.current.narrow) return false;
+    hold();
+    const a = document.activeElement;
+    opener.current = a instanceof HTMLElement && a !== document.body ? a : null;
+    setState((s) => ({ ...s, keysLit: true, picker: { open: true, q: "", hi: 0, user: true } }));
+    return true;
+  }, [hold]);
+
+  const closePicker = useCallback(
+    (restore = true) => {
+      setState((s) => ({ ...s, keysLit: false, picker: { ...s.picker, open: false, user: false } }));
+      const back = opener.current;
+      opener.current = null;
+      if (restore && back && document.contains(back)) back.focus({ preventScroll: true });
+      scheduleResume();
+    },
+    [scheduleResume],
+  );
+
+  const pick = useCallback(
+    (s: DiskSession) => {
+      closePicker(false);
+      if (s.tab) {
+        const def = defOf(s.tab);
+        select(def.id);
+        if (state.tabs[def.id]?.status === "asleep") wake(def);
+        rows.current[def.id]?.focus({ preventScroll: true });
+        return;
+      }
+      const def = tabFromSession(s);
+      setState((st) => ({
+        ...st,
+        extra: def,
+        active: def.id,
+        tabs: { ...st.tabs, [def.id]: { status: "asleep", mb: 0, shown: 0, resumed: false } },
+      }));
+      later(uTimers, 30, () => {
+        wake(def);
+        rows.current[def.id]?.focus({ preventScroll: true });
+      });
+    },
+    [closePicker, defOf, select, state.tabs, wake],
+  );
+
+  // Focus the picker's field when you open it.
+  useEffect(() => {
+    if (state.picker.open && state.picker.user) input.current?.focus({ preventScroll: true });
+  }, [state.picker.open, state.picker.user]);
+
+  // alt+g from the page (components/page-keys.tsx): open the picker here
+  // when this window is on screen and has a pane to show it in.
+  useEffect(() => {
+    const onPicker = (e: Event) => {
+      if (!flags.current.on || flags.current.narrow) return;
+      e.preventDefault();
+      // The same key closes it again, as in the app.
+      if (flags.current.userPicker) closePicker();
+      else openPicker();
+    };
+    window.addEventListener("kennel:picker", onPicker);
+    return () => window.removeEventListener("kennel:picker", onPicker);
+  }, [openPicker, closePicker]);
+
+  const onPickerKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const list = matchSessions(state.picker.q);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closePicker();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!list.length) return;
+      const d = e.key === "ArrowDown" ? 1 : -1;
+      setPicker({ hi: (state.picker.hi + d + list.length) % list.length });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const s = list[state.picker.hi];
+      if (s) pick(s);
+    }
+  };
+
+  // ---------- porchlight under the tab that waits ----------
+
+  const waiting = defs.find((d) => state.tabs[d.id]?.status === "waiting")?.id ?? null;
+  useLayoutEffect(() => {
+    const el = waiting ? rows.current[waiting] : null;
+    if (!el || !frame.current) return;
+    const r = rel(el);
+    setGlow({ x: r.x + 24, y: r.y + r.h / 2 });
+  }, [waiting, fit, rel]);
+
+  // ---------- scroll-linked settle (lg and up) ----------
+
+  const { scrollY } = useScroll();
+  const settle = useTransform(scrollY, (v) => {
+    const e = 1 - Math.min(1, Math.max(0, v / 280));
+    return `translateY(${(40 * e).toFixed(2)}px) scale(${(1 + 0.04 * e).toFixed(4)})`;
+  });
+  const settleOn = lg && !reduce && fit.mode === "full";
+
+  // ---------- render ----------
+
+  const active = defOf(state.active);
+  const ast = state.tabs[active.id];
+  const awake = defs.filter((d) => state.tabs[d.id]?.status !== "asleep").length;
+  const narrow = fit.mode === "narrow";
+  const groups: { folder: string; tabs: TabDef[] }[] = [
+    { folder: "api", tabs: defs.filter((d) => d.folder === "api") },
+    { folder: "site", tabs: defs.filter((d) => d.folder === "site") },
+    { folder: "", tabs: defs.filter((d) => d.folder === "") },
+  ];
+  let n = 0;
+
+  const rowsEl = groups.map((g) => (
+    <div key={g.folder || "loose"} className={g.folder ? "" : "mt-1"}>
+      {g.folder && (
+        <div className={css.enter} style={{ "--n": n++ } as React.CSSProperties}>
+          <FolderHead name={g.folder} count={g.tabs.length} />
+        </div>
       )}
-      <span className="mt-[5px]">
-        <StatusMark status={tab.status} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span
-          className={`block truncate text-[13px] leading-5 ${
-            tab.status === "asleep" ? "text-muted" : "text-fg"
-          }`}
-        >
-          {tab.name}
-        </span>
-        <span className="flex items-center gap-1 font-mono text-[11px] leading-4 text-subtle">
-          {tab.agent !== "shell" && <GitBranch className="size-3" strokeWidth={1.5} aria-hidden />}
-          <span className="truncate">
-            {tab.agent !== "shell" ? "main " : ""}
-            {tab.path}
-          </span>
-        </span>
-      </span>
-      <span className="flex flex-col items-end gap-0.5 pt-[3px]">
-        <AgentGlyph agent={tab.agent} className="text-subtle" />
-        {tab.status !== "asleep" && (
-          <span className="font-mono text-[10.5px] tabular-nums text-subtle">{tab.mb} MB</span>
-        )}
-      </span>
-    </button>
-  );
-}
-
-function Foot({ icon, label, keys }: { icon: React.ReactNode; label: string; keys: string }) {
-  return (
-    <div className="flex h-8 items-center gap-2 px-2 text-[12.5px] text-muted">
-      <span className="text-subtle">{icon}</span>
-      {label}
-      <span className="ml-auto">
-        <Keys keys={keys} />
-      </span>
-    </div>
-  );
-}
-
-function Terminal({ tab, play }: { tab: Tab; play: boolean }) {
-  const command = resumeCommand(tab);
-  const lines: (Line & { cmd?: boolean })[] = [];
-  if (play && command) lines.push({ k: "dim", t: `${tab.path} $ ${command}`, cmd: true });
-  if (tab.status === "asleep") {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-        <StatusMark status="asleep" />
-        <p className="text-[13px] text-muted">
-          {tab.name} is asleep, using no memory.
-        </p>
-        <p className="text-[12.5px] text-subtle">Click it, or press enter, to wake the same session.</p>
+      <div className="space-y-px">
+        {g.tabs.map((def) => (
+          <Row
+            key={def.id}
+            ref={(el) => {
+              rows.current[def.id] = el;
+            }}
+            def={def}
+            st={state.tabs[def.id]}
+            selected={def.id === state.active}
+            indent={!!g.folder}
+            n={n++}
+            added={def.id === state.extra?.id}
+            onHover={() => {
+              hold();
+              select(def.id);
+            }}
+            onLeave={scheduleResume}
+            onFocus={() => {
+              hold();
+              select(def.id);
+            }}
+            onClick={() => openTab(def)}
+          />
+        ))}
       </div>
-    );
-  }
-  const shown = tab.agent === "shell" ? [{ k: "prompt", t: "" } as Line] : tab.lines;
-  lines.push(...shown);
+    </div>
+  ));
+
+  const sidebar = (
+    <aside
+      className={`flex flex-col bg-app-side ${narrow ? "w-full" : "flex-none border-r border-app-line"}`}
+      style={narrow ? undefined : { width: SIDEBAR }}
+      aria-label="tabs"
+    >
+      <div className={`${css.enter} flex h-11 flex-none items-center gap-2.5 pr-3 pl-4`} style={{ "--n": 0 } as React.CSSProperties}>
+        <span className="font-sans text-[13px] font-semibold tracking-[-0.01em] text-app-fg">kennel</span>
+        <span className="ml-auto font-term text-[11px] tabular-nums text-app-muted">
+          {awake}/{defs.length}
+        </span>
+        <FolderPlus className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
+        <Plus className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
+        <PanelLeft className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
+      </div>
+      <nav className="flex-1 overflow-hidden px-2 pb-2">{rowsEl}</nav>
+      <div className="flex-none space-y-px border-t border-app-line p-2">
+        <Foot icon={<Plus className="size-3.5" strokeWidth={1.5} />} label="new tab" keys="alt+n" />
+        <Foot
+          icon={<Search className="size-3.5" strokeWidth={1.5} />}
+          label="open a session"
+          keys="alt+g"
+          lit={state.keysLit}
+          onClick={narrow ? undefined : () => openPicker()}
+        />
+        <Foot icon={<Settings className="size-3.5" strokeWidth={1.5} />} label="settings" keys="ctrl+," />
+      </div>
+    </aside>
+  );
+
+  const paneEl = !narrow && (
+    <section ref={pane} className="relative flex min-w-0 flex-1 flex-col" aria-label={`${active.name}, the open tab`}>
+      <header className="flex h-11 flex-none items-center gap-2.5 border-b border-app-line px-4 text-[12.5px]">
+        <span className="truncate font-sans text-[13px] font-semibold tracking-[-0.01em] text-app-fg">{active.name}</span>
+        <span className="truncate font-term text-[11.5px] text-app-muted">{active.path}</span>
+        <span className="flex flex-none items-center gap-1.5 font-sans text-app-muted">
+          <Mark status={ast.status} />
+          {statusLabel[ast.status]}
+        </span>
+        {ast.status !== "asleep" && (
+          <span className="flex-none font-term text-[11.5px] tabular-nums text-app-muted">· {ast.mb} MB</span>
+        )}
+      </header>
+      {ast.status === "asleep" ? (
+        <AsleepPane key={`zz-${active.id}`} def={active} />
+      ) : (
+        <Terminal
+          key={active.id}
+          def={active}
+          st={ast}
+          live={on}
+          fresh={ast.resumed && ast.shown === 0}
+          reduce={reduce}
+        />
+      )}
+      <Picker
+        open={state.picker.open}
+        q={state.picker.q}
+        hi={state.picker.hi}
+        user={state.picker.user}
+        inputRef={input}
+        onQuery={(q) => setPicker({ q, hi: 0 })}
+        onKey={onPickerKey}
+        onPick={pick}
+        onBlur={() => state.picker.user && closePicker(false)}
+      />
+    </section>
+  );
+
+  const scaled = fit.mode === "scaled";
+
   return (
-    <div className="flex-1 overflow-hidden px-4 py-3 font-mono text-[12px] leading-[1.7]">
-      {lines.map((l, i) => (
+    <div
+      ref={(el) => {
+        outer.current = el;
+        liveRef.current = el;
+        seenRef.current = el;
+      }}
+      data-window
+      data-live={on ? "on" : "off"}
+      className="relative"
+      style={scaled ? { height: H * fit.k } : undefined}
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse") inside.current.hover = true;
+      }}
+      onPointerLeave={() => {
+        inside.current.hover = false;
+      }}
+      onFocus={() => {
+        inside.current.focus = true;
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) inside.current.focus = false;
+      }}
+    >
+      <motion.div
+        className={narrow || scaled ? "" : "xl:w-[calc(100%+(100vw-100%)/2+56px)]"}
+        style={{ transform: settleOn ? settle : "none", transformOrigin: "50% 100%" }}
+      >
         <div
-          key={i}
-          className={play ? "line-in" : undefined}
-          style={play ? { animationDelay: `${120 + i * 55}ms` } : undefined}
+          style={scaled ? { width: W, transform: `scale(${fit.k})`, transformOrigin: "0 0" } : undefined}
         >
-          <TermLine line={l} path={tab.path} agent={tab.agent} />
+          <div ref={frame} className={`relative isolate ${seen ? css.entered : ""}`}>
+            <div
+              aria-hidden
+              data-on={!!(waiting && glow)}
+              className={`${css.glow} -z-[1]`}
+              style={{
+                transform: glow ? `translate3d(${glow.x}px, ${glow.y}px, 0)` : "translate3d(0, 200px, 0)",
+                opacity: waiting && glow ? 1 : 0,
+              }}
+            />
+            <AppWindow>
+              <div
+                data-dip={dip}
+                className={`${css.content} flex ${narrow ? "" : "h-[560px]"}`}
+              >
+                {sidebar}
+                {paneEl}
+              </div>
+            </AppWindow>
+            {!reduce && <FakePointer {...pointer} />}
+          </div>
         </div>
-      ))}
+      </motion.div>
     </div>
   );
-}
-
-function Caret() {
-  return <span className="caret inline-block h-[1.1em] w-[0.55em] translate-y-[3px] bg-fg/80" />;
-}
-
-function TermLine({ line, path, agent }: { line: Line & { cmd?: boolean }; path: string; agent: Agent }) {
-  switch (line.k) {
-    case "you":
-      return (
-        <p className="mb-1 truncate rounded bg-raised/70 px-2 text-fg">
-          <span className="text-subtle">&gt; </span>
-          {line.t}
-        </p>
-      );
-    case "agent":
-      return (
-        <p className="truncate text-fg">
-          <span className="text-fg">⏺ </span>
-          {line.t}
-        </p>
-      );
-    case "tool":
-      return (
-        <p className="truncate text-fg">
-          <span className="text-ok">⏺ </span>
-          <span className="font-semibold">{line.t.split("(")[0]}</span>
-          <span className="text-muted">({line.t.split("(")[1]}</span>
-        </p>
-      );
-    case "out":
-      return <p className="truncate pl-4 text-muted">⎿ {line.t}</p>;
-    case "dim":
-      return <p className={`truncate ${line.cmd ? "mb-2 text-subtle" : "text-accent"}`}>{line.t}</p>;
-    case "prompt":
-      // Each program's own input: claude and codex draw a box to type in,
-      // a shell its prompt.
-      if (agent === "shell")
-        return (
-          <p className="mt-1 text-fg">
-            <span className="text-blue">{path}</span> <span className="text-subtle">$</span> <Caret />
-          </p>
-        );
-      return (
-        <div className="mt-3 rounded-md border border-line-strong px-3 py-1.5 text-fg">
-          <span className="text-subtle">{agent === "claude" ? ">" : "›"}</span> <Caret />
-        </div>
-      );
-  }
 }

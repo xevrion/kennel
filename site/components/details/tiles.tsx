@@ -1,0 +1,362 @@
+"use client";
+
+import { Bot, Cpu, Folder, GitBranch, Star, Terminal } from "lucide-react";
+import { useState } from "react";
+import { Keys } from "@/components/ui/keys";
+import { AgentGlyph } from "@/components/ui/marks";
+import { useSeen } from "@/lib/use-visible";
+import "./tiles.css";
+
+const s = {
+  tile: "kt-tile",
+  crop: "kt-crop",
+  arc: "kt-arc",
+  cell: "kt-cell",
+  cellOn: "kt-cell-on",
+  cellPart: "kt-cell-part",
+  typed: "kt-typed",
+  word: "kt-word",
+  ch: "kt-ch",
+  caret: "kt-caret",
+  after: "kt-after",
+  arrive: "kt-arrive",
+  slide: "kt-slide",
+  pop: "kt-pop",
+  preset: "kt-preset",
+  presetBox: "kt-preset-box",
+  path: "kt-path",
+  pointer: "kt-pointer",
+  swatch: "kt-swatch",
+};
+
+// 07 Small things: eight tiles, each a crop of the app with one live bit.
+// The crops are drawn in the app's own colors and terminal font (--app-*,
+// font-term), like every drawing of the app on the page. Nothing moves at
+// rest: hovering a tile plays its bit, and "continue" types once on view.
+
+const ICON = { className: "size-3 flex-none", strokeWidth: 1.5, absoluteStrokeWidth: true, "aria-hidden": true } as const;
+
+// The app's working mark, still until the tile is hovered.
+function Arc({ size = 10 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 10 10" className={`${s.arc} flex-none text-lamp`} style={{ width: size, height: size }} fill="none" aria-hidden>
+      <path d="M5 .75A4.25 4.25 0 1 1 .75 5" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+    </svg>
+  );
+}
+function Ring() {
+  return <span aria-hidden className="size-2 flex-none rounded-full border-[1.5px] border-app-muted/70" />;
+}
+
+// ---------- the crops ----------
+
+function Limits() {
+  const lit = 8; // 42% of 20 cells, rounded down; the 9th shows the rest
+  return (
+    <div className="px-4">
+      <p className="flex items-center justify-between text-app-muted">
+        plan limits
+        <Keys keys="alt+l" />
+      </p>
+      <p className="mt-2 flex items-baseline gap-2">
+        <span className="text-app-fg">claude</span>
+        <span className="text-app-muted">5h · 42% · resets 14:00</span>
+      </p>
+      <div className="mt-2 flex gap-[3px]" aria-hidden>
+        {Array.from({ length: 20 }, (_, i) => (
+          <span
+            key={i}
+            className={`${s.cell} ${i < lit ? s.cellOn : i === lit ? s.cellPart : ""}`}
+            style={{ "--i": i } as React.CSSProperties}
+          />
+        ))}
+      </div>
+      <p className="mt-2 text-app-muted/70">codex · week · 18%</p>
+    </div>
+  );
+}
+
+function Continue({ run }: { run: number }) {
+  const word = "continue";
+  return (
+    <div className="px-4">
+      <p className="flex items-center gap-2 text-app-muted">
+        <span className="rounded-[4px] bg-app-side px-1.5 shadow-[inset_0_0_0_1px_var(--app-line)]">continue at 02:00</span>
+      </p>
+      <p className="mt-2 text-app-muted">usage limit reached · resets 02:00</p>
+      <div key={run} className={run ? s.typed : ""}>
+        <p className="mt-1 flex">
+          <span className="w-[2ch] text-app-muted">&gt;</span>
+          <span className={`relative ${s.word}`}>
+            {[...word].map((c, i) => (
+              <span key={i} className={s.ch} style={{ "--i": i } as React.CSSProperties}>
+                {c}
+              </span>
+            ))}
+            <span aria-hidden className={s.caret} />
+          </span>
+        </p>
+        <p className={`mt-1 flex items-center gap-2 text-app-muted ${s.after}`}>
+          <Arc />
+          working · 02:00
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Queue() {
+  return (
+    <div className="px-2.5">
+      <p className="flex items-center gap-2 px-2.5 pb-1.5 text-app-muted">
+        <Folder {...ICON} />
+        api
+        <span className="ml-auto">
+          <Keys keys="alt+a" />
+        </span>
+      </p>
+      <div className="rounded-[7px] bg-white/[0.045] px-2.5 py-1">
+        <p className="flex items-center gap-2">
+          <Arc />
+          <span className="text-app-fg">fix login 500</span>
+        </p>
+        <p className="pl-[18px] text-app-muted">main ~/Coding/api</p>
+      </div>
+      <div className={`mx-2.5 mt-1.5 flex items-center gap-2 rounded-[6px] bg-app-side px-2 py-1 shadow-[inset_0_0_0_1px_var(--app-line)] ${s.arrive}`}>
+        <span className="text-app-muted">queued</span>
+        <span className="truncate text-app-fg">then add a test for the + case</span>
+      </div>
+    </div>
+  );
+}
+
+function Branches() {
+  return (
+    <div className="px-2.5">
+      <div className="px-2.5 py-1">
+        <p className="flex items-center gap-2">
+          <Ring />
+          <span className="text-app-fg">rate limiter</span>
+        </p>
+        <p className="mt-0.5 flex items-center gap-1.5 pl-4 text-app-muted">
+          <span className="inline-flex items-center gap-1 rounded-[4px] bg-app-side px-1.5 text-app-fg shadow-[inset_0_0_0_1px_var(--app-line)]">
+            <GitBranch {...ICON} />
+            main
+          </span>
+          ~/Coding/api
+        </p>
+      </div>
+      <div className={`mt-1 rounded-[7px] bg-white/[0.045] px-2.5 py-1 ${s.slide}`}>
+        <p className="flex items-center gap-2">
+          <Arc />
+          <span className="text-app-fg">fix login</span>
+          <span className="ml-auto text-app-muted">worktree</span>
+        </p>
+        <p className="mt-0.5 flex min-w-0 items-center gap-1.5 pl-4 text-app-muted">
+          <GitBranch {...ICON} />
+          <span className="flex-none">fix/login</span>
+          <span className="truncate">~/Coding/api.worktrees/fix-login</span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Accounts() {
+  const folder = (name: string, env: string, tab: string, agent: "claude" | "codex", pop?: boolean) => (
+    <div className="relative">
+      <p className="flex items-center gap-2 px-2.5 py-0.5">
+        <Folder {...ICON} className="size-3 flex-none text-app-muted" />
+        <span className="text-app-fg">{name}</span>
+        <span className="ml-auto rounded-[4px] bg-app-side px-1.5 text-app-muted shadow-[inset_0_0_0_1px_var(--app-line)]">{env}</span>
+      </p>
+      <p className="flex items-center gap-2 py-0.5 pr-2.5 pl-[30px] text-app-muted">
+        <Ring />
+        <span>{tab}</span>
+        <span className="ml-auto text-app-muted">
+          <AgentGlyph agent={agent} className="size-3" />
+        </span>
+      </p>
+      {pop && (
+        <div
+          className={`absolute top-[22px] right-1.5 z-10 rounded-[6px] bg-app-side px-2 py-1 text-[10.5px] text-app-fg shadow-[0_0_0_1px_rgb(236_236_239/0.14),0_8px_20px_-6px_rgb(0_0_0/0.7)] ${s.pop}`}
+        >
+          CLAUDE_CONFIG_DIR=~/.claude-work
+        </div>
+      )}
+    </div>
+  );
+  return (
+    <div className="space-y-1.5 px-2">
+      {folder("acme", "work", "billing api", "claude", true)}
+      {folder("side", "personal", "blog", "codex")}
+    </div>
+  );
+}
+
+const PRESETS: { name: string; mark: React.ReactNode }[] = [
+  { name: "claude", mark: <AgentGlyph agent="claude" className="size-3" /> },
+  { name: "codex", mark: <AgentGlyph agent="codex" className="size-3" /> },
+  { name: "gemini", mark: <Star {...ICON} /> },
+  { name: "cursor", mark: <Cpu {...ICON} /> },
+  { name: "aider", mark: <Terminal {...ICON} /> },
+  { name: "pi", mark: <span className="font-sans text-[12px] leading-none">π</span> },
+  { name: "opencode", mark: <Bot {...ICON} /> },
+  { name: "shell", mark: <AgentGlyph agent="shell" className="size-3" /> },
+];
+
+function Presets() {
+  return (
+    <div className="grid grid-cols-4 gap-x-1.5 gap-y-2 px-3" aria-hidden>
+      {PRESETS.map((p, i) => (
+        <div key={p.name} className={`${s.preset} flex flex-col items-center gap-1`} style={{ "--i": i } as React.CSSProperties}>
+          <span className={`${s.presetBox} flex size-7 items-center justify-center rounded-[6px]`}>{p.mark}</span>
+          <span className="max-w-full truncate text-[10px] leading-none">{p.name}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Code() {
+  return (
+    <div className="px-4">
+      <p className="flex items-center gap-2">
+        <span className="size-[7px] flex-none rounded-full bg-pilot" />
+        <span className="text-app-fg">The email is decoded twice, in</span>
+      </p>
+      <p className="pl-[15px] text-app-fg">
+        <span className="relative inline-block">
+          <span className={`${s.path} text-app-muted`}>src/main.rs:42</span>
+          {/* A mouse pointer, drawn: it glides onto the path on hover. */}
+          <svg viewBox="0 0 12 16" className={`${s.pointer} absolute top-[11px] left-[62%] h-4 w-3`} aria-hidden>
+            <path
+              d="M1 1v12.2l3.1-2.9 2.1 4.6 2-.9-2.1-4.5H10L1 1Z"
+              fill="var(--app-fg)"
+              stroke="var(--app-bg)"
+              strokeWidth="1"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+        .
+      </p>
+      <p className="pl-[15px] text-app-fg">Fixed it, and added a test.</p>
+      <p className="mt-2 flex text-app-muted">
+        <span className="w-[2ch]">&gt;</span>
+      </p>
+    </div>
+  );
+}
+
+// A few of the app's 31 themes, as tiny windows: sidebar, accent dot,
+// text lines. These colors stay inside the crop.
+const SWATCHES = [
+  { bg: "#16161a", side: "#121215", fg: "#ececef", accent: "#ffa21a" },
+  { bg: "#282828", side: "#1d2021", fg: "#ebdbb2", accent: "#fe8019" },
+  { bg: "#2e3440", side: "#3b4252", fg: "#d8dee9", accent: "#88c0d0" },
+  { bg: "#2d353b", side: "#232a2e", fg: "#d3c6aa", accent: "#a7c080" },
+  { bg: "#fdf6e3", side: "#eee8d5", fg: "#586e75", accent: "#268bd2" },
+  { bg: "#ffffff", side: "#f6f8fa", fg: "#1f2328", accent: "#0969da" },
+];
+
+function Themes() {
+  return (
+    <div className="grid grid-cols-3 gap-2 px-4" aria-hidden>
+      {SWATCHES.map((t, i) => (
+        <div
+          key={i}
+          className={`${s.swatch} flex h-[40px] overflow-hidden rounded-[5px] shadow-[0_0_0_1px_rgb(255_255_255/0.08),0_4px_10px_-4px_rgb(0_0_0/0.6)]`}
+          style={{ background: t.bg, "--i": i } as React.CSSProperties}
+        >
+          <span className="flex w-[34%] flex-col gap-[3px] px-[5px] pt-[6px]" style={{ background: t.side }}>
+            <span className="size-[5px] rounded-full" style={{ background: t.accent }} />
+            <span className="h-[2px] w-full rounded-full opacity-40" style={{ background: t.fg }} />
+            <span className="h-[2px] w-3/4 rounded-full opacity-25" style={{ background: t.fg }} />
+          </span>
+          <span className="flex flex-1 flex-col gap-[4px] px-[6px] pt-[7px]">
+            <span className="h-[2px] w-4/5 rounded-full opacity-70" style={{ background: t.fg }} />
+            <span className="h-[2px] w-3/5 rounded-full opacity-40" style={{ background: t.fg }} />
+            <span className="h-[2px] w-2/3 rounded-full opacity-40" style={{ background: t.fg }} />
+            <span className="h-[2px] w-1/3 rounded-full" style={{ background: t.accent }} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------- the grid ----------
+
+type Item = { title: string; text: React.ReactNode; keys?: string; crop: (run: number) => React.ReactNode };
+
+const ITEMS: Item[] = [
+  { title: "Plan limits in view", text: "Your Claude and Codex limits, and when they reset.", keys: "alt+l", crop: () => <Limits /> },
+  {
+    title: "Keeps going overnight",
+    text: "Hit a limit at 2am? kennel types “continue” the minute it resets.",
+    crop: (run) => <Continue run={run} />,
+  },
+  {
+    title: "Queue the next message",
+    text: "Type it while the agent works; it goes in when the turn ends.",
+    keys: "alt+a",
+    crop: () => <Queue />,
+  },
+  { title: "Branches and worktrees", text: "Every row shows its branch. Start a tab in a fresh worktree.", crop: () => <Branches /> },
+  {
+    title: "Two accounts, side by side",
+    text: "Folders carry their own environment: work in one, personal in another.",
+    crop: () => <Accounts />,
+  },
+  {
+    title: "Any agent CLI",
+    text: "Presets for opencode, gemini, aider, cursor, copilot, qwen and more.",
+    crop: () => <Presets />,
+  },
+  {
+    title: "A terminal that knows code",
+    text: (
+      <>
+        Click <span className="t-code text-chalk/90">src/main.rs:42</span> to open your editor there. Hover an image to see it.
+      </>
+    ),
+    crop: () => <Code />,
+  },
+  { title: "31 themes", text: "Every one checked for contrast, light and dark.", crop: () => <Themes /> },
+];
+
+function Tile({ item, index }: { item: Item; index: number }) {
+  // Only the "continue" crop needs to know: it types once on view, and
+  // again each time the pointer comes onto the tile.
+  const types = index === 1;
+  const [ref, seen] = useSeen<HTMLDivElement>("0px 0px -15% 0px");
+  const [hovers, setHovers] = useState(0);
+  const run = types && seen ? 1 + hovers : 0;
+  return (
+    <div
+      ref={ref}
+      className={s.tile}
+      onPointerEnter={types ? (e) => e.pointerType === "mouse" && seen && setHovers((n) => n + 1) : undefined}
+    >
+      <div className={s.crop} aria-hidden>
+        {item.crop(run)}
+      </div>
+      <h3 className="t-title mt-4 flex items-center gap-2 text-[16px] text-chalk">{item.title}</h3>
+      <p className="t-small mt-1 max-w-[40ch] text-ash">
+        {item.text}
+        {item.keys && <span className="sr-only"> Key: {item.keys}.</span>}
+      </p>
+    </div>
+  );
+}
+
+export function Tiles() {
+  return (
+    <div className="mt-14 grid grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-2 lg:grid-cols-4 lg:gap-y-12">
+      {ITEMS.map((item, i) => (
+        <Tile key={item.title} item={item} index={i} />
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,50 @@
+/* An odometer: each character is a window one line tall over a strip of
+   digits. Before it is seen the strip waits below the window; on first view
+   it rolls up to its digit (600ms wake), one column after another.
+   Plain CSS with ko- names. */
+
+.ko-col {
+  display: inline-block;
+  height: 1em;
+  overflow: hidden;
+  vertical-align: top;
+}
+.ko-strip {
+  display: block;
+  transform: translateY(1em);
+}
+.ko-strip > span {
+  display: block;
+  height: 1em;
+}
+.ko-on .ko-strip {
+  transform: translateY(calc(var(--to) * -1em));
+  transition: transform 600ms var(--ease-wake);
+  transition-delay: var(--d);
+}
+
+.ko-unit {
+  opacity: 0;
+}
+.ko-on .ko-unit {
+  opacity: 1;
+  transition: opacity 400ms ease;
+  transition-delay: var(--d);
+}
+
+/* Reduced motion: the digits are in place and fade in instead. */
+@media (prefers-reduced-motion: reduce) {
+  .ko-strip,
+  .ko-on .ko-strip {
+    transform: translateY(calc(var(--to) * -1em));
+    transition: none;
+  }
+  .ko-col {
+    opacity: 0;
+  }
+  .ko-on .ko-col {
+    opacity: 1;
+    transition: opacity 400ms ease;
+    transition-delay: var(--d);
+  }
+}

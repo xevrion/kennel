@@ -1,0 +1,60 @@
+/* The key sheet (components/page-keys.tsx). Global, so every class is
+   prefixed kk-. It opens in 180 ms and closes faster, in 140 ms. */
+
+.kk-sheet {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  opacity: 0;
+  transform: scale(0.97);
+  transition:
+    opacity 140ms var(--ease-ui),
+    transform 140ms var(--ease-ui),
+    overlay 140ms allow-discrete,
+    display 140ms allow-discrete;
+}
+.kk-sheet[open] {
+  opacity: 1;
+  transform: none;
+  transition-duration: 180ms;
+}
+@starting-style {
+  .kk-sheet[open] {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+.kk-sheet::backdrop {
+  background: rgb(12 12 13 / 0);
+  transition:
+    background-color 140ms ease,
+    overlay 140ms allow-discrete,
+    display 140ms allow-discrete;
+}
+.kk-sheet[open]::backdrop {
+  background: rgb(12 12 13 / 0.62);
+  transition-duration: 180ms;
+}
+@starting-style {
+  .kk-sheet[open]::backdrop {
+    background: rgb(12 12 13 / 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kk-sheet,
+  .kk-sheet[open] {
+    transform: none;
+  }
+  @starting-style {
+    .kk-sheet[open] {
+      transform: none;
+    }
+  }
+}

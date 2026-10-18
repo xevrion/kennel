@@ -1,94 +1,131 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { animate } from "motion/react";
-import { Keys } from "./marks";
+import { KeyButton } from "@/components/restart/key-button";
+import { useShown } from "@/components/restart/use-shown";
+import { useTimeline } from "@/components/restart/use-timeline";
+import "@/components/sleep/house.css";
+import { StatusMark } from "@/components/ui/marks";
+import { usePrefersReducedMotion } from "@/lib/use-visible";
+import { centerOf, wall } from "@/lib/wall";
+
+// 04 Sleep: the kennel at night, the brand's one picture. Sixteen tabs, one
+// window each. Lamplight where a tab is awake, a porch light where one waits
+// on you, dark where a tab sleeps with its memory given back. "put idle tabs
+// to sleep" (alt+shift+z, here and in the app) puts the idle ones out one
+// by one; the ones working or waiting stay lit. Click any window to wake or
+// sleep just that tab.
 
 type Light = "working" | "waiting" | "idle" | "asleep";
 type Win = { name: string; light: Light; mb: number };
 
-const NAMES = [
-  "fix login 500", "rate limiter", "hero copy", "dark mode", "release notes", "move auth",
-  "dotfiles", "csv import", "docs search", "ws leak", "pricing typo", "presence dots",
-  "og images", "passkeys", "flaky upload", "cold start",
+// Memory per tab is an example for the drawing, not a measurement.
+const START: Win[] = [
+  { name: "fix login 500", light: "working", mb: 344 },
+  { name: "rate limiter", light: "idle", mb: 262 },
+  { name: "hero copy", light: "idle", mb: 236 },
+  { name: "dark mode", light: "asleep", mb: 248 },
+  { name: "release notes", light: "idle", mb: 228 },
+  { name: "move auth", light: "asleep", mb: 254 },
+  { name: "ws leak", light: "waiting", mb: 301 },
+  { name: "csv import", light: "idle", mb: 219 },
+  { name: "docs search", light: "asleep", mb: 233 },
+  { name: "dotfiles", light: "idle", mb: 42 },
+  { name: "pricing typo", light: "idle", mb: 241 },
+  { name: "presence dots", light: "asleep", mb: 226 },
+  { name: "og images", light: "idle", mb: 238 },
+  { name: "passkeys", light: "working", mb: 318 },
+  { name: "flaky upload", light: "idle", mb: 247 },
+  { name: "cold start", light: "asleep", mb: 229 },
 ];
-const START: Light[] = [
-  "working", "idle", "waiting", "idle", "idle", "asleep",
-  "idle", "idle", "asleep", "working", "idle", "asleep",
-  "idle", "asleep", "idle", "idle",
-];
-const WINDOWS: Win[] = NAMES.map((name, i) => ({
-  name,
-  light: START[i],
-  mb: START[i] === "asleep" ? 0 : 240 + ((i * 37) % 90),
-}));
+// The order the idle lights go out in: scattered, the way you'd watch a
+// house go to bed, not row by row.
+const OUT_ORDER = [7, 1, 12, 4, 10, 2, 14, 9];
 
-// Six windows a floor, three floors, with the door where the middle two of
-// the ground floor would be.
-const CELL_W = 40;
-const CELL_H = 32;
-const GAP_X = 12;
-const ROWS_Y = [166, 218, 270];
-const cells = ROWS_Y.flatMap((y, row) =>
-  Array.from({ length: 6 }, (_, col) => ({ x: 70 + col * (CELL_W + GAP_X), y, row, col })),
-).filter((c) => !(c.row === 2 && (c.col === 2 || c.col === 3)));
+const SAID: Record<Light, string> = {
+  working: "working · stays awake",
+  waiting: "waiting on you · stays awake",
+  idle: "asleep · memory back",
+  asleep: "resumed · same session",
+};
+const LABEL: Record<Light, string> = {
+  working: "working",
+  waiting: "waiting on you",
+  idle: "awake, idle",
+  asleep: "asleep",
+};
 
-function fill(light: Light) {
-  switch (light) {
-    case "working":
-      return "var(--color-working)";
-    case "waiting":
-      return "var(--color-warn)";
-    case "idle":
-      return "color-mix(in oklab, var(--color-accent) 55%, var(--color-mantle))";
-    case "asleep":
-      return "var(--color-page)";
-  }
-}
+const awake = (w: Win) => w.light !== "asleep";
+const memory = (ws: Win[]) => ws.reduce((n, w) => n + (awake(w) ? w.mb : 0), 0);
+const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
 export function NightDemo() {
-  const [wins, setWins] = useState(WINDOWS);
-  const [shown, setShown] = useState(() => WINDOWS.reduce((n, w) => n + w.mb, 0));
-  const timers = useRef<number[]>([]);
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const reduce = usePrefersReducedMotion();
+  const tl = useTimeline();
+  const noteTl = useTimeline();
+  const [wins, setWins] = useState(START);
+  const [note, setNote] = useState<{ i: number; text: string } | null>(null);
+  const [said, setSaid] = useState<"hint" | "why">("hint");
+  const target = useRef<Win[] | null>(null);
+  const house = useRef<HTMLDivElement>(null);
+  const mbEl = useRef<HTMLSpanElement>(null);
+  const shownMb = useRef(memory(START));
 
-  const total = wins.reduce((n, w) => n + w.mb, 0);
-  const toggleRef = useRef<() => void>(() => {});
+  // A sequence that is still playing when the house leaves the screen ends
+  // at once, so no timer runs out of sight.
+  const finish = useCallback(() => {
+    if (!target.current) return;
+    tl.clear();
+    setWins(target.current);
+    target.current = null;
+  }, [tl]);
+
+  const [ref, shown] = useShown<HTMLDivElement>((on) => {
+    if (!on) finish();
+  });
+
+  const idleAwake = wins.some((w, i) => w.light === "idle" && START[i].light === "idle");
+  const mode: "sleep" | "wake" = idleAwake ? "sleep" : "wake";
+
+  // What the windows are (or are about to be, mid-sequence), for handlers.
+  const winsRef = useRef(wins);
   useEffect(() => {
-    const controls = animate(shown, total, {
-      duration: 0.7,
-      ease: [0.23, 1, 0.32, 1],
-      onUpdate: (v) => setShown(Math.round(v)),
-    });
-    return () => controls.stop();
-    // Only a new total starts a count; `shown` is where it counts from.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [total]);
+    winsRef.current = wins;
+  });
+  const current = () => target.current ?? winsRef.current;
 
-  const idle = wins.some((w) => w.light === "idle");
-  const lit = wins.filter((w) => w.light !== "asleep").length;
-
-  const toggle = () => {
-    timers.current.forEach(clearTimeout);
-    timers.current = [];
-    if (idle) {
-      // One window after another, the way you'd watch lights go out.
-      let n = 0;
-      wins.forEach((w, i) => {
-        if (w.light !== "idle") return;
-        timers.current.push(
-          window.setTimeout(
-            () => setWins((ws) => ws.map((x, j) => (j === i ? { ...x, light: "asleep", mb: 0 } : x))),
-            n++ * 70,
-          ),
-        );
-      });
-    } else {
-      setWins(WINDOWS);
+  const toggle = useCallback(() => {
+    const now = target.current ?? winsRef.current;
+    finish();
+    noteTl.clear();
+    setNote(null);
+    const sleeping = now.some((w, i) => w.light === "idle" && START[i].light === "idle");
+    const order = sleeping ? OUT_ORDER : [...OUT_ORDER].reverse();
+    const next = now.map((w, i) =>
+      START[i].light !== "idle" ? w : { ...w, light: (sleeping ? "asleep" : "idle") as Light },
+    );
+    const moving = order.filter((i) => now[i].light !== next[i].light);
+    setSaid(sleeping ? "why" : "hint");
+    if (sleeping) wall({ type: "sleep" });
+    else if (house.current) wall({ type: "burst", ...centerOf(house.current), count: 12 });
+    if (reduce) {
+      setWins(next);
+      return;
     }
-  };
+    // One window after another: 70 ms apart going out, 40 ms coming on.
+    const step = sleeping ? 70 : 40;
+    target.current = next;
+    moving.forEach((i, n) =>
+      tl.at(n * step, () => setWins((ws) => ws.map((w, j) => (j === i ? next[i] : w)))),
+    );
+    tl.at(moving.length * step, () => {
+      target.current = null;
+    });
+  }, [finish, noteTl, reduce, tl]);
 
-  // alt+shift+z anywhere on the page, as in the app.
+  // alt+shift+z anywhere on the page (components/page-keys.tsx) sends this.
+  const toggleRef = useRef(toggle);
   useEffect(() => {
     toggleRef.current = toggle;
   });
@@ -98,72 +135,147 @@ export function NightDemo() {
     return () => window.removeEventListener("kennel:sleep", run);
   }, []);
 
-  return (
-    <div className="mx-auto w-full max-w-[520px]">
-      <svg viewBox="0 0 440 340" className="w-full" role="img" aria-label={`a kennel with ${wins.length} tabs, ${lit} awake`}>
-        <rect x="50" y="140" width="340" height="192" rx="6" fill="var(--color-mantle)" stroke="var(--color-line-strong)" strokeWidth="1.5" />
-        <path d="M14 158 L220 22 L426 158" fill="var(--color-base)" stroke="var(--color-muted)" strokeWidth="9" strokeLinejoin="round" strokeLinecap="round" />
-        <text x="220" y="122" textAnchor="middle" fontFamily="var(--font-mono)" fontSize="13" fill="var(--color-subtle)">
-          kennel
-        </text>
-        {cells.map((c, i) => {
-          const w = wins[i];
-          return (
-            <rect
-              key={w.name}
-              x={c.x}
-              y={c.y}
-              width={CELL_W}
-              height={CELL_H}
-              rx="4"
-              className={w.light === "working" ? "flicker" : undefined}
-              style={{
-                fill: fill(w.light),
-                stroke: w.light === "asleep" ? "var(--color-line-strong)" : "transparent",
-                transition: "fill 420ms cubic-bezier(0.23,1,0.32,1), stroke 420ms ease",
-              }}
-            >
-              <title>{`${w.name}: ${w.light === "idle" ? "awake, idle" : w.light}${w.mb ? `, ${w.mb} MB` : ""}`}</title>
-            </rect>
-          );
-        })}
-        <path d="M174 332 V304 A46 46 0 0 1 266 304 V332 Z" fill="var(--color-page)" stroke="var(--color-line-strong)" strokeWidth="1.5" />
-        <line x1="0" y1="332.5" x2="440" y2="332.5" stroke="var(--color-line-strong)" strokeWidth="1.5" />
-      </svg>
+  const press = (i: number) => {
+    const w = current()[i];
+    finish();
+    if (w.light === "asleep" || w.light === "idle") {
+      const light: Light = w.light === "asleep" ? "idle" : "asleep";
+      setWins((ws) => ws.map((x, j) => (j === i ? { ...x, light } : x)));
+    }
+    setNote({ i, text: SAID[w.light] });
+    noteTl.clear();
+    noteTl.at(1600, () => setNote(null));
+  };
 
-      <div className="mt-6 flex items-center gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="font-mono text-[28px] leading-none font-medium tracking-[-0.03em] tabular-nums">
-            {(shown / 1000).toFixed(2)} GB
-          </p>
-          <p className="mt-1.5 text-[12.5px] text-subtle" aria-live="polite">
-            {lit} of {wins.length} awake
-            {idle ? "" : ". The ones working or waiting on you stay up."}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={toggle}
-          className="press flex h-9 flex-none items-center gap-2 rounded-lg bg-raised px-3 text-[13px] text-fg shadow-[0_0_0_1px_var(--color-line-strong)] hover:bg-raised-hover"
+  // The memory readout counts to each new total, picking up from wherever
+  // it is, so a run of lights going out reads as one smooth count down.
+  const total = memory(wins);
+  useEffect(() => {
+    const el = mbEl.current;
+    if (!el) return;
+    if (reduce) {
+      shownMb.current = total;
+      el.textContent = fmt(total);
+      return;
+    }
+    const c = animate(shownMb.current, total, {
+      duration: total < shownMb.current ? 0.9 : 0.5,
+      ease: total < shownMb.current ? [0.45, 0, 0.25, 1] : [0.22, 1, 0.36, 1],
+      onUpdate: (v) => {
+        shownMb.current = v;
+        el.textContent = fmt(v);
+      },
+    });
+    return () => c.stop();
+  }, [total, reduce]);
+
+  const count = wins.filter(awake).length;
+
+  // The house is one stop for the tab key; the arrow keys move between its
+  // windows (home and end jump to the first and last).
+  const [focusAt, setFocusAt] = useState(0);
+  const grid = useRef<HTMLDivElement>(null);
+  const onGridKey = (e: React.KeyboardEvent) => {
+    const step: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 4, ArrowUp: -4 };
+    let next = focusAt;
+    if (e.key in step) next = focusAt + step[e.key];
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = wins.length - 1;
+    else return;
+    e.preventDefault();
+    if (next < 0 || next >= wins.length) return;
+    setFocusAt(next);
+    grid.current?.querySelectorAll<HTMLButtonElement>("button")[next]?.focus();
+  };
+
+  return (
+    <div ref={ref} data-live={shown ? "on" : "off"} className="mx-auto w-full max-w-[460px]">
+      <div ref={house} className="house">
+        <svg viewBox="0 0 400 92" className="house-roof" aria-hidden>
+          <path
+            d="M26 90 L200 12 L374 90"
+            fill="none"
+            stroke="rgb(237 236 231 / 0.25)"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <div
+          ref={grid}
+          className="house-grid"
+          role="group"
+          aria-label={`kennel with ${wins.length} tabs, ${count} awake. Arrow keys move between them.`}
+          onKeyDown={onGridKey}
         >
-          {idle ? "sleep idle tabs" : "wake them all"}
-          {idle && (
-            <span className="hidden sm:inline-flex">
-              <Keys keys="alt+shift+z" />
-            </span>
-          )}
-        </button>
+          {wins.map((w, i) => (
+            <button
+              key={w.name}
+              type="button"
+              tabIndex={i === focusAt ? 0 : -1}
+              onFocus={() => setFocusAt(i)}
+              className="house-win"
+              data-light={w.light}
+              data-note={note?.i === i}
+              aria-label={`${w.name}, ${LABEL[w.light]}`}
+              onClick={() => press(i)}
+            >
+              {w.light === "waiting" && <span aria-hidden className="house-glow" />}
+              <span aria-hidden className="house-lit">
+                {w.light === "working" && (
+                  <svg viewBox="0 0 10 10" fill="none" className="house-arc spin">
+                    <path d="M5 .75A4.25 4.25 0 1 1 .75 5" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+                  </svg>
+                )}
+              </span>
+              {w.light === "waiting" && (
+                <span aria-hidden className="house-wait">
+                  <StatusMark status="waiting" size="lg" label={false} halo />
+                </span>
+              )}
+              <span aria-hidden className="house-name t-label">
+                {note?.i === i ? note.text : w.name}
+              </span>
+            </button>
+          ))}
+        </div>
+        <div aria-hidden className="house-ground" />
       </div>
-      <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-[12px] text-subtle">
-        {(["working", "waiting", "idle", "asleep"] as Light[]).map((l) => (
-          <span key={l} className="inline-flex items-center gap-2">
-            <span
-              className="size-2.5 rounded-[3px]"
-              style={{ background: fill(l), boxShadow: l === "asleep" ? "inset 0 0 0 1px var(--color-line-strong)" : undefined }}
-            />
-            {l === "waiting" ? "waiting on you" : l === "idle" ? "awake, idle" : l}
+
+      <div className="mt-7 flex items-end justify-between gap-6">
+        <p className="flex items-baseline gap-2">
+          <span className="t-data text-[32px] text-chalk">{count}</span>
+          <span className="t-label text-smoke">awake</span>
+        </p>
+        <p className="flex items-baseline gap-2">
+          <span ref={mbEl} className="t-data text-[32px] text-chalk">
+            {fmt(memory(START))}
           </span>
-        ))}
+          <span className="t-label text-smoke">MB</span>
+        </p>
+      </div>
+      <p className="t-label mt-2 text-right text-smoke">example memory per tab, not a measurement</p>
+
+      <div className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <KeyButton
+          labels={["put idle tabs to sleep", "wake them again"]}
+          showing={mode === "sleep" ? 0 : 1}
+          keys="alt+shift+z"
+          onClick={toggle}
+        />
+        <span className="t-small grid text-smoke" aria-live="polite">
+          {(["hint", "why"] as const).map((k) => (
+            <span
+              key={k}
+              aria-hidden={k !== said}
+              className="[grid-area:1/1] transition-opacity duration-200 ease-(--ease-ui)"
+              style={k === said ? undefined : { opacity: 0 }}
+            >
+              {k === "hint" ? "or click a window to wake or sleep one tab" : "never while its agent works or waits on you"}
+            </span>
+          ))}
+        </span>
       </div>
     </div>
   );

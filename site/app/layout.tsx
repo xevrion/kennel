@@ -1,29 +1,35 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Instrument_Sans, JetBrains_Mono } from "next/font/google";
-import { THEMES } from "@/lib/themes";
-import { THEME_KEY } from "@/lib/apply-theme";
+import { Funnel_Display, Funnel_Sans, JetBrains_Mono, Martian_Mono } from "next/font/google";
 import "./globals.css";
 
-// Headlines in a grotesque with some character, text in a quiet sans, and
-// code in JetBrains Mono, the font kennel's own terminal uses.
-const display = Bricolage_Grotesque({
-  variable: "--font-bricolage",
-  subsets: ["latin"],
-  axes: ["opsz", "wdth"],
-});
-
-const sans = Instrument_Sans({
-  variable: "--font-text",
+// kennel's type (BRAND.md, "Type"): Funnel Display for headlines, Funnel
+// Sans for reading, Martian Mono for labels, keys and numbers, and
+// JetBrains Mono only inside drawings of the app, because the app's
+// terminal uses it.
+const display = Funnel_Display({
+  variable: "--font-funnel-display",
   subsets: ["latin"],
 });
 
-const mono = JetBrains_Mono({
-  variable: "--font-code",
+const sans = Funnel_Sans({
+  variable: "--font-funnel-sans",
   subsets: ["latin"],
+});
+
+const mono = Martian_Mono({
+  variable: "--font-martian",
+  subsets: ["latin"],
+  axes: ["wdth"],
+});
+
+const term = JetBrains_Mono({
+  variable: "--font-jetbrains",
+  subsets: ["latin"],
+  preload: false,
 });
 
 const description =
-  "Every Claude Code and Codex session in one native window. Close it, reboot, crash: every tab comes back and resumes its exact session. Free and open source.";
+  "Every Claude Code and Codex session in one native window. Close it, reboot or crash: every tab comes back and resumes its exact session. Free and open source.";
 
 export const metadata: Metadata = {
   title: "kennel: your agents, exactly where you left them",
@@ -37,27 +43,22 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#121215",
+  themeColor: "#0c0c0d",
+  colorScheme: "dark",
 };
-
-// Puts a theme picked on an earlier visit on before the first paint, so the
-// page never flashes kennel dark first.
-const restore = `try{var t=${JSON.stringify(
-  Object.fromEntries(THEMES.map((t) => [t.id, t])),
-)}[localStorage.getItem("${THEME_KEY}")];if(t){var r=document.documentElement,s=r.style;s.setProperty("--k-page",t.dark?"color-mix(in oklab, "+t.bgAlt+" 72%, black)":t.bgAlt);s.setProperty("--k-bg",t.bg);s.setProperty("--k-bg-alt",t.bgAlt);s.setProperty("--k-fg",t.fg);s.setProperty("--k-muted",t.muted);s.setProperty("--k-accent",t.accent);s.setProperty("--k-working",t.working||t.accent);s.setProperty("--k-ok",t.ok);s.setProperty("--k-warn",t.warn);s.setProperty("--k-danger",t.danger);s.setProperty("--k-blue",t.blue);s.colorScheme=t.dark?"dark":"light";r.dataset.theme=t.id}}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${display.variable} ${sans.variable} ${mono.variable}`}
-      style={{ colorScheme: "dark" }}
-      suppressHydrationWarning
+      className={`${display.variable} ${sans.variable} ${mono.variable} ${term.variable}`}
     >
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: restore }} />
-      </head>
-      <body className="min-h-dvh overflow-x-clip">{children}</body>
+      <body className="min-h-dvh overflow-x-clip">
+        <noscript>
+          <style>{`.reveal,.rise-line>span{opacity:1!important;transform:none!important}`}</style>
+        </noscript>
+        {children}
+      </body>
     </html>
   );
 }

@@ -1,0 +1,14 @@
+/* The carved wordmark's panes. A pane's light is an overlay whose opacity
+   wakes fast (220ms) and goes back to sleep slowly (900ms), the brand's
+   "wake fast, sleep slow". Only opacity moves.
+   Plain CSS with kc- names. */
+
+.kc-light {
+  opacity: 0;
+  transition: opacity 900ms var(--ease-sleep);
+}
+.kc-light[data-on] {
+  opacity: 1;
+  transition: opacity var(--dur-wake) var(--ease-wake);
+  transition-delay: var(--d, 0ms);
+}

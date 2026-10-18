@@ -1,0 +1,131 @@
+/* The session wall (components/session-wall.tsx). Global, so every class
+   is prefixed ks-. */
+
+/* The wall's top and bottom fade into night. */
+.ks-wall {
+  mask-image: linear-gradient(to bottom, transparent, black 64px, black calc(100% - 64px), transparent);
+}
+
+.ks-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-family: var(--font-term);
+  font-size: 14px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0.55;
+  transition:
+    opacity 200ms ease,
+    background-color var(--dur-hover) ease,
+    box-shadow var(--dur-hover) ease;
+}
+.ks-item[data-state="hit"] {
+  opacity: 1;
+}
+.ks-item[data-state="dim"] {
+  opacity: 0.18;
+}
+.ks-item[data-hi="true"] {
+  background-color: var(--pane);
+  box-shadow:
+    0 0 0 1px var(--rule-hi),
+    inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+
+.ks-glyph {
+  color: var(--smoke);
+  transition: color 200ms ease;
+}
+.ks-item[data-state="hit"] .ks-glyph {
+  color: var(--ash);
+}
+
+.ks-title {
+  position: relative;
+  color: var(--ash);
+  transition: color 200ms ease;
+}
+.ks-item[data-state="hit"] .ks-title {
+  color: var(--chalk);
+}
+/* A match is underlined in lamplight, drawn from the left. */
+.ks-title::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--lamp);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform var(--dur-wake) var(--ease-wake);
+}
+.ks-item[data-state="hit"] .ks-title::after {
+  transform: scaleX(1);
+}
+
+.ks-project {
+  color: var(--smoke);
+}
+
+/* Night pooled behind the field so it reads over the moving rows. */
+.ks-clearing {
+  background: radial-gradient(closest-side, rgb(12 12 13 / 0.92), rgb(12 12 13 / 0.6) 55%, transparent);
+}
+
+/* The field's right side: alt+g at rest, a clear key while you type. */
+.ks-swap {
+  transition:
+    opacity var(--dur-hover) ease,
+    transform var(--dur-hover) var(--ease-ui),
+    filter var(--dur-hover) ease;
+}
+.ks-swap[data-on="false"] {
+  opacity: 0;
+  transform: scale(0.9);
+  filter: blur(2px);
+  pointer-events: none;
+}
+
+/* The row that says what opened. */
+.ks-opened {
+  transition:
+    opacity 180ms var(--ease-ui),
+    transform 180ms var(--ease-ui);
+}
+.ks-opened[data-on="false"] {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+.ks-note {
+  transition: opacity 180ms ease;
+}
+.ks-note[data-on="false"] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ks-opened[data-on="false"] {
+    transform: none;
+  }
+  /* The underline fades in instead of drawing across. */
+  .ks-title::after {
+    transform: none;
+    opacity: 0;
+    transition: opacity 200ms ease;
+  }
+  .ks-item[data-state="hit"] .ks-title::after {
+    opacity: 1;
+  }
+  .ks-swap[data-on="false"] {
+    transform: none;
+    filter: none;
+  }
+}

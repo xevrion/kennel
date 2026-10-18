@@ -1,0 +1,121 @@
+"use client";
+
+import { BRAILLE, useTick } from "@/lib/ticker";
+
+// kennel's four status marks, drawn as the app draws them
+// (desktop/src/ui/marks.rs). They are the brand's alphabet: use them for
+// state, never as decoration, and always with their meaning.
+//
+//   working  a turning arc, lamplight      the agent is busy
+//   waiting  a ring around a dot, porch     it needs you
+//   running  a solid dot, pilot             a process runs (a shell, a build)
+//   asleep   a hollow ring, smoke           stopped, memory given back
+//
+// Inside a drawing of the app the marks use the app's colors. On the page
+// itself (tone="page") a running dot is lamplight: green belongs to the app.
+
+export type Status = "working" | "waiting" | "running" | "asleep";
+export type Agent = "claude" | "codex" | "shell";
+
+export const statusLabel: Record<Status, string> = {
+  working: "working",
+  waiting: "waiting on you",
+  running: "running",
+  asleep: "asleep",
+};
+
+const SIZES = { sm: 10, md: 12, lg: 16, xl: 22 } as const;
+
+export function StatusMark({
+  status,
+  size = "sm",
+  label = true,
+  halo = false,
+  tone = "app",
+}: {
+  status: Status;
+  size?: keyof typeof SIZES;
+  /** Off when a visible word next to it already says the state. */
+  label?: boolean;
+  /** A waiting mark sends out its ring (twice, then still). */
+  halo?: boolean;
+  /** "page" when the mark sits on the page, not in a drawing of the app. */
+  tone?: "app" | "page";
+}) {
+  const px = SIZES[size];
+  const stroke = px <= 12 ? 1.5 : px / 8;
+  return (
+    <span
+      className="relative inline-flex flex-none items-center justify-center align-middle"
+      style={{ width: px, height: px }}
+      role={label ? "img" : undefined}
+      aria-label={label ? statusLabel[status] : undefined}
+      aria-hidden={label ? undefined : true}
+    >
+      {status === "working" && (
+        <svg viewBox="0 0 10 10" className="spin size-full text-lamp" fill="none">
+          <path d="M5 .75A4.25 4.25 0 1 1 .75 5" stroke="currentColor" strokeWidth={stroke * (10 / px)} strokeLinecap="round" />
+        </svg>
+      )}
+      {status === "running" && (
+        <span
+          className={`rounded-full ${tone === "page" ? "bg-lamp" : "bg-pilot"}`}
+          style={{ width: px * 0.56, height: px * 0.56 }}
+        />
+      )}
+      {status === "waiting" && (
+        <>
+          {halo && <span className="halo absolute inset-0 rounded-full border border-porch" />}
+          <span
+            className="flex size-full items-center justify-center rounded-full border-porch"
+            style={{ borderWidth: stroke }}
+          >
+            <span className="rounded-full bg-porch" style={{ width: px * 0.36, height: px * 0.36 }} />
+          </span>
+        </>
+      )}
+      {status === "asleep" && (
+        <span className="rounded-full border-smoke" style={{ width: px * 0.8, height: px * 0.8, borderWidth: stroke }} />
+      )}
+    </span>
+  );
+}
+
+// The braille spinner a working agent prints in its terminal. Ticks from the
+// shared clock, and only while `active` (pass the result of useVisible).
+export function Braille({ active, className = "" }: { active: boolean; className?: string }) {
+  const n = useTick(80, active);
+  return (
+    <span aria-hidden className={`inline-block w-[1ch] font-term ${className}`}>
+      {BRAILLE[n % BRAILLE.length]}
+    </span>
+  );
+}
+
+export function AgentGlyph({ agent, className = "" }: { agent: Agent; className?: string }) {
+  const common = {
+    viewBox: "0 0 14 14",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.5,
+    className: `size-3.5 flex-none ${className}`,
+    "aria-hidden": true,
+  } as const;
+  if (agent === "claude")
+    return (
+      <svg {...common} strokeLinecap="round">
+        <path d="M7 1.5v11M2.24 4.25l9.52 5.5M2.24 9.75l9.52-5.5" />
+      </svg>
+    );
+  if (agent === "codex")
+    return (
+      <svg {...common} strokeLinejoin="round">
+        <path d="M7 1.75 12.25 7 7 12.25 1.75 7z" />
+      </svg>
+    );
+  return (
+    <svg {...common} strokeLinecap="round">
+      <path d="M7 1.25v11.5M9.75 4.1C9.5 3.2 8.4 2.75 7 2.75c-1.6 0-2.75.75-2.75 2S5.4 6.5 7 7s2.75 1 2.75 2.25S8.6 11.25 7 11.25c-1.45 0-2.55-.5-2.8-1.4" />
+    </svg>
+  );
+}

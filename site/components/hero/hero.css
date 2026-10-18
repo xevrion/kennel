@@ -1,0 +1,51 @@
+/* The hero section (components/sections/hero.tsx). Global, so every class
+   is prefixed kh-. */
+
+/* The hero's blocks arrive on load from CSS, after the headline, so they
+   never wait on JavaScript. */
+.kh-in {
+  animation: kh-in 800ms var(--ease-wake) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes kh-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+/* The legend's marks come on one by one, like tabs waking. */
+.kh-legend li {
+  animation: kh-legend-in 520ms var(--ease-wake) both;
+  animation-delay: calc(620ms + var(--i, 0) * 70ms);
+}
+@keyframes kh-legend-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+
+/* The quiet install link's arrow drops 2 px on hover. */
+.kh-down {
+  display: inline-flex;
+  transition: transform var(--dur-hover) var(--ease-ui);
+}
+@media (hover: hover) and (pointer: fine) {
+  a:hover .kh-down {
+    transform: translateY(2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kh-in,
+  .kh-legend li {
+    animation-name: kh-fade;
+    animation-duration: 400ms;
+  }
+}
+@keyframes kh-fade {
+  from {
+    opacity: 0;
+  }
+}

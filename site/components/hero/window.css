@@ -1,0 +1,267 @@
+/* The hero window's own motion (components/window-demo.tsx). Global, so
+   every class is prefixed kw-. Every loop here sits inside the demo's
+   data-live box, so it pauses with the demo when it leaves the screen. */
+
+/* ---------- rows ---------- */
+
+.kw-row {
+  transition:
+    background-color var(--dur-hover) ease,
+    transform var(--dur-press) var(--ease-ui);
+}
+.kw-row:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) and (pointer: fine) {
+  .kw-row:hover {
+    background-color: rgb(255 255 255 / 0.035);
+  }
+}
+.kw-row[aria-current="true"] {
+  background-color: rgb(255 255 255 / 0.065);
+}
+
+/* The row's words dim while its tab sleeps: slowly going down, quickly
+   coming back. */
+.kw-row-body {
+  transition: opacity 900ms var(--ease-sleep);
+}
+.kw-row-body[data-asleep="true"] {
+  opacity: 0.6;
+}
+.kw-row-body[data-asleep="false"] {
+  transition-duration: var(--dur-wake);
+  transition-timing-function: var(--ease-wake);
+}
+
+/* The selected tab's bar. */
+.kw-bar {
+  transition:
+    transform var(--dur-wake) var(--ease-wake),
+    opacity var(--dur-wake) var(--ease-wake);
+}
+.kw-bar[data-on="false"] {
+  transform: scaleY(0.3);
+  opacity: 0;
+}
+
+/* Sidebar rows come in from the left, 40 ms apart, the first time the
+   window shows. */
+.kw-enter {
+  opacity: 0;
+  transform: translateX(-8px);
+}
+.kw-entered .kw-enter {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 420ms var(--ease-wake),
+    transform 520ms var(--ease-wake);
+  transition-delay: calc(var(--n, 0) * 40ms + 120ms);
+}
+/* A tab opened from the picker slides in on its own. */
+.kw-added {
+  animation: kw-added 420ms var(--ease-wake) both;
+}
+@keyframes kw-added {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+/* ---------- marks ---------- */
+
+.kw-mark-wake {
+  display: inline-flex;
+  animation: kw-mark-wake var(--dur-wake) var(--ease-wake) both;
+}
+@keyframes kw-mark-wake {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
+.kw-mark-sleep {
+  display: inline-flex;
+  animation: kw-fade 900ms var(--ease-sleep) both;
+}
+
+/* Memory in a sleeping tab's row goes out once it reaches 0. */
+.kw-mb {
+  transition: opacity 600ms var(--ease-sleep);
+}
+.kw-mb[data-gone="true"] {
+  opacity: 0;
+}
+
+/* ---------- keys lit by alt+g ---------- */
+
+.kw-keys kbd {
+  transition:
+    color var(--dur-hover) ease,
+    background-color var(--dur-hover) ease,
+    box-shadow var(--dur-hover) ease;
+}
+.kw-keys[data-lit="true"] kbd {
+  color: var(--night);
+  background-color: var(--lamp);
+  box-shadow: inset 0 0 0 1px var(--lamp);
+}
+
+/* ---------- terminal ---------- */
+
+.kw-line-in {
+  animation: kw-line-in 260ms var(--ease-ui) both;
+}
+@keyframes kw-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.kw-fade-in {
+  animation: kw-fade 200ms ease both;
+}
+@keyframes kw-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The window's contents dip out and back when the loop starts over. */
+.kw-content {
+  transition: opacity 220ms ease;
+}
+.kw-content[data-dip="true"] {
+  opacity: 0;
+}
+
+/* ---------- picker ---------- */
+
+.kw-picker {
+  transition:
+    opacity 140ms var(--ease-ui),
+    transform 140ms var(--ease-ui);
+}
+.kw-picker[data-open="false"] {
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+}
+.kw-picker[data-open="true"] {
+  transition-duration: 180ms;
+}
+.kw-option {
+  transition: background-color 120ms ease;
+}
+.kw-option[aria-selected="true"] {
+  background-color: rgb(255 255 255 / 0.07);
+}
+
+/* ---------- the porchlight under a waiting row ---------- */
+
+.kw-glow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 560px;
+  height: 400px;
+  margin: -200px 0 0 -280px;
+  pointer-events: none;
+  background: radial-gradient(
+    closest-side,
+    rgb(255 162 26 / 0.085),
+    rgb(255 162 26 / 0.03) 55%,
+    transparent 100%
+  );
+  transition:
+    transform 700ms var(--ease-move),
+    opacity 900ms var(--ease-sleep);
+}
+.kw-glow[data-on="true"] {
+  transition:
+    transform 700ms var(--ease-move),
+    opacity 600ms var(--ease-wake);
+}
+
+/* ---------- the pointer that plays the demo ---------- */
+
+.kw-pointer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  pointer-events: none;
+  transition:
+    transform 600ms var(--ease-move),
+    opacity 300ms ease;
+  z-index: 5;
+}
+.kw-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 1.5px solid rgb(237 236 231 / 0.4);
+  background: rgb(237 236 231 / 0.08);
+  animation: kw-breathe 2.8s ease-in-out infinite;
+}
+@keyframes kw-breathe {
+  0%,
+  100% {
+    transform: scale(0.96);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+.kw-press {
+  animation: kw-press 260ms var(--ease-ui);
+}
+@keyframes kw-press {
+  40% {
+    transform: scale(0.8);
+  }
+}
+.kw-ripple {
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  border: 1.5px solid rgb(237 236 231 / 0.5);
+  opacity: 0;
+  animation: kw-ripple 460ms var(--ease-wake) both;
+}
+@keyframes kw-ripple {
+  from {
+    transform: scale(0.4);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kw-enter,
+  .kw-entered .kw-enter {
+    transform: none;
+  }
+  .kw-added,
+  .kw-mark-wake,
+  .kw-line-in {
+    animation-name: kw-fade;
+  }
+  .kw-picker[data-open="false"] {
+    transform: none;
+  }
+  .kw-glow {
+    transition: opacity 400ms ease;
+  }
+  .kw-row:active {
+    transform: none;
+  }
+}

@@ -1,0 +1,193 @@
+/* The restart demo: a window of kennel, its power cord, the plug and the
+   wall socket. Plain CSS with a "plug-" prefix.
+
+   The box is a container, so the drawing lays itself out for its own
+   width: the socket sits to the window's right when there is room, and
+   under it on a phone. */
+
+.plug-box {
+  container-type: inline-size;
+}
+
+.plug-stage {
+  position: relative;
+  height: 330px;
+}
+
+.plug-window {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100% - 134px);
+  max-width: 500px;
+}
+
+.plug-socket {
+  position: absolute;
+  top: 214px;
+  right: 2px;
+}
+
+@container (max-width: 539px) {
+  .plug-stage {
+    height: 412px;
+  }
+  .plug-window {
+    width: 100%;
+    max-width: none;
+  }
+  .plug-socket {
+    top: 334px;
+  }
+}
+
+/* ---------- the app inside ---------- */
+
+.plug-app {
+  display: flex;
+  height: 296px;
+}
+.plug-side {
+  display: flex;
+  width: 168px;
+  flex: none;
+  flex-direction: column;
+  border-right: 1px solid var(--app-line);
+}
+@container (max-width: 420px) {
+  .plug-side {
+    width: 136px;
+  }
+  .plug-path,
+  .plug-glyph {
+    display: none;
+  }
+}
+
+/* A mark waking: scale 0.2 to 1 with its opacity, on the wake curve. */
+.plug-mark-in {
+  animation: plug-mark-in var(--dur-wake) var(--ease-wake) both;
+}
+@keyframes plug-mark-in {
+  from {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+}
+
+/* The old lines coming back, each a little after the last. */
+.plug-line-in {
+  animation: plug-line-in 260ms var(--ease-ui) both;
+}
+@keyframes plug-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+.plug-cursor {
+  display: inline-block;
+  width: 0.6em;
+  height: 1.15em;
+  margin-left: 1px;
+  vertical-align: -0.2em;
+  background: var(--app-fg);
+  opacity: 0.8;
+}
+
+/* ---------- power ---------- */
+
+/* The glass with no power behind it: the window's ring stays, the inside
+   goes black, with the faint sheen a dark screen has. */
+.plug-glass {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(162deg, rgb(255 255 255 / 0.045), transparent 38%),
+    #070708;
+}
+.plug-dark {
+  opacity: 0;
+  transition: opacity var(--dur-wake) var(--ease-wake);
+}
+.plug-dark[data-on="true"] {
+  opacity: 1;
+  transition: opacity 300ms var(--ease-sleep);
+}
+
+/* ---------- plug, cord, socket ---------- */
+
+.plug-cord {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.plug-plug {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 48px;
+  height: 44px;
+  margin: -22px 0 0 -24px;
+  border-radius: 10px;
+  touch-action: none;
+  cursor: grab;
+  -webkit-tap-highlight-color: transparent;
+}
+.plug-plug:active {
+  cursor: grabbing;
+}
+.plug-plug svg {
+  overflow: visible;
+}
+.plug-body {
+  fill: var(--pane);
+  stroke: rgb(237 236 231 / 0.32);
+  transition: fill var(--dur-hover) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .plug-plug:hover .plug-body {
+    fill: var(--pane-hi);
+  }
+}
+
+.plug-pilot {
+  transition: opacity var(--dur-wake) var(--ease-wake);
+}
+.plug-pilot[data-on="false"] {
+  opacity: 0;
+  transition: opacity 300ms var(--ease-sleep);
+}
+
+/* Reduced motion: the plug changes place with a short fade, not a move. */
+.plug-swap {
+  animation: plug-swap 200ms ease both;
+}
+@keyframes plug-swap {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The line under the window changes with a short fade. */
+.plug-say {
+  transition: opacity 200ms var(--ease-ui);
+}
+@starting-style {
+  .plug-say {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plug-mark-in,
+  .plug-line-in {
+    animation: plug-swap 200ms ease both;
+  }
+}
