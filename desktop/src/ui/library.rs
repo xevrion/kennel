@@ -1574,6 +1574,9 @@ impl Workspace {
         let Some(Overlay::Library(library)) = &mut self.overlay else {
             return Empty.into_any_element();
         };
+        if let Some(Line::More { folder, count, .. }) = library.lines.get(library.selected) {
+            return more_detail(folder, *count, &self.kennel.home, width, t).into_any_element();
+        }
         let Some(s) = library.selected_session().and_then(|i| list.get(i)) else {
             return div().w(width).into_any_element();
         };
@@ -2033,6 +2036,39 @@ fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
                 .child(accent_bar(ROW, t))
         })
         .child(format!("{count} more in {name}"))
+}
+
+// The detail pane while a project's "more" line is selected: what enter
+// does there, in place of a session's details.
+fn more_detail(folder: &Path, count: usize, home: &Path, width: Pixels, t: &Tokens) -> Div {
+    let older = match count {
+        1 => "1 older session".to_string(),
+        n => format!("{n} older sessions"),
+    };
+    div()
+        .flex_none()
+        .w(width)
+        .h_full()
+        .bg(t.bg_chrome)
+        .flex()
+        .flex_col()
+        .px(px(S24))
+        .pt(px(S16))
+        .child(
+            div()
+                .typ(Type::Title)
+                .text_color(t.text_primary)
+                .child(folder_name(folder, home)),
+        )
+        .child(
+            div()
+                .mt(px(S4))
+                .typ(Type::Mono)
+                .text_color(t.text_muted)
+                .truncate()
+                .child(tilde(folder, home)),
+        )
+        .child(note(&format!("{older} here. enter lists every one"), t).mt(px(S16)))
 }
 
 // A group's heading: a folder's name with its path, or a day, and how many
