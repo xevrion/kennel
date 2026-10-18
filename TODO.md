@@ -3,6 +3,24 @@
 What to build next, roughly in order, and ideas worth keeping. Tick things off
 as they land; move a line to "done" with its commit.
 
+## Direction
+
+kennel is the home for your agent sessions: every Claude Code and Codex
+session you have ever run, in one native window, private and light on a
+laptop. New work should make that history more useful, not add a terminal
+multiplexer, a team cloud or a task board. Next after the port:
+
+- [ ] **Session library**: a full page of every session on disk, by project
+      and by day, with its title, length, last message and the files it
+      touched; open or resume one with a click. Builds on alt+g and its
+      search.
+- [ ] **What a session did**: the files it changed and the commands it ran,
+      read from the transcript, shown before you resume it.
+- [ ] **Pick up where you left off**: on start, "yesterday you had 4 sessions
+      going" with one key to wake them all.
+- [ ] **One history for every agent**: opencode, gemini and other CLIs that
+      keep sessions on disk join the same library and search.
+
 ## Next up
 
 - [x] **Onboarding and interaction polish** (landed 2026-10-18): a first-run welcome
