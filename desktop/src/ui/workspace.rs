@@ -978,6 +978,7 @@ impl Workspace {
             .on_action(cx.listener(Self::mark_all_read))
             .on_action(cx.listener(Self::note_tab))
             .on_action(cx.listener(Self::open_library))
+            .on_action(cx.listener(Self::pick_sessions))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
                     cx.stop_propagation();

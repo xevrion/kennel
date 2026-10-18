@@ -272,6 +272,17 @@ impl Workspace {
         cx.notify();
     }
 
+    // The p key. The dialog's surface holds the focus, so its own content is
+    // not on the way to the root: the workspace takes the action.
+    pub(super) fn pick_sessions(
+        &mut self,
+        _: &PickSessions,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.pick_up_pick(window, cx);
+    }
+
     // p: the library by day, on the newest of them.
     pub(super) fn pick_up_pick(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         let Some(Overlay::PickUp(offer)) = self.overlay.take() else {
@@ -380,9 +391,6 @@ impl Workspace {
                     .child("they come back asleep, so nothing starts until you go to one"),
             )
             .child(dialog_footer().child(later).child(pick).child(open))
-            .on_action(
-                cx.listener(|this, _: &PickSessions, window, cx| this.pick_up_pick(window, cx)),
-            )
             .into_any_element()
     }
 }
