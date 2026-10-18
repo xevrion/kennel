@@ -645,10 +645,15 @@ fn event_len(event: &PtyEvent) -> usize {
 // How the program in a tab wants a path quoted when it is typed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quoting {
-    // sh, bash, zsh, fish: single quotes (see quote).
+    // sh, bash, zsh, fish: single quotes (see quote). fish on Windows
+    // reads `\\` inside them as one backslash, so a UNC path dropped on it
+    // loses one; a known limit.
     Posix,
     // PowerShell: single quotes too, but a quote inside is doubled.
     PowerShell,
+    // nushell on Windows: single quotes, which it reads with no escapes,
+    // where double quotes would take `\U` in `C:\Users` for one.
+    Nu,
     // cmd.exe, and claude and codex on Windows: double quotes, as Windows
     // Terminal pastes a dropped file. Windows refuses `"` in a file name.
     Cmd,
@@ -657,7 +662,7 @@ pub enum Quoting {
 impl Quoting {
     // By the program's name. On Linux and the Mac every tab gets what a
     // unix shell reads, as it always has; on Windows a POSIX shell (Git
-    // Bash, MSYS) still does, PowerShell gets its own, and everything else,
+    // Bash, MSYS) still does, PowerShell and nushell get their own, and everything else,
     // cmd and the agents, double quotes.
     pub fn of(system: System, program: &str) -> Quoting {
         if system != System::Windows {
@@ -668,6 +673,7 @@ impl Quoting {
         let name = name.strip_suffix(".exe").unwrap_or(&name);
         match name {
             "pwsh" | "powershell" => Quoting::PowerShell,
+            "nu" => Quoting::Nu,
             "sh" | "bash" | "zsh" | "fish" | "dash" => Quoting::Posix,
             _ => Quoting::Cmd,
         }
@@ -684,6 +690,7 @@ fn dropped(paths: &[PathBuf], quoting: Quoting) -> (String, usize) {
         let quoted = match quoting {
             Quoting::Posix => quote(path),
             Quoting::PowerShell => quote_powershell(path),
+            Quoting::Nu => quote_nu(path),
             Quoting::Cmd => quote_cmd(path),
         };
         match quoted {
@@ -740,6 +747,29 @@ fn quote_powershell(path: &Path) -> Option<String> {
     }
     quoted.push('\'');
     Some(quoted)
+}
+
+// nushell reads nothing inside single quotes, but they can't hold a quote;
+// a name with one goes in a raw string, r#'…'#, with as many #s as it
+// takes for the name not to end it early. Bare, it reads $, (), [], {},
+// commas and more, so as for PowerShell only plain names go unquoted.
+fn quote_nu(path: &Path) -> Option<String> {
+    let text = path.to_string_lossy();
+    if text.chars().any(char::is_control) {
+        return None;
+    }
+    let plain = |c: char| c.is_alphanumeric() || r"\/:._-".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        return Some(text.into_owned());
+    }
+    if !text.contains('\'') {
+        return Some(format!("'{text}'"));
+    }
+    let mut hashes = String::from("#");
+    while text.contains(&format!("'{hashes}")) {
+        hashes.push('#');
+    }
+    Some(format!("r{hashes}'{text}'{hashes}"))
 }
 
 // Double quotes when the name has a space or a character cmd treats as an
@@ -826,7 +856,7 @@ mod tests {
             dropped(&paths, Quoting::Posix),
             ("/ok.png '/also ok' ".to_string(), 1)
         );
-        for quoting in [Quoting::PowerShell, Quoting::Cmd] {
+        for quoting in [Quoting::PowerShell, Quoting::Nu, Quoting::Cmd] {
             assert_eq!(dropped(&paths, quoting).1, 1, "{quoting:?}");
         }
     }
@@ -845,6 +875,8 @@ mod tests {
         );
         assert_eq!(windows("powershell.exe"), Quoting::PowerShell);
         assert_eq!(windows("PWSH.EXE"), Quoting::PowerShell);
+        assert_eq!(windows(r"C:\Program Files\nu\bin\nu.exe"), Quoting::Nu);
+        assert_eq!(of(System::Linux, "nu"), Quoting::Posix);
         assert_eq!(
             windows(r"C:\Program Files\Git\bin\bash.exe"),
             Quoting::Posix
@@ -895,6 +927,21 @@ mod tests {
         assert_eq!(
             dropped(&[PathBuf::from("C:\\tmp\\it’s")], Quoting::PowerShell).0,
             "'C:\\tmp\\it’’s' "
+        );
+        assert_eq!(
+            dropped(&paths, Quoting::Nu).0,
+            concat!(
+                r"C:\Users\me\shot.png ",
+                r"'C:\Users\me\My Shots\day 1.png' ",
+                r"r#'C:\tmp\it's here'# ",
+                r"'C:\tmp\a&b' ",
+                r"'C:\tmp\$HOME,x' ",
+                r"C:\tmp\naïve\日本 ",
+            )
+        );
+        assert_eq!(
+            dropped(&[PathBuf::from(r"C:\tmp\a'#b")], Quoting::Nu).0,
+            r"r##'C:\tmp\a'#b'## "
         );
         // Windows refuses a quote in a name; one that has it anyway is left out.
         assert_eq!(dropped(&[PathBuf::from("a\"b")], Quoting::Cmd).1, 1);
