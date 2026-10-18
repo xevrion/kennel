@@ -48,7 +48,8 @@ for size in 16 24 32; do
     echo "tray/win-$size.png and win-attention-$size.png from kennel-$size.png"
 done
 
-# Smaller files, same pixels, always 8-bit RGBA, which the app decodes.
+# Smaller files, same pixels, always 8-bit RGBA, which the app decodes, and
+# no timestamp, so a run with nothing changed changes no file.
 for png in "$tray"/mac-*.png "$tray"/win-*.png; do
-    magick "$png" -strip -define png:color-type=6 "$png"
+    magick "$png" -strip -define png:exclude-chunks=date,time -define png:color-type=6 "$png"
 done
