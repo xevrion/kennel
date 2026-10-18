@@ -1,8 +1,7 @@
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
-use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::sync::mpsc;
@@ -33,7 +32,7 @@ use crate::usage::Report;
 // prints nothing.
 //
 // On Windows the command is the bare `kennel-desktop statusline`, with
-// kennel's folder first on the tab's PATH, and the settings are a file in
+// kennel's folder on the tab's PATH, and the settings are a file in
 // kennel's state folder (see platform::Bridge).
 
 pub const ARG: &str = "statusline";
@@ -78,17 +77,25 @@ fn bridge_as(
     state: &Path,
 ) {
     let by_name = match how {
-        Bridge::ByName => on_path(exe, &launch.env, env::var_os("PATH")),
+        // The PATH the tab would start with, which is not always kennel's
+        // own: on Windows portable-pty builds it from the registry, so every
+        // tab sees what was installed after kennel started, and none sees
+        // what the terminal kennel was started from added.
+        Bridge::ByName => on_path(
+            exe,
+            &launch.env,
+            portable_pty::CommandBuilder::new_default_prog()
+                .get_env("PATH")
+                .map(OsStr::to_os_string),
+            Path::is_file,
+        ),
         Bridge::Quoted => None,
     };
     let settings = match by_name {
         Some((name, path)) => {
             set_var(&mut launch.env, "PATH", path);
             let settings = settings(&name, own);
-            match settings_file(state, &settings) {
-                Some(file) => file.to_string_lossy().into_owned(),
-                None => settings,
-            }
+            settings_file(state, &settings).unwrap_or(settings)
         }
         None => settings(&quote(&exe.to_string_lossy()), own),
     };
@@ -100,31 +107,56 @@ fn bridge_as(
         .push((SOCKET_VAR.into(), socket.to_string_lossy().into_owned()));
 }
 
+// What a shell may run for a bare name: Git Bash the name with or without
+// .exe, PowerShell and cmd any extension in PATHEXT.
+const RUNNABLE: [&str; 6] = ["", ".exe", ".com", ".bat", ".cmd", ".ps1"];
+
 // The bare name claude's shell finds kennel by, and the tab's PATH with
-// kennel's folder first: the PATH the tab sets already, else kennel's own.
-// None when the name would need quoting, or the folder can't go on a PATH.
+// kennel's folder on it: the PATH the tab sets already, else `base`, the one
+// it would start with. The folder goes last, since everything claude and its
+// tools run in that tab searches it (a `run` would find kennel's run.bat),
+// unless something else by kennel's name comes before it, and then first.
+// None when the name would need quoting, or the folder can't go on a PATH:
+// Windows puts a folder with a `;` in quotes, which Git Bash doesn't read,
+// and has no way to write a `"`.
 fn on_path(
     exe: &Path,
     vars: &[(String, String)],
-    own: Option<OsString>,
+    base: Option<OsString>,
+    is_file: impl Fn(&Path) -> bool,
 ) -> Option<(String, String)> {
     let name = exe.file_stem()?.to_str()?;
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
     if name.is_empty() || !name.chars().all(plain) {
         return None;
     }
+    let folder = exe.parent()?;
+    if folder.to_str()?.contains([';', '"']) {
+        return None;
+    }
     let base = match vars.iter().rev().find(|(key, _)| is_path(key)) {
         Some((_, path)) => Some(OsString::from(path)),
-        None => own,
+        None => base,
     };
-    let folder = exe.parent()?.to_path_buf();
-    let rest = base
+    let mut dirs: Vec<PathBuf> = base
         .as_deref()
         .map(env::split_paths)
         .into_iter()
         .flatten()
-        .filter(|dir| *dir != folder);
-    let path = env::join_paths(iter::once(folder.clone()).chain(rest)).ok()?;
+        .collect();
+    let at = dirs.iter().position(|dir| dir == folder);
+    let shadowed = dirs[..at.unwrap_or(dirs.len())].iter().any(|dir| {
+        RUNNABLE
+            .iter()
+            .any(|ext| is_file(&dir.join(format!("{name}{ext}"))))
+    });
+    if shadowed {
+        dirs.retain(|dir| dir != folder);
+        dirs.insert(0, folder.to_path_buf());
+    } else if at.is_none() {
+        dirs.push(folder.to_path_buf());
+    }
+    let path = env::join_paths(dirs).ok()?;
     Some((name.to_string(), path.into_string().ok()?))
 }
 
@@ -140,15 +172,17 @@ fn set_var(vars: &mut Vec<(String, String)>, key: &str, value: String) {
 
 // The settings as a file in kennel's state folder, named for what it holds,
 // so tabs that need the same one share it and it never changes once
-// written. None when it can't be written, and the settings go inline.
-fn settings_file(state: &Path, settings: &str) -> Option<PathBuf> {
+// written. Its path, or None when it can't be written or its path can't
+// cross claude's command line as it is, and the settings go inline.
+fn settings_file(state: &Path, settings: &str) -> Option<String> {
     let dir = state.join("statusline");
     let file = dir.join(format!(
         "{:016x}.json",
         platform::fnv1a(settings.as_bytes())
     ));
+    let path = file.to_str()?.to_string();
     if fs::read(&file).is_ok_and(|held| held == settings.as_bytes()) {
-        return Some(file);
+        return Some(path);
     }
     fs::create_dir_all(&dir).ok()?;
     // Whole or not at all, for a claude starting from it in another tab.
@@ -158,7 +192,7 @@ fn settings_file(state: &Path, settings: &str) -> Option<PathBuf> {
         let _ = fs::remove_file(&partial);
         return None;
     }
-    Some(file)
+    Some(path)
 }
 
 // `command` is how claude's shell names kennel.
@@ -404,14 +438,15 @@ mod tests {
         };
         let (mut launch, _) = kennel::launch::start(Provider::Claude, Path::new("/tmp"));
         // The folder's own PATH, in whatever case it is spelled, is the base.
-        launch
-            .env
-            .push(("Path".into(), "/usr/bin:/opt/kennel app".into()));
+        launch.env.push(("Path".into(), "/kennel-test/bin".into()));
         add(&mut launch);
         let paths: Vec<_> = launch.env.iter().filter(|(k, _)| is_path(k)).collect();
         assert_eq!(
             paths,
-            [&("PATH".to_string(), "/opt/kennel app:/usr/bin".to_string())]
+            [&(
+                "PATH".to_string(),
+                "/kennel-test/bin:/opt/kennel app".to_string()
+            )]
         );
         let at = launch.args.iter().position(|a| a == "--settings").unwrap();
         let file = PathBuf::from(&launch.args[at + 1]);
@@ -440,31 +475,69 @@ mod tests {
     }
 
     #[test]
+    fn by_name_puts_kennel_last_on_path_unless_another_comes_first() {
+        let exe = Path::new("/opt/k/kennel-desktop");
+        let none = |_: &Path| false;
+        let path = |dirs: &str| Some(OsString::from(dirs));
+        let found = |dirs: &str| Some(("kennel-desktop".to_string(), dirs.to_string()));
+        assert_eq!(
+            on_path(exe, &[], path("/usr/bin:/bin"), none),
+            found("/usr/bin:/bin:/opt/k")
+        );
+        assert_eq!(on_path(exe, &[], None, none), found("/opt/k"));
+        // Already on it: it stays where it is.
+        assert_eq!(
+            on_path(exe, &[], path("/opt/k:/usr/bin"), none),
+            found("/opt/k:/usr/bin")
+        );
+        assert_eq!(
+            on_path(exe, &[], path("/usr/bin:/opt/k:/bin"), none),
+            found("/usr/bin:/opt/k:/bin")
+        );
+        // Another kennel-desktop before it, under any name a shell runs:
+        // kennel's folder goes first, once.
+        for other in ["kennel-desktop", "kennel-desktop.exe", "kennel-desktop.cmd"] {
+            let older = Path::new("/usr/bin").join(other);
+            let is_older = |file: &Path| file == older;
+            assert_eq!(
+                on_path(exe, &[], path("/usr/bin:/bin"), is_older),
+                found("/opt/k:/usr/bin:/bin"),
+                "{other}"
+            );
+            assert_eq!(
+                on_path(exe, &[], path("/usr/bin:/opt/k:/bin"), is_older),
+                found("/opt/k:/usr/bin:/bin"),
+                "{other}"
+            );
+        }
+        // One after it changes nothing.
+        let later = |file: &Path| file == Path::new("/bin/kennel-desktop");
+        assert_eq!(
+            on_path(exe, &[], path("/opt/k:/bin"), later),
+            found("/opt/k:/bin")
+        );
+        // Nor does something else in a folder before it.
+        let other = |file: &Path| file == Path::new("/usr/bin/kennel");
+        assert_eq!(
+            on_path(exe, &[], path("/usr/bin"), other),
+            found("/usr/bin:/opt/k")
+        );
+    }
+
+    #[test]
     fn by_name_needs_a_plain_name_and_a_folder_that_fits_on_path() {
         let path = Some(OsString::from("/usr/bin:/bin"));
+        let none = |_: &Path| false;
+        // A name a shell would split, and a folder with a PATH separator
+        // (either system's) or a quote.
         assert_eq!(
-            on_path(Path::new("/opt/k/kennel-desktop"), &[], path.clone()),
-            Some(("kennel-desktop".into(), "/opt/k:/usr/bin:/bin".into()))
-        );
-        // Already first, or somewhere else on it: it is moved to the front.
-        assert_eq!(
-            on_path(
-                Path::new("/bin/kennel-desktop"),
-                &[],
-                Some("/usr/bin:/bin".into())
-            ),
-            Some(("kennel-desktop".into(), "/bin:/usr/bin".into()))
-        );
-        assert_eq!(
-            on_path(Path::new("/opt/k/kennel-desktop"), &[], None),
-            Some(("kennel-desktop".into(), "/opt/k".into()))
-        );
-        // A name a shell would split, and a folder with the PATH separator.
-        assert_eq!(
-            on_path(Path::new("/opt/k/my kennel"), &[], path.clone()),
+            on_path(Path::new("/opt/k/my kennel"), &[], path.clone(), none),
             None
         );
-        assert_eq!(on_path(Path::new("/opt/a:b/kennel"), &[], path), None);
+        for folder in ["/opt/a:b", "/opt/a;b", "/opt/a\"b"] {
+            let exe = Path::new(folder).join("kennel");
+            assert_eq!(on_path(&exe, &[], path.clone(), none), None, "{folder}");
+        }
         // When it can't be by name, the quoted path goes inline as on unix.
         let tmp = tempfile::tempdir().unwrap();
         let (mut launch, _) = kennel::launch::start(Provider::Claude, Path::new("/tmp"));
