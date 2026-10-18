@@ -2,6 +2,7 @@
 //! ../unix.rs for what macOS does the way Linux does.
 
 pub mod clipboard;
+pub mod fonts;
 pub mod ipc;
 pub mod memory;
 pub mod notify;

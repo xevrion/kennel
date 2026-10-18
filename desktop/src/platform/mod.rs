@@ -18,6 +18,7 @@
 //! | notify: desktop notifications | the freedesktop server on the session bus | none yet (3e) | none yet (3e) |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
 //! | window: how the window opens | server-side decorations, `app_id` kennel | the native title bar (3d) | the native title bar (3d) |
+//! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | power: staying awake while agents work, hearing the machine wake | logind | not yet (3b: an IOKit power assertion) | not yet (3b: `SetThreadExecutionState`) |
 //! | time: the local wall clock | the C library | the C library | the C runtime |
 //! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` | `System::Mac` | `System::Windows` |
@@ -117,6 +118,16 @@ pub use imp::clipboard;
 
 // How the window opens: `window_options(saved_size)`.
 pub use imp::window;
+
+// The terminal's fonts.
+//
+// - `MONO`: the families to draw the grid in, best first. The first one
+//   installed is used, and the last is always there, so a grid never falls
+//   back to a sans; a list of one is used as it is.
+// - `SYMBOLS`: fallbacks for the symbols claude and codex draw as text.
+// - `EMOJI_FAMILY`: the color emoji family, first for wide characters.
+// - `BUNDLED`: font files kennel carries and loads at start.
+pub use imp::fonts;
 
 // Sleep.
 //

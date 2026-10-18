@@ -13,6 +13,7 @@ pub use still::still;
 mod spots;
 
 pub use find::{FIND_CONTEXT, OpenFind};
+pub use metrics::pick_family;
 pub use spots::{LinkContext, Target};
 
 use std::cell::Cell;
@@ -28,7 +29,7 @@ use kennel::term::{Activity, ActivityScan, Colors, Link, Screen};
 use crate::pty::{Pty, PtyEvent};
 use crate::ui::theme;
 use element::TermElement;
-use metrics::{FONT_FAMILY, Geometry, Metrics, PAD_X, PAD_Y, TermFont};
+use metrics::{Geometry, Metrics, PAD_X, PAD_Y, TermFont};
 use palette::Palette;
 
 // One pump turn takes at most this much output. When more is already queued
@@ -222,7 +223,7 @@ impl TerminalView {
             news_below: false,
             palette: Palette::new(&theme::tokens(cx).terminal),
             theme: theme::tokens(cx).id,
-            font: TermFont::new(FONT_FAMILY, font_size),
+            font: TermFont::new(font_size),
             metrics: None,
             geometry: None,
             preedit: String::new(),
@@ -294,7 +295,7 @@ impl TerminalView {
     // resizes the child to match.
     pub fn set_font_size(&mut self, size: Pixels, cx: &mut Context<TerminalView>) {
         if self.font.size != size {
-            self.font = TermFont::new(FONT_FAMILY, size);
+            self.font = TermFont::new(size);
             self.metrics = None;
             cx.notify();
         }

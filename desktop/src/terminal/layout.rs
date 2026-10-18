@@ -382,7 +382,6 @@ impl Builder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::terminal::metrics::FONT_FAMILY;
     use crate::ui::theme;
     use alacritty_terminal::index::{Column, Line, Side};
     use alacritty_terminal::selection::SelectionType;
@@ -402,7 +401,7 @@ mod tests {
         Fixture {
             screen,
             palette: Palette::new(&tokens.terminal),
-            font: TermFont::new(FONT_FAMILY, px(14.)),
+            font: TermFont::new(px(14.)),
             ansi: tokens.terminal.ansi,
         }
     }
