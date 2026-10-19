@@ -1,8 +1,8 @@
 //! Which agent wrote each line of a file. The edits Claude Code and Codex
-//! sessions made (Claude's Edit, MultiEdit and Write calls, Codex's patches)
-//! are read from their transcripts, kept in memory, and matched against the
-//! file as it is now. Nothing is written anywhere, and nothing leaves the
-//! machine.
+//! sessions made (Claude's Edit, MultiEdit and Write calls and the changes it
+//! saw a shell command make, Codex's patches) are read from their
+//! transcripts, kept in memory, and matched against the file as it is now.
+//! Nothing is written anywhere, and nothing leaves the machine.
 //!
 //! A session counts when it was started in the project, in a folder inside
 //! it, in one of its worktrees, or in a folder that holds it (an agent
@@ -12,10 +12,13 @@
 //! is how you ask about them.
 //!
 //! Where a line came from is worked out by replaying the edits in the order
-//! they were made, from the copy of the file Claude records before each
-//! edit, and comparing the result with the file on disk. Edits with no such
-//! copy (Codex's, or an older Claude's) are placed by their context, and
-//! failing that, by matching the lines they inserted.
+//! they were made, from a copy of the file (the one Claude records before
+//! an edit, or one an agent read whole, or the newest copy replayed before
+//! a worktree's first edit), and comparing the result with the file on
+//! disk. Edits with no copy to land on are matched by the lines they put
+//! in. A first read goes through every transcript once; after that only the
+//! lines holding copies of the file asked about are read again, and a
+//! transcript that grew is read from where the last read stopped.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
