@@ -6,11 +6,19 @@ Notes for coding agents (and people) working on kennel. Read this, then
 
 ## What kennel is
 
-A native Linux desktop app that keeps every coding agent you run in one
-window: a sidebar of named tabs, each running the real `claude`, `codex`, a
-shell or another agent CLI in a terminal, resumed by its exact session id
-after a restart. kennel stores a few fields per tab and passes bytes
-through; it never renders its own chat UI.
+A native desktop app for Linux, macOS and Windows that keeps every coding
+agent you run in one window: a sidebar of named tabs, each running the real
+`claude`, `codex`, a shell or another agent CLI in a terminal, resumed by its
+exact session id after a restart. kennel stores a few fields per tab and
+passes bytes through; it never renders its own chat UI.
+
+What sets it apart (the "Headline features" in TODO.md): kennel reads every
+Claude Code and Codex session on the computer, so it knows what each agent
+did. That powers undoing what an agent did, finding which session wrote a
+line (`src/edits.rs`, `kennel-desktop why`) and a brake on the tab eating
+your plan's limit. People will trust their work and their money to these:
+each one meets the test bar written under that heading before it counts as
+done, and a change that touches them keeps meeting it.
 
 ## Layout
 
@@ -173,6 +181,77 @@ runs the bridge, named instead of `kennel-desktop statusline`.
   and the UI shows it with `keys::first("id")` (or `{id}` in text passed
   through `keys::fill`, with the words about the key in `[brackets]` so
   they go when keys.json takes it away), never a hard-coded label.
+- **Say only what is true.** The README, the site (`site/`), `llms.txt`,
+  the changelog and release notes describe what is built and tested, never
+  what is planned. A number (memory, startup, themes, presets) is measured
+  or counted, and changes everywhere it appears when it changes. A system
+  nobody has tested kennel on is called "in testing", not supported.
+- **No names.** No people's names (other than the author's own credit) and
+  no other products' names in the repo, the site or commit messages.
+  Comparisons are by category ("Electron agent apps", "terminal
+  multiplexers"), and benchmark docs use `--other <process>`.
+- **Nothing leaves the machine.** kennel's own code opens no network
+  connection. A future update check is opt-in and the only exception, and
+  plugins are separate programs that ask for what they need.
+- **Pushing, tagging and releasing are the owner's call.** Commit freely
+  on a branch; ask before pushing to `main`, tagging or publishing anything.
+
+## Versions and releases
+
+kennel follows [Semantic Versioning](https://semver.org/). Before 1.0 a minor
+version (0.2.0) brings features and may change behavior, said in the
+changelog; a patch (0.2.1) only fixes things. After 1.0, anything that breaks
+how people use kennel waits for the next major version.
+
+What never breaks, in any version: a `tabs.json`, `desktop.json` or
+`keys.json` written by an older kennel loads unchanged (see "Never lose a
+user's data"), and a session a tab ran is still resumable after an upgrade.
+A file format that has to change gets a version field and a migration that
+keeps a copy of the old file.
+
+**One version, everywhere.** The number lives in `desktop/Cargo.toml` and the
+root `Cargo.toml` (kept equal). Code reads it with
+`env!("CARGO_PKG_VERSION")`, never a written-out number. A release also
+updates, in the same commit:
+- `CHANGELOG.md`: "Unreleased" becomes `## 0.2.0 - 2026-11-02`, and a new
+  empty "Unreleased" goes above it.
+- `desktop/packaging/io.github.xevrion.kennel.metainfo.xml`: a new
+  `<release version="..." date="...">` with a short summary.
+- `desktop/packaging/aur/*/PKGBUILD` and `.SRCINFO` (`pkgver`, sources,
+  checksums once the files exist).
+- `Cargo.lock` (a build after the bump updates it).
+
+**The changelog is the source of truth.** Every change people can see or feel
+gets a line under "Unreleased" in the commit that makes it, in plain words
+about what changed for them, under Added, Changed, Fixed or Removed. Release
+notes on GitHub are that section, copied, never written fresh.
+
+**Cutting a release** (only the maintainer, only after the owner says so):
+1. Start from `main` with a clean tree and everything pushed.
+2. Run every check in "Build and check", including the Windows and macOS
+   scripts, `scripts/licenses.sh --check` and the TUI.
+3. Try the release build on the real screen: start, a claude tab, quit and
+   start again, settings, the tray.
+4. Bump the version and the files above in one commit:
+   `Release 0.2.0`.
+5. Tag it `v0.2.0` (annotated, with the changelog section as its message)
+   and push the commit and the tag.
+6. Build every target, write `SHA256SUMS`, publish the GitHub release with
+   all files and the notes, then update `latest.json` on the site.
+7. Install from the one-line installer on a clean machine or user to check
+   it.
+
+**Fixing a release.** A tag is never moved or reused. A bad release is fixed
+by the next patch version (0.2.1), with a "Fixed" line saying what the bad
+one did. If a release can lose data, mark it as a pre-release or pull its
+files at once and say so in the notes and the changelog.
+
+**Preview builds** are for testers: `0.3.0-preview.1` and so on, from `main`,
+marked as pre-releases, on the preview channel only.
+
+**Removing or renaming things.** A key, setting or command line flag people
+use is not removed in one step: it keeps working with a note for one minor
+version first, and the changelog says what replaces it.
 
 ## Style
 

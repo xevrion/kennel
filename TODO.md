@@ -609,13 +609,24 @@ has to earn its place against "What kennel is not" before it is built.
 - An agent guide (`getkennel.dev/agent-guide.md`) and a skill, so a coding agent can set
   kennel up and use `why` for you.
 
-**A gallery, maybe a marketplace** (decide the shape first)
-- "What kennel is not" says no plugins, and that stays true for code. What fits: a gallery
-  of things that are data, not code: themes, agent presets (command, resume flag, how its
-  status shows), key maps, folder setups (environment for a second account). Shared as
-  small files, installed with one click, reviewed in a community repo, shown on the site.
-- Code extensions would need a sandbox and a security story; decide only if people ask
-  for them repeatedly.
+**Plugins and a marketplace** (welcomed, decided 2026-10-20), in three steps so kennel
+stays fast and safe:
+1. A gallery of things that are data, not code: themes, agent presets (command, resume
+   flag, how its status shows), key maps, folder setups (the environment for a second
+   account). Small files, installed with one click, reviewed in a community repo, shown on
+   the site.
+2. Plugins as their own programs, talking to kennel over a local API (the doorbell socket,
+   or a new one): read tabs and their status, get events (started waiting, finished,
+   slept), open a tab or a session, add a command to the command list, show a small badge
+   or a line on a tab. Each plugin declares what it needs (read tabs, open tabs, see
+   output) and kennel asks once before granting it. A plugin that crashes or hangs can't
+   take kennel down; kennel never loads code into its own process. The `why`, `tabs` and
+   `waiting` commands above are the first pieces of this API.
+3. A marketplace on getkennel.dev and inside settings: browse, install, update and remove
+   plugins and gallery items, each with its source repo, its permissions and who made it.
+   Reviewed before listing; a plugin that misbehaves is pulled.
+- Later, if people ask for it: panels drawn inside kennel by a plugin, sandboxed (for
+  example WebAssembly), only after steps 1 to 3 have real users.
 
 **Docs and reach**
 - Docs on getkennel.dev/docs: install per system, every key, each feature, agent presets,
@@ -658,7 +669,9 @@ Kept from the original PRD, so new ideas stay small:
 - Not an importer: it never copies or writes transcripts. It reads them to
   show titles and, while the picker is open, to search inside them, in
   memory only.
-- Not tmux: no splits, no remote attach, no plugins, no config language.
+- Not tmux: no splits, no remote attach, no config language. Plugins are
+  welcome as their own programs over a local API, never as code loaded into
+  kennel (see "Plugins and a marketplace").
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done

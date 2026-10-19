@@ -12,7 +12,7 @@ kennel is a native desktop app (Rust, drawn on the GPU, no browser inside) with 
 - Tabs sleep: an idle tab stops its process and frees its memory, then wakes into the same session when you press enter.
 - Desktop notifications and a tray icon for the tabs waiting on you; alt+u jumps to the one that has waited longest.
 - Claude and Codex plan limits in view, and "continue" typed into stopped tabs when a limit resets.
-- Folders with their own environment (for example two accounts side by side), git branches and worktrees, 31 themes, and every key can be changed.
+- Folders with their own environment (for example two accounts side by side), git branches and worktrees, 32 themes, and every key can be changed.
 
 ## Facts
 

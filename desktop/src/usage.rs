@@ -370,8 +370,12 @@ pub fn ask_codex(program: &str, home: &Path, wait: Duration) -> Result<Limits, S
 }
 
 fn converse(child: &mut Child, wait: Duration) -> Result<Limits, String> {
+    let initialize = format!(
+        r#"{{"id":1,"method":"initialize","params":{{"clientInfo":{{"name":"kennel","version":"{}"}}}}}}"#,
+        env!("CARGO_PKG_VERSION")
+    );
     let requests = [
-        r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"kennel","version":"0.1.0"}}}"#,
+        initialize.as_str(),
         r#"{"method":"initialized"}"#,
         r#"{"id":2,"method":"account/rateLimits/read"}"#,
     ];
