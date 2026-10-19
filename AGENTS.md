@@ -178,8 +178,16 @@ runs the bridge, named instead of `kennel-desktop statusline`.
   clever abstractions for one caller.
 - Comments explain why, in plain sentences, and only where the code doesn't
   say it already.
-- UI copy is lowercase, short and concrete ("3 awake", "open folder"), and
-  keys are written like `alt+g` or `ctrl+shift+k`.
+- UI copy is sentence case, short and concrete ("3 awake", "Open folder"):
+  the first word and proper nouns (Claude, Codex, Git, GitHub, Windows,
+  macOS) take a capital, nothing else does. The product name stays
+  lowercase everywhere, even first in a sentence ("kennel is still
+  running"). Keys stay as they are written, like `alt+g` or `ctrl+shift+k`,
+  even first in a sentence ("esc cancels"), and so do program and agent
+  names shown as commands (claude, codex, opencode), paths and session
+  titles.
+- Search over copy compares lowercase on both sides, since the copy itself
+  is capitalized.
 - Commit messages are a single line that says what changed for the user,
   for example "Toasts pause while the window is in the background".
 
@@ -217,7 +225,7 @@ plays motion ten times slower so a screenshot can catch it halfway.
   `keys::last("quit")`. The settings row's label still says "tray".
 - tray-icon lets a process set its menu and click handlers only once, so
   `tray/tray_icon.rs` installs them once and routes them to the `Tray`
-  that is up. On macOS picking from the menu bar menu, or the "quit
+  that is up. On macOS picking from the menu bar menu, or the "Quit
   kennel" notification button, does not activate the app, so the window
   stays behind the app in front until `Workspace::reveal` also calls
   `cx.activate(true)` (the window lane's `bring_to_front`).

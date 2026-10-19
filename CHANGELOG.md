@@ -33,12 +33,15 @@ The first release. Everything below is new.
   worktree.
 - Select several tabs with `ctrl+click` (`⌘-click` on a Mac) and `shift+click`, then drag,
   sleep, wake, close or move them to a folder together.
-- Every key can be changed in settings › keys: pick an action, press its new key, and a key
+- Every key can be changed in Settings › Keys: pick an action, press its new key, and a key
   another action has offers to swap. Or write `keys.json` by hand; settings keeps what you
   wrote. Default keys for Linux, macOS and Windows, where none holds `alt`, since graphics
   overlays and assistant apps take `alt` keys for the whole system there.
-- An interface size from 80% to 150% (`alt+=` / `alt+-` / `alt+0`, or settings › appearance)
+- An interface size from 80% to 150% (`alt+=` / `alt+-` / `alt+0`, or Settings › Appearance)
   makes the sidebar, dialogs, settings, text and terminal bigger or smaller together.
+- Menus, settings, dialogs, tooltips, toasts, notifications and the tray read in sentence
+  case ("Show kennel", "New tab…", "Keep agents running when the window is closed"), with
+  Claude, Codex and Git named properly; kennel's own name and the keys stay lowercase.
 - 32 themes (kennel's own brand theme first), color emoji, clickable file paths and links, image previews and find in
   scrollback.
 - Packages for any distro (`.tar.xz`), Debian and Ubuntu (`.deb`), Fedora and openSUSE

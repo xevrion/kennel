@@ -121,7 +121,7 @@ in `~/.local/state/kennel` either way.
 - `tab` in there searches inside every session: what you said and what the agent answered,
   without tool output. A few seconds the first time over gigabytes, milliseconds after.
 - Closed a tab by accident? `ctrl+shift+t` brings it back into the same session. The last 20
-  sit under "recently closed" in `alt+g`.
+  sit under "Recently closed" in `alt+g`.
 
 **Never lose a session**
 - Every tab comes back after a restart, asleep, and wakes into the exact session when you
