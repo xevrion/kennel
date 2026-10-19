@@ -9,6 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{bare_input, input_frame};
+use super::style::px;
 use super::style::{S4, Type, TypeExt};
 use super::theme::{Tokens, mono};
 use super::workspace::Workspace;

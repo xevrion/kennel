@@ -1,18 +1,19 @@
 use alacritty_terminal::index::Side;
 use gpui_kit::{
     Bounds, Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, Pixels, Point, Size, Window,
-    font, point, px, size,
+    font, point, size,
 };
 use std::sync::OnceLock;
 
 use kennel::term::{GRID_MIN_COLS, GRID_MIN_ROWS};
 
 use crate::platform::fonts;
+use crate::ui::style::px;
 
 // Space between the pane's edge and the grid: the same 12 px the header and
 // the sidebar inset their text by, so the prompt lines up under the name.
-pub const PAD_X: Pixels = px(12.);
-pub const PAD_Y: Pixels = px(8.);
+pub const PAD_X: f32 = 12.;
+pub const PAD_Y: f32 = 8.;
 
 static FAMILY: OnceLock<&'static str> = OnceLock::new();
 
@@ -133,8 +134,8 @@ impl Metrics {
             n.max(min)
         };
         (
-            fit(size.width - PAD_X * 2., self.cell_w, GRID_MIN_COLS),
-            fit(size.height - PAD_Y * 2., self.line_h, GRID_MIN_ROWS),
+            fit(size.width - px(PAD_X * 2.), self.cell_w, GRID_MIN_COLS),
+            fit(size.height - px(PAD_Y * 2.), self.line_h, GRID_MIN_ROWS),
         )
     }
 }
@@ -234,8 +235,8 @@ mod tests {
         let m = geometry().metrics;
         assert_eq!(
             m.grid(size(
-                PAD_X * 2. + px(8.4) * 80.5,
-                PAD_Y * 2. + px(18.) * 24.9
+                px(PAD_X * 2.) + px(8.4) * 80.5,
+                px(PAD_Y * 2.) + px(18.) * 24.9
             )),
             (80, 24)
         );

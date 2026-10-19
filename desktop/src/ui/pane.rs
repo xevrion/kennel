@@ -14,9 +14,10 @@ use super::controls::{
 use super::marks::{self, Shape};
 use super::menu::Menu;
 use super::notes::HeaderNote;
+use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, INSET_X, MEMORY_WORTH_SHOWING, R_SM, R_XS, S4, S6,
-    S8, S10, S12, S20, S24, Type, TypeExt,
+    S8, S10, S12, S20, S24, Type, TypeExt, hairline,
 };
 use super::tab_row::Renaming;
 use super::theme::{self, MONO_12, Tokens, UI_13};
@@ -26,8 +27,8 @@ use crate::app::{Status, Tab};
 use crate::procs;
 use crate::terminal::TerminalView;
 
-const HEADER: Pixels = px(H_PANE_HEADER);
-const NAME_MAX: Pixels = px(360.);
+const HEADER: f32 = H_PANE_HEADER;
+const NAME_MAX: f32 = 360.;
 // An icon button with its hit area, as the header lays them out.
 const BUTTON: f32 = H_ICON_BUTTON + 4.;
 // Where a card's top sits, and the welcome's, as a share of the pane's height:
@@ -59,7 +60,7 @@ impl Workspace {
         let body = match self.kennel.tab().and_then(Tab::view).cloned() {
             Some(view) => self.render_terminal(view, &t),
             None => {
-                let height = window.viewport_size().height - HEADER;
+                let height = window.viewport_size().height - px(HEADER);
                 let (content, share, tall) = match self.kennel.tab().map(card_height) {
                     Some(tall) => (self.render_card(mode, window, cx), CARD_TOP, tall),
                     None => (
@@ -268,7 +269,7 @@ impl Workspace {
             .flex_none()
             .items_center()
             .gap(px(S8))
-            .h(HEADER)
+            .h(px(HEADER))
             // The name lines up with the terminal's first column; a button
             // before it carries its own inset.
             .pl(px(if hidden { S6 } else { INSET_X }))
@@ -347,7 +348,7 @@ impl Workspace {
     pub(super) fn pane_width(&self, mode: SidebarMode, window: &Window) -> Pixels {
         // The sidebar and its 1 px divider.
         let sidebar = match mode {
-            SidebarMode::Docked => self.sidebar.width + px(1.),
+            SidebarMode::Docked => px(self.sidebar.width) + hairline(),
             _ => px(0.),
         };
         window.viewport_size().width - sidebar
@@ -479,7 +480,7 @@ fn tab_heading(
     let path = tilde(&tab.spec.cwd, home);
     let says = says(tab, t);
     // Widths estimated before layout, from average advances.
-    let name_width = (px(UI_13) * name.chars().count() as f32).min(NAME_MAX);
+    let name_width = px((UI_13 * name.chars().count() as f32).min(NAME_MAX));
     let says_width = match &says {
         Says::Nothing => px(0.),
         Says::Dot => px(10. + S8 + S4),
@@ -514,7 +515,7 @@ fn tab_heading(
     let title = div()
         .id("pane-name")
         .flex_none()
-        .max_w(NAME_MAX)
+        .max_w(px(NAME_MAX))
         .truncate()
         .typ(Type::BodyStrong)
         .text_color(t.text_primary)

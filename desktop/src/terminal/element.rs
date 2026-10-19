@@ -10,21 +10,22 @@ use super::blocks;
 use super::find::Hit;
 use super::layout::{self, BgRect, BlockCell, CursorLayout, Segment};
 use super::metrics::{Geometry, PAD_X, PAD_Y};
-use crate::ui::style::{R_SM, S2, S8, S12};
+use crate::ui::style::px;
+use crate::ui::style::{R_SM, S2, S8, S12, hairline};
 use crate::ui::theme;
 
-const CURSOR_STROKE: Pixels = px(2.);
-const BADGE_FONT_SIZE: Pixels = px(12.);
-const BADGE_HEIGHT: Pixels = px(22.);
+const CURSOR_STROKE: f32 = 2.;
+const BADGE_FONT_SIZE: f32 = 12.;
+const BADGE_HEIGHT: f32 = 22.;
 
 // The overlay scrollbar: a 6 px thumb 2 px in from the right edge, shown
 // while the view scrolls and a moment after, or while the pointer is within
 // the right 12 px. It floats over the grid and never takes a column from it,
 // and its thumb can be dragged.
-const BAR_WIDTH: Pixels = px(6.);
-const BAR_INSET: Pixels = px(S2);
-const BAR_ZONE: Pixels = px(S12);
-const BAR_MIN: Pixels = px(24.);
+const BAR_WIDTH: f32 = 6.;
+const BAR_INSET: f32 = S2;
+const BAR_ZONE: f32 = S12;
+const BAR_MIN: f32 = 24.;
 const BAR_LINGER: Duration = Duration::from_millis(800);
 
 #[derive(Default)]
@@ -249,7 +250,8 @@ impl Element for TermElement {
             for &(row, first, last) in &state.link {
                 let cells = g.cell_bounds(first, row, last - first + 1);
                 let y = cells.origin.y + g.metrics.baseline + px(2.);
-                let under = Bounds::new(point(cells.origin.x, y), size(cells.size.width, px(1.)));
+                let under =
+                    Bounds::new(point(cells.origin.x, y), size(cells.size.width, hairline()));
                 window.paint_quad(fill(under, state.link_color));
             }
             if let Some(cursor) = &state.cursor {
@@ -260,13 +262,13 @@ impl Element for TermElement {
                 preedit.text.paint(line_h, window, cx);
             }
             if let Some(thumb) = &state.thumb {
-                let radius = BAR_WIDTH / 2.;
+                let radius = px(BAR_WIDTH / 2.);
                 window.paint_quad(fill(thumb.bounds, thumb.color).corner_radii(radius));
             }
             if let Some(badge) = &state.badge {
                 let quad = fill(badge.bounds, badge.bg)
                     .corner_radii(px(R_SM))
-                    .border_widths(px(1.))
+                    .border_widths(hairline())
                     .border_color(badge.border);
                 window.paint_quad(quad);
                 badge.text.paint(badge.bounds.size.height, window, cx);
@@ -289,7 +291,7 @@ impl TermElement {
             }
         });
         let (view, hit) = (self.view.clone(), hitbox.clone());
-        let edge = bounds.right() - BAR_ZONE;
+        let edge = bounds.right() - px(BAR_ZONE);
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble {
                 let hovered = hit.is_hovered(window);
@@ -379,13 +381,13 @@ fn paint_cursor(cursor: &Cursor, line_h: Pixels, window: &mut Window, cx: &mut A
         }
         CursorShape::HollowBlock => window.paint_quad(outline(b, cursor.color, BorderStyle::Solid)),
         CursorShape::Beam => {
-            let bar = Bounds::new(b.origin, size(CURSOR_STROKE, b.size.height));
+            let bar = Bounds::new(b.origin, size(px(CURSOR_STROKE), b.size.height));
             window.paint_quad(fill(bar, cursor.color));
         }
         CursorShape::Underline => {
-            let origin = point(b.origin.x, b.bottom() - CURSOR_STROKE);
+            let origin = point(b.origin.x, b.bottom() - px(CURSOR_STROKE));
             window.paint_quad(fill(
-                Bounds::new(origin, size(b.size.width, CURSOR_STROKE)),
+                Bounds::new(origin, size(b.size.width, px(CURSOR_STROKE))),
                 cursor.color,
             ));
         }
@@ -468,12 +470,12 @@ fn badge(
         underline: None,
         strikethrough: None,
     };
-    let shaped = text.shape_line(label.into(), BADGE_FONT_SIZE, &[run], None);
+    let shaped = text.shape_line(label.into(), px(BADGE_FONT_SIZE), &[run], None);
     let width = (shaped.width + px(S8) * 2.).round();
     // On the grid's top and right edges, clear of the scrollbar.
-    let origin = point(bounds.right() - width - PAD_X, bounds.top() + PAD_Y);
+    let origin = point(bounds.right() - width - px(PAD_X), bounds.top() + px(PAD_Y));
     Some(Badge {
-        bounds: Bounds::new(origin, size(width, BADGE_HEIGHT)),
+        bounds: Bounds::new(origin, size(width, px(BADGE_HEIGHT))),
         text: Line {
             origin: point(origin.x + px(S8), origin.y),
             shaped,
@@ -514,17 +516,17 @@ impl TerminalView {
         }
         self.bar.track = Bounds::new(
             point(
-                bounds.right() - BAR_INSET - BAR_WIDTH,
-                bounds.top() + BAR_INSET,
+                bounds.right() - px(BAR_INSET + BAR_WIDTH),
+                bounds.top() + px(BAR_INSET),
             ),
-            size(BAR_WIDTH, bounds.size.height - BAR_INSET * 2.),
+            size(px(BAR_WIDTH), bounds.size.height - px(BAR_INSET * 2.)),
         );
         let track = self.bar.track.size.height;
-        let height = (track * (rows as f32 / (history + rows) as f32)).max(BAR_MIN);
+        let height = (track * (rows as f32 / (history + rows) as f32)).max(px(BAR_MIN));
         // 0 with the oldest line at the top, 1 at the bottom.
         let down = history.saturating_sub(offset) as f32 / history as f32;
         let origin = self.bar.track.origin + point(px(0.), (track - height) * down);
-        let thumb = Bounds::new(origin, size(BAR_WIDTH, height));
+        let thumb = Bounds::new(origin, size(px(BAR_WIDTH), height));
         self.bar.thumb = Some(thumb);
         let tokens = theme::tokens(cx);
         Some(Thumb {

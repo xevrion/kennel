@@ -6,6 +6,7 @@ use kennel::term::{Colors, Rgb};
 
 use super::color::{best_on, black, chroma, contrast, ensure, hex, hue_dist, mix, oklab, white};
 use super::palettes::{self, PALETTES, Palette};
+use super::style::px;
 use crate::prefs::{AccentChoice, Prefs, THEME_DARK, THEME_LIGHT, ThemeChoice};
 
 // The color roles from the design spec. Views use these and nothing else;

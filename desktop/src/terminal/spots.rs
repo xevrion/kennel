@@ -17,6 +17,7 @@ use crate::images::{self, Fit, Source};
 use crate::open_file::{self, Place};
 use crate::platform::{self, process};
 use crate::ui::controls::popover_surface;
+use crate::ui::style::px;
 use crate::ui::style::{R_SM, S2, S4, S6, S8, Type, TypeExt};
 use crate::ui::theme::{self, Elevation};
 

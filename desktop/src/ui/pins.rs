@@ -7,6 +7,7 @@ use gpui_kit::*;
 
 use super::controls::icon;
 use super::sidebar::{Drop, LINE, Placed, ROW, ROW_GAP};
+use super::style::px;
 use super::workspace::Workspace;
 use crate::app::Tab;
 use crate::assets::PIN;
@@ -19,7 +20,7 @@ impl Workspace {
         if middle < under.top + under.height / 2. {
             return Drop::Pinned {
                 before: Some(k.tabs[index].id),
-                line: under.top - (ROW_GAP + LINE) / 2.,
+                line: under.top - px((ROW_GAP + LINE) / 2.),
             };
         }
         let before = k.tabs[index + 1..]
@@ -29,7 +30,7 @@ impl Workspace {
             .map(|t| t.id);
         Drop::Pinned {
             before,
-            line: under.top + ROW + (ROW_GAP - LINE) / 2.,
+            line: under.top + px(ROW + (ROW_GAP - LINE) / 2.),
         }
     }
 }

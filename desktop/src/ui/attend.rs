@@ -4,6 +4,7 @@ use gpui_kit::*;
 use kennel::term::Activity;
 
 use super::controls::{TOOLTIP_DELAY, tooltip};
+use super::style::px;
 use super::style::{S8, Type, TypeExt};
 use super::theme::{MONO_11, Tokens};
 use super::toasts::{Act, Note};

@@ -12,6 +12,7 @@ use super::controls::{
     TOOLTIP_DELAY, Tone, action_tooltip, icon, keycap, popover_surface, progress,
 };
 use super::menu::Leaving;
+use super::style::px;
 use super::style::{H_MENU_ITEM, R_SM, S2, S4, S6, S8, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -27,9 +28,9 @@ use crate::usage::{self, Limit, Limits, Report};
 const CODEX_EVERY: Duration = Duration::from_secs(5 * 60);
 // Live numbers older than this say how old they are, like cached ones do.
 const FRESH: i64 = 5 * 60;
-const WIDTH: Pixels = px(320.);
+const WIDTH: f32 = 320.;
 // Just under the sidebar's header, where the awake count sits.
-const AT: Point<Pixels> = point(px(8.), px(46.));
+const AT: (f32, f32) = (8., 46.);
 
 // What kennel knows of Claude and Codex usage, by account: the folder
 // claude or codex keeps its config in (see kennel::launch::Roots).
@@ -311,7 +312,7 @@ impl Workspace {
         sections.push(self.memory_section(t, live, cx));
 
         let popover = popover_surface(t)
-            .w(WIDTH)
+            .w(px(WIDTH))
             .p(px(S16))
             .gap(px(S16))
             .children(sections);
@@ -329,7 +330,7 @@ impl Workspace {
         // Top left, just under the header, whether it was the awake count
         // or alt+l that opened it.
         anchored()
-            .position(AT)
+            .position(point(px(AT.0), px(AT.1)))
             .snap_to_window_with_margin(px(8.))
             .child(popover)
             .into_any_element()

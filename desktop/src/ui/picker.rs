@@ -25,6 +25,7 @@ use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, emphasized, palette_empty, palette_footer, palette_list,
     picker_width, search_row, word_marks,
 };
+use super::style::px;
 use super::style::{H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S8, Type, TypeExt};
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};

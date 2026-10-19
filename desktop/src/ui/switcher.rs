@@ -17,6 +17,7 @@ use super::overlay::{
     search_row, switcher_width,
 };
 use super::sidebar::Row;
+use super::style::px;
 use super::style::{H_LIST_ROW, INSET_X, R_SM, S6, S8, S12, Type, TypeExt};
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};

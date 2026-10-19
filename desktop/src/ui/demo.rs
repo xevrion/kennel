@@ -7,6 +7,7 @@ use kennel::sessions::Session;
 use kennel::term::Activity;
 
 use super::menu::Menu;
+use super::style::px;
 use super::tab_row::Renaming;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Status};
@@ -413,8 +414,8 @@ impl Workspace {
                     HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
                     self.sidebar.drag = Some(super::sidebar::RowDrag {
                         what: super::sidebar::Dragged::Tab(id),
-                        grab: super::sidebar::ROW / 2.,
-                        y: Some(header.top + super::sidebar::FOLDER_ROW / 2.),
+                        grab: px(super::sidebar::ROW / 2.),
+                        y: Some(header.top + px(super::sidebar::FOLDER_ROW / 2.)),
                     });
                     self.spring_load(cx);
                 }

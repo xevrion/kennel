@@ -11,6 +11,7 @@ use kennel::state::TabSpec;
 use kennel::term::Activity;
 
 use super::controls::icon;
+use super::style::px;
 use super::theme::Tokens;
 use crate::app::{Status, Tab};
 use crate::assets;

@@ -10,6 +10,7 @@ use gpui_kit::*;
 use super::color::hex;
 use super::palettes::Palette;
 use super::style::R_SM;
+use super::style::px;
 use super::theme::Tokens;
 
 // The 8 normal ANSI colors side by side, edge to edge.

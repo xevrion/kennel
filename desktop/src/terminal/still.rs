@@ -12,6 +12,7 @@ use super::element::{Line, paint_block, shape};
 use super::layout::{self, BgRect, BlockCell, Segment};
 use super::metrics::{Geometry, Metrics, PAD_X, PAD_Y, TermFont};
 use super::palette::Palette;
+use crate::ui::style::px;
 use crate::ui::theme;
 
 pub struct StillElement {
@@ -82,7 +83,10 @@ impl Element for StillElement {
         let scale = window.scale_factor();
         let snap = |v: Pixels| (v * scale).round() / scale;
         let geometry = Geometry {
-            origin: point(snap(bounds.origin.x + PAD_X), snap(bounds.origin.y + PAD_Y)),
+            origin: point(
+                snap(bounds.origin.x + px(PAD_X)),
+                snap(bounds.origin.y + px(PAD_Y)),
+            ),
             metrics,
             cols,
             rows,

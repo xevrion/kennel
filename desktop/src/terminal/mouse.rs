@@ -4,20 +4,21 @@ use alacritty_terminal::index::{Column, Line, Point as GridPoint};
 use alacritty_terminal::selection::SelectionType;
 use gpui_kit::{
     Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollWheelEvent, Task, TouchPhase, Window, px,
+    ScrollWheelEvent, Task, TouchPhase, Window,
 };
 use kennel::keys::{self, KeyCode, KeyEvent, KeyModifiers};
 use kennel::term::Mouse;
 
 use super::{TerminalView, input};
 use crate::platform::{self, clipboard};
+use crate::ui::style::px;
 
 // How often a drag held above or below the grid scrolls one more line.
 const AUTOSCROLL_EVERY: Duration = Duration::from_millis(50);
 
 // How far the pointer may move between press and release for a click on a
 // link to open it rather than start a selection.
-const CLICK_SLOP: Pixels = px(4.);
+const CLICK_SLOP: f32 = 4.;
 
 // Added to a button code while it is held and moving.
 const DRAG: u8 = 32;
@@ -203,7 +204,7 @@ impl TerminalView {
             let moved = (event.position.x - at.x)
                 .abs()
                 .max((event.position.y - at.y).abs());
-            if moved < CLICK_SLOP {
+            if moved < px(CLICK_SLOP) {
                 self.drag = None;
                 self.screen.clear_selection();
                 self.open_target(target, cx);

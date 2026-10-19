@@ -20,6 +20,7 @@ use super::sidebar::{
     DragFolder, DragTab, Dragged, Drop, FOLDER_ROW, Ghost, LINE, LIST_LEFT, LIST_RIGHT, NEST, ROW,
     ROW_X, RowDrag,
 };
+use super::style::px;
 use super::style::{
     H_ICON_BUTTON, H_TAB_ROW, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt,
 };
@@ -145,7 +146,7 @@ impl Workspace {
             .as_ref()
             .is_some_and(|d| d.lifted(&Dragged::Tab(id)))
         {
-            return div().flex_none().h(ROW).into_any_element();
+            return div().flex_none().h(px(ROW)).into_any_element();
         }
         let row = self.row_body(index, false, cx);
         let weak = cx.entity().downgrade();
@@ -214,14 +215,14 @@ impl Workspace {
             // only the card's edges show, not bits of its lines.
             Dragged::Tab(_) if matches!(drop, Some(Drop::IntoFolder(_))) => div()
                 .id("lifted-into")
-                .left(LIST_LEFT)
-                .h(ROW)
+                .left(px(LIST_LEFT))
+                .h(px(ROW))
                 .rounded(px(R_SM)),
             Dragged::Tab(id) => match self.kennel.index_of(*id) {
                 // The row keeps its own margin, so a folder's tab stays indented.
                 Some(index) => self
                     .row_body(index, true, cx)
-                    .left(LIST_LEFT)
+                    .left(px(LIST_LEFT))
                     .pl(px(ROW_X - 1.))
                     .pr(px(PAD_RIGHT - 1.)),
                 None => return Vec::new(),
@@ -229,7 +230,7 @@ impl Workspace {
             Dragged::Folder(id) => match self.kennel.folder_index(id) {
                 Some(index) => self
                     .folder_body(index, false, true, cx)
-                    .left(LIST_LEFT)
+                    .left(px(LIST_LEFT))
                     .pl(px(ROW_X - 1.))
                     .pr(px(S6 - 1.)),
                 None => return Vec::new(),
@@ -239,7 +240,7 @@ impl Workspace {
         // the padding, so the content stays where it was in the list.
         let lifted = body
             .absolute()
-            .right(LIST_RIGHT)
+            .right(px(LIST_RIGHT))
             .top(top)
             .bg(t.bg_elevated)
             .border_1()
@@ -250,9 +251,9 @@ impl Workspace {
         let mut out = vec![lifted.into_any_element()];
         let line = match drop {
             Some(Drop::Tab { line, folder, .. }) => {
-                Some((*line, if folder.is_some() { NEST } else { px(0.) }))
+                Some((*line, if folder.is_some() { NEST } else { 0. }))
             }
-            Some(Drop::Folder { line, .. } | Drop::Pinned { line, .. }) => Some((*line, px(0.))),
+            Some(Drop::Folder { line, .. } | Drop::Pinned { line, .. }) => Some((*line, 0.)),
             _ => None,
         };
         // Drawn over the lifted row, which often covers the slot's edge.
@@ -260,10 +261,10 @@ impl Workspace {
             out.push(
                 div()
                     .absolute()
-                    .left(LIST_LEFT + indent)
-                    .right(LIST_RIGHT)
+                    .left(px(LIST_LEFT + indent))
+                    .right(px(LIST_RIGHT))
                     .top(line_y)
-                    .h(LINE)
+                    .h(px(LINE))
                     .rounded(px(1.))
                     .bg(t.accent)
                     .into_any_element(),
@@ -282,7 +283,7 @@ impl Workspace {
         let shape = Shape::of(tab);
         let asleep = shape == Shape::Sleeping;
         let nested = tab.spec.folder.is_some() && !tab.spec.pinned;
-        let indent = if nested { NEST } else { px(0.) };
+        let indent = if nested { NEST } else { 0. };
         let group: SharedString = format!("row-{id}").into();
         // The active row is opaque: it is drawn over the rows it passes
         // while it glides to a new place. A tab waiting on you gets a warm
@@ -327,7 +328,7 @@ impl Workspace {
                 .map_or(px(0.), |m| px(MONO_11) * m.len() as f32 + px(S8));
         // The list's side padding, the row's own and the second line's indent.
         let row_room =
-            self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - px(ROW_X + PAD_RIGHT + LINE_2);
+            px(self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2));
         // How long it has waited on you or worked, at the very end.
         let (timer, timer_room) = self
             .row_timer(tab, muted, &t)
@@ -442,8 +443,8 @@ impl Workspace {
             .flex_none()
             .justify_center()
             .gap(px(S2))
-            .h(ROW)
-            .ml(indent)
+            .h(px(ROW))
+            .ml(px(indent))
             .pl(px(ROW_X))
             .pr(px(PAD_RIGHT))
             .rounded(px(R_SM))
@@ -579,7 +580,7 @@ impl Workspace {
             .as_ref()
             .is_some_and(|d| d.lifted(&Dragged::Folder(id.clone())))
         {
-            return div().flex_none().h(FOLDER_ROW).into_any_element();
+            return div().flex_none().h(px(FOLDER_ROW)).into_any_element();
         }
         let weak = cx.entity().downgrade();
         let (click, right, drag) = (id.clone(), id.clone(), id);
@@ -743,7 +744,7 @@ impl Workspace {
             .flex_none()
             .items_center()
             .gap(px(S8))
-            .h(FOLDER_ROW)
+            .h(px(FOLDER_ROW))
             .pl(px(ROW_X))
             .pr(px(S6))
             .rounded(px(R_SM))

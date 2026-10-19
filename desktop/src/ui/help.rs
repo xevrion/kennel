@@ -7,6 +7,7 @@ use kennel::paths::tilde;
 use super::controls::{
     accent_bar, bare_input, chord, empty_state, hint, icon, input_frame, keycap, section_label,
 };
+use super::style::px;
 use super::style::{INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S20, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;

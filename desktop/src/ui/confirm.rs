@@ -6,6 +6,7 @@ use kennel::text::fit;
 
 use super::controls::{Kind, Size, focus_ring, key_button, key_button_with};
 use super::forms::{dialog_body, dialog_footer, prose};
+use super::style::px;
 use super::style::{R_SM, S6, Type};
 use super::theme;
 use super::workspace::{Overlay, Workspace};

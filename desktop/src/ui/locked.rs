@@ -2,6 +2,7 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::*;
 
 use super::controls::{Kind, key_button};
+use super::style::px;
 use super::theme;
 use crate::prefs::Prefs;
 

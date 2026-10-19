@@ -16,9 +16,10 @@ use super::controls::{
 use super::forms::prose;
 use super::marks;
 use super::palettes::{self, PALETTES, Palette};
+use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_SEGMENTED, H_SETTING_ROW, R_MD, R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16,
-    S24, Type, TypeExt,
+    S24, Type, TypeExt, design,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Tokens};
@@ -434,8 +435,8 @@ impl SettingsPage {
         let Some(heading) = self.scroll.bounds_for_item(at) else {
             return;
         };
-        let max = f32::from(self.scroll.max_offset().y);
-        let y = f32::from(self.scroll.bounds().top() - heading.top())
+        let max = design(self.scroll.max_offset().y);
+        let y = design(self.scroll.bounds().top() - heading.top())
             .max(-max)
             .min(0.);
         self.scroll.set_offset(point(px(0.), px(y)));
@@ -450,7 +451,7 @@ impl SettingsPage {
         }
         let offset = self.scroll.offset().y;
         if let Some((section, y)) = self.jumped
-            && (f32::from(offset) - y).abs() < 1.
+            && (design(offset) - y).abs() < 1.
         {
             return section;
         }
@@ -905,7 +906,7 @@ impl Workspace {
         // no strip is left empty under the pages.
         let height = (viewport.height * 0.86).min(px(SHEET_HEIGHT));
         // The pane's width inside its padding, for how many cards fit a row.
-        let inner = f32::from(width) - NAV - 1. - 2. - 2. * S24;
+        let inner = design(width) - NAV - 1. - 2. - 2. * S24;
         let columns = (((inner + S12) / (CARD + S12)).floor() as usize).max(1);
         let Some(Overlay::Settings(page)) = &self.overlay else {
             return div().into_any_element();

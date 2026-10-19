@@ -10,6 +10,7 @@ use gpui_kit::*;
 use super::controls::{TOOLTIP_DELAY, icon, tooltip};
 use super::marks;
 use super::sidebar::ROW_X;
+use super::style::px;
 use super::style::{S2, S4, S8, S12, Type, TypeExt};
 use super::tab_row::{Renaming, rename_input};
 use super::theme::{self, Tokens};
