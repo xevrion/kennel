@@ -14,7 +14,7 @@ use super::tab_row::Renaming;
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{MENU, OVERLAY};
-use crate::app::{Confirm, Kennel};
+use crate::app::{Confirm, Kennel, Tab};
 use crate::assets;
 use crate::keys;
 
@@ -49,6 +49,10 @@ enum Item {
     EditNote,
     Pin,
     Unpin,
+    // For a selection, with how many tabs each would act on.
+    SleepTabs(usize),
+    WakeTabs(usize),
+    CloseTabs(usize),
 }
 
 // Past this many folders to move a tab to, they go in a submenu.
@@ -91,6 +95,9 @@ impl Item {
             Item::EditNote => "edit the note…".into(),
             Item::Pin => "pin to the top".into(),
             Item::Unpin => "unpin".into(),
+            Item::SleepTabs(n) => format!("sleep {}", tabs(n)),
+            Item::WakeTabs(n) => format!("wake {}", tabs(n)),
+            Item::CloseTabs(n) => format!("close {}", tabs(n)),
         }
     }
 
@@ -98,11 +105,11 @@ impl Item {
     fn keys(self) -> String {
         let id = match self {
             Item::Rename => "rename-tab",
-            Item::Sleep => "sleep-tab",
-            Item::Wake => "wake-tab",
+            Item::Sleep | Item::SleepTabs(_) => "sleep-tab",
+            Item::Wake | Item::WakeTabs(_) => "wake-tab",
             Item::MoveUp => "move-tab-up",
             Item::MoveDown => "move-tab-down",
-            Item::Close => "close-tab",
+            Item::Close | Item::CloseTabs(_) => "close-tab",
             Item::AddNote | Item::EditNote => "note-tab",
             _ => return String::new(),
         };
@@ -112,8 +119,8 @@ impl Item {
     fn icon(self) -> &'static str {
         match self {
             Item::Rename => assets::PENCIL,
-            Item::Sleep => "icons/moon.svg",
-            Item::Wake => "icons/play.svg",
+            Item::Sleep | Item::SleepTabs(_) => "icons/moon.svg",
+            Item::Wake | Item::WakeTabs(_) => "icons/play.svg",
             Item::NewSession => "icons/rotate-cw.svg",
             Item::MoveUp | Item::FolderUp => "icons/arrow-up.svg",
             Item::MoveDown | Item::FolderDown => "icons/arrow-down.svg",
@@ -125,7 +132,7 @@ impl Item {
             Item::CopyResume => "icons/square-terminal.svg",
             Item::NewWorktreeTab => assets::GIT_BRANCH,
             Item::RemoveWorktree | Item::DeleteFolder => assets::TRASH,
-            Item::Close => "icons/close.svg",
+            Item::Close | Item::CloseTabs(_) => "icons/close.svg",
             Item::NewTabHere => "icons/plus.svg",
             Item::Environment => "icons/settings-2.svg",
             Item::Fold => "icons/chevron-up.svg",
@@ -139,8 +146,16 @@ impl Item {
     fn danger(self) -> bool {
         matches!(
             self,
-            Item::Close | Item::DeleteFolder | Item::RemoveWorktree
+            Item::Close | Item::CloseTabs(_) | Item::DeleteFolder | Item::RemoveWorktree
         )
+    }
+}
+
+// "1 tab", "3 tabs".
+fn tabs(n: usize) -> String {
+    match n {
+        1 => "1 tab".into(),
+        n => format!("{n} tabs"),
     }
 }
 
@@ -237,6 +252,52 @@ fn move_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
         .collect()
 }
 
+// The menu for several picked tabs: only what makes sense for all of them
+// at once, each line saying how many it acts on.
+fn picked_entries(kennel: &Kennel, ids: &[u64]) -> Vec<Entry> {
+    let tabs: Vec<&Tab> = ids.iter().filter_map(|&id| kennel.by_id(id)).collect();
+    let running = tabs.iter().filter(|t| t.running()).count();
+    let mut entries = Vec::new();
+    if running > 0 {
+        entries.push(Some((Item::SleepTabs(running), true)));
+    }
+    if running < tabs.len() {
+        entries.push(Some((Item::WakeTabs(tabs.len() - running), true)));
+    }
+    let moves = picked_moves(kennel, ids);
+    if moves.len() > INLINE_FOLDERS {
+        entries.extend([None, Some((Item::MoveMenu, true))]);
+    } else {
+        entries.push(None);
+        entries.extend(moves);
+        entries.push(Some((Item::MoveToNew, true)));
+    }
+    if tabs
+        .iter()
+        .any(|t| t.spec.folder.is_some() && !t.spec.pinned)
+    {
+        entries.push(Some((Item::TakeOut, true)));
+    }
+    entries.extend([None, Some((Item::CloseTabs(tabs.len()), true))]);
+    entries
+}
+
+// Every folder but one that holds all of them already.
+fn picked_moves(kennel: &Kennel, ids: &[u64]) -> Vec<Entry> {
+    let holds_all = |folder: &str| {
+        ids.iter()
+            .filter_map(|&id| kennel.by_id(id))
+            .all(|t| t.spec.folder.as_deref() == Some(folder) && !t.spec.pinned)
+    };
+    kennel
+        .folders
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| !holds_all(&f.id))
+        .map(|(i, _)| Some((Item::MoveTo(i), true)))
+        .collect()
+}
+
 fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     let fold = if kennel.folders[index].collapsed {
         Item::Unfold
@@ -258,6 +319,8 @@ fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
 #[derive(Clone)]
 enum Target {
     Tab(u64),
+    // The selection, in sidebar order.
+    Tabs(Vec<u64>),
     Folder(String),
 }
 
@@ -295,6 +358,14 @@ impl Menu {
 
     pub fn folder(id: String, position: Point<Pixels>) -> Menu {
         Menu::at(Target::Folder(id), position)
+    }
+
+    // A selection of one gets that tab's own menu.
+    pub fn tabs(ids: Vec<u64>, position: Point<Pixels>) -> Menu {
+        match ids[..] {
+            [id] => Menu::new(id, position),
+            _ => Menu::at(Target::Tabs(ids), position),
+        }
     }
 
     fn at(target: Target, position: Point<Pixels>) -> Menu {
@@ -357,6 +428,7 @@ impl Menu {
             Target::Tab(id) => kennel
                 .index_of(*id)
                 .map(|index| tab_entries(kennel, index, branches)),
+            Target::Tabs(ids) => Some(picked_entries(kennel, ids)),
             Target::Folder(id) => kennel
                 .folder_index(id)
                 .map(|index| folder_entries(kennel, index)),
@@ -366,13 +438,14 @@ impl Menu {
 
     // The folders under "move to", then a new one.
     fn sub_entries(&self, kennel: &Kennel) -> Vec<Entry> {
-        let Target::Tab(id) = &self.target else {
-            return Vec::new();
+        let mut entries = match &self.target {
+            Target::Tab(id) => match kennel.index_of(*id) {
+                Some(index) => move_entries(kennel, index),
+                None => return Vec::new(),
+            },
+            Target::Tabs(ids) => picked_moves(kennel, ids),
+            Target::Folder(_) => return Vec::new(),
         };
-        let Some(index) = kennel.index_of(*id) else {
-            return Vec::new();
-        };
-        let mut entries = move_entries(kennel, index);
         entries.extend([None, Some((Item::MoveToNew, true))]);
         entries
     }
@@ -549,6 +622,7 @@ impl Workspace {
         if let Some((item, _)) = item {
             match menu.target {
                 Target::Tab(id) => self.run_item(id, item, window, cx),
+                Target::Tabs(ids) => self.run_picked_item(ids, item, window, cx),
                 Target::Folder(id) => self.run_folder_item(id, item, window, cx),
             }
         }
@@ -584,7 +658,7 @@ impl Workspace {
                     self.save(cx);
                 }
             }
-            Item::MoveToNew => self.make_folder(Some(id), window, cx),
+            Item::MoveToNew => self.make_folder(&[id], window, cx),
             Item::TakeOut if self.kennel.place(id, None, None) => self.save(cx),
             Item::OpenFolder => cx.open_with_system(&cwd),
             Item::CopyPath => {
@@ -610,6 +684,43 @@ impl Workspace {
             Item::AddNote | Item::EditNote => self.start_note(id, window, cx),
             Item::Pin if self.kennel.pin(id, None) => self.save(cx),
             Item::Unpin if self.kennel.unpin(id) => self.save(cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    // The selection stays picked after a move, so it can go on somewhere
+    // else; the tabs keep their order.
+    fn run_picked_item(
+        &mut self,
+        ids: Vec<u64>,
+        item: Item,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match item {
+            Item::SleepTabs(_) => self.sleep_all(&ids, window, cx),
+            Item::WakeTabs(_) => self.wake_all(&ids, window, cx),
+            Item::CloseTabs(_) => self.ask_close_all(ids, window, cx),
+            Item::MoveTo(folder) => {
+                let folder = self.kennel.folders.get(folder).map(|f| f.id.clone());
+                if folder.is_some() && self.kennel.place_all(&ids, folder, None) {
+                    self.save(cx);
+                }
+            }
+            Item::MoveToNew => self.make_folder(&ids, window, cx),
+            // Pinned tabs stay pinned: taking out is for the folder's rows.
+            Item::TakeOut => {
+                let held: Vec<u64> = ids
+                    .iter()
+                    .filter_map(|&id| self.kennel.by_id(id))
+                    .filter(|t| t.spec.folder.is_some() && !t.spec.pinned)
+                    .map(|t| t.id)
+                    .collect();
+                if self.kennel.place_all(&held, None, None) {
+                    self.save(cx);
+                }
+            }
             _ => {}
         }
         cx.notify();
@@ -703,8 +814,14 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let entries = menu.entries(&self.kennel, &self.branches);
-        let active = self.kennel.tab().map(|t| t.id);
-        let keys = matches!(menu.target, Target::Tab(id) if Some(id) == active);
+        // A selection's menu is what the keys act on too.
+        let keys = match &menu.target {
+            Target::Tab(id) => {
+                self.kennel.tab().map(|t| t.id) == Some(*id) && self.key_targets() == [*id]
+            }
+            Target::Tabs(_) => true,
+            Target::Folder(_) => false,
+        };
         let main = lines(&entries, menu.selected, false, keys, &self.kennel);
         let sub = menu
             .sub_open

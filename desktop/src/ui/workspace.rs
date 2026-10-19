@@ -27,6 +27,7 @@ use super::picker::Picker;
 use super::quicklook::QuickLook;
 use super::resume::Resume;
 use super::screens::Screens;
+use super::selection::Selection;
 use super::settings::SettingsPage;
 use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
 use super::switcher::Switcher;
@@ -86,6 +87,11 @@ pub struct Workspace {
     pub(super) rename: Option<Rename>,
     pub(super) toasts: Toasts,
     pub(super) sidebar: SidebarState,
+    // Tabs picked with ctrl+click and shift+click, to act on together.
+    pub(super) selection: Selection,
+    // Holds the keys while there is a selection, so esc and enter go to it
+    // and not to a program.
+    pub(super) list_focus: FocusHandle,
     pub(super) motion: Motion,
     // Everything else that moves: overlays, toasts, knobs, halos.
     pub(super) fx: Fx,
@@ -213,6 +219,8 @@ impl Workspace {
             rename: None,
             toasts: Toasts::default(),
             sidebar: SidebarState::new(px(prefs.sidebar_width), prefs.sidebar),
+            selection: Selection::default(),
+            list_focus: cx.focus_handle(),
             motion: Motion::new(window.gpu_specs().is_some_and(|g| g.is_software_emulated)),
             fx: Fx::new(),
             popover_out: None,
@@ -555,6 +563,12 @@ impl Workspace {
             window.focus(&look.focus_handle(), cx);
             return;
         }
+        // The keys act on the selection while there is one; esc, a plain
+        // click or a click in the pane gives them back.
+        if !self.selection.is_empty() {
+            window.focus(&self.list_focus, cx);
+            return;
+        }
         // An open composer keeps the keys while its tab is the one shown.
         if let Some(composer) = &self.prompts.composer
             && self.kennel.tab().is_some_and(|t| t.id == composer.tab)
@@ -750,6 +764,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         self.update_title(window);
+        self.keep_selection(window, cx);
         self.sidebar.forget_finished_drag(cx);
         // A drag cancelled or let go outside the list folds what it opened.
         if self.sidebar.drag.is_none() && self.fold_sprung(None) {
@@ -983,6 +998,19 @@ impl Workspace {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
                     cx.stop_propagation();
                     cx.notify();
+                }
+            }))
+            // Only while the list has the keys: in a terminal esc is the
+            // program's, and in a dialog the dialog's.
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                let plain = !e.keystroke.modifiers.modified();
+                if e.keystroke.key == "escape"
+                    && plain
+                    && this.list_focus.is_focused(window)
+                    && this.clear_selection(cx)
+                {
+                    this.focus_active(window, cx);
+                    cx.stop_propagation();
                 }
             }))
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {

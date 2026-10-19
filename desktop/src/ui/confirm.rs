@@ -6,10 +6,11 @@ use kennel::text::fit;
 
 use super::controls::{Kind, Size, focus_ring, key_button, key_button_with};
 use super::forms::{dialog_body, dialog_footer, prose};
+use super::marks::Shape;
 use super::style::{R_SM, S6, Type};
 use super::theme;
 use super::workspace::{Overlay, Workspace};
-use crate::app::{Confirm, Kennel};
+use crate::app::{Confirm, Kennel, Tab};
 use crate::keys;
 
 pub struct ConfirmDialog {
@@ -39,7 +40,12 @@ impl ConfirmDialog {
     // Focus starts on the action the user asked for, except where saying yes
     // risks their data.
     pub fn new(kind: Confirm, kennel: &Kennel) -> ConfirmDialog {
-        let yes_focused = !matches!(kind, Confirm::OpenLive(_) | Confirm::RemoveWorktree { .. });
+        // Closing tabs in one go starts on keeping them when an agent among
+        // them is in the middle of something.
+        let careful =
+            matches!(&kind, Confirm::CloseTabs(ids) if busy_and_running(kennel, ids).0 > 0);
+        let yes_focused =
+            !matches!(kind, Confirm::OpenLive(_) | Confirm::RemoveWorktree { .. }) && !careful;
         let loses = match &kind {
             Confirm::Close(id) => match kennel.by_id(*id) {
                 Some(tab) if tab.spec.is_shell() => Loss::Shell,
@@ -90,6 +96,22 @@ impl ConfirmDialog {
                     yes: "close tab",
                 }
             }
+            Confirm::CloseTabs(ids) => {
+                let n = ids.iter().filter(|&&id| kennel.by_id(id).is_some()).count();
+                let (busy, running) = busy_and_running(kennel, ids);
+                let body = match (busy, running) {
+                    (0, 1) => format!("1 of them is running and stops. {UNDO}"),
+                    (0, r) => format!("{r} of them are running and stop. {UNDO}"),
+                    (1, _) => format!("1 of them is working or waiting on you. {UNDO}"),
+                    (b, _) => format!("{b} of them are working or waiting on you. {UNDO}"),
+                };
+                Wording {
+                    title: format!("close {n} tabs?"),
+                    body,
+                    no: "keep them",
+                    yes: "close tabs",
+                }
+            }
             Confirm::Quit => {
                 let n = kennel.running_count();
                 let tabs = if n == 1 {
@@ -129,6 +151,20 @@ impl ConfirmDialog {
         }
     }
 }
+
+// Of these tabs, how many are working or waiting on you, and how many are
+// running at all.
+fn busy_and_running(kennel: &Kennel, ids: &[u64]) -> (usize, usize) {
+    let tabs: Vec<&Tab> = ids.iter().filter_map(|&id| kennel.by_id(id)).collect();
+    let busy = tabs
+        .iter()
+        .filter(|t| matches!(Shape::of(t), Shape::Working | Shape::Waiting))
+        .count();
+    (busy, tabs.iter().filter(|t| t.running()).count())
+}
+
+// Closing several tabs leaves a toast whose undo opens them all again.
+const UNDO: &str = "undo on the toast that follows brings the tabs back.";
 
 // What closing a tab whose session is saved leaves: the keys that bring it
 // back, as many of them as have a key.

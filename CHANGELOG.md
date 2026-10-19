@@ -31,6 +31,8 @@ The first release. Everything below is new.
   limit resets.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
   worktree.
+- Select several tabs with `ctrl+click` (`⌘-click` on a Mac) and `shift+click`, then drag,
+  sleep, wake, close or move them to a folder together.
 - Every key can be changed in settings › keys: pick an action, press its new key, and a key
   another action has offers to swap. Or write `keys.json` by hand; settings keeps what you
   wrote. Default keys for Linux, macOS and Windows, where none holds `alt`, since graphics

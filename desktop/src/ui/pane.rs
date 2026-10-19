@@ -118,6 +118,12 @@ impl Workspace {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    // A click in the pane goes back to work: the selection
+                    // in the sidebar clears, and the terminal or card there
+                    // takes the keys as it always does.
+                    .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                        this.clear_selection(cx);
+                    }))
                     .child(body)
                     // The composer sits where the new output pill would,
                     // so the pill waits until it closes.

@@ -248,6 +248,32 @@ impl Workspace {
         }
     }
 
+    // The tab keys and menu on a selection: the running ones sleep, the
+    // rest wake.
+    pub(super) fn sleep_all(
+        &mut self,
+        ids: &[u64],
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        for &id in ids {
+            self.sleep(id, window, cx);
+        }
+    }
+
+    pub(super) fn wake_all(
+        &mut self,
+        ids: &[u64],
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        for &id in ids {
+            if self.kennel.by_id(id).is_some_and(|t| !t.running()) {
+                self.wake(id, window, cx);
+            }
+        }
+    }
+
     pub(super) fn sleep(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
         self.keep_screen(id, cx);
         if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.running()) {
@@ -261,26 +287,57 @@ impl Workspace {
     }
 
     pub(super) fn close(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
-        let Some(tab) = self.kennel.remove(id) else {
-            return;
-        };
-        self.prompts_stopped(id, true, cx);
-        self.resume_stopped(id, cx);
-        self.attention.forget_tab(id);
-        self.sync_awake(cx);
-        self.discard_screen(&tab, cx);
-        match self.kennel.remember_closed(&tab) {
-            Ok(()) => {
-                let undo = self.kennel.closed.first().map(|closed| Act::Reopen {
-                    at: closed.at,
-                    cwd: closed.tab.cwd.clone(),
-                });
-                let closed = format!("closed {}", fit(&tab.name(), 24));
-                let text = keys::with_key(&closed, "reopen-tab", "reopens it");
-                self.notice(Note::Done, text, undo, cx);
+        self.close_all(&[id], window, cx);
+    }
+
+    // Several tabs closed at once say so in one toast, whose undo brings
+    // them all back.
+    pub(super) fn close_all(
+        &mut self,
+        ids: &[u64],
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let mut names = Vec::new();
+        let mut undo = Vec::new();
+        let mut failed = None;
+        for &id in ids {
+            let Some(tab) = self.kennel.remove(id) else {
+                continue;
+            };
+            self.prompts_stopped(id, true, cx);
+            self.resume_stopped(id, cx);
+            self.attention.forget_tab(id);
+            self.discard_screen(&tab, cx);
+            match self.kennel.remember_closed(&tab) {
+                Ok(()) => undo.extend(
+                    self.kennel
+                        .closed
+                        .first()
+                        .map(|c| (c.at, c.tab.cwd.clone())),
+                ),
+                Err(err) => failed = Some(err),
             }
-            // The reopen-tab key still brings it back until kennel quits.
-            Err(err) => self.toast(format!("could not save closed tabs: {err}"), true, cx),
+            names.push(tab.name());
+        }
+        if names.is_empty() {
+            return;
+        }
+        self.sync_awake(cx);
+        match failed {
+            None => {
+                let (closed, does) = match &names[..] {
+                    [name] => (format!("closed {}", fit(name, 24)), "reopens it"),
+                    _ => (
+                        format!("closed {} tabs", names.len()),
+                        "reopens them one by one",
+                    ),
+                };
+                let text = keys::with_key(&closed, "reopen-tab", does);
+                self.notice(Note::Done, text, Some(Act::Reopen(undo)), cx);
+            }
+            // The reopen-tab key still brings them back until kennel quits.
+            Some(err) => self.toast(format!("could not save closed tabs: {err}"), true, cx),
         }
         if let Some(view) = self.kennel.tab().and_then(|t| t.view()) {
             view.read(cx).report_focus(true);

@@ -16,6 +16,7 @@ use super::controls::{
 use super::marks::{self, Shape};
 use super::menu::Menu;
 use super::pins::{PIN_MARK, pin_mark};
+use super::selection::{self, Click};
 use super::sidebar::{
     DragFolder, DragTab, Dragged, Drop, FOLDER_ROW, Ghost, LINE, LIST_LEFT, LIST_RIGHT, NEST, ROW,
     ROW_X, RowDrag,
@@ -28,7 +29,7 @@ use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
 use crate::app::{Status, Tab};
 use crate::assets::GIT_BRANCH;
-use crate::procs;
+use crate::{platform, procs};
 
 // A row's right padding, and how far its second line sits in: past the
 // glyph and its gap, under the name.
@@ -159,6 +160,16 @@ impl Workspace {
                 {
                     this.commit_rename(cx);
                 }
+                let how = selection::click_of(e.modifiers, platform::SYSTEM);
+                if how != Click::Plain {
+                    this.select_row(id, how, window, cx);
+                    return;
+                }
+                // A press on a selected row may start dragging them all, so
+                // the selection only clears once it ends as a click.
+                if !this.selection.contains(id) {
+                    this.select_row(id, how, window, cx);
+                }
                 if let Some(index) = this.kennel.index_of(id) {
                     this.show(index, window, cx);
                 }
@@ -167,6 +178,12 @@ impl Workspace {
                 }
             }),
         )
+        .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+            let how = selection::click_of(e.modifiers(), platform::SYSTEM);
+            if how == Click::Plain && this.selection.contains(id) {
+                this.select_row(id, how, window, cx);
+            }
+        }))
         .on_mouse_down(
             MouseButton::Middle,
             cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)),
@@ -174,17 +191,22 @@ impl Workspace {
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                let menu = Menu::new(id, e.position);
+                // On a selected row the menu is for all of them.
+                let menu = if this.selection.contains(id) {
+                    Menu::tabs(this.selected_tabs(), e.position)
+                } else {
+                    Menu::new(id, e.position)
+                };
                 this.open_overlay(Overlay::Menu(menu), window, cx);
             }),
         )
         .on_drag(DragTab, move |_, offset, _, cx| {
             let _ = weak.update(cx, |this, _| {
-                this.sidebar.drag = Some(RowDrag {
-                    what: Dragged::Tab(id),
-                    grab: offset.y,
-                    y: None,
-                });
+                let tabs = match this.selection.contains(id) {
+                    true => this.selected_tabs(),
+                    false => vec![id],
+                };
+                this.sidebar.drag = Some(RowDrag::tab(id, tabs, offset.y));
             });
             cx.new(|_| Ghost)
         })
@@ -200,6 +222,7 @@ impl Workspace {
     ) -> Vec<AnyElement> {
         let Some(RowDrag {
             what,
+            tabs,
             grab,
             y: Some(y),
         }) = &self.sidebar.drag
@@ -209,10 +232,11 @@ impl Workspace {
         let t = theme::tokens(cx).clone();
         let elevated = t.bg_elevated;
         let top = *y - *grab;
+        let into = matches!(drop, Some(Drop::IntoFolder(_)));
         let body = match what {
             // Under the folder it would drop into, which is drawn over it:
             // only the card's edges show, not bits of its lines.
-            Dragged::Tab(_) if matches!(drop, Some(Drop::IntoFolder(_))) => div()
+            Dragged::Tab(_) if into => div()
                 .id("lifted-into")
                 .left(LIST_LEFT)
                 .h(ROW)
@@ -246,7 +270,16 @@ impl Workspace {
             .border_color(t.border_float)
             .shadow(t.shadow(Elevation::Popover))
             .hover(move |s| s.bg(elevated))
-            .cursor_grabbing();
+            .cursor_grabbing()
+            // Several tabs move: how many sits on the card's corner.
+            .when(tabs.len() > 1 && !into, |el| {
+                el.child(
+                    badge(tabs.len().to_string(), Tone::Accent, &t)
+                        .absolute()
+                        .top(px(-S6))
+                        .right(px(-S6)),
+                )
+            });
         let mut out = vec![lifted.into_any_element()];
         let line = match drop {
             Some(Drop::Tab { line, folder, .. }) => {
@@ -290,11 +323,18 @@ impl Workspace {
         // pale warn lifts the row more than it warms it: kept below hover,
         // so it never reads as a second selection.
         let wash = t.warn.opacity(if t.dark { 0.04 } else { 0.06 });
+        // A picked row is tinted and edged in the accent; the open one keeps
+        // its own fill and bar under the edge. The lifted copy is drawn as
+        // the row it was.
+        let picked = !lifted && self.selection.contains(id);
         // A press answers at once: the pressed fill, or on the active row
         // its hover fill, which is already the strongest it has.
         let (fill, hover, pressed) = if active {
             let hover = t.bg_chrome.blend(t.selected_hover);
             (t.bg_chrome.blend(t.selected), hover, hover)
+        } else if picked {
+            let hover = t.bg_chrome.blend(t.picked_hover);
+            (t.bg_chrome.blend(t.picked), hover, hover)
         } else if shape == Shape::Waiting {
             let fill = t.bg_chrome.blend(wash);
             (fill, fill.blend(t.hover), fill.blend(t.pressed))
@@ -424,6 +464,15 @@ impl Workspace {
             .tooltip(tooltip(Shape::describe(tab), None))
             .tooltip_show_delay(TOOLTIP_DELAY_STATUS)
             .child(marks::status_with(shape, halo, &t));
+        // Drawn over the row, so the content stays where it is.
+        let edge = picked.then(|| {
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(px(R_SM))
+                .border_1()
+                .border_color(t.picked_edge)
+        });
         // The ring on a row the switcher just jumped to.
         let located = self.fx.located(id, now).map(|alpha| {
             div()
@@ -497,6 +546,7 @@ impl Workspace {
             .children(actions)
             .children(peeked)
             .children(note_field)
+            .children(edge)
             .children(located)
     }
 
@@ -609,6 +659,7 @@ impl Workspace {
                 let _ = weak.update(cx, |this, _| {
                     this.sidebar.drag = Some(RowDrag {
                         what: Dragged::Folder(id),
+                        tabs: Vec::new(),
                         grab: offset.y,
                         y: None,
                     });
@@ -706,24 +757,22 @@ impl Workspace {
                     this.open_new_tab_in(id.clone(), window, cx);
                 }
             }));
-        // A tab dragged over the header: the count it would have with the
-        // tab dropped in, in the accent.
+        // Tabs dragged over the header: the count it would have with them
+        // dropped in, in the accent.
         let count = if highlight {
             let joining = match &self.sidebar.drag {
                 Some(RowDrag {
-                    what: Dragged::Tab(dragged),
+                    what: Dragged::Tab(_),
+                    tabs: dragged,
                     ..
-                }) => self
-                    .kennel
-                    .by_id(*dragged)
-                    .is_some_and(|tab| tab.spec.folder.as_deref() != Some(&folder.id)),
-                _ => false,
+                }) => dragged
+                    .iter()
+                    .filter_map(|&id| self.kennel.by_id(id))
+                    .filter(|tab| !tabs.iter().any(|t| t.id == tab.id))
+                    .count(),
+                _ => 0,
             };
-            badge(
-                (tabs.len() + usize::from(joining)).to_string(),
-                Tone::Accent,
-                &t,
-            )
+            badge((tabs.len() + joining).to_string(), Tone::Accent, &t)
         } else {
             // Every tab in it sleeps out of sight: the count says they are
             // there, quieter.

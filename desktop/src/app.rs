@@ -222,6 +222,8 @@ pub enum Reopened {
 #[derive(Clone)]
 pub enum Confirm {
     Close(u64),
+    // Picked tabs, closed together after one question.
+    CloseTabs(Vec<u64>),
     Quit,
     OpenLive(Session),
     // A git worktree's folder, and the clone where git runs to remove it.
@@ -589,13 +591,6 @@ impl Kennel {
         self.put(id, folder, false, before)
     }
 
-    // Whether place would change anything, for drawing the drop line only
-    // where a drop does something.
-    pub fn would_place(&self, id: u64, folder: Option<String>, before: Option<u64>) -> bool {
-        let order = self.order();
-        placed(&order, &self.folders, (id, folder, false), before) != order
-    }
-
     // Pins a tab, right before the pinned tab `before`, else after the
     // pinned tabs. It keeps its folder, for its environment and for coming
     // back to it when unpinned.
@@ -614,13 +609,55 @@ impl Kennel {
         self.put(id, folder, true, before)
     }
 
-    pub fn would_pin(&self, id: u64, before: Option<u64>) -> bool {
-        let Some(tab) = self.by_id(id) else {
+    // Several tabs at once, as one drag of a selection moves them: each in
+    // turn lands right before `before`, or at the folder's end, so they
+    // keep the order of `ids`. Asked first, since moves in between can add
+    // up to no move at all.
+    pub fn place_all(&mut self, ids: &[u64], folder: Option<String>, before: Option<u64>) -> bool {
+        if !self.would_place_all(ids, folder.clone(), before) {
             return false;
-        };
+        }
+        for &id in ids {
+            self.place(id, folder.clone(), before);
+        }
+        true
+    }
+
+    // Whether place_all would change anything, for drawing the drop line
+    // only where a drop does something. Tabs gone since are left out, as
+    // place leaves them.
+    pub fn would_place_all(
+        &self,
+        ids: &[u64],
+        folder: Option<String>,
+        before: Option<u64>,
+    ) -> bool {
         let order = self.order();
-        let spot = (id, tab.spec.folder.clone(), true);
-        placed(&order, &self.folders, spot, before) != order
+        let known = ids.iter().filter(|&&id| self.by_id(id).is_some());
+        let after = known.fold(order.clone(), |order, &id| {
+            placed(&order, &self.folders, (id, folder.clone(), false), before)
+        });
+        after != order
+    }
+
+    pub fn pin_all(&mut self, ids: &[u64], before: Option<u64>) -> bool {
+        if !self.would_pin_all(ids, before) {
+            return false;
+        }
+        for &id in ids {
+            self.pin(id, before);
+        }
+        true
+    }
+
+    pub fn would_pin_all(&self, ids: &[u64], before: Option<u64>) -> bool {
+        let order = self.order();
+        let known = ids.iter().filter_map(|&id| self.by_id(id));
+        let after = known.fold(order.clone(), |order, tab| {
+            let spot = (tab.id, tab.spec.folder.clone(), true);
+            placed(&order, &self.folders, spot, before)
+        });
+        after != order
     }
 
     // Back to its folder, where it was if this run pinned it, else at the
@@ -1226,8 +1263,35 @@ mod tests {
         assert_eq!(layout(&k), ["work/a", "work/c", "b", "d"]);
         assert_eq!(k.tabs[k.active].name(), "d");
         assert!(!k.place(a, Some(work.clone()), Some(c)));
-        assert!(k.would_place(d, None, Some(id_of(&k, "b"))));
-        assert!(!k.would_place(d, None, None));
+        assert!(k.would_place_all(&[d], None, Some(id_of(&k, "b"))));
+        assert!(!k.would_place_all(&[d], None, None));
+    }
+
+    #[test]
+    fn a_selection_moves_together_and_keeps_its_order() {
+        let mut k = kennel(&["a", "b", "c", "d", "e"]);
+        let work = k.new_folder("work");
+        let [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map(|n| id_of(&k, n));
+        k.place(e, Some(work.clone()), None);
+        // Into the folder, before e, in the sidebar's order.
+        assert!(k.would_place_all(&[b, d], Some(work.clone()), Some(e)));
+        assert!(k.place_all(&[b, d], Some(work.clone()), Some(e)));
+        assert_eq!(layout(&k), ["work/b", "work/d", "work/e", "a", "c"]);
+        assert!(!k.would_place_all(&[b, d], Some(work.clone()), Some(e)));
+        assert!(!k.place_all(&[b, d], Some(work.clone()), Some(e)));
+        // Out of it again, to the end of the loose tabs.
+        assert!(k.place_all(&[d, e], None, None));
+        assert_eq!(layout(&k), ["work/b", "a", "c", "d", "e"]);
+        // Before a loose tab, and a tab closed meanwhile is passed over.
+        assert!(k.place_all(&[b, 999, d], None, Some(a)));
+        assert_eq!(layout(&k), ["b", "d", "a", "c", "e"]);
+        // Pinned in one go, before the pinned tab there.
+        assert!(k.pin(c, None));
+        assert!(k.would_pin_all(&[a, e], Some(c)));
+        assert!(k.pin_all(&[a, e], Some(c)));
+        assert_eq!(pins(&k), ["*a", "*e", "*c", "b", "d"]);
+        assert!(!k.would_pin_all(&[a, e], Some(c)));
+        assert!(!k.would_place_all(&[999], None, None));
     }
 
     // Pinned tabs with a * in front.
@@ -1261,7 +1325,7 @@ mod tests {
         assert_eq!(k.tabs[k.active].name(), "d");
         assert!(!k.pin(d, None));
         // Pinned tabs reorder among themselves, before a pinned tab.
-        assert!(k.would_pin(d, Some(b)));
+        assert!(k.would_pin_all(&[d], Some(b)));
         assert!(k.pin(d, Some(b)));
         assert_eq!(pins(&k), ["*d", "*work/b", "work/a", "work/c"]);
         // Back where it was, between a and c, and d to the loose tabs.

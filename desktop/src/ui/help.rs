@@ -11,7 +11,8 @@ use super::style::{INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S20, S32, Type, Type
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::keymap_file::{self, Problem};
-use crate::keys;
+use crate::terminal::link_click;
+use crate::{keys, platform};
 
 // What a line shows, muted, for a key keys.json took away.
 const NO_KEY: &str = "no key";
@@ -257,9 +258,10 @@ const GROUPS: [(&str, &[Line]); 4] = [
 ];
 
 // What the mouse does that no key does.
-const MOUSE: [&str; 8] = [
+const MOUSE: [&str; 9] = [
     "middle-click a tab to close it",
     "drag a tab onto a folder to put it there",
+    "drag one of the selected tabs to move them all",
     "hold a dragged tab over a folded folder to open it",
     "click a folder's name to fold it open or shut",
     "double-click a tab, or its name over the pane, to rename it",
@@ -267,6 +269,17 @@ const MOUSE: [&str; 8] = [
     "drop files on a tab to paste their paths",
     "hold shift to select text in an app that uses the mouse",
 ];
+
+// MOUSE with the selecting click first, named as this system writes it.
+fn mouse_tips() -> Vec<String> {
+    let select = format!(
+        "{} tabs to select several, shift+click for a range",
+        link_click(platform::SYSTEM)
+    );
+    std::iter::once(select)
+        .chain(MOUSE.iter().map(|tip| tip.to_string()))
+        .collect()
+}
 
 // Below this window width the two columns stack and the sheet scrolls.
 const TWO_COLUMNS: f32 = 760.;
@@ -448,7 +461,7 @@ impl Workspace {
                 })
             })
             .collect();
-        let mouse: Vec<&str> = MOUSE
+        let mouse: Vec<String> = mouse_tips()
             .into_iter()
             .filter(|text| fits(&words, &text_words(text)))
             .collect();
@@ -733,7 +746,7 @@ fn column(wide: bool) -> Div {
     }
 }
 
-fn mouse_lines(lines: Vec<&'static str>, t: &Tokens) -> Div {
+fn mouse_lines(lines: Vec<String>, t: &Tokens) -> Div {
     div()
         .flex()
         .flex_col()

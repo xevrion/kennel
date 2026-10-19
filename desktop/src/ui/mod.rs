@@ -41,6 +41,7 @@ mod pins;
 pub mod quicklook;
 mod resume;
 mod screens;
+mod selection;
 mod settings;
 mod sidebar;
 mod spring;

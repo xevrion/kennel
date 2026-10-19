@@ -67,6 +67,11 @@ pub struct Tokens {
     pub selected_hover: Hsla,
     // A press on a selected row that already shows selected_hover.
     pub selected_pressed: Hsla,
+    // Sidebar rows picked to act on together: a tint of the accent with an
+    // edge of it, so they never read as the open tab's neutral fill.
+    pub picked: Hsla,
+    pub picked_hover: Hsla,
+    pub picked_edge: Hsla,
     pub selection_ui: Hsla,
     pub scrollbar_thumb: Hsla,
     pub scrollbar_thumb_hover: Hsla,
@@ -514,6 +519,9 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         selected: a(0.11, 0.12),
         selected_hover: a(0.15, 0.15),
         selected_pressed: a(0.20, 0.19),
+        picked: accent.opacity(pick(0.10, 0.08)),
+        picked_hover: accent.opacity(pick(0.15, 0.12)),
+        picked_edge: accent.opacity(pick(0.45, 0.50)),
         selection_ui: accent.opacity(pick(0.30, 0.22)),
         scrollbar_thumb: a(0.14, 0.18),
         scrollbar_thumb_hover: a(0.24, 0.30),
@@ -617,6 +625,13 @@ mod tests {
                 contrast(over(t.selected, t.bg_chrome), t.bg_chrome) > 1.1,
                 "{id}"
             );
+            // A picked row's edge shows on the chrome, and on the open
+            // row's fill when the open tab is picked too.
+            let open = over(t.selected, t.bg_chrome);
+            for (what, under) in [("chrome", t.bg_chrome), ("open row", open)] {
+                let ratio = contrast(over(t.picked_edge, under), under);
+                assert!(ratio > 1.5, "{id}: picked_edge on {what} {ratio:.2}");
+            }
         }
     }
 

@@ -14,7 +14,7 @@ use super::style::{
 };
 use super::theme::{self, Elevation, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
-use crate::actions::Quit;
+use crate::actions::{LIST, Quit};
 use crate::assets;
 use crate::keys;
 
@@ -77,16 +77,32 @@ pub enum Dragged {
 }
 
 // A row being dragged to a new place. `y` is the pointer in list content
-// coordinates, `grab` where on the row it was picked up.
+// coordinates, `grab` where on the row it was picked up. `tabs` is every
+// tab that moves, in sidebar order: the one grabbed, or with it the rest of
+// the selection it is in.
 pub struct RowDrag {
     pub what: Dragged,
+    pub tabs: Vec<u64>,
     pub grab: Pixels,
     pub y: Option<Pixels>,
 }
 
 impl RowDrag {
+    pub fn tab(id: u64, tabs: Vec<u64>, grab: Pixels) -> RowDrag {
+        RowDrag {
+            what: Dragged::Tab(id),
+            tabs,
+            grab,
+            y: None,
+        }
+    }
+
     pub fn lifted(&self, what: &Dragged) -> bool {
-        self.y.is_some() && self.what == *what
+        let moving = match what {
+            Dragged::Tab(id) => self.tabs.contains(id),
+            Dragged::Folder(_) => self.what == *what,
+        };
+        self.y.is_some() && moving
     }
 }
 
@@ -415,15 +431,15 @@ impl Workspace {
         let drag = self.sidebar.drag.as_ref()?;
         let y = drag.y?;
         match &drag.what {
-            Dragged::Tab(id) => self.tab_drop(*id, y - drag.grab + ROW / 2., rows),
+            Dragged::Tab(_) => self.tab_drop(&drag.tabs, y - drag.grab + ROW / 2., rows),
             Dragged::Folder(id) => self.folder_drop(id, y - drag.grab + FOLDER_ROW / 2., rows),
         }
     }
 
     // Decided by the row under the middle of the lifted tab: its upper half
-    // puts the tab before that row, the lower half after it, and a folder's
-    // header takes the tab in.
-    fn tab_drop(&self, id: u64, middle: Pixels, rows: &[Placed]) -> Option<Drop> {
+    // puts the tabs before that row, the lower half after it, and a folder's
+    // header takes them in. Over one of the tabs that move, nothing changes.
+    fn tab_drop(&self, ids: &[u64], middle: Pixels, rows: &[Placed]) -> Option<Drop> {
         let k = &self.kennel;
         let Some(under) = rows.iter().find(|p| middle < p.bottom() + ROW_GAP / 2.) else {
             // Below everything: the end of the tabs in no folder.
@@ -441,11 +457,11 @@ impl Workspace {
             Row::Tab(i) => i,
         };
         let tab = &k.tabs[i];
-        if tab.id == id {
+        if ids.contains(&tab.id) {
             return None;
         }
         if tab.spec.pinned {
-            return Some(self.pin_drop(id, i, middle, under));
+            return Some(self.pin_drop(ids, i, middle, under));
         }
         let folder = tab.spec.folder.clone();
         if middle < under.top + under.height / 2. {
@@ -458,7 +474,7 @@ impl Workspace {
         let before = k.tabs[i + 1..]
             .iter()
             .take_while(|t| t.spec.folder == folder)
-            .find(|t| t.id != id)
+            .find(|t| !ids.contains(&t.id))
             .map(|t| t.id);
         Some(Drop::Tab {
             folder,
@@ -504,15 +520,16 @@ impl Workspace {
         let Some(drag) = &self.sidebar.drag else {
             return false;
         };
+        let tabs = &drag.tabs;
         match (&drag.what, drop) {
-            (Dragged::Tab(id), Drop::Tab { folder, before, .. }) => {
-                k.would_place(*id, folder.clone(), *before)
+            (Dragged::Tab(_), Drop::Tab { folder, before, .. }) => {
+                k.would_place_all(tabs, folder.clone(), *before)
             }
-            (Dragged::Tab(id), Drop::IntoFolder(folder)) => {
-                k.would_place(*id, Some(folder.clone()), None)
+            (Dragged::Tab(_), Drop::IntoFolder(folder)) => {
+                k.would_place_all(tabs, Some(folder.clone()), None)
             }
             (Dragged::Folder(id), Drop::Folder { to, .. }) => k.folder_index(id) != Some(*to),
-            (Dragged::Tab(id), Drop::Pinned { before, .. }) => k.would_pin(*id, *before),
+            (Dragged::Tab(_), Drop::Pinned { before, .. }) => k.would_pin_all(tabs, *before),
             _ => false,
         }
     }
@@ -673,7 +690,12 @@ impl Workspace {
                     .text_color(t.text_primary)
                     .child("kennel"),
             )
-            .when(total > 0, |el| {
+            // While tabs are selected, how many takes the awake count's place.
+            .when(!self.selection.is_empty(), |el| {
+                let words = self.sidebar.width >= AWAKE_WORD_FROM;
+                el.child(self.render_selected_count(words, t, cx))
+            })
+            .when(total > 0 && self.selection.is_empty(), |el| {
                 // How many tabs cost memory right now; a click shows what
                 // they cost, the usage limits and a way to sleep idle tabs.
                 let (hover, pressed) = (t.hover, t.pressed);
@@ -717,7 +739,7 @@ impl Workspace {
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(|this, _, window, cx| {
                         if this.overlay.is_none() {
-                            this.make_folder(None, window, cx);
+                            this.make_folder(&[], window, cx);
                         }
                     })),
             )
@@ -825,11 +847,20 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child("no tabs yet")
         });
+        // Holds the keys while tabs are selected (focus_active). It takes
+        // no room, so a click never focuses it the way it would a row.
+        let keys = div()
+            .id("tab-list-keys")
+            .absolute()
+            .size_0()
+            .key_context(LIST)
+            .track_focus(&self.list_focus);
         div()
             .id("tab-list")
             .relative()
             .flex_1()
             .min_h_0()
+            .child(keys)
             .children(empty)
             .child(
                 div()
@@ -924,17 +955,20 @@ impl Workspace {
                 .release(&drag.what, f32::from(y - drag.grab));
         }
         // By id: a tab closed or moved during the drag shifts the indexes.
+        let tabs = &drag.tabs;
         let moved = match (drag.what, drop) {
-            (Dragged::Tab(id), Some(Drop::Tab { folder, before, .. })) => {
-                self.kennel.place(id, folder, before)
+            (Dragged::Tab(_), Some(Drop::Tab { folder, before, .. })) => {
+                self.kennel.place_all(tabs, folder, before)
             }
-            (Dragged::Tab(id), Some(Drop::IntoFolder(folder))) => {
-                self.kennel.place(id, Some(folder), None)
+            (Dragged::Tab(_), Some(Drop::IntoFolder(folder))) => {
+                self.kennel.place_all(tabs, Some(folder), None)
             }
             (Dragged::Folder(id), Some(Drop::Folder { to, .. })) => {
                 self.kennel.move_folder(&id, to)
             }
-            (Dragged::Tab(id), Some(Drop::Pinned { before, .. })) => self.kennel.pin(id, before),
+            (Dragged::Tab(_), Some(Drop::Pinned { before, .. })) => {
+                self.kennel.pin_all(tabs, before)
+            }
             _ => false,
         };
         if moved || folded {

@@ -119,21 +119,19 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         if self.idle() {
-            self.make_folder(None, window, cx);
+            self.make_folder(&[], window, cx);
         }
     }
 
-    // A new folder, named by typing right away. With a tab, the tab goes in.
+    // A new folder, named by typing right away. With tabs, they go in.
     pub(super) fn make_folder(
         &mut self,
-        tab: Option<u64>,
+        tabs: &[u64],
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
         let folder = self.kennel.new_folder("new folder");
-        if let Some(tab) = tab {
-            self.kennel.place(tab, Some(folder.clone()), None);
-        }
+        self.kennel.place_all(tabs, Some(folder.clone()), None);
         self.save(cx);
         self.start_rename(Renaming::Folder(folder), window, cx);
     }
@@ -337,8 +335,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if let Some(id) = self.kennel.tab().map(|t| t.id).filter(|_| self.idle()) {
-            self.sleep(id, window, cx);
+        if self.idle() {
+            let ids = self.key_targets();
+            self.sleep_all(&ids, window, cx);
         }
     }
 
@@ -359,8 +358,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if let Some(id) = self.kennel.tab().map(|t| t.id).filter(|_| self.idle()) {
-            self.wake(id, window, cx);
+        if self.idle() {
+            let ids = self.key_targets();
+            self.wake_all(&ids, window, cx);
         }
     }
 
@@ -370,8 +370,31 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if let Some(id) = self.kennel.tab().map(|t| t.id).filter(|_| self.idle()) {
-            self.ask_close(id, window, cx);
+        if self.idle() {
+            let ids = self.key_targets();
+            self.ask_close_all(ids, window, cx);
+        }
+    }
+
+    // Several tabs ask once for all of them, when any is running and the
+    // settings ask; one goes the usual way.
+    pub(super) fn ask_close_all(
+        &mut self,
+        ids: Vec<u64>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let [id] = ids[..] {
+            return self.ask_close(id, window, cx);
+        }
+        let running = ids
+            .iter()
+            .filter_map(|&id| self.kennel.by_id(id))
+            .any(|t| t.running());
+        if running && self.prefs.confirm_close {
+            self.confirm(Confirm::CloseTabs(ids), window, cx);
+        } else {
+            self.close_all(&ids, window, cx);
         }
     }
 
@@ -682,6 +705,7 @@ impl Workspace {
         }
         match kind {
             Confirm::Close(id) => self.close(id, window, cx),
+            Confirm::CloseTabs(ids) => self.close_all(&ids, window, cx),
             Confirm::Quit => cx.quit(),
             Confirm::OpenLive(session) => {
                 self.open(&session, window, cx);

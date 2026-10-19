@@ -18,7 +18,7 @@ use std::time::SystemTime;
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, Unbind};
 
 use crate::actions::{
-    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, ENV, FocusTask, Help, HideSleeping, LIBRARY,
+    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, ENV, FocusTask, Help, HideSleeping, LIBRARY, LIST,
     MoveTabDown, MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab,
     OpenLibrary, OpenSession, PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab,
     RetryTab, SelectTab, Settings, ShowInbox, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder,
@@ -183,12 +183,12 @@ pub const ENTRIES: &[Entry] = &[
         name: "sleep every idle tab but this one",
         binds: &[(CONTEXT, &SleepIdle)],
     },
-    // On a sleeping, exited or failed tab's card, where no terminal has
-    // focus.
+    // On a sleeping, exited or failed tab's card, and on tabs selected in
+    // the sidebar, where no terminal has focus.
     Entry {
         id: "wake-tab",
-        name: "wake a sleeping tab, on its card",
-        binds: &[(CARD, &WakeTab)],
+        name: "wake a sleeping tab or the selected tabs",
+        binds: &[(CARD, &WakeTab), (LIST, &WakeTab)],
     },
     Entry {
         id: "retry-tab",
@@ -1463,6 +1463,7 @@ mod tests {
             "Library alt-f library::ThisFolder",
             "Library alt-c library::NextAgent",
             "Card enter kennel::WakeTab",
+            "TabList enter kennel::WakeTab",
             "Card alt-r kennel::RetryTab",
             "NewTab alt-b overlay::ToggleWorktree",
             "NewTab alt-t overlay::FocusTask",
