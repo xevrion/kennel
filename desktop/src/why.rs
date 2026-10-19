@@ -201,7 +201,8 @@ fn as_json(index: &Index, file: &Path, lines: Option<Lines>, spans: &[Span]) -> 
                 let session = &index.sessions()[edit.session].session;
                 out["agent"] = json!(session.provider.label());
                 out["session"] = json!(session.id);
-                out["title"] = json!(session.title);
+                // Often the first prompt, so masked the same way.
+                out["title"] = json!(mask_secrets(&session.title));
                 out["cwd"] = json!(session.cwd);
                 out["at"] = json!(iso(edit.at));
                 out["prompt"] = json!(index.prompt(edit).map(mask_secrets));
