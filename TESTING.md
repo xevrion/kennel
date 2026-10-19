@@ -69,7 +69,9 @@ fresh.
    `dir` (Windows) or `ls` (Mac)?
 3. A claude tab. Does it start? Does the dot next to its name change between working
    (spinner) and waiting on you (amber ring)?
-4. A codex tab, if you have codex.
+4. A codex tab, if you have codex. If you have other agent CLIs installed (opencode, gemini,
+   grok, cursor's `agent`, copilot, kimi, amp and so on), the new tab dialog should list them by
+   itself, with a line under the choice saying what waking that tab does. Open one: does it start?
 5. Open a session: it lists your Claude and Codex sessions from this computer. Open an old
    one: it should resume that exact conversation.
 6. The session library: your sessions by project and by day, with what each one did.
@@ -104,4 +106,7 @@ fresh.
     (Windows `win+.`, Mac `ctrl+cmd+space`).
 17. Drag a file from Explorer or Finder onto a tab: its path is pasted, in quotes.
 18. Settings: change the theme. The whole window follows it (on Windows the title bar too).
+    The first theme, "kennel", is the default: graphite with amber for the tab waiting on you.
+    The sidebar's text is kennel's own font (Funnel Sans): does it look sharp, with bold names
+    for the open tab?
 19. Anything else that looks off, feels slow, or surprised you.

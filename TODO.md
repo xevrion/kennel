@@ -209,6 +209,14 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
 
 Small things that make a new user's first day better.
 
+- [x] **Every agent you have, found for you** (landed 2026-10-19, 30 presets): the new tab
+      dialog lists every agent CLI kennel knows that is on your PATH (Linux,
+      macOS and Windows alike), with no setup and no adding presets in
+      settings first. Past four programs the run choice becomes a compact
+      list with each agent's mark and number keys. Each row says honestly
+      what waking does: "resumes the exact session" for claude and codex,
+      "continues the latest" or "starts fresh" for the rest. More presets
+      too, each command and resume flag checked against the CLI's own docs.
 - [ ] **Notifications that say which tab** (S): A notification names the tab,
       folder and how long it has waited, not just 'waiting for input'.
 - [ ] **Usage always in view, with alerts** (M): See how close you are to your

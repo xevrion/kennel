@@ -16,6 +16,7 @@ import { Wordmark } from "./ui/wordmark";
 
 const LINKS = [SECTIONS.sessions, SECTIONS.restart, SECTIONS.sleep, SECTIONS.install];
 const NAMES: Record<string, string> = Object.fromEntries(Object.values(SECTIONS).map((s) => [s.id, s.name]));
+const LONGEST = Object.values(NAMES).reduce((a, b) => (b.length > a.length ? b : a), "");
 
 type Mark = { x: number; w: number };
 
@@ -97,8 +98,16 @@ export function SiteNav() {
         >
           <p className="t-label flex min-w-0 items-center overflow-hidden pr-2 whitespace-nowrap text-smoke">
             <span>~/</span>
-            <span key={shownPath} className="nav-path truncate text-ash">
-              {shownPath}
+            {/* The name sits over an invisible copy of the longest one, so
+                the slot keeps one width and the pill doesn't grow and shrink
+                as you scroll from section to section. */}
+            <span className="grid">
+              <span aria-hidden className="invisible col-start-1 row-start-1">
+                {LONGEST}
+              </span>
+              <span key={shownPath} className="nav-path col-start-1 row-start-1 truncate text-ash">
+                {shownPath}
+              </span>
             </span>
           </p>
         </div>

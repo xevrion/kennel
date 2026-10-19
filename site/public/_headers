@@ -1,0 +1,9 @@
+# Cloudflare Pages: the preview image is built without a file extension
+# (app/opengraph-image.tsx), so say what it is, or link previews on X,
+# Discord and Slack may not show it.
+/opengraph-image
+  Content-Type: image/png
+  Cache-Control: public, max-age=86400
+
+/llms.txt
+  Content-Type: text/plain; charset=utf-8

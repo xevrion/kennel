@@ -64,9 +64,24 @@ const OWN: &[(&str, &[u8])] = &[
 // system's.
 pub const EMOJI_FAMILY: &str = fonts::EMOJI_FAMILY;
 
+// kennel's interface type on every system: Funnel Sans (SIL OFL 1.1, see
+// assets/fonts/FunnelSans-OFL.txt), the brand's text face. One static file
+// per weight the UI draws, since GPUI can't vary a variable font.
+pub const UI_FAMILY: &str = "Funnel Sans";
+const UI_FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/FunnelSans-Regular.ttf"),
+    include_bytes!("../assets/fonts/FunnelSans-Medium.ttf"),
+    include_bytes!("../assets/fonts/FunnelSans-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/FunnelSans-Bold.ttf"),
+];
+
 // The fonts kennel carries, then the terminal's family, picked from what is
 // installed now that they are.
 pub fn load_fonts(cx: &mut gpui_kit::App) {
+    let ui = UI_FONTS.iter().map(|f| Cow::Borrowed(*f)).collect();
+    if let Err(err) = cx.text_system().add_fonts(ui) {
+        eprintln!("kennel-desktop: could not load the interface font: {err}");
+    }
     if !fonts::BUNDLED.is_empty() {
         let bundled = fonts::BUNDLED.iter().map(|f| Cow::Borrowed(*f)).collect();
         if let Err(err) = cx.text_system().add_fonts(bundled) {

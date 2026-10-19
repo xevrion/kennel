@@ -26,7 +26,7 @@ export function Hero() {
           <span className="text-ash">
             free and open source<span className="max-sm:hidden"> · </span>
             <br className="sm:hidden" />
-            for claude code and codex
+            for claude code, codex and every agent cli
           </span>
         </p>
 
@@ -53,9 +53,9 @@ export function Hero() {
 
         <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_520px] lg:items-end lg:gap-12">
           <p className="kh-in t-lede max-w-[48ch]" style={{ "--d": "380ms" } as React.CSSProperties}>
-            <b>kennel keeps every Claude Code and Codex session in one native window.</b> Close it,
-            reboot or crash, and every tab comes back to its exact session. Nothing to import, nothing
-            installed into your agents.
+            <b>kennel keeps every coding agent you run in one native window.</b> Close it, reboot or
+            crash, and every tab comes back; Claude Code and Codex resume their exact session. Nothing
+            to import, nothing installed into your agents.
           </p>
           {/* A phone can't install a desktop app, so it gets a way to send
               itself the link instead of a command it can't run. */}

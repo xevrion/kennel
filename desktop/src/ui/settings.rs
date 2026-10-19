@@ -472,7 +472,7 @@ impl SettingsPage {
     }
 }
 
-// A theme's window in small as a view of its own, drawn cached: the 31 of
+// A theme's window in small as a view of its own, drawn cached: the 32 of
 // them are most of the sheet, and none of them changes while a busy tab's
 // spinner redraws the window around them. Each draws its own palette, never
 // the active theme, so nothing ever needs to tell one to draw again.
@@ -2056,7 +2056,7 @@ mod tests {
         // Rosé pine is found without its accent.
         let rose = galleries(true, "rose pine");
         assert_eq!(rose.iter().map(|(_, c)| c.len()).sum::<usize>(), 3);
-        assert_eq!(galleries(true, "theme")[0].1.len(), 20);
+        assert_eq!(galleries(true, "theme")[0].1.len(), 21);
         assert!(galleries(true, "notify").is_empty());
         let found: Vec<_> = ENTRIES
             .iter()

@@ -16,7 +16,7 @@ import { REPO } from "@/lib/sections";
 // screen but a mouse still gets the install command. Pane and quiet only:
 // the nav's "get kennel" stays the one porchlight button.
 
-const TEXT = "Every Claude Code and Codex session in one window.";
+const TEXT = "Every coding agent you run, in one window.";
 
 export function Handoff({ className = "" }: { className?: string }) {
   const [copied, setCopied] = useState(false);

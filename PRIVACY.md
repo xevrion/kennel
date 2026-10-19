@@ -49,6 +49,12 @@ belong to Claude and Codex.
 kennel never writes to `~/.claude`, `~/.codex` or any other tool's files, never installs
 hooks or plugins, and never reads your Claude or Codex login.
 
+## The website
+
+kennel's website counts its visits with Cloudflare Web Analytics: how many people came, from
+which site, and roughly where in the world. It sets no cookies, keeps no profile of you and
+doesn't follow you to other sites. The app itself sends nothing, website or not.
+
 ## Questions
 
 Open an issue, or for anything sensitive, see [SECURITY.md](SECURITY.md).

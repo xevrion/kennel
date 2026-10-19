@@ -7,7 +7,7 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::agents::{Agent, Program};
+use kennel::agents::{self, Agent, Program};
 use kennel::git::{self, Checkout, Head};
 use kennel::paths::{self, expand_home, tilde};
 use kennel::platform;
@@ -33,8 +33,9 @@ use crate::procs;
 const MATCH_ROWS: usize = 6;
 const RECENT: usize = 5;
 
-// Programs per row in the run choice; more wrap onto the next row.
-const PROGRAM_COLUMNS: usize = 5;
+// Programs per row in the run choice; more wrap onto the next row. Four
+// keeps a name like "opencode" whole beside its mark.
+const PROGRAM_COLUMNS: usize = 4;
 // The run choice's thumbs, taller than a segmented control's to hold a mark.
 const H_PROGRAM: f32 = 32.;
 
@@ -53,6 +54,10 @@ pub struct NewTab {
     // The programs whose command isn't on PATH, once looked up off the UI
     // thread; they can't be picked.
     missing: Vec<Program>,
+    // The presets you haven't added whose command is on PATH, found in the
+    // same look: every agent CLI you have shows up without any setup, and
+    // opening one adds it to your agents.
+    found: Vec<Agent>,
     checked: bool,
     // "in a new worktree": the tab starts in a new git worktree of the
     // folder, on a new branch named in `branch`.
@@ -140,6 +145,7 @@ impl NewTab {
             listed: None,
             selected: 0,
             missing: Vec::new(),
+            found: Vec::new(),
             checked: false,
             worktree: false,
             branch,
@@ -236,6 +242,21 @@ impl NewTab {
             .map(|(_, message)| message.as_str())
     }
 
+    // What the run choice offers: your agents, then the presets found on
+    // PATH that you haven't added.
+    fn offered(&self, agents: &[Agent]) -> Vec<Agent> {
+        agents.iter().chain(&self.found).cloned().collect()
+    }
+
+    // A found preset this dialog would run, to add to your agents when the
+    // tab opens; None for a built-in or an agent you have already.
+    pub fn preset_to_add(&self) -> Option<&Agent> {
+        let Program::Agent(name) = &self.program else {
+            return None;
+        };
+        self.found.iter().find(|a| &a.name == name)
+    }
+
     // Up and down move through the folder list while it is open, and through
     // the programs otherwise, past the ones that aren't installed.
     pub fn step(&mut self, step: isize, agents: &[Agent], cx: &App) {
@@ -243,7 +264,7 @@ impl NewTab {
             self.selected = (self.selected as isize + step).clamp(0, count as isize - 1) as usize;
             return;
         }
-        let all = Program::all(agents);
+        let all = Program::all(&self.offered(agents));
         let n = all.len() as isize;
         let mut at = all.iter().position(|p| *p == self.program).unwrap_or(0) as isize;
         for _ in 0..n {
@@ -472,6 +493,7 @@ impl Workspace {
                 self.make_worktree(dialog, path, window, cx);
             } else {
                 self.next_task = dialog.task_text(cx);
+                self.adopt_preset(&dialog);
                 self.create(path, dialog.program.clone(), window, cx);
                 self.leave(Overlay::NewTab(dialog), cx);
             }
@@ -559,6 +581,7 @@ impl Workspace {
             (Ok(()), true) => {
                 if let Some(Overlay::NewTab(dialog)) = self.overlay.take() {
                     self.next_task = dialog.task_text(cx);
+                    self.adopt_preset(&dialog);
                     self.create(start, dialog.program.clone(), window, cx);
                     self.leave(Overlay::NewTab(dialog), cx);
                 }
@@ -637,16 +660,37 @@ impl Workspace {
         .detach();
     }
 
+    // A tab is about to run a preset the dialog found but you never added:
+    // add it to your agents first, as settings would, so the tab can start
+    // and wake again after a restart, and you can edit it there later. If
+    // agents.json can't be saved, the tab still tries to start and says why
+    // it couldn't, as for any agent that has gone.
+    fn adopt_preset(&mut self, dialog: &NewTab) {
+        if let Some(preset) = dialog.preset_to_add().cloned()
+            && let Err(err) = self.kennel.add_agent(preset)
+        {
+            eprintln!("kennel-desktop: could not add the agent: {err}");
+        }
+    }
+
     // Once per dialog, off the UI thread: which programs' commands aren't
-    // on PATH. A shell is always there.
+    // on PATH, and which of the presets you haven't added are. A shell is
+    // always there. PATH is the one kennel runs with, which on a Mac opened
+    // from the Dock is your login shell's (platform::env), so what is found
+    // here is what a tab would find on every system.
     fn look_for_programs(&mut self, cx: &mut Context<Workspace>) {
-        let commands: Vec<(Program, String)> = Program::all(&self.kennel.agents)
+        let presets: Vec<Agent> = agents::presets()
+            .into_iter()
+            .filter(|p| self.kennel.agent(&p.name).is_none())
+            .collect();
+        let offered: Vec<Agent> = self.kennel.agents.iter().chain(&presets).cloned().collect();
+        let commands: Vec<(Program, String)> = Program::all(&offered)
             .into_iter()
             .filter_map(|program| {
                 let command = match &program {
                     Program::Builtin(Provider::Shell) => return None,
                     Program::Builtin(provider) => provider.label().to_string(),
-                    Program::Agent(name) => self.kennel.agent(name)?.command.clone(),
+                    Program::Agent(name) => agents::find(&offered, name)?.command.clone(),
                 };
                 Some((program, command))
             })
@@ -674,10 +718,16 @@ impl Workspace {
                     return;
                 }
                 if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                    // Presets you don't have aren't offered at all; the ones
+                    // you do join the run choice after your own agents.
+                    dialog.found = presets
+                        .into_iter()
+                        .filter(|p| !missing.contains(&Program::Agent(p.name.clone())))
+                        .collect();
                     // A default program that isn't installed could only
                     // fail to start, so the first one that is takes its place.
                     if missing.contains(&dialog.program) {
-                        let all = Program::all(&this.kennel.agents);
+                        let all = Program::all(&dialog.offered(&this.kennel.agents));
                         if let Some(there) = all.into_iter().find(|p| !missing.contains(p)) {
                             dialog.program = there;
                         }
@@ -796,12 +846,14 @@ impl Workspace {
             })))
             .children(error.map(|message| field_error(message.to_string(), &t)));
         let program = dialog.program.clone();
+        let offered = dialog.offered(&self.kennel.agents);
         let run = div()
             .flex()
             .flex_col()
             .mt(px(S16))
             .child(label_row("run", hint("up+down", "to switch", &t), &t))
-            .child(self.programs(&program, &dialog.missing, &t, cx));
+            .child(self.programs(&program, &dialog.missing, &offered, &t, cx))
+            .child(wake_note(&program, &offered, &t));
         let task = super::task::section(dialog, &t, window, cx);
         let worktree = worktree_section(dialog, knob, &home, &t, window, cx);
         let footer = dialog_footer()
@@ -833,12 +885,12 @@ impl Workspace {
         &self,
         chosen: &Program,
         missing: &[Program],
+        agents: &[Agent],
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
-        let all = Program::all(&self.kennel.agents);
+        let all = Program::all(agents);
         let columns = all.len().min(PROGRAM_COLUMNS) as u16;
-        let agents = &self.kennel.agents;
         let cells: Vec<Stateful<Div>> = all
             .iter()
             .enumerate()
@@ -863,6 +915,33 @@ impl Workspace {
 // One of the run choice's thumbs: the segmented control's look at a taller
 // size, with the program's mark. One whose command isn't installed is drawn
 // disabled and says why.
+// Under the run choice: what waking the chosen program's tab does, said
+// plainly, since only claude and codex can resume an exact session.
+fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
+    let text = match program {
+        Program::Builtin(Provider::Shell) => {
+            "a shell starts fresh in the folder when its tab wakes".to_string()
+        }
+        Program::Builtin(provider) => {
+            format!(
+                "{} wakes into its exact session after a restart",
+                provider.label()
+            )
+        }
+        Program::Agent(name) => match agents::find(agents, name) {
+            Some(agent) if agent.resume.is_some() => {
+                format!("{name} continues its latest session in this folder when its tab wakes")
+            }
+            _ => format!("{name} starts a new session each time its tab wakes"),
+        },
+    };
+    div()
+        .mt(px(S6))
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .child(text)
+}
+
 fn program_thumb(
     index: usize,
     program: &Program,

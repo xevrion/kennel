@@ -17,15 +17,23 @@ const CLIS: { name: string; mark: Mark }[] = [
   // Ordered so no two bot marks touch, which read as a repeated filler icon.
   { name: "opencode", mark: "bot" },
   { name: "gemini", mark: "star" },
+  { name: "grok", mark: "bot" },
+  { name: "cursor", mark: "cpu" },
   { name: "copilot", mark: "bot" },
   { name: "aider", mark: "terminal" },
-  { name: "qwen", mark: "bot" },
-  { name: "cursor", mark: "cpu" },
-  { name: "crush", mark: "bot" },
+  { name: "kimi", mark: "bot" },
+  { name: "agy", mark: "star" },
+  { name: "amp", mark: "bot" },
   { name: "pi", mark: "pi" },
+  { name: "droid", mark: "bot" },
   { name: "bash", mark: "shell" },
+  { name: "devin", mark: "bot" },
   { name: "zsh", mark: "shell" },
+  { name: "crush", mark: "bot" },
   { name: "fish", mark: "shell" },
+  { name: "qwen", mark: "bot" },
+  { name: "goose", mark: "terminal" },
+  { name: "kilo", mark: "bot" },
 ];
 
 function Glyph({ mark }: { mark: Mark }) {
@@ -48,7 +56,7 @@ export function Agents() {
       <Wrap className="pt-3">
         <p className="t-body max-w-[58ch]">
           <b>Each tab runs the real CLI, exactly as it ships.</b> Claude Code and Codex resume by their exact
-          session id; the rest start in the right folder.
+          session id; the others continue their latest session in the folder, or start fresh.
         </p>
       </Wrap>
       <Marquee className="mt-8" speed={26} gap={10} fade={64}>

@@ -210,12 +210,19 @@ fn split(line: &str, escapes: bool) -> Option<Vec<String>> {
 }
 
 // Agents whose start and resume commands were checked against their own
-// docs on 2026-10-17. A resume runs the CLI's own continue-latest flag.
-// gemini and pi document it as per folder, aider keeps its history in a
-// file named by a relative path; opencode and qwen just say "last" or
-// "most recent". cursor and copilot get no resume: their
-// docs read as the latest session anywhere, which would wake a tab into
-// another folder's conversation.
+// docs (the first eight on 2026-10-17, the rest and a re-check of those on
+// 2026-10-19). A resume runs the CLI's own continue-latest flag, and only
+// where its docs say that latest is this folder's (directory, workspace or
+// project): gemini, pi, crush and most of the newer ones say so; aider
+// keeps its history in a file named by a relative path; opencode and qwen
+// just say "last" or "most recent". The rest get no resume, because their
+// docs read as the latest session anywhere (cursor, copilot), say nothing
+// about where (droid, goose, openhands, qoder, vibe, auggie), or need an
+// id kennel can't learn (amp, cline): waking such a tab into another
+// folder's conversation would be worse than starting a new one. Long flags
+// throughout, since several CLIs give -c another meaning. The new tab
+// dialog offers every one whose command is on PATH; the order is roughly
+// how widely they're used.
 pub fn presets() -> Vec<Agent> {
     vec![
         // https://opencode.ai/docs/cli/ : `opencode` starts the TUI,
@@ -236,19 +243,109 @@ pub fn presets() -> Vec<Agent> {
         // https://cursor.com/docs/cli/overview : the binary is `agent`.
         // `agent resume` "resumes the latest conversation", folder unsaid.
         Agent::new("cursor", "agent", None, Some("cpu")),
-        // https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli :
-        // `copilot` starts it. `--continue` takes "the most recently closed
-        // local session", which reads as any folder's.
+        // https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference :
+        // `copilot` starts it. `--continue` resumes "the most recent session
+        // in the current working directory, falling back to the globally
+        // most recent session": that fallback could be any folder's.
         Agent::new("copilot", "copilot", None, None),
+        // https://docs.x.ai/build/features/sessions : `grok` starts Grok
+        // Build; `--continue` takes "the most recent session in the current
+        // directory".
+        Agent::new("grok", "grok", Some("grok --continue"), None),
+        // https://antigravity.google/docs/cli/conversations.md : Google's
+        // Antigravity CLI, `agy`; `--continue` resumes "the single most
+        // recent conversation associated with your active workspace".
+        Agent::new("agy", "agy", Some("agy --continue"), Some("star")),
+        // https://ampcode.com/docs/cli : `amp` starts it; continuing a thread
+        // needs its id (`amp threads continue T-…`), which kennel can't learn.
+        Agent::new("amp", "amp", None, None),
+        // https://docs.factory.com/cli/configuration/cli-reference : `droid`;
+        // `--resume` with no id takes the last modified session, folder unsaid.
+        Agent::new("droid", "droid", None, None),
+        // https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-command :
+        // `kimi`; `--continue` "Continue the most recent session in the
+        // current working directory".
+        Agent::new("kimi", "kimi", Some("kimi --continue"), None),
+        // https://kilo.ai/docs/cli : `kilo`; `--continue` "Resume your last
+        // conversation from the current workspace".
+        Agent::new("kilo", "kilo", Some("kilo --continue"), None),
+        // https://github.com/charmbracelet/crush (internal/cmd/root.go, the
+        // CLI's own help): `--continue` "Continue the most recent session";
+        // its README keys sessions to the project's folder. (-c is --cwd.)
+        Agent::new("crush", "crush", Some("crush --continue"), None),
         // https://github.com/QwenLM/qwen-code/blob/main/docs/users/common-workflow.md :
         // `qwen --continue` continues the most recent conversation.
         Agent::new("qwen", "qwen", Some("qwen --continue"), None),
-        // https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/usage.md :
+        // https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/usage.md :
         // `pi --continue` from the same folder resumes its most recent session.
         Agent::new("pi", "pi", Some("pi --continue"), Some("π")),
-        // https://github.com/charmbracelet/crush : `crush` starts it. Its README
-        // documents no flag to continue, so waking a tab starts a new session.
-        Agent::new("crush", "crush", None, None),
+        // https://github.com/can1357/oh-my-pi (docs/cli-reference.md): `omp`;
+        // `--continue` falls back to the newest session for this folder.
+        Agent::new("omp", "omp", Some("omp --continue"), None),
+        // https://docs.devin.ai/cli/reference/commands : `devin`; `--continue`
+        // "Resume the most recent session in the current directory".
+        Agent::new("devin", "devin", Some("devin --continue"), None),
+        // https://hermes-agent.nousresearch.com/docs/reference/cli-commands :
+        // `hermes`; `--continue` resumes the most recent session, scoped to
+        // the workspace like `--resume latest`.
+        Agent::new("hermes", "hermes", Some("hermes --continue"), None),
+        // https://goose-docs.ai/docs/guides/goose-cli-commands : `goose
+        // session` starts one; `-r` resumes "your last session", folder unsaid.
+        Agent::new("goose", "goose session", None, None),
+        // https://docs.cline.bot/cline-cli/cli-reference : `cline`; there is
+        // no continue flag, only `--id <session-id>`.
+        Agent::new("cline", "cline", None, None),
+        // https://docs.openhands.dev/openhands/usage/cli/resume : `openhands`;
+        // `--resume --last` is the most recent conversation, from one store
+        // for every folder.
+        Agent::new("openhands", "openhands", None, None),
+        // https://kiro.dev/docs/reference/cli-commands/ : `kiro-cli`;
+        // `--resume` "Resume the previous conversation from this directory".
+        Agent::new("kiro", "kiro-cli", Some("kiro-cli --resume"), None),
+        // https://github.com/codewhale-hq/Codewhale (docs/MODES.md): `codewhale`;
+        // `--continue` "resume the most recent session in this workspace".
+        Agent::new("codewhale", "codewhale", Some("codewhale --continue"), None),
+        // https://github.com/Twigpine/openclaude : `openclaude`; `--continue`
+        // "most recent conversation in the current directory".
+        Agent::new(
+            "openclaude",
+            "openclaude",
+            Some("openclaude --continue"),
+            None,
+        ),
+        // https://docs.qoder.com/cli/cli-reference : `qoder`; `--continue`
+        // "Resume the most recent session.", folder unsaid.
+        Agent::new("qoder", "qoder", None, None),
+        // https://github.com/mistralai/mistral-vibe : `vibe`; `--continue`
+        // "Continue from the most recent saved session", folder unsaid.
+        Agent::new("vibe", "vibe", None, None),
+        // https://docs.augmentcode.com/cli/reference.md : `auggie`;
+        // `--continue` "Resume the most recent conversation", folder unsaid.
+        Agent::new("auggie", "auggie", None, None),
+        // https://commandcode.ai/docs/reference/cli : `command-code` (its
+        // `cmd` alias would be cmd.exe on Windows); `--continue` "Continue
+        // the most recent session in the current directory".
+        Agent::new(
+            "command-code",
+            "command-code",
+            Some("command-code --continue"),
+            None,
+        ),
+        // https://maki.sh/docs/cli/ : `maki`; `--continue` "Resume the most
+        // recent session in this directory".
+        Agent::new("maki", "maki", Some("maki --continue"), None),
+        // https://fx.sh/docs/using-fx/cli : `fx`; `--continue` "Continue the
+        // conversation remembered for this workspace".
+        Agent::new("fx", "fx", Some("fx --continue"), None),
+        // https://support.atlassian.com/rovo/docs/rovo-dev-cli-commands/ :
+        // Rovo Dev runs as `acli rovodev run`; `--restore` "restore the last
+        // session from the current workspace".
+        Agent::new(
+            "rovodev",
+            "acli rovodev run",
+            Some("acli rovodev run --restore"),
+            None,
+        ),
     ]
 }
 
@@ -315,8 +412,20 @@ mod tests {
         for preset in presets() {
             let checked = check(preset.clone(), &taken).unwrap();
             assert_eq!(checked, preset);
+            // A resume runs the same program it starts, with long flags only:
+            // several CLIs give -c another meaning (crush's --cwd, say).
+            if let Some(resume) = &preset.resume {
+                let program = |line: &str| words(line).unwrap()[0].clone();
+                assert_eq!(program(resume), program(&preset.command), "{}", preset.name);
+                let short = words(resume)
+                    .unwrap()
+                    .into_iter()
+                    .any(|w| w.starts_with('-') && !w.starts_with("--") && w.len() == 2);
+                assert!(!short, "{} resumes with a short flag", preset.name);
+            }
             taken.push(checked);
         }
+        assert!(presets().len() >= 30);
     }
 
     #[test]

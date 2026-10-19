@@ -186,7 +186,8 @@ pub fn init(prefs: &Prefs, cx: &mut App) {
     Theme::global_mut(cx).font_family = family;
 }
 
-// The system sans when it can show weights, else the spec's fallbacks. GPUI
+// kennel's Funnel Sans, else the system sans when it can show weights, else
+// the spec's fallbacks. GPUI
 // draws one face per weight and cannot vary a variable font, so a family whose
 // semibold resolves to its regular face (Adwaita Sans ships one variable file)
 // would lose the active and unseen cues in the sidebar.
@@ -201,10 +202,16 @@ fn ui_font(cx: &App) -> SharedString {
         });
         regular != semibold
     };
-    [system.as_ref(), "Inter", "Noto Sans"]
-        .into_iter()
-        .find(|family| installed.iter().any(|name| name == family) && has_weights(family))
-        .map_or(system.clone(), |family| family.to_string().into())
+    // kennel's own face first (assets.rs carries it), then the system's.
+    [
+        crate::assets::UI_FAMILY,
+        system.as_ref(),
+        "Inter",
+        "Noto Sans",
+    ]
+    .into_iter()
+    .find(|family| installed.iter().any(|name| name == family) && has_weights(family))
+    .map_or(system.clone(), |family| family.to_string().into())
 }
 
 // The palette the settings pick for this desktop: the mode decides dark or
@@ -257,7 +264,7 @@ fn set(palette: &'static Palette, accent: Option<AccentChoice>, cx: &mut App) {
 
 // A theme's tokens with its own accent, derived the first time they are
 // asked for and kept, so a gallery of every theme costs nothing per frame.
-// An unknown id gets kennel dark's.
+// An unknown id gets kennel's own.
 pub fn derived(id: &str) -> &'static Tokens {
     static DERIVED: [OnceLock<Tokens>; PALETTES.len()] =
         [const { OnceLock::new() }; PALETTES.len()];
@@ -421,8 +428,12 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         fg if contrast(fg, danger) >= 4.5 => fg,
         _ => best_on(danger, &[white(), bg, black()]),
     };
-    // Working and waiting on you must never read as the same thing.
-    let working = if hue_dist(accent, warn) < 30.
+    // Working and waiting on you must never read as the same thing. A theme
+    // may name its own (kennel's lamplight); otherwise the accent, unless it
+    // is too close to waiting or to an error.
+    let working = if let Some(own) = p.working {
+        ensure(hex(own), &surfaces, 3., dark)
+    } else if hue_dist(accent, warn) < 30.
         || hue_dist(accent, danger) < 20.
         || chroma(accent) < 0.04
     {
@@ -533,7 +544,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
 #[cfg(test)]
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
-    use super::super::color::{contrast, hex, hue_dist, oklab, over};
+    use super::super::color::{chroma, contrast, hex, hue_dist, oklab, over};
     use super::{
         AccentChoice, Hsla, PALETTES, Prefs, THEME_DARK, THEME_LIGHT, ThemeChoice,
         WindowAppearance, derive, derived, light, palettes, resolve,
@@ -716,8 +727,8 @@ mod tests {
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
             assert!(kebab, "{}", p.id);
         }
-        assert_eq!(PALETTES.len(), 31);
-        assert_eq!(PALETTES.iter().filter(|p| p.dark).count(), 20);
+        assert_eq!(PALETTES.len(), 32);
+        assert_eq!(PALETTES.iter().filter(|p| p.dark).count(), 21);
         assert_eq!(PALETTES[0].id, THEME_DARK);
         assert!(palettes::by_id(THEME_LIGHT).is_some());
     }
@@ -727,7 +738,13 @@ mod tests {
         for p in PALETTES {
             let t = derive(p, None);
             let apart = hue_dist(t.working, t.warn);
-            assert!(apart >= 30., "{}: {apart:.0} degrees", p.id);
+            // A near-white working (kennel's lamplight) has no hue to
+            // clash with: it reads apart from a colored waiting by itself.
+            assert!(
+                apart >= 30. || chroma(t.working) < 0.04,
+                "{}: {apart:.0} degrees",
+                p.id
+            );
         }
         // Gruvbox light's orange accent hands working to its blue.
         let gruvbox = palettes::by_id("gruvbox-light").unwrap();

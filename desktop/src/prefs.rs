@@ -12,7 +12,8 @@ pub const FONT_DEFAULT: f32 = 14.;
 pub const FONT_MIN: f32 = 8.;
 pub const FONT_MAX: f32 = 32.;
 
-pub const THEME_DARK: &str = "kennel-dark";
+// kennel's own brand theme. A settings file that names another keeps it.
+pub const THEME_DARK: &str = "kennel";
 pub const THEME_LIGHT: &str = "kennel-light";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

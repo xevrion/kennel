@@ -16,7 +16,7 @@
 <div align="center">
   <h3>
     Your agents, exactly where you left them.<br />
-    Every Claude Code and Codex session in one native window, resumed by its exact id.
+    Every coding agent you run, in one native window. Claude Code and Codex resume by their exact id.
   </h3>
 </div>
 
@@ -156,8 +156,9 @@ in `~/.local/state/kennel` either way.
   your work Claude account and another your personal one, side by side.
 - Each row shows the tab's git branch. Start a tab in a fresh git worktree from the new tab
   dialog (`alt+n`, then `alt+b`).
-- Any agent CLI as a tab: presets for opencode, gemini, aider, cursor, copilot, qwen, pi and
-  crush, or add your own.
+- Any agent CLI as a tab. kennel knows 30 of them (opencode, gemini, grok, agy, cursor, copilot,
+  kimi, amp, droid, devin, aider, crush and more) and offers the ones on your PATH in the new tab
+  dialog, with no setup. Or add your own.
 - `alt+l` shows your Claude and Codex plan limits and when they reset, read from what the CLIs
   report themselves.
 
@@ -165,7 +166,7 @@ in `~/.local/state/kennel` either way.
 - Click `src/main.rs:42` in an agent's output to open your editor at that line. Hover an image
   path, or Claude's `[Image #1]`, to see it, without opening a photo viewer.
 - A sleeping tab shows the last screen it had, so you know what each agent was doing.
-- Find in scrollback, clickable links, color emoji, font zoom, and 31 themes with a live
+- Find in scrollback, clickable links, color emoji, font zoom, and 32 themes with a live
   gallery.
 - Drop files on a tab to paste their paths, quoted for a shell.
 - `kennel-desktop open ~/Coding/api --codex` adds a tab from any terminal.

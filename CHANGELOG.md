@@ -24,12 +24,15 @@ The first release. Everything below is new.
 - Tabs sleep: an idle tab can stop its process and wake into the same session when you press
   enter. `alt+shift+z` sleeps every idle tab now.
 - Desktop notifications, a tray icon with the tabs that need you, and quit from anywhere.
+- Every agent CLI you have, found for you: the new tab dialog offers each of the 30 agent CLIs
+  kennel knows that is on your PATH, and says what waking its tab does (claude and codex resume
+  the exact session, the others continue their latest in the folder or start fresh).
 - Claude and Codex plan limits (`alt+l`), and "continue" typed into stopped tabs the minute a
   limit resets.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
   worktree.
 - Every key can be changed in `keys.json`, with default keys for Linux, macOS and Windows.
-- 31 themes, color emoji, clickable file paths and links, image previews and find in
+- 32 themes (kennel's own brand theme first), color emoji, clickable file paths and links, image previews and find in
   scrollback.
 - Packages for any distro (`.tar.xz`), Debian and Ubuntu (`.deb`), Fedora and openSUSE
   (`.rpm`), and Arch (AUR).

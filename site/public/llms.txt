@@ -1,0 +1,32 @@
+# kennel
+
+> kennel is a free, open-source desktop app that keeps every coding agent you run (Claude Code, Codex and 30 more agent CLIs) in one window, and resumes Claude Code and Codex sessions by their exact id after a restart.
+
+kennel is a native desktop app (Rust, drawn on the GPU, no browser inside) with a sidebar of named tabs. Each tab runs the real `claude`, `codex`, a shell or any other agent CLI, exactly as it ships. Close the window, reboot or crash, and every tab comes back in the same folder; Claude Code and Codex tabs resume their exact session with `claude --resume <id>` or `codex resume <id>`.
+
+## What it does
+
+- Lists every Claude Code and Codex session on the computer, from any terminal and any date (alt+g), and searches inside them: what you said and what the agent answered.
+- Session library (alt+shift+g): every session by project or by day, with its first prompt, where it stopped, the files it changed and the commands it ran.
+- A status mark on every tab: working, waiting on you, running or asleep, read from what the CLIs report themselves (no hooks).
+- Tabs sleep: an idle tab stops its process and frees its memory, then wakes into the same session when you press enter.
+- Desktop notifications and a tray icon for the tabs waiting on you; alt+u jumps to the one that has waited longest.
+- Claude and Codex plan limits in view, and "continue" typed into stopped tabs when a limit resets.
+- Folders with their own environment (for example two accounts side by side), git branches and worktrees, 31 themes, and every key can be changed.
+
+## Facts
+
+- Free and open source, MIT license. No account, no telemetry, no server; kennel's own code opens no network connections.
+- Never writes to ~/.claude or ~/.codex, installs no hooks or plugins, and never reads your Claude or Codex login.
+- Claude Code keeps its sessions in ~/.claude/projects (one folder per project path); Codex keeps them in ~/.codex/sessions (by date).
+- About 160 MB of memory for kennel and five tabs; about 1 second to the first window (measured on one laptop).
+- Platforms: Linux today. macOS and Windows versions are in testing.
+- Works with Claude Code and Codex (exact resume by session id) and 30 more agent CLIs, offered automatically when installed: opencode, gemini, grok, agy (Google Antigravity), cursor, copilot, kimi, amp, droid, kilo, crush, qwen, pi, omp, devin, hermes, goose, cline, openhands, kiro, codewhale, openclaude, qoder, vibe, auggie, command-code, maki, fx, rovodev and aider. Those continue their latest session in the folder where their CLI supports it, or start fresh. Any other CLI can be added.
+
+## Links
+
+- Website: https://getkennel.dev
+- Source code: https://github.com/xevrion/kennel
+- Full guide: https://github.com/xevrion/kennel/blob/main/desktop/README.md
+- Privacy: https://github.com/xevrion/kennel/blob/main/PRIVACY.md
+- Changelog: https://github.com/xevrion/kennel/blob/main/CHANGELOG.md

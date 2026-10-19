@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Funnel_Display, Funnel_Sans, JetBrains_Mono, Martian_Mono } from "next/font/google";
+import { DESCRIPTION, NAME, SITE_URL, TITLE } from "@/lib/site";
+import { StructuredData } from "./structured-data";
 import "./globals.css";
 
 // kennel's type (BRAND.md, "Type"): Funnel Display for headlines, Funnel
@@ -28,18 +30,27 @@ const term = JetBrains_Mono({
   preload: false,
 });
 
-const description =
-  "Every Claude Code and Codex session in one native window. Close it, reboot or crash: every tab comes back and resumes its exact session. Free and open source.";
-
+// The address and words come from lib/site.ts; the preview image is
+// app/opengraph-image.tsx, which Next links for both cards on its own.
 export const metadata: Metadata = {
-  title: "kennel: your agents, exactly where you left them",
-  description,
+  metadataBase: new URL(SITE_URL),
+  title: TITLE,
+  description: DESCRIPTION,
+  applicationName: NAME,
+  alternates: { canonical: "/" },
   openGraph: {
-    title: "kennel",
-    description,
-    images: [{ url: "/hero.png", width: 1440, height: 900 }],
+    type: "website",
+    url: "/",
+    siteName: NAME,
+    title: "kennel: your agents, exactly where you left them",
+    description: DESCRIPTION,
   },
-  twitter: { card: "summary_large_image", title: "kennel", description },
+  twitter: {
+    card: "summary_large_image",
+    title: "kennel: your agents, exactly where you left them",
+    description: DESCRIPTION,
+    creator: "@xevrion_the1",
+  },
 };
 
 export const viewport: Viewport = {
@@ -58,6 +69,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <style>{`.reveal,.rise-line>span{opacity:1!important;transform:none!important}`}</style>
         </noscript>
         {children}
+        <StructuredData />
       </body>
     </html>
   );

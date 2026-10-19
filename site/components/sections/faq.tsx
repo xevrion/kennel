@@ -6,7 +6,35 @@ import { REPO, SECTIONS } from "@/lib/sections";
 // 10 Questions: the heading stays put on wide screens while the list
 // scrolls. Each answer opens with the height animation from globals.css
 // (::details-content) and fades in under it; the plus turns into a cross.
-const FAQ: { q: string; a: React.ReactNode }[] = [
+// `text` is the same answer as plain words, for the page's FAQ structured
+// data (app/structured-data.tsx), which answer engines read; it must say
+// exactly what the visible answer says.
+export const FAQ: { q: string; a: React.ReactNode; text?: string }[] = [
+  {
+    q: "How does kennel resume a Claude Code session after a restart?",
+    a: (
+      <>
+        kennel saves each tab&rsquo;s session id the moment it changes. When kennel opens again, every tab comes
+        back asleep and wakes into its own session with <span className="t-code text-chalk/90">claude --resume</span>{" "}
+        or <span className="t-code text-chalk/90">codex resume</span> and the session&rsquo;s id, in the folder it
+        was started in, so the resume always finds it.
+      </>
+    ),
+    text: "kennel saves each tab's session id the moment it changes. When kennel opens again, every tab comes back asleep and wakes into its own session with claude --resume or codex resume and the session's id, in the folder it was started in, so the resume always finds it.",
+  },
+  {
+    q: "Where does Claude Code keep its sessions?",
+    a: (
+      <>
+        Claude Code saves each session as a file in <span className="t-code text-chalk/90">~/.claude/projects</span>,
+        in a folder named after the project&rsquo;s path, and Codex in{" "}
+        <span className="t-code text-chalk/90">~/.codex/sessions</span>, by date. That is why{" "}
+        <span className="t-code text-chalk/90">claude --resume</span> only finds a session from the folder it ran in.{" "}
+        <Keys keys="alt+g" /> in kennel lists every one, from any folder, terminal and date.
+      </>
+    ),
+    text: "Claude Code saves each session as a file in ~/.claude/projects, in a folder named after the project's path, and Codex in ~/.codex/sessions, by date. That is why claude --resume only finds a session from the folder it ran in. alt+g in kennel lists every one, from any folder, terminal and date.",
+  },
   {
     q: "Does kennel change my Claude or Codex settings?",
     a: (
@@ -16,6 +44,15 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
         and waiting come from what the CLIs already print.
       </>
     ),
+    text: "No. kennel never writes to ~/.claude or ~/.codex, installs no hooks and never reads your login. Working and waiting come from what the CLIs already print.",
+  },
+  {
+    q: "Is there a kennel app for Windows and macOS?",
+    a: "Linux today. The Windows and macOS versions are written and being tested on real machines now, and they arrive as soon as they pass.",
+  },
+  {
+    q: "Is kennel free?",
+    a: "Yes. kennel is free and open source under the MIT license. There is no paid plan and no account.",
   },
   {
     q: "Do I need an account?",
@@ -23,7 +60,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Which agents does it work with?",
-    a: "Claude Code and Codex resume by their exact session id. There are presets for opencode, gemini, aider, cursor, copilot, qwen, pi and crush, and you can add any other CLI. Plain shell tabs work too.",
+    a: "Claude Code and Codex resume by their exact session id. kennel also knows 30 other agent CLIs, among them opencode, gemini, grok, agy, cursor, copilot, kimi, amp, droid, devin, aider and crush, and offers the ones you have installed. Waking their tabs continues their latest session in that folder, or starts a fresh one when the CLI can't do that safely. You can add any other CLI. Plain shell tabs work too.",
   },
   {
     q: "What happens when I close a tab?",
@@ -33,6 +70,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
         into the same session, and the last 20 wait under “recently closed”.
       </>
     ),
+    text: "Nothing is deleted. Transcripts belong to Claude and Codex. ctrl+shift+t brings the tab back into the same session, and the last 20 wait under recently closed.",
   },
   {
     q: "Is it a real terminal?",

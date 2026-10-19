@@ -23,6 +23,9 @@ pub struct Palette {
     pub ok: u32,
     pub warn: u32,
     pub danger: u32,
+    // The working spinner's color when it shouldn't be the accent (theme.rs
+    // picks one otherwise).
+    pub working: Option<u32>,
     pub term: TermPalette,
 }
 
@@ -41,6 +44,39 @@ pub fn by_id(id: &str) -> Option<&'static Palette> {
 }
 
 pub const PALETTES: &[Palette] = &[
+    // kennel's own, from its brand (site/BRAND.md): graphite panes on night,
+    // chalk text, porchlight for the tab waiting on you (and focus and
+    // selection), lamplight for work going on, pilot and flare for running
+    // and errors.
+    Palette {
+        id: "kennel",
+        name: "kennel",
+        dark: true,
+        credit: "kennel",
+        license: "MIT",
+        bg: 0x141415,
+        bg_alt: 0x0e0e0f,
+        fg: 0xedece7,
+        fg_muted: 0xa4a39d,
+        fg_muted_aa: None,
+        accent: 0xffa21a,
+        accent_fg: 0x0c0c0d,
+        ok: 0x7ed9a0,
+        warn: 0xffa21a,
+        danger: 0xff6b5b,
+        working: Some(0xf6f1e4),
+        term: TermPalette {
+            foreground: 0xedece7,
+            cursor: 0xf6f1e4,
+            cursor_text: 0x0c0c0d,
+            selection_bg: 0x3a3a37,
+            selection_fg: 0xedece7,
+            ansi: [
+                0x3a3a37, 0xff6b5b, 0x7ed9a0, 0xffc94a, 0x8ab4ff, 0xd9a6f2, 0x7fd4d0, 0xa4a39d,
+                0x5c5c58, 0xff8a7d, 0x9fe6b8, 0xffd77a, 0xa9c8ff, 0xe6c2f7, 0x9fe2de, 0xedece7,
+            ],
+        },
+    },
     Palette {
         id: "kennel-dark",
         name: "kennel dark",
@@ -57,6 +93,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0xa6e3a1,
         warn: 0xf9e2af,
         danger: 0xf38ba8,
+        working: None,
         term: TermPalette {
             foreground: 0xcdd6f4,
             cursor: 0xf5e0dc,
@@ -85,6 +122,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0xa6e3a1,
         warn: 0xf9e2af,
         danger: 0xf38ba8,
+        working: None,
         term: TermPalette {
             foreground: 0xcdd6f4,
             cursor: 0xf5e0dc,
@@ -113,6 +151,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0xa6da95,
         warn: 0xeed49f,
         danger: 0xed8796,
+        working: None,
         term: TermPalette {
             foreground: 0xcad3f5,
             cursor: 0xf4dbd6,
@@ -141,6 +180,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0xa6d189,
         warn: 0xe5c890,
         danger: 0xe78284,
+        working: None,
         term: TermPalette {
             foreground: 0xc6d0f5,
             cursor: 0xf2d5cf,
@@ -169,6 +209,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x9ece6a,
         warn: 0xe0af68,
         danger: 0xf7768e,
+        working: None,
         term: TermPalette {
             foreground: 0xc0caf5,
             cursor: 0xc0caf5,
@@ -197,6 +238,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x9ece6a,
         warn: 0xe0af68,
         danger: 0xf7768e,
+        working: None,
         term: TermPalette {
             foreground: 0xc0caf5,
             cursor: 0xc0caf5,
@@ -225,6 +267,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x9ccfd8,
         warn: 0xf6c177,
         danger: 0xeb6f92,
+        working: None,
         term: TermPalette {
             foreground: 0xe0def4,
             cursor: 0xe0def4,
@@ -253,6 +296,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x9ccfd8,
         warn: 0xf6c177,
         danger: 0xeb6f92,
+        working: None,
         term: TermPalette {
             foreground: 0xe0def4,
             cursor: 0xe0def4,
@@ -281,6 +325,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0xb8bb26,
         warn: 0xfabd2f,
         danger: 0xfb4934,
+        working: None,
         term: TermPalette {
             foreground: 0xebdbb2,
             cursor: 0x83a598,
@@ -309,6 +354,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x83c092,
         warn: 0xdbbc7f,
         danger: 0xe67e80,
+        working: None,
         term: TermPalette {
             foreground: 0xd3c6aa,
             cursor: 0xd3c6aa,
@@ -337,6 +383,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x98bb6c,
         warn: 0xff9e3b,
         danger: 0xe82424,
+        working: None,
         term: TermPalette {
             foreground: 0xdcd7ba,
             cursor: 0xc8c093,
@@ -365,6 +412,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0xa3be8c,
         warn: 0xebcb8b,
         danger: 0xbf616a,
+        working: None,
         term: TermPalette {
             foreground: 0xd8dee9,
             cursor: 0xd8dee9,
@@ -393,6 +441,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x50fa7b,
         warn: 0xffb86c,
         danger: 0xff5555,
+        working: None,
         term: TermPalette {
             foreground: 0xf8f8f2,
             cursor: 0xf8f8f2,
@@ -421,6 +470,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0xa1c181,
         warn: 0xdec184,
         danger: 0xd07277,
+        working: None,
         term: TermPalette {
             foreground: 0xabb2bf,
             cursor: 0x74ade8,
@@ -449,6 +499,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x3fb950,
         warn: 0xd29922,
         danger: 0xf85149,
+        working: None,
         term: TermPalette {
             foreground: 0xe6edf3,
             cursor: 0x2f81f7,
@@ -477,6 +528,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x57ab5a,
         warn: 0xc69026,
         danger: 0xe5534b,
+        working: None,
         term: TermPalette {
             foreground: 0xadbac7,
             cursor: 0x539bf5,
@@ -505,6 +557,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0xaad84c,
         warn: 0xfeb454,
         danger: 0xef7177,
+        working: None,
         term: TermPalette {
             foreground: 0xbfbdb6,
             cursor: 0x5ac1fe,
@@ -533,6 +586,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0xd5fe80,
         warn: 0xfecf72,
         danger: 0xf18779,
+        working: None,
         term: TermPalette {
             foreground: 0xcccac2,
             cursor: 0x72cffe,
@@ -561,6 +615,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x859900,
         warn: 0xb58900,
         danger: 0xdc322f,
+        working: None,
         term: TermPalette {
             foreground: 0x839496,
             cursor: 0x839496,
@@ -589,6 +644,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x22da6e,
         warn: 0xffca28,
         danger: 0xef5350,
+        working: None,
         term: TermPalette {
             foreground: 0xd6deeb,
             cursor: 0x7e57c2,
@@ -617,6 +673,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x2f8a1e,
         warn: 0x9a6010,
         danger: 0xc4123a,
+        working: None,
         term: TermPalette {
             foreground: 0x4c4f69,
             cursor: 0xdc8a78,
@@ -645,6 +702,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x40a02b,
         warn: 0xdf8e1d,
         danger: 0xd20f39,
+        working: None,
         term: TermPalette {
             foreground: 0x4c4f69,
             cursor: 0xdc8a78,
@@ -673,6 +731,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x587539,
         warn: 0x8c6c3e,
         danger: 0xf52a65,
+        working: None,
         term: TermPalette {
             foreground: 0x3760bf,
             cursor: 0x3760bf,
@@ -701,6 +760,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x56949f,
         warn: 0xea9d34,
         danger: 0xb4637a,
+        working: None,
         term: TermPalette {
             foreground: 0x575279,
             cursor: 0x575279,
@@ -729,6 +789,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x79740e,
         warn: 0xb57614,
         danger: 0x9d0006,
+        working: None,
         term: TermPalette {
             foreground: 0x282828,
             cursor: 0x0b6678,
@@ -757,6 +818,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x35a77c,
         warn: 0xdfa000,
         danger: 0xf85552,
+        working: None,
         term: TermPalette {
             foreground: 0x5c6a72,
             cursor: 0x5c6a72,
@@ -785,6 +847,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x6f894e,
         warn: 0xcc6d00,
         danger: 0xc84053,
+        working: None,
         term: TermPalette {
             foreground: 0x545464,
             cursor: 0x43436c,
@@ -813,6 +876,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x669f59,
         warn: 0xa48819,
         danger: 0xd36151,
+        working: None,
         term: TermPalette {
             foreground: 0x2a2c33,
             cursor: 0x5c78e2,
@@ -841,6 +905,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x1a7f37,
         warn: 0x9a6700,
         danger: 0xd1242f,
+        working: None,
         term: TermPalette {
             foreground: 0x1f2328,
             cursor: 0x0969da,
@@ -869,6 +934,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x85b304,
         warn: 0xf1ad49,
         danger: 0xef7271,
+        working: None,
         term: TermPalette {
             foreground: 0x5c6166,
             cursor: 0x3b9ee5,
@@ -897,6 +963,7 @@ pub const PALETTES: &[Palette] = &[
         ok: 0x859900,
         warn: 0xb58900,
         danger: 0xdc322f,
+        working: None,
         term: TermPalette {
             foreground: 0x657b83,
             cursor: 0x657b83,

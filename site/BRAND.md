@@ -116,7 +116,7 @@ Night on porchlight (text on a porchlight button) is 9.7 : 1.
    what the app means. The page itself never uses green or red.
 5. **No other hues.** No blue links, no purple, no lavender, no
    terminal-theme palettes on the page. (A drawing of the app may show one
-   of the app's 31 themes inside its window frame, never outside it.)
+   of the app's 32 themes inside its window frame, never outside it.)
 6. **Text is chalk, ash or smoke.** Pick by importance, not by taste:
    headings chalk; reading text ash with its key phrase in chalk; labels
    and footnotes smoke.

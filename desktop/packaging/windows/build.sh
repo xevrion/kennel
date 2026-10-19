@@ -112,6 +112,11 @@ mkdir -p "$out/shaders"
 cp "$CARGO_TARGET_DIR/$target/wintest/kennel-desktop.exe" "$out/"
 cp "$repo/LICENSE" "$out/LICENSE.txt"
 cp "$repo/THIRD_PARTY_NOTICES.txt" "$out/"
+# The fonts the .exe carries are under the SIL OFL, which travels with them.
+mkdir -p "$out/licenses"
+cp "$desktop/assets/fonts/FunnelSans-OFL.txt" "$out/licenses/"
+# What a tester tries, with Windows line endings so Notepad shows it right.
+sed 's/$/\r/' "$repo/TESTING.md" >"$out/TESTING.txt"
 
 # The shader sources, from the gpui-pre-windows that was just built, and the
 # folder the .exe will look for them in.
