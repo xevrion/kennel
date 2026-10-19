@@ -59,6 +59,37 @@ The three headlines, one per big pain:
 The line for all of it: **kennel knows what every agent did, and can take
 it back.**
 
+**The test bar for these three.** People will trust their work and their
+money to them, so none is called done until all of this passes, on Linux for
+real and on Windows and macOS by a tester:
+- Undo is tested by doing the damage for real, in throwaway repos under a
+  fake HOME: `rm -rf` of a folder, `git reset --hard`, `git checkout .`,
+  `git clean -fdx`, a file emptied with `>`, a file overwritten, renamed,
+  made read-only, replaced by a symlink; binary files, files with spaces and
+  unicode in their names, a 2 GB file (skipped, and the UI says so), a repo
+  with 100k files (time and disk measured), a folder that is not a git repo,
+  nested repos and worktrees, case-only renames (macOS and Windows folders
+  ignore case).
+- Restoring never destroys anything: a file changed after the snapshot is
+  kept as a copy before it is replaced, a restore can itself be undone, and
+  the preview shows exactly what will change. A property test replays random
+  sequences of edits, deletes and restores and checks no content is ever
+  lost.
+- Crash safety: kennel killed in the middle of a snapshot or a restore
+  leaves the store readable and the project untouched or fully restored,
+  never half. A full disk fails the snapshot loudly and never the agent.
+- Snapshots never slow an agent down (taken off the main thread, measured
+  per snapshot on a big repo) and stay inside their size cap.
+- Why: matched against real histories on this machine with a hand-checked
+  sample (lines whose author is known); wrong answers are worse than
+  "unknown", so a low confidence says unknown. Codex patches and Claude
+  subagent edits both checked.
+- The brake: tested with a fake agent that burns tokens on a script, so the
+  stop happens at the set share every time, never kills a tab that is under
+  it, and the stopped tab resumes its exact session.
+- After each is built, a separate review tries to break it (data loss first,
+  then wrong answers, then speed), and what it finds is fixed before merge.
+
 The supporting features below stand on the same engine.
 
 - [ ] **The engine** (in progress): from the transcripts, read-only and in
@@ -107,12 +138,40 @@ The repo goes public and the posts go out when every box here is ticked.
 - [ ] Linux: the leftovers below that need the real screen (drag and drop on Wayland,
       a notification click raising the window, the awake-count popover).
 
-**Ready to install**
-- [ ] Release builds for all three: `.tar.xz`, `.deb`, `.rpm` and AUR on Linux (done),
-      a zip with an installer script on Windows, an app bundle on macOS.
-- [ ] One-line install: `curl -fsSL …/install.sh | sh` (Linux, macOS) and
-      `irm …/install.ps1 | iex` (Windows), from GitHub Releases, checked against SHA256SUMS.
-- [ ] Tag `v0.1.0` and publish the release with every file.
+**Ready to install** (how well-run open source desktop and terminal tools ship,
+checked 2026-10-20)
+- [ ] Release builds on every push of a tag, for five targets: Linux x86_64 and
+      aarch64, macOS Apple silicon and Intel, Windows x86_64 (a zip kept together:
+      the exe, its shaders and kennel's own conpty.dll and OpenConsole.exe). Plus
+      `.deb`, `.rpm` and AUR on Linux (done). Windows on ARM runs the x86_64 build.
+- [ ] A release workflow on GitHub Actions once the repo is public: Actions minutes
+      are free for public repos on GitHub's standard runners, macOS ones included,
+      which also solves "a macOS release build needs a Mac". Until then, no CI.
+- [ ] `getkennel.dev/latest.json`: the newest version, its notes, each target's
+      download URL and SHA-256. The install scripts and the update check read it.
+- [ ] One-line install from the site's own address, each checking the SHA-256 and
+      installing for the user without sudo:
+      `curl -fsSL https://getkennel.dev/install.sh | sh` (Linux, macOS; puts the app
+      where the system expects it: ~/.local with a .desktop entry and icon on Linux,
+      ~/Applications/kennel.app on macOS),
+      `powershell -ExecutionPolicy Bypass -c "irm https://getkennel.dev/install.ps1 | iex"`
+      (Windows; Start menu shortcut with kennel's AppUserModelID, see AGENTS.md), and
+      `curl.exe -fsSLo install.cmd https://getkennel.dev/install.cmd && install.cmd && del install.cmd`
+      for PCs whose security software blocks the PowerShell line. Check whether a
+      download made this way escapes the macOS quarantine and the Windows "protected
+      your PC" screen for an unsigned build, and say so in the guide.
+- [ ] `kennel-desktop update` for direct installs, and a quiet "kennel 0.2 is out"
+      line in settings (the only network request kennel would make: opt-in, said
+      in PRIVACY.md). Package manager installs update through their manager.
+- [ ] Two channels: stable and preview (`kennel-desktop channel set preview`), so
+      testers get builds early without breaking everyone.
+- [ ] Package managers, in this order: Homebrew (a cask), AUR (done), winget, Scoop,
+      Nix flake, mise.
+- [ ] Uninstall said plainly for each, including that kennel's own state folder stays
+      unless you delete it.
+- [ ] Tag `v0.1.0` and publish the release with every file and notes from CHANGELOG.md.
+- [ ] Later: signed and notarized macOS builds, a signed Windows exe, so neither
+      system warns.
 
 **Looks like kennel**
 - [x] The brand in the desktop app: its fonts and colours (site/BRAND.md), with the
@@ -306,8 +365,8 @@ Small things that make a new user's first day better.
 - [x] **Every agent you have, found for you** (landed 2026-10-19, 30 presets): the new tab
       dialog lists every agent CLI kennel knows that is on your PATH (Linux,
       macOS and Windows alike), with no setup and no adding presets in
-      settings first. Past four programs the run choice becomes a compact
-      list with each agent's mark and number keys. Each row says honestly
+      settings first (the run choice is still a plain grid, see "A new tab
+      dialog that holds 20 agents"). Each row says honestly
       what waking does: "resumes the exact session" for claude and codex,
       "continues the latest" or "starts fresh" for the rest. More presets
       too, each command and resume flag checked against the CLI's own docs.
@@ -340,8 +399,22 @@ Small things that make a new user's first day better.
       trailing spaces claude's layout adds (an issue with 300 reactions).
 - [ ] **Notifications that say which tab** (S): A notification names the tab,
       folder and how long it has waited, not just 'waiting for input'.
-- [ ] **Usage always in view, with alerts** (M): See how close you are to your
-      limit without opening anything, and get warned at 80%.
+- [ ] **Usage always in view, with alerts** (M, first after the 2026-10-21
+      reset): today plan usage hides behind a click on the awake count or
+      alt+l, and people can't find it. A quiet meter at the foot of the
+      sidebar for the open tab's account ("5h 42% · week 91%", thin bars,
+      reset time on hover), porchlight at 80%, flare at 95%, one
+      notification at 80%; a click opens the full popover. "Plan usage" in
+      the tray menu and the command list too. The brake headline lives here
+      later.
+- [ ] **A new tab dialog that holds 20 agents** (S, first after the reset):
+      the run choice is a grid of tall tiles, 4 a row, with no scroll or cap,
+      so 20 found CLIs make 6 rows and push the dialog off a laptop screen.
+      One row of 4 tiles (claude, codex, shell, your last used agent), then
+      "More agents (N)": a list you type to filter, with each agent's mark
+      and wake note, arrows and enter. The dialog stays the same height
+      whatever is installed; number keys stay on the top row. Test with 30
+      fake CLIs on PATH.
 - [ ] **Context nearly full** (S): A tab whose context is almost full gets a
       badge, so you can /compact on your terms.
 - [ ] **Status from bells and notification escapes** (M): opencode, gemini,
@@ -510,6 +583,62 @@ build. Options, none started:
   C API.
 - Run inside real Ghostty (the TUI): perfect rendering for free, but it is a
   TUI, not this app.
+
+## Growing kennel (later)
+
+Ideas for after launch, written down on 2026-10-20 so none is lost. Each still
+has to earn its place against "What kennel is not" before it is built.
+
+**Launch as many shots, not one**
+- Launch day (the X thread with the restart clip, Show HN, r/ClaudeAI, r/linux), then one
+  post per headline feature, each with its own 15-second clip: an agent's `rm -rf` and
+  one click bringing everything back; pointing at a line and the agent that wrote it
+  waking up; the brake stopping a runaway tab. A first post that flops is normal; the
+  ones that land often come weeks later, posted by people who use it.
+- Ship often and visibly: small releases with clear notes, so the project looks alive.
+- A short "kennel in 60 seconds" video on the site and the README.
+
+**Things other people can build on** (each one advertises kennel)
+- Editor extensions on `kennel-desktop why --json`: hover a line in VS Code, Neovim, Zed or
+  JetBrains to see which agent wrote it and open that session. Small and separate repos.
+- A read-only command line others can call: `kennel-desktop tabs --json` (names, status,
+  waiting time), `kennel-desktop waiting`, `kennel-desktop open <session>`. For Raycast,
+  Stream Deck, status bars (waybar, desktop shells), shell prompts showing "2 waiting".
+- Later, a local events stream (a tab started waiting, finished, slept) on the doorbell
+  socket, read-only first.
+- An agent guide (`getkennel.dev/agent-guide.md`) and a skill, so a coding agent can set
+  kennel up and use `why` for you.
+
+**A gallery, maybe a marketplace** (decide the shape first)
+- "What kennel is not" says no plugins, and that stays true for code. What fits: a gallery
+  of things that are data, not code: themes, agent presets (command, resume flag, how its
+  status shows), key maps, folder setups (environment for a second account). Shared as
+  small files, installed with one click, reviewed in a community repo, shown on the site.
+- Code extensions would need a sandbox and a security story; decide only if people ask
+  for them repeatedly.
+
+**Docs and reach**
+- Docs on getkennel.dev/docs: install per system, every key, each feature, agent presets,
+  troubleshooting, versioned per release.
+- README in more languages (Chinese first: many agent users read it), with a check that the
+  translations stay in step.
+- Honest comparison pages by category (terminal multiplexers, Electron agent apps, IDE
+  agents): what each is good at, and where kennel differs. No rival names in the repo.
+- A benchmarks page: memory, startup and idle CPU, measured with `scripts/bench.sh`, with
+  the method.
+- A wall of setups: people's themes and sidebars, sent in as screenshots.
+
+**Community and the project itself**
+- GitHub Sponsors and a SPONSORS.md; the sponsors on the site.
+- Good-first-issue labels, a MAINTAINERS file, clear review rules for outside PRs, and
+  release notes thanking each contributor.
+- Discussions for ideas and questions (templates exist).
+- The only number kennel tracks stays downloads from GitHub Releases; no telemetry.
+
+**If it takes off**
+- Real numbers first (stars, downloads, people using it daily, said on their own), then
+  decide about an accelerator or funding. Whatever happens, the app stays free and open
+  source.
 
 ## Ideas
 
