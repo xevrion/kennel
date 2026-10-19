@@ -21,7 +21,45 @@ it reads every Claude Code and Codex session on the computer, from any
 terminal and any date, runs the real CLIs and resumes them by exact id. The
 README, the site, llms.txt and the link preview say it only once it is built.
 
-The line: **kennel knows which agent wrote every line of your code.**
+The pains, ranked from the evidence gathered on 2026-10-19 (issue reactions,
+Hacker News points, Reddit upvotes, January to October): usage limits running
+out (biggest, every month), agents destroying work with no real undo (the most
+costly: "an AI agent deleted our production database" 860 points, "rm -rf'd my
+pc" 3,289 upvotes), models getting worse (not ours to fix), nobody
+understanding the code agents wrote (865, 545 and 507 points; reviews the
+slowest step), and context lost between sessions. Running many agents at once
+is a real but smaller pain, shown more by new tools than by complaints.
+
+The three headlines, one per big pain:
+
+1. **Undo anything an agent did** (L): `rm -rf`, `git reset --hard`, a file
+   overwritten or emptied, by any agent or command, not only the agent's own
+   edits. When an agent tab starts working, kennel takes a private snapshot of
+   that tab's folder (a shadow git store in kennel's state folder: tracked and
+   untracked files, .gitignore respected, big files skipped, deduplicated,
+   old snapshots pruned, a size cap). A timeline per tab says what changed
+   since each snapshot; restore one file, a folder or everything, and the
+   restore can be undone too. Precise "take back only this agent's edits"
+   uses the engine below. Other recovery tools need a wrapper installed first
+   and cover one command; agent rewinds miss shell commands; no agent app
+   does it. Honest limits: only files under the tab's folder, not databases
+   or anything outside it.
+2. **Every line remembers why** (M): point at a line and kennel opens the
+   exact session that wrote it, with its memory, so you can ask the agent
+   why. See "Ask the agent that wrote it" below.
+3. **Which agent is eating your limit, with a brake** (M): every tab shows
+   its share of your 5-hour and weekly use (from the token counts in its
+   session file, laid over the account's use claude reports), so the tab
+   burning it is obvious. Set a brake per tab or for while you're away
+   ("stop at 20% of my window", "nothing over 50% overnight"): kennel stops
+   that tab (esc, then sleep, resumable) before it drains the account. No
+   agent CLI or app has a per-session brake; people lose hundreds to
+   thousands of dollars to runaway overnight runs.
+
+The line for all of it: **kennel knows what every agent did, and can take
+it back.**
+
+The supporting features below stand on the same engine.
 
 - [ ] **The engine** (in progress): from the transcripts, read-only and in
       memory, which session made which edit to which file, with the prompt
@@ -51,12 +89,6 @@ The line: **kennel knows which agent wrote every line of your code.**
       session that made them (and "you" for the rest), one commit per
       session with its prompt as the draft message. Tools that split
       commits guess the groups; kennel knows them.
-- [ ] **Still being checked** (2026-10-19): the biggest pain in the data is
-      usage limits and juggling accounts (Claude Code's limit issue has 726
-      reactions and 1,499 comments; account switching over 2,000). kennel
-      already shows limits and continues after a reset, but other apps also
-      track usage and switch accounts. A headline here needs something they
-      can't do; decide from the research before building.
 - [ ] Then: the headline in README.md, the site's hero and FAQ, llms.txt,
       the link preview image and the launch posts, with a short demo of
       each feature.
