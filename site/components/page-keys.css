@@ -53,7 +53,37 @@
   }
 }
 
+/* Keycaps answer their key (page-keys.tsx, useKeycapsAnswer): held, a cap
+   sinks 1px and lights up a step; it goes down at once and comes back up
+   in 120ms. Inside a porch button the cap darkens instead. The resting
+   transition sits in the base layer so any keycap that sets its own
+   (a utility, a drawing's stylesheet) keeps it. */
+@layer base {
+  kbd {
+    transition:
+      transform var(--dur-press) var(--ease-ui),
+      background-color var(--dur-hover) ease,
+      color var(--dur-hover) ease,
+      box-shadow var(--dur-hover) ease;
+  }
+}
+[data-down] kbd {
+  transform: translateY(1px);
+  background-color: var(--pane-hi);
+  color: var(--chalk);
+  box-shadow: inset 0 0 0 1px var(--rule-hi);
+  transition: none;
+}
+.on-porch [data-down] kbd {
+  background-color: rgb(12 12 13 / 0.2);
+  color: var(--night);
+  box-shadow: inset 0 0 0 1px rgb(12 12 13 / 0.28);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  [data-down] kbd {
+    transform: none;
+  }
   .kk-sheet,
   .kk-sheet[open] {
     transform: none;

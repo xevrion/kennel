@@ -49,6 +49,20 @@
     gap: 28px;
   }
 }
+/* No room to fan, or no hover to fan with: the stack is always open as a
+   list (toast-stack.tsx), four cards 82px apart, in a box that keeps its
+   height as cards come and go. Same tests as the script's, so the height
+   is right from the first paint. */
+@container (max-width: 559px) {
+  .needs-stack-area {
+    height: calc(3 * 82px + 68px);
+  }
+}
+@media not ((hover: hover) and (pointer: fine)) {
+  .needs-stack-area {
+    height: calc(3 * 82px + 68px);
+  }
+}
 
 /* The hint beside the button changes like a pane title: the new words
    fade up 3px. */

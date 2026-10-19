@@ -17,7 +17,8 @@ export function Key({ children, tone = "pane" }: { children: React.ReactNode; to
 
 export function Keys({ keys, tone }: { keys: string; tone?: "pane" | "porch" }) {
   return (
-    <span className="inline-flex items-center gap-[3px] align-middle" aria-label={keys}>
+    // data-keys: page-keys.tsx finds every keycap of a held key by it.
+    <span className="inline-flex items-center gap-[3px] align-middle" aria-label={keys} data-keys={keys}>
       {keys.split("+").map((k, i) => (
         <Key key={`${k}-${i}`} tone={tone}>
           {k}

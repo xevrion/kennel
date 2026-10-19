@@ -302,7 +302,9 @@
   overflow: visible;
   /* Picked up, it lifts off the wall a little: a deeper shadow. */
   filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.45));
-  transition: filter var(--dur-wake) var(--ease-ui);
+  transition:
+    filter var(--dur-wake) var(--ease-ui),
+    translate var(--dur-wake) var(--ease-ui);
 }
 .plug-plug[data-held="true"] > svg {
   filter: drop-shadow(0 7px 7px rgb(0 0 0 / 0.5));
@@ -314,6 +316,12 @@
 @media (hover: hover) and (pointer: fine) {
   .plug-plug:hover .plug-sheen {
     opacity: 1;
+  }
+  /* Under the pointer it rises a pixel off the wall, ready to be taken,
+     and catches a little of the room's lamplight. */
+  .plug-plug:not([data-held="true"]):hover > svg {
+    translate: 0 -1px;
+    filter: drop-shadow(0 4px 4px rgb(0 0 0 / 0.5)) drop-shadow(0 0 10px rgb(246 241 228 / 0.08));
   }
 }
 

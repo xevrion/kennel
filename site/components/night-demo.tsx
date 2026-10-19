@@ -6,7 +6,9 @@ import { KeyButton } from "@/components/restart/key-button";
 import { useShown } from "@/components/restart/use-shown";
 import { useTimeline } from "@/components/restart/use-timeline";
 import "@/components/sleep/house.css";
+import { Callout } from "@/components/ui/callout";
 import { StatusMark } from "@/components/ui/marks";
+import { lookedAt, useFirstLook } from "@/lib/use-first-look";
 import { usePrefersReducedMotion } from "@/lib/use-visible";
 import { centerOf, wall } from "@/lib/wall";
 
@@ -42,6 +44,9 @@ const START: Win[] = [
 // The order the idle lights go out in: scattered, the way you'd watch a
 // house go to bed, not row by row.
 const OUT_ORDER = [7, 1, 12, 4, 10, 2, 14, 9];
+// The dark window the "tap a window" note points at, and that flickers on
+// once the first time the house is in view (top right, "dark mode").
+const SHOWN_WIN = 3;
 
 const SAID: Record<Light, string> = {
   working: "working · stays awake",
@@ -65,7 +70,11 @@ export function NightDemo() {
   const tl = useTimeline();
   const noteTl = useTimeline();
   const [wins, setWins] = useState(START);
-  const [note, setNote] = useState<{ i: number; text: string } | null>(null);
+  // The words under a window you just pressed. `on` goes false after 1.6 s
+  // so the words can fade out where they are; `n` counts presses, so each
+  // new one fades in afresh.
+  const [note, setNote] = useState<{ i: number; text: string; n: number; on: boolean } | null>(null);
+  const presses = useRef(0);
   const [said, setSaid] = useState<"hint" | "why">("hint");
   const target = useRef<Win[] | null>(null);
   const house = useRef<HTMLDivElement>(null);
@@ -85,6 +94,18 @@ export function NightDemo() {
     if (!on) finish();
   });
 
+  // "tap a window" until the house is first touched (a window, the button
+  // or alt+shift+z); before that, one window flickers on and off once.
+  const [fresh, setFresh] = useState(true);
+  const [flick, setFlick] = useState(false);
+  const flickTl = useTimeline();
+  const touched = useCallback(() => {
+    lookedAt("house");
+    setFresh(false);
+    flickTl.clear();
+    setFlick(false);
+  }, [flickTl]);
+
   const idleAwake = wins.some((w, i) => w.light === "idle" && START[i].light === "idle");
   const mode: "sleep" | "wake" = idleAwake ? "sleep" : "wake";
 
@@ -95,11 +116,18 @@ export function NightDemo() {
   });
   const current = () => target.current ?? winsRef.current;
 
+  useFirstLook(house, "house", () => {
+    if (winsRef.current[SHOWN_WIN].light !== "asleep") return;
+    setFlick(true);
+    flickTl.at(1500, () => setFlick(false));
+  });
+
   const toggle = useCallback(() => {
     const now = target.current ?? winsRef.current;
+    touched();
     finish();
     noteTl.clear();
-    setNote(null);
+    setNote((n) => n && { ...n, on: false });
     const sleeping = now.some((w, i) => w.light === "idle" && START[i].light === "idle");
     const order = sleeping ? OUT_ORDER : [...OUT_ORDER].reverse();
     const next = now.map((w, i) =>
@@ -122,7 +150,7 @@ export function NightDemo() {
     tl.at(moving.length * step, () => {
       target.current = null;
     });
-  }, [finish, noteTl, reduce, tl]);
+  }, [finish, noteTl, reduce, tl, touched]);
 
   // alt+shift+z anywhere on the page (components/page-keys.tsx) sends this.
   const toggleRef = useRef(toggle);
@@ -137,15 +165,18 @@ export function NightDemo() {
 
   const press = (i: number) => {
     const w = current()[i];
+    touched();
     finish();
     if (w.light === "asleep" || w.light === "idle") {
       const light: Light = w.light === "asleep" ? "idle" : "asleep";
       setWins((ws) => ws.map((x, j) => (j === i ? { ...x, light } : x)));
     }
-    setNote({ i, text: SAID[w.light] });
+    presses.current += 1;
+    setNote({ i, text: SAID[w.light], n: presses.current, on: true });
     noteTl.clear();
-    noteTl.at(1600, () => setNote(null));
+    noteTl.at(1600, () => setNote((n) => n && { ...n, on: false }));
   };
+  const noteAt = (i: number) => note?.on === true && note.i === i;
 
   // The memory readout counts to each new total, picking up from wherever
   // it is, so a run of lights going out reads as one smooth count down.
@@ -189,7 +220,9 @@ export function NightDemo() {
   };
 
   return (
-    <div ref={ref} data-live={shown ? "on" : "off"} className="mx-auto w-full max-w-[460px]">
+    // On a phone held sideways the house is sized by the screen's height,
+    // so the whole of it fits in view at once.
+    <div ref={ref} data-live={shown ? "on" : "off"} className="mx-auto w-full max-w-[min(460px,80svh)]">
       <div ref={house} className="house">
         {/* The outline, in the house's own 400 x 384 box: the roof (the one
             stroke at chalk 25%), two walls from under its eaves, and the
@@ -224,7 +257,8 @@ export function NightDemo() {
               onFocus={() => setFocusAt(i)}
               className="house-win"
               data-light={w.light}
-              data-note={note?.i === i}
+              data-note={noteAt(i)}
+              data-flick={flick && i === SHOWN_WIN}
               aria-label={`${w.name}, ${LABEL[w.light]}`}
               onClick={() => press(i)}
             >
@@ -253,12 +287,28 @@ export function NightDemo() {
                 </span>
               )}
               <span aria-hidden className="house-name t-label">
-                {note?.i === i ? note.text : w.name}
+                {noteAt(i) ? note?.text : w.name}
               </span>
             </button>
           ))}
         </div>
+        {/* Points at the top right window's top edge, from above the eaves
+            (in the house's 400 x 384 box: x 322, y 108). */}
+        <Callout dir="down-left-long" shown={fresh} style={{ left: "80.5%", top: "28.125%" }}>
+          <span className="pointer-coarse:hidden">click</span>
+          <span className="hidden pointer-coarse:inline">tap</span> a window
+        </Callout>
       </div>
+
+      {/* Without a hover there is no name under a window, so a tap says it
+          here, on one line as wide as the ground that never moves the rest. */}
+      <p aria-hidden className="house-readout t-label">
+        {note && (
+          <span key={note.n} data-on={note.on} className="house-readout-line">
+            <span className="text-chalk">{wins[note.i].name}</span> · {note.text}
+          </span>
+        )}
+      </p>
 
       {/* Readout and controls line up with the house's walls. */}
       <div className="px-[8.5%]">
@@ -291,7 +341,14 @@ export function NightDemo() {
                 className="[grid-area:1/1] transition-[opacity,filter] duration-200 ease-(--ease-ui)"
                 style={k === said ? undefined : { opacity: 0, filter: "blur(2px)" }}
               >
-                {k === "hint" ? "or click a window to wake or sleep one tab" : "never while its agent works or waits on you"}
+                {k === "hint" ? (
+                  <>
+                    or <span className="pointer-coarse:hidden">click</span>
+                    <span className="hidden pointer-coarse:inline">tap</span> a window to wake or sleep one tab
+                  </>
+                ) : (
+                  "never while its agent works or waits on you"
+                )}
               </span>
             ))}
           </span>

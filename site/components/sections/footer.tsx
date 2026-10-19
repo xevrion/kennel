@@ -27,7 +27,12 @@ export function Footer() {
     <footer className="relative overflow-hidden border-t border-rule">
       <Wrap className="grid gap-x-10 gap-y-8 pt-12 sm:pt-14 md:grid-cols-[1fr_auto]">
         <div>
-          <a href="#top" aria-label="kennel, back to the top" className="inline-flex rounded-(--radius-control)">
+          {/* The logo is 22px tall; its hit area reaches 44 without moving it. */}
+          <a
+            href="#top"
+            aria-label="kennel, back to the top"
+            className="press relative inline-flex rounded-(--radius-control) before:absolute before:-inset-x-2 before:-inset-y-[11px] before:content-['']"
+          >
             <Wordmark size={22} />
           </a>
           <p className="t-small mt-4 max-w-[52ch] text-smoke">
@@ -36,11 +41,13 @@ export function Footer() {
           </p>
         </div>
         <nav aria-label="links" className="md:pt-0.5">
-          <ul className="t-small flex flex-wrap gap-x-4 gap-y-2 sm:gap-x-6">
+          {/* Under a finger each link is a 44px row of its own height, so
+              the rows touch instead of leaving gaps between them. */}
+          <ul className="t-small flex flex-wrap gap-x-4 gap-y-2 sm:gap-x-6 pointer-coarse:-my-3 pointer-coarse:gap-x-5 pointer-coarse:gap-y-0">
             {LINKS.map(([label, href]) => (
               <li key={label}>
                 <a
-                  className="rounded-(--radius-key) text-ash transition-colors duration-(--dur-hover) hover:text-chalk"
+                  className="press inline-block rounded-(--radius-key) text-ash hover:text-chalk pointer-coarse:inline-flex pointer-coarse:h-11 pointer-coarse:items-center"
                   href={href}
                 >
                   {label}

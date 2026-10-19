@@ -29,7 +29,7 @@ stops.
 | nav | `components/site-nav.tsx` |
 | primitives | `components/ui/*` (below) |
 | sections | `components/sections/*.tsx` |
-| loop helpers | `lib/use-visible.ts` (`useVisible`, `useSeen`, `usePrefersReducedMotion`), `lib/ticker.ts` (`useTick`, `BRAILLE`), `lib/use-hotkey.ts` |
+| loop helpers | `lib/use-visible.ts` (`useVisible`, `useSeen`, `usePrefersReducedMotion`), `lib/ticker.ts` (`useTick`, `BRAILLE`), `lib/use-hotkey.ts`, `lib/use-first-look.ts` (`useFirstLook`, `lookedAt`: a demo's one nudge per visit) |
 
 ### Primitives (`components/ui`)
 
@@ -52,6 +52,7 @@ stops.
 | `Wordmark`, `PorchDot` | logo; the porch full stop (hero H1 and install H2 only) |
 | `Arrow`, `Chevron`, `GitHubMark` | drawn icons; never type arrow glyphs |
 | `Live` | pauses CSS loops inside while off screen; render prop gives the flag for JS loops |
+| `Callout` | a pencilled note beside a drawing: lowercase `t-label` in ash and a loose drawn arrow (1.5 px) whose tip sits on the point you give it; `dir` up-right / down-left / down-left-long; `shown` fades it in (220 ms wake) and out (600 ms sleep) |
 
 If a primitive is missing something, wrap it in your own file; don't fork
 it. Tell the integrator what you'd change in it.
@@ -170,6 +171,10 @@ Tailwind: `ease-(--ease-wake)`, `duration-(--dur-wake)`.
   trailing arrow: 2 px.
 - **Marquees**: `Marquee`, 20-32 px/s, ease to 0 in about 0.7 s on
   hover or focus, back in about 0.9 s.
+- **First look**: each touchable demo gives one small nudge the first
+  time it is 70% in view (`useFirstLook`), once per visit, and none once
+  you have touched it or under reduced motion, where its porch button and
+  note are the cue.
 - **Scripted demos** loop only while visible (`useVisible`) and pause
   when hidden; timers live in one place and are cleared on pause.
 - **Spinners**: CSS `.spin` (0.9 s) for the arc, `Braille` (80 ms, shared
@@ -214,7 +219,16 @@ scroll event at the entering edge, 2% porchlight, hold 0.3-1.8 s, sleep
 click (a porchlight ring at 0.8 px/ms, 22 px band, each pane lit for
 0.3-0.5 s so the ring leaves a short trail, thinning out by 800 px); `lib/wall.ts` events (`wake`, `burst`, `sleep`, which puts every
 light out in 0.5 s and holds the wall dark for 2.6 s). Parallax 0.35.
-Loop stops when no light is on.
+Lean (fine pointers only, not under reduced motion): the wall leans away
+from the pointer, up to 6 px across and 4 px down at the screen's edges,
+on a critically damped spring (about 0.85 s to settle, solved exactly per
+frame); the canvas of lit panes leads by 0.08 s of the spring's speed (a
+pixel or two) and lands back on the outlines. At rest both are snapped to
+whole device pixels. The pattern layers bleed a pane past every edge and
+the canvas 12 px, so neither drift nor lean shows an edge. Lights lit
+from the pointer, a click or `lib/wall.ts` subtract the current lean, so
+they land on the pane under the point. Loop stops when no light is on and
+the lean has settled.
 
 Sections should **use** the wall, not add another background: the sleep
 demo calls `wall({type:"sleep"})` when it puts the kennel to bed, the
@@ -237,11 +251,12 @@ restart demo when the plug comes out, the needs-you demo
 `components/site-nav.tsx` (foundation-owned). Sticky, 56 px, night at
 72% with `backdrop-blur(16px) saturate(1.5)`, bottom rule appears after
 8 px of scroll. Left: wordmark (links to top), then `~/section` in
-`t-label` (md and up) that fades up 3 px on change. Right: section links
-(lg and up, 14 px ash, chalk when active), GitHub (pane, sm and up),
+`t-label` (from 375 px) that fades up 3 px on change. Right: section links
+(lg and up, 14 px ash, chalk when active, with a lit dot under the active
+one: on in 220 ms, out over 900 ms), GitHub (pane, sm and up),
 **get kennel** (porch, keycap `d`, jumps to install). One porch button in
-the nav; sections below it use pane buttons unless they are the install
-section.
+the nav; below it, each demo's one button is porch (`KeyButton`), and
+everything else is pane or quiet.
 
 ## Sections
 
@@ -303,8 +318,12 @@ marked "may improve"; keep it true.
   - Under the window, `t-small` smoke: "A live copy of the app, not a
     video. Click a sleeping tab to wake it. This page knows kennel's keys
     too: try alt+/" with keycaps.
-  - Phone: the window keeps its desktop layout at a fixed 760 px width,
-    scaled to fit, sidebar only (pane hidden) below 520 px.
+  - Phone (below 520 px): the sidebar (no footer rows, no header icons)
+    over a fixed 232 px pane, terminal at 12 px, so a woken tab's
+    `claude --resume` line shows; no fake pointer on touch, "Tap" in the
+    hint; the loop skips the picker. On touch the install command gives
+    way to `Handoff` ("kennel runs on your computer": share or copy the
+    link, star on GitHub).
 - **Reduced motion**: no settle, no fake pointer; states change every 3 s
   with 200 ms crossfades.
 
@@ -375,7 +394,9 @@ marked "may improve"; keep it true.
     --resume 0f4f834e-19a3-4c2e-…` one character per 12 ms, status
     working, then the same last lines it had. A `t-label` under the
     window shows "session 0f4f834e · resumed" with a lit mark.
-  - Button row under the drawing: pane button "pull the plug" (keycap
+  - "drag me" (`Callout`) under the plug until the demo is touched; on
+    first view the plug tugs 6 px out of its socket and clicks home.
+  - Button row under the drawing: porch button "pull the plug" (keycap
     `p` while the section is active), and a smoke hint "or drag the plug
     out of the wall, and back".
 - **Reduced motion**: no drag physics (click toggles), crossfades only.
@@ -401,7 +422,10 @@ marked "may improve"; keep it true.
     MB that counts down (tabular). Memory numbers in the drawing are
     illustrative per-tab figures; don't present a total as measured. A
     smoke footnote under it says so: "example figures, not a measurement".
-  - Pane button with keycaps `alt shift z`: "put idle tabs to sleep".
+  - "click a window" / "tap a window" (`Callout`) from above the eaves
+    to the top right window until the house is touched; on first view
+    that dark window flickers on and goes out (1.5 s, once).
+  - Porch button with keycaps `alt shift z`: "put idle tabs to sleep".
     Idle windows go out one by one (70 ms stagger, 900 ms sleep curve),
     the working and waiting ones stay lit (a smoke note says why:
     "never while its agent works or waits on you"), and
@@ -429,7 +453,10 @@ marked "may improve"; keep it true.
   steps). Hover the stack: it fans out (y = i x 82 px, 300 ms ease-ui).
   Next to it, a slim sidebar strip of 5 tab rows (`AppWindow` without a
   header) whose marks match the cards.
-  - Pane button "jump to the one waiting longest" with keycaps `alt u`:
+  - With a mouse, "hover me" (`Callout`) above the stack until it is first
+    fanned; on first view the folded cards part from 14 to 24 px and
+    close again (620 ms). Without a hover the stack is an open list.
+  - Porch button "jump to the one waiting longest" with keycaps `alt u`:
     the oldest waiting card lifts and gets the porch ring halo, its row in
     the strip lights (2 px porchlight bar grows from h-0 to 40% over
     200 ms), and `wall({type:"wake", ...centerOf(row)})` sends a ring.
@@ -466,8 +493,9 @@ marked "may improve"; keep it true.
   line. The crops: a limits bar ("5h · 42% · resets 14:00", static); a
   "continue" being typed at 02:00 (types once on view); a queued message
   chip under a working row; a branch chip `main` and a worktree row; two
-  folders with different env badges ("work", "personal"); a row of
-  preset glyphs; a terminal line with `src/main.rs:42` underlined on
+  folders with different env badges ("work", "personal"); a panel tray
+  with kennel's icon and its real tray menu ("Close the window, not the
+  work"); a terminal line with `src/main.rs:42` underlined on
   hover; a strip of 6 theme swatches (app themes, shown as small panes,
   inside the crop only).
 - Keycaps (`alt l`, `alt a`) top-right of their tiles.
@@ -478,10 +506,10 @@ marked "may improve"; keep it true.
 
 ### 08 Numbers (`sections/numbers.tsx`, package C)
 
-- Four stats in a ruled row (2 x 2 on phone): `160 MB` "for kennel and
-  five tabs", `~1 s` "to the first window", `0` "network connections of
-  its own", `0` "hooks in your agents". `t-data` at 44 → 76 px, unit at
-  0.36em smoke.
+- Four stats in a ruled row (2 x 2 on phone): `~1 s` "to the first
+  window", `160 MB` "for kennel and five tabs", `0` "hooks in your
+  agents", `~1 %` "of one core when idle" (the two "~1" never touch).
+  `t-data` at 44 → 76 px, unit at 0.36em smoke.
 - On first view the digits roll in like an odometer (each digit its own
   column, translateY from 100% to its place, 600 ms wake, 60 ms stagger),
   once. Reduced motion: fade.
@@ -509,9 +537,11 @@ marked "may improve"; keep it true.
 ### 10 Questions (`sections/faq.tsx`, package C)
 
 - **Heading**: `Fair questions.` (sticky on lg while the list scrolls).
-- `<details>` list (already animates height via `::details-content`), plus
-  icon that rotates 45° in 200 ms; summary 17 px Funnel Sans 500 chalk;
-  answer `t-small` 15 px.
+- `<details>` list (animates height via `::details-content`), plus icon
+  that turns into a cross (`rotate` 45°, 220 ms open, 160 ms close, 0.9
+  while pressed; a color change under reduced motion); summary 17 px
+  Funnel Sans 500 chalk with a faint fill on hover and press; answer
+  `t-small` 15 px, fading up 4 px 75 ms after the open.
 - Copy: the stub's five answers (the GPUI answer no longer names any
   other product; keep it that way).
 

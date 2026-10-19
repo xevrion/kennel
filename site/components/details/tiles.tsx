@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, Cpu, Folder, GitBranch, Star, Terminal } from "lucide-react";
+import { Folder, GitBranch } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { Keys } from "@/components/ui/keys";
 import { AgentGlyph } from "@/components/ui/marks";
@@ -22,8 +22,8 @@ const s = {
   arrive: "kt-arrive",
   slide: "kt-slide",
   pop: "kt-pop",
-  preset: "kt-preset",
-  presetBox: "kt-preset-box",
+  menu: "kt-menu",
+  trayHalo: "kt-tray-halo",
   path: "kt-path",
   pointer: "kt-pointer",
   swatch: "kt-swatch",
@@ -194,26 +194,42 @@ function Accounts() {
   );
 }
 
-const PRESETS: { name: string; mark: React.ReactNode }[] = [
-  { name: "claude", mark: <AgentGlyph agent="claude" className="size-3" /> },
-  { name: "codex", mark: <AgentGlyph agent="codex" className="size-3" /> },
-  { name: "gemini", mark: <Star {...ICON} /> },
-  { name: "cursor", mark: <Cpu {...ICON} /> },
-  { name: "aider", mark: <Terminal {...ICON} /> },
-  { name: "pi", mark: <AgentGlyph agent="pi" className="size-3" /> },
-  { name: "opencode", mark: <Bot {...ICON} /> },
-  { name: "shell", mark: <AgentGlyph agent="shell" className="size-3" /> },
-];
-
-function Presets() {
+// The window is closed and the agents keep working: all that is left on
+// screen is the panel's tray, where kennel's icon carries the amber dot
+// while a tab waits on you, and its menu (the app's own rows, from
+// desktop/src/tray/mod.rs). The menu drops open and the dot sends one ring.
+function Tray() {
   return (
-    <div className="grid grid-cols-4 gap-x-1.5 gap-y-2 px-3" aria-hidden>
-      {PRESETS.map((p, i) => (
-        <div key={p.name} className={`${s.preset} flex flex-col items-center gap-1`} style={{ "--i": i } as React.CSSProperties}>
-          <span className={`${s.presetBox} flex size-7 items-center justify-center rounded-[6px]`}>{p.mark}</span>
-          <span className="max-w-full truncate text-[10px] leading-none">{p.name}</span>
-        </div>
-      ))}
+    <div className="px-3">
+      <div className="flex h-5 items-center justify-end gap-3 rounded-[6px] bg-app-side px-2.5 text-app-muted shadow-[inset_0_0_0_1px_var(--app-line)]">
+        {/* Other apps' tray icons, as dim panes. */}
+        <span className="size-2.5 rounded-[3px] shadow-[inset_0_0_0_1.25px_rgb(236_236_239/0.18)]" />
+        <span className="size-2.5 rounded-full shadow-[inset_0_0_0_1.25px_rgb(236_236_239/0.18)]" />
+        {/* kennel's tray icon: its three panes, in one color like every
+            tray icon, with the dot that means "one needs you". */}
+        <span className="relative flex size-3.5 items-center justify-center text-app-fg">
+          <svg viewBox="0 0 14 14" className="size-full" fill="none" stroke="currentColor" strokeWidth={1.25} strokeOpacity={0.8}>
+            <rect x="4.5" y="1.5" width="8" height="6" rx="1.25" strokeOpacity={0.35} />
+            <rect x="3" y="3.75" width="8" height="6" rx="1.25" strokeOpacity={0.55} />
+            <rect x="1.5" y="6" width="8" height="6" rx="1.25" />
+          </svg>
+          <span className="absolute -top-[1px] -right-[2px] size-[5px] rounded-full bg-porch shadow-[0_0_0_1.5px_var(--app-side)]">
+            <span className={`${s.trayHalo} absolute -inset-[1.5px] rounded-full border border-porch`} />
+          </span>
+        </span>
+        <span className="tabular-nums">14:02</span>
+      </div>
+      <div
+        className={`${s.menu} mt-[5px] mr-1 ml-auto w-[158px] rounded-[7px] bg-app-side py-[3px] leading-[16px] text-app-fg shadow-[0_0_0_1px_rgb(236_236_239/0.12),0_8px_20px_-6px_rgb(0_0_0/0.7)]`}
+      >
+        <p className="px-2.5">show kennel</p>
+        <p className="px-2.5 text-[10px] text-app-muted">waiting on you</p>
+        <p className="truncate px-2.5">
+          ws leak <span className="text-app-muted">· claude</span>
+        </p>
+        <div className="my-[3px] h-px bg-app-line" />
+        <p className="px-2.5">sleep idle tabs</p>
+      </div>
     </div>
   );
 }
@@ -310,9 +326,9 @@ const ITEMS: Item[] = [
     crop: () => <Accounts />,
   },
   {
-    title: "Any agent CLI",
-    text: "Presets for opencode, gemini, aider, cursor, copilot, qwen and more.",
-    crop: () => <Presets />,
+    title: "Close the window, not the work",
+    text: "Your agents keep working with the window closed, and kennel still tells you when one needs you.",
+    crop: () => <Tray />,
   },
   {
     title: "A terminal that knows code",

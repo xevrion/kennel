@@ -247,12 +247,34 @@ export function DriftRow({
       hovering = true;
       sync();
     };
-    const leave = () => {
+    const release = () => {
       hovering = false;
       sync();
     };
+    // A touch "leaves" the moment the finger lifts; its own timer lets go.
+    const leave = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") release();
+    };
+    // A finger on a row holds it too, so a phone can read a title as it
+    // passes; it lets go a beat after the finger lifts, or at once when the
+    // touch turns into a scroll (pointercancel). Same glide either way.
+    let letGo = 0;
+    const touch = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return;
+      clearTimeout(letGo);
+      hovering = true;
+      sync();
+    };
+    const lift = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return;
+      clearTimeout(letGo);
+      letGo = window.setTimeout(release, e.type === "pointercancel" ? 0 : 400);
+    };
     el.addEventListener("pointerenter", enter);
     el.addEventListener("pointerleave", leave);
+    el.addEventListener("pointerdown", touch);
+    el.addEventListener("pointerup", lift);
+    el.addEventListener("pointercancel", lift);
     document.addEventListener("visibilitychange", sync);
     return () => {
       cancelAnimationFrame(raf);
@@ -260,8 +282,12 @@ export function DriftRow({
       api.current = { sync: () => {}, seek: () => {} };
       io.disconnect();
       ro.disconnect();
+      clearTimeout(letGo);
       el.removeEventListener("pointerenter", enter);
       el.removeEventListener("pointerleave", leave);
+      el.removeEventListener("pointerdown", touch);
+      el.removeEventListener("pointerup", lift);
+      el.removeEventListener("pointercancel", lift);
       document.removeEventListener("visibilitychange", sync);
     };
   }, [speed, reverse, gap, fade]);
@@ -274,7 +300,9 @@ export function DriftRow({
         <div ref={first} className="flex flex-none" style={{ gap }}>
           {items}
         </div>
-        <div className="flex flex-none" style={{ gap }} aria-hidden inert>
+        {/* Hidden from assistive tech but not inert: a lit match in this
+            copy opens on a tap like its twin (nothing in it takes focus). */}
+        <div className="flex flex-none" style={{ gap }} aria-hidden>
           {items}
         </div>
       </div>

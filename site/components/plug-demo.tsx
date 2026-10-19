@@ -8,8 +8,10 @@ import { KeyButton } from "@/components/restart/key-button";
 import { s } from "@/components/restart/styles";
 import { useShown } from "@/components/restart/use-shown";
 import { useTimeline } from "@/components/restart/use-timeline";
+import { Callout } from "@/components/ui/callout";
 import { LitMark } from "@/components/ui/frame";
 import { useActiveSection } from "@/lib/active-section";
+import { lookedAt, useFirstLook } from "@/lib/use-first-look";
 import { useHotkey } from "@/lib/use-hotkey";
 import { usePrefersReducedMotion } from "@/lib/use-visible";
 import { centerOf, wall } from "@/lib/wall";
@@ -113,6 +115,15 @@ export function PlugDemo() {
   const cordSheen = useRef<SVGPathElement>(null);
   const grommet = useRef<SVGRectElement>(null);
   const dim = useRef<HTMLDivElement>(null);
+  const note = useRef<HTMLSpanElement>(null);
+
+  // "drag me" by the plug until the demo is first touched (drag, button or
+  // key); then it goes, and so does the first-look tug if it hasn't run.
+  const [fresh, setFresh] = useState(true);
+  const touched = useCallback(() => {
+    lookedAt("plug");
+    setFresh(false);
+  }, []);
 
   const geo = useRef<Geo | null>(null);
   const plugged = useRef(true);
@@ -252,6 +263,11 @@ export function PlugDemo() {
       geo.current = g;
       grommet.current?.setAttribute("x", String(port.x - 8));
       grommet.current?.setAttribute("y", String(port.y - 1));
+      // The note's arrow ends just under the plug's body, at home.
+      if (note.current) {
+        note.current.style.left = `${Math.round(home.x - 14)}px`;
+        note.current.style.top = `${Math.round(home.y + 27)}px`;
+      }
       // A resize while the plug is out keeps it inside the drawing.
       if (!plugged.current && !drag.current) {
         const to = restIn(g, x.get(), y.get());
@@ -292,7 +308,12 @@ export function PlugDemo() {
 
   // The socket (and the plug, when it seats) give a little: +1 into the
   // wall, -1 out of it.
+  // On a phone the click is felt too, where the device can: one short tick
+  // as the prongs seat or leave, on the same frame as the knock. Only when
+  // finger is on the plug, so the button and the p key stay silent.
+  const touchy = useRef(false);
   const knock = (dir: 1 | -1, withPlug: boolean) => {
+    if (touchy.current) navigator.vibrate?.(8);
     if (reduce) return;
     const els = [socket.current, withPlug ? (plugEl.current?.firstElementChild as HTMLElement | null) : null];
     for (const el of els) {
@@ -388,6 +409,22 @@ export function PlugDemo() {
     if (!on && booting.current) settle();
   });
 
+  // The first time the demo is well in view, the plug tugs once against
+  // its socket, the way a cable does when someone brushes it: out 6px (the
+  // picture dims a touch, the power light wavers), back home with its
+  // click. Then nothing moves until you do.
+  useFirstLook(ref, "plug", () => {
+    if (!plugged.current || drag.current || !geo.current) return;
+    animate(x, -6, {
+      duration: 0.14,
+      ease: [0.23, 1, 0.32, 1],
+      onComplete: () => {
+        if (drag.current || !plugged.current) return;
+        animate(x, 0, { ...SEAT, onComplete: () => knock(1, true) });
+      },
+    });
+  });
+
   // ---------- moving the plug ----------
 
   const restAt = (px: number, py: number) => restIn(geo.current!, px, py);
@@ -462,7 +499,11 @@ export function PlugDemo() {
   useEffect(() => {
     toggleRef.current = toggle;
   });
-  const onToggle = useCallback(() => toggleRef.current(), []);
+  const onToggle = useCallback(() => {
+    touchy.current = false;
+    touched();
+    toggleRef.current();
+  }, [touched]);
   useHotkey(active ? "p" : undefined, onToggle);
 
   const moveFree = (d: Drag) => {
@@ -484,6 +525,8 @@ export function PlugDemo() {
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (drag.current || !geo.current) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    touchy.current = e.pointerType === "touch";
+    touched();
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.dataset.held = "true";
     x.stop();
@@ -683,6 +726,10 @@ export function PlugDemo() {
           <div ref={socket} aria-hidden className={s.socket}>
             <SocketArt flashRef={flashEl} />
           </div>
+
+          <Callout ref={note} dir="up-right" shown={fresh}>
+            drag me
+          </Callout>
         </div>
       </div>
 

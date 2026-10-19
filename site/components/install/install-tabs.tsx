@@ -25,9 +25,12 @@ const NOTE: Record<Exclude<System, "linux">, string> = {
 };
 
 // The visitor's system, so a Mac visitor lands on the Mac tab and reads the
-// truth about it. The server can't know, so it renders linux.
+// truth about it. The server can't know, so it renders linux. A phone or a
+// tablet can't run kennel (an iPhone says "Mac OS X", Android says "Linux"),
+// so it gets the tab that is ready today: what a computer would need.
 function guess(): System {
   const p = `${navigator.userAgent} ${navigator.platform}`.toLowerCase();
+  if (/iphone|ipad|android|mobile/.test(p)) return "linux";
   if (p.includes("mac")) return "macos";
   if (p.includes("win")) return "windows";
   return "linux";
@@ -92,7 +95,7 @@ export function InstallTabs() {
                 aria-controls={`install-panel-${s.id}`}
                 tabIndex={on ? 0 : -1}
                 onClick={() => select(i)}
-                className={`focus-inset t-label relative flex h-8 items-center gap-2 rounded-(--radius-control) px-3 transition-colors duration-(--dur-hover) ${on ? "text-chalk" : "text-smoke hover:text-ash"}`}
+                className={`press focus-inset t-label relative flex h-8 items-center gap-2 rounded-(--radius-control) px-3 pointer-coarse:h-11 ${on ? "text-chalk" : "text-smoke hover:text-ash"}`}
               >
                 {s.ready ? <LitMark lit size={8} /> : <StatusMark status="asleep" label={false} size="sm" />}
                 {s.id}
@@ -117,18 +120,20 @@ export function InstallTabs() {
           >
             {s.id === "linux" ? (
               <div className="animate-[fade_120ms_ease-out_both]">
-                {/* The whole line, wrapped at its spaces, instead of a cut-off scroll. */}
+                {/* The whole line, wrapped at its spaces, instead of a cut-off
+                    scroll. Inside the box it is a field sunk into the panel
+                    (night, one hairline, no lit top edge), not a second card. */}
                 <CopyCommand
                   command={INSTALL}
                   wrap
                   label="copy the install command"
-                  className="gap-2.5! rounded-(--radius-control) bg-night pl-3.5! max-sm:text-[12px]"
+                  className="gap-2.5! rounded-(--radius-control) bg-night pl-3.5! shadow-[inset_0_0_0_1px_var(--rule)] max-sm:text-[12px]"
                 />
                 <p className="t-small mt-4 max-w-[60ch] text-smoke">
                   Builds kennel and installs it for your user, with an icon and a menu entry. No sudo. Needs Rust and a
                   few system libraries, listed in the{" "}
                   <a
-                    className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash"
+                    className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"
                     href={`${REPO}/blob/main/CONTRIBUTING.md#building`}
                   >
                     guide
@@ -145,11 +150,12 @@ export function InstallTabs() {
                 <p className="t-small col-start-2 mt-0.5 text-smoke">{NOTE[s.id]}</p>
                 <a
                   href={REPO}
-                  className="press group/gh col-start-2 mt-3 -ml-1 inline-flex h-8 w-fit items-center gap-2 rounded-(--radius-control) px-1 text-[14px] text-ash hover:text-chalk"
+                  className="press group/gh col-start-2 mt-3 -ml-1 inline-flex h-8 w-fit items-center gap-2 rounded-(--radius-control) px-1 text-[14px] text-ash hover:text-chalk pointer-coarse:h-11"
                 >
                   <GitHubMark className="size-3.5" />
                   follow along on GitHub
-                  <span className="transition-transform duration-150 ease-(--ease-ui) group-hover/gh:translate-x-0.5">
+                  {/* It leaves the page, so it nudges the way it points. */}
+                  <span className="transition-transform duration-150 ease-(--ease-ui) group-hover/gh:translate-x-[1.5px] group-hover/gh:-translate-y-[1.5px]">
                     <Arrow dir="up-right" className="size-3.5" />
                   </span>
                 </a>

@@ -101,7 +101,7 @@ export function Section({
   }, [id]);
 
   return (
-    <section ref={ref} id={id} aria-labelledby={`${id}-label`} className={`relative scroll-mt-14 ${className}`}>
+    <section ref={ref} id={id} aria-labelledby={`${id}-label`} className={`relative scroll-mt-16 ${className}`}>
       {/* clip-x: on a phone the rail sits 10 px from the edge, and a
           waiting mark's halo would widen the page. */}
       <div aria-hidden className="relative h-px overflow-x-clip bg-rule">
@@ -117,8 +117,9 @@ export function Section({
           <span className="text-smoke tabular-nums">{index}</span>
           <span className={`transition-colors duration-(--dur-wake) ${active ? "text-chalk" : "text-ash"}`}>{name}</span>
         </p>
+        {/* The section's key, for keyboards only: a touch screen has none. */}
         {keys && (
-          <span className="ml-auto">
+          <span className="ml-auto pointer-coarse:hidden">
             <Keys keys={keys} />
           </span>
         )}

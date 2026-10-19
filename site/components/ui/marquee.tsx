@@ -106,15 +106,37 @@ export function Marquee({
     ro.observe(tr);
     measure();
 
+    // A mouse stops it by hovering. A finger stops it by resting on it, and
+    // lets go 400 ms after lifting (so a tap can be read), or at once when
+    // the touch turns into a scroll (pointercancel). A touch also fires
+    // pointerleave right after pointerup, so leave only counts for a mouse.
+    let release = 0;
     const enter = (e: PointerEvent) => {
       if (e.pointerType === "mouse") {
         hovering = true;
         sync();
       }
     };
-    const leave = () => {
+    const leave = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
       hovering = false;
       sync();
+    };
+    const touchDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") return;
+      clearTimeout(release);
+      hovering = true;
+      sync();
+    };
+    const touchUp = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") return;
+      clearTimeout(release);
+      const go = () => {
+        hovering = false;
+        sync();
+      };
+      if (e.type === "pointercancel") go();
+      else release = window.setTimeout(go, 400);
     };
     const fin = () => {
       focused = el.matches(":focus-within");
@@ -130,17 +152,24 @@ export function Marquee({
     hold.current = () => sync();
     el.addEventListener("pointerenter", enter);
     el.addEventListener("pointerleave", leave);
+    el.addEventListener("pointerdown", touchDown);
+    el.addEventListener("pointerup", touchUp);
+    el.addEventListener("pointercancel", touchUp);
     el.addEventListener("focusin", fin);
     el.addEventListener("focusout", foutLater);
     document.addEventListener("visibilitychange", sync);
     return () => {
       cancelAnimationFrame(raf);
       cancelAnimationFrame(fout);
+      clearTimeout(release);
       hold.current = () => {};
       io.disconnect();
       ro.disconnect();
       el.removeEventListener("pointerenter", enter);
       el.removeEventListener("pointerleave", leave);
+      el.removeEventListener("pointerdown", touchDown);
+      el.removeEventListener("pointerup", touchUp);
+      el.removeEventListener("pointercancel", touchUp);
       el.removeEventListener("focusin", fin);
       el.removeEventListener("focusout", foutLater);
       document.removeEventListener("visibilitychange", sync);

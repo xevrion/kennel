@@ -49,7 +49,7 @@ export function Faq() {
           <p className="t-small mt-5 text-smoke">
             Something else?{" "}
             <a
-              className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash"
+              className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"
               href={`${REPO}/issues`}
             >
               Ask on GitHub
@@ -60,11 +60,18 @@ export function Faq() {
         <div className="border-b border-rule">
           {FAQ.map((f) => (
             <details key={f.q} className="group border-t border-rule">
-              <summary className="-mx-3 flex cursor-pointer list-none items-center gap-4 rounded-(--radius-control) px-3 py-5 text-[17px] leading-[1.4] font-medium tracking-[-0.006em] text-chalk select-none [&::-webkit-details-marker]:hidden">
+              {/* The row lights a little under the pointer and a touch more
+                  while pressed; it doesn't scale (a full-width row that
+                  shrinks wobbles), the plus does. */}
+              <summary className="group/q -mx-3 flex cursor-pointer list-none items-center gap-4 rounded-(--radius-control) px-3 py-5 text-[17px] leading-[1.4] font-medium tracking-[-0.006em] text-chalk transition-colors duration-(--dur-hover) select-none hover:bg-white/[0.025] active:bg-white/[0.04] [&::-webkit-details-marker]:hidden">
                 <span className="text-pretty">{f.q}</span>
+                {/* Tailwind's rotate-45 sets `rotate`, not `transform`, so
+                    that is the property that transitions. Opening turns it
+                    in 220ms, closing turns it back faster (160ms); reduced
+                    motion lands the cross at once and keeps the color. */}
                 <svg
                   viewBox="0 0 16 16"
-                  className="ml-auto size-4 flex-none text-smoke transition-[transform,color] duration-200 ease-(--ease-ui) group-open:rotate-45 group-hover:text-chalk"
+                  className="ml-auto size-4 flex-none text-smoke [transition:rotate_220ms_var(--ease-ui),scale_120ms_var(--ease-ui),color_150ms_ease] group-open:rotate-45 group-hover:text-chalk group-active/q:scale-90 motion-reduce:[transition:color_150ms_ease] [details:not([open])_&]:[transition-duration:160ms,120ms,150ms]"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth={1.5}
@@ -74,7 +81,11 @@ export function Faq() {
                   <path d="M8 3v10M3 8h10" />
                 </svg>
               </summary>
-              <p className="t-small max-w-[58ch] pr-8 pb-6 text-[15px]-translate-y-1 opacity-0 transition-[opacity,translate] duration-200 ease-(--ease-ui) group-open:translate-y-0 group-open:opacity-100 group-open:delay-75 motion-reduce:translate-y-0">
+              {/* The answer lifts 4px and fades in just after the row opens;
+                  on close it fades out faster, with no wait. A closed answer
+                  is skipped by content-visibility, so it has no style to
+                  transition from: @starting-style gives it one. */}
+              <p className="t-small max-w-[58ch] -translate-y-1 pr-8 pb-6 text-[15px] opacity-0 transition-[opacity,translate] duration-120 ease-(--ease-ui) group-open:translate-y-0 group-open:opacity-100 group-open:delay-75 group-open:duration-200 group-open:starting:-translate-y-1 group-open:starting:opacity-0 motion-reduce:translate-y-0 motion-reduce:group-open:starting:translate-y-0">
                 {f.a}
               </p>
             </details>

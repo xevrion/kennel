@@ -6,7 +6,9 @@ import { useShown } from "@/components/restart/use-shown";
 import { useTimeline } from "@/components/restart/use-timeline";
 import "@/components/needs/stack.css";
 import { AppWindow } from "@/components/ui/app-window";
+import { Callout } from "@/components/ui/callout";
 import { AgentGlyph, StatusMark, type Agent, type Status } from "@/components/ui/marks";
+import { lookedAt, useFirstLook } from "@/lib/use-first-look";
 import { centerOf, wall } from "@/lib/wall";
 
 // 05 Needs you: kennel's notifications, as they arrive. Each card says which
@@ -67,6 +69,7 @@ const FIRST: Note[] = [
 const SHOWN = 4;
 const CARD = 68; // a card's height
 const PEEK = 14; // how much of each card behind shows
+const NUDGE = 24; // the same, for a moment, when the stack first shows it opens
 const FAN = 82; // a card's step when the stack fans out
 
 function ago(s: number) {
@@ -81,6 +84,7 @@ export function ToastStack() {
   const [clock, setClock] = useState(T0);
   const [open, setOpen] = useState(false);
   const [canFan, setCanFan] = useState(false);
+  const [list, setList] = useState(false);
   const [active, setActive] = useState(-1);
   const [lifted, setLifted] = useState<number | null>(null);
   const [leaving, setLeaving] = useState<number | null>(null);
@@ -205,6 +209,7 @@ export function ToastStack() {
   );
 
   const jump = useCallback(() => {
+    lookedAt("needs");
     answerNow();
     const rs = live.current.rows;
     let tab = -1;
@@ -269,12 +274,18 @@ export function ToastStack() {
     };
   }, []);
 
-  // The fan needs a pointer that hovers and room beside the strip.
+  // The fan needs a pointer that hovers and room beside the strip. Without
+  // either (a phone, a narrow window) the stack stays open as a list, the
+  // way a phone shows its own notifications, so every card can be read
+  // without a hover. stack.css gives the list its fixed height to match.
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const mq = window.matchMedia("(hover: hover) and (pointer: fine)");
-    const check = () => setCanFan(mq.matches && el.clientWidth >= 560);
+    const check = () => {
+      setCanFan(mq.matches && el.clientWidth >= 560);
+      setList(!mq.matches || el.clientWidth < 560);
+    };
     const ro = new ResizeObserver(check);
     ro.observe(el);
     mq.addEventListener("change", check);
@@ -284,13 +295,37 @@ export function ToastStack() {
     };
   }, []);
 
+  // With a mouse: "hover me" by the stack until it is first fanned, and
+  // the first time it is well in view the folded cards part a little
+  // (14 to 24px apart, then back), a hint that the stack opens.
+  const [fresh, setFresh] = useState(true);
+  const [peek, setPeek] = useState(false);
+  const peekTl = useTimeline();
+  const canFanRef = useRef(canFan);
+  useEffect(() => {
+    canFanRef.current = canFan;
+  });
+  useFirstLook(box, "needs", () => {
+    if (!canFanRef.current || live.current.open) return;
+    setPeek(true);
+    peekTl.at(620, () => setPeek(false));
+  });
+
   const setFan = (on: boolean) => {
+    if (on) {
+      lookedAt("needs");
+      setFresh(false);
+      peekTl.clear();
+      setPeek(false);
+    }
     live.current.open = on;
     setOpen(on);
     if (on) stream.clear();
     else schedule();
   };
-  const fanned = open && canFan;
+  // Fanned out by a hover (or focus), over the button, which steps aside.
+  const hovered = open && canFan;
+  const fanned = list || hovered;
   const inbox = notes.filter((n) => n.id !== leaving).length;
   // A card on its way out no longer holds its place: the ones behind it
   // close up while it lifts away.
@@ -354,12 +389,21 @@ export function ToastStack() {
             </div>
           </AppWindow>
 
-          <div className="needs-side" data-open={fanned}>
+          <div className="needs-side" data-open={hovered}>
           <div className="needs-stack-area">
+            {canFan && (
+              <Callout dir="down-left" shown={fresh} style={{ left: 64, top: -6 }}>
+                hover me
+              </Callout>
+            )}
             <div
               data-stack
               className="needs-hit"
-              style={{ height: (Math.max(1, Math.min(notes.length, SHOWN)) - 1) * (fanned ? FAN : PEEK - CARD * 0.05) + CARD }}
+              style={{
+                height: list
+                  ? (SHOWN - 1) * FAN + CARD
+                  : (Math.max(1, Math.min(notes.length, SHOWN)) - 1) * (fanned ? FAN : PEEK - CARD * 0.05) + CARD,
+              }}
               tabIndex={0}
               aria-label="kennel notifications, newest first"
               onPointerEnter={(e) => e.pointerType === "mouse" && setFan(true)}
@@ -373,14 +417,22 @@ export function ToastStack() {
                   const gone = i >= SHOWN;
                   const isLeaving = n.id === leaving;
                   const isLifted = n.id === lifted;
-                  const y = isLeaving ? -18 : fanned ? i * FAN : gone ? (SHOWN - 1) * PEEK : i * PEEK;
-                  const sc = fanned || isLeaving ? 1 : gone ? 0.85 : 1 - i * 0.05;
+                  // Past the last place of the list a card slips down a
+                  // little and fades, instead of travelling on out of it.
+                  const y = isLeaving
+                    ? -18
+                    : fanned
+                      ? (gone ? (SHOWN - 1) * FAN + 20 : i * FAN)
+                      : gone
+                        ? (SHOWN - 1) * (peek ? NUDGE : PEEK)
+                        : i * (peek ? NUDGE : PEEK);
+                  const sc = isLeaving || (fanned && !gone) ? 1 : fanned ? 0.97 : gone ? 0.85 : 1 - i * 0.05;
                   const o = isLeaving || gone ? 0 : 1;
                   return (
                     <li
                       key={n.id}
                       className="needs-card"
-                      data-open={fanned}
+                      data-open={hovered}
                       data-lifted={isLifted}
                       data-leaving={isLeaving}
                       aria-hidden={gone || undefined}
@@ -389,6 +441,9 @@ export function ToastStack() {
                           "--y": `${y - (isLifted && !fanned ? 6 : 0)}px`,
                           "--s": sc,
                           "--o": o,
+                          // A card that has faded out never sits over the
+                          // button under the list.
+                          pointerEvents: gone || isLeaving ? "none" : undefined,
                           zIndex: isLeaving ? 21 : 20 - i,
                         } as React.CSSProperties
                       }

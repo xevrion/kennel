@@ -1,0 +1,107 @@
+# Testing kennel on Windows and macOS
+
+Thanks for helping. kennel is a desktop app that keeps every Claude Code and Codex session in
+one window: a sidebar of tabs that come back after a restart and resume their exact session.
+All of it is written for Windows and macOS, but almost none of it has run on a real PC or Mac
+yet. You are the first.
+
+**What to send back:** for each numbered check, "works", or what happened instead. A
+screenshot or a short screen recording is the most useful thing you can send. Also say which
+system you're on (for example Windows 11 24H2, or macOS 15 on an M2).
+
+kennel keeps only its own files (the folder is named at the end of each part). It never writes
+to your `.claude` or `.codex` folders, never reads your login, and sends nothing anywhere. The
+agents in its tabs talk to their own servers, as they do in any terminal.
+
+## Windows
+
+**Get it:** unzip `kennel-w3-full.zip` anywhere and double-click **`run.bat`**, not the
+`.exe`: run.bat puts the shaders where the app looks for them.
+
+Windows may say "Windows protected your PC", because this test build isn't signed. Click
+**More info**, then **Run anyway**.
+
+You need `claude` (Claude Code) installed for the claude checks, and `codex` for the codex
+one. Shell tabs work without either.
+
+**Keys:** the same as on Linux. `alt+n` new tab, `alt+g` open a session, `alt+shift+g`
+session library, `alt+u` the tab waiting on you, `alt+shift+z` sleep idle tabs, `alt+l` plan
+limits, `ctrl+,` settings, `alt+/` every key. Copy and paste in a terminal are
+`ctrl+shift+c` and `ctrl+shift+v`.
+
+Then go through the checks below. kennel's own files are in `%LOCALAPPDATA%\kennel`; delete
+that folder to start fresh.
+
+## macOS
+
+**Get it:** you build it on your Mac, with one command. It takes about 5 to 10 minutes the
+first time.
+
+1. Install Apple's command line tools, if you don't have them: `xcode-select --install`.
+2. Install Rust, if you don't have it:
+   `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`, then open a new terminal.
+3. Get the code (you'll get access to the repository, or a `.tar.gz` of it) and build:
+
+   ```sh
+   git clone https://github.com/xevrion/kennel
+   cd kennel
+   desktop/packaging/macos/build.sh --open
+   ```
+
+That makes `dist/macos/kennel.app` and opens it. You can drag it into Applications. To try a
+newer version later: `git pull`, then the same build line.
+
+You need `claude` for the claude checks and `codex` for the codex one. kennel finds them on
+the `PATH` your login shell sets up, even when opened from Finder or the Dock.
+
+**Keys:** `cmd+t` new tab, `cmd+o` open a session, `shift+cmd+o` session library, `cmd+u`
+the tab waiting on you, `alt+shift+cmd+s` (option) sleep idle tabs, `cmd+l` plan limits,
+`cmd+,` settings, `cmd+/` every key, `cmd+q` quit.
+
+kennel's own files are in `~/Library/Application Support/kennel`; delete that folder to start
+fresh.
+
+## The checks
+
+**The basics**
+1. The window opens and draws: sidebar, text, icons, color emoji.
+2. A new tab with a shell (new-tab key, pick a shell). Does it start, and can you type and run
+   `dir` (Windows) or `ls` (Mac)?
+3. A claude tab. Does it start? Does the dot next to its name change between working
+   (spinner) and waiting on you (amber ring)?
+4. A codex tab, if you have codex.
+5. Open a session: it lists your Claude and Codex sessions from this computer. Open an old
+   one: it should resume that exact conversation.
+6. The session library: your sessions by project and by day, with what each one did.
+
+**Closing and coming back**
+7. Close the window while a claude tab is working. kennel should keep running (Windows: an
+   icon in the tray at the bottom right, maybe under the ^ arrow; Mac: an icon in the menu
+   bar, and in the Dock), and the agent keeps going. Click the icon: the window comes back.
+8. Open kennel again while it's already running: the running window should come to the front,
+   not a second kennel.
+9. Quit kennel (from the tray or menu bar, or the quit key), then open it again: every tab
+   comes back asleep, and the one you were on resumes its session.
+
+**Notifications**
+10. While you're in another app, let a claude tab finish or ask you something. A notification
+    should say which tab. Click it: kennel comes to the front on that tab. (On a Mac it may
+    first ask whether kennel can send notifications.)
+11. The tray or menu bar menu lists the tabs waiting on you, new tab, sleep idle tabs and quit.
+
+**Memory and sleep**
+12. Each awake tab shows its memory in the sidebar. Do the numbers look sane (a claude tab is
+    usually 200 to 400 MB)?
+13. Sleep idle tabs: it says how much memory it freed, and the tabs show a hollow ring. Press
+    enter in a sleeping tab: it wakes into the same session.
+14. Close a tab, or put it to sleep: nothing it started should stay behind (Task Manager or
+    Activity Monitor).
+
+**Everything else**
+15. Plan limits: shows your Claude and Codex limits, once a claude tab has answered once.
+    Does claude's own bottom bar still look as it normally does?
+16. Typing in a claude tab: no lag, no stuck keys. Paste a long text. Try the emoji picker
+    (Windows `win+.`, Mac `ctrl+cmd+space`).
+17. Drag a file from Explorer or Finder onto a tab: its path is pasted, in quotes.
+18. Settings: change the theme. The whole window follows it (on Windows the title bar too).
+19. Anything else that looks off, feels slow, or surprised you.

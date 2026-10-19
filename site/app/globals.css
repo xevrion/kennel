@@ -104,6 +104,9 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  /* Every control has its own press state; the browser's gray tap flash
+     would sit on top of it. */
+  -webkit-tap-highlight-color: transparent;
 }
 
 ::selection {
@@ -128,18 +131,21 @@ body {
 /* In the components layer, so a utility on the same element (a color, a
    size) changes that one property: `t-label text-smoke` is smoke. */
 @layer components {
-  /* Display: Funnel Display. Big, tight, weight 500; never bold. */
+  /* Display: Funnel Display. Big, tight, weight 500; never bold. The
+     headings scale with the width, and also stop at a share of the height,
+     so a phone held sideways (844 x 390) doesn't fill its screen with the
+     headline. On a desktop the height cap is far above the width size. */
   .t-hero {
     font-family: var(--font-display);
     font-weight: 500;
-    font-size: clamp(3rem, 1.1rem + 6.6vw, 7.25rem);
+    font-size: clamp(3rem, min(1.1rem + 6.6vw, 15svh), 7.25rem);
     line-height: 0.92;
     letter-spacing: -0.045em;
   }
   .t-h2 {
     font-family: var(--font-display);
     font-weight: 500;
-    font-size: clamp(2.25rem, 1.2rem + 3.6vw, 4.25rem);
+    font-size: clamp(2.25rem, min(1.2rem + 3.6vw, 10svh), 4.25rem);
     line-height: 0.98;
     letter-spacing: -0.035em;
   }
@@ -240,12 +246,51 @@ textarea:focus-visible {
 .press {
   transition:
     transform var(--dur-press) var(--ease-ui),
+    translate var(--dur-press) var(--ease-ui),
     background-color var(--dur-hover) ease,
     color var(--dur-hover) ease,
     box-shadow var(--dur-hover) ease;
 }
 .press:active {
   transform: scale(0.97);
+}
+
+/* A button's trailing arrow nudges 2px the way it points, on a mouse only.
+   `translate` (not transform) so it never fights the button's press. */
+.btn-trail {
+  transition: translate var(--dur-hover) var(--ease-ui);
+}
+@media (hover: hover) and (pointer: fine) {
+  .group\/btn:hover .btn-trail {
+    translate: 2px 0;
+  }
+  .group\/btn:hover .btn-trail:has([data-dir="up-right"]) {
+    translate: 1.5px -1.5px;
+  }
+  .group\/btn:hover .btn-trail:has([data-dir="down"]) {
+    translate: 0 2px;
+  }
+  .group\/btn:hover .btn-trail:has([data-dir="left"]) {
+    translate: -2px 0;
+  }
+}
+
+/* A note pencilled beside a drawing ("drag me", components/ui/callout.tsx).
+   It is there from the start and goes, slowly, once you have touched the
+   drawing. */
+.callout {
+  opacity: 0;
+  translate: 0 2px;
+  transition:
+    opacity 600ms var(--ease-sleep),
+    translate 600ms var(--ease-sleep);
+}
+.callout[data-shown="true"] {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity var(--dur-wake) var(--ease-wake),
+    translate var(--dur-wake) var(--ease-wake);
 }
 
 /* ---------- surfaces ---------- */
@@ -461,6 +506,19 @@ details[open]::details-content {
   }
   .press:active {
     transform: none;
+  }
+  .callout,
+  .callout[data-shown="true"] {
+    translate: none;
+  }
+  /* An answer opens at its full height at once; its fade carries the
+     change (sections/faq.tsx). */
+  details::details-content {
+    transition: content-visibility 0s allow-discrete;
+    block-size: auto;
+  }
+  details:not([open])::details-content {
+    block-size: 0;
   }
 }
 @keyframes fade {

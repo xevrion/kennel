@@ -42,6 +42,11 @@ The repo goes public and the posts go out when every box here is ticked.
 - [ ] Pick the domain, set it as `metadataBase` and the repo's website.
 - [ ] A real link preview image (1200x630) in the brand.
 - [ ] Deploy to Cloudflare Pages (`bun run deploy` in site/): static and free.
+- [ ] Later, if it earns its place: texture as a signature (dither, noise or ASCII), for
+      example the rain-on-a-window clip in `site/public/media` (see site/MEDIA.md) dithered
+      in porchlight and graphite behind one section. A first try with an off-the-shelf
+      texture tool looked bad; a small shader of our own, tuned to the brand, is the next
+      thing to try.
 
 **Going public**
 - [ ] Decide what to do with the history: keep it, or squash it into one first commit.

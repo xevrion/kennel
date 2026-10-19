@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useState } from "react";
+import { forwardRef, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Folder, GitBranch, Search } from "lucide-react";
 import { Keys } from "@/components/ui/keys";
 import { AgentGlyph, Braille, StatusMark, statusLabel, type Status } from "@/components/ui/marks";
@@ -127,7 +127,13 @@ export function Foot({
   const cls = "flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-left font-sans text-[12.5px] text-app-muted";
   if (onClick)
     return (
-      <button type="button" onClick={onClick} className={`${css.row} focus-inset ${cls}`}>
+      // Under a finger the hit area reaches into the rows above and below,
+      // which are only words: 44px, without moving a pixel.
+      <button
+        type="button"
+        onClick={onClick}
+        className={`${css.row} focus-inset relative pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2.5 pointer-coarse:before:content-[''] ${cls}`}
+      >
         {inner}
       </button>
     );
@@ -219,12 +225,16 @@ export function Terminal({
   live,
   fresh,
   reduce,
+  compact = false,
 }: {
   def: TabDef;
   st: TabState;
   live: boolean;
   fresh: boolean;
   reduce: boolean;
+  /** The phone's short pane: smaller text, and pinned to the newest line
+      the way a terminal scrolls. */
+  compact?: boolean;
 }) {
   const cmd = st.resumed ? resumeLine(def.agent, def.path, def.session) : null;
   const lines: Line[] = [...(cmd ? [{ k: "cmd", t: cmd } as Line] : []), ...def.lines.slice(0, st.shown)];
@@ -233,18 +243,39 @@ export function Terminal({
   const [atMount] = useState(() => (fresh ? 0 : lines.length));
   // Switching tabs cross-fades the pane (a quick 160 ms, so a click never
   // waits on it); lines that arrive after that slide in on their own.
-  return (
+  const items = lines.map((l, i) => (
     <div
-      className={`${reduce ? css.fadeIn : css.swap} flex-1 overflow-hidden px-4 py-3 font-term text-[12.5px] leading-[1.75]`}
+      key={working && i === lines.length - 1 ? "tail" : `${l.k}-${i}`}
+      className={i >= atMount ? css.lineIn : undefined}
     >
-      {lines.map((l, i) => (
-        <div
-          key={working && i === lines.length - 1 ? "tail" : `${l.k}-${i}`}
-          className={i >= atMount ? css.lineIn : undefined}
-        >
-          <TermLine line={l} def={def} live={live} last={i >= lines.length - (working ? 2 : 1)} draft={st.draft ?? ""} />
-        </div>
-      ))}
+      <TermLine line={l} def={def} live={live} last={i >= lines.length - (working ? 2 : 1)} draft={st.draft ?? ""} />
+    </div>
+  ));
+  const swap = reduce ? css.fadeIn : css.swap;
+  if (!compact)
+    return <div className={`${swap} flex-1 overflow-hidden px-4 py-3 font-term text-[12.5px] leading-[1.75]`}>{items}</div>;
+  // The short pane keeps the resume line at the top (it is what waking
+  // means) and the rest under it, from the top while it fits, then pinned
+  // to the newest line, older ones scrolling away as in a terminal.
+  return (
+    <div className={`${swap} flex min-h-0 flex-1 flex-col px-4 pt-2.5 pb-3 font-term text-[12px] leading-[1.7]`}>
+      {cmd && <div className="flex-none">{items[0]}</div>}
+      <PinnedToEnd count={lines.length} draft={st.draft ?? ""}>
+        {cmd ? items.slice(1) : items}
+      </PinnedToEnd>
+    </div>
+  );
+}
+
+function PinnedToEnd({ count, draft, children }: { count: number; draft: string; children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [count, draft]);
+  return (
+    <div ref={box} className="min-h-0 flex-1 overflow-hidden">
+      {children}
     </div>
   );
 }
@@ -254,7 +285,10 @@ export function AsleepPane({ def }: { def: TabDef }) {
     <div className={`${css.fadeIn} flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center`}>
       <StatusMark status="asleep" size="md" label={false} />
       <p className="font-sans text-[13.5px] text-app-fg">{def.name} is asleep, using no memory.</p>
-      <p className="font-sans text-[12.5px] text-app-muted">Click it to wake the same session.</p>
+      <p className="font-sans text-[12.5px] text-app-muted">
+        <span className="pointer-coarse:hidden">Click</span>
+        <span className="hidden pointer-coarse:inline">Tap</span> it to wake the same session.
+      </p>
     </div>
   );
 }
@@ -270,6 +304,7 @@ export function Picker({
   onKey,
   onPick,
   onBlur,
+  onHi,
 }: {
   open: boolean;
   q: string;
@@ -280,6 +315,8 @@ export function Picker({
   onKey: (e: React.KeyboardEvent<HTMLInputElement>) => void;
   onPick: (s: DiskSession) => void;
   onBlur: () => void;
+  /** The mouse moved over a row: the highlight follows it. */
+  onHi: (i: number) => void;
 }) {
   const list = matchSessions(q);
   return (
@@ -334,6 +371,7 @@ export function Picker({
               aria-selected={i === hi}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(s)}
+              onPointerMove={(e) => e.pointerType === "mouse" && user && i !== hi && onHi(i)}
               className={`${css.option} relative flex h-[30px] cursor-default items-center gap-2.5 rounded-[6px] px-2.5`}
             >
               <AgentGlyph agent={s.agent} className="size-3 text-app-muted" />
@@ -359,7 +397,8 @@ export function FakePointer({ x, y, on, clicks, jump }: PointerState) {
     <div
       aria-hidden
       data-on={on}
-      className={css.pointer}
+      // On a touch screen a pointer reads as a mouse you don't have.
+      className={`${css.pointer} pointer-coarse:hidden`}
       style={{
         transform: `translate3d(${x}px, ${y}px, 0)`,
         transition: jump ? "opacity 300ms var(--ease-wake)" : undefined,

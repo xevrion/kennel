@@ -14,14 +14,15 @@ type Mark = "claude" | "codex" | "shell" | "bot" | "star" | "cpu" | "terminal" |
 const CLIS: { name: string; mark: Mark }[] = [
   { name: "claude", mark: "claude" },
   { name: "codex", mark: "codex" },
+  // Ordered so no two bot marks touch, which read as a repeated filler icon.
   { name: "opencode", mark: "bot" },
   { name: "gemini", mark: "star" },
-  { name: "aider", mark: "terminal" },
-  { name: "cursor", mark: "cpu" },
   { name: "copilot", mark: "bot" },
+  { name: "aider", mark: "terminal" },
   { name: "qwen", mark: "bot" },
-  { name: "pi", mark: "pi" },
+  { name: "cursor", mark: "cpu" },
   { name: "crush", mark: "bot" },
+  { name: "pi", mark: "pi" },
   { name: "bash", mark: "shell" },
   { name: "zsh", mark: "shell" },
   { name: "fish", mark: "shell" },

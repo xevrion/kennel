@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { Handoff } from "@/components/install/handoff";
 import { InstallTabs } from "@/components/install/install-tabs";
 import { Arrow } from "@/components/ui/arrow";
 import { ButtonLink } from "@/components/ui/button";
@@ -28,7 +29,10 @@ export function Install() {
             Free and MIT licensed. You need claude or codex on your PATH for agent tabs.
           </p>
         </div>
-        <div className="mt-12">
+        {/* On a phone the first thing here is sending the link to a
+            computer; the install box under it says what that computer needs. */}
+        <Handoff className="mx-auto mt-10 max-w-[640px]" />
+        <div className="mt-12 pointer-coarse:mt-8">
           <InstallTabs />
         </div>
         <div className="mt-8 flex justify-center">

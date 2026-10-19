@@ -17,7 +17,8 @@ const DOES = [
   ["Run the real CLI, untouched", "A tab runs claude or codex exactly as it ships, so new features work the day they land."],
   ["Resume each tab by its exact session id", "Close it, reboot or crash. Every tab comes back to its own session, not just the folder."],
   ["Put idle tabs to sleep and give the memory back", "A tab you aren't using stops its process, and wakes into the same session when you need it."],
-  ["Run native and offline", "Rust, drawn on the GPU, no browser inside. About 160 MB with five tabs."],
+  // The memory figure lives in 08 Numbers, measured; not said twice.
+  ["Run native and offline", "Rust, drawn on the GPU, no browser inside."],
 ] as const;
 
 const DOESNT = [

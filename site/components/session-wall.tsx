@@ -19,9 +19,32 @@ import "./sessions/wall.css";
 
 const SPEEDS = [22, 16, 28, 19, 25, 14, 30, 18];
 
-function Item({ s, state, hi }: { s: WallSession; state: "rest" | "hit" | "dim"; hi: boolean }) {
+// The three words the placeholder suggests, as chips you can tap on a phone:
+// they search without opening the on-screen keyboard, which would cover
+// the wall the matches light up on.
+const TRIES = ["auth", "twice", "tray"];
+
+function Item({
+  s,
+  state,
+  hi,
+  onOpen,
+}: {
+  s: WallSession;
+  state: "rest" | "hit" | "dim";
+  hi: boolean;
+  onOpen: (s: WallSession) => void;
+}) {
+  // A lit match opens on a tap or click, as enter does. The wall is hidden
+  // from assistive tech; the field (up, down, enter) is the accessible way.
   return (
-    <span className="ks-item" data-sid={s.i} data-state={state} data-hi={hi}>
+    <span
+      className="ks-item"
+      data-sid={s.i}
+      data-state={state}
+      data-hi={hi}
+      onClick={state === "hit" ? () => onOpen(s) : undefined}
+    >
       <AgentGlyph agent={s.agent} className="ks-glyph size-3" />
       <span className="ks-title">{s.title}</span>
       <span className="ks-project">~/{s.project}</span>
@@ -67,6 +90,7 @@ function Rows({
   avoid,
   fade,
   className,
+  onOpen,
 }: {
   rows: WallSession[][];
   q: string;
@@ -75,6 +99,7 @@ function Rows({
   avoid: Avoid;
   fade: number;
   className: string;
+  onOpen: (s: WallSession) => void;
 }) {
   return (
     <div className={className}>
@@ -94,7 +119,13 @@ function Rows({
             fade={fade}
           >
             {row.map((s) => (
-              <Item key={s.i} s={s} hi={s.i === pickId} state={!q ? "rest" : s.hay.includes(q) ? "hit" : "dim"} />
+              <Item
+                key={s.i}
+                s={s}
+                hi={s.i === pickId}
+                state={!q ? "rest" : s.hay.includes(q) ? "hit" : "dim"}
+                onOpen={onOpen}
+              />
             ))}
           </DriftRow>
         );
@@ -113,9 +144,11 @@ export function SessionWall() {
   const input = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLLabelElement>(null);
   const under = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   const [small, setSmall] = useState(false);
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 639px)");
+    // Narrow, or under a finger (where the chips say the words instead).
+    const mq = window.matchMedia("(max-width: 639px), (pointer: coarse)");
     const on = () => setSmall(mq.matches);
     on();
     mq.addEventListener("change", on);
@@ -172,11 +205,35 @@ export function SessionWall() {
     }
   };
 
-  const clear = () => {
+  // A tap on a lit match picks it and opens it.
+  const tapOpen = (s: WallSession) => {
+    const at = found.findIndex((f) => f.i === s.i);
+    if (at >= 0) setHi(at);
+    open(s);
+  };
+
+  // Clearing keeps the keyboard where it was: the field stays focused if it
+  // was, and a search started from a chip doesn't open the keyboard now.
+  const clear = (refocus = true) => {
     setQuery("");
     setOpened(null);
     setHi(0);
-    input.current?.focus();
+    if (refocus) input.current?.focus();
+  };
+
+  const tryWord = (w: string) => {
+    setOpened(null);
+    setHi(0);
+    setQuery((cur) => (cur.trim().toLowerCase() === w ? "" : w));
+  };
+
+  // On a touch screen the keyboard takes the bottom half: bring the field
+  // to the top, at once, so the wall under it stays in sight.
+  const onFocus = () => {
+    setFocused(true);
+    if (window.matchMedia("(pointer: coarse)").matches) {
+      wrap.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    }
   };
 
   const note = !q
@@ -190,7 +247,7 @@ export function SessionWall() {
       {/* The field: above the wall on phones, centred over it from sm. */}
       <div className="relative z-10 px-5 sm:pointer-events-none sm:absolute sm:inset-0 sm:flex sm:items-center sm:justify-center">
         <div aria-hidden className="ks-clearing absolute top-1/2 left-1/2 hidden -translate-x-1/2 -translate-y-1/2 sm:block" />
-        <div className="pointer-events-auto relative mx-auto w-full max-w-[560px]">
+        <div ref={wrap} className="pointer-events-auto relative mx-auto w-full max-w-[560px] scroll-mt-[72px]">
           <label ref={field} className="ks-field field" data-query={!!query}>
             <Search className="ks-icon size-4 flex-none" strokeWidth={1.5} absoluteStrokeWidth aria-hidden />
             <input
@@ -203,9 +260,9 @@ export function SessionWall() {
                 setOpened(null);
               }}
               onKeyDown={onKey}
-              onFocus={() => setFocused(true)}
+              onFocus={onFocus}
               onBlur={() => setFocused(false)}
-              placeholder={small ? "search: try auth, twice or tray" : "search every session: try auth, twice or tray"}
+              placeholder={small ? "search every session" : "search every session: try auth, twice or tray"}
               aria-label="search every session"
               aria-describedby="session-search-note"
               spellCheck={false}
@@ -213,13 +270,13 @@ export function SessionWall() {
               enterKeyHint="go"
               className="h-full min-w-0 flex-1 bg-transparent font-sans text-[16px] text-chalk outline-none placeholder:text-smoke"
             />
-            <span className="relative hidden h-[18px] flex-none items-center sm:flex">
+            <span className="relative hidden h-[18px] flex-none items-center pointer-fine:sm:flex">
               <span className="ks-swap flex" data-on={!query}>
                 <Keys keys="alt+g" />
               </span>
               <button
                 type="button"
-                onClick={clear}
+                onClick={() => clear()}
                 data-on={!!query}
                 tabIndex={-1}
                 aria-label="clear the search"
@@ -228,7 +285,44 @@ export function SessionWall() {
                 <Key>esc</Key>
               </button>
             </span>
+            {/* A phone has no esc: a drawn x, 44 px to the thumb, that comes
+                in once there is something to clear. */}
+            <button
+              type="button"
+              // Keep the keyboard as it is: don't steal the field's focus.
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => clear(document.activeElement === input.current)}
+              data-on={!!query}
+              aria-label="clear the search"
+              className="ks-swap ks-x -mr-1.5 flex size-11 flex-none items-center justify-center rounded-(--radius-control) text-smoke pointer-fine:sm:hidden"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" className="size-4" aria-hidden>
+                <path d="m4.5 4.5 7 7m0-7-7 7" />
+              </svg>
+            </button>
           </label>
+
+          {/* Touch screens: the placeholder's three words, as chips. A tap
+              searches without the keyboard; the same chip again clears it.
+              A phone held sideways is wide enough for sm, and its keyboard
+              would cover the whole wall, so it gets them too. */}
+          <div className="mt-3 flex justify-center gap-2 pointer-fine:sm:hidden" role="group" aria-label="try a search">
+            {TRIES.map((w) => {
+              const on = q === w;
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => tryWord(w)}
+                  className="ks-try press t-label h-11 rounded-(--radius-chip) px-4"
+                  data-on={on}
+                >
+                  {w}
+                </button>
+              );
+            })}
+          </div>
 
           {/* Under the field: what opened, or how many match. A fixed box
               (absolutely placed from sm), so nothing moves while you type. */}
@@ -257,13 +351,20 @@ export function SessionWall() {
               {/* Its own box, so the two lines a phone needs balance. */}
               {note ? <span className="text-balance">{note}</span> : (
                 <>
-                  {/* The picked one by name, so it reads even mid-glide. */}
-                  <span className="tabular-nums">
+                  {/* The picked one by name, so it reads even mid-glide. A
+                      touch screen has no picking: the lit ones are right
+                      there to tap, so it says how many and how. */}
+                  <span className="tabular-nums pointer-coarse:hidden">
                     {found.length > 1 && pick ? `${found.indexOf(pick) + 1} of ${found.length}` : "1 match"}
                   </span>
-                  <span aria-hidden>·</span>
-                  <span className="max-w-[24ch] truncate text-ash">{pick?.title}</span>
-                  <span className="hidden items-center gap-1.5 sm:inline-flex">
+                  <span aria-hidden className="pointer-coarse:hidden">
+                    ·
+                  </span>
+                  <span className="max-w-[24ch] truncate text-ash pointer-coarse:hidden">{pick?.title}</span>
+                  <span className="hidden tabular-nums pointer-coarse:inline">
+                    {found.length === 1 ? "1 match lit" : `${found.length} matches lit`}
+                  </span>
+                  <span className="hidden items-center gap-1.5 pointer-fine:sm:inline-flex">
                     <span aria-hidden>·</span>
                     <Key>
                       <Chevron open className="size-2.5" />
@@ -275,7 +376,10 @@ export function SessionWall() {
                     <Key>enter</Key>
                     <span>to open</span>
                   </span>
-                  <span className="sm:hidden">· enter opens it</span>
+                  <span className="hidden pointer-fine:inline pointer-fine:sm:hidden">· enter opens it</span>
+                  <span className="hidden pointer-coarse:inline">
+                    · tap {found.length === 1 ? "it" : "one"} to open it
+                  </span>
                 </>
               )}
             </p>
@@ -284,8 +388,26 @@ export function SessionWall() {
       </div>
 
       <div aria-hidden className="ks-wall py-4 sm:py-8">
-        <Rows rows={desktop} q={q} pickId={pick?.i ?? null} held={held} avoid={avoid} fade={72} className="hidden space-y-3 sm:block" />
-        <Rows rows={phone} q={q} pickId={pick?.i ?? null} held={held} avoid={avoid} fade={40} className="space-y-3 sm:hidden" />
+        <Rows
+          rows={desktop}
+          q={q}
+          pickId={pick?.i ?? null}
+          held={held}
+          avoid={avoid}
+          fade={72}
+          onOpen={tapOpen}
+          className="hidden space-y-3 sm:block"
+        />
+        <Rows
+          rows={phone}
+          q={q}
+          pickId={pick?.i ?? null}
+          held={held}
+          avoid={avoid}
+          fade={40}
+          onOpen={tapOpen}
+          className="space-y-3 sm:hidden"
+        />
       </div>
     </div>
   );

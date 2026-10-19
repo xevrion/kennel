@@ -3,11 +3,12 @@
 import { Button } from "@/components/ui/button";
 import { Keys } from "@/components/ui/keys";
 
-// A pane button for a story demo: its label can change between a few
-// phrasings without the button changing width (every phrasing sits in the
-// same grid cell; the one showing crossfades in), and it shows its key as
-// keycaps. The key itself is bound by whoever owns it (the page's keys, or
-// the demo while its section is active), so it is never bound twice.
+// A story demo's one button: porchlight, because it is the one thing to do
+// in that drawing (BRAND.md, "Porchlight"). Its label can change between a
+// few phrasings without the button changing width (every phrasing sits in
+// the same grid cell; the one showing crossfades in), and it shows its key
+// as keycaps. The key itself is bound by whoever owns it (the page's keys,
+// or the demo while its section is active), so it is never bound twice.
 export function KeyButton({
   labels,
   showing = 0,
@@ -22,7 +23,15 @@ export function KeyButton({
   className?: string;
 }) {
   return (
-    <Button kind="pane" onClick={onClick} aria-keyshortcuts={keys} className={className}>
+    // A finger gets the full 44px; the keycaps stay off a touch screen,
+    // where no key can be pressed (a phone held sideways is wide enough to
+    // pass the sm test).
+    <Button
+      kind="porch"
+      onClick={onClick}
+      aria-keyshortcuts={keys}
+      className={`pointer-coarse:h-11 pointer-coarse:px-4 pointer-coarse:text-[15px] ${className}`}
+    >
       <span className="inline-flex items-center">
         <span className="grid text-left">
           {labels.map((label, i) => (
@@ -37,8 +46,8 @@ export function KeyButton({
           ))}
         </span>
         {keys && (
-          <span aria-hidden className="-mr-1 ml-2.5 hidden sm:inline-flex">
-            <Keys keys={keys} />
+          <span aria-hidden className="-mr-1 ml-2.5 hidden sm:inline-flex pointer-coarse:hidden">
+            <Keys keys={keys} tone="porch" />
           </span>
         )}
       </span>

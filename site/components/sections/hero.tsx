@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { Legend } from "@/components/hero/legend";
+import { Handoff } from "@/components/install/handoff";
 import "@/components/hero/hero.css";
 import { WindowDemo } from "@/components/window-demo";
 import { Arrow } from "@/components/ui/arrow";
@@ -56,7 +57,12 @@ export function Hero() {
             reboot or crash, and every tab comes back to its exact session. Nothing to import, nothing
             installed into your agents.
           </p>
-          <div className="kh-in" style={{ "--d": "460ms" } as React.CSSProperties}>
+          {/* A phone can't install a desktop app, so it gets a way to send
+              itself the link instead of a command it can't run. */}
+          <div className="kh-in hidden pointer-coarse:block" style={{ "--d": "460ms" } as React.CSSProperties}>
+            <Handoff />
+          </div>
+          <div className="kh-in pointer-coarse:hidden" style={{ "--d": "460ms" } as React.CSSProperties}>
             <CopyCommand command={INSTALL} wrap label="copy the install command" className="max-sm:text-[12px]" />
             <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4">
               <p className="t-small text-smoke">Linux today. macOS and Windows are in testing.</p>

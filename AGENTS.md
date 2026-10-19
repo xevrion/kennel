@@ -40,6 +40,7 @@ desktop/             the desktop app (GPUI), where new features go
     demo.rs          KENNEL_DEMO steps for headless testing (debug builds)
   packaging/         install.sh, release.sh (.tar.xz, .deb, .rpm), AUR, AppStream
     windows/build.sh the Windows test build, cross-compiled on Linux
+    macos/build.sh   the Mac test build (kennel.app), run on a Mac; TESTING.md says how
   build.rs           the Windows icon and version info; nothing elsewhere
 site/                the website (Next.js, bun): `bun dev` there; it copies the app's
                      colors, status marks and icons, so change both together

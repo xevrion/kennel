@@ -100,12 +100,16 @@ Night on porchlight (text on a porchlight button) is 9.7 : 1.
 
 1. **Porchlight means "this one needs you", and nothing else.** On the
    page that is: the waiting mark, the one primary button (get kennel),
+   each demo's one button (the thing to do in that drawing: "pull the
+   plug", "put idle tabs to sleep", "jump to the one waiting longest"),
    the focus ring, the text selection, the copy check, the install
    section's mark, the porch dot, and the light it casts (`.porch-glow`)
    under something that waits. Never a decorative wash, gradient, border
    color, icon tint or hover color for things that don't need you.
-2. **One porchlight thing per screen**, plus the focus ring. If two
-   things on screen are porchlight, one of them is wrong.
+2. **One porchlight action per screen**, besides the nav's get kennel
+   and the focus ring: a demo's button, or the install section. A drawing
+   may also show its waiting mark. If two actions on screen are
+   porchlight, one of them is wrong.
 3. **Lamplight is not white text.** It is the color of a lit pane and the
    working spinner. Text is chalk.
 4. **Pilot and flare live inside drawings of the app**, where they mean
@@ -196,6 +200,10 @@ night. Lights come on where you are and go out on their own.
 - Demos can talk to it (`lib/wall.ts`): wake a ring from a point, a burst
   of lights, or put the whole wall to sleep (the sleep demo does).
 - It drifts at a third of the scroll speed, so it sits behind the page.
+- With a mouse it has a little depth: it leans up to 6 px away from the
+  pointer on a soft spring and settles; the lit panes lead the outlines
+  by a pixel or two while it moves and land back on them. Not on touch
+  screens, not under reduced motion.
 - When the last light is out, it stops drawing. Nothing ticks at rest.
 
 ### The frame
@@ -308,13 +316,20 @@ kill -9 loses nothing."
 - **Press**: everything pressable scales to 0.97 in 120 ms.
 - **Buttons**: porch (the one action), pane (everything else), quiet
   (text). A button that has a key shows its keycap inside and answers to
-  it.
+  it. A porch button presses down 1 px into its lip as it scales.
+- **Drawings say they can be touched**: a pencilled note with a drawn
+  arrow beside the part you can touch ("drag me", "tap a window", "hover
+  me"), gone once you have touched it, and one small nudge the first time
+  the drawing is in view (the plug tugs at its socket, a dark window
+  flickers on and off, the folded cards part). Once per visit, never
+  looping, never under reduced motion.
 - **Keys work**: if the page shows a key, pressing it does the thing.
 - **Hover** only where there is a pointer; nothing is hover-only.
 
 ## Don'ts
 
-- Amber as decoration, more than one porchlight thing on screen.
+- Amber as decoration, more than one porchlight action on screen (the
+  nav's get kennel aside).
 - Lavender, purple, blue links, or any terminal-theme palette on the page.
 - Gradient text, glowing buttons, glass cards, aurora blobs, spotlight
   cones, dot grids with radial masks, starfields, ASCII or dither effects.

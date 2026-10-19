@@ -20,6 +20,7 @@ export function Arrow({ dir = "right", className = "size-4" }: { dir?: Dir; clas
       strokeLinecap="round"
       strokeLinejoin="round"
       className={`flex-none ${className}`}
+      data-dir={dir}
       aria-hidden
     >
       <path d={PATHS[dir]} />

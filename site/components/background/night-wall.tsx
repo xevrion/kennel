@@ -14,6 +14,14 @@ import { WALL_EVENT, type WallEvent } from "@/lib/wall";
 // The outlines are a CSS pattern (free to draw); only lit panes go on the
 // canvas. The wall drifts at a third of the scroll speed, so it sits behind
 // the page.
+//
+// With a mouse it also has a little depth: the wall leans a few pixels
+// away from the pointer, on a soft spring with no bounce, so it glides and
+// settles, and the loop stops once it has. The lit panes are the nearer
+// layer: they lead the outlines by a pixel or two while the wall moves and
+// land back exactly on them when it stops. At rest both sit on whole device
+// pixels, so every 1 px outline stays sharp. Not on a touch screen, and not
+// under reduced motion.
 
 const PANE_W = 12;
 const PANE_H = 9;
@@ -22,6 +30,11 @@ const PITCH_Y = 17;
 const RADIUS = 2;
 const PARALLAX = 0.35;
 const COLUMN = 1200; // the content column; the wall is brightest outside it
+const SWAY_X = 6; // px the wall leans, at the far edge of the screen
+const SWAY_Y = 4;
+const SWAY_W = (2 * Math.PI) / 0.85; // the spring: critically damped, about 0.85 s to settle
+const LEAD = 0.08; // s of the wall's speed the lit panes run ahead by
+const PAD = 12; // px of canvas past each edge, so the lead never shows an edge
 
 // A light, keyed by its pane on the wall.
 type Light = {
@@ -44,6 +57,15 @@ const OUTLINE = (alpha: number) =>
 const GRAIN = `url("data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(#n)'/></svg>`,
 )}")`;
+
+// One pane of pattern past each side and above, three below (the drift
+// moves up to a pane up, the lean a few pixels either way).
+const BLEED: React.CSSProperties = {
+  left: -PITCH_X,
+  right: -PITCH_X,
+  top: -PITCH_Y,
+  height: `calc(100% + ${4 * PITCH_Y}px)`,
+};
 
 export function NightWall() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -72,6 +94,13 @@ export function NightWall() {
     let running = false;
     let last = 0;
     let lastPointer = 0;
+    // The lean: where it is, how fast it moves, where it is going (px).
+    const sway = { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, moving: false };
+    // What the canvas is shifted by now (the lean plus the lit panes' lead),
+    // so a light lit under the pointer lands on the pane under it.
+    let litX = 0;
+    let litY = 0;
+    let painted = false;
     const lights = new Map<number, Light>();
     const rings: Ring[] = [];
 
@@ -83,10 +112,11 @@ export function NightWall() {
       W = document.documentElement.clientWidth;
       H = window.innerHeight;
       dpr = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = Math.round(W * dpr);
-      canvas.height = Math.round(H * dpr);
-      canvas.style.width = `${W}px`;
-      canvas.style.height = `${H}px`;
+      canvas.width = Math.round((W + 2 * PAD) * dpr);
+      canvas.height = Math.round((H + 2 * PAD) * dpr);
+      canvas.style.width = `${W + 2 * PAD}px`;
+      canvas.style.height = `${H + 2 * PAD}px`;
+      painted = true;
       // Columns line up with the middle of the page.
       // Whole pixels, so 1 px outlines stay sharp.
       x0 = Math.round((((W / 2 - PANE_W / 2) % PITCH_X) + PITCH_X) % PITCH_X);
@@ -141,6 +171,18 @@ export function NightWall() {
       const dt = Math.min(64, t - last);
       last = t;
 
+      if (sway.moving) {
+        stepSway(dt / 1000);
+        place();
+      }
+
+      // Nothing lit and nothing left on the canvas: only the lean moves.
+      if (!lights.size && !rings.length && !painted) {
+        if (sway.moving) raf = requestAnimationFrame(frame);
+        else running = false;
+        return;
+      }
+
       for (const [k, l] of lights) {
         if (l.delay > 0) {
           l.delay -= dt;
@@ -158,8 +200,11 @@ export function NightWall() {
         }
       }
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
+      // The canvas reaches PAD past every edge; draw in the page's own
+      // coordinates.
+      ctx.setTransform(dpr, 0, 0, dpr, PAD * dpr, PAD * dpr);
+      ctx.clearRect(-PAD, -PAD, W + 2 * PAD, H + 2 * PAD);
+      painted = lights.size > 0 || rings.length > 0;
 
       // Rings are drawn fresh each frame as a band of porchlight panes
       // (tint falls off with distance from the ring's edge), so they read
@@ -231,10 +276,61 @@ export function NightWall() {
         }
       }
 
-      if (lights.size || rings.length) {
+      if (lights.size || rings.length || sway.moving) {
         raf = requestAnimationFrame(frame);
       } else {
         running = false;
+      }
+    }
+
+    // One step of the lean's spring on each axis: critically damped, solved
+    // exactly, so any frame length is stable and it never overshoots.
+    function stepSway(dt: number) {
+      const e = Math.exp(-SWAY_W * dt);
+      const dx = sway.x - sway.tx;
+      const cx = sway.vx + SWAY_W * dx;
+      sway.x = sway.tx + (dx + cx * dt) * e;
+      sway.vx = (sway.vx - SWAY_W * cx * dt) * e;
+      const dy = sway.y - sway.ty;
+      const cy = sway.vy + SWAY_W * dy;
+      sway.y = sway.ty + (dy + cy * dt) * e;
+      sway.vy = (sway.vy - SWAY_W * cy * dt) * e;
+      const near =
+        Math.abs(sway.x - sway.tx) < 0.02 &&
+        Math.abs(sway.y - sway.ty) < 0.02 &&
+        Math.abs(sway.vx) < 0.05 &&
+        Math.abs(sway.vy) < 0.05;
+      if (near) {
+        sway.x = sway.tx;
+        sway.y = sway.ty;
+        sway.vx = 0;
+        sway.vy = 0;
+        sway.moving = false;
+      }
+    }
+
+    // The wall's transforms: the scroll drift (whole pixels) plus the lean.
+    // While it moves the lean is fractional, for a smooth glide; at rest it
+    // lands on a whole device pixel, and the lit panes on the outlines.
+    function place() {
+      const px = window.devicePixelRatio || 1;
+      const snap = (v: number) => (sway.moving ? v : Math.round(v * px) / px);
+      const gx = snap(sway.x);
+      const gy = snap(sway.y);
+      const t = `translate3d(${gx}px, ${gy - (off % PITCH_Y)}px, 0)`;
+      grid.style.transform = t;
+      hero.style.transform = t;
+      litX = sway.moving ? sway.x + sway.vx * LEAD : gx;
+      litY = sway.moving ? sway.y + sway.vy * LEAD : gy;
+      canvas.style.transform = `translate3d(${litX - PAD}px, ${litY - PAD}px, 0)`;
+    }
+
+    function leanTo(x: number, y: number) {
+      sway.tx = -((x / W) * 2 - 1) * SWAY_X;
+      sway.ty = -((y / H) * 2 - 1) * SWAY_Y;
+      if (Math.abs(sway.tx - sway.x) > 0.01 || Math.abs(sway.ty - sway.y) > 0.01 || sway.vx || sway.vy) {
+        sway.moving = true;
+        kick();
       }
     }
 
@@ -251,8 +347,7 @@ export function NightWall() {
       lastY = y;
       // Whole pixels too: a fractional drift blurs every outline.
       off = Math.round(y * parallax);
-      grid.style.transform = `translate3d(0, ${-(off % PITCH_Y)}px, 0)`;
-      hero.style.transform = grid.style.transform;
+      place();
       heroFactor = Math.max(0, 1 - y / (H * 0.8));
       hero.style.opacity = String(heroFactor);
       if (silent) return kick();
@@ -276,6 +371,7 @@ export function NightWall() {
 
     function onPointerMove(e: PointerEvent) {
       if (e.pointerType !== "mouse") return;
+      leanTo(e.clientX, e.clientY);
       const now = performance.now();
       if (now - lastPointer < 45) return;
       lastPointer = now;
@@ -283,7 +379,7 @@ export function NightWall() {
       for (let i = 0; i < n; i++) {
         const ang = Math.random() * Math.PI * 2;
         const d = Math.random() * 64;
-        light(e.clientX + Math.cos(ang) * d, e.clientY + Math.sin(ang) * d, {
+        light(e.clientX - litX + Math.cos(ang) * d, e.clientY - litY + Math.sin(ang) * d, {
           peak: 0.45 + Math.random() * 0.4,
           hold: 150 + Math.random() * 450,
           decay: 1100 + Math.random() * 700,
@@ -313,13 +409,19 @@ export function NightWall() {
 
     function onPointerDown(e: PointerEvent) {
       if (e.button !== 0) return;
-      wake(e.clientX, e.clientY);
+      // From the pane under the pointer, wherever the lean has the wall.
+      wake(e.clientX - litX, e.clientY - litY);
+    }
+
+    // The pointer left the window: the wall comes back to the middle.
+    function onPointerOut(e: PointerEvent) {
+      if (e.pointerType === "mouse" && !e.relatedTarget) leanTo(W / 2, H / 2);
     }
 
     function onWall(e: Event) {
       const ev = (e as CustomEvent<WallEvent>).detail;
-      if (ev.type === "wake") wake(ev.x, ev.y);
-      else if (ev.type === "burst") burst(ev.x, ev.y, ev.count);
+      if (ev.type === "wake") wake(ev.x - litX, ev.y - litY);
+      else if (ev.type === "burst") burst(ev.x - litX, ev.y - litY, ev.count);
       else if (ev.type === "sleep") {
         quietUntil = performance.now() + 2600;
         rings.length = 0;
@@ -357,7 +459,10 @@ export function NightWall() {
     const scroll = () => onScroll();
     window.addEventListener("scroll", scroll, { passive: true });
     window.addEventListener("resize", layout);
-    if (finePointer && !reduce) window.addEventListener("pointermove", onPointerMove, { passive: true });
+    if (finePointer && !reduce) {
+      window.addEventListener("pointermove", onPointerMove, { passive: true });
+      document.addEventListener("pointerout", onPointerOut, { passive: true });
+    }
     window.addEventListener("pointerdown", onPointerDown, { passive: true });
     window.addEventListener(WALL_EVENT, onWall);
     document.addEventListener("visibilitychange", onVisibility);
@@ -367,6 +472,7 @@ export function NightWall() {
       window.removeEventListener("scroll", scroll);
       window.removeEventListener("resize", layout);
       window.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("pointerout", onPointerOut);
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener(WALL_EVENT, onWall);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -379,23 +485,26 @@ export function NightWall() {
       className="pointer-events-none fixed inset-0 -z-10 overflow-hidden transition-opacity duration-[1200ms] ease-(--ease-wake)"
       style={{ opacity: shown ? 1 : 0 }}
     >
-      {/* Asleep panes in the gutters. */}
+      {/* Asleep panes in the gutters. Both pattern layers reach a whole pane
+          past every edge (so the pattern still lines up), which leaves room
+          for the scroll drift and the lean without showing an edge. */}
       <div
         ref={gridRef}
-        className="night-wall-gutters absolute inset-x-0 top-0"
-        style={{ height: `calc(100% + ${PITCH_Y}px)`, backgroundImage: OUTLINE(0.06) }}
+        className="night-wall-gutters absolute will-change-transform"
+        style={{ ...BLEED, backgroundImage: OUTLINE(0.06) }}
       />
       {/* Asleep panes across the hero, fading out as you scroll past it. */}
       <div
         ref={heroRef}
-        className="absolute inset-x-0 top-0"
+        className="absolute will-change-transform"
         style={{
-          height: `calc(100% + ${PITCH_Y}px)`,
+          ...BLEED,
           backgroundImage: OUTLINE(0.045),
-          maskImage: "linear-gradient(to bottom, black 0%, black 30%, transparent 72%)",
+          // 30% and 72% of the screen, measured in this taller box.
+          maskImage: "linear-gradient(to bottom, black 0%, black 30%, transparent calc(72% - 20px))",
         }}
       />
-      <canvas ref={canvasRef} className="absolute top-0 left-0" />
+      <canvas ref={canvasRef} className="absolute top-0 left-0 will-change-transform" />
       <div className="absolute inset-0 opacity-[0.035]" style={{ backgroundImage: GRAIN, backgroundSize: "180px" }} />
     </div>
   );

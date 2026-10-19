@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { Key, Keys } from "@/components/ui/keys";
+import { getActiveSection } from "@/lib/active-section";
 import "./page-keys.css";
 
 // The page answers to kennel's own keys, as the app would, and alt+/ shows
@@ -25,6 +26,61 @@ const APP: { keys: string; what: string }[] = [
   { keys: "ctrl+shift+t", what: "bring back the tab you closed" },
 ];
 
+// The keys the page answers to. While one is held, every keycap on the page
+// that shows it goes down with it (data-down, page-keys.css), so the key
+// you press and the key you read are visibly the same one. It is feedback
+// only: the action has already run on keydown. `p` counts only while the
+// restart demo is the active section, the only place it works. Keycaps
+// inside drawings of the app (.window) are left alone: they describe the
+// app, and the hero's window lights its own.
+const ANSWERS = new Set(["alt+g", "alt+u", "alt+shift+z", "alt+/", "d", "p"]);
+
+function comboOf(e: KeyboardEvent): string | null {
+  const main = e.code === "Slash" ? "/" : /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : null;
+  if (!main || e.metaKey || e.ctrlKey) return null;
+  const combo = [e.altKey && "alt", e.shiftKey && "shift", main].filter(Boolean).join("+");
+  if (!ANSWERS.has(combo)) return null;
+  if (combo === "p" && getActiveSection() !== "restart") return null;
+  // A plain letter typed into a field is typing, not a key (use-hotkey.ts).
+  const t = e.target as HTMLElement | null;
+  const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  if (typing && !e.altKey) return null;
+  return combo;
+}
+
+function useKeycapsAnswer() {
+  useEffect(() => {
+    let down: Element[] = [];
+    const release = () => {
+      down.forEach((el) => el.removeAttribute("data-down"));
+      down = [];
+    };
+    const onDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      const combo = comboOf(e);
+      if (!combo) return;
+      release();
+      // `data-keys` from <Keys>; its aria-label carries the same combo.
+      down = [...document.querySelectorAll(`[data-keys="${combo}"], [aria-label="${combo}"]`)].filter(
+        (el) => el.querySelector("kbd") && !el.closest(".window"),
+      );
+      down.forEach((el) => el.setAttribute("data-down", ""));
+    };
+    const onVisibility = () => document.hidden && release();
+    window.addEventListener("keydown", onDown);
+    window.addEventListener("keyup", release);
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      release();
+      window.removeEventListener("keydown", onDown);
+      window.removeEventListener("keyup", release);
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+}
+
 function jump(el: Element | null, block: ScrollLogicalPosition = "start") {
   el?.scrollIntoView({ behavior: "instant", block });
 }
@@ -45,6 +101,7 @@ export function PageKeys() {
   const panel = useRef<HTMLDivElement>(null);
 
   const close = () => sheet.current?.open && sheet.current.close();
+  useKeycapsAnswer();
 
   const run = (act: Act, taken = false) => {
     if (act === "sheet") {

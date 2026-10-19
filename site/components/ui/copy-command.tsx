@@ -57,7 +57,8 @@ export function CopyCommand({
         type="button"
         onClick={copy}
         aria-label={copied ? "copied" : label}
-        className="press relative size-9 flex-none rounded-(--radius-control) text-ash hover:bg-pane hover:text-chalk"
+        // The ::before grows the hit area to 44px without moving anything.
+        className="press relative size-9 flex-none rounded-(--radius-control) text-ash before:absolute before:-inset-1 before:content-[''] hover:bg-pane hover:text-chalk"
       >
         <svg
           viewBox="0 0 16 16"

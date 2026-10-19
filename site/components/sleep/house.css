@@ -53,14 +53,58 @@
   -webkit-tap-highlight-color: transparent;
   transition:
     transform var(--dur-press) var(--ease-ui),
+    translate var(--dur-hover) var(--ease-ui),
     box-shadow var(--dur-hover) ease;
 }
 .house-win:active {
   transform: scale(0.97);
 }
+/* A finger needs more than the pane: the touch area reaches into the gaps
+   around it, 7px each side and 8px above and below, which stays clear of
+   its neighbours' down to the 360px phone (gaps of 14 x 17px there). */
+.house-win::before {
+  content: "";
+  position: absolute;
+  inset: -8px -7px;
+}
+/* Under the pointer a window rises a pixel and a half, ready to be
+   pressed; a dark one also catches a little lamplight at its edge, the
+   light it would have on. */
 @media (hover: hover) and (pointer: fine) {
+  .house-win:hover {
+    translate: 0 -1.5px;
+  }
   .house-win[data-light="asleep"]:hover {
-    box-shadow: inset 0 0 0 1.5px rgb(237 236 231 / 0.22);
+    box-shadow:
+      inset 0 0 0 1.5px rgb(237 236 231 / 0.26),
+      0 0 14px rgb(246 241 228 / 0.08);
+  }
+}
+
+/* The first time the house is well in view, one dark window's light
+   flickers on, holds, and goes out again, so you see the windows are
+   switches (night-demo.tsx; once per visit, never under reduced motion). */
+.house-win[data-flick="true"] :is(.house-lit, .house-bloom) {
+  animation: house-flick 1500ms var(--ease-sleep) both;
+}
+@keyframes house-flick {
+  0% {
+    opacity: 0;
+  }
+  7% {
+    opacity: 0.85;
+    animation-timing-function: var(--ease-ui);
+  }
+  12% {
+    opacity: 0.3;
+    animation-timing-function: var(--ease-wake);
+  }
+  20%,
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
   }
 }
 
@@ -172,6 +216,70 @@
   opacity: 1;
   transform: translate(-50%, 0);
 }
+/* The outer columns hang their chip from the window's outer edge, so a
+   long one ("asleep · memory back") never runs off the house. */
+.house-win:nth-child(4n + 1) .house-name {
+  left: 0;
+  transform: translate(0, -3px);
+}
+.house-win:nth-child(4n) .house-name {
+  left: auto;
+  right: 0;
+  transform: translate(0, -3px);
+}
+@media (hover: hover) and (pointer: fine) {
+  .house-win:nth-child(4n + 1):hover .house-name,
+  .house-win:nth-child(4n):hover .house-name {
+    transform: translate(0, 0);
+  }
+}
+.house-win:nth-child(4n + 1):is(:focus-visible, [data-note="true"]) .house-name,
+.house-win:nth-child(4n):is(:focus-visible, [data-note="true"]) .house-name {
+  transform: translate(0, 0);
+}
+
+/* ---------- without a hover: one readout line under the house ---------- */
+
+/* A chip under a window would cover the row below and, on a phone, run
+   off the edge; a finger has no hover to show names anyway. So there the
+   chips stay hidden and the window you tap says its name and what it did
+   on this line, which keeps its height whether it shows anything or not. */
+.house-readout {
+  display: none;
+  height: 20px;
+  margin-top: 16px;
+  align-items: center;
+  justify-content: center;
+  color: var(--ash);
+  white-space: nowrap;
+}
+.house-readout-line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* Words arrive like a pane title (3px up, fast) and go out slowly. */
+  transition:
+    opacity var(--dur-wake) var(--ease-wake),
+    translate var(--dur-wake) var(--ease-wake);
+}
+.house-readout-line[data-on="false"] {
+  opacity: 0;
+  transition: opacity 600ms var(--ease-sleep);
+}
+@starting-style {
+  .house-readout-line {
+    opacity: 0;
+    translate: 0 3px;
+  }
+}
+@media (hover: none) {
+  .house-name {
+    display: none;
+  }
+  .house-readout {
+    display: flex;
+  }
+}
 
 /* ---------- reduced motion: lights crossfade, nothing travels ---------- */
 
@@ -188,5 +296,14 @@
   .house-name,
   .house-win:focus-visible .house-name {
     transform: translate(-50%, 0);
+  }
+  .house-win:nth-child(4n + 1) .house-name,
+  .house-win:nth-child(4n) .house-name {
+    transform: none;
+  }
+  @starting-style {
+    .house-readout-line {
+      translate: none;
+    }
   }
 }

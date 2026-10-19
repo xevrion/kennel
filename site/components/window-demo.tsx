@@ -102,7 +102,7 @@ export function WindowDemo() {
     [state.extra],
   );
 
-  // ---------- fit: full width, scaled from a fixed design, or sidebar only ----------
+  // ---------- fit: full width, scaled from a fixed design, or stacked on a phone ----------
 
   useLayoutEffect(() => {
     const el = outer.current;
@@ -275,16 +275,16 @@ export function WindowDemo() {
     // 6. An idle tab falls asleep and gives its memory back.
     at(7000, () => sleep(notes.id, notes.mb));
     // 7. alt+g: the picker slides over the pane and finds "auth".
-    at(8100, () => setState((s) => ({ ...s, keysLit: true })));
+    // (A phone's window has no footer to light and no room for the picker,
+    // so its loop ends sooner, on the woken tab.)
     if (!narrow) {
+      at(8100, () => setState((s) => ({ ...s, keysLit: true })));
       at(8220, () => setPicker({ open: true, q: "", hi: 0, user: false }));
       "auth".split("").forEach((_, i) => at(8500 + i * 90, () => setPicker({ q: "auth".slice(0, i + 1), hi: 0 })));
       at(9050, () => setPicker({ hi: 1 }));
       at(9900, () => setState((s) => ({ ...s, keysLit: false, picker: { ...s.picker, open: false } })));
-    } else {
-      at(9000, () => setState((s) => ({ ...s, keysLit: false })));
     }
-    at(11000, () => restartRef.current());
+    at(narrow ? 10000 : 11000, () => restartRef.current());
   }, [click, hidePointer, patch, pointAt, select, setPicker, showPointer, sleep, stream, wake]);
 
   // Start over: fade the window's contents out, reset, fade in, play.
@@ -539,32 +539,51 @@ export function WindowDemo() {
         <span className="ml-auto font-term text-[11px] tabular-nums text-app-muted">
           {awake}/{defs.length}
         </span>
-        <FolderPlus className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
-        <Plus className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
-        <PanelLeft className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
+        {!narrow && (
+          <>
+            <FolderPlus className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
+            <Plus className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
+            <PanelLeft className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
+          </>
+        )}
       </div>
       <nav className="flex-1 overflow-hidden px-2 pb-2">{rowsEl}</nav>
-      <div className="flex-none space-y-px border-t border-app-line p-2">
-        <Foot icon={<Plus className="size-3.5" strokeWidth={1.5} />} label="new tab" keys="alt+n" />
-        <Foot
-          icon={<Search className="size-3.5" strokeWidth={1.5} />}
-          label="open a session"
-          keys="alt+g"
-          lit={state.keysLit}
-          onClick={narrow ? undefined : () => openPicker()}
-        />
-        <Foot icon={<Settings className="size-3.5" strokeWidth={1.5} />} label="settings" keys="ctrl+," />
-      </div>
+      {/* The footer's rows are keys; a phone has none, and the room goes to
+          the pane instead. */}
+      {!narrow && (
+        <div className="flex-none space-y-px border-t border-app-line p-2">
+          <Foot icon={<Plus className="size-3.5" strokeWidth={1.5} />} label="new tab" keys="alt+n" />
+          <Foot
+            icon={<Search className="size-3.5" strokeWidth={1.5} />}
+            label="open a session"
+            keys="alt+g"
+            lit={state.keysLit}
+            onClick={() => openPicker()}
+          />
+          <Foot icon={<Settings className="size-3.5" strokeWidth={1.5} />} label="settings" keys="ctrl+," />
+        </div>
+      )}
     </aside>
   );
 
-  const paneEl = !narrow && (
-    <section ref={pane} className="relative flex min-w-0 flex-1 flex-col" aria-label={`${active.name}, the open tab`}>
-      <header className="flex h-11 flex-none items-center gap-3 border-b border-app-line pr-3 pl-4 text-[12.5px]">
+  // On a phone the pane sits under the sidebar at a fixed height, so the
+  // window never changes size as tabs wake, work and sleep, and the resume
+  // line a woken tab prints (the whole point) is right under your thumb.
+  const paneEl = (
+    <section
+      ref={pane}
+      className={`relative flex min-w-0 flex-col ${narrow ? "h-[232px] flex-none border-t border-app-line" : "flex-1"}`}
+      aria-label={`${active.name}, the open tab`}
+    >
+      <header
+        className={`flex flex-none items-center gap-3 border-b border-app-line pr-3 pl-4 text-[12.5px] ${narrow ? "h-10" : "h-11"}`}
+      >
         {/* Keyed by tab, so the title cross-fades with the pane below it. */}
         <span key={active.id} className={`${reduce ? css.fadeIn : css.swap} flex min-w-0 items-center gap-2.5`}>
           <span className="truncate font-sans text-[13px] font-semibold tracking-[-0.01em] text-app-fg">{active.name}</span>
-          <span className="truncate font-term text-[11.5px] text-app-muted">{active.path}</span>
+          <span className={`truncate font-term text-[11.5px] text-app-muted ${narrow ? "max-[379px]:hidden" : ""}`}>
+            {active.path}
+          </span>
           <span className="flex flex-none items-center gap-1.5 font-sans text-app-muted">
             <Mark status={ast.status} />
             {statusLabel[ast.status]}
@@ -573,10 +592,12 @@ export function WindowDemo() {
             <span className="flex-none font-term text-[11.5px] tabular-nums text-app-muted">· {ast.mb} MB</span>
           )}
         </span>
-        <span aria-hidden className="ml-auto flex flex-none items-center gap-3 text-app-muted">
-          <Columns2 className="size-3.5" strokeWidth={1.5} />
-          <Ellipsis className="size-3.5" strokeWidth={1.5} />
-        </span>
+        {!narrow && (
+          <span aria-hidden className="ml-auto flex flex-none items-center gap-3 text-app-muted">
+            <Columns2 className="size-3.5" strokeWidth={1.5} />
+            <Ellipsis className="size-3.5" strokeWidth={1.5} />
+          </span>
+        )}
       </header>
       {ast.status === "asleep" ? (
         <AsleepPane key={`zz-${active.id}`} def={active} />
@@ -588,20 +609,26 @@ export function WindowDemo() {
           live={on}
           fresh={ast.resumed && ast.shown === 0}
           reduce={reduce}
+          compact={narrow}
         />
       )}
-      <div aria-hidden data-open={state.picker.open} className={`${css.scrim} absolute inset-0 z-[9]`} />
-      <Picker
-        open={state.picker.open}
-        q={state.picker.q}
-        hi={state.picker.hi}
-        user={state.picker.user}
-        inputRef={input}
-        onQuery={(q) => setPicker({ q, hi: 0 })}
-        onKey={onPickerKey}
-        onPick={pick}
-        onBlur={() => state.picker.user && closePicker(false)}
-      />
+      {!narrow && (
+        <>
+          <div aria-hidden data-open={state.picker.open} className={`${css.scrim} absolute inset-0 z-[9]`} />
+          <Picker
+            open={state.picker.open}
+            q={state.picker.q}
+            hi={state.picker.hi}
+            user={state.picker.user}
+            inputRef={input}
+            onQuery={(q) => setPicker({ q, hi: 0 })}
+            onKey={onPickerKey}
+            onPick={pick}
+            onBlur={() => state.picker.user && closePicker(false)}
+            onHi={(hi) => setPicker({ hi })}
+          />
+        </>
+      )}
     </section>
   );
 
@@ -648,7 +675,7 @@ export function WindowDemo() {
             <AppWindow>
               <div
                 data-dip={dip}
-                className={`${css.content} flex ${narrow ? "" : "h-[560px]"}`}
+                className={`${css.content} flex ${narrow ? "flex-col" : "h-[560px]"}`}
               >
                 {sidebar}
                 {paneEl}
