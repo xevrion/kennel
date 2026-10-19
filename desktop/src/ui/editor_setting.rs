@@ -65,7 +65,7 @@ impl Workspace {
                     div()
                         .typ(Type::Small)
                         .text_color(t.text_muted)
-                        .child("unclosed quote, so not used yet"),
+                        .child("Unclosed quote, so not used yet"),
                 )
             })
             .into_any_element()
@@ -73,7 +73,7 @@ impl Workspace {
 
     fn new_editor_field(&self, window: &mut Window, cx: &mut Context<Workspace>) -> EditorField {
         let placeholder =
-            open_file::detected().unwrap_or_else(|| "none found. try zed {file}:{line}".into());
+            open_file::detected().unwrap_or_else(|| "None found. Try zed {file}:{line}".into());
         let value = self.prefs.editor.clone();
         let input = cx.new(|cx| {
             InputState::new(window, cx)

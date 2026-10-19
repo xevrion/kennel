@@ -208,13 +208,13 @@ pub fn ago(time: Duration) -> String {
     }
 }
 
-// The row's timer: "waiting 12m" for an agent waiting on you, "4m" for one
+// The row's timer: "Waiting 12m" for an agent waiting on you, "4m" for one
 // at work. Nothing for a turn under a minute old, which the spinner covers,
-// and a plain "waiting" until the first minute is up.
+// and a plain "Waiting" until the first minute is up.
 pub fn timer(activity: Activity, elapsed: Duration) -> Option<String> {
     match activity {
-        Activity::Blocked if elapsed < MINUTE => Some("waiting".into()),
-        Activity::Blocked => Some(format!("waiting {}", ago(elapsed))),
+        Activity::Blocked if elapsed < MINUTE => Some("Waiting".into()),
+        Activity::Blocked => Some(format!("Waiting {}", ago(elapsed))),
         Activity::Working if elapsed >= MINUTE => Some(ago(elapsed)),
         _ => None,
     }
@@ -271,11 +271,11 @@ mod tests {
     fn timers_say_waiting_or_how_long_it_works() {
         assert_eq!(
             timer(Activity::Blocked, secs(5)).as_deref(),
-            Some("waiting")
+            Some("Waiting")
         );
         assert_eq!(
             timer(Activity::Blocked, secs(12 * 60)).as_deref(),
-            Some("waiting 12m")
+            Some("Waiting 12m")
         );
         assert_eq!(timer(Activity::Working, secs(30)), None);
         assert_eq!(

@@ -48,7 +48,7 @@ pub fn parse_env(text: &str) -> Result<BTreeMap<String, String>, String> {
         let parsed = line.split_once('=').filter(|(key, _)| is_key(key.trim()));
         let Some((key, value)) = parsed else {
             return Err(format!(
-                "line {}: write KEY=VALUE, like CODEX_HOME=~/.codex-work",
+                "Line {}: write KEY=VALUE, like CODEX_HOME=~/.codex-work",
                 i + 1
             ));
         };
@@ -223,7 +223,7 @@ mod tests {
         assert!(
             parse_env("ok=1\nnot a var")
                 .unwrap_err()
-                .starts_with("line 2:")
+                .starts_with("Line 2:")
         );
         assert!(parse_env("1X=y").is_err());
         assert!(parse_env("=y").is_err());

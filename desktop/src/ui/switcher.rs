@@ -46,7 +46,7 @@ pub struct Switcher {
 
 impl Switcher {
     pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Switcher {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("go to a tab or folder"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Go to a tab or folder"));
         let changes = cx.subscribe(&query, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.refilter_switcher(cx);
@@ -175,17 +175,17 @@ impl Workspace {
         } else if self.kennel.tabs.is_empty() {
             let empty = empty_state(
                 IconName::Plus.path(),
-                "no tabs yet",
-                "open one to jump between them",
+                "No tabs yet",
+                "Open one to jump between them",
                 &t,
             )
             .children(
-                action_hint("new-tab", "new tab", &t).map(|hint| div().mt(px(S12)).child(hint)),
+                action_hint("new-tab", "New tab", &t).map(|hint| div().mt(px(S12)).child(hint)),
             );
             palette_empty(empty, &t)
         } else {
-            let title = format!("nothing matches “{query}”");
-            let line = "names, folders and paths are searched";
+            let title = format!("Nothing matches “{query}”");
+            let line = "Names, folders and paths are searched";
             palette_empty(empty_state(IconName::Search.path(), title, line, &t), &t)
         };
         // "3 tabs · 1 folder", of the rows listed.
@@ -223,20 +223,20 @@ impl Workspace {
                 .typ(Type::Small)
                 .text_color(t.text_muted)
                 .child(keycap(&key, &t))
-                .child("needs you")
+                .child("Needs you")
                 .child(badge(needing.to_string(), Tone::Warn, &t))
         });
         let enter = switcher
             .matches
             .get(switcher.selected)
             .map(|row| match row {
-                Row::Tab(_) => "go to tab",
-                Row::Folder(_) => "open folder",
+                Row::Tab(_) => "Go to tab",
+                Row::Folder(_) => "Open folder",
             });
         let hints = needs_you
             .into_iter()
             .chain(enter.map(|label| hint("enter", label, &t)))
-            .chain([hint("esc", "close", &t)])
+            .chain([hint("esc", "Close", &t)])
             .map(IntoElement::into_any_element);
         let footer = palette_footer(tally, hints, &t);
         div()
@@ -329,7 +329,7 @@ impl Workspace {
                 .flex_none()
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child("current")
+                .child("Current")
         });
         let marks = join(
             look.words

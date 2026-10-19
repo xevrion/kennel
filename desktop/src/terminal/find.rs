@@ -84,7 +84,7 @@ impl TerminalView {
     pub(super) fn open_find(&mut self, _: &OpenFind, window: &mut Window, cx: &mut Context<Self>) {
         if self.find.is_none() {
             let input = cx.new(|cx| {
-                let mut state = InputState::new(window, cx).placeholder("find");
+                let mut state = InputState::new(window, cx).placeholder("Find");
                 state.set_value(self.last_query.clone(), window, cx);
                 state
             });
@@ -303,7 +303,7 @@ impl TerminalView {
         let focused = find.input.focus_handle(cx).is_focused(window);
         let nothing = !query.is_empty() && find.matches.is_empty();
         let count = if nothing {
-            "no matches".to_string()
+            "No matches".to_string()
         } else if query.is_empty() {
             String::new()
         } else {
@@ -330,19 +330,19 @@ impl TerminalView {
         let older = step(
             "find-older",
             "icons/arrow-up.svg",
-            "older match",
+            "Older match",
             "enter",
             true,
         );
         let newer = step(
             "find-newer",
             "icons/arrow-down.svg",
-            "newer match",
+            "Newer match",
             "shift+enter",
             false,
         );
         let close = icon_button("find-close", IconName::Close.path(), &t)
-            .tooltip(tooltip("close", Some("esc")))
+            .tooltip(tooltip("Close", Some("esc")))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| this.close_find(&CloseFind, window, cx)));
         let bar = popover_surface(&t)

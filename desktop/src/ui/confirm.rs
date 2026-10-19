@@ -81,20 +81,20 @@ impl ConfirmDialog {
                 let name = kennel.by_id(*id).map(|t| t.name()).unwrap_or_default();
                 let body = match self.loses {
                     Loss::Nothing => reopens(),
-                    Loss::Shell => "the shell and anything running in it stop.".into(),
+                    Loss::Shell => "The shell and anything running in it stop.".into(),
                     Loss::Agent => {
-                        "the agent stops. its history stays wherever it keeps it.".into()
+                        "The agent stops. Its history stays wherever it keeps it.".into()
                     }
                     Loss::Unsaved => {
-                        "nothing was sent in this session yet, so there is nothing to reopen."
+                        "Nothing was sent in this session yet, so there is nothing to reopen."
                             .into()
                     }
                 };
                 Wording {
-                    title: format!("close “{}”?", fit(&name, 30)),
+                    title: format!("Close “{}”?", fit(&name, 30)),
                     body,
-                    no: "keep it",
-                    yes: "close tab",
+                    no: "Keep it",
+                    yes: "Close tab",
                 }
             }
             Confirm::CloseTabs(ids) => {
@@ -107,47 +107,47 @@ impl ConfirmDialog {
                     (b, _) => format!("{b} of them are working or waiting on you. {UNDO}"),
                 };
                 Wording {
-                    title: format!("close {n} tabs?"),
+                    title: format!("Close {n} tabs?"),
                     body,
-                    no: "keep them",
-                    yes: "close tabs",
+                    no: "Keep them",
+                    yes: "Close tabs",
                 }
             }
             Confirm::Quit => {
                 let n = kennel.running_count();
                 let tabs = if n == 1 {
-                    "1 tab is running. it stops".to_string()
+                    "1 tab is running. It stops".to_string()
                 } else {
-                    format!("{n} tabs are running. they stop")
+                    format!("{n} tabs are running. They stop")
                 };
                 Wording {
-                    title: "quit kennel?".into(),
-                    body: format!("{tabs} now. next time only the tab you were on starts again."),
-                    no: "stay",
-                    yes: "quit",
+                    title: "Quit kennel?".into(),
+                    body: format!("{tabs} now. Next time only the tab you were on starts again."),
+                    no: "Stay",
+                    yes: "Quit",
                 }
             }
             Confirm::OpenLive(session) => Wording {
-                title: format!("open “{}”?", fit(&session.title, 30)),
+                title: format!("Open “{}”?", fit(&session.title, 30)),
                 body: format!(
-                    "this session was active in the last {} minutes, probably in another \
-                     terminal. two copies writing one session can corrupt it.",
+                    "This session was active in the last {} minutes, probably in another \
+                     terminal. Two copies writing one session can corrupt it.",
                     LIVE.as_secs() / 60
                 ),
-                no: "cancel",
-                yes: "open anyway",
+                no: "Cancel",
+                yes: "Open anyway",
             },
             Confirm::RemoveWorktree { top, .. } => Wording {
-                title: format!("remove worktree “{}”?", fit(&folder_name(top), 30)),
+                title: format!("Remove worktree “{}”?", fit(&folder_name(top), 30)),
                 body: format!(
-                    "git deletes {} and everything in it, ignored files like .env and \
-                     build output too. it refuses if a tracked file is changed or a file \
-                     is untracked. the branch stays. tabs in it stay, but can't start \
+                    "Git deletes {} and everything in it, ignored files like .env and \
+                     build output too. It refuses if a tracked file is changed or a file \
+                     is untracked. The branch stays. Tabs in it stay, but can't start \
                      without the folder.",
                     tilde(top, &kennel.home)
                 ),
-                no: "keep it",
-                yes: "remove worktree",
+                no: "Keep it",
+                yes: "Remove worktree",
             },
         }
     }
@@ -165,7 +165,7 @@ fn busy_and_running(kennel: &Kennel, ids: &[u64]) -> (usize, usize) {
 }
 
 // Closing several tabs leaves a toast whose undo opens them all again.
-const UNDO: &str = "undo on the toast that follows brings the tabs back.";
+const UNDO: &str = "Undo on the toast that follows brings the tabs back.";
 
 // What closing a tab whose session is saved leaves: the keys that bring it
 // back, as many of them as have a key.
@@ -175,10 +175,10 @@ fn reopens() -> String {
         .filter_map(keys::first)
         .collect();
     if ways.is_empty() {
-        "the session stays on disk.".into()
+        "The session stays on disk.".into()
     } else {
         format!(
-            "the session stays on disk. {} reopens it.",
+            "The session stays on disk. {} reopens it.",
             ways.join(" or ")
         )
     }

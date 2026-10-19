@@ -205,7 +205,7 @@ pub fn exhausted(limits: &Limits, now: i64) -> Option<i64> {
         .max()
 }
 
-// "3:40pm", "3pm", or "tue 3pm" when it isn't today.
+// "3:40pm", "3pm", or "Tue 3pm" when it isn't today.
 pub fn clock_label(at: i64, now: i64) -> String {
     let (Some(when), Some(today)) = (local(at), local(now)) else {
         return String::new();
@@ -222,7 +222,7 @@ pub fn clock_label(at: i64, now: i64) -> String {
     if (when.year, when.month, when.day) == (today.year, today.month, today.day) {
         return time;
     }
-    let days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     format!("{} {time}", days[when.weekday.rem_euclid(7) as usize])
 }
 
@@ -406,7 +406,7 @@ mod tests {
         assert_eq!(clock_label(at(18, 15, 0).unwrap(), now), "3pm");
         assert_eq!(clock_label(at(18, 0, 5).unwrap(), now), "12:05am");
         // Oct 20 2026 is a Tuesday.
-        assert_eq!(clock_label(at(20, 14, 0).unwrap(), now), "tue 2pm");
+        assert_eq!(clock_label(at(20, 14, 0).unwrap(), now), "Tue 2pm");
     }
 
     #[test]

@@ -395,7 +395,7 @@ impl TerminalView {
                 let click = if needs_ctrl || place.line.is_none() {
                     link_click
                 } else {
-                    "click"
+                    "Click"
                 };
                 file_chip(format!("{click} to {}", card.says), &t)
             }
@@ -406,10 +406,10 @@ impl TerminalView {
                     Target::Image(path) => path
                         .file_name()
                         .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-                    Target::Pasted(n) => format!("image #{n}, pasted"),
+                    Target::Pasted(n) => format!("Image #{n}, pasted"),
                     _ => String::new(),
                 };
-                let open = if needs_ctrl { link_click } else { "click" };
+                let open = if needs_ctrl { link_click } else { "Click" };
                 thumb_card(name, loaded, open, &t)
             }
         };

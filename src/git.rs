@@ -173,7 +173,7 @@ pub fn worktree_path(main: &Path, branch: &str) -> PathBuf {
 // before anything runs: a name like `../x` must never make a path.
 pub fn check_branch(name: &str) -> Result<(), &'static str> {
     if name.is_empty() {
-        return Err("name the branch");
+        return Err("Name the branch");
     }
     let bad_char = name
         .chars()
@@ -189,7 +189,7 @@ pub fn check_branch(name: &str) -> Result<(), &'static str> {
         || name.contains("@{")
         || name == "@"
     {
-        return Err("that isn't a branch name git accepts");
+        return Err("That isn't a branch name Git accepts");
     }
     Ok(())
 }
@@ -253,7 +253,7 @@ fn git(dir: &Path) -> Command {
 fn run(mut git: Command) -> Result<(), String> {
     let out = git
         .output()
-        .map_err(|e| format!("could not run git: {e}"))?;
+        .map_err(|e| format!("Could not run Git: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {

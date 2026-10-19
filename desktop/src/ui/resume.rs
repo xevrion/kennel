@@ -196,15 +196,15 @@ impl Workspace {
         }
         match continued.as_slice() {
             [] => {}
-            [one] => self.done(format!("limit reset, continued {one}"), cx),
-            many => self.done(format!("limit reset, continued {} tabs", many.len()), cx),
+            [one] => self.done(format!("Limit reset, continued {one}"), cx),
+            many => self.done(format!("Limit reset, continued {} tabs", many.len()), cx),
         }
         self.schedule_resume(cx);
         cx.notify();
     }
 
-    // In the pane header of a stalled tab: "continue at 3:40pm" offers it,
-    // "continues at 3:40pm" in the accent says it is armed. Either click
+    // In the pane header of a stalled tab: "Continue at 3:40pm" offers it,
+    // "Continues at 3:40pm" in the accent says it is armed. Either click
     // flips it.
     pub(super) fn resume_mark(
         &self,
@@ -217,15 +217,15 @@ impl Workspace {
         let at = resume_at::clock_label(stall.resets_at, usage::now());
         let (text, tip) = if armed {
             (
-                format!("continues at {at}"),
-                "kennel types continue then, if it is still stopped. click to cancel".to_string(),
+                format!("Continues at {at}"),
+                "kennel types continue then, if it is still stopped. Click to cancel".to_string(),
             )
         } else {
             let label = tab.spec.label();
             (
-                format!("continue at {at}"),
+                format!("Continue at {at}"),
                 format!(
-                    "{label} stopped at its usage limit. click and kennel types continue once it resets"
+                    "{label} stopped at its usage limit. Click and kennel types continue once it resets"
                 ),
             )
         };
@@ -242,10 +242,10 @@ impl Workspace {
         let stall = self.resume.stalls.get(tab.id).filter(|_| tab.running())?;
         Some(match stall.armed {
             true => format!(
-                "resumes {}",
+                "Resumes {}",
                 resume_at::clock_label(stall.resets_at, usage::now())
             ),
-            false => "limit".into(),
+            false => "Limit".into(),
         })
     }
 }

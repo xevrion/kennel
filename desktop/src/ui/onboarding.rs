@@ -113,11 +113,11 @@ impl Lesson {
 
     fn label(self) -> &'static str {
         match self {
-            Lesson::NewTab => "start a tab",
-            Lesson::Sessions => "reopen a session",
-            Lesson::Next => "next tab",
-            Lesson::NeedsYou => "what needs you",
-            Lesson::Keys => "every key",
+            Lesson::NewTab => "Start a tab",
+            Lesson::Sessions => "Reopen a session",
+            Lesson::Next => "Next tab",
+            Lesson::NeedsYou => "What needs you",
+            Lesson::Keys => "Every key",
         }
     }
 
@@ -134,8 +134,8 @@ impl Lesson {
 
     fn about(self) -> String {
         match self {
-            Lesson::NewTab => "open claude, codex or a shell in a folder".into(),
-            Lesson::Sessions => "pick up a claude or codex conversation".into(),
+            Lesson::NewTab => "Open Claude, Codex or a shell in a folder".into(),
+            Lesson::Sessions => "Pick up a Claude or Codex conversation".into(),
             Lesson::Next => {
                 let back = keys::first("prev-tab").map(|key| format!("{key} goes back"));
                 let jump = keys::tab_numbers()
@@ -143,13 +143,13 @@ impl Lesson {
                     .map(|key| format!("{key} jumps"));
                 let said: Vec<String> = back.into_iter().chain(jump).collect();
                 if said.is_empty() {
-                    "go to the tab below".into()
+                    "Go to the tab below".into()
                 } else {
                     said.join(", ")
                 }
             }
-            Lesson::NeedsYou => "the tab waiting on you, or one that finished".into(),
-            Lesson::Keys => "the full list of keys".into(),
+            Lesson::NeedsYou => "The tab waiting on you, or one that finished".into(),
+            Lesson::Keys => "The full list of keys".into(),
         }
     }
 
@@ -253,9 +253,9 @@ impl Tip {
         let text = match self.kind {
             TipKind::Waiting => format!("{} is waiting on you", self.name),
             TipKind::Finished => format!("{} finished", self.name),
-            TipKind::Asleep => "asleep tabs give their memory back".into(),
-            TipKind::Folders => "group tabs into folders".into(),
-            TipKind::Switcher => "jump straight to any tab".into(),
+            TipKind::Asleep => "Asleep tabs give their memory back".into(),
+            TipKind::Folders => "Group tabs into folders".into(),
+            TipKind::Switcher => "Jump straight to any tab".into(),
             TipKind::Sessions => match self.count {
                 1 => format!("1 earlier {} session in this folder", self.name),
                 n => format!("{n} earlier {} sessions in this folder", self.name),
@@ -970,9 +970,9 @@ impl Workspace {
         if say {
             let text = match keys::first("help") {
                 Some(key) => {
-                    format!("getting started is hidden. the key sheet ({key}) brings it back")
+                    format!("Getting started is hidden. The key sheet ({key}) brings it back")
                 }
-                None => "getting started is hidden. the key sheet brings it back".into(),
+                None => "Getting started is hidden. The key sheet brings it back".into(),
             };
             self.toast(text, false, cx);
         }
@@ -1058,7 +1058,7 @@ impl Workspace {
                     div()
                         .typ(Type::Label)
                         .text_color(t.text_secondary)
-                        .child("all set"),
+                        .child("All set"),
                 )
                 .into_any_element(),
             None => self.render_list_header(count, t, cx).into_any_element(),
@@ -1178,7 +1178,7 @@ impl Workspace {
         let (hover, pressed) = (t.hover, t.pressed);
         let turn = -std::f32::consts::FRAC_PI_2 * self.onboarding.fold.value;
         let hide = icon_button("corner-hide", IconName::Close.path(), t)
-            .tooltip(tooltip("hide getting started", None))
+            .tooltip(tooltip("Hide getting started", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, _, cx| this.hide_getting_started(true, cx)));
         div()
@@ -1200,7 +1200,7 @@ impl Workspace {
                 div()
                     .typ(Type::Label)
                     .text_color(t.text_muted)
-                    .child("getting started"),
+                    .child("Getting started"),
             )
             .child(
                 div()
@@ -1307,7 +1307,7 @@ impl Workspace {
                     .child(
                         div().absolute().top(px(S4)).right(px(S4)).child(
                             icon_button("tip-close", IconName::Close.path(), t)
-                                .tooltip(tooltip("got it", None))
+                                .tooltip(tooltip("Got it", None))
                                 .tooltip_show_delay(TOOLTIP_DELAY)
                                 .on_click(cx.listener(|this, _, _, cx| this.dismiss_tip(cx))),
                         ),
@@ -1348,7 +1348,7 @@ impl Workspace {
                     this.close_overlay(window, cx);
                 }))
                 .child(icon(assets::LIST_CHECKS, 14., t.text_secondary))
-                .child("show getting started again"),
+                .child("Show getting started again"),
         )
     }
 
@@ -1359,13 +1359,13 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         if self.prefs.onboarding.list == ListState::Showing {
-            button_sized("getting-started", "hide", Kind::Ghost, Size::Md, t)
+            button_sized("getting-started", "Hide", Kind::Ghost, Size::Md, t)
                 .on_click(cx.listener(|this, _, _, cx| this.hide_getting_started(false, cx)))
                 .into_any_element()
         } else {
             button_sized(
                 "getting-started",
-                "show again",
+                "Show again",
                 Kind::Secondary,
                 Size::Md,
                 t,

@@ -122,27 +122,27 @@ pub fn check(agent: Agent, others: &[Agent]) -> Result<Agent, &'static str> {
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
     if name.is_empty() {
-        return Err("give it a name");
+        return Err("Give it a name");
     }
     if name.chars().count() > NAME_CHARS || name.chars().any(char::is_control) {
-        return Err("keep the name short, up to 24 characters");
+        return Err("Keep the name short, up to 24 characters");
     }
     if Provider::ALL.iter().any(|p| p.label() == name) || find(others, &name).is_some() {
-        return Err("that name is taken");
+        return Err("That name is taken");
     }
     match words(&command) {
-        None => return Err("the command has a quote that never closes"),
-        Some(words) if words.is_empty() => return Err("say which command starts it"),
+        None => return Err("The command has a quote that never closes"),
+        Some(words) if words.is_empty() => return Err("Say which command starts it"),
         Some(_) => {}
     }
     if resume.as_deref().is_some_and(|r| words(r).is_none()) {
-        return Err("the resume command has a quote that never closes");
+        return Err("The resume command has a quote that never closes");
     }
     if let Some(mark) = &mark
         && !ICONS.contains(&mark.as_str())
         && mark.chars().count() > 2
     {
-        return Err("the mark is bot, cpu, star, terminal, globe or up to two characters");
+        return Err("The mark is bot, cpu, star, terminal, globe or up to two characters");
     }
     Ok(Agent {
         name,

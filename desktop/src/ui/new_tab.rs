@@ -134,7 +134,7 @@ impl NewTab {
             .map_or(0, |d| d.as_millis() as u64);
         let branch = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("branch")
+                .placeholder("Branch")
                 .default_value(git::suggest_branch(seed))
         });
         NewTab {
@@ -364,7 +364,7 @@ impl NewTab {
             // Over the dialog's own controls: they take no pointer under it.
             .occlude()
             .when(listed.recent, |el| {
-                el.child(section_label("recent", t).h(px(24.)).pl(px(S6)))
+                el.child(section_label("Recent", t).h(px(24.)).pl(px(S6)))
             })
             .children(rows)
             .when(rest > 0, |el| {
@@ -503,11 +503,11 @@ impl Workspace {
         // Said under the field, which turns red until the text changes.
         let at = tilde(&path, &self.kennel.home);
         let message = if text.trim().is_empty() {
-            "type the folder to start in".to_string()
+            "Type the folder to start in".to_string()
         } else if path.exists() {
             format!("{at} is a file, not a folder")
         } else {
-            format!("no folder at {at}")
+            format!("No folder at {at}")
         };
         dialog.error = Some((text, message));
         self.overlay = Some(Overlay::NewTab(dialog));
@@ -527,8 +527,8 @@ impl Workspace {
     ) {
         let branch = dialog.branch_text(cx);
         let made = match Checkout::find(&dir) {
-            None => Err("that folder isn't in a git repository"),
-            Some(checkout) if checkout.is_submodule() => Err("that folder is a submodule"),
+            None => Err("That folder isn't in a Git repository"),
+            Some(checkout) if checkout.is_submodule() => Err("That folder is a submodule"),
             Some(checkout) => git::check_branch(&branch).map(|()| checkout),
         };
         let checkout = match made {
@@ -589,7 +589,7 @@ impl Workspace {
             }
             (Ok(()), false) => {
                 let at = tilde(&start, &self.kennel.home);
-                self.done(format!("made worktree {at}"), cx);
+                self.done(format!("Made worktree {at}"), cx);
             }
             (Err(message), true) => {
                 if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
@@ -607,7 +607,7 @@ impl Workspace {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("choose".into()),
+            prompt: Some("Choose".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else {
@@ -812,7 +812,7 @@ impl Workspace {
             .map(|listed| dialog.render_list(listed, used, &t, cx));
         let browse = icon_button("browse", IconName::FolderOpen.path(), &t)
             .mr(px(-S6))
-            .tooltip(tooltip("choose a folder", None))
+            .tooltip(tooltip("Choose a folder", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
         let field = input_frame(&t, focused && error.is_none())
@@ -826,15 +826,15 @@ impl Workspace {
             )
             .child(browse);
         let folder_hint = if dialog.offers_recent(cx) {
-            hint("tab", "recent folders", &t)
+            hint("tab", "Recent folders", &t)
         } else {
-            hint("tab", "complete", &t)
+            hint("tab", "Complete", &t)
         };
         let folder = div()
             .flex()
             .flex_col()
             .mt(px(S20))
-            .child(label_row("folder", folder_hint, &t))
+            .child(label_row("Folder", folder_hint, &t))
             .child(div().relative().child(field).children(list.map(|list| {
                 deferred(
                     div()
@@ -852,18 +852,18 @@ impl Workspace {
             .flex()
             .flex_col()
             .mt(px(S16))
-            .child(label_row("run", hint("up+down", "to switch", &t), &t))
+            .child(label_row("Run", hint("up+down", "Switch", &t), &t))
             .child(self.programs(&program, &dialog.missing, &offered, &t, cx))
             .child(wake_note(&program, &offered, &t));
         let task = super::task::section(dialog, &t, window, cx);
         let worktree = worktree_section(dialog, knob, &home, &t, window, cx);
         let footer = dialog_footer()
             .child(
-                key_button("new-cancel", "cancel", "esc", Kind::Ghost, &t)
+                key_button("new-cancel", "Cancel", "esc", Kind::Ghost, &t)
                     .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
             )
             .child(
-                key_button("new-create", "open", "enter", Kind::Primary, &t).on_click(cx.listener(
+                key_button("new-create", "Open", "enter", Kind::Primary, &t).on_click(cx.listener(
                     |this, _, window, cx| {
                         if let Some(Overlay::NewTab(dialog)) = this.overlay.take() {
                             this.submit_new_tab(dialog, window, cx);
@@ -871,7 +871,7 @@ impl Workspace {
                     },
                 )),
             );
-        dialog_body("new tab", None, &t)
+        dialog_body("New tab", None, &t)
             .child(folder)
             .child(run)
             .child(task)
@@ -921,7 +921,7 @@ impl Workspace {
 fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
     let text = match program {
         Program::Builtin(Provider::Shell) => {
-            "a shell starts fresh in the folder when its tab wakes".to_string()
+            "A shell starts fresh in the folder when its tab wakes".to_string()
         }
         Program::Builtin(provider) => {
             format!(
@@ -1049,8 +1049,8 @@ fn worktree_section(
     // Nothing to say until the first lookup is back.
     let why = match (&dialog.repo, dialog.repo()) {
         (None, _) => None,
-        (Some(_), None) => Some("that folder isn't in a git repository"),
-        (Some(_), Some(repo)) if repo.submodule => Some("that folder is a submodule"),
+        (Some(_), None) => Some("That folder isn't in a Git repository"),
+        (Some(_), Some(repo)) if repo.submodule => Some("That folder is a submodule"),
         (Some(_), Some(_)) => None,
     };
     let toggle = div()
@@ -1065,7 +1065,7 @@ fn worktree_section(
         } else {
             t.text_disabled
         })
-        .child(div().flex_1().child("in a new worktree"))
+        .child(div().flex_1().child("In a new worktree"))
         .child(if usable {
             keycap(&keys::key("toggle-worktree"), t)
         } else {
@@ -1101,16 +1101,16 @@ fn worktree_section(
         (Some(message), _) => (message.to_string(), true),
         // The first lookup isn't back yet.
         (None, None) if dialog.repo.is_none() => (String::new(), false),
-        (None, None) => ("that folder isn't in a git repository".into(), true),
-        (None, Some(repo)) if repo.submodule => ("that folder is a submodule".into(), true),
-        (None, Some(_)) if dialog.making => ("git is making the worktree…".into(), false),
+        (None, None) => ("That folder isn't in a Git repository".into(), true),
+        (None, Some(repo)) if repo.submodule => ("That folder is a submodule".into(), true),
+        (None, Some(_)) if dialog.making => ("Git is making the worktree…".into(), false),
         (None, Some(repo)) => {
             let from = repo
                 .head
                 .as_ref()
                 .map_or("HEAD".into(), |h| h.label().to_string());
             let at = tilde(&git::worktree_path(&repo.main, &branch), home);
-            (format!("a new branch from {from}, in {at}"), false)
+            (format!("A new branch from {from}, in {at}"), false)
         }
     };
     let field = input_frame(t, focused && !bad)
@@ -1127,7 +1127,7 @@ fn worktree_section(
             .flex()
             .flex_col()
             .mt(px(S8))
-            .child(field_label("branch", t))
+            .child(field_label("Branch", t))
             .child(field)
             .child(
                 div()

@@ -64,9 +64,9 @@ pub enum Act {
 impl Act {
     fn label(&self) -> &'static str {
         match self {
-            Act::Reopen(_) | Act::Unpick(_) => "undo",
-            Act::Wake(_) => "wake them",
-            Act::Inbox => "open",
+            Act::Reopen(_) | Act::Unpick(_) => "Undo",
+            Act::Wake(_) => "Wake them",
+            Act::Inbox => "Open",
         }
     }
 }
@@ -420,10 +420,10 @@ fn render_toast(
         )
     } else if copies && toast.copied.is_some() {
         // Done: said in place, in the quieter text color, for a moment.
-        Some(action_look("copied").text_color(t.text_secondary))
+        Some(action_look("Copied").text_color(t.text_secondary))
     } else if copies {
         Some(
-            action_look("copy")
+            action_look("Copy")
                 .cursor_pointer()
                 .hover(|s| s.underline())
                 .when(!toast.leaving, |el| {
@@ -576,27 +576,27 @@ mod tests {
     #[test]
     fn the_first_sentence_leads() {
         assert_eq!(
-            split("closed api. ctrl+shift+t reopens it", false),
-            ("closed api", Some("ctrl+shift+t reopens it"))
+            split("Closed api. ctrl+shift+t reopens it", false),
+            ("Closed api", Some("ctrl+shift+t reopens it"))
         );
-        assert_eq!(split("copied path", false), ("copied path", None));
+        assert_eq!(split("Copied path", false), ("Copied path", None));
         assert_eq!(
-            split("could not save tabs: disk full", true),
-            ("could not save tabs", Some("disk full"))
+            split("Could not save tabs: disk full", true),
+            ("Could not save tabs", Some("disk full"))
         );
         // Only an error splits at a colon.
-        assert_eq!(split("note: hi", false), ("note: hi", None));
+        assert_eq!(split("Note: hi", false), ("Note: hi", None));
         assert_eq!(
-            split("slept 2 idle tabs. freed 1.6 GB", false),
-            ("slept 2 idle tabs", Some("freed 1.6 GB"))
+            split("Slept 2 idle tabs. Freed 1.6 GB", false),
+            ("Slept 2 idle tabs", Some("Freed 1.6 GB"))
         );
         assert_eq!(
-            split("could not load tabs.json: bad. moved it to ~/x.bad", true),
-            ("could not load tabs.json", Some("bad. moved it to ~/x.bad"))
+            split("Could not load tabs.json: bad. Moved it to ~/x.bad", true),
+            ("Could not load tabs.json", Some("bad. Moved it to ~/x.bad"))
         );
         assert_eq!(
-            split("could not load a. b\nc: d", true),
-            ("could not load a", Some("b\nc: d"))
+            split("Could not load a. b\nc: d", true),
+            ("Could not load a", Some("b\nc: d"))
         );
     }
 }

@@ -191,7 +191,7 @@ impl Workspace {
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .active(move |s| s.bg(pressed))
-            .tooltip(tooltip("clear the selection", Some("esc")))
+            .tooltip(tooltip("Clear the selection", Some("esc")))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.clear_selection(cx) {

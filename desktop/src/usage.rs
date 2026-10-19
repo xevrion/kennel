@@ -48,7 +48,7 @@ pub struct Window {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Limit {
-    // "5 h", "weekly", "weekly Fable", "monthly".
+    // "5 h", "Weekly", "Weekly Fable", "Monthly".
     pub name: String,
     pub window: Window,
 }
@@ -155,7 +155,7 @@ impl Report {
 
     // The account's limits as of `at`, if the report had any.
     pub fn limits(&self, at: i64) -> Option<Limits> {
-        let limits: Vec<Limit> = [("5 h", self.five_hour), ("weekly", self.seven_day)]
+        let limits: Vec<Limit> = [("5 h", self.five_hour), ("Weekly", self.seven_day)]
             .into_iter()
             .filter_map(|(name, window)| {
                 Some(Limit {
@@ -172,10 +172,10 @@ impl Report {
         })
     }
 
-    // "context 34%, $1.20 so far", for the pane header's tooltip.
+    // "Context 34%, $1.20 so far", for the pane header's tooltip.
     pub fn describe(&self) -> Option<String> {
         let parts: Vec<String> = [
-            self.context.map(|c| format!("context {}% full", c.round())),
+            self.context.map(|c| format!("Context {}% full", c.round())),
             self.cost
                 .map(|c| format!("${c:.2} this session at list price")),
         ]
@@ -234,10 +234,10 @@ fn claude_cache(text: &[u8]) -> Option<Limits> {
         .filter_map(|limit| {
             let name = match limit.get("kind")?.as_str()? {
                 "session" => "5 h".to_string(),
-                "weekly_all" => "weekly".to_string(),
+                "weekly_all" => "Weekly".to_string(),
                 "weekly_scoped" => {
                     let model = limit.pointer("/scope/model/display_name")?.as_str()?;
-                    format!("weekly {model}")
+                    format!("Weekly {model}")
                 }
                 _ => return None,
             };
@@ -254,7 +254,7 @@ fn claude_cache(text: &[u8]) -> Option<Limits> {
         })
         .collect();
     if limits.is_empty() {
-        for (key, name) in [("five_hour", "5 h"), ("seven_day", "weekly")] {
+        for (key, name) in [("five_hour", "5 h"), ("seven_day", "Weekly")] {
             let Some(window) = usage.get(key).filter(|w| w.is_object()) else {
                 continue;
             };
@@ -320,8 +320,8 @@ fn codex_limits(snapshot: &Value, as_of: i64, stale: bool) -> Option<Limits> {
 fn window_name(minutes: i64) -> String {
     match minutes {
         300 => "5 h".into(),
-        10_080 => "weekly".into(),
-        40_000..=46_000 => "monthly".into(),
+        10_080 => "Weekly".into(),
+        40_000..=46_000 => "Monthly".into(),
         m if m > 0 && m % 1440 == 0 => format!("{} days", m / 1440),
         m if m > 0 && m % 60 == 0 => format!("{} h", m / 60),
         m => format!("{m} min"),
@@ -478,11 +478,11 @@ fn read_tail(path: &Path, max: u64) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-// "resets in 2 h 10 min", "resets in 3 days 4 h", "has reset".
+// "Resets in 2 h 10 min", "Resets in 3 days 4 h", "Has reset".
 pub fn resets(at: i64, now: i64) -> String {
     let left = at - now;
     if left <= 0 {
-        return "has reset".into();
+        return "Has reset".into();
     }
     let (days, hours, minutes) = (left / 86_400, left % 86_400 / 3600, left % 3600 / 60);
     let when = match (days, hours, minutes) {
@@ -495,7 +495,7 @@ pub fn resets(at: i64, now: i64) -> String {
         (d, 0, _) => format!("{d} days"),
         (d, h, _) => format!("{d} days {h} h"),
     };
-    format!("resets in {when}")
+    format!("Resets in {when}")
 }
 
 // "just now", "12 min ago", "3 h ago", "2 days ago".
@@ -547,7 +547,7 @@ mod tests {
         assert_eq!(report.context, Some(34.4));
         assert_eq!(
             report.describe().as_deref(),
-            Some("context 34% full, $1.20 this session at list price")
+            Some("Context 34% full, $1.20 this session at list price")
         );
         let limits = report.limits(100).unwrap();
         assert_eq!(limits.limits.len(), 2);
@@ -575,7 +575,7 @@ mod tests {
             .unwrap()
             .limits(0)
             .unwrap();
-        assert_eq!(limits.limits[0].name, "weekly");
+        assert_eq!(limits.limits[0].name, "Weekly");
         assert_eq!(limits.limits[0].window.resets_at, None);
         assert_eq!(Report::from_status(b"not json", 1, None), None);
         assert_eq!(Report::from_status(b"[1]", 1, None), None);
@@ -598,7 +598,7 @@ mod tests {
         let merged = weekly.clone().over(Some(&both));
         assert_eq!(merged.as_of, 200);
         let names: Vec<&str> = merged.limits.iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(names, ["5 h", "weekly"]);
+        assert_eq!(names, ["5 h", "Weekly"]);
         assert_eq!(merged.limits[0].window, both.limits[0].window);
         assert_eq!(merged.limits[1].window.used, 44.);
         // A new window joins at the end; nothing before keeps it as is.
@@ -651,7 +651,7 @@ mod tests {
         }"#;
         let limits = claude_cache(text.as_bytes()).unwrap();
         let names: Vec<&str> = limits.limits.iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(names, ["5 h", "weekly", "weekly Fable"]);
+        assert_eq!(names, ["5 h", "Weekly", "Weekly Fable"]);
         assert_eq!(limits.as_of, 1792225149);
         assert!(limits.stale);
         assert_eq!(limits.limits[0].window.used, 20.);
@@ -694,7 +694,7 @@ mod tests {
         assert_eq!(limits.as_of, 9);
         assert!(!limits.stale);
         let names: Vec<&str> = limits.limits.iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(names, ["5 h", "weekly"]);
+        assert_eq!(names, ["5 h", "Weekly"]);
         assert_eq!(limits.limits[1].window.used, 40.);
         assert_eq!(limits.limits[0].window.resets_at, Some(1792247413));
         let none = r#"{"id":2,"result":{"rateLimits":{"primary":null,"secondary":null}}}"#;
@@ -704,8 +704,8 @@ mod tests {
     #[test]
     fn windows_are_named_by_their_length() {
         assert_eq!(window_name(300), "5 h");
-        assert_eq!(window_name(10_080), "weekly");
-        assert_eq!(window_name(43_200), "monthly");
+        assert_eq!(window_name(10_080), "Weekly");
+        assert_eq!(window_name(43_200), "Monthly");
         assert_eq!(window_name(2880), "2 days");
         assert_eq!(window_name(120), "2 h");
         assert_eq!(window_name(45), "45 min");
@@ -742,7 +742,7 @@ mod tests {
         );
         let limits = codex_rollouts(tmp.path()).unwrap();
         assert_eq!(limits.limits[0].window.used, 11.);
-        assert_eq!(limits.limits[0].name, "monthly");
+        assert_eq!(limits.limits[0].name, "Monthly");
         assert_eq!(limits.plan.as_deref(), Some("go"));
         assert_eq!(limits.as_of, 1783081751);
         assert!(limits.stale);
@@ -828,15 +828,15 @@ wait
 
     #[test]
     fn times_read_plainly() {
-        assert_eq!(resets(100, 100), "has reset");
-        assert_eq!(resets(130, 100), "resets in under a minute");
-        assert_eq!(resets(100 + 25 * 60, 100), "resets in 25 min");
-        assert_eq!(resets(100 + 2 * 3600, 100), "resets in 2 h");
-        assert_eq!(resets(100 + 2 * 3600 + 600, 100), "resets in 2 h 10 min");
-        assert_eq!(resets(100 + 86_400 + 60, 100), "resets in 1 day");
+        assert_eq!(resets(100, 100), "Has reset");
+        assert_eq!(resets(130, 100), "Resets in under a minute");
+        assert_eq!(resets(100 + 25 * 60, 100), "Resets in 25 min");
+        assert_eq!(resets(100 + 2 * 3600, 100), "Resets in 2 h");
+        assert_eq!(resets(100 + 2 * 3600 + 600, 100), "Resets in 2 h 10 min");
+        assert_eq!(resets(100 + 86_400 + 60, 100), "Resets in 1 day");
         assert_eq!(
             resets(100 + 3 * 86_400 + 4 * 3600, 100),
-            "resets in 3 days 4 h"
+            "Resets in 3 days 4 h"
         );
         assert_eq!(ago(100, 110), "just now");
         assert_eq!(ago(100, 100 + 12 * 60), "12 min ago");

@@ -191,7 +191,7 @@ impl Workspace {
                         this.focus_active(window, cx);
                     }))
                 })
-                .child("new output")
+                .child("New output")
                 .child(icon("icons/arrow-down.svg", 12., t.text_secondary)),
         )
     }
@@ -239,7 +239,7 @@ impl Workspace {
                     .typ(Type::Small)
                     .text_color(t.text_primary)
                     .child(icon("icons/file.svg", 16., t.accent_text))
-                    .child("drop to paste paths"),
+                    .child("Drop to paste paths"),
             )
     }
 
@@ -252,8 +252,8 @@ impl Workspace {
         let skipped = view.update(cx, |view, cx| view.paste_paths(paths, cx));
         if skipped > 0 {
             let text = match skipped {
-                1 => "left out a file whose name has control characters".to_string(),
-                n => format!("left out {n} files whose names have control characters"),
+                1 => "Left out a file whose name has control characters".to_string(),
+                n => format!("Left out {n} files whose names have control characters"),
             };
             self.toast(text, false, cx);
         }
@@ -285,7 +285,7 @@ impl Workspace {
             .when(hidden, |el| {
                 el.child(
                     icon_button("show-sidebar", IconName::PanelLeftOpen.path(), t)
-                        .tooltip(action_tooltip("show sidebar", "toggle-sidebar"))
+                        .tooltip(action_tooltip("Show sidebar", "toggle-sidebar"))
                         .tooltip_show_delay(TOOLTIP_DELAY)
                         .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(true, cx))),
                 )
@@ -364,7 +364,7 @@ impl Workspace {
         let id = tab.id;
         let toggle = if tab.running() {
             icon_button("pane-sleep", "icons/moon.svg", t)
-                .tooltip(action_tooltip("sleep", "sleep-tab"))
+                .tooltip(action_tooltip("Sleep", "sleep-tab"))
                 .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx)))
         } else {
             // Over a card for a missing program enter sets up agents.
@@ -373,11 +373,11 @@ impl Workspace {
                 _ => "wake-tab",
             };
             icon_button("pane-wake", IconName::Play.path(), t)
-                .tooltip(action_tooltip("wake", key))
+                .tooltip(action_tooltip("Wake", key))
                 .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)))
         };
         let more = icon_button("pane-more", IconName::Ellipsis.path(), t)
-            .tooltip(tooltip("more", None))
+            .tooltip(tooltip("More", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 let at = e.position() + point(px(-200.), px(16.));
@@ -420,7 +420,7 @@ impl Workspace {
                         .typ(Type::Small)
                         .text_color(t.text_muted)
                         .child(marks::spinner(t.text_muted))
-                        .child(format!("starting {}", provider.unwrap_or_default())),
+                        .child(format!("Starting {}", provider.unwrap_or_default())),
                 )
             })
             .into_any_element()
@@ -442,11 +442,11 @@ fn says(tab: &Tab, t: &Tokens) -> Says {
         return Says::Dot;
     }
     match (Shape::of(tab), &tab.status) {
-        (_, Status::Failed(_)) => Says::Word("couldn't start", t.danger_text),
+        (_, Status::Failed(_)) => Says::Word("Couldn't start", t.danger_text),
         (Shape::Running, _) if tab.spec.is_shell() => Says::Nothing,
         (Shape::Running, _) => Says::Dot,
-        (Shape::Waiting, _) => Says::Word("waiting on you", t.warn_text),
-        (Shape::Exited, _) => Says::Word("exited", t.danger_text),
+        (Shape::Waiting, _) => Says::Word("Waiting on you", t.warn_text),
+        (Shape::Exited, _) => Says::Word("Exited", t.danger_text),
         (shape, _) => Says::Word(shape.label(), t.text_secondary),
     }
 }
@@ -525,7 +525,7 @@ fn tab_heading(
         .truncate()
         .typ(Type::BodyStrong)
         .text_color(t.text_primary)
-        .tooltip(action_tooltip("double-click to rename", "rename-tab"))
+        .tooltip(action_tooltip("Double-click to rename", "rename-tab"))
         .tooltip_show_delay(TOOLTIP_DELAY)
         .on_mouse_down(
             MouseButton::Left,
@@ -563,9 +563,9 @@ fn tab_heading(
         .active(move |s| s.bg(pressed))
         .tooltip(tooltip(
             if shortened {
-                format!("copy {path}")
+                format!("Copy {path}")
             } else {
-                "copy path".to_string()
+                "Copy path".to_string()
             },
             None,
         ))
@@ -590,7 +590,7 @@ fn tab_heading(
                     .typ(Type::Small)
                     .text_color(t.text_secondary)
                     .child(icon("icons/check.svg", CHECK, t.ok))
-                    .when(word, |el| el.child("copied")),
+                    .when(word, |el| el.child("Copied")),
             )
         });
     // Name and path in sans and mono, on one baseline.

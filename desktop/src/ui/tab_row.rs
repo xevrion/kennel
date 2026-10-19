@@ -574,14 +574,14 @@ impl Workspace {
         let toggle = if tab.running() {
             Some(
                 icon_button(("row-sleep", id), "icons/moon.svg", t)
-                    .tooltip(action_tooltip("sleep", "sleep-tab"))
+                    .tooltip(action_tooltip("Sleep", "sleep-tab"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx))),
             )
         } else if matches!(tab.status, Status::Sleeping) {
             Some(
                 icon_button(("row-wake", id), IconName::Play.path(), t)
-                    .tooltip(tooltip("wake", None))
+                    .tooltip(tooltip("Wake", None))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx))),
             )
@@ -589,7 +589,7 @@ impl Workspace {
             None
         };
         let close = icon_button(("row-close", id), IconName::Close.path(), t)
-            .tooltip(action_tooltip("close tab", "close-tab"))
+            .tooltip(action_tooltip("Close tab", "close-tab"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
         // On the first line only, so the path's end and the memory on the
@@ -751,7 +751,7 @@ impl Workspace {
             .when(!highlight, |el| {
                 el.group_hover(group.clone(), |s| s.visible())
             })
-            .tooltip(tooltip("new tab in this folder", None))
+            .tooltip(tooltip("New tab in this folder", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, _, window, cx| {
                 if this.overlay.is_none() {

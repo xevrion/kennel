@@ -69,36 +69,36 @@ impl Item {
     fn label(self, kennel: &Kennel, sub: bool) -> String {
         let folder = |i: usize| kennel.folders.get(i).map_or("", |f| f.name.as_str());
         match self {
-            Item::Rename => "rename".into(),
-            Item::Sleep => "sleep".into(),
-            Item::Wake => "wake".into(),
-            Item::NewSession => "start a new session".into(),
-            Item::MoveUp | Item::FolderUp => "move up".into(),
-            Item::MoveDown | Item::FolderDown => "move down".into(),
+            Item::Rename => "Rename".into(),
+            Item::Sleep => "Sleep".into(),
+            Item::Wake => "Wake".into(),
+            Item::NewSession => "Start a new session".into(),
+            Item::MoveUp | Item::FolderUp => "Move up".into(),
+            Item::MoveDown | Item::FolderDown => "Move down".into(),
             Item::MoveTo(i) if sub => fit(folder(i), 24),
-            Item::MoveTo(i) => format!("move to {}", fit(folder(i), 24)),
-            Item::MoveToNew if sub => "new folder…".into(),
-            Item::MoveToNew => "move to a new folder…".into(),
-            Item::MoveMenu => "move to".into(),
-            Item::TakeOut => "take out of the folder".into(),
-            Item::OpenFolder => "open folder".into(),
-            Item::CopyPath => "copy folder path".into(),
-            Item::CopyResume => "copy resume command".into(),
-            Item::NewWorktreeTab => "new tab in a worktree…".into(),
-            Item::RemoveWorktree => "remove worktree…".into(),
-            Item::Close => "close tab".into(),
-            Item::NewTabHere => "new tab in this folder…".into(),
-            Item::Environment => "folder environment…".into(),
-            Item::Fold => "collapse".into(),
-            Item::Unfold => "expand".into(),
-            Item::DeleteFolder => "delete folder".into(),
-            Item::AddNote => "add a note…".into(),
-            Item::EditNote => "edit the note…".into(),
-            Item::Pin => "pin to the top".into(),
-            Item::Unpin => "unpin".into(),
-            Item::SleepTabs(n) => format!("sleep {}", tabs(n)),
-            Item::WakeTabs(n) => format!("wake {}", tabs(n)),
-            Item::CloseTabs(n) => format!("close {}", tabs(n)),
+            Item::MoveTo(i) => format!("Move to {}", fit(folder(i), 24)),
+            Item::MoveToNew if sub => "New folder…".into(),
+            Item::MoveToNew => "Move to a new folder…".into(),
+            Item::MoveMenu => "Move to".into(),
+            Item::TakeOut => "Take out of the folder".into(),
+            Item::OpenFolder => "Open folder".into(),
+            Item::CopyPath => "Copy folder path".into(),
+            Item::CopyResume => "Copy resume command".into(),
+            Item::NewWorktreeTab => "New tab in a worktree…".into(),
+            Item::RemoveWorktree => "Remove worktree…".into(),
+            Item::Close => "Close tab".into(),
+            Item::NewTabHere => "New tab in this folder…".into(),
+            Item::Environment => "Folder environment…".into(),
+            Item::Fold => "Collapse".into(),
+            Item::Unfold => "Expand".into(),
+            Item::DeleteFolder => "Delete folder".into(),
+            Item::AddNote => "Add a note…".into(),
+            Item::EditNote => "Edit the note…".into(),
+            Item::Pin => "Pin to the top".into(),
+            Item::Unpin => "Unpin".into(),
+            Item::SleepTabs(n) => format!("Sleep {}", tabs(n)),
+            Item::WakeTabs(n) => format!("Wake {}", tabs(n)),
+            Item::CloseTabs(n) => format!("Close {}", tabs(n)),
         }
     }
 
@@ -664,12 +664,12 @@ impl Workspace {
             Item::OpenFolder => cx.open_with_system(&cwd),
             Item::CopyPath => {
                 cx.write_to_clipboard(ClipboardItem::new_string(cwd.display().to_string()));
-                self.done("copied path".into(), cx);
+                self.done("Copied path".into(), cx);
             }
             Item::CopyResume => {
                 let command = self.resume_command(index);
                 cx.write_to_clipboard(ClipboardItem::new_string(command));
-                self.done("copied resume command".into(), cx);
+                self.done("Copied resume command".into(), cx);
             }
             Item::NewWorktreeTab => self.open_worktree_tab(id, window, cx),
             Item::RemoveWorktree => {
@@ -772,7 +772,7 @@ impl Workspace {
                     1 => ", 1 pinned tab leaves it".into(),
                     n => format!(", {n} pinned tabs leave it"),
                 };
-                self.done(format!("deleted {}{tabs}{pins}", fit(&name, 24)), cx);
+                self.done(format!("Deleted {}{tabs}{pins}", fit(&name, 24)), cx);
             }
             _ => {}
         }
@@ -1152,19 +1152,19 @@ mod tests {
             item.label(kennel, false)
         };
         assert!(menu.jump('r', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "rename");
+        assert_eq!(label(&menu, &kennel), "Rename");
         // "m" goes down the moves; the disabled ones are passed by.
         assert!(menu.jump('m', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "move to a new folder…");
+        assert_eq!(label(&menu, &kennel), "Move to a new folder…");
         assert!(menu.jump('c', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "copy folder path");
+        assert_eq!(label(&menu, &kennel), "Copy folder path");
         assert!(menu.jump('c', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "close tab");
+        assert_eq!(label(&menu, &kennel), "Close tab");
         // Round to the first again.
         assert!(menu.jump('C', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "copy folder path");
+        assert_eq!(label(&menu, &kennel), "Copy folder path");
         assert!(!menu.jump('q', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "copy folder path");
+        assert_eq!(label(&menu, &kennel), "Copy folder path");
     }
 
     #[test]

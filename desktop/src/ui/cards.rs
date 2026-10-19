@@ -101,18 +101,18 @@ impl Workspace {
             || (tab.spec.agent.as_deref())
                 .is_some_and(|name| self.kennel.agent(name).is_none_or(|a| a.resume.is_none()));
         let action = match &tab.status {
-            Status::Exited { .. } if fresh => "start again",
-            Status::Exited { .. } => "resume",
-            Status::Failed(_) => "retry",
-            _ => "wake",
+            Status::Exited { .. } if fresh => "Start again",
+            Status::Exited { .. } => "Resume",
+            Status::Failed(_) => "Retry",
+            _ => "Wake",
         };
         let state = match &tab.status {
-            Status::Failed(_) => ("couldn't start".to_string(), t.danger_text),
+            Status::Failed(_) => ("Couldn't start".to_string(), t.danger_text),
             Status::Exited { code, .. } if *code != 0 => {
-                (format!("exited with code {code}"), t.danger_text)
+                (format!("Exited with code {code}"), t.danger_text)
             }
-            Status::Exited { .. } => ("exited".to_string(), t.text_muted),
-            _ => ("asleep".to_string(), t.text_muted),
+            Status::Exited { .. } => ("Exited".to_string(), t.text_muted),
+            _ => ("Asleep".to_string(), t.text_muted),
         };
         let width = px(CARD)
             .min(self.pane_width(mode, window) - px(2. * S24))
@@ -136,7 +136,7 @@ impl Workspace {
             .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)));
         let close = key_button(
             "card-close",
-            "close tab",
+            "Close tab",
             &keys::key("close-tab"),
             Kind::Ghost,
             &t,
@@ -144,7 +144,7 @@ impl Workspace {
         .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
         let setup = missing.is_some().then(|| {
             let key = keys::key("wake-tab");
-            key_button("card-agents", "set up agents", &key, Kind::Primary, &t)
+            key_button("card-agents", "Set up agents", &key, Kind::Primary, &t)
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
         });
         // The meta line's room for the path, from average advances: the
@@ -325,15 +325,15 @@ impl Workspace {
                         .typ(Type::Small)
                         .text_color(t.text_secondary)
                         .child(
-                            "kennel runs the agents installed on your PATH. install claude or \
-                             codex, or add your own.",
+                            "kennel runs the agents installed on your PATH. Install Claude Code \
+                             or Codex, or add your own.",
                         ),
                 )
                 .child(
                     div().mt(px(S12)).child(
                         button_sized(
                             "empty-agents",
-                            "add an agent",
+                            "Add an agent",
                             Kind::Secondary,
                             Size::Md,
                             &t,
@@ -348,7 +348,7 @@ impl Workspace {
         });
         let new = key_button(
             "empty-new",
-            "new tab",
+            "New tab",
             &keys::key("new-tab"),
             Kind::Primary,
             &t,
@@ -361,7 +361,7 @@ impl Workspace {
         let open_key = keys::key("open-session");
         let open = key_button(
             "empty-open",
-            "open a session",
+            "Open a session",
             &open_key,
             Kind::Secondary,
             &t,
@@ -392,7 +392,7 @@ impl Workspace {
                     .mt(px(S4))
                     .typ(Type::Small)
                     .text_color(t.text_muted)
-                    .child("a quiet home for your coding agents"),
+                    .child("A quiet home for your coding agents"),
             )
             // Held in place, unseen, while the check runs.
             .child(
@@ -420,7 +420,7 @@ impl Workspace {
                     .child(open),
             )
             .children(
-                action_hint("help", "all keys", &t).map(|hint| div().mt(px(S16)).child(hint)),
+                action_hint("help", "All keys", &t).map(|hint| div().mt(px(S16)).child(hint)),
             );
         div()
             .flex()
@@ -567,7 +567,7 @@ impl Workspace {
                         .gap(px(S4))
                         .typ(Type::Small)
                         .text_color(t.text_muted)
-                        .child("all")
+                        .child("All")
                         .child(div().typ(Type::Mono).child(total.to_string())),
                 )
         });
@@ -588,7 +588,7 @@ impl Workspace {
                 .shadow(t.shadow(Elevation::Raised))
                 // The count's last digit lines up with the ages below.
                 .child(
-                    section_label("recent", t)
+                    section_label("Recent", t)
                         .h(px(24.))
                         .pr(px(S6))
                         .children(all),
@@ -667,9 +667,9 @@ fn recent_keys(t: &Tokens) -> Div {
                         .child(keycap("up", t))
                         .child(keycap("down", t)),
                 )
-                .child("choose"),
+                .child("Choose"),
         )
-        .children(action_hint("wake-tab", "reopen", t))
+        .children(action_hint("wake-tab", "Reopen", t))
 }
 
 // "claude" with a check when it is on PATH, "codex not found" when it is

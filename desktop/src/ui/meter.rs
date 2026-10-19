@@ -259,7 +259,7 @@ impl Workspace {
 
 fn slept_toast(freed: &[Option<u64>]) -> String {
     let tabs = match freed.len() {
-        0 => return "no idle tabs to sleep".into(),
+        0 => return "No idle tabs to sleep".into(),
         1 => "1 idle tab".to_string(),
         n => format!("{n} idle tabs"),
     };
@@ -267,8 +267,8 @@ fn slept_toast(freed: &[Option<u64>]) -> String {
     match bytes {
         // Two sentences, so the toast leads with what happened and the
         // freed memory follows under it instead of wrapping on its own.
-        Some(bytes) => format!("slept {tabs}. freed {}", procs::size(bytes)),
-        None => format!("slept {tabs}"),
+        Some(bytes) => format!("Slept {tabs}. Freed {}", procs::size(bytes)),
+        None => format!("Slept {tabs}"),
     }
 }
 
@@ -279,15 +279,15 @@ mod tests {
     #[test]
     fn the_toast_says_what_sleeping_freed() {
         const MB: u64 = 1024 * 1024;
-        assert_eq!(slept_toast(&[]), "no idle tabs to sleep");
+        assert_eq!(slept_toast(&[]), "No idle tabs to sleep");
         assert_eq!(
             slept_toast(&[Some(812 * MB)]),
-            "slept 1 idle tab. freed 810 MB"
+            "Slept 1 idle tab. Freed 810 MB"
         );
         assert_eq!(
             slept_toast(&[Some(812 * MB), Some(1600 * MB)]),
-            "slept 2 idle tabs. freed 2.4 GB"
+            "Slept 2 idle tabs. Freed 2.4 GB"
         );
-        assert_eq!(slept_toast(&[Some(812 * MB), None]), "slept 2 idle tabs");
+        assert_eq!(slept_toast(&[Some(812 * MB), None]), "Slept 2 idle tabs");
     }
 }

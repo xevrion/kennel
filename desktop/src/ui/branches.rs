@@ -76,7 +76,7 @@ impl Workspace {
             .iter()
             .any(|t| t.running() && t.spec.cwd.starts_with(&top));
         if running {
-            self.toast("sleep the tabs in that worktree first".into(), true, cx);
+            self.toast("Sleep the tabs in that worktree first".into(), true, cx);
             return;
         }
         let name = folder_name(&top);
@@ -87,7 +87,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 match removed {
-                    Ok(()) => this.done(format!("removed worktree {}", fit(&name, 24)), cx),
+                    Ok(()) => this.done(format!("Removed worktree {}", fit(&name, 24)), cx),
                     Err(message) => this.toast(message.replace(&home, "~/"), true, cx),
                 }
                 this.read_branches(cx);

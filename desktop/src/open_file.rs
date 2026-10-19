@@ -300,7 +300,7 @@ pub fn spawn(program: &str, args: &[String], cwd: &Path) -> Result<(), String> {
     }
     let mut child = cmd.spawn().map_err(|err| match err.kind() {
         std::io::ErrorKind::NotFound => format!("{program} isn't on your PATH"),
-        _ => format!("could not start {program}: {err}"),
+        _ => format!("Could not start {program}: {err}"),
     })?;
     std::thread::spawn(move || {
         let _ = child.wait();

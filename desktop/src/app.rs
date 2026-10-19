@@ -65,7 +65,7 @@ pub struct Slept {
 
 impl Slept {
     pub fn describe(&self) -> String {
-        let after = format!("slept after {} idle", span(self.after));
+        let after = format!("Slept after {} idle", span(self.after));
         match self.freed {
             Some(bytes) => format!("{after}, frees {}", procs::size(bytes)),
             None => after,
@@ -368,7 +368,7 @@ impl Kennel {
         let mut agents = self.agents.clone();
         agents.push(agents::check(agent, &agents)?);
         agents::save(&self.state_dir, &agents)
-            .map_err(|e| format!("could not save agents: {e}"))?;
+            .map_err(|e| format!("Could not save agents: {e}"))?;
         self.agents = agents;
         Ok(())
     }
@@ -381,7 +381,7 @@ impl Kennel {
         let mut agents = self.agents.clone();
         agents.retain(|a| a.name != name);
         agents::save(&self.state_dir, &agents)
-            .map_err(|e| format!("could not save agents: {e}"))?;
+            .map_err(|e| format!("Could not save agents: {e}"))?;
         self.agents = agents;
         Ok(())
     }
@@ -894,7 +894,7 @@ impl Kennel {
         if !cwd.is_dir() {
             let shown = tilde(&cwd, &home);
             tab.status = Status::Failed(format!(
-                "{shown} isn't there any more. move it back and press enter, or close this tab."
+                "{shown} isn't there any more. Move it back and press enter, or close this tab."
             ));
             return None;
         }
@@ -1870,11 +1870,11 @@ mod tests {
         };
         assert_eq!(
             slept(3600, Some(812 * 1024 * 1024)).describe(),
-            "slept after 1 h idle, frees 810 MB"
+            "Slept after 1 h idle, frees 810 MB"
         );
-        assert_eq!(slept(900, None).describe(), "slept after 15 min idle");
-        assert_eq!(slept(5, None).describe(), "slept after 5 s idle");
-        assert_eq!(slept(4800, None).describe(), "slept after 1 h 20 min idle");
+        assert_eq!(slept(900, None).describe(), "Slept after 15 min idle");
+        assert_eq!(slept(5, None).describe(), "Slept after 5 s idle");
+        assert_eq!(slept(4800, None).describe(), "Slept after 1 h 20 min idle");
         // Waking or sleeping by hand forgets it.
         let mut k = kennel(&["a"]);
         k.tabs[0].slept = Some(slept(900, None));
@@ -1891,7 +1891,7 @@ mod tests {
         };
         assert_eq!(
             message,
-            "~/gone isn't there any more. move it back and press enter, or close this tab."
+            "~/gone isn't there any more. Move it back and press enter, or close this tab."
         );
     }
 

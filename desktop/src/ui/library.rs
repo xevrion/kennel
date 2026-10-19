@@ -83,9 +83,9 @@ const COMMANDS_SHOWN: usize = 6;
 // final answer.
 const SAID_LINES: usize = 3;
 const FINAL_LINES: usize = 6;
-const WEEKDAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-const TITLES: &str = "search sessions by title or folder";
-const INSIDE: &str = "search what you and the agents said";
+const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const TITLES: &str = "Search sessions by title or folder";
+const INSIDE: &str = "Search what you and the agents said";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
@@ -477,10 +477,10 @@ fn stamp(at: LocalTime, days: i64) -> String {
 // The day group a session falls in, `days` before today.
 fn day_title(days: i64) -> &'static str {
     match days {
-        ..=0 => "today",
-        1 => "yesterday",
-        2..=6 => "this week",
-        _ => "older",
+        ..=0 => "Today",
+        1 => "Yesterday",
+        2..=6 => "This week",
+        _ => "Older",
     }
 }
 
@@ -1108,9 +1108,9 @@ impl Workspace {
             .with_session(&s.id)
             .and_then(|at| self.kennel.tabs.get(at))
         {
-            Some(tab) if tab.running() => "go to tab",
-            Some(_) => "wake its tab",
-            None => "open in a tab",
+            Some(tab) if tab.running() => "Go to tab",
+            Some(_) => "Wake its tab",
+            None => "Open in a tab",
         }
     }
 
@@ -1283,11 +1283,11 @@ impl Workspace {
         // The scope while searching inside, a click away from titles again.
         let (hover, hover_text) = (t.selection_ui, t.accent_text);
         let inside = library.inside.then(|| {
-            badge("inside", Tone::Accent, t)
+            badge("Inside", Tone::Accent, t)
                 .id("library-scope")
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover).text_color(hover_text))
-                .tooltip(tooltip("search titles", Some("tab")))
+                .tooltip(tooltip("Search titles", Some("tab")))
                 .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)))
                 .into_any_element()
         });
@@ -1317,15 +1317,15 @@ impl Workspace {
                 .child(icon(IconName::Folder.path(), 12., t.text_muted))
                 .child(name)
                 .child(icon("icons/close.svg", 10., t.text_muted))
-                .tooltip(action_tooltip("every project", "library-folder"))
+                .tooltip(action_tooltip("Every project", "library-folder"))
                 .on_click(cx.listener(|this, _, _, cx| this.library_folder(cx)))
                 .into_any_element()
         });
         let view = library.view;
         let views = segmented(
-            [(View::Projects, "projects"), (View::Days, "by day")].map(|(v, label)| {
+            [(View::Projects, "Projects"), (View::Days, "By day")].map(|(v, label)| {
                 segment(("library-view", v as usize), label, None, v == view, t)
-                    .tooltip(action_tooltip("by project or by day", "library-days"))
+                    .tooltip(action_tooltip("By project or by day", "library-days"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let now = matches!(&this.overlay, Some(Overlay::Library(l)) if l.view == v);
                         if !now {
@@ -1338,9 +1338,9 @@ impl Workspace {
         let agent = library.agent;
         let agents = segmented(
             [
-                (None, "all"),
-                (Some(Provider::Claude), "claude"),
-                (Some(Provider::Codex), "codex"),
+                (None, "All"),
+                (Some(Provider::Claude), "Claude"),
+                (Some(Provider::Codex), "Codex"),
             ]
             .into_iter()
             .enumerate()
@@ -1351,7 +1351,7 @@ impl Workspace {
                         .into_any_element()
                 });
                 segment(("library-agent", n), label, mark, a == agent, t)
-                    .tooltip(action_tooltip("one agent, or every one", "library-agent"))
+                    .tooltip(action_tooltip("One agent, or every one", "library-agent"))
                     .on_click(cx.listener(move |this, _, _, cx| this.library_agent(Some(a), cx)))
             }),
             t,
@@ -1385,14 +1385,14 @@ impl Workspace {
                         .mt(px(S8))
                         .typ(Type::Body)
                         .text_color(t.text_primary)
-                        .child("looking for sessions…"),
+                        .child("Looking for sessions…"),
                 )
                 .child(
                     div()
                         .mt(px(S2))
                         .typ(Type::Small)
                         .text_color(t.text_muted)
-                        .child("claude and codex keep them on this machine"),
+                        .child("Claude and Codex keep them on this machine"),
                 )
                 .into_any_element();
         }
@@ -1402,25 +1402,25 @@ impl Workspace {
             if library.inside && query.is_empty() {
                 (
                     inside_icon,
-                    "search inside every session".into(),
-                    "type a word from the conversation".into(),
+                    "Search inside every session".into(),
+                    "Type a word from the conversation".into(),
                 )
             } else if library.inside && library.searching {
                 let count = self.sessions.as_ref().map_or(0, Vec::len);
                 (
                     inside_icon,
-                    format!("searching {count} sessions…"),
-                    "tool output and thinking are left out".into(),
+                    format!("Searching {count} sessions…"),
+                    "Tool output and thinking are left out".into(),
                 )
             } else if library.inside {
                 (
                     inside_icon,
-                    format!("nothing said matches “{query}”"),
-                    "tool output and thinking are left out".into(),
+                    format!("Nothing said matches “{query}”"),
+                    "Tool output and thinking are left out".into(),
                 )
             } else if !query.is_empty() {
                 let line = if narrowed {
-                    "in this folder and agent. esc twice shows every session"
+                    "In this folder and agent. esc twice shows every session"
                 } else {
                     "tab searches inside every session"
                 };
@@ -1428,20 +1428,20 @@ impl Workspace {
                 // say it inside.
                 (
                     IconName::Search.path(),
-                    format!("no title or folder has “{query}”"),
+                    format!("No title or folder has “{query}”"),
                     line.into(),
                 )
             } else if narrowed {
                 (
                     IconName::Search.path(),
-                    "no sessions here".into(),
+                    "No sessions here".into(),
                     "esc shows every session".into(),
                 )
             } else {
                 (
                     "icons/inbox.svg".into(),
-                    "no sessions yet".into(),
-                    "sessions from claude and codex show up here".into(),
+                    "No sessions yet".into(),
+                    "Sessions from Claude and Codex show up here".into(),
                 )
             };
         empty_state(path, title, line, t).into_any_element()
@@ -1628,7 +1628,7 @@ impl Workspace {
                     .typ(Type::Mono)
                     .child(tilde(&s.cwd, home)),
             )
-            .when(gone, |el| el.child(badge("folder gone", Tone::Neutral, t)));
+            .when(gone, |el| el.child(badge("Folder gone", Tone::Neutral, t)));
         let label = self.enter_label(s);
         // A session whose folder is gone can't start there: no button
         // offers to, and the pane says why.
@@ -1641,7 +1641,7 @@ impl Workspace {
                 },
             ))
         });
-        let gone_note = gone.then(|| note("its folder isn't there any more, so it can't start", t));
+        let gone_note = gone.then(|| note("Its folder isn't there any more, so it can't start", t));
         // The tab it is open in, as the sidebar marks it.
         let state = tab.map(|tab| {
             div()
@@ -1667,7 +1667,7 @@ impl Workspace {
             Some(Known::Read(facts)) => self.facts_blocks(s, &facts, now, t),
             Some(Known::Unreadable) => vec![
                 note(
-                    "couldn't read this session's transcript. it may have moved or been cleaned up",
+                    "Couldn't read this session's transcript. It may have moved or been cleaned up",
                     t,
                 )
                 .into_any_element(),
@@ -1681,7 +1681,7 @@ impl Workspace {
                     .typ(Type::Small)
                     .text_color(t.text_muted)
                     .child(marks::spinner(t.text_muted))
-                    .child("reading the transcript…")
+                    .child("Reading the transcript…")
                     .into_any_element(),
             ],
         };
@@ -1726,7 +1726,7 @@ impl Workspace {
         when.extend(worked(facts.active).map(|time| format!("{time} of work")));
         if let Some(started) = facts.started.and_then(|at| u64::try_from(at).ok()) {
             when.push(format!(
-                "started {}",
+                "Started {}",
                 clock(UNIX_EPOCH + Duration::from_secs(started), now)
             ));
         }
@@ -1746,7 +1746,7 @@ impl Workspace {
             .as_ref()
             .filter(|_| whole_title(label, s, facts).is_none())
         {
-            blocks.push(section("first prompt", None, t).into_any_element());
+            blocks.push(section("First prompt", None, t).into_any_element());
             blocks.push(
                 div()
                     .flex_none()
@@ -1761,7 +1761,7 @@ impl Workspace {
         // The last two exchanges, the agent's final answer given the most
         // room.
         if !facts.last.is_empty() {
-            blocks.push(section("where it stopped", None, t).into_any_element());
+            blocks.push(section("Where it stopped", None, t).into_any_element());
             let who = s.provider.label();
             let final_answer = facts.last.len() - 1;
             blocks.push(
@@ -1785,7 +1785,7 @@ impl Workspace {
                                 div()
                                     .typ(Type::Label)
                                     .text_color(t.text_muted)
-                                    .child(if said.user { "you" } else { who }),
+                                    .child(if said.user { "You" } else { who }),
                             )
                             .child(
                                 div()
@@ -1804,9 +1804,9 @@ impl Workspace {
                     .into_any_element(),
             );
         }
-        blocks.push(section("files changed", Some(facts.files_total), t).into_any_element());
+        blocks.push(section("Files changed", Some(facts.files_total), t).into_any_element());
         if facts.files.is_empty() {
-            blocks.push(note("none", t).into_any_element());
+            blocks.push(note("None", t).into_any_element());
         }
         for file in facts.files.iter().take(FILES_SHOWN) {
             blocks.push(
@@ -1820,9 +1820,9 @@ impl Workspace {
         {
             blocks.push(note(&format!("{more} more"), t).into_any_element());
         }
-        blocks.push(section("commands", Some(facts.commands_total), t).into_any_element());
+        blocks.push(section("Commands", Some(facts.commands_total), t).into_any_element());
         if facts.commands.is_empty() {
-            blocks.push(note("none", t).into_any_element());
+            blocks.push(note("None", t).into_any_element());
         }
         for command in facts.commands.iter().take(COMMANDS_SHOWN) {
             blocks.push(counted(&command.what, command.times, t).into_any_element());
@@ -1837,7 +1837,7 @@ impl Workspace {
         if facts.partial {
             blocks.push(
                 note(
-                    "a very long session: what it did is counted from its last 256 MB",
+                    "A very long session: what it did is counted from its last 256 MB",
                     t,
                 )
                 .mt(px(S16))
@@ -1889,9 +1889,9 @@ impl Workspace {
         let mode = hint(
             "tab",
             if library.inside {
-                "search titles"
+                "Search titles"
             } else {
-                "search inside"
+                "Search inside"
             },
             t,
         )
@@ -1907,20 +1907,20 @@ impl Workspace {
         .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)));
         let selected = library.lines.get(library.selected);
         let folder = match (&library.folder, selected) {
-            (Some(_), _) => action_hint("library-folder", "every project", t),
-            (None, Some(Line::Session(_))) => action_hint("library-folder", "this project", t),
+            (Some(_), _) => action_hint("library-folder", "Every project", t),
+            (None, Some(Line::Session(_))) => action_hint("library-folder", "This project", t),
             (None, _) => None,
         };
         // The other view, said while nothing is narrowed and the footer has
         // room for it.
         let view = (!narrowed && !library.inside)
             .then(|| match library.view {
-                View::Projects => action_hint("library-days", "by day", t),
-                View::Days => action_hint("library-days", "by project", t),
+                View::Projects => action_hint("library-days", "By day", t),
+                View::Days => action_hint("library-days", "By project", t),
             })
             .flatten();
         let enter = match selected {
-            Some(Line::More { .. }) => Some(hint("enter", "show all", t).into_any_element()),
+            Some(Line::More { .. }) => Some(hint("enter", "Show all", t).into_any_element()),
             _ => library
                 .selected_session()
                 .and_then(|i| list.get(i))
@@ -1928,9 +1928,9 @@ impl Workspace {
                 .map(|s| hint("enter", self.enter_label(s), t).into_any_element()),
         };
         let esc = if library.narrowed(cx) {
-            "clear"
+            "Clear"
         } else {
-            "close"
+            "Close"
         };
         let hints = [mode.into_any_element()]
             .into_iter()
@@ -2194,7 +2194,7 @@ impl Row<'_> {
                     .typ(Type::Small)
                     .text_color(t.text_secondary)
                     .child(marks::status(shape, t))
-                    .child("open"),
+                    .child("Open"),
             ),
             (None, true, _) => Some(
                 div()
@@ -2202,14 +2202,14 @@ impl Row<'_> {
                     .typ(Type::Small)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.warn_text)
-                    .child("live"),
+                    .child("Live"),
             ),
             (None, false, true) => Some(
                 div()
                     .flex_none()
                     .typ(Type::Small)
                     .text_color(t.text_muted)
-                    .child("folder gone"),
+                    .child("Folder gone"),
             ),
             (None, false, false) => None,
         };
@@ -2431,8 +2431,8 @@ mod tests {
         };
         assert_eq!(stamp(at, 0), "09:05");
         assert_eq!(stamp(at, 1), "09:05");
-        assert_eq!(stamp(at, 3), "mon");
-        assert_eq!(stamp(at, 9), "oct 12");
+        assert_eq!(stamp(at, 3), "Mon");
+        assert_eq!(stamp(at, 9), "Oct 12");
     }
 
     #[test]
@@ -2479,19 +2479,19 @@ mod tests {
         assert_eq!(
             lines,
             [
-                heading("today", None, 1),
+                heading("Today", None, 1),
                 Line::Session(0),
-                heading("yesterday", None, 2),
+                heading("Yesterday", None, 2),
                 Line::Session(1),
                 Line::Session(2),
-                heading("this week", None, 1),
+                heading("This week", None, 1),
                 Line::Session(3),
-                heading("older", None, 1),
+                heading("Older", None, 1),
                 Line::Session(4),
             ]
         );
-        assert_eq!(day_title(-1), "today");
-        assert_eq!(day_title(7), "older");
+        assert_eq!(day_title(-1), "Today");
+        assert_eq!(day_title(7), "Older");
         assert!(arrange(&[], |_| true, View::Days, days_ago, same, None, home).is_empty());
     }
 

@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::platform;
 
 pub const MONTHS: [&str; 12] = [
-    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
 // The parts of a local time that are shown.
@@ -32,7 +32,7 @@ fn local(time: SystemTime) -> Option<Local> {
     })
 }
 
-// "14:02" today, "oct 17 14:02" on another day.
+// "14:02" today, "Oct 17 14:02" on another day.
 pub fn clock(time: SystemTime, now: SystemTime) -> String {
     let Some(at) = local(time) else {
         return String::new();

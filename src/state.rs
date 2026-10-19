@@ -132,11 +132,11 @@ pub(crate) fn quarantine(path: &Path, reason: &str) -> String {
     );
     match fs::rename(path, &bad) {
         Ok(()) => format!(
-            "could not load {name}: {reason}. moved it to {}",
+            "Could not load {name}: {reason}. Moved it to {}",
             bad.display()
         ),
         Err(err) => format!(
-            "could not load {}: {reason}. could not move it aside either ({err})",
+            "Could not load {}: {reason}. Could not move it aside either ({err})",
             path.display()
         ),
     }

@@ -107,11 +107,11 @@ enum Line {
 fn lines(unread: usize, total: usize) -> Vec<Line> {
     let mut lines = Vec::new();
     if unread > 0 {
-        lines.push(Line::Heading("new"));
+        lines.push(Line::Heading("New"));
         lines.extend((0..unread).map(Line::Event));
     }
     if total > unread {
-        lines.push(Line::Heading("earlier"));
+        lines.push(Line::Heading("Earlier"));
         lines.extend((unread..total).map(Line::Event));
     }
     lines
@@ -231,13 +231,13 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .typ(Type::Title)
-                    .child("inbox"),
+                    .child("Inbox"),
             );
         let body = if total == 0 {
             let empty = empty_state(
                 INBOX_ICON,
-                "nothing yet",
-                "finishes, questions and exits from your tabs show up here",
+                "Nothing yet",
+                "Finishes, questions and exits from your tabs show up here",
                 &t,
             );
             palette_empty(empty, &t)
@@ -282,10 +282,10 @@ impl Workspace {
         };
         let tally = tally(unread, total, &t);
         let hints = (total > 0)
-            .then(|| hint("enter", "go to tab", &t))
+            .then(|| hint("enter", "Go to tab", &t))
             .into_iter()
-            .chain((unread > 0).then(|| hint("r", "mark all read", &t)))
-            .chain([hint("esc", "close", &t)])
+            .chain((unread > 0).then(|| hint("r", "Mark all read", &t)))
+            .chain([hint("esc", "Close", &t)])
             .map(IntoElement::into_any_element);
         div()
             .flex()
@@ -323,7 +323,7 @@ impl Workspace {
             t.text_secondary
         };
         let age = ago(now.saturating_duration_since(event.at));
-        let at = format!("at {}", clock(event.wall, wall_now));
+        let at = format!("At {}", clock(event.wall, wall_now));
         let serial = event.serial;
         div()
             .id(("inbox", ix))
@@ -412,7 +412,7 @@ impl Workspace {
         });
         if unread == 0 {
             return icon_button("sidebar-inbox", INBOX_ICON, t)
-                .tooltip(action_tooltip("inbox", "inbox"))
+                .tooltip(action_tooltip("Inbox", "inbox"))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(open)
                 .into_any_element();
@@ -486,7 +486,7 @@ fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
     if unread > 0 {
         parts.push(count(unread, "new"));
     } else if total > 0 {
-        parts.push("nothing new".into_any_element());
+        parts.push("Nothing new".into_any_element());
     }
     if total > unread {
         parts.push(count(total - unread, "earlier"));
@@ -576,17 +576,17 @@ mod tests {
         assert_eq!(
             lines(1, 3),
             [
-                Line::Heading("new"),
+                Line::Heading("New"),
                 Line::Event(0),
-                Line::Heading("earlier"),
+                Line::Heading("Earlier"),
                 Line::Event(1),
                 Line::Event(2)
             ]
         );
         assert_eq!(
             lines(2, 2),
-            [Line::Heading("new"), Line::Event(0), Line::Event(1)]
+            [Line::Heading("New"), Line::Event(0), Line::Event(1)]
         );
-        assert_eq!(lines(0, 1), [Line::Heading("earlier"), Line::Event(0)]);
+        assert_eq!(lines(0, 1), [Line::Heading("Earlier"), Line::Event(0)]);
     }
 }

@@ -43,8 +43,8 @@ const AGE: f32 = 40.;
 const PATH_SHARE: f32 = 0.3;
 // Typing a word does not start a search per letter.
 const DEBOUNCE: Duration = Duration::from_millis(120);
-const TITLES: &str = "search by title or folder";
-const INSIDE: &str = "search what you and the agents said";
+const TITLES: &str = "Search by title or folder";
+const INSIDE: &str = "Search what you and the agents said";
 
 // One row of the picker. The headings only show when there are closed tabs
 // to list, and the selection steps over them.
@@ -481,14 +481,14 @@ impl Workspace {
         // the pointer the badge's fill deepens, as a button's would.
         let (scope, flip, (hover, hover_text)) = if inside {
             (
-                badge("inside", Tone::Accent, &t),
-                "search titles",
+                badge("Inside", Tone::Accent, &t),
+                "Search titles",
                 (t.selection_ui, t.accent_text),
             )
         } else {
             (
-                badge("titles", Tone::Neutral, &t),
-                "search inside every session",
+                badge("Titles", Tone::Neutral, &t),
+                "Search inside every session",
                 (t.text_primary.opacity(0.14), t.text_primary),
             )
         };
@@ -534,9 +534,9 @@ impl Workspace {
         let mode = hint(
             "tab",
             if inside {
-                "search titles"
+                "Search titles"
             } else {
-                "search inside"
+                "Search inside"
             },
             &t,
         )
@@ -552,11 +552,11 @@ impl Workspace {
         .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
         let enter = selected.map(|item| {
             let go = self.open_tab_of(item).is_some();
-            hint("enter", if go { "go to tab" } else { "reopen" }, &t).into_any_element()
+            hint("enter", if go { "Go to tab" } else { "Reopen" }, &t).into_any_element()
         });
-        let esc = if query.is_empty() { "close" } else { "clear" };
+        let esc = if query.is_empty() { "Close" } else { "Clear" };
         // The whole page, the query going along.
-        let library = action_hint("library", "library", &t).map(|hint| {
+        let library = action_hint("library", "Library", &t).map(|hint| {
             hint.id("picker-library")
                 .py(px(S2))
                 .my(px(-S2))
@@ -605,7 +605,7 @@ impl Workspace {
             return String::new();
         };
         if self.sessions.is_none() && !picker.matches.is_empty() {
-            return "reading sessions…".into();
+            return "Reading sessions…".into();
         }
         if picker.matches.is_empty() || (picker.inside && query.trim().is_empty()) {
             return String::new();
@@ -660,31 +660,31 @@ impl Workspace {
                         .mt(px(S8))
                         .typ(Type::Body)
                         .text_color(t.text_primary)
-                        .child("looking for sessions…"),
+                        .child("Looking for sessions…"),
                 )
                 .child(
                     div()
                         .mt(px(S2))
                         .typ(Type::Small)
                         .text_color(t.text_muted)
-                        .child("claude and codex keep them on this machine"),
+                        .child("Claude and Codex keep them on this machine"),
                 )
                 .into_any_element()
         } else if inside && query.is_empty() {
-            let line = "type a word from the conversation";
-            empty_state(inside_icon, "search inside every session", line, t).into_any_element()
+            let line = "Type a word from the conversation";
+            empty_state(inside_icon, "Search inside every session", line, t).into_any_element()
         } else if inside && searching {
             let count = self.sessions.as_ref().map_or(0, Vec::len);
-            busy(format!("searching {count} sessions…"))
+            busy(format!("Searching {count} sessions…"))
         } else if inside {
-            let title = format!("nothing said matches “{query}”");
-            let line = "tool output and thinking are left out";
+            let title = format!("Nothing said matches “{query}”");
+            let line = "Tool output and thinking are left out";
             empty_state(inside_icon, title, line, t).into_any_element()
         } else if query.is_empty() {
-            let line = "sessions from claude and codex show up here";
-            empty_state("icons/inbox.svg", "no sessions yet", line, t).into_any_element()
+            let line = "Sessions from Claude and Codex show up here";
+            empty_state("icons/inbox.svg", "No sessions yet", line, t).into_any_element()
         } else {
-            let title = format!("no session mentions “{query}”");
+            let title = format!("No session mentions “{query}”");
             let line = "tab searches inside every session";
             empty_state(IconName::Search.path(), title, line, t).into_any_element()
         }
@@ -841,7 +841,7 @@ impl Row<'_> {
                     .typ(Type::Small)
                     .text_color(t.text_secondary)
                     .child(marks::status(shape, t))
-                    .child("open"),
+                    .child("Open"),
             ),
             (None, true) => Some(
                 div()
@@ -849,7 +849,7 @@ impl Row<'_> {
                     .typ(Type::Small)
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.warn_text)
-                    .child("live"),
+                    .child("Live"),
             ),
             (None, false) => None,
         };
@@ -982,11 +982,11 @@ fn filter(list: &[Session], kennel: &Kennel, query: &str) -> Vec<Item> {
     if closed.is_empty() {
         return sessions.map(Item::Session).collect();
     }
-    let mut items = vec![Item::Heading("recently closed")];
+    let mut items = vec![Item::Heading("Recently closed")];
     items.extend(closed.into_iter().map(Item::Closed));
     let sessions: Vec<Item> = sessions.map(Item::Session).collect();
     if !sessions.is_empty() {
-        items.push(Item::Heading("sessions"));
+        items.push(Item::Heading("Sessions"));
         items.extend(sessions);
     }
     items
@@ -1039,15 +1039,15 @@ mod tests {
         assert_eq!(
             filter(&list, &k, ""),
             [
-                Item::Heading("recently closed"),
+                Item::Heading("Recently closed"),
                 Item::Closed(0),
-                Item::Heading("sessions"),
+                Item::Heading("Sessions"),
                 Item::Session(1),
             ]
         );
         assert_eq!(
             filter(&list, &k, "parser"),
-            [Item::Heading("recently closed"), Item::Closed(0)]
+            [Item::Heading("Recently closed"), Item::Closed(0)]
         );
         // Only sessions match: no headings at all.
         assert_eq!(filter(&list, &k, "docs"), [Item::Session(1)]);
@@ -1057,15 +1057,15 @@ mod tests {
         k.closed[0].tab.name = Some("parser work".into());
         assert_eq!(
             filter(&list, &k, "fix the"),
-            [Item::Heading("recently closed"), Item::Closed(0)]
+            [Item::Heading("Recently closed"), Item::Closed(0)]
         );
     }
 
     const LIST: [Item; 6] = [
-        Item::Heading("recently closed"),
+        Item::Heading("Recently closed"),
         Item::Closed(0),
         Item::Closed(1),
-        Item::Heading("sessions"),
+        Item::Heading("Sessions"),
         Item::Session(0),
         Item::Session(1),
     ];

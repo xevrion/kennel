@@ -165,7 +165,7 @@ pub fn for_tab(
         Some(name) => {
             let Some(agent) = agents::find(agents, name) else {
                 return Err(format!(
-                    "there is no agent called {name} any more. add it again in settings, or close this tab."
+                    "There is no agent called {name} any more. Add it again in settings, or close this tab."
                 ));
             };
             (run_agent(agent, &spec.cwd, fresh, home), None)
@@ -225,10 +225,10 @@ fn run_agent(agent: &Agent, cwd: &Path, fresh: bool, home: &Path) -> Launch {
 pub fn spawn_error(program: &str, err: &str) -> String {
     if !platform::names_a_path(program) && platform::find_program(program).is_none() {
         return format!(
-            "{program} isn't on your PATH. install it or add it to PATH, then press enter."
+            "{program} isn't on your PATH. Install it or add it to PATH, then press enter."
         );
     }
-    format!("could not start {program}: {err}")
+    format!("Could not start {program}: {err}")
 }
 
 pub fn start(provider: Provider, cwd: &Path) -> (Launch, Option<String>) {
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(words("oc", false), ["opencode", "--continue"]);
         assert_eq!(words("bare", false), ["/home/me/bin/bare"]);
         let gone = for_tab(&spec(Path::new("/w"), Some("x")), &agents, &[], home, true);
-        assert!(gone.unwrap_err().starts_with("there is no agent called x"));
+        assert!(gone.unwrap_err().starts_with("There is no agent called x"));
         let shell = for_tab(&spec(Path::new("/w"), None), &agents, &[], home, true).unwrap();
         assert!(shell.0.args.is_empty());
     }
@@ -618,12 +618,12 @@ mod tests {
         assert!(msg.starts_with("kennel-no-such-program isn't on your PATH"));
         assert_eq!(
             spawn_error("/bin/x", "boom"),
-            "could not start /bin/x: boom"
+            "Could not start /bin/x: boom"
         );
         // A relative path is a path too, not a name PATH could fix.
         assert_eq!(
             spawn_error("./kennel-no-such-program", "boom"),
-            "could not start ./kennel-no-such-program: boom"
+            "Could not start ./kennel-no-such-program: boom"
         );
     }
 

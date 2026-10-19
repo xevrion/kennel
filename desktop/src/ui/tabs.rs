@@ -327,9 +327,9 @@ impl Workspace {
         match failed {
             None => {
                 let (closed, does) = match &names[..] {
-                    [name] => (format!("closed {}", fit(name, 24)), "reopens it"),
+                    [name] => (format!("Closed {}", fit(name, 24)), "reopens it"),
                     _ => (
-                        format!("closed {} tabs", names.len()),
+                        format!("Closed {} tabs", names.len()),
                         "reopens them one by one",
                     ),
                 };
@@ -337,7 +337,7 @@ impl Workspace {
                 self.notice(Note::Done, text, Some(Act::Reopen(undo)), cx);
             }
             // The reopen-tab key still brings them back until kennel quits.
-            Some(err) => self.toast(format!("could not save closed tabs: {err}"), true, cx),
+            Some(err) => self.toast(format!("Could not save closed tabs: {err}"), true, cx),
         }
         if let Some(view) = self.kennel.tab().and_then(|t| t.view()) {
             view.read(cx).report_focus(true);
@@ -358,7 +358,7 @@ impl Workspace {
         let before = self.kennel.tab().and_then(|t| t.view().cloned());
         let reopened = self.kennel.reopen(at);
         if let Err(err) = self.kennel.save_closed() {
-            self.toast(format!("could not save closed tabs: {err}"), true, cx);
+            self.toast(format!("Could not save closed tabs: {err}"), true, cx);
         }
         match reopened {
             Some(Reopened::Added(index)) => {
@@ -496,7 +496,7 @@ impl Workspace {
         if self.kennel.closed.len() != listed
             && let Err(err) = self.kennel.save_closed()
         {
-            self.toast(format!("could not save closed tabs: {err}"), true, cx);
+            self.toast(format!("Could not save closed tabs: {err}"), true, cx);
         }
         self.start(index, false, window, cx);
         self.read_branches(cx);

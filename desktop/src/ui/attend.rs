@@ -84,7 +84,7 @@ impl Workspace {
             .map(|tab| now.saturating_duration_since(tab.changed))
             .collect();
         if let Some(digest) = self.attention.digest(since, &waits) {
-            let text = format!("while you were away. {digest}");
+            let text = format!("While you were away. {digest}");
             self.notice(Note::Away, text, Some(Act::Inbox), cx);
         }
     }
@@ -190,8 +190,8 @@ impl Workspace {
         let label = attention::timer(tab.activity, now.saturating_duration_since(tab.changed))?;
         let width = px(MONO_11 * label.chars().count() as f32 + S8);
         let (color, doing) = match tab.activity {
-            Activity::Blocked => (t.warn_text, "waiting on you"),
-            _ => (muted, "working"),
+            Activity::Blocked => (t.warn_text, "Waiting on you"),
+            _ => (muted, "Working"),
         };
         // Worked out only when the tooltip shows: rows redraw with every
         // spinner step while an agent works.

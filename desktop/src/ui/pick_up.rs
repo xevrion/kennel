@@ -43,13 +43,13 @@ const CLOSE_SLACK: Duration = Duration::from_secs(60);
 const FOLDER: f32 = 120.;
 const AGE: f32 = 36.;
 const WEEKDAYS: [&str; 7] = [
-    "sunday",
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
 ];
 
 pub struct PickUp {
@@ -259,7 +259,7 @@ impl Workspace {
         if self.kennel.closed.len() != listed
             && let Err(err) = self.kennel.save_closed()
         {
-            self.toast(format!("could not save closed tabs: {err}"), true, cx);
+            self.toast(format!("Could not save closed tabs: {err}"), true, cx);
         }
         self.save(cx);
         self.read_branches(cx);
@@ -344,25 +344,25 @@ impl Workspace {
         });
         let more = offer.total.saturating_sub(offer.sessions.len());
         let all = if more > 0 {
-            format!("open these {}", offer.sessions.len())
+            format!("Open these {}", offer.sessions.len())
         } else if offer.total == 1 {
-            "open it".to_string()
+            "Open it".to_string()
         } else {
-            "open them all".to_string()
+            "Open them all".to_string()
         };
         let open = key_button("pick-up-all", &all, "enter", Kind::Primary, &t)
             .on_click(cx.listener(|this, _, window, cx| this.pick_up_all(window, cx)));
         let pick = key_button(
             "pick-up-pick",
-            "pick in the library",
+            "Pick in the library",
             "p",
             Kind::Secondary,
             &t,
         )
         .on_click(cx.listener(|this, _, window, cx| this.pick_up_pick(window, cx)));
-        let later = key_button("pick-up-later", "not now", "esc", Kind::Ghost, &t)
+        let later = key_button("pick-up-later", "Not now", "esc", Kind::Ghost, &t)
             .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)));
-        dialog_body("pick up where you left off", None, &t)
+        dialog_body("Pick up where you left off", None, &t)
             .child(
                 div()
                     .mt(px(S6))
@@ -389,7 +389,7 @@ impl Workspace {
                     .mt(px(S12))
                     .typ(Type::Small)
                     .text_color(t.text_muted)
-                    .child("they come back asleep, so nothing starts until you go to one"),
+                    .child("They come back asleep, so nothing starts until you go to one"),
             )
             .child(dialog_footer().child(later).child(pick).child(open))
             .into_any_element()
@@ -402,7 +402,7 @@ fn more_line(more: usize, t: &Tokens) -> Div {
         .px(px(S10))
         .typ(Type::Small)
         .text_color(t.text_muted)
-        .child(format!("and {more} more in the library"))
+        .child(format!("And {more} more in the library"))
 }
 
 // What is left to offer of the sessions `found`: not the ones a tab has,
@@ -447,11 +447,11 @@ fn said(ages: &[i64], oldest_weekday: &str, count: usize) -> String {
     let newest = ages.first().copied().unwrap_or(0);
     let oldest = ages.last().copied().unwrap_or(0);
     let when = match (oldest, newest) {
-        (..=0, _) => "earlier today".to_string(),
-        (1, 1) => "yesterday".to_string(),
-        (1, _) => "since yesterday".to_string(),
-        (2..=5, _) => format!("since {oldest_weekday}"),
-        _ => "this past week".to_string(),
+        (..=0, _) => "Earlier today".to_string(),
+        (1, 1) => "Yesterday".to_string(),
+        (1, _) => "Since yesterday".to_string(),
+        (2..=5, _) => format!("Since {oldest_weekday}"),
+        _ => "This past week".to_string(),
     };
     let sessions = if count == 1 { "session" } else { "sessions" };
     format!("{when} you worked in {count} {sessions}")
@@ -546,24 +546,24 @@ mod tests {
     #[test]
     fn the_offer_says_when_in_plain_words() {
         assert_eq!(
-            said(&[1, 1, 1, 1], "monday", 4),
-            "yesterday you worked in 4 sessions"
+            said(&[1, 1, 1, 1], "Monday", 4),
+            "Yesterday you worked in 4 sessions"
         );
         assert_eq!(
-            said(&[0], "monday", 1),
-            "earlier today you worked in 1 session"
+            said(&[0], "Monday", 1),
+            "Earlier today you worked in 1 session"
         );
         assert_eq!(
-            said(&[0, 1], "monday", 2),
-            "since yesterday you worked in 2 sessions"
+            said(&[0, 1], "Monday", 2),
+            "Since yesterday you worked in 2 sessions"
         );
         assert_eq!(
-            said(&[1, 3], "friday", 5),
-            "since friday you worked in 5 sessions"
+            said(&[1, 3], "Friday", 5),
+            "Since Friday you worked in 5 sessions"
         );
         assert_eq!(
-            said(&[0, 6], "monday", 9),
-            "this past week you worked in 9 sessions"
+            said(&[0, 6], "Monday", 9),
+            "This past week you worked in 9 sessions"
         );
     }
 }

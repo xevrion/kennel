@@ -131,7 +131,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let folder = self.kennel.new_folder("new folder");
+        let folder = self.kennel.new_folder("New folder");
         self.kennel.place_all(tabs, Some(folder.clone()), None);
         self.save(cx);
         self.start_rename(Renaming::Folder(folder), window, cx);
@@ -177,7 +177,7 @@ impl Workspace {
             view.update(cx, |view, cx| view.set_font_size(font, cx));
         }
         self.save_prefs();
-        self.toast(format!("terminal font {size} px"), false, cx);
+        self.toast(format!("Terminal font {size} px"), false, cx);
         cx.notify();
     }
 
@@ -230,7 +230,7 @@ impl Workspace {
             view.update(cx, |view, cx| view.set_font_size(font, cx));
         }
         self.save_prefs();
-        self.toast(format!("interface size {size}%"), false, cx);
+        self.toast(format!("Interface size {size}%"), false, cx);
         cx.refresh_windows();
     }
 
@@ -244,7 +244,7 @@ impl Workspace {
             return;
         }
         if self.kennel.closed.is_empty() {
-            let text = keys::with_key("nothing closed to reopen", "new-tab", "opens a new tab");
+            let text = keys::with_key("Nothing closed to reopen", "new-tab", "opens a new tab");
             self.toast(text, false, cx);
             return;
         }
@@ -273,9 +273,9 @@ impl Workspace {
                 self.fx.locate = Some((id, std::time::Instant::now()));
             }
             None if self.kennel.needing_you().is_empty() => {
-                self.toast("no tab needs you".into(), false, cx)
+                self.toast("No tab needs you".into(), false, cx)
             }
-            None => self.toast("only this tab needs you".into(), false, cx),
+            None => self.toast("Only this tab needs you".into(), false, cx),
         }
     }
 
@@ -499,9 +499,9 @@ impl Workspace {
         self.save_prefs();
         if say {
             let text = if hide {
-                keys::with_key("sleeping tabs hidden", "hide-sleeping", "shows them")
+                keys::with_key("Sleeping tabs hidden", "hide-sleeping", "shows them")
             } else {
-                "sleeping tabs shown".to_string()
+                "Sleeping tabs shown".to_string()
             };
             self.toast(text, false, cx);
         }

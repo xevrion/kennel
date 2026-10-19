@@ -42,7 +42,7 @@ impl Workspace {
         self.start_rename(Renaming::Note(id), window, cx);
         if let Some(rename) = &self.rename {
             rename.input.update(cx, |input, cx| {
-                input.set_placeholder("a note for this tab", window, cx);
+                input.set_placeholder("A note for this tab", window, cx);
             });
         }
     }

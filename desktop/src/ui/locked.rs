@@ -69,13 +69,13 @@ impl Render for Locked {
                     .text_center()
                     .text_color(t.text_secondary)
                     .child(
-                        "the kennel TUI or another kennel window has your tabs open. \
-                         close it, then open kennel again.",
+                        "The kennel TUI or another kennel window has your tabs open. \
+                         Close it, then open kennel again.",
                     ),
             )
             .child(
                 div().mt(px(24.)).child(
-                    key_button("locked-quit", "quit", "enter", Kind::Primary, &t)
+                    key_button("locked-quit", "Quit", "enter", Kind::Primary, &t)
                         .on_click(|_, _, cx| cx.quit()),
                 ),
             )

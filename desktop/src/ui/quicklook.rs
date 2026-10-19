@@ -150,7 +150,7 @@ impl Workspace {
                         match open_file::spawn(&program, &args, &cwd) {
                             Ok(()) => {
                                 let at = open_file::short_place(&place);
-                                self.toast(format!("opening {at} in {}", plan.name), false, cx);
+                                self.toast(format!("Opening {at} in {}", plan.name), false, cx);
                             }
                             Err(err) => self.toast(err, true, cx),
                         }
@@ -185,7 +185,7 @@ impl Workspace {
         };
         let Some(line) = command_line(&words) else {
             self.toast(
-                "that file's name can't be typed into a shell".into(),
+                "That file's name can't be typed into a shell".into(),
                 true,
                 cx,
             );
@@ -254,7 +254,7 @@ impl Workspace {
                 }
             },
             None if items.is_empty() => {
-                self.toast("no images in this tab's output yet".into(), false, cx);
+                self.toast("No images in this tab's output yet".into(), false, cx);
                 return;
             }
             None => items.len() - 1,
@@ -309,7 +309,7 @@ impl Workspace {
                 if look.items.is_empty() {
                     this.look = None;
                     images::release_full(cx);
-                    this.toast("no images in this tab's output yet".into(), false, cx);
+                    this.toast("No images in this tab's output yet".into(), false, cx);
                     this.if_shown(cx, |this, window, cx| this.focus_active(window, cx));
                     return;
                 }
@@ -406,7 +406,7 @@ impl Workspace {
             Target::Image(path) => path
                 .file_name()
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-            Target::Pasted(n) => format!("image #{n}"),
+            Target::Pasted(n) => format!("Image #{n}"),
             _ => String::new(),
         };
         let dims = match &shown {
@@ -444,7 +444,7 @@ impl Workspace {
                                 .flex_none()
                                 .typ(Type::Small)
                                 .text_color(t.text_muted)
-                                .child("pasted"),
+                                .child("Pasted"),
                         )
                     })
                     .child(
@@ -457,13 +457,13 @@ impl Workspace {
             )
             .when(is_file, |el| {
                 el.child(
-                    key_button("look-open", "open in viewer", "enter", Kind::Ghost, &t)
+                    key_button("look-open", "Open in viewer", "enter", Kind::Ghost, &t)
                         .on_click(cx.listener(|this, _, _, cx| this.open_in_viewer(cx))),
                 )
             })
             .child(
                 icon_button("look-close", IconName::Close.path(), &t)
-                    .tooltip(tooltip("close", Some("esc")))
+                    .tooltip(tooltip("Close", Some("esc")))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(
                         cx.listener(|this, _, window, cx| this.close_look(&CloseLook, window, cx)),
@@ -480,12 +480,12 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child(keycap("left", &t))
                 .child(keycap("right", &t))
-                .child("step")
+                .child("Step")
                 .into_any_element()
         });
         let hints = step
             .into_iter()
-            .chain([super::controls::hint("esc", "close", &t).into_any_element()]);
+            .chain([super::controls::hint("esc", "Close", &t).into_any_element()]);
         let footer = palette_footer(format!("{} of {count}", at + 1), hints, &t);
         let surface = modal_surface(&t)
             .id("quicklook")
@@ -561,7 +561,7 @@ fn picture(shown: Option<&Loaded>, room: Size<Pixels>, t: &Tokens) -> AnyElement
         None => well(px(MIN_W), px(MIN_H))
             .typ(Type::Small)
             .text_color(t.text_muted)
-            .child("loading")
+            .child("Loading")
             .into_any_element(),
     }
 }

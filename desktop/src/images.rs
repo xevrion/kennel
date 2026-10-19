@@ -275,25 +275,25 @@ fn read(source: &Source) -> Result<Vec<u8>, String> {
         Source::File { path, .. } => {
             let size = std::fs::metadata(path).map_err(unreadable)?.len();
             if size > MAX_FILE || (is_svg(path) && size > MAX_SVG) {
-                return Err("too big to preview".into());
+                return Err("Too big to preview".into());
             }
             std::fs::read(path).map_err(unreadable)
         }
         Source::Pasted { claude, session, n } => {
             let data = pasted_image(transcript(claude, session)?, *n)
-                .ok_or("not in this session's transcript yet")?;
+                .ok_or("Not in this session's transcript yet")?;
             base64::engine::general_purpose::STANDARD
                 .decode(data.trim())
-                .map_err(|_| "the image in the transcript is broken".into())
+                .map_err(|_| "The image in the transcript is broken".into())
         }
     }
 }
 
 fn unreadable(err: std::io::Error) -> String {
     match err.kind() {
-        std::io::ErrorKind::NotFound => "the file is gone".into(),
-        std::io::ErrorKind::PermissionDenied => "you can't read this file".into(),
-        _ => format!("can't read it: {err}"),
+        std::io::ErrorKind::NotFound => "The file is gone".into(),
+        std::io::ErrorKind::PermissionDenied => "You can't read this file".into(),
+        _ => format!("Can't read it: {err}"),
     }
 }
 
@@ -310,7 +310,7 @@ fn transcript(claude: &Path, session: &str) -> Result<BufReader<File>, String> {
     };
     let latest = launch::claude_latest(&roots, session);
     let path =
-        launch::claude_transcript(&roots, &latest).ok_or("claude hasn't saved this session yet")?;
+        launch::claude_transcript(&roots, &latest).ok_or("Claude hasn't saved this session yet")?;
     File::open(&path).map(BufReader::new).map_err(unreadable)
 }
 
@@ -410,14 +410,14 @@ pub fn decode(bytes: &[u8], fit: Fit) -> Loaded {
         return svg(bytes, fit.side());
     }
     let broken = |err: image::ImageError| match err {
-        image::ImageError::Limits(_) => "too big to preview".to_string(),
-        _ => "the image is broken".to_string(),
+        image::ImageError::Limits(_) => "Too big to preview".to_string(),
+        _ => "The image is broken".to_string(),
     };
     let mut decoder = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|_| "not an image kennel can read".to_string())?
+        .map_err(|_| "Not an image kennel can read".to_string())?
         .into_decoder()
-        .map_err(|_| "not an image kennel can read".to_string())?;
+        .map_err(|_| "Not an image kennel can read".to_string())?;
     let orientation = decoder.orientation().map_err(broken)?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(broken)?;
     image.apply_orientation(orientation);
@@ -449,7 +449,7 @@ fn svg(bytes: &[u8], side: u32) -> Loaded {
     use resvg::{tiny_skia, usvg};
     // Built without fonts, so text is left out; the card says so.
     let tree = usvg::Tree::from_data(bytes, &usvg::Options::default())
-        .map_err(|_| "not an svg kennel can draw".to_string())?;
+        .map_err(|_| "Not an SVG kennel can draw".to_string())?;
     let no_text = bytes.windows(5).any(|w| w == b"<text");
     let size = tree.size();
     let (width, height) = (size.width().ceil() as u32, size.height().ceil() as u32);
@@ -459,7 +459,7 @@ fn svg(bytes: &[u8], side: u32) -> Loaded {
         ((size.width() * scale).round() as u32).max(1),
         ((size.height() * scale).round() as u32).max(1),
     );
-    let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or("the svg has no size")?;
+    let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or("The SVG has no size")?;
     resvg::render(
         &tree,
         tiny_skia::Transform::from_scale(scale, scale),
@@ -476,7 +476,7 @@ fn svg(bytes: &[u8], side: u32) -> Loaded {
             }
         }
     }
-    let buffer = image::RgbaImage::from_raw(w, h, data).ok_or("the svg has no size")?;
+    let buffer = image::RgbaImage::from_raw(w, h, data).ok_or("The SVG has no size")?;
     Ok(Picture {
         image: Arc::new(RenderImage::new(vec![Frame::new(buffer)])),
         width,
@@ -540,11 +540,11 @@ mod tests {
         std::fs::write(&path, vec![b' '; MAX_SVG as usize + 1]).unwrap();
         assert_eq!(
             read(&Source::file(&path)).unwrap_err(),
-            "too big to preview"
+            "Too big to preview"
         );
         assert_eq!(
             read(&Source::file(&dir.path().join("gone.png"))).unwrap_err(),
-            "the file is gone"
+            "The file is gone"
         );
         let labeled = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><text>hi</text><rect width="20" height="10"/></svg>"#;
         assert!(decode(labeled, Fit::Thumb).unwrap().no_text);
@@ -641,7 +641,7 @@ mod tests {
         };
         assert_eq!(
             read(&missing).unwrap_err(),
-            "not in this session's transcript yet"
+            "Not in this session's transcript yet"
         );
         assert_eq!(pasted_numbers(&claude, id), HashSet::from([1]));
         assert_eq!(

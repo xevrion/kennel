@@ -243,7 +243,7 @@ impl Workspace {
             meter: Meter::default(),
             branches: Branches::default(),
             usage: UsageState::default(),
-            help_filter: cx.new(|cx| InputState::new(window, cx).placeholder("filter")),
+            help_filter: cx.new(|cx| InputState::new(window, cx).placeholder("Filter")),
             help_cursor: None,
             next_task: None,
             prompts: Prompts::default(),
@@ -473,20 +473,20 @@ impl Workspace {
     // terminals use.
     pub(super) fn how_to_quit(&self) -> String {
         if !self.comes_back() {
-            return "nothing here can bring the window back yet, so closing it asks to quit".into();
+            return "Nothing here can bring the window back yet, so closing it asks to quit".into();
         }
         let key = keys::last("quit");
         let (tray, no_tray) = (notify::TRAY, notify::NO_TRAY);
         match (self.tray, key) {
             (true, Some(key)) => {
-                format!("open kennel again to see them. quit from the {tray} or with {key}")
+                format!("Open kennel again to see them. Quit from the {tray} or with {key}")
             }
-            (true, None) => format!("open kennel again to see them. quit from the {tray}"),
+            (true, None) => format!("Open kennel again to see them. Quit from the {tray}"),
             (false, Some(key)) => format!(
-                "open kennel again to see them. {no_tray}, so quit from the sidebar or {key}"
+                "Open kennel again to see them. {no_tray}, so quit from the sidebar or {key}"
             ),
             (false, None) => {
-                format!("open kennel again to see them. {no_tray}, so quit from the sidebar")
+                format!("Open kennel again to see them. {no_tray}, so quit from the sidebar")
             }
         }
     }
@@ -613,7 +613,7 @@ impl Workspace {
 
     pub(super) fn save(&mut self, cx: &mut Context<Workspace>) {
         if let Err(err) = self.kennel.save() {
-            self.toast(format!("could not save tabs: {err}"), true, cx);
+            self.toast(format!("Could not save tabs: {err}"), true, cx);
         }
     }
 
@@ -729,7 +729,7 @@ impl Workspace {
             // was made in and the window may have been closed since.
             Overlay::Help => {
                 self.help_cursor = None;
-                self.help_filter = cx.new(|cx| InputState::new(window, cx).placeholder("filter"));
+                self.help_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
                 self.help_filter.focus_handle(cx)
             }
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),

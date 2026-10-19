@@ -48,19 +48,19 @@ impl Shape {
     // A failed start draws the exited cross, but says what happened.
     pub fn describe(tab: &Tab) -> &'static str {
         match tab.status {
-            Status::Failed(_) => "couldn't start",
+            Status::Failed(_) => "Couldn't start",
             _ => Shape::of(tab).label(),
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Shape::Starting => "starting",
-            Shape::Running => "running",
-            Shape::Working => "working",
-            Shape::Waiting => "waiting on you",
-            Shape::Sleeping => "asleep",
-            Shape::Ended | Shape::Exited => "exited",
+            Shape::Starting => "Starting",
+            Shape::Running => "Running",
+            Shape::Working => "Working",
+            Shape::Waiting => "Waiting on you",
+            Shape::Sleeping => "Asleep",
+            Shape::Ended | Shape::Exited => "Exited",
         }
     }
 

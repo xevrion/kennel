@@ -25,10 +25,10 @@ pub struct AgentForm {
 
 // The first two are needed; the rest are marked optional.
 const FIELDS: [(&str, &str); 4] = [
-    ("name", "my-agent"),
-    ("command", "my-agent --flag"),
-    ("resume command", "my-agent --continue"),
-    ("mark", "bot, cpu, star, terminal, globe, or a character"),
+    ("Name", "my-agent"),
+    ("Command", "my-agent --flag"),
+    ("Resume command", "my-agent --continue"),
+    ("Mark", "bot, cpu, star, terminal, globe, or a character"),
 ];
 const REQUIRED: usize = 2;
 
@@ -128,7 +128,7 @@ impl Workspace {
         let name = agent.name.trim().to_string();
         match self.kennel.add_agent(agent) {
             Ok(()) => {
-                self.done(format!("added {}", fit(&name, 24)), cx);
+                self.done(format!("Added {}", fit(&name, 24)), cx);
                 // Back in its place, so settings takes over its scrim.
                 self.overlay = Some(Overlay::Agent(form));
                 self.open_settings(window, cx);
@@ -171,9 +171,9 @@ impl Workspace {
                 self.overlay = Some(Overlay::Env(form));
                 self.close_overlay(window, cx);
                 let saved = match count {
-                    0 => "folder environment cleared".to_string(),
-                    1 => "saved 1 variable. new tabs in the folder get it".to_string(),
-                    n => format!("saved {n} variables. new tabs in the folder get them"),
+                    0 => "Folder environment cleared".to_string(),
+                    1 => "Saved 1 variable. New tabs in the folder get it".to_string(),
+                    n => format!("Saved {n} variables. New tabs in the folder get them"),
                 };
                 self.done(saved, cx);
             }
@@ -215,7 +215,7 @@ impl Workspace {
             column = column.child(field.when(i > 0, |el| el.mt(px(S16))));
         }
         let body = dialog_body(
-            "add your own agent",
+            "Add your own agent",
             Some("kennel can't learn its session ids, so the resume command should pick up the latest session in the folder."),
             &t,
         )
@@ -224,12 +224,12 @@ impl Workspace {
         .child(
             dialog_footer()
                 .child(
-                    key_button("agent-cancel", "back", "esc", Kind::Ghost, &t).on_click(
+                    key_button("agent-cancel", "Back", "esc", Kind::Ghost, &t).on_click(
                         cx.listener(|this, _, window, cx| this.open_settings(window, cx)),
                     ),
                 )
                 .child(
-                    key_button("agent-add", "add agent", "enter", Kind::Primary, &t).on_click(
+                    key_button("agent-add", "Add agent", "enter", Kind::Primary, &t).on_click(
                         cx.listener(|this, _, window, cx| {
                             if let Some(Overlay::Agent(form)) = this.overlay.take() {
                                 this.submit_agent(form, window, cx);
@@ -276,8 +276,8 @@ impl Workspace {
             .key_context(ENV)
             .child(
                 dialog_body(
-                    format!("environment for {name}"),
-                    Some("one KEY=VALUE per line. tabs in this folder start with them, so CLAUDE_CONFIG_DIR or CODEX_HOME here makes it another account. a leading ~ is your home. running tabs keep theirs until they start again."),
+                    format!("Environment for {name}"),
+                    Some("One KEY=VALUE per line. Tabs in this folder start with them, so CLAUDE_CONFIG_DIR or CODEX_HOME here makes it another account. A leading ~ is your home. Running tabs keep theirs until they start again."),
                     &t,
                 )
                 .child(div().mt(px(S20)).child(field))
@@ -285,12 +285,12 @@ impl Workspace {
                 .child(
                     dialog_footer()
                         .child(
-                            key_button("env-cancel", "cancel", "esc", Kind::Ghost, &t).on_click(
+                            key_button("env-cancel", "Cancel", "esc", Kind::Ghost, &t).on_click(
                                 cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
                             ),
                         )
                         .child(
-                            key_button("env-save", "save", &keys::key("env-save"), Kind::Primary, &t)
+                            key_button("env-save", "Save", &keys::key("env-save"), Kind::Primary, &t)
                                 .on_click(
                                 cx.listener(|this, _, window, cx| {
                                     if let Some(Overlay::Env(form)) = this.overlay.take() {

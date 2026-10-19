@@ -19,7 +19,7 @@ use crate::actions::FocusTask;
 // runs as usual and resumes as usual later, without it.
 
 pub fn input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
-    cx.new(|cx| InputState::new(window, cx).placeholder("first message, like fix the failing test"))
+    cx.new(|cx| InputState::new(window, cx).placeholder("First message, like fix the failing test"))
 }
 
 // Whether the program the dialog has picked takes a task.
@@ -87,12 +87,12 @@ pub(super) fn section(
     let usable = takes_task(&dialog.program);
     let focused = usable && dialog.task.focus_handle(cx).is_focused(window);
     let aside = if usable {
-        action_hint("focus-task", "to jump here", t).unwrap_or_else(div)
+        action_hint("focus-task", "Jump here", t).unwrap_or_else(div)
     } else {
         div()
             .typ(Type::Small)
             .text_color(t.text_muted)
-            .child("claude and codex only")
+            .child("Claude and Codex only")
     };
     let field = input_frame(t, focused)
         .when(!usable, |el| el.opacity(0.5))
@@ -103,7 +103,7 @@ pub(super) fn section(
                 .child(bare_input(&dialog.task, 13., 30.).disabled(!usable)),
         );
     // Greyed like the field, while the reason beside it stays readable.
-    let label = field_label("task, optional", t)
+    let label = field_label("Task, optional", t)
         .mb_0()
         .when(!usable, |el| el.opacity(0.5));
     let row = div()

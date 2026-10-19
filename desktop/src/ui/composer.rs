@@ -72,12 +72,12 @@ impl Workspace {
             return;
         }
         if !takes_messages(tab) {
-            let text = "only claude and codex say when they're done";
+            let text = "Only Claude and Codex say when they're done";
             self.toast(text.into(), false, cx);
             return;
         }
         if !tab.running() {
-            self.toast("wake the tab first (enter)".into(), false, cx);
+            self.toast("Wake the tab first (enter)".into(), false, cx);
             return;
         }
         self.open_composer(id, window, cx);
@@ -101,7 +101,7 @@ impl Workspace {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
-        let placeholder = format!("next message for {}", fit(&tab.name(), 32));
+        let placeholder = format!("Next message for {}", fit(&tab.name(), 32));
         let text = self.prompts.queue.text(id);
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -266,7 +266,7 @@ impl Workspace {
         if !self.prompts.queue.typed(id, activity, due) {
             return false;
         }
-        let text = "you typed, so the message is a draft again";
+        let text = "You typed, so the message is a draft again";
         let text = match keys::first("queue-message") {
             Some(key) => format!("{text}. {key}"),
             None => text.to_string(),
@@ -304,16 +304,16 @@ impl Workspace {
         let when = When::of(tab.activity);
         let says = match (stall, when) {
             (Some(stall), _) => format!(
-                "{label} is at its limit. sends at {}",
+                "{label} is at its limit. Sends at {}",
                 resume_at::clock_label(stall.resets_at, usage::now())
             ),
             (None, When::Now) => format!("{label} is free. enter sends now"),
-            (None, When::AfterTurn) => format!("sends when {label} finishes"),
-            (None, When::AfterAnswer) => format!("{label} needs you. sends after"),
+            (None, When::AfterTurn) => format!("Sends when {label} finishes"),
+            (None, When::AfterAnswer) => format!("{label} needs you. Sends after"),
         };
         let action = match (stall, when) {
-            (None, When::Now) => "send",
-            _ => "queue",
+            (None, When::Now) => "Send",
+            _ => "Queue",
         };
         // Grown to hold its lines, like the folder environment's field: the
         // textarea keeps a 10 px inset of its own.
@@ -330,7 +330,7 @@ impl Workspace {
                     .text_size(px(13.)),
             );
         let remove = queued.then(|| {
-            button_sized("composer-remove", "remove", Kind::Ghost, Size::Md, &t).on_click(
+            button_sized("composer-remove", "Remove", Kind::Ghost, Size::Md, &t).on_click(
                 cx.listener(move |this, _, window, cx| this.remove_queued(id, window, cx)),
             )
         });
@@ -352,10 +352,10 @@ impl Workspace {
             .children(remove)
             // Narrow, the status line needs the room more.
             .when(pane > px(NARROW), |el| {
-                el.child(hint("shift+enter", "new line", &t))
+                el.child(hint("shift+enter", "New line", &t))
             })
             .child(hint("enter", action, &t))
-            .child(hint("esc", "close", &t));
+            .child(hint("esc", "Close", &t));
         let card = popover_surface(&t)
             .id("composer")
             .key_context(COMPOSER)
@@ -395,16 +395,16 @@ impl Workspace {
         // the tab slept and woke. Nothing will send it by itself then.
         let tip = match self.resume.stalls.get(id) {
             Some(stall) => format!(
-                "sends at {} in place of continue: {text}",
+                "Sends at {} in place of continue: {text}",
                 resume_at::clock_label(stall.resets_at, usage::now())
             ),
             None if tab.activity == Activity::Idle => {
-                format!("{label} is free. click, then enter sends it: {text}")
+                format!("{label} is free. Click, then enter sends it: {text}")
             }
-            None => format!("sends when {label} finishes: {text}"),
+            None => format!("Sends when {label} finishes: {text}"),
         };
         Some(
-            mark_chip("queued-mark", "queued".into(), false, t)
+            mark_chip("queued-mark", "Queued".into(), false, t)
                 .tooltip(action_tooltip(tip, "queue-message"))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -418,7 +418,7 @@ impl Workspace {
         self.prompts
             .queue
             .queued(tab.id)
-            .map(|_| "queued".to_string())
+            .map(|_| "Queued".to_string())
             .or_else(|| self.resume_row_mark(tab))
     }
 }

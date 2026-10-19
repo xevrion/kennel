@@ -279,12 +279,12 @@ impl Workspace {
             let body = match limits {
                 Some(limits) => limits_rows(limits, now, t),
                 None if self.prefs.claude_usage => vec![note(
-                    "nothing yet. it shows once a claude tab gets an answer",
+                    "Nothing yet. It shows once a Claude tab gets an answer",
                     t,
                 )],
-                None => vec![note("turn on “show claude usage” in settings", t)],
+                None => vec![note("Turn on “Show Claude usage” in settings", t)],
             };
-            sections.push(section("claude", label, None, body, t));
+            sections.push(section("Claude", label, None, body, t));
         }
 
         let mut codex: Vec<(&PathBuf, &Limits)> = self.usage.codex.iter().collect();
@@ -293,7 +293,7 @@ impl Workspace {
         for (dir, limits) in codex {
             let label = named.then(|| tilde(dir, &home));
             sections.push(section(
-                "codex",
+                "Codex",
                 label,
                 limits.plan.clone(),
                 limits_rows(limits, now, t),
@@ -302,10 +302,10 @@ impl Workspace {
         }
         if self.usage.asking > 0 && self.usage.codex.is_empty() {
             sections.push(section(
-                "codex",
+                "Codex",
                 None,
                 None,
-                vec![note("asking codex…", t)],
+                vec![note("Asking Codex…", t)],
                 t,
             ));
         }
@@ -349,12 +349,12 @@ impl Workspace {
         let running = self.kennel.running_count();
         let mut rows = vec![figure(
             "kennel",
-            kennel.unwrap_or_else(|| "unknown".into()),
+            kennel.unwrap_or_else(|| "Unknown".into()),
             t,
         )];
         // Nothing running: nothing to count and nothing to put to sleep.
         if running == 0 {
-            return section("memory", None, None, rows, t);
+            return section("Memory", None, None, rows, t);
         }
         let (hover, pressed) = (t.hover, t.pressed);
         let sleep = div()
@@ -369,7 +369,7 @@ impl Workspace {
             .rounded(px(R_SM))
             .typ(Type::Body)
             .text_color(t.text_primary)
-            .child(div().flex_1().child("sleep idle tabs"))
+            .child(div().flex_1().child("Sleep idle tabs"))
             .child(keycap(&keys::key("sleep-idle"), t))
             .when(live, |el| {
                 el.cursor_pointer()
@@ -419,7 +419,7 @@ impl Workspace {
                 el.cursor_pointer()
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(pressed))
-                    .tooltip(action_tooltip("go to a tab", "quick-switch"))
+                    .tooltip(action_tooltip("Go to a tab", "quick-switch"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_overlay(window, cx);
@@ -427,7 +427,7 @@ impl Workspace {
                     }))
             });
         rows.extend([tabs.into_any_element(), sleep.into_any_element()]);
-        section("memory", None, None, rows, t)
+        section("Memory", None, None, rows, t)
     }
 }
 
@@ -475,7 +475,7 @@ fn limits_rows(limits: &Limits, now: i64, t: &Tokens) -> Vec<AnyElement> {
     // "as of just now" would only be noise.
     let age = now - limits.as_of;
     if age > FRESH || (limits.stale && age >= 60) {
-        rows.push(note(&format!("as of {}", usage::ago(limits.as_of, now)), t));
+        rows.push(note(&format!("As of {}", usage::ago(limits.as_of, now)), t));
     }
     rows
 }
@@ -495,7 +495,7 @@ fn bar(limit: &Limit, now: i64, t: &Tokens) -> AnyElement {
         _ => Tone::Neutral,
     };
     let when = match (reset, limit.window.resets_at) {
-        (true, _) => Some("has reset".to_string()),
+        (true, _) => Some("Has reset".to_string()),
         (false, Some(at)) => Some(usage::resets(at, now)),
         (false, None) => None,
     };
