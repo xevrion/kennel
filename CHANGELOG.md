@@ -32,6 +32,8 @@ The first release. Everything below is new.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
   worktree.
 - Every key can be changed in `keys.json`, with default keys for Linux, macOS and Windows.
+- An interface size from 80% to 150% (`alt+=` / `alt+-` / `alt+0`, or settings › appearance)
+  makes the sidebar, dialogs, settings, text and terminal bigger or smaller together.
 - 32 themes (kennel's own brand theme first), color emoji, clickable file paths and links, image previews and find in
   scrollback.
 - Packages for any distro (`.tar.xz`), Debian and Ubuntu (`.deb`), Fedora and openSUSE

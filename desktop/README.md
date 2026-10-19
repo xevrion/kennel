@@ -80,6 +80,8 @@ A new install opens on a welcome that lists your newest Claude and Codex session
 | `ctrl+shift+t` | reopen the tab you closed last, into the same session |
 | `alt+s` | show or hide the sidebar |
 | `alt+shift+h`, or click "3 asleep" under the tabs | hide sleeping tabs in the sidebar, or show them again |
+| `alt+=` / `alt+-` / `alt+0` | everything bigger / smaller / back to 100%: the sidebar, dialogs, settings and text, from 80% to 150% (also settings › appearance › "interface size"); the terminal grows with it, on top of its own font size |
+| `ctrl+=` / `ctrl+-` / `ctrl+0` | only the terminal font bigger / smaller / back to 14 px |
 | `shift+pgup` / `shift+pgdn`, or the wheel | scroll back |
 | `ctrl+shift+f` | find in the tab's scrollback: `enter` / `shift+enter` (or `up` / `down`) for the older / newer match, `esc` to close |
 | `ctrl+shift+c` / `ctrl+shift+v` | copy / paste |
@@ -146,6 +148,7 @@ Keys inside a dialog, a menu, the find bar or a confirm (arrows, `enter`, `esc`,
 | `hide-sleeping` | hide or show sleeping tabs | `alt+shift+h` |
 | `show-usage` | usage and memory | `alt+l` |
 | `zoom-in`, `zoom-out`, `zoom-reset` | terminal font | `ctrl+=`, `ctrl++`, `ctrl+shift+=` / `ctrl+-` / `ctrl+0` |
+| `interface-bigger`, `interface-smaller`, `interface-reset` | interface size | `alt+=`, `alt++`, `alt+shift+=` / `alt+-` / `alt+0` |
 | `copy`, `paste` | in a terminal | `ctrl+shift+c` / `ctrl+shift+v`, `shift+insert` |
 | `find` | find in the terminal | `ctrl+shift+f` |
 | `settings` | settings | `ctrl+,` |
