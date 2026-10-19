@@ -185,7 +185,7 @@ fn note(id: u32, title: &str, body: &str, quit: bool) -> SystemNotification {
     if quit {
         actions.push(SystemNotificationAction {
             id: QUIT.into(),
-            label: "quit kennel".into(),
+            label: "Quit kennel".into(),
         });
     }
     SystemNotification {
@@ -302,7 +302,7 @@ mod tests {
         let quit = note(5, "kennel is still running", "2 tabs keep going", true);
         assert_eq!(quit.actions.len(), 1);
         assert_eq!(quit.actions[0].id.as_ref(), QUIT);
-        assert_eq!(quit.actions[0].label.as_ref(), "quit kennel");
+        assert_eq!(quit.actions[0].label.as_ref(), "Quit kennel");
         // What the button sends back is what heard reads as quit.
         let pressed = click(&quit.tag, Some(&quit.actions[0].id));
         assert_eq!(heard(&pressed), Some(Heard::Quit(5)));

@@ -171,7 +171,7 @@ impl TrayModel {
     pub fn tooltip(&self) -> String {
         match (self.waiting.len(), self.awake) {
             (1, _) => "1 tab waits on you".into(),
-            (0, 0) => "no tabs awake".into(),
+            (0, 0) => "No tabs awake".into(),
             (0, awake) => format!("{awake} awake"),
             (waiting, _) => format!("{waiting} tabs wait on you"),
         }
@@ -180,7 +180,7 @@ impl TrayModel {
     // The menu, top to bottom.
     pub fn entries(&self) -> Vec<Entry> {
         let item = |label: &str, command| Entry::Item(label.into(), command);
-        let mut entries = vec![item("show kennel", Some(TrayCommand::Show))];
+        let mut entries = vec![item("Show kennel", Some(TrayCommand::Show))];
         let mut room = ROWS;
         let mut group = |heading: &str, rows: &[Row], entries: &mut Vec<Entry>| {
             let shown = rows.len().min(room);
@@ -199,8 +199,8 @@ impl TrayModel {
         if !self.waiting.is_empty() || !self.finished.is_empty() {
             entries.push(Entry::Separator);
         }
-        group("waiting on you", &self.waiting, &mut entries);
-        group("finished", &self.finished, &mut entries);
+        group("Waiting on you", &self.waiting, &mut entries);
+        group("Finished", &self.finished, &mut entries);
         let more = (self.waiting.len() + self.finished.len()).saturating_sub(ROWS);
         if more > 0 {
             entries.push(Entry::Item(
@@ -209,15 +209,15 @@ impl TrayModel {
             ));
         }
         entries.push(Entry::Separator);
-        entries.push(item("new tab…", Some(TrayCommand::NewTab)));
+        entries.push(item("New tab…", Some(TrayCommand::NewTab)));
         let sleep = self.sleepable.then_some(TrayCommand::SleepIdle);
-        entries.push(item("sleep idle tabs", sleep));
+        entries.push(item("Sleep idle tabs", sleep));
         entries.push(Entry::Separator);
         // The dots promise a question first, as alt+q asks.
         let quit = if self.awake > 0 {
-            "quit kennel…"
+            "Quit kennel…"
         } else {
-            "quit kennel"
+            "Quit kennel"
         };
         entries.push(item(quit, Some(TrayCommand::Quit)));
         entries
@@ -295,16 +295,16 @@ mod tests {
         assert_eq!(
             labels(&model),
             [
-                "show kennel",
+                "Show kennel",
                 "--",
-                "new tab…",
-                "(sleep idle tabs)",
+                "New tab…",
+                "(Sleep idle tabs)",
                 "--",
-                "quit kennel"
+                "Quit kennel"
             ]
         );
         assert!(!model.wants_you());
-        assert_eq!(model.tooltip(), "no tabs awake");
+        assert_eq!(model.tooltip(), "No tabs awake");
     }
 
     #[test]
@@ -318,18 +318,18 @@ mod tests {
         assert_eq!(
             labels(&model),
             [
-                "show kennel",
+                "Show kennel",
                 "--",
-                "[waiting on you]",
+                "[Waiting on you]",
                 "tab 3 · claude",
-                "[finished]",
+                "[Finished]",
                 "tab 7 · claude",
                 "tab 8 · claude",
                 "--",
-                "new tab…",
-                "sleep idle tabs",
+                "New tab…",
+                "Sleep idle tabs",
                 "--",
-                "quit kennel…"
+                "Quit kennel…"
             ]
         );
         assert!(model.wants_you());
@@ -353,12 +353,12 @@ mod tests {
         assert_eq!(
             labels(&model)[2..10],
             [
-                "[waiting on you]",
+                "[Waiting on you]",
                 "tab 1 · claude",
                 "tab 2 · claude",
                 "tab 3 · claude",
                 "tab 4 · claude",
-                "[finished]",
+                "[Finished]",
                 "tab 5 · claude",
                 "… 2 more"
             ]
@@ -376,7 +376,7 @@ mod tests {
             ..model
         };
         let shown = labels(&full);
-        assert!(!shown.contains(&"[finished]".to_string()));
+        assert!(!shown.contains(&"[Finished]".to_string()));
         assert!(shown.contains(&"… 4 more".to_string()));
     }
 
@@ -435,7 +435,7 @@ mod tests {
     fn ampersands_in_tab_names_show() {
         assert_eq!(menu_label("R&D · claude"), "R&&D · claude");
         assert_eq!(menu_label("a\tb"), "a b");
-        assert_eq!(menu_label("show kennel"), "show kennel");
+        assert_eq!(menu_label("Show kennel"), "Show kennel");
     }
 
     #[test]

@@ -65,25 +65,25 @@ pub fn app_menus(cx: &mut App) {
     ]);
     cx.set_menus([
         Menu::new("kennel").items([
-            MenuItem::action("about kennel", About),
+            MenuItem::action("About kennel", About),
             MenuItem::separator(),
-            MenuItem::action("settings…", Settings),
+            MenuItem::action("Settings…", Settings),
             MenuItem::separator(),
-            MenuItem::os_submenu("services", SystemMenuType::Services),
+            MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),
-            MenuItem::action("hide kennel", Hide),
-            MenuItem::action("hide others", HideOthers),
-            MenuItem::action("show all", ShowAll),
+            MenuItem::action("Hide kennel", Hide),
+            MenuItem::action("Hide others", HideOthers),
+            MenuItem::action("Show all", ShowAll),
             MenuItem::separator(),
-            MenuItem::action("quit kennel", Quit),
+            MenuItem::action("Quit kennel", Quit),
         ]),
         Menu::new("Edit").items([
-            MenuItem::action("copy", CopySelection),
-            MenuItem::action("paste", Paste),
+            MenuItem::action("Copy", CopySelection),
+            MenuItem::action("Paste", Paste),
         ]),
         Menu::new("Window").items([
-            MenuItem::action("minimize", Minimize),
-            MenuItem::action("zoom", ZoomWindow),
+            MenuItem::action("Minimize", Minimize),
+            MenuItem::action("Zoom", ZoomWindow),
         ]),
     ]);
 }

@@ -243,7 +243,7 @@ mod tests {
                 _ => ("--".into(), false),
             })
             .collect();
-        assert_eq!(shown[2], ("waiting on you".into(), false));
+        assert_eq!(shown[2], ("Waiting on you".into(), false));
         assert_eq!(shown[3], ("api__fix · codex".into(), true));
         assert_eq!(shown[1], ("--".into(), false));
     }

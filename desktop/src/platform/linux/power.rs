@@ -54,7 +54,7 @@ pub async fn inhibit() -> Result<Lock, Error> {
             PATH,
             Some(MANAGER),
             "Inhibit",
-            &("sleep", "kennel", "agents are working", "block"),
+            &("sleep", "kennel", "Agents are working", "block"),
         )
         .await?;
     // The lock is tied to the descriptor, not to the connection.

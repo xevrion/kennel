@@ -33,7 +33,7 @@ pub async fn connect(_: &AsyncApp) -> zbus::Result<Bus> {
 // Shows a notification, or replaces the one with id `replaces`, and returns
 // its id.
 pub async fn show(bus: &Bus, replaces: u32, title: &str, body: &str) -> zbus::Result<u32> {
-    notify(bus, replaces, title, body, vec![DEFAULT, "open"]).await
+    notify(bus, replaces, title, body, vec![DEFAULT, "Open"]).await
 }
 
 // The same, with a "quit kennel" button, for the note that says kennel is
@@ -46,7 +46,7 @@ pub async fn show_with_quit(
     title: &str,
     body: &str,
 ) -> zbus::Result<u32> {
-    let actions = vec![DEFAULT, "open", QUIT, "quit kennel"];
+    let actions = vec![DEFAULT, "Open", QUIT, "Quit kennel"];
     notify(bus, replaces, title, body, actions).await
 }
 

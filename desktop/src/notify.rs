@@ -42,8 +42,8 @@ pub const NO_TRAY: &str = tray_words(SYSTEM).1;
 
 const fn tray_words(system: System) -> (&'static str, &'static str) {
     match system {
-        System::Mac => ("menu bar", "no menu bar icon"),
-        System::Linux | System::Windows => ("tray", "no tray here"),
+        System::Mac => ("menu bar", "No menu bar icon"),
+        System::Linux | System::Windows => ("tray", "No tray here"),
     }
 }
 
@@ -61,7 +61,7 @@ pub fn still_running(tabs: usize, tray: bool, quit_key: Option<&str>) -> String 
         (false, Some(key)) => format!("and {key} to quit"),
         (false, None) => "and quit from its sidebar".to_string(),
     };
-    format!("{tabs} going. click here or open kennel again to see them, {quit}")
+    format!("{tabs} going. Click here or open kennel again to see them, {quit}")
 }
 
 // You are looking at a tab when it is the active one and the window has
@@ -212,8 +212,8 @@ mod tests {
 
     #[test]
     fn the_tray_is_the_menu_bar_on_macos() {
-        assert_eq!(tray_words(System::Linux), ("tray", "no tray here"));
-        assert_eq!(tray_words(System::Windows), ("tray", "no tray here"));
-        assert_eq!(tray_words(System::Mac), ("menu bar", "no menu bar icon"));
+        assert_eq!(tray_words(System::Linux), ("tray", "No tray here"));
+        assert_eq!(tray_words(System::Windows), ("tray", "No tray here"));
+        assert_eq!(tray_words(System::Mac), ("menu bar", "No menu bar icon"));
     }
 }
