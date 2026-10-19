@@ -7,6 +7,7 @@ use kennel::sessions::Session;
 use kennel::term::Activity;
 
 use super::menu::Menu;
+use super::style::px;
 use super::tab_row::Renaming;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Status};
@@ -155,6 +156,12 @@ impl Workspace {
             "zoom" => {
                 if let Ok(size) = arg.parse() {
                     self.set_font_size(size, cx);
+                }
+            }
+            // scale=150: the interface size, in percent.
+            "scale" => {
+                if let Ok(size) = arg.parse() {
+                    self.set_interface_size(size, cx);
                 }
             }
             // group=NAME:0:2 makes a folder holding the tabs at those places.
@@ -411,9 +418,9 @@ impl Workspace {
                 });
                 if let (Some(id), Some(header)) = (active, header) {
                     HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
-                    let mut drag =
-                        super::sidebar::RowDrag::tab(id, vec![id], super::sidebar::ROW / 2.);
-                    drag.y = Some(header.top + super::sidebar::FOLDER_ROW / 2.);
+                    let grab = px(super::sidebar::ROW / 2.);
+                    let mut drag = super::sidebar::RowDrag::tab(id, vec![id], grab);
+                    drag.y = Some(header.top + px(super::sidebar::FOLDER_ROW / 2.));
                     self.sidebar.drag = Some(drag);
                     self.spring_load(cx);
                 }
@@ -456,9 +463,9 @@ impl Workspace {
                 let tabs = self.selected_tabs();
                 if let (Some(&id), Some(header)) = (tabs.first(), header) {
                     HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
-                    let grab = super::sidebar::ROW / 2.;
+                    let grab = px(super::sidebar::ROW / 2.);
                     let mut drag = super::sidebar::RowDrag::tab(id, tabs, grab);
-                    drag.y = Some(header.top + super::sidebar::FOLDER_ROW / 2.);
+                    drag.y = Some(header.top + px(super::sidebar::FOLDER_ROW / 2.));
                     self.sidebar.drag = Some(drag);
                     self.spring_load(cx);
                 }

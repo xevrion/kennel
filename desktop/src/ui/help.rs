@@ -7,6 +7,7 @@ use kennel::paths::tilde;
 use super::controls::{
     accent_bar, bare_input, chord, empty_state, hint, icon, input_frame, keycap, section_label,
 };
+use super::style::px;
 use super::style::{INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S20, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
@@ -201,7 +202,7 @@ const TABS: [Line; 22] = [
 
 const FOLDERS: [Line; 1] = [Line::new("new folder", Keys::Main(&["new-folder"]), RUNS)];
 
-const VIEW: [Line; 8] = [
+const VIEW: [Line; 9] = [
     Line::new(
         "show or hide the sidebar",
         Keys::Main(&["toggle-sidebar"]),
@@ -225,6 +226,11 @@ const VIEW: [Line; 8] = [
     Line::new(
         "terminal font bigger, smaller, reset",
         Keys::Main(&["zoom-in", "zoom-out", "zoom-reset"]),
+        TEXT,
+    ),
+    Line::new(
+        "everything bigger, smaller, reset",
+        Keys::Main(&["interface-bigger", "interface-smaller", "interface-reset"]),
         TEXT,
     ),
     Line::new("scroll back", Keys::Fixed(&["shift+pgup"]), TEXT),
@@ -838,7 +844,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 34);
+        assert_eq!(found("  ").len(), 35);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -850,7 +856,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 34] = [
+        let before: [(&str, &[&str]); 35] = [
             ("new tab", &["alt+n"]),
             ("new tab in a git worktree", &["alt+n then alt+b"]),
             ("new tab that starts on a task", &["alt+n then alt+t"]),
@@ -884,6 +890,10 @@ mod tests {
             (
                 "terminal font bigger, smaller, reset",
                 &["ctrl+=", "ctrl+-", "ctrl+0"],
+            ),
+            (
+                "everything bigger, smaller, reset",
+                &["alt+=", "alt+-", "alt+0"],
             ),
             ("scroll back", &["shift+pgup"]),
             ("find in the terminal", &["ctrl+shift+f"]),

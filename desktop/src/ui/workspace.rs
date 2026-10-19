@@ -30,6 +30,8 @@ use super::screens::Screens;
 use super::selection::Selection;
 use super::settings::SettingsPage;
 use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
+use super::style::design;
+use super::style::px;
 use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::theme;
@@ -45,9 +47,9 @@ use crate::notify;
 use crate::prefs::{self, Prefs};
 
 // Below this window width the sidebar hides itself unless alt+s forces it back.
-const AUTO_SIDEBAR: Pixels = px(720.);
+const AUTO_SIDEBAR: f32 = 720.;
 // The toast stack's width, unless the docked sidebar is narrower.
-const TOASTS_WIDTH: Pixels = px(320.);
+const TOASTS_WIDTH: f32 = 320.;
 
 pub enum Overlay {
     NewTab(Box<NewTab>),
@@ -218,7 +220,7 @@ impl Workspace {
             leaving: None,
             rename: None,
             toasts: Toasts::default(),
-            sidebar: SidebarState::new(px(prefs.sidebar_width), prefs.sidebar),
+            sidebar: SidebarState::new(prefs.sidebar_width, prefs.sidebar),
             selection: Selection::default(),
             list_focus: cx.focus_handle(),
             motion: Motion::new(window.gpu_specs().is_some_and(|g| g.is_software_emulated)),
@@ -530,7 +532,7 @@ impl Workspace {
                 None => SidebarMode::Hidden,
             };
         }
-        let wide = window.viewport_size().width >= AUTO_SIDEBAR;
+        let wide = window.viewport_size().width >= px(AUTO_SIDEBAR);
         if wide {
             SidebarMode::Docked
         } else {
@@ -540,7 +542,7 @@ impl Workspace {
 
     // Hidden by alt+s, or by a narrow window when nothing pinned it.
     fn sidebar_hidden(&self, window: &Window) -> bool {
-        let wide = window.viewport_size().width >= AUTO_SIDEBAR;
+        let wide = window.viewport_size().width >= px(AUTO_SIDEBAR);
         matches!(
             (self.sidebar.pinned, wide),
             (Some(false), _) | (None, false)
@@ -590,7 +592,7 @@ impl Workspace {
     // failure in, and losing a setting costs little.
     pub(super) fn save_prefs(&self) {
         let prefs = Prefs {
-            sidebar_width: self.sidebar.width.into(),
+            sidebar_width: self.sidebar.width,
             sidebar: self.sidebar.pinned,
             window_width: self.window_size.width.into(),
             window_height: self.window_size.height.into(),
@@ -763,6 +765,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
+        super::style::fit_rem(window);
         self.update_title(window);
         self.keep_selection(window, cx);
         self.sidebar.forget_finished_drag(cx);
@@ -800,7 +803,8 @@ impl Render for Workspace {
             .text_color(t.text_primary)
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<ResizeSidebar>, _, cx| {
-                    this.sidebar.resize_to(e.event.position.x - e.bounds.left());
+                    this.sidebar
+                        .resize_to(design(e.event.position.x - e.bounds.left()));
                     cx.notify();
                 }),
             );
@@ -814,11 +818,11 @@ impl Render for Workspace {
         let toast = self.render_toasts(&t, window, cx).map(|stack| {
             let bottom = match drawn {
                 SidebarMode::Hidden => px(12.),
-                _ => FOOTER + px(8.) + self.corner_height(),
+                _ => px(FOOTER + 8.) + self.corner_height(),
             };
             let width = match drawn {
-                SidebarMode::Docked => TOASTS_WIDTH.min(self.sidebar.width - px(16.)),
-                _ => TOASTS_WIDTH,
+                SidebarMode::Docked => px(TOASTS_WIDTH.min(self.sidebar.width - 16.)),
+                _ => px(TOASTS_WIDTH),
             };
             div()
                 .absolute()
@@ -974,6 +978,9 @@ impl Workspace {
             .on_action(cx.listener(Self::zoom_in))
             .on_action(cx.listener(Self::zoom_out))
             .on_action(cx.listener(Self::zoom_reset))
+            .on_action(cx.listener(Self::interface_bigger))
+            .on_action(cx.listener(Self::interface_smaller))
+            .on_action(cx.listener(Self::interface_reset))
             .on_action(cx.listener(Self::show_usage))
             .on_action(cx.listener(Self::queue_message))
             .on_action(cx.listener(Self::look_at_images))

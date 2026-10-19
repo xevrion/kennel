@@ -377,6 +377,8 @@ fn run(
         // grouping from the identity its toasts go by.
         notify::identify(cx);
         assets::load_fonts(cx);
+        // Before the theme, which hands gpui-component sizes at it.
+        ui::style::set_scale(prefs.interface_scale());
         ui::theme::init(&prefs, cx);
         actions::bind(cx);
         terminal::bind(cx);

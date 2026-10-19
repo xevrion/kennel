@@ -82,6 +82,8 @@ These are the keys on Linux. Windows has its own, off `alt` (see [your own keys]
 | `ctrl+shift+t` | reopen the tab you closed last, into the same session |
 | `alt+s` | show or hide the sidebar |
 | `alt+shift+h`, or click "3 asleep" under the tabs | hide sleeping tabs in the sidebar, or show them again |
+| `alt+=` / `alt+-` / `alt+0` | everything bigger / smaller / back to 100%: the sidebar, dialogs, settings and text, from 80% to 150% (also settings › appearance › "interface size"); the terminal grows with it, on top of its own font size |
+| `ctrl+=` / `ctrl+-` / `ctrl+0` | only the terminal font bigger / smaller / back to 14 px |
 | `shift+pgup` / `shift+pgdn`, or the wheel | scroll back |
 | `ctrl+shift+f` | find in the tab's scrollback: `enter` / `shift+enter` (or `up` / `down`) for the older / newer match, `esc` to close |
 | `ctrl+shift+c` / `ctrl+shift+v` | copy / paste |
@@ -144,7 +146,7 @@ The actions, with their keys:
 | `note-tab` | the tab's note | `alt+shift+e` | `shift+f2` |
 | `sleep-tab` | sleep the tab | `alt+z` | `ctrl+shift+z` |
 | `sleep-idle` | sleep every idle tab | `alt+shift+z` | `ctrl+shift+x` |
-| `wake-tab` | wake a tab, on its card | `enter` | `enter` |
+| `wake-tab` | wake a tab, on its card or the selected tabs in the sidebar | `enter` | `enter` |
 | `retry-tab` | try a failed start again, on its card | `alt+r` | `ctrl+r` |
 | `close-tab` | close the tab | `alt+w`, `ctrl+shift+w` | `ctrl+shift+w` |
 | `reopen-tab` | reopen the tab you closed | `ctrl+shift+t` | `ctrl+shift+t` |
@@ -154,6 +156,7 @@ The actions, with their keys:
 | `hide-sleeping` | hide or show sleeping tabs | `alt+shift+h` | `ctrl+shift+h` |
 | `show-usage` | usage and memory | `alt+l` | `ctrl+shift+u` |
 | `zoom-in`, `zoom-out`, `zoom-reset` | terminal font | `ctrl+=`, `ctrl++`, `ctrl+shift+=` / `ctrl+-` / `ctrl+0` | the same |
+| `interface-bigger`, `interface-smaller`, `interface-reset` | interface size | `alt+=`, `alt++`, `alt+shift+=` / `alt+-` / `alt+0` | `ctrl+shift+.`, `ctrl+>` / `ctrl+shift+,`, `ctrl+<` / none (settings steps it back) |
 | `copy`, `paste` | in a terminal | `ctrl+shift+c` / `ctrl+shift+v`, `shift+insert` | `ctrl+shift+c`, `ctrl+insert` / `ctrl+shift+v`, `shift+insert` |
 | `find` | find in the terminal | `ctrl+shift+f` | `ctrl+shift+f` |
 | `settings` | settings | `ctrl+,` | `ctrl+,` |

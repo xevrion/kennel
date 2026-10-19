@@ -7,6 +7,7 @@ use gpui_kit::*;
 
 use super::controls::{TOOLTIP_DELAY, tooltip};
 use super::sidebar::Row;
+use super::style::px;
 use super::style::{R_SM, S2, S4, S6, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::Workspace;

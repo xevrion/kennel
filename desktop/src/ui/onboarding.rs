@@ -28,9 +28,10 @@ use super::controls::{
 use super::fx::{Presence, TabId};
 use super::marks::{self, Shape};
 use super::spring::Spring;
+use super::style::px;
 use super::style::{
     CLOSE, DROP_TOAST, H_KEYCAP, LOCATE, OPEN, R_MD, R_SM, R_XS, RISE_TOAST, S2, S4, S6, S8, S10,
-    S12, STAGGER, Type, TypeExt,
+    S12, STAGGER, Type, TypeExt, design,
 };
 use super::theme::{self, Elevation, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
@@ -430,7 +431,7 @@ impl Workspace {
     // A tip's height before it has been laid out, near enough: its two
     // lines as they wrap at the sidebar's width, and the room below it.
     fn tip_height(&self, tip: &Tip) -> f32 {
-        let width = f32::from(self.sidebar.width) - 2. * MARGIN - 2. - 2. * TIP_PAD_X;
+        let width = self.sidebar.width - 2. * MARGIN - 2. - 2. * TIP_PAD_X;
         let (line, _) = tip.line();
         let (key, words) = tip.kind.hint();
         let lines = |chars: usize, room: f32, advance: f32| {
@@ -1023,7 +1024,7 @@ impl Workspace {
                 // list folded or open. A change draws one more frame.
                 .when(measured || squeezed.is_some(), |el| {
                     el.on_children_prepainted(move |bounds, window, _| {
-                        let height = bounds.first().map(|b| f32::from(b.size.height));
+                        let height = bounds.first().map(|b| design(b.size.height));
                         let mut changed = measured && tip_px.replace(height) != height;
                         if let Some((scroll, was)) = &squeezed
                             && let Some((content, room)) = tab_list_room(scroll)
@@ -1448,7 +1449,7 @@ impl Workspace {
 // out.
 fn tab_list_room(scroll: &ScrollHandle) -> Option<(f32, f32)> {
     let content = scroll.bounds_for_item(0)?.size.height;
-    Some((f32::from(content), f32::from(scroll.bounds().size.height)))
+    Some((design(content), design(scroll.bounds().size.height)))
 }
 
 // Whether the list should be folded for room: once the tabs overflow, and

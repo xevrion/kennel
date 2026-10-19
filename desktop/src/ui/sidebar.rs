@@ -9,8 +9,10 @@ use gpui_kit::*;
 use super::controls::{TOOLTIP_DELAY, action_tooltip, icon, icon_button, keycap, last_key_tooltip};
 use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
+use super::style::px;
 use super::style::{
-    H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, R_SM, S2, S4, S6, S8, S12, Type, TypeExt,
+    H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, R_SM, S2, S4, S6, S8, S12, Type, TypeExt, design,
+    hairline,
 };
 use super::theme::{self, Elevation, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
@@ -18,46 +20,48 @@ use crate::actions::{LIST, Quit};
 use crate::assets;
 use crate::keys;
 
-pub const DEFAULT_WIDTH: Pixels = px(264.);
-const MIN_WIDTH: Pixels = px(200.);
-const MAX_WIDTH: Pixels = px(420.);
-pub const ROW: Pixels = px(H_TAB_ROW);
-pub const FOLDER_ROW: Pixels = px(H_FOLDER_ROW);
-pub const ROW_GAP: Pixels = px(S4);
+// The sidebar's widths, like every size here, are design pixels: px() puts
+// them on screen at the interface size.
+pub const DEFAULT_WIDTH: f32 = 264.;
+const MIN_WIDTH: f32 = 200.;
+const MAX_WIDTH: f32 = 420.;
+pub const ROW: f32 = H_TAB_ROW;
+pub const FOLDER_ROW: f32 = H_FOLDER_ROW;
+pub const ROW_GAP: f32 = S4;
 // Added to the gap where a new group starts, which indent alone does not
 // make clear at a glance.
-const GROUP_GAP: Pixels = px(S8);
-pub const LIST_PAD: Pixels = px(S4);
+const GROUP_GAP: f32 = S8;
+pub const LIST_PAD: f32 = S4;
 // The list's left padding, and how much further in a folder's tabs sit.
-pub const LIST_LEFT: Pixels = px(S8);
-pub const NEST: Pixels = px(14.);
+pub const LIST_LEFT: f32 = S8;
+pub const NEST: f32 = 14.;
 // Room for the scrollbar thumb, which would otherwise sit on the rows.
-pub const LIST_RIGHT: Pixels = px(10.);
+pub const LIST_RIGHT: f32 = 10.;
 // Where a row's content starts inside it. With the list's padding it puts
 // every first glyph, the wordmark and the footer's search icon on one line.
 pub const ROW_X: f32 = S12;
 const EDGE_X: f32 = S8 + ROW_X;
 // The drop line's thickness.
-pub const LINE: Pixels = px(2.);
-const CUE: Pixels = px(24.);
+pub const LINE: f32 = 2.;
+const CUE: f32 = 24.;
 // The "3 asleep" line under the list while sleeping tabs are hidden.
-const ASLEEP: Pixels = px(24.);
+const ASLEEP: f32 = 24.;
 // The footer's one row: the jump field and three icon buttons (four without
 // a tray), 8 px padding. Toasts sit just above it.
-pub const FOOTER: Pixels = px(44.);
+pub const FOOTER: f32 = 44.;
 // The jump field says "jump to a tab" from the first width on and just
 // "jump" under it, so its keys still fit at the default width (with 5 px
 // to spare). Under that there is no room for the keys either, and they
 // move to its tooltip so the words never get cut. The quit button takes
 // QUIT_ROOM from these; the field then drops its word before its keys, so
 // the default width still shows them.
-const JUMP_WORDS_FROM: Pixels = px(310.);
-const JUMP_KEYS_FROM: Pixels = DEFAULT_WIDTH;
+const JUMP_WORDS_FROM: f32 = 310.;
+const JUMP_KEYS_FROM: f32 = DEFAULT_WIDTH;
 // The quit button's hit area, which the footer adds without a tray.
-const QUIT_ROOM: Pixels = px(28.);
+const QUIT_ROOM: f32 = 28.;
 // Below this the header has room for the awake count's number only. The
 // inbox button took 28 px of what was 232 px.
-const AWAKE_WORD_FROM: Pixels = px(244.);
+const AWAKE_WORD_FROM: f32 = 244.;
 
 // How long ctrl is held on its own before the rows show their numbers: long
 // enough that ctrl+c and ctrl+1 never flash them.
@@ -161,7 +165,9 @@ pub enum Drop {
 }
 
 pub struct SidebarState {
-    pub width: Pixels,
+    // In design pixels, so it keeps its place in the design when the
+    // interface size changes.
+    pub width: f32,
     // None follows the window width; alt+s and the buttons pin it either way.
     pub pinned: Option<bool>,
     pub scroll: ScrollHandle,
@@ -182,7 +188,7 @@ pub struct SidebarState {
 }
 
 impl SidebarState {
-    pub fn new(width: Pixels, pinned: Option<bool>) -> SidebarState {
+    pub fn new(width: f32, pinned: Option<bool>) -> SidebarState {
         SidebarState {
             width: width.clamp(MIN_WIDTH, MAX_WIDTH),
             pinned,
@@ -197,7 +203,7 @@ impl SidebarState {
         }
     }
 
-    pub fn resize_to(&mut self, width: Pixels) {
+    pub fn resize_to(&mut self, width: f32) {
         self.width = width.clamp(MIN_WIDTH, MAX_WIDTH).round();
     }
 
@@ -237,10 +243,11 @@ impl SidebarState {
         let height = self.scroll.bounds().size.height;
         let mut offset = self.scroll.offset();
         let top = -offset.y;
-        if row.top < top + CUE {
-            offset.y = CUE - row.top;
-        } else if row.bottom() > top + height - CUE {
-            offset.y = height - CUE - row.bottom();
+        let cue = px(CUE);
+        if row.top < top + cue {
+            offset.y = cue - row.top;
+        } else if row.bottom() > top + height - cue {
+            offset.y = height - cue - row.bottom();
         } else {
             return;
         }
@@ -250,7 +257,7 @@ impl SidebarState {
     }
 
     fn scroll_page(&self, down: bool) {
-        let page = (self.scroll.bounds().size.height - CUE * 2.).max(ROW);
+        let page = (self.scroll.bounds().size.height - px(CUE * 2.)).max(px(ROW));
         let mut offset = self.scroll.offset();
         offset.y = if down {
             (offset.y - page).max(-self.scroll.max_offset().y)
@@ -299,15 +306,15 @@ impl Workspace {
                 .filter(|&i| !k.hidden(i) && !pinned(i))
                 .map(Row::Tab),
         );
-        let mut top = LIST_PAD;
+        let mut top = px(LIST_PAD);
         // Whether the row above is a folder's tab, or anything of a folder's,
         // or a pinned tab.
         let (mut after_tab, mut after_folder, mut after_pin) = (false, false, false);
         rows.into_iter()
             .map(|row| {
                 let height = match row {
-                    Row::Folder(_) => FOLDER_ROW,
-                    Row::Tab(_) => ROW,
+                    Row::Folder(_) => px(FOLDER_ROW),
+                    Row::Tab(_) => px(ROW),
                 };
                 // A group starts with more room above it: a folder's header
                 // after another folder's tabs, the tabs in no folder after
@@ -322,10 +329,10 @@ impl Workspace {
                 after_tab = nested;
                 after_folder = nested || matches!(row, Row::Folder(_));
                 if starts_group {
-                    top += GROUP_GAP;
+                    top += px(GROUP_GAP);
                 }
                 let placed = Placed { row, top, height };
-                top += height + ROW_GAP;
+                top += height + px(ROW_GAP);
                 placed
             })
             .collect()
@@ -368,7 +375,7 @@ impl Workspace {
         let mut header: Option<(&str, f32)> = None;
         let rows = self.rows();
         for placed in &rows {
-            let top = f32::from(placed.top);
+            let top = design(placed.top);
             let key = self.key(placed.row);
             match placed.row {
                 Row::Folder(f) => {
@@ -431,8 +438,8 @@ impl Workspace {
         let drag = self.sidebar.drag.as_ref()?;
         let y = drag.y?;
         match &drag.what {
-            Dragged::Tab(_) => self.tab_drop(&drag.tabs, y - drag.grab + ROW / 2., rows),
-            Dragged::Folder(id) => self.folder_drop(id, y - drag.grab + FOLDER_ROW / 2., rows),
+            Dragged::Tab(_) => self.tab_drop(&drag.tabs, y - drag.grab + px(ROW / 2.), rows),
+            Dragged::Folder(id) => self.folder_drop(id, y - drag.grab + px(FOLDER_ROW / 2.), rows),
         }
     }
 
@@ -441,11 +448,11 @@ impl Workspace {
     // header takes them in. Over one of the tabs that move, nothing changes.
     fn tab_drop(&self, ids: &[u64], middle: Pixels, rows: &[Placed]) -> Option<Drop> {
         let k = &self.kennel;
-        let Some(under) = rows.iter().find(|p| middle < p.bottom() + ROW_GAP / 2.) else {
+        let Some(under) = rows.iter().find(|p| middle < p.bottom() + px(ROW_GAP / 2.)) else {
             // Below everything: the end of the tabs in no folder.
             let line = rows
                 .last()
-                .map_or(LIST_PAD, |p| p.bottom() + (ROW_GAP - LINE) / 2.);
+                .map_or(px(LIST_PAD), |p| p.bottom() + px((ROW_GAP - LINE) / 2.));
             return Some(Drop::Tab {
                 folder: None,
                 before: None,
@@ -468,7 +475,7 @@ impl Workspace {
             return Some(Drop::Tab {
                 folder,
                 before: Some(tab.id),
-                line: under.top - (ROW_GAP + LINE) / 2.,
+                line: under.top - px((ROW_GAP + LINE) / 2.),
             });
         }
         let before = k.tabs[i + 1..]
@@ -479,7 +486,7 @@ impl Workspace {
         Some(Drop::Tab {
             folder,
             before,
-            line: under.bottom() + (ROW_GAP - LINE) / 2.,
+            line: under.bottom() + px((ROW_GAP - LINE) / 2.),
         })
     }
 
@@ -497,7 +504,7 @@ impl Workspace {
             .filter(|p| p.top + p.height / 2. < middle)
             .count();
         let line = match headers.get(to) {
-            Some(p) => p.top - (ROW_GAP + LINE) / 2.,
+            Some(p) => p.top - px((ROW_GAP + LINE) / 2.),
             None => {
                 // After the last folder: below its last row.
                 let end = rows
@@ -507,8 +514,8 @@ impl Workspace {
                         Row::Tab(i) => k.tabs[i].spec.folder.is_some(),
                     })
                     .map(Placed::bottom)
-                    .fold(LIST_PAD, Pixels::max);
-                end + (ROW_GAP - LINE) / 2.
+                    .fold(px(LIST_PAD), Pixels::max);
+                end + px((ROW_GAP - LINE) / 2.)
             }
         };
         Some(Drop::Folder { to, line })
@@ -641,12 +648,12 @@ impl Workspace {
         let floating = mode == SidebarMode::Floating;
         // Slid out by the part not yet shown. Docked, the negative margin
         // pulls the pane along with it.
-        let out = -(self.sidebar.width + px(1.)) * (1. - self.motion.sidebar.value);
+        let out = -(px(self.sidebar.width) + hairline()) * (1. - self.motion.sidebar.value);
         let panel = div()
             .flex()
             .flex_col()
             .flex_none()
-            .w(self.sidebar.width)
+            .w(px(self.sidebar.width))
             .h_full()
             .bg(t.bg_chrome)
             .child(self.render_sidebar_header(&t, cx))
@@ -790,8 +797,8 @@ impl Workspace {
             };
             let row = div()
                 .absolute()
-                .left(LIST_LEFT)
-                .right(LIST_RIGHT)
+                .left(px(LIST_LEFT))
+                .right(px(LIST_RIGHT))
                 .top(placed.top + px(offset))
                 .flex()
                 .flex_col()
@@ -806,15 +813,15 @@ impl Workspace {
                 Row::Tab(_) => tabs.push(row),
             }
         }
-        let mut height = rows.last().map_or(LIST_PAD, Placed::bottom) + LIST_PAD;
+        let mut height = rows.last().map_or(px(LIST_PAD), Placed::bottom) + px(LIST_PAD);
         // Under the last row as it is drawn, so it moves along while the
         // rows glide.
         let asleep = self.kennel.hidden_asleep();
         let asleep = (asleep > 0).then(|| {
-            let top = rows.last().map_or(LIST_PAD, |p| {
-                p.bottom() + px(self.motion.rows.at(&self.key(p.row)).0) + ROW_GAP
+            let top = rows.last().map_or(px(LIST_PAD), |p| {
+                p.bottom() + px(self.motion.rows.at(&self.key(p.row)).0 + ROW_GAP)
             });
-            height += ASLEEP + ROW_GAP;
+            height += px(ASLEEP + ROW_GAP);
             self.render_asleep(asleep, top, &t, cx)
         });
         let lifted = self.render_lifted(drop.as_ref(), cx);
@@ -903,13 +910,13 @@ impl Workspace {
         div()
             .id("asleep")
             .absolute()
-            .left(LIST_LEFT)
-            .right(LIST_RIGHT)
+            .left(px(LIST_LEFT))
+            .right(px(LIST_RIGHT))
             .top(top)
             .flex()
             .items_center()
             .gap(px(S8))
-            .h(ASLEEP)
+            .h(px(ASLEEP))
             .pl(px(ROW_X))
             .rounded(px(R_SM))
             .typ(Type::Small)
@@ -950,9 +957,7 @@ impl Workspace {
             return;
         };
         if let Some(y) = drag.y {
-            self.motion
-                .rows
-                .release(&drag.what, f32::from(y - drag.grab));
+            self.motion.rows.release(&drag.what, design(y - drag.grab));
         }
         // By id: a tab closed or moved during the drag shifts the indexes.
         let tabs = &drag.tabs;
@@ -984,7 +989,7 @@ impl Workspace {
         // With no tray to quit from, quitting gets a button here too, and
         // the jump field gives up the room for it.
         let quit = (!self.tray).then(|| quit_button(t, cx));
-        let width = self.sidebar.width - if quit.is_some() { QUIT_ROOM } else { px(0.) };
+        let width = self.sidebar.width - if quit.is_some() { QUIT_ROOM } else { 0. };
         let jump_key = keys::key("quick-switch");
         // With the quit button in, the field gives up its word before its
         // keys, so the default width still shows the jump key.
@@ -1068,7 +1073,7 @@ impl Workspace {
             .flex_none()
             .items_center()
             .gap(px(S4))
-            .h(FOOTER)
+            .h(px(FOOTER))
             .pl(px(S8))
             .pr(px(S6))
             .child(jump)
@@ -1088,7 +1093,7 @@ impl Workspace {
         div()
             .relative()
             .flex_none()
-            .w(px(1.))
+            .w(hairline())
             .h_full()
             .bg(t.divider)
             .group("divider")
@@ -1114,7 +1119,7 @@ impl Workspace {
                             .top_0()
                             .bottom_0()
                             .left(px(3.))
-                            .w(px(1.))
+                            .w(hairline())
                             .group_hover("divider", move |s| s.bg(strong)),
                     ),
             )
@@ -1153,7 +1158,7 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
         .flex()
         .items_center()
         .gap(px(S6))
-        .h(CUE)
+        .h(px(CUE))
         // The chevron centers on the rows' glyphs.
         .px(px(EDGE_X - 1.))
         .bg(t.bg_chrome)

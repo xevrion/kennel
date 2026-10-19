@@ -9,10 +9,11 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::style::px;
 use super::style::{
     H_BUTTON, H_BUTTON_MD, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SECTION, H_SEGMENT, R_LG, R_MD,
     R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12, SWITCH_H, SWITCH_KNOB, SWITCH_W, Type,
-    TypeExt,
+    TypeExt, hairline,
 };
 use super::theme::{self, Elevation, Tokens};
 use crate::keys;
@@ -603,9 +604,9 @@ pub fn empty_state(
 pub fn divider(vertical: bool, t: &Tokens) -> Div {
     let line = div().flex_none().bg(t.divider);
     if vertical {
-        line.w(px(1.)).h_full()
+        line.w(hairline()).h_full()
     } else {
-        line.h(px(1.)).w_full()
+        line.h(hairline()).w_full()
     }
 }
 
@@ -667,7 +668,8 @@ pub fn switch(id: impl Into<ElementId>, on: bool, knob: f32, t: &Tokens) -> Stat
         color: t.text_primary.opacity(0.3),
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
-        spread_radius: px(1.),
+        // An edge, as thin as the borders.
+        spread_radius: hairline(),
         inset: true,
     };
     let travel = SWITCH_W - 2. * S2 - SWITCH_KNOB;

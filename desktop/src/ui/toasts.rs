@@ -11,6 +11,8 @@ use super::controls::{TOOLTIP_DELAY, icon, tooltip};
 use super::forms::{PATH_CHARS, prose};
 use super::fx::{Presence, ToastFx};
 use super::spring::Spring;
+use super::style::design;
+use super::style::px;
 use super::style::{DROP_TOAST, H_TOAST, R_MD, RISE, RISE_TOAST, S2, S6, S8, S10, Type, TypeExt};
 use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
@@ -322,7 +324,7 @@ impl Workspace {
                     let mut known = heights.borrow_mut();
                     let mut changed = false;
                     for (serial, bounds) in serials.iter().zip(bounds) {
-                        let height = f32::from(bounds.size.height);
+                        let height = design(bounds.size.height);
                         changed |= known.insert(*serial, height) != Some(height);
                     }
                     if changed {

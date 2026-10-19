@@ -9,6 +9,7 @@ use kennel::text::fit;
 
 use super::branches::Branches;
 use super::controls::{icon, keycap, keycap_disabled, popover_surface};
+use super::style::px;
 use super::style::{H_MENU_ITEM, R_SM, S4, S8, Type, TypeExt};
 use super::tab_row::Renaming;
 use super::theme::{self, Tokens};

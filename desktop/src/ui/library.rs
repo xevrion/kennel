@@ -30,6 +30,7 @@ use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, word_marks,
 };
 use super::style::TypeExt;
+use super::style::px;
 use super::style::{H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S24, Type};
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};

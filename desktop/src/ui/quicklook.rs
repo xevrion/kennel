@@ -22,6 +22,7 @@ use super::controls::{
 };
 use super::fx::Presence;
 use super::overlay::palette_footer;
+use super::style::px;
 use super::style::{H_PANE_HEADER, RISE_DIALOG, S6, S8, S16, S24, S40, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;

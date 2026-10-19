@@ -9,12 +9,13 @@ use alacritty_terminal::term::RenderableContent;
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
-use gpui_kit::{Font, Hsla, StrikethroughStyle, TextRun, UnderlineStyle, px};
+use gpui_kit::{Font, Hsla, StrikethroughStyle, TextRun, UnderlineStyle};
 
 use super::blocks;
 use super::find::Hit;
 use super::metrics::TermFont;
 use super::palette::{DIM_ALPHA, Palette};
+use crate::ui::style::px;
 
 pub struct BgRect {
     pub row: u16,

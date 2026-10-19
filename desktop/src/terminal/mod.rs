@@ -30,6 +30,7 @@ use kennel::term::{Activity, ActivityScan, Colors, Link, Screen};
 use crate::platform::{self, System};
 use crate::prefs::OptionAsMeta;
 use crate::pty::{Pty, PtyEvent};
+use crate::ui::style::px;
 use crate::ui::theme;
 use element::TermElement;
 use metrics::{Geometry, Metrics, PAD_X, PAD_Y, TermFont};
@@ -411,7 +412,10 @@ impl TerminalView {
         }
         let snap = |v: Pixels| (v * scale).round() / scale;
         let geometry = Geometry {
-            origin: point(snap(bounds.origin.x + PAD_X), snap(bounds.origin.y + PAD_Y)),
+            origin: point(
+                snap(bounds.origin.x + px(PAD_X)),
+                snap(bounds.origin.y + px(PAD_Y)),
+            ),
             metrics,
             cols,
             rows,

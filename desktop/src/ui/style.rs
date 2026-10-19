@@ -3,11 +3,55 @@
 // whole app keeps one rhythm.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use gpui_kit::*;
 
 use super::theme::mono;
+
+// The interface size from settings, as a factor of the sizes below: 1.0 is
+// the app as designed. One number for the whole window, read while drawing,
+// so it lives here and not on each view. Stored as the f32's bits.
+static SCALE: AtomicU32 = AtomicU32::new(f32::to_bits(1.));
+
+pub fn scale() -> f32 {
+    f32::from_bits(SCALE.load(Ordering::Relaxed))
+}
+
+pub fn set_scale(scale: f32) {
+    SCALE.store(scale.to_bits(), Ordering::Relaxed);
+}
+
+// A size from the design, in pixels at the interface size. Views and the
+// terminal import this px in place of gpui's (`use super::style::px;`), so
+// every number in them grows and shrinks together and stays a whole design
+// on screen. GPUI snaps what it paints to device pixels, so a fractional
+// size still draws crisp. The window's own size and place stay gpui's.
+pub fn px(design: f32) -> Pixels {
+    gpui_kit::px(design * scale())
+}
+
+// The other way, for a length laid out on screen worked on with the
+// numbers here, or kept to be drawn again through px: back to design
+// pixels, so it isn't scaled twice.
+pub fn design(length: Pixels) -> f32 {
+    f32::from(length) / scale()
+}
+
+// A divider's thickness: one pixel at every interface size, like the
+// borders, which a scaled 1.5 px would draw one or two pixels wide by
+// where it falls.
+pub fn hairline() -> Pixels {
+    gpui_kit::px(1.)
+}
+
+// GPUI's own sizes in rems, gpui-component's input line height among them,
+// grow with the rest. Set by the window's root view as it renders, before
+// anything in it is laid out.
+pub fn fit_rem(window: &mut Window) {
+    window.set_rem_size(px(16.));
+}
 
 // Spacing, on a 4 px grid with a few 2 px steps for tight spots. Inside a
 // control (icon to label) 6, between sibling controls 8, between a label and
@@ -164,6 +208,31 @@ impl<E: Styled> TypeExt for E {}
 #[cfg(test)]
 mod tests {
     use super::{FontWeight, Type};
+
+    // A file that sizes things with px and forgets style's would stay the
+    // same size while everything around it scales, so each one says which
+    // px it means. The window's own size in the platform modules and main
+    // is gpui's on purpose.
+    #[test]
+    fn views_size_things_at_the_interface_size() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for dir in ["ui", "terminal"] {
+            for entry in std::fs::read_dir(src.join(dir)).unwrap() {
+                let path = entry.unwrap().path();
+                let text = std::fs::read_to_string(&path).unwrap();
+                let name = path.file_name().unwrap().to_string_lossy();
+                // px( as a call of its own, not set_cell_px( or .px(.
+                let calls_px = text.match_indices("px(").any(|(at, _)| {
+                    let before = text[..at].chars().next_back();
+                    !before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.')
+                });
+                if name == "style.rs" || !calls_px {
+                    continue;
+                }
+                assert!(text.contains("style::px;"), "{name} sizes with gpui's px");
+            }
+        }
+    }
 
     #[test]
     fn nothing_is_set_below_eleven_px() {

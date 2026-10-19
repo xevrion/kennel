@@ -8,6 +8,7 @@ use kennel::text::fit;
 use super::controls::{
     Kind, bare_input, dialog_description, dialog_title, input_frame, key_button, keycap, start,
 };
+use super::style::px;
 use super::style::{S2, S4, S6, S8, S16, S20, S24, Type, TypeExt};
 use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};

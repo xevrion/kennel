@@ -8,6 +8,7 @@ use kennel::provider::Provider;
 use super::controls::{action_hint, bare_input, input_frame};
 use super::forms::field_label;
 use super::new_tab::NewTab;
+use super::style::px;
 use super::style::{S6, S16, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};

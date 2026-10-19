@@ -2,6 +2,7 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::*;
 
 use super::controls::{Kind, key_button};
+use super::style::px;
 use super::theme;
 use crate::prefs::Prefs;
 
@@ -36,7 +37,8 @@ impl Locked {
 }
 
 impl Render for Locked {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Locked>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Locked>) -> impl IntoElement {
+        super::style::fit_rem(window);
         let t = theme::tokens(cx).clone();
         div()
             .key_context("Locked")

@@ -20,6 +20,7 @@ use super::controls::{
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::marks;
+use super::style::px;
 use super::style::{
     H_INPUT, H_MENU_ITEM, R_SEGMENT, R_SM, S2, S4, S6, S8, S16, S20, Type, TypeExt,
 };

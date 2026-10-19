@@ -10,6 +10,7 @@ use gpui_kit::*;
 use super::controls::{bare_input, divider, icon, modal_surface};
 use super::fx::Presence;
 use super::library;
+use super::style::px;
 use super::style::{H_SEARCH, INSET_X, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
