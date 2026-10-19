@@ -30,7 +30,7 @@ desktop/             the desktop app (GPUI), where new features go
   src/app.rs         Kennel: tabs, folders, wake, sleep, close
   src/prefs.rs       desktop.json, the settings page's preferences
   src/keys.rs        every key you can change: ids, defaults per system, labels
-  src/keymap_file.rs keys.json: read, checked and laid over the defaults
+  src/keymap_file.rs keys.json: read, checked, laid over the defaults, and written by settings
   src/terminal/      the terminal view: layout, drawing, input, mouse, find
   src/ui/            every surface: sidebar, pane, picker, dialogs, settings
     theme.rs         Tokens, derived from a palette in palettes.rs

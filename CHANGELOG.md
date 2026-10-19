@@ -31,9 +31,10 @@ The first release. Everything below is new.
   limit resets.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
   worktree.
-- Every key can be changed in `keys.json`, with default keys for Linux, macOS and Windows,
-  where none holds `alt`, since graphics overlays and assistant apps take `alt` keys for the
-  whole system there.
+- Every key can be changed in settings › keys: pick an action, press its new key, and a key
+  another action has offers to swap. Or write `keys.json` by hand; settings keeps what you
+  wrote. Default keys for Linux, macOS and Windows, where none holds `alt`, since graphics
+  overlays and assistant apps take `alt` keys for the whole system there.
 - 32 themes (kennel's own brand theme first), color emoji, clickable file paths and links, image previews and find in
   scrollback.
 - Packages for any distro (`.tar.xz`), Debian and Ubuntu (`.deb`), Fedora and openSUSE

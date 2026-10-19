@@ -14,10 +14,14 @@
 // with, so a file written on Linux works on a Mac for everything it leaves
 // out. A key the file gives one action is taken from any other that had it.
 //
-// kennel only reads the file. What is wrong with it is said in a toast,
-// that one entry is skipped, and the rest still apply; a file that isn't
-// JSON at all, or is a version this kennel can't read, leaves every key as
-// it was by default.
+// What is wrong with it is said in a toast, that one entry is skipped, and
+// the rest still apply; a file that isn't JSON at all, or is a version this
+// kennel can't read, leaves every key as it was by default.
+//
+// The settings page writes it when you change a key there (`write`). What
+// you wrote by hand stays as you wrote it, "mod+p" and all, but for the
+// actions you changed; a key back on its default leaves the file, and a
+// file that doesn't read is never written over.
 
 use std::fmt;
 
@@ -124,6 +128,143 @@ pub fn read(text: &str, system: System) -> (Vec<Vec<Key>>, Vec<Problem>) {
     let (keys, more) = merge(system, &entries);
     problems.extend(more);
     (keys, problems)
+}
+
+// The file to write so that it reads as `after`, from the file as it is now
+// (`old`) and the keys it gave (`before`). An entry whose keys didn't change
+// is kept as written, as is anything kennel doesn't know; a changed one is
+// written as kennel spells its keys, and one back on its defaults goes.
+// Should keeping the hand-written entries not read back as `after` (an
+// entry that lost a key to one written before it, which now gave it up),
+// every entry is written out instead.
+pub fn write(
+    old: &str,
+    before: &[Vec<Key>],
+    after: &[Vec<Key>],
+    system: System,
+) -> Result<String, String> {
+    let file: Option<File> = if old.trim().is_empty() {
+        None
+    } else {
+        let file = serde_json::from_str::<File>(old).map_err(|err| {
+            format!(
+                "{FILE} has a mistake on line {}, so kennel leaves it as it is. fix it, or move it \
+                 away, and try again",
+                err.line()
+            )
+        })?;
+        Some(file)
+    };
+    if let Some(version) = file
+        .as_ref()
+        .and_then(|f| f.version.as_ref())
+        .filter(|v| v.as_u64() != Some(1))
+    {
+        return Err(format!(
+            "{FILE} is version {version}, which this kennel doesn't write, so it leaves it as it is"
+        ));
+    }
+    let (written, other) = match file {
+        Some(file) => (
+            once_each(file.keys.map(|k| k.0).unwrap_or_default()),
+            file.other,
+        ),
+        None => (Vec::new(), serde_json::Map::new()),
+    };
+    let defaults = default_keys(system);
+    for keep in [true, false] {
+        let text = render(&compose(&written, before, after, &defaults, keep), &other);
+        if read(&text, system).0 == after {
+            return Ok(text);
+        }
+    }
+    Err(format!(
+        "kennel could not write {FILE} so that it reads back as these keys"
+    ))
+}
+
+// The file's entries with each id once, where it first is and as it last
+// says, the one that counts.
+fn once_each(entries: Vec<(String, Value)>) -> Vec<(String, Value)> {
+    let mut once: Vec<(String, Value)> = Vec::new();
+    for (id, value) in entries {
+        match once.iter_mut().find(|(seen, _)| *seen == id) {
+            Some(slot) => slot.1 = value,
+            None => once.push((id, value)),
+        }
+    }
+    once
+}
+
+// The "keys" entries to write: with `keep`, the unchanged ones as written.
+fn compose(
+    written: &[(String, Value)],
+    before: &[Vec<Key>],
+    after: &[Vec<Key>],
+    defaults: &[Vec<Key>],
+    keep: bool,
+) -> Vec<(String, Value)> {
+    let mut out = Vec::new();
+    for (id, value) in written {
+        match crate::keys::index(id) {
+            None => out.push((id.clone(), value.clone())),
+            Some(i) if keep && after[i] == before[i] => out.push((id.clone(), value.clone())),
+            Some(i) if after[i] == defaults[i] => {}
+            Some(i) => out.push((id.clone(), spelled(&after[i]))),
+        }
+    }
+    for (i, entry) in ENTRIES.iter().enumerate() {
+        let named = written.iter().any(|(id, _)| id == entry.id);
+        let changed = !keep || after[i] != before[i];
+        if !named && changed && after[i] != defaults[i] {
+            out.push((entry.id.to_string(), spelled(&after[i])));
+        }
+    }
+    out
+}
+
+// Keys as the file writes them: null for none, one as a string, more as a
+// list.
+fn spelled(keys: &[Key]) -> Value {
+    match keys {
+        [] => Value::Null,
+        [key] => Value::String(key.spelling()),
+        keys => Value::Array(keys.iter().map(|k| Value::String(k.spelling())).collect()),
+    }
+}
+
+// The file, one entry to a line as the guide shows it.
+fn render(entries: &[(String, Value)], other: &serde_json::Map<String, Value>) -> String {
+    let mut text = String::from("{\n  \"version\": 1,\n  \"keys\": {");
+    for (n, (id, value)) in entries.iter().enumerate() {
+        text.push_str(if n == 0 { "\n" } else { ",\n" });
+        text.push_str(&format!(
+            "    {}: {}",
+            Value::String(id.clone()),
+            one_line(value)
+        ));
+    }
+    text.push_str(if entries.is_empty() { "}" } else { "\n  }" });
+    for (name, value) in other {
+        text.push_str(&format!(
+            ",\n  {}: {}",
+            Value::String(name.clone()),
+            one_line(value)
+        ));
+    }
+    text.push_str("\n}\n");
+    text
+}
+
+// A value on one line, a list's items a space apart: ["alt+j", "ctrl+pgdn"].
+fn one_line(value: &Value) -> String {
+    match value {
+        Value::Array(items) => {
+            let items: Vec<String> = items.iter().map(one_line).collect();
+            format!("[{}]", items.join(", "))
+        }
+        value => value.to_string(),
+    }
 }
 
 // The defaults with the file's entries laid over them, in the order the
@@ -236,7 +377,7 @@ fn keys_of(
 
 // Whether a key can be `id`'s on a system: Err says why not, and Ok can
 // still carry a word of warning.
-fn check(key: &Key, id: &str, entry: &Entry, system: System) -> Result<Option<String>, String> {
+pub fn check(key: &Key, id: &str, entry: &Entry, system: System) -> Result<Option<String>, String> {
     let label = key.label(system);
     let spelling = key.spelling();
     let in_terminal = entry.in_terminal();
@@ -361,7 +502,7 @@ fn used_in_tabs(key: &Key) -> Option<&'static str> {
 // Whether two entries' keys can be live at once, so one key can't be both
 // of theirs: the window's own keys reach everywhere, the others only where
 // their surface is.
-fn meets(a: &Entry, b: &Entry) -> bool {
+pub fn meets(a: &Entry, b: &Entry) -> bool {
     a.binds.iter().any(|&(here, _)| {
         b.binds
             .iter()
@@ -677,6 +818,102 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    fn key(text: &str) -> Key {
+        Key::parse(text, System::Linux).unwrap()
+    }
+
+    // Gives `id` these keys alone, as the settings page would.
+    fn with(keys: &[Vec<Key>], id: &str, texts: &[&str]) -> Vec<Vec<Key>> {
+        let mut after = keys.to_vec();
+        after[index(id).unwrap()] = texts.iter().map(|t| key(t)).collect();
+        after
+    }
+
+    #[test]
+    fn a_first_change_writes_a_file_that_reads_back() {
+        let linux = System::Linux;
+        let before = default_keys(linux);
+        let after = with(&before, "new-tab", &["ctrl+t"]);
+        let text = write("", &before, &after, linux).unwrap();
+        assert_eq!(
+            text,
+            "{\n  \"version\": 1,\n  \"keys\": {\n    \"new-tab\": \"ctrl+t\"\n  }\n}\n"
+        );
+        assert_eq!(read(&text, linux).0, after);
+        // Several keys make a list, none a null.
+        let more = with(&after, "next-tab", &["alt+j", "ctrl+pagedown"]);
+        let more = with(&more, "sleep-tab", &[]);
+        let text = write(&text, &after, &more, linux).unwrap();
+        assert!(
+            text.contains("\"next-tab\": [\"alt+j\", \"ctrl+pagedown\"]"),
+            "{text}"
+        );
+        assert!(text.contains("\"sleep-tab\": null"), "{text}");
+        assert_eq!(read(&text, linux).0, more);
+    }
+
+    #[test]
+    fn hand_edits_stay_as_written() {
+        let linux = System::Linux;
+        let old = r#"{
+            "keys": {"quick-switch": "Mod+P", "nxt-tab": "alt+j", "new-tab": "ctrl+t"},
+            "note": "mine"
+        }"#;
+        let (before, _) = read(old, linux);
+        let after = with(&before, "rename-tab", &["ctrl+shift+e"]);
+        let text = write(old, &before, &after, linux).unwrap();
+        // Unchanged and unknown entries keep their spelling and place, and
+        // what kennel doesn't read stays.
+        assert!(text.contains("\"quick-switch\": \"Mod+P\""), "{text}");
+        assert!(text.contains("\"nxt-tab\": \"alt+j\""), "{text}");
+        assert!(text.contains("\"note\": \"mine\""), "{text}");
+        assert!(text.find("quick-switch") < text.find("rename-tab"));
+        assert_eq!(read(&text, linux).0, after);
+        // Back on its default, an entry leaves the file.
+        let reset = with(&after, "new-tab", &["alt+n"]);
+        let text = write(&text, &after, &reset, linux).unwrap();
+        assert!(!text.contains("new-tab"), "{text}");
+        assert_eq!(read(&text, linux).0, reset);
+    }
+
+    // new-tab took ctrl+shift+t from reopen-tab without naming it; giving
+    // new-tab another key hands it back with no entry for reopen-tab.
+    #[test]
+    fn keys_taken_without_an_entry_come_back() {
+        let linux = System::Linux;
+        let old = r#"{"keys": {"new-tab": "ctrl+shift+t"}}"#;
+        let (before, _) = read(old, linux);
+        let after = with(&before, "new-tab", &["ctrl+t"]);
+        let after = with(&after, "reopen-tab", &["ctrl+shift+t"]);
+        let text = write(old, &before, &after, linux).unwrap();
+        assert!(!text.contains("reopen-tab"), "{text}");
+        assert_eq!(read(&text, linux).0, after);
+    }
+
+    // An entry that went without a key an earlier one kept would claim it
+    // once that one let go, so kennel writes every entry out instead.
+    #[test]
+    fn a_file_that_would_read_otherwise_is_written_out_whole() {
+        let linux = System::Linux;
+        let old = r#"{"keys": {"new-tab": "ctrl+t", "reopen-tab": ["ctrl+t", "ctrl+shift+t"]}}"#;
+        let (before, _) = read(old, linux);
+        let after = with(&before, "new-tab", &["ctrl+shift+y"]);
+        let text = write(old, &before, &after, linux).unwrap();
+        assert_eq!(read(&text, linux).0, after, "{text}");
+        // reopen-tab is on its default again, so it leaves the file.
+        assert!(!text.contains("reopen-tab"), "{text}");
+    }
+
+    #[test]
+    fn a_file_that_does_not_read_is_never_written_over() {
+        let linux = System::Linux;
+        let before = default_keys(linux);
+        let after = with(&before, "new-tab", &["ctrl+t"]);
+        for old in [r#"{"keys": {"new-tab": "ctrl+t",}}"#, r#"{"version": 2}"#] {
+            assert!(write(old, &before, &after, linux).is_err(), "{old}");
         }
     }
 

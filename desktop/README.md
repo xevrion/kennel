@@ -57,7 +57,7 @@ A new install opens on a welcome that lists your newest Claude and Codex session
 
 ## Keys
 
-These are the keys on Linux. Windows has its own, off `alt` (see [your own keys](#your-own-keys) for every one).
+These are the keys on Linux. Windows has its own, off `alt` (see [your own keys](#your-own-keys) for every one), and any key can be changed in settings › keys.
 
 | key | |
 |---|---|
@@ -100,7 +100,9 @@ In the new tab dialog, `up` / `down` pick what the tab runs and `alt+b` turns "i
 
 ## Your own keys
 
-kennel's keys are yours to change in `keys.json`, in kennel's state folder next to `desktop.json` (`~/.local/state/kennel/keys.json`, or `$KENNEL_STATE_DIR/keys.json`). kennel never writes it; make it by hand:
+kennel's keys are yours to change. In settings › keys every action is listed with the keys it has now: click one, or `tab` to the list, pick one with `up` / `down` and press `enter`, then press its new key. `esc` cancels. A key another action has says which, and `enter` swaps the two (that one gets the old key, where it can have it); a key that would get in a tab's way, like `ctrl+c`, says how, and `enter` uses it anyway. `backspace`, or the arrow at the end of its line, puts an action back on its own keys, and "reset all" does that for every one once you press it a second time. A change saves at once, and the key sheet, tooltips, buttons and hints show the new key straight away.
+
+Settings writes `keys.json`, in kennel's state folder next to `desktop.json` (`~/.local/state/kennel/keys.json`, or `$KENNEL_STATE_DIR/keys.json`). It is small enough to write by hand too, and settings keeps what you wrote, changing only the actions you change there; it leaves a file with a mistake in it alone until you fix it:
 
 ```json
 {
@@ -122,7 +124,7 @@ kennel's keys are yours to change in `keys.json`, in kennel's state folder next 
 
 Keys inside a dialog, a menu, the find bar or a confirm (arrows, `enter`, `esc`, `tab`, `y` / `n`) stay as they are.
 
-On Windows no key kennel starts with holds `alt`. Programs running in the background take `alt` keys for the whole system, so a press never reaches kennel: graphics drivers' overlays (`alt+z`, `alt+r`, `alt+f1`, `alt+f9`) and assistant apps (`alt+space`, `alt+g`). kennel's own keys there are `ctrl+shift` and a letter, which a program in a terminal can't tell from `ctrl` and the letter and so never uses, mostly the Linux key's letter. Windows Terminal binds keys of the same kind, and kennel takes them for the same things (new tab, close, find, copy, paste). It stays off `ctrl+shift` with `e`, `g`, `i`, `l`, `o`, `r` and `s`, which graphics drivers record, stream and take screenshots with. Where Windows has a key of its own for something, kennel uses it: `f1` for help, `f2` to rename, `ctrl+pgdn` / `ctrl+pgup` for the next and previous tab. In a dialog or on a card, where no terminal has focus, `ctrl` and a letter is free. A key with `alt` in `keys.json` works on Windows, with a note that it may never arrive.
+On Windows no key kennel starts with holds `alt`. Programs running in the background take `alt` keys for the whole system, so a press never reaches kennel: graphics drivers' overlays (`alt+z`, `alt+r`, `alt+f1`, `alt+f9`) and assistant apps (`alt+space`, `alt+g`). kennel's own keys there are `ctrl+shift` and a letter, which a program in a terminal can't tell from `ctrl` and the letter and so never uses, mostly the Linux key's letter. Windows Terminal binds keys of the same kind, and kennel takes them for the same things (new tab, close, find, copy, paste). It stays off `ctrl+shift` with `e`, `g`, `i`, `l`, `o`, `r` and `s`, which graphics drivers record, stream and take screenshots with. Where Windows has a key of its own for something, kennel uses it: `f1` for help, `f2` to rename, `ctrl+pgdn` / `ctrl+pgup` for the next and previous tab. In a dialog or on a card, where no terminal has focus, `ctrl` and a letter is free. Settings warns about a key with `alt` on Windows.
 
 The actions, with their keys:
 
