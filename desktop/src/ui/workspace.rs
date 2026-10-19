@@ -55,7 +55,7 @@ pub enum Overlay {
     Confirm(ConfirmDialog),
     Help,
     Menu(Menu),
-    Settings(SettingsPage),
+    Settings(Box<SettingsPage>),
     // Adding your own agent, from the settings.
     Agent(AgentForm),
     // A folder's environment, from its menu.

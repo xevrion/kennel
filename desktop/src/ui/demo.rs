@@ -543,6 +543,33 @@ impl Workspace {
                 }
                 key => self.gallery_key(key, window, cx),
             },
+            // key-list puts the arrow keys on the list of keys (once the
+            // sheet has been drawn, so after a wait); key-list=down, up,
+            // enter or backspace are those keys there. key-press=ctrl-shift-t
+            // is a key pressed, as GPUI writes it, which an action waiting
+            // for its new key takes.
+            "key-list" => match arg {
+                "" => {
+                    if let Some(Overlay::Settings(page)) = &mut self.overlay {
+                        page.cursor = None;
+                        page.keys.enter();
+                        let gallery = page.gallery.clone();
+                        window.focus(&gallery, cx);
+                    }
+                    self.reveal_key_cursor();
+                }
+                "enter" => {
+                    self.settings_enter(window, cx);
+                }
+                key => {
+                    self.key_list_key(key, cx);
+                }
+            },
+            "key-press" => {
+                if let Ok(keystroke) = Keystroke::parse(arg) {
+                    self.key_pressed(&keystroke, cx);
+                }
+            }
             // flip=notify flips a settings switch, as a click would.
             "flip" => {
                 let name = super::settings::SWITCHES.into_iter().find(|n| *n == arg);

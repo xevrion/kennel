@@ -21,6 +21,7 @@ mod forms;
 mod fx;
 mod help;
 mod inbox;
+mod key_changer;
 mod library;
 pub mod locked;
 mod marks;

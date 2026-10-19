@@ -14,6 +14,7 @@ use super::controls::{
     hint, icon, icon_button, input_frame, row, segment, segmented, step_button, switch, tooltip,
 };
 use super::forms::prose;
+use super::key_changer::{self, KeyChanger, KeyLine};
 use super::marks;
 use super::palettes::{self, PALETTES, Palette};
 use super::style::{
@@ -61,6 +62,8 @@ const READOUT: f32 = 52.;
 // REPEAT_EVERY until it is let go or the size reaches its end.
 const REPEAT_AFTER: Duration = Duration::from_millis(400);
 const REPEAT_EVERY: Duration = Duration::from_millis(80);
+// The ids of what the nav's foot offers on a key's line, at most two.
+const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
@@ -85,14 +88,16 @@ pub enum Section {
     Tabs,
     Background,
     Agents,
+    Keys,
 }
 
 impl Section {
-    const ALL: [Section; 4] = [
+    const ALL: [Section; 5] = [
         Section::Appearance,
         Section::Tabs,
         Section::Background,
         Section::Agents,
+        Section::Keys,
     ];
 
     // A section by its label, appearance when there is none such.
@@ -110,6 +115,7 @@ impl Section {
             Section::Tabs => "tabs",
             Section::Background => "background",
             Section::Agents => "agents",
+            Section::Keys => "keys",
         }
     }
 }
@@ -139,6 +145,7 @@ enum Setting {
     Editor,
     OptionAsMeta,
     PickUp,
+    Keys,
 }
 
 // One line of the page: where it lives, what it says, and the other words
@@ -318,6 +325,17 @@ const ENTRIES: &[Entry] = &[
         description: "any coding cli in a tab",
         keywords: "cli command preset custom your own opencode aider gemini",
     },
+    // Every action in keys.rs is a line under it (key_changer.rs), found by
+    // its name and its keys too.
+    Entry {
+        setting: Setting::Keys,
+        section: Section::Keys,
+        label: "keys",
+        description: "click an action, or tab to it and press enter, then press its new key. \
+                      saved in keys.json",
+        keywords: "keyboard shortcuts shortcut hotkeys keybindings bindings bind rebind change \
+                   reset keymap keys.json",
+    },
 ];
 
 impl Entry {
@@ -336,14 +354,16 @@ impl Entry {
 pub struct SettingsPage {
     pub(super) filter: Entity<InputState>,
     // The settings pane; with it focused, the arrow keys walk the theme
-    // cards once tab or a click has put them there.
-    gallery: FocusHandle,
+    // cards, or the list of keys, once tab or a click has put them there.
+    pub(super) gallery: FocusHandle,
     // The card the arrow keys are on.
-    cursor: Option<&'static str>,
+    pub(super) cursor: Option<&'static str>,
+    // The list of keys, and its own place for the arrow keys.
+    pub(super) keys: KeyChanger,
     // A theme is showing that isn't saved: enter keeps it, esc puts the
     // saved one back, and so does closing the sheet.
     previewing: bool,
-    scroll: ScrollHandle,
+    pub(super) scroll: ScrollHandle,
     // The section a nav click went to and where that left the pane: the
     // nav shows it until anything (the wheel, the scrollbar, the arrow keys)
     // moves the pane from there.
@@ -378,15 +398,19 @@ impl SettingsPage {
             }
         });
         // A preview lasts while the cards have the keys: tab or a click
-        // elsewhere puts the saved theme back.
+        // elsewhere puts the saved theme back, and stops waiting for a key.
         let gallery = cx.focus_handle();
         let blur = cx.on_blur(&gallery, window, |this, window, cx| {
+            if let Some(Overlay::Settings(page)) = &mut this.overlay {
+                page.keys.leave();
+            }
             this.end_preview(window, cx)
         });
         SettingsPage {
             filter,
             gallery,
             cursor: None,
+            keys: KeyChanger::new(cx),
             previewing: false,
             scroll: ScrollHandle::new(),
             jumped: None,
@@ -583,7 +607,7 @@ impl Workspace {
         // was closed would otherwise slide across as it opens.
         self.fx.knobs.clear();
         let page = SettingsPage::new(window, cx);
-        self.open_overlay(Overlay::Settings(page), window, cx);
+        self.open_overlay(Overlay::Settings(Box::new(page)), window, cx);
     }
 
     // Opens settings at one section: "set up agents" on a card.
@@ -634,6 +658,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> bool {
+        if self.key_list_escape(cx) {
+            return true;
+        }
         let in_use = theme::resolve(&self.prefs, window.appearance());
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return false;
@@ -660,8 +687,9 @@ impl Workspace {
         false
     }
 
-    // Enter on a card keeps it. In the filter it does nothing, since what it
-    // found is already on the page; anywhere else it closes the sheet.
+    // Enter on a card keeps it, and on a key's line waits for its new key.
+    // In the filter it does nothing, since what it found is already on the
+    // page; anywhere else it closes the sheet.
     pub(super) fn settings_enter(
         &mut self,
         window: &mut Window,
@@ -673,6 +701,10 @@ impl Workspace {
         if page.filter.focus_handle(cx).is_focused(window) {
             return true;
         }
+        if page.keys.cursor.is_some() && page.gallery.is_focused(window) {
+            self.key_list_enter(cx);
+            return true;
+        }
         match page.cursor {
             Some(id) if page.gallery.is_focused(window) => {
                 self.pick_theme(id, window, cx);
@@ -682,17 +714,29 @@ impl Workspace {
         }
     }
 
-    // Tab goes between the filter and the theme cards, when the filter
-    // leaves any.
+    // Tab goes from the filter to the theme cards, on to the list of keys
+    // and back to the filter, past any the filter leaves empty.
     pub(super) fn settings_tab(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         let dark_now = theme::resolve(&self.prefs, window.appearance()).dark;
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return;
         };
-        if page.gallery.is_focused(window) {
+        if page.gallery.is_focused(window) && page.cursor.is_some() && page.keys.enter() {
             page.cursor = None;
+            self.reveal_key_cursor();
+            self.end_preview(window, cx);
+        } else if page.gallery.is_focused(window) {
+            page.cursor = None;
+            page.keys.leave();
             let filter = page.filter.focus_handle(cx);
             window.focus(&filter, cx);
+        } else if galleries(dark_now, &page.query(cx)).is_empty() {
+            if !page.keys.enter() {
+                return;
+            }
+            let gallery = page.gallery.clone();
+            window.focus(&gallery, cx);
+            self.reveal_key_cursor();
         } else {
             let query = page.query(cx);
             let shown = galleries(dark_now, &query);
@@ -835,6 +879,9 @@ impl Workspace {
         let Some(Overlay::Settings(page)) = &self.overlay else {
             return div();
         };
+        if gallery_focused && page.keys.cursor.is_some() {
+            return self.keys_footer(t, cx);
+        }
         let in_use = theme::resolve(&self.prefs, window.appearance());
         let cursor = page
             .cursor
@@ -886,6 +933,30 @@ impl Workspace {
             footer_action("settings-esc", "esc", esc, t).on_click(cx.listener(
                 |this, _, window, cx| {
                     if !this.settings_escape(window, cx) {
+                        this.close_overlay(window, cx);
+                    }
+                },
+            )),
+        )
+    }
+
+    // The foot while the list of keys has the arrow keys: what enter and
+    // backspace do on the line, and esc, which cancels a key awaited.
+    fn keys_footer(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+        let above =
+            self.key_footer()
+                .into_iter()
+                .zip(KEY_FOOTER)
+                .map(|((combo, label, click), id)| {
+                    footer_action(id, combo, label, t).on_click(
+                        cx.listener(move |this, _, _, cx| this.key_footer_click(click, cx)),
+                    )
+                });
+        let esc = self.key_footer_esc().unwrap_or("done");
+        div().flex().flex_col().children(above).child(
+            footer_action("settings-esc", "esc", esc, t).on_click(cx.listener(
+                |this, _, window, cx| {
+                    if !this.key_footer_cancel(cx) && !this.settings_escape(window, cx) {
                         this.close_overlay(window, cx);
                     }
                 },
@@ -1073,9 +1144,13 @@ impl Workspace {
                         .track_scroll(&scroll)
                         .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                             let key = e.keystroke.key.as_str();
-                            if e.keystroke.modifiers.modified()
-                                || !matches!(key, "up" | "down" | "left" | "right")
-                            {
+                            if e.keystroke.modifiers.modified() {
+                                return;
+                            }
+                            if this.key_list_key(key, cx) {
+                                return cx.stop_propagation();
+                            }
+                            if !matches!(key, "up" | "down" | "left" | "right") {
                                 return;
                             }
                             this.gallery_key(key, window, cx);
@@ -1115,6 +1190,14 @@ impl Workspace {
         let mut blocks: Vec<AnyElement> = Vec::new();
         let mut starts = Vec::new();
         let mut card_rows = Vec::new();
+        let mut key_rows = Vec::new();
+        let actions = key_changer::shown_actions(
+            query,
+            query.is_empty()
+                || ENTRIES
+                    .iter()
+                    .any(|e| e.setting == Setting::Keys && e.matches(query)),
+        );
         for section in Section::ALL {
             let mut entries: Vec<&Entry> = ENTRIES
                 .iter()
@@ -1123,6 +1206,7 @@ impl Workspace {
                 .filter(|e| match e.setting {
                     Setting::DarkThemes => shown.iter().any(|(dark, _)| *dark),
                     Setting::LightThemes => shown.iter().any(|(dark, _)| !*dark),
+                    Setting::Keys => !actions.is_empty(),
                     _ => {
                         query.is_empty()
                             || e.matches(query)
@@ -1180,6 +1264,18 @@ impl Workspace {
                             blocks.push(el);
                         }
                     }
+                    Setting::Keys => {
+                        let (words, error) = self.keys_description(entry.description());
+                        let control = self.reset_all_control(gallery_focused, t, cx);
+                        if key_changer::lines(&actions).first() == Some(&KeyLine::ResetAll) {
+                            key_rows.push((KeyLine::ResetAll, blocks.len()));
+                        }
+                        blocks.push(keys_row(words, error, control, t).into_any_element());
+                        for (line, el) in self.key_lines(&actions, gallery_focused, t, cx) {
+                            key_rows.push((line, blocks.len()));
+                            blocks.push(el);
+                        }
+                    }
                     setting => {
                         let control = self.control(setting, window, t, cx);
                         // Whether there is a tray to quit from is only known
@@ -1195,6 +1291,17 @@ impl Workspace {
                         first = false;
                     }
                 }
+            }
+        }
+        if let Some(Overlay::Settings(page)) = &mut self.overlay {
+            page.keys.drawn = key_rows;
+            // The line the arrow keys were on is gone (reset all, once every
+            // key is kennel's own again): they go to the first action.
+            if let Some(at) = page.keys.cursor
+                && !page.keys.drawn.iter().any(|(line, _)| *line == at)
+            {
+                page.keys.leave();
+                page.keys.enter();
             }
         }
         Blocks {
@@ -1364,7 +1471,7 @@ impl Workspace {
                 knob(self, "pick-up", on)
             }
             Setting::Editor => self.editor_control(window, t, cx),
-            Setting::DarkThemes | Setting::LightThemes | Setting::Agents => {
+            Setting::DarkThemes | Setting::LightThemes | Setting::Agents | Setting::Keys => {
                 div().into_any_element()
             }
         }
@@ -1636,6 +1743,7 @@ impl Workspace {
                 card.on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(Overlay::Settings(page)) = &mut this.overlay {
                         page.cursor = Some(id);
+                        page.keys.leave();
                         let gallery = page.gallery.clone();
                         window.focus(&gallery, cx);
                     }
@@ -1881,6 +1989,27 @@ fn setting_row(
                 .when(!description.is_empty(), |el| {
                     el.child(prose(&description, Type::Small, t.text_muted, t))
                 }),
+        )
+        .child(control)
+}
+
+// The words over the list of keys, with reset all beside them. The heading
+// above already says "keys", so there is no label. They turn red when
+// saving a key failed, since that is said nowhere else.
+fn keys_row(words: String, error: bool, control: AnyElement, t: &Tokens) -> Div {
+    let color = if error { t.danger_text } else { t.text_muted };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S16))
+        .min_h(px(H_BUTTON_MD))
+        .pb(px(S8))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(prose(&words, Type::Small, color, t)),
         )
         .child(control)
 }
