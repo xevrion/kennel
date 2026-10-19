@@ -28,6 +28,9 @@ The first release. Everything below is new.
   limit resets.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
   worktree.
+- `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
+  and what you had asked it, from the sessions on your machine; `--open` wakes that session
+  in a tab so you can ask the agent that wrote it, and `--json` is for editors.
 - Every key can be changed in `keys.json`, with default keys for Linux, macOS and Windows.
 - 31 themes, color emoji, clickable file paths and links, image previews and find in
   scrollback.

@@ -2,10 +2,12 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use async_channel::Receiver;
+use kennel::launch;
 use kennel::provider::Provider;
+use kennel::sessions::Session;
 
 use crate::platform::ipc::{self, Stream};
 use crate::usage::Report;
@@ -24,12 +26,17 @@ use crate::usage::Report;
 // `usage<TAB>JSON`, to say what claude reported. It never waits for the
 // answer.
 //
+// `kennel-desktop why --open` sends
+// `session<TAB>PROVIDER<TAB>ID<TAB>TITLE<TAB>CONFIG<TAB>DIR`, to open that
+// session in a tab, or show the tab that has it.
+//
 // `kennel-desktop quit` sends `quit`, or `quit<TAB>force` to skip the
 // question. Only the window side knows whether tabs run, so it answers that
 // one itself: `ok quitting`, or `ok asking N` while it asks about N running
 // tabs in its window.
 const FOCUS: &[u8] = b"focus";
 const OPEN: &[u8] = b"open";
+const SESSION: &[u8] = b"session";
 const USAGE: &[u8] = b"usage";
 const QUIT: &[u8] = b"quit";
 const FORCE: &[u8] = b"force";
@@ -57,6 +64,7 @@ const LONGEST: u64 = 8192;
 pub enum Ring {
     Focus,
     Open(Open),
+    Session(Resume),
     // From a claude tab's status line, not from a second instance.
     Usage(Report),
     Quit(Quit),
@@ -147,6 +155,55 @@ impl Open {
     }
 }
 
+// A session to open in a tab, from `kennel-desktop why --open`: the one
+// that wrote a line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resume {
+    pub provider: Provider,
+    pub id: String,
+    pub title: String,
+    // The claude or codex folder it was found in, which says the account.
+    pub config: PathBuf,
+    // Where it ran, where it resumes.
+    pub dir: PathBuf,
+}
+
+impl Resume {
+    pub fn check(&self) -> Result<(), String> {
+        if self.provider == Provider::Shell || !launch::is_session_id(&self.id) {
+            return Err("that is not a claude or codex session".into());
+        }
+        if !self.dir.is_absolute() || !self.dir.is_dir() {
+            return Err(format!(
+                "the session ran in {}, which is not there any more",
+                self.dir.display()
+            ));
+        }
+        let broken = |bytes: &[u8]| bytes.iter().any(|b| b.is_ascii_control());
+        if broken(ipc::path_bytes(&self.dir))
+            || broken(ipc::path_bytes(&self.config))
+            || broken(self.title.as_bytes())
+        {
+            return Err("the session's folder or title has a tab or newline in it".into());
+        }
+        Ok(())
+    }
+
+    // As the session picker would hand it over.
+    pub fn session(&self) -> Session {
+        Session {
+            provider: self.provider,
+            id: self.id.clone(),
+            cwd: self.dir.clone(),
+            title: self.title.clone(),
+            modified: SystemTime::now(),
+            config: self.config.clone(),
+            path: PathBuf::new(),
+            headless: false,
+        }
+    }
+}
+
 // What the running kennel said.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Answer {
@@ -189,6 +246,7 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
                 .and_then(|r| r.ok_or_else(|| UNKNOWN.into()))
                 .and_then(|r| match &r {
                     Ring::Open(open) => open.check().map(|_| r),
+                    Ring::Session(resume) => resume.check().map(|_| r),
                     Ring::Focus | Ring::Usage(_) | Ring::Quit(_) => Ok(r),
                 });
             match heard {
@@ -278,6 +336,21 @@ fn encode(what: &Ring) -> Vec<u8> {
             b"\n",
         ]
         .concat(),
+        Ring::Session(resume) => [
+            SESSION,
+            b"\t",
+            resume.provider.label().as_bytes(),
+            b"\t",
+            resume.id.as_bytes(),
+            b"\t",
+            resume.title.as_bytes(),
+            b"\t",
+            ipc::path_bytes(&resume.config),
+            b"\t",
+            ipc::path_bytes(&resume.dir),
+            b"\n",
+        ]
+        .concat(),
         // serde_json escapes newlines inside strings, so this stays one line.
         Ring::Usage(report) => [
             USAGE,
@@ -320,6 +393,12 @@ fn parse(line: &[u8]) -> Result<Option<Ring>, String> {
             .map(|report| Some(Ring::Usage(report)))
             .map_err(|_| "the usage report is not one kennel reads".into());
     }
+    if let Some(rest) = line
+        .strip_prefix(SESSION)
+        .and_then(|rest| rest.strip_prefix(b"\t"))
+    {
+        return parse_session(rest).map(|r| Some(Ring::Session(r)));
+    }
     let mut fields = line.splitn(4, |&b| b == b'\t');
     if fields.next() != Some(OPEN) {
         return Ok(None);
@@ -348,6 +427,32 @@ fn parse(line: &[u8]) -> Result<Option<Ring>, String> {
         provider,
         name,
     })))
+}
+
+fn parse_session(fields: &[u8]) -> Result<Resume, String> {
+    let mut fields = fields.splitn(5, |&b| b == b'\t');
+    let (Some(provider), Some(id), Some(title), Some(config), Some(dir)) = (
+        fields.next(),
+        fields.next(),
+        fields.next(),
+        fields.next(),
+        fields.next(),
+    ) else {
+        return Err("the session request is missing a field".into());
+    };
+    let provider = [Provider::Claude, Provider::Codex]
+        .into_iter()
+        .find(|known| known.label().as_bytes() == provider)
+        .ok_or("kennel resumes claude and codex sessions")?;
+    let text = |bytes| std::str::from_utf8(bytes).map(str::to_string);
+    let path = |bytes| ipc::path_from_bytes(bytes).ok_or("a path is not one this system reads");
+    Ok(Resume {
+        provider,
+        id: text(id).map_err(|_| "the session id is not text")?,
+        title: text(title).map_err(|_| "the title is not text")?,
+        config: path(config)?,
+        dir: path(dir)?,
+    })
 }
 
 // One line, or nothing if the other side is silent for WAIT.
@@ -498,6 +603,46 @@ mod tests {
         let asker = thread::spawn(move || ring(&dir, &Ring::Quit(Quit::new(false))));
         drop(bell.rings.recv_blocking().unwrap());
         assert_eq!(asker.join().unwrap(), Answer::Silent);
+    }
+
+    #[test]
+    fn a_session_request_arrives_whole_and_is_checked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("my project");
+        fs::create_dir(&dir).unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        let resume = Resume {
+            provider: Provider::Claude,
+            id: "2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f6".into(),
+            title: "make the sidebar remember".into(),
+            config: tmp.path().join(".claude"),
+            dir: dir.clone(),
+        };
+        let asked = Ring::Session(resume.clone());
+        assert_eq!(ring(tmp.path(), &asked), Answer::Done);
+        assert_eq!(bell.rings.try_recv(), Ok(asked));
+        assert_eq!(resume.session().cwd, dir);
+
+        let gone = Resume {
+            dir: tmp.path().join("gone"),
+            ..resume.clone()
+        };
+        assert!(matches!(
+            ring(tmp.path(), &Ring::Session(gone)),
+            Answer::Refused(_)
+        ));
+        let shell = Resume {
+            provider: Provider::Shell,
+            ..resume.clone()
+        };
+        assert!(shell.check().is_err());
+        let odd = Resume {
+            id: "../x".into(),
+            ..resume
+        };
+        assert!(odd.check().is_err());
+        assert!(parse(b"session\tclaude\tid\n").is_err());
+        assert!(bell.rings.try_recv().is_err());
     }
 
     #[test]

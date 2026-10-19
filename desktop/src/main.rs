@@ -26,6 +26,7 @@ mod terminal;
 mod tray;
 mod ui;
 mod usage;
+mod why;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -39,7 +40,9 @@ use kennel::state::{self, Lock};
 use kennel::{launch, paths};
 
 use crate::app::Kennel;
-use crate::doorbell::{Answer, Doorbell, Open, Quit, Quitting, Ring};
+use kennel::sessions::Session;
+
+use crate::doorbell::{Answer, Doorbell, Open, Quit, Quitting, Resume, Ring};
 use crate::platform::console;
 use crate::prefs::Prefs;
 use crate::ui::locked::Locked;
@@ -51,6 +54,7 @@ kennel-desktop: a sidebar of named tabs for your claude, codex and shell session
 usage: kennel-desktop [DIR]
        kennel-desktop open [DIR] [--claude | --codex | --shell] [--name NAME]
        kennel-desktop quit [--force]
+       kennel-desktop why FILE[:LINE[-END]] [--open] [--json]
 
 DIR is where new tabs start (default: the current folder). With kennel already
 running, `kennel-desktop DIR` opens a new tab there instead.
@@ -61,6 +65,10 @@ settings page picked), named NAME in the sidebar.
 
 quit asks the running kennel to quit. While tabs run it asks in its window
 first, as alt+q does; --force stops them without asking.
+
+why says which claude or codex session wrote those lines of FILE, when, and
+what you had asked it; --open opens that session in a tab, and --json is for
+editors (kennel-desktop why --help says more).
 
 Closing the window leaves running tabs running (a switch in settings); open
 kennel again to see them, alt+q or ctrl+shift+q to quit. Tabs are shared with
@@ -144,7 +152,25 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some(statusline::ARG) {
         return statusline::run();
     }
-    let parsed = parse_args(std::env::args().skip(1));
+    // `why` prints and exits, or with --open goes on as `open` does, with a
+    // session for the tab.
+    let mut resume: Option<Resume> = None;
+    let parsed = if std::env::args().nth(1).as_deref() == Some(why::ARG) {
+        console::attach_parent_console();
+        match why::main(std::env::args().skip(2)) {
+            why::Outcome::Done(code) => return code,
+            why::Outcome::Open(asked) => {
+                let args = Args {
+                    dir: Some(asked.dir.clone()),
+                    ..Args::default()
+                };
+                resume = Some(asked);
+                Ok(Parsed::Run(args))
+            }
+        }
+    } else {
+        parse_args(std::env::args().skip(1))
+    };
     // Every form but starting the app prints and exits.
     if !matches!(parsed, Ok(Parsed::Run(_))) {
         console::attach_parent_console();
@@ -198,17 +224,21 @@ fn main() -> ExitCode {
     };
     // A kennel that is already running shows its window instead, with a new
     // tab in DIR if one was named.
-    let asks_for_tab = args.open || (lock.is_none() && args.dir.is_some());
-    if let (true, Err(err)) = (asks_for_tab, open.check()) {
+    let asks_for_tab = args.open || resume.is_some() || (lock.is_none() && args.dir.is_some());
+    let checked = match &resume {
+        Some(resume) => resume.check(),
+        None => open.check(),
+    };
+    if let (true, Err(err)) = (asks_for_tab, checked) {
         console::attach_parent_console();
         eprintln!("kennel-desktop: {err}");
         return ExitCode::FAILURE;
     }
     if lock.is_none() {
-        let ask = if asks_for_tab {
-            Ring::Open(open.clone())
-        } else {
-            Ring::Focus
+        let ask = match &resume {
+            Some(resume) => Ring::Session(resume.clone()),
+            None if asks_for_tab => Ring::Open(open.clone()),
+            None => Ring::Focus,
         };
         // The compositor has the last word on raising the window, so say
         // what happened for anyone who ran this from a terminal.
@@ -226,9 +256,20 @@ fn main() -> ExitCode {
                         "asked the running kennel to open a tab in {}",
                         default_dir.display()
                     ),
+                    Ring::Session(resume) => {
+                        eprintln!("asked the running kennel to open session {}", resume.id)
+                    }
                     Ring::Usage(_) | Ring::Quit(_) => {}
                 }
                 return ExitCode::SUCCESS;
+            }
+            // Only a kennel-desktop from before `why` refuses a session.
+            Answer::Refused(why) if why == doorbell::UNKNOWN && resume.is_some() => {
+                eprintln!(
+                    "kennel-desktop: the running kennel is older than why --open; \
+                     resume the session from its picker"
+                );
+                return ExitCode::FAILURE;
             }
             Answer::Refused(why) => {
                 eprintln!("kennel-desktop: the running kennel said: {why}");
@@ -251,7 +292,15 @@ fn main() -> ExitCode {
             None
         }
     };
-    run(lock, doorbell, loaded, prefs, args.open.then_some(open));
+    let session = resume.as_ref().map(Resume::session);
+    run(
+        lock,
+        doorbell,
+        loaded,
+        prefs,
+        args.open.then_some(open),
+        session,
+    );
     ExitCode::SUCCESS
 }
 
@@ -351,6 +400,8 @@ fn run(
     loaded: Option<(Kennel, Option<String>)>,
     prefs: Prefs,
     open: Option<Open>,
+    // From `why --open`: opened once the window is up.
+    session: Option<Session>,
 ) {
     let rings = doorbell.as_ref().map(|bell| bell.rings.clone());
     let listens = doorbell.is_some();
@@ -414,6 +465,11 @@ fn run(
         if let Some(workspace) = &workspace {
             *reopens.borrow_mut() = Some(workspace.downgrade());
             when_windowless(workspace, cx);
+            if let Some(session) = session {
+                Workspace::reveal(workspace, cx, move |this, window, cx| {
+                    this.open(&session, window, cx)
+                });
+            }
         }
         if let (Some(workspace), Some(rings)) = (workspace.clone(), rings) {
             cx.spawn(async move |cx| {
@@ -423,6 +479,13 @@ fn run(
                         Ring::Open(open) => {
                             Workspace::reveal(&workspace, cx, move |this, window, cx| {
                                 this.open_dir(open, window, cx)
+                            })
+                        }
+                        // The tab that has the session, or a new one for it.
+                        Ring::Session(resume) => {
+                            let session = resume.session();
+                            Workspace::reveal(&workspace, cx, move |this, window, cx| {
+                                this.open(&session, window, cx)
                             })
                         }
                         // Heard quietly: a status line never brings the

@@ -20,6 +20,7 @@ src/                 core library shared by both apps, plus the older TUI
   launch.rs          the command line and environment each tab starts with
   sessions.rs        finds Claude and Codex sessions on disk
   search.rs          full-text search inside transcripts, in memory only
+  edits.rs           the edits sessions made, and which one wrote each line of a file
   state.rs           tabs.json: load, save, folders, lock
   term.rs            alacritty_terminal wrapper and the OSC status reports
   git.rs             branches and worktrees
@@ -29,6 +30,7 @@ desktop/             the desktop app (GPUI), where new features go
   src/tray/          the tray icon; mod.rs picks the backend for the system
   src/app.rs         Kennel: tabs, folders, wake, sleep, close
   src/prefs.rs       desktop.json, the settings page's preferences
+  src/why.rs         `kennel-desktop why FILE:LINE`, printed or as JSON, and --open
   src/keys.rs        every key you can change: ids, defaults per system, labels
   src/keymap_file.rs keys.json: read, checked and laid over the defaults
   src/terminal/      the terminal view: layout, drawing, input, mouse, find
