@@ -11,13 +11,65 @@ laptop. New work should make that history more useful, not add a terminal
 multiplexer, a team cloud or a task board. The work for it is wave B of the
 roadmap, next after the port.
 
+## Headline features
+
+What kennel says when someone asks how it differs from the other agent apps.
+Picked on 2026-10-19 from what people ask for most (reactions on the Claude
+Code and Codex issue trackers, threads, posts) and checked against what the
+other apps and tools ship that day. Every one stands on what only kennel has:
+it reads every Claude Code and Codex session on the computer, from any
+terminal and any date, runs the real CLIs and resumes them by exact id. The
+README, the site, llms.txt and the link preview say it only once it is built.
+
+The line: **kennel knows which agent wrote every line of your code.**
+
+- [ ] **The engine** (in progress): from the transcripts, read-only and in
+      memory, which session made which edit to which file, with the prompt
+      behind it, for Claude Code (Edit, MultiEdit, Write, subagents) and
+      Codex (apply_patch); line origins with a confidence; fast on hundreds
+      of MB of history. `kennel-desktop why <file>:<line>` prints it,
+      `--open` wakes that session, `--json` for editors.
+- [ ] **Ask the agent that wrote it** (M): point at a line (a file dropped
+      on kennel, a path in a tab, the command, an editor) and kennel opens
+      the exact session that wrote it, with its memory, so you can ask why.
+      Works on code written before kennel was installed, no hooks. Other
+      tools that trace lines need hooks set up beforehand or only read
+      Claude, and none brings the agent back.
+- [ ] **Take back one agent's work** (M): undo only what one session did to
+      your files, keeping the other agents' and your own changes; a preview
+      first, hunks that no longer apply are listed, never touches git
+      history, and the take back can itself be undone. People ask for this
+      loudly (Codex "bring /undo back", 537 reactions; per-file undo; "keep
+      all or undo everything" in other editors) and nothing ships it.
+- [ ] **Two agents, one folder** (M): when two tabs' sessions edit the same
+      file, both rows say so at once, with which file and which tab. Claude
+      logs an edit 40 to 100 ms after making it (measured 2026-10-19), so
+      this flags the overlap right after it happens, before anyone commits
+      the other agent's half-done work. Today the only answer elsewhere is a
+      separate worktree per agent.
+- [ ] **Commit by who did it** (M): your uncommitted changes sorted by the
+      session that made them (and "you" for the rest), one commit per
+      session with its prompt as the draft message. Tools that split
+      commits guess the groups; kennel knows them.
+- [ ] **Still being checked** (2026-10-19): the biggest pain in the data is
+      usage limits and juggling accounts (Claude Code's limit issue has 726
+      reactions and 1,499 comments; account switching over 2,000). kennel
+      already shows limits and continues after a reset, but other apps also
+      track usage and switch accounts. A headline here needs something they
+      can't do; decide from the research before building.
+- [ ] Then: the headline in README.md, the site's hero and FAQ, llms.txt,
+      the link preview image and the launch posts, with a short demo of
+      each feature.
+
 ## Launch checklist
 
 The repo goes public and the posts go out when every box here is ticked.
 
 **Works on every system, tested by a person**
-- [ ] Windows: try the test build on a real PC (`WHAT-TO-TRY.txt` in the zip) and fix
-      what breaks. All the code is written; almost none of it has run on Windows yet.
+- [ ] Windows: try the test build on a real PC (`TESTING.txt` in the zip) and fix
+      what breaks. First round (2026-10-19): it works and looks right; alt+g clashed with
+      another app, everything was lowercase, notifications don't show (all in wave C).
+      Send a new zip with wave C and the headline features for round two.
 - [ ] macOS: someone runs it on a real Mac. Nothing has run there yet; it is only
       type-checked from Linux. A release build needs a Mac or a macOS build machine.
 - [ ] Linux: the leftovers below that need the real screen (drag and drop on Wayland,
@@ -31,17 +83,27 @@ The repo goes public and the posts go out when every box here is ticked.
 - [ ] Tag `v0.1.0` and publish the release with every file.
 
 **Looks like kennel**
-- [ ] The brand in the desktop app: its fonts and colours (site/BRAND.md), with the
-      app's own themes kept as a choice.
+- [x] The brand in the desktop app: its fonts and colours (site/BRAND.md), with the
+      app's own themes kept as a choice (79f623e: the "kennel" theme, Funnel Sans).
+- [ ] A full black dark theme ("dark with full black", asked on 2026-10-19): true
+      #000 behind everything, for OLED screens, in the brand's colours.
 - [ ] A new hero screenshot and a short demo video of the restart, for the README and
       the posts.
 - [ ] README rewritten around the brand and the new screenshots; the platform badge
       says what each system really is.
 
 **The site**
-- [ ] Pick the domain, set it as `metadataBase` and the repo's website.
-- [ ] A real link preview image (1200x630) in the brand.
-- [ ] Deploy to Cloudflare Pages (`bun run deploy` in site/): static and free.
+- [x] Pick the domain, set it as `metadataBase` (getkennel.dev). Set it as the repo's
+      website when the repo goes public.
+- [x] A real link preview image (1200x630) in the brand.
+- [ ] Deploy the full site (`bun run deploy` in site/) on launch day; until then
+      getkennel.dev shows only a "coming soon" page. Check that the deleted preview
+      deployment no longer serves.
+- [ ] On launch day: add the site to Google Search Console and Bing Webmaster Tools,
+      submit the sitemap, ping IndexNow.
+- [ ] A few guide pages for the searches people make (resume Claude Code after a
+      restart, find an old session, run several agents), each one honest and
+      first-hand.
 - [ ] Later, if it earns its place: texture as a signature (dither, noise or ASCII), for
       example the rain-on-a-window clip in `site/public/media` (see site/MEDIA.md) dithered
       in porchlight and graphite behind one section. A first try with an off-the-shelf
@@ -217,6 +279,33 @@ Small things that make a new user's first day better.
       what waking does: "resumes the exact session" for claude and codex,
       "continues the latest" or "starts fresh" for the rest. More presets
       too, each command and resume flag checked against the CLI's own docs.
+- [ ] **Change any key in settings** (M, in progress): click an action, press
+      its new key; a key that is already taken says by what. Windows
+      defaults that stay clear of keys other apps grab system-wide (a
+      tester's alt+g opened Gemini; graphics overlays take alt+z, alt+r,
+      alt+f1). keys.json stays underneath.
+- [ ] **Select several tabs** (M, in progress): ctrl+click picks tabs,
+      shift+click a range; drag them into a folder together, or sleep,
+      close or move them in one go.
+- [ ] **Bigger or smaller interface** (S, in progress): a setting and a key
+      that scale the whole UI, not only the terminal's font.
+- [ ] **Proper capitalization** (S, in progress): sentence case in every
+      menu, setting, dialog, the tray and notifications ("New tab", "Quit
+      kennel"), as professional apps do. The name "kennel" stays lowercase.
+- [ ] **Windows notifications don't show** (tester, 2026-10-19): a claude
+      tab finishing in the background gave no toast. Likely ConPTY from
+      Windows dropping claude's OSC 7501 reports; the fix to try is a
+      sideloaded conpty.dll and OpenConsole.exe (microsoft/terminal, MIT)
+      beside the exe, which portable-pty prefers. Check first whether the
+      tab's dot changes on Windows.
+- [ ] **Claude Code without flicker or scroll jumps** (M, check first): two of the
+      most-reacted Claude Code issues (scrolled to the top of history while it
+      writes, 822; flicker, 336 and 321) happen in the terminal, which kennel draws.
+      Check whether kennel's terminal shows them (synchronized output, mode 2026;
+      keeping the view where you scrolled while output arrives) and fix what does.
+      If kennel has neither, say so in the README.
+- [ ] **Clean copy** (S): text copied from a claude tab without the indentation and
+      trailing spaces claude's layout adds (an issue with 300 reactions).
 - [ ] **Notifications that say which tab** (S): A notification names the tab,
       folder and how long it has waited, not just 'waiting for input'.
 - [ ] **Usage always in view, with alerts** (M): See how close you are to your
