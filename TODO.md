@@ -11,6 +11,44 @@ laptop. New work should make that history more useful, not add a terminal
 multiplexer, a team cloud or a task board. The work for it is wave B of the
 roadmap, next after the port.
 
+## Launch checklist
+
+The repo goes public and the posts go out when every box here is ticked.
+
+**Works on every system, tested by a person**
+- [ ] Windows: try the test build on a real PC (`WHAT-TO-TRY.txt` in the zip) and fix
+      what breaks. All the code is written; almost none of it has run on Windows yet.
+- [ ] macOS: someone runs it on a real Mac. Nothing has run there yet; it is only
+      type-checked from Linux. A release build needs a Mac or a macOS build machine.
+- [ ] Linux: the leftovers below that need the real screen (drag and drop on Wayland,
+      a notification click raising the window, the awake-count popover).
+
+**Ready to install**
+- [ ] Release builds for all three: `.tar.xz`, `.deb`, `.rpm` and AUR on Linux (done),
+      a zip with an installer script on Windows, an app bundle on macOS.
+- [ ] One-line install: `curl -fsSL …/install.sh | sh` (Linux, macOS) and
+      `irm …/install.ps1 | iex` (Windows), from GitHub Releases, checked against SHA256SUMS.
+- [ ] Tag `v0.1.0` and publish the release with every file.
+
+**Looks like kennel**
+- [ ] The brand in the desktop app: its fonts and colours (site/BRAND.md), with the
+      app's own themes kept as a choice.
+- [ ] A new hero screenshot and a short demo video of the restart, for the README and
+      the posts.
+- [ ] README rewritten around the brand and the new screenshots; the platform badge
+      says what each system really is.
+
+**The site**
+- [ ] Pick the domain, set it as `metadataBase` and the repo's website.
+- [ ] A real link preview image (1200x630) in the brand.
+- [ ] Deploy to Cloudflare Pages (`bun run deploy` in site/): static and free.
+
+**Going public**
+- [ ] Decide what to do with the history: keep it, or squash it into one first commit.
+      Old commits mention other apps by name in TODO and bench docs.
+- [ ] Turn on Discussions, upload the social preview image.
+- [ ] Launch posts: X thread with the video, Show HN, r/ClaudeAI.
+
 ## Next up
 
 - [x] **Onboarding and interaction polish** (landed 2026-10-18): a first-run welcome
@@ -132,14 +170,15 @@ first.
 What the direction at the top of this file asks for: everything that makes
 your session history more useful. Re-picked on 2026-10-18 from waves B to D.
 
-- [ ] **Session library**: a full page of every session on disk, by project
-      and by day, with its title, length, last message and the files it
-      touched; open or resume one with a click. Builds on alt+g and its
-      search.
-- [ ] **What a session did**: the files it changed and the commands it ran,
-      read from the transcript, shown before you resume it.
-- [ ] **Pick up where you left off**: on start, "yesterday you had 4 sessions
-      going" with one key to wake them all.
+- [x] **Session library** (landed 2026-10-18, alt+shift+g): a full page of
+      every session on disk, by project and by day, with its title, length,
+      last message and the files it touched; open or resume one with a
+      click. Builds on alt+g and its search.
+- [x] **What a session did** (landed 2026-10-18): the files it changed and
+      the commands it ran, read from the transcript, shown before you resume
+      it.
+- [x] **Pick up where you left off** (landed 2026-10-18): on start, "yesterday
+      you had 4 sessions going" with one key to wake them all.
 - [ ] **One history for every agent**: opencode, gemini and other CLIs that
       keep sessions on disk join the same library and search.
 - [ ] **Preview in the session picker** (M): See a session's first prompt and

@@ -5,8 +5,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
+    "start": "bunx serve out -l 3461",
+    "lint": "eslint",
+    "deploy": "next build && bunx wrangler pages deploy out --project-name kennel"
   },
   "dependencies": {
     "lucide-react": "^1.59.0",

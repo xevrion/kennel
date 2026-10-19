@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Every page is plain HTML built ahead of time, so the site is a folder
+  // (out/) that any static host serves for free, however many people come.
+  // (Cache Components and partial prefetching need a server, so they're off.)
+  output: "export",
   turbopack: {
     rules: {
       // Tailwind for the plain stylesheets only: a *.module.css file keeps
