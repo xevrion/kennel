@@ -99,6 +99,27 @@ impl Checkout {
             .is_some_and(|up| up.ancestors().any(|dir| dir.ends_with(".git")))
     }
 
+    // The top folders of every worktree of this clone that is still there,
+    // read from the `gitdir` file git keeps for each under
+    // `.git/worktrees`, which names the worktree's own `.git` file. The
+    // clone itself is not among them.
+    pub fn worktrees(&self) -> Vec<PathBuf> {
+        let Ok(list) = fs::read_dir(self.common_dir().join("worktrees")) else {
+            return Vec::new();
+        };
+        let mut out: Vec<PathBuf> = list
+            .flatten()
+            .filter_map(|entry| fs::read_to_string(entry.path().join("gitdir")).ok())
+            .filter_map(|text| {
+                let dot_git = normalize(Path::new(text.trim()));
+                let top = dot_git.parent()?.to_path_buf();
+                (dot_git.is_absolute() && dot_git.is_file()).then_some(top)
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
     // The git folder shared by a clone and all its worktrees.
     fn common_dir(&self) -> PathBuf {
         match fs::read_to_string(self.git_dir.join("commondir")) {
@@ -465,6 +486,9 @@ mod tests {
         add_worktree(&repo, "fix/login", &path).unwrap();
         assert_eq!(head(&path), Some(Head::Branch("fix/login".into())));
         assert_eq!(Checkout::find(&path).unwrap().main(), repo);
+        let listed = |dir: &Path| Checkout::find(dir).unwrap().worktrees();
+        assert_eq!(listed(&repo), std::slice::from_ref(&path));
+        assert_eq!(listed(&path), std::slice::from_ref(&path));
 
         let again = add_worktree(&repo, "fix/login", &tmp.path().join("other")).unwrap_err();
         assert!(again.contains("already exists"), "{again}");
@@ -477,5 +501,6 @@ mod tests {
         fs::remove_file(path.join("b")).unwrap();
         remove_worktree(&repo, &path).unwrap();
         assert!(!path.exists());
+        assert!(listed(&repo).is_empty());
     }
 }

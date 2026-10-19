@@ -464,12 +464,7 @@ impl Workspace {
 
     // A session that already has a tab switches to it instead of opening a
     // second copy that would write the same transcript.
-    pub(super) fn open(
-        &mut self,
-        session: &Session,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) {
+    pub fn open(&mut self, session: &Session, window: &mut Window, cx: &mut Context<Workspace>) {
         self.onboarding_reopened();
         if let Some(index) = self.kennel.with_session(&session.id) {
             self.show(index, window, cx);

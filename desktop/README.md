@@ -41,6 +41,16 @@ kennel-desktop quit --force              # stops every tab without asking
 
 `quit` asks the running kennel to quit. With nothing running it quits at once and the command returns once it is gone; while tabs run, its window comes up with the same question `ctrl+shift+q` asks, and the command says so and returns. `--force` skips the question. A kennel that isn't running is fine (exit code 0); the TUI or an older kennel-desktop holding the tabs can't be asked, and that is exit code 1. (A folder called quit opens with `kennel-desktop ./quit` or `open quit`.)
 
+### Which agent wrote this line
+
+```sh
+kennel-desktop why src/app.rs:120-134    # who wrote those lines
+kennel-desktop why src/app.rs:120 --open # wake that session in a tab, to ask it
+kennel-desktop why src/app.rs --json     # every line, for editors
+```
+
+`why` reads the edits your Claude and Codex sessions made (Claude's Edit, MultiEdit and Write calls and the changes it saw a shell command make, Codex's patches) from their transcripts and replays them against the file as it is now. Lines a `git merge` or `git checkout` brought in keep the session that wrote them, and lines a formatter only reindented keep theirs. For each run of lines it prints the agent, how long ago, what you had asked it, how sure it is (`exact`: replayed from the transcript and unchanged since; `likely`: matched by its text, or reformatted since; `unknown`: several sessions wrote the same text) and the session id. Lines no session explains are "not from a session kennel can see": yours, or another tool's. It counts sessions started in the file's project, in a folder inside it, in any of its worktrees (including ones removed after merging), or in a folder that holds it, and an agent's edits count for the session that started it, with what you had asked that session. `--open` opens the session that wrote the first of those lines in a tab, or shows the tab that already has it, starting kennel if it isn't running. Anything in a printed prompt that looks like a key, a token or a password shows as `[secret]`. It reads the accounts kennel's own environment names (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`); a folder's second account from settings is not read yet.
+
 On Windows (being ported) these work from PowerShell, cmd and Git Bash alike. `kennel-desktop.exe` has no console window of its own, so in PowerShell and cmd its lines appear after the next prompt; press enter for a fresh one. Those two don't wait for it either, so the exit code of `quit` never reaches `%ERRORLEVEL%` or `$LASTEXITCODE`: run it from a batch file or Git Bash, or in PowerShell as `Start-Process -Wait -PassThru kennel-desktop quit`. A second launch, from a terminal or the Start menu, brings the running kennel's window to the front.
 
 ## Closing the window

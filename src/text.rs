@@ -122,6 +122,145 @@ pub fn parse_iso(text: &str) -> Option<i64> {
     Some(days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second - offset)
 }
 
+// The same in milliseconds, keeping the fraction of a second: an agent can
+// make several edits in one.
+pub fn parse_iso_ms(text: &str) -> Option<i64> {
+    let secs = parse_iso(text)?;
+    let fraction = text
+        .split_once('T')
+        .and_then(|(_, time)| time.split_once('.'))
+        .map(|(_, rest)| {
+            rest.chars()
+                .take_while(char::is_ascii_digit)
+                .chain(std::iter::repeat('0'))
+                .take(3)
+                .collect::<String>()
+        })
+        .and_then(|ms| ms.parse::<i64>().ok())
+        .unwrap_or(0);
+    Some(secs * 1000 + fraction)
+}
+
+// What is printed from a prompt you typed, with anything that looks like a
+// key, a token or a password replaced, since prompts get pasted secrets
+// too. Whitespace is collapsed to single spaces.
+pub fn mask_secrets(text: &str) -> String {
+    const MASK: &str = "[secret]";
+    let mut out: Vec<String> = Vec::new();
+    // Inside a pasted private key, from its BEGIN line to the end of its END
+    // line.
+    let (mut in_key, mut in_end) = (false, false);
+    let mut after_key_name = false;
+    for word in text.split_whitespace() {
+        if in_end {
+            in_end = !word.ends_with("-----");
+            continue;
+        }
+        if in_key {
+            if word.starts_with("-----END") {
+                in_key = false;
+                in_end = !(word.len() > 8 && word.ends_with("-----"));
+            }
+            continue;
+        }
+        if word.starts_with("-----BEGIN") {
+            in_key = true;
+            out.push(MASK.into());
+            continue;
+        }
+        // The token comes after it.
+        if word.eq_ignore_ascii_case("bearer") {
+            after_key_name = true;
+            out.push(word.to_string());
+            continue;
+        }
+        let core = word.trim_matches(|c: char| "\"'`()[]{}<>,;".contains(c));
+        let masked = if after_key_name && !core.is_empty() {
+            Some(MASK.to_string())
+        } else if let Some((key, value)) = core
+            .split_once(['=', ':'])
+            .filter(|(_, v)| !v.starts_with("//"))
+        {
+            (names_a_secret(key) && !value.is_empty())
+                .then(|| format!("{key}{}{MASK}", &core[key.len()..key.len() + 1]))
+        } else {
+            looks_like_secret(core).then(|| MASK.to_string())
+        };
+        after_key_name = masked.is_none()
+            && word.ends_with([':', '='])
+            && names_a_secret(word.trim_end_matches([':', '=']));
+        match masked {
+            Some(masked) => out.push(word.replace(core, &masked)),
+            None => out.push(word.to_string()),
+        }
+    }
+    out.join(" ")
+}
+
+fn names_a_secret(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    let author = key.ends_with("author") || key.ends_with("authors");
+    [
+        "pass",
+        "secret",
+        "token",
+        "apikey",
+        "api_key",
+        "api-key",
+        "auth",
+        "credential",
+        "private_key",
+    ]
+    .iter()
+    .any(|k| key.contains(k))
+        && !author
+}
+
+// Known key shapes by their prefix, and long strings that mix upper and
+// lower case letters with digits the way generated tokens do. A commit hash
+// or a session id is all lower case, so it stays.
+fn looks_like_secret(word: &str) -> bool {
+    const PREFIXES: [&str; 20] = [
+        "sk-",
+        "sk_live_",
+        "sk_test_",
+        "rk_live_",
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "glpat-",
+        "xoxb-",
+        "xoxp-",
+        "xoxa-",
+        "xoxs-",
+        "AKIA",
+        "ASIA",
+        "AIza",
+        "npm_",
+        "hf_",
+    ];
+    if PREFIXES
+        .iter()
+        .any(|p| word.starts_with(p) && word.len() >= p.len() + 12)
+    {
+        return true;
+    }
+    if word.starts_with("eyJ") && word.matches('.').count() == 2 && word.len() > 30 {
+        return true;
+    }
+    let tokenish = word
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "+/=_-.".contains(c));
+    tokenish
+        && word.len() >= 32
+        && word.chars().any(|c| c.is_ascii_uppercase())
+        && word.chars().any(|c| c.is_ascii_lowercase())
+        && word.chars().any(|c| c.is_ascii_digit())
+}
+
 // Days since 1970-01-01 of a calendar date, negative before it, counted in
 // 400-year eras of 146,097 days each.
 pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
@@ -163,6 +302,43 @@ mod tests {
             let (y, m, d) = civil_from_days(days);
             assert_eq!(days_from_civil(y, m, d), days);
         }
+    }
+
+    #[test]
+    fn iso_times_keep_their_milliseconds() {
+        assert_eq!(parse_iso_ms("1970-01-01T00:00:01.250Z"), Some(1250));
+        assert_eq!(parse_iso_ms("1970-01-01T00:00:01.5+00:00"), Some(1500));
+        assert_eq!(parse_iso_ms("1970-01-01T00:00:02Z"), Some(2000));
+        assert_eq!(parse_iso_ms("not a time"), None);
+    }
+
+    #[test]
+    fn secrets_in_prompts_are_masked() {
+        let fake_key = format!("sk-{}", "ab12".repeat(8));
+        let masked = mask_secrets(&format!("use {fake_key} for it"));
+        assert_eq!(masked, "use [secret] for it");
+        assert_eq!(
+            mask_secrets("PASSWORD=hunter22 now"),
+            "PASSWORD=[secret] now"
+        );
+        assert_eq!(mask_secrets("my token: abc123def"), "my token: [secret]");
+        assert_eq!(
+            mask_secrets("Authorization: Bearer xyz.abc"),
+            "Authorization: Bearer [secret]"
+        );
+        assert_eq!(
+            mask_secrets(
+                "key -----BEGIN PRIVATE KEY----- AAAA BBBB -----END PRIVATE KEY----- done"
+            ),
+            "key [secret] done"
+        );
+        let token = "aB3".repeat(12);
+        assert_eq!(mask_secrets(&format!("\"{token}\"")), "\"[secret]\"");
+        // Ordinary words, links, paths, hashes and ids stay.
+        let plain = "fix src/app.rs:42 at https://example.com/a?b=c commit 3f9a2b1c4d5e6f708192a3b4c5d6e7f809123456 \
+                     session 2cae7f1a-fdfc-4e2d-a0f6-bc30cc306e0d by the author: me";
+        assert_eq!(mask_secrets(plain), plain);
+        assert_eq!(mask_secrets("  two\n lines "), "two lines");
     }
 
     #[test]

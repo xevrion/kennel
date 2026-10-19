@@ -37,6 +37,11 @@ belong to Claude and Codex.
   index lives in memory only and is never written to disk. The session library
   (`alt+shift+g`) reads them too, for what a session did (its prompts and answers, the files
   it edited and the commands it ran), and keeps that in memory only until kennel quits.
+- **The files in your project, and the edits in your transcripts**, for
+  `kennel-desktop why`: it reads the file you ask about, the edits and file reads your
+  sessions made in that project (and the prompts you typed in them), and your git worktree
+  list, and matches them up to say which session wrote each line. All of it happens locally
+  and in memory; nothing is stored or sent anywhere.
 - **Claude's own settings files**, read only, to find and run your status line command (see
   "Usage limits" in the [full guide](desktop/README.md)), and the one usage entry Claude Code
   caches in `.claude.json`.

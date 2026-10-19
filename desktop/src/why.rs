@@ -1,0 +1,298 @@
+// `kennel-desktop why FILE[:LINE[-END]]`: which session wrote those lines,
+// when, and what you had asked it, read from the Claude and Codex
+// transcripts on this machine (kennel::edits). `--open` wakes that session
+// in a tab, so you can ask the agent that wrote the code, with its memory;
+// `--json` is the same for editors.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use kennel::edits::{Cache, Index, Span};
+use kennel::launch::{self, Roots};
+use kennel::text::{self, mask_secrets};
+use kennel::{paths, platform};
+use serde_json::{Value, json};
+
+use crate::doorbell::Resume;
+
+pub const ARG: &str = "why";
+
+// The first and last line asked about, from 1.
+type Lines = (usize, usize);
+// Characters of a prompt on one line of output.
+const PROMPT: usize = 72;
+
+#[derive(Debug, PartialEq)]
+struct Ask {
+    file: PathBuf,
+    // From 1, both ends counted.
+    lines: Option<Lines>,
+    open: bool,
+    json: bool,
+}
+
+pub enum Outcome {
+    Done(ExitCode),
+    // Start kennel, or ask the running one, to open this session.
+    Open(Resume),
+}
+
+pub const USAGE: &str = "\
+usage: kennel-desktop why FILE[:LINE[-END]] [--open] [--json]
+
+Which claude or codex session wrote those lines of FILE (all of it without a
+line), read from the sessions on this machine: the lines, the agent, when,
+what you had asked it, how sure kennel is, and the session's id. Lines no
+session kennel can see explains are a person's, or another tool's.
+
+--open   open the session that wrote the first of those lines in a tab of
+         the running kennel (or the tab that has it), or start kennel with it
+--json   the same as JSON, for editors";
+
+fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> {
+    let (mut file, mut open, mut json) = (None, false, false);
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(None),
+            "--open" => open = true,
+            "--json" => json = true,
+            _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
+            _ if file.is_some() => return Err("one file at a time".into()),
+            _ => file = Some(arg),
+        }
+    }
+    let file = file.ok_or("name a file: kennel-desktop why src/app.rs:42")?;
+    let (file, lines) = split_lines(&file)?;
+    Ok(Some(Ask {
+        file: PathBuf::from(file),
+        lines,
+        open,
+        json,
+    }))
+}
+
+// `src/a.rs:12` or `src/a.rs:12-30`. A colon that is not followed by line
+// numbers is part of the name.
+fn split_lines(text: &str) -> Result<(&str, Option<Lines>), String> {
+    let Some((file, range)) = text.rsplit_once(':') else {
+        return Ok((text, None));
+    };
+    let number = |n: &str| n.parse::<usize>().ok().filter(|&n| n > 0);
+    let lines = match range.split_once('-') {
+        Some((a, b)) => number(a).zip(number(b)),
+        None => number(range).map(|n| (n, n)),
+    };
+    match lines {
+        Some((a, b)) if a > b => Err(format!("{range} ends before it starts")),
+        Some(lines) => Ok((file, Some(lines))),
+        None if range.chars().all(|c| c.is_ascii_digit() || c == '-') && !range.is_empty() => {
+            Err(format!("{range} is not a line or a range of lines"))
+        }
+        None => Ok((text, None)),
+    }
+}
+
+pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
+    let ask = match parse(args) {
+        Ok(Some(ask)) => ask,
+        Ok(None) => {
+            println!("{USAGE}");
+            return Outcome::Done(ExitCode::SUCCESS);
+        }
+        Err(err) => {
+            eprintln!("kennel-desktop why: {err}\n\n{USAGE}");
+            return Outcome::Done(ExitCode::FAILURE);
+        }
+    };
+    let home = launch::home();
+    let file = paths::expand_home(&ask.file.to_string_lossy(), &home);
+    let file = match std::env::current_dir() {
+        Ok(here) if file.is_relative() => here.join(file),
+        _ => file,
+    };
+    if !file.is_file() {
+        eprintln!("kennel-desktop why: {} is not a file", file.display());
+        return Outcome::Done(ExitCode::FAILURE);
+    }
+    let file = platform::canonical(&file);
+    // The accounts kennel's own environment names; a folder's second
+    // account in kennel's settings is not read here.
+    let roots = [Roots::new(&home, &[])];
+    let cache = Cache::default();
+    let index = Index::build(&roots, &file, &cache);
+    let origins = match index.origins(&file) {
+        Ok(origins) => origins,
+        Err(err) => {
+            eprintln!(
+                "kennel-desktop why: could not read {}: {err}",
+                file.display()
+            );
+            return Outcome::Done(ExitCode::FAILURE);
+        }
+    };
+    if let Some((from, _)) = ask.lines
+        && from > origins.len()
+    {
+        eprintln!(
+            "kennel-desktop why: {} has {} lines",
+            file.display(),
+            origins.len()
+        );
+        return Outcome::Done(ExitCode::FAILURE);
+    }
+    let spans = index.spans(&origins, ask.lines);
+    if ask.json {
+        println!("{}", as_json(&index, &file, ask.lines, &spans));
+    } else {
+        print(&index, &file, &home, &spans);
+    }
+    if !ask.open {
+        return Outcome::Done(ExitCode::SUCCESS);
+    }
+    match wanted(&index, &spans) {
+        Some(resume) => Outcome::Open(resume),
+        None => {
+            eprintln!("no session kennel can see wrote those lines, so there is none to open");
+            Outcome::Done(ExitCode::FAILURE)
+        }
+    }
+}
+
+fn print(index: &Index, file: &Path, home: &Path, spans: &[Span]) {
+    let now = SystemTime::now();
+    let width = spans.iter().map(|s| range(s).len()).max().unwrap_or(0);
+    println!("{}", paths::tilde(file, home));
+    for span in spans {
+        let lines = format!("{:>width$}", range(span));
+        let Some(edit) = span.edit.map(|i| &index.edits()[i]) else {
+            println!("  {lines}  not from a session kennel can see");
+            continue;
+        };
+        let session = &index.sessions()[edit.session].session;
+        let when = match text::age(time(edit.at), now).as_str() {
+            "now" => "just now".to_string(),
+            age => format!("{age} ago"),
+        };
+        let prompt = index
+            .prompt(edit)
+            .map(|p| format!("  \"{}\"", text::fit(&mask_secrets(p), PROMPT)))
+            .unwrap_or_default();
+        println!(
+            "  {lines}  {:<6} {:>8}  {:<7} {}{prompt}",
+            session.provider.label(),
+            when,
+            span.confidence.label(),
+            session.id,
+        );
+    }
+}
+
+fn as_json(index: &Index, file: &Path, lines: Option<Lines>, spans: &[Span]) -> Value {
+    let spans: Vec<Value> = spans
+        .iter()
+        .map(|span| {
+            let mut out = json!({
+                "start": span.start,
+                "end": span.end,
+                "confidence": span.confidence.label(),
+            });
+            if let Some(edit) = span.edit.map(|i| &index.edits()[i]) {
+                let session = &index.sessions()[edit.session].session;
+                out["agent"] = json!(session.provider.label());
+                out["session"] = json!(session.id);
+                // Often the first prompt, so masked the same way.
+                out["title"] = json!(mask_secrets(&session.title));
+                out["cwd"] = json!(session.cwd);
+                out["at"] = json!(iso(edit.at));
+                out["prompt"] = json!(index.prompt(edit).map(mask_secrets));
+            }
+            out
+        })
+        .collect();
+    json!({
+        "file": file,
+        "lines": lines.map(|(a, b)| [a, b]),
+        "sessions": index.sessions().len(),
+        "edits": index.edits().len(),
+        "spans": spans,
+    })
+}
+
+// The session to open: the one that wrote the first line asked about, or
+// else the latest one to write any of them.
+fn wanted(index: &Index, spans: &[Span]) -> Option<Resume> {
+    let edit = spans
+        .first()
+        .and_then(|s| s.edit)
+        .or_else(|| spans.iter().filter_map(|s| s.edit).max())?;
+    let session = &index.sessions()[index.edits()[edit].session].session;
+    Some(Resume {
+        provider: session.provider,
+        id: session.id.clone(),
+        title: session.title.clone(),
+        config: session.config.clone(),
+        dir: session.cwd.clone(),
+    })
+}
+
+fn range(span: &Span) -> String {
+    if span.start == span.end {
+        span.start.to_string()
+    } else {
+        format!("{}-{}", span.start, span.end)
+    }
+}
+
+fn time(ms: i64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_millis(ms.max(0) as u64)
+}
+
+fn iso(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let (y, m, d) = text::civil_from_days(secs.div_euclid(86_400));
+    let s = secs.rem_euclid(86_400);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z",
+        s / 3600,
+        s / 60 % 60,
+        s % 60,
+        ms.rem_euclid(1000)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ask(line: &str) -> Result<Option<Ask>, String> {
+        parse(line.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn files_and_line_ranges_are_read() {
+        let a = ask("src/app.rs:12-30 --open").unwrap().unwrap();
+        assert_eq!(a.file, PathBuf::from("src/app.rs"));
+        assert_eq!(a.lines, Some((12, 30)));
+        assert!(a.open && !a.json);
+        let b = ask("--json src/app.rs:7").unwrap().unwrap();
+        assert_eq!((b.lines, b.json), (Some((7, 7)), true));
+        assert_eq!(
+            ask("notes:draft.md").unwrap().unwrap().file,
+            PathBuf::from("notes:draft.md")
+        );
+        assert_eq!(ask("src/app.rs").unwrap().unwrap().lines, None);
+        assert!(ask("src/app.rs:30-12").is_err());
+        assert!(ask("src/app.rs:0").is_err());
+        assert!(ask("a b").is_err());
+        assert!(ask("--vim a").is_err());
+        assert!(ask("").is_err());
+        assert!(ask("-h").unwrap().is_none());
+    }
+
+    #[test]
+    fn times_print_as_utc() {
+        assert_eq!(iso(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(iso(1_790_000_000_123), "2026-09-21T14:13:20.123Z");
+    }
+}
