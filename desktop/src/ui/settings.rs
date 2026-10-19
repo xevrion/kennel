@@ -106,17 +106,17 @@ impl Section {
     pub fn named(label: &str) -> Section {
         Section::ALL
             .into_iter()
-            .find(|s| s.label() == label)
+            .find(|s| s.label().eq_ignore_ascii_case(label))
             .unwrap_or(Section::Appearance)
     }
 
     fn label(self) -> &'static str {
         match self {
-            Section::Appearance => "appearance",
-            Section::Tabs => "tabs",
-            Section::Background => "background",
-            Section::Agents => "agents",
-            Section::Keys => "keys",
+            Section::Appearance => "Appearance",
+            Section::Tabs => "Tabs",
+            Section::Background => "Background",
+            Section::Agents => "Agents",
+            Section::Keys => "Keys",
         }
     }
 }
@@ -173,127 +173,127 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Mode,
         section: Section::Appearance,
-        label: "mode",
-        description: "system follows your desktop's light or dark setting",
+        label: "Mode",
+        description: "System follows your desktop's light or dark setting",
         keywords: "theme appearance dark light system",
     },
     Entry {
         setting: Setting::Accent,
         section: Section::Appearance,
-        label: "accent",
-        description: "the active tab, focus and buttons. the theme's own, or one of its colors",
+        label: "Accent",
+        description: "The active tab, focus and buttons. The theme's own, or one of its colors",
         keywords: "color colour highlight theme",
     },
     Entry {
         setting: Setting::InterfaceSize,
         section: Section::Appearance,
-        label: "interface size",
+        label: "Interface size",
         description: "[{interface-bigger} bigger, ][{interface-smaller} smaller, ][{interface-reset} resets]",
         keywords: "scale zoom ui size bigger smaller sidebar text dpi",
     },
     Entry {
         setting: Setting::FontSize,
         section: Section::Appearance,
-        label: "terminal font size",
+        label: "Terminal font size",
         description: "[{zoom-in} bigger, ][{zoom-out} smaller, ][{zoom-reset} resets]",
         keywords: "zoom text font size bigger smaller",
     },
     Entry {
         setting: Setting::DarkThemes,
         section: Section::Appearance,
-        label: "dark theme",
+        label: "Dark theme",
         description: "",
         keywords: "theme color colour palette appearance gallery",
     },
     Entry {
         setting: Setting::LightThemes,
         section: Section::Appearance,
-        label: "light theme",
+        label: "Light theme",
         description: "",
         keywords: "theme color colour palette appearance gallery",
     },
     Entry {
         setting: Setting::NewTabsRun,
         section: Section::Tabs,
-        label: "new tabs run",
-        description: "what the new tab dialog starts on",
+        label: "New tabs run",
+        description: "What the new tab dialog starts on",
         keywords: "claude codex shell agent program default[ {new-tab}]",
     },
     Entry {
         setting: Setting::Sidebar,
         section: Section::Tabs,
-        label: "show the sidebar",
-        description: "[{toggle-sidebar}, or ]the button at its top",
+        label: "Show the sidebar",
+        description: "The button at its top[, or {toggle-sidebar}]",
         keywords: "sidebar hide panel",
     },
     Entry {
         setting: Setting::HideAsleep,
         section: Section::Tabs,
-        label: "hide sleeping tabs",
-        description: "[{hide-sleeping}. ]the tab you're on always shows",
+        label: "Hide sleeping tabs",
+        description: "[{hide-sleeping}. ]The tab you're on always shows",
         keywords: "asleep sidebar exited",
     },
     Entry {
         setting: Setting::ConfirmClose,
         section: Section::Tabs,
-        label: "ask before closing a running tab",
+        label: "Ask before closing a running tab",
         description: "",
         keywords: "confirm close[ {close-tab}]",
     },
     Entry {
         setting: Setting::SleepIdle,
         section: Section::Tabs,
-        label: "put idle tabs to sleep after",
-        description: "skips the tab you're on and any that are busy",
+        label: "Put idle tabs to sleep after",
+        description: "Skips the tab you're on and any that are busy",
         keywords: "asleep memory idle",
     },
     Entry {
         setting: Setting::GettingStarted,
         section: Section::Tabs,
-        label: "getting started",
-        description: "the list of first keys at the bottom of the sidebar",
+        label: "Getting started",
+        description: "The list of first keys at the bottom of the sidebar",
         keywords: "getting started onboarding tour checklist learn keys",
     },
     Entry {
         setting: Setting::Tips,
         section: Section::Tabs,
-        label: "show tips",
-        description: "a one-time note when something new happens, like a tab waiting on you",
+        label: "Show tips",
+        description: "A one-time note when something new happens, like a tab waiting on you",
         keywords: "tips hints onboarding learn",
     },
     Entry {
         setting: Setting::PickUp,
         section: Section::Tabs,
-        label: "offer yesterday's sessions when kennel starts",
-        description: "once a day, the sessions no tab has, back with one key",
+        label: "Offer yesterday's sessions when kennel starts",
+        description: "Once a day, the sessions no tab has, back with one key",
         keywords: "pick up resume continue left off yesterday sessions library start",
     },
     Entry {
         setting: Setting::KeepScreens,
         section: Section::Tabs,
-        label: "show where sleeping tabs stopped",
-        description: "keeps each one's last screen on disk until it wakes or closes",
+        label: "Show where sleeping tabs stopped",
+        description: "Keeps each one's last screen on disk until it wakes or closes",
         keywords: "asleep screen card disk privacy",
     },
     Entry {
         setting: Setting::Editor,
         section: Section::Tabs,
-        label: "open files in",
-        description: "the command a click on src/foo.rs:42 runs. {file} {line} {col} are filled in",
+        label: "Open files in",
+        description: "The command a click on src/foo.rs:42 runs. {file} {line} {col} are filled in",
         keywords: "editor path line click code zed nvim vim visual",
     },
     // Only on a Mac (see the filter in blocks).
     Entry {
         setting: Setting::OptionAsMeta,
         section: Section::Tabs,
-        label: "use option as meta",
-        description: "option+b sends esc b, like alt elsewhere. off, option types characters like é. one side leaves the other for typing",
+        label: "Use option as meta",
+        description: "option+b sends esc b, like alt elsewhere. Off, option types characters like é. One side leaves the other for typing",
         keywords: "option alt meta keyboard mac esc accents typing",
     },
     Entry {
         setting: Setting::KeepRunning,
         section: Section::Background,
-        label: "keep agents running when the window is closed",
+        label: "Keep agents running when the window is closed",
         // Workspace::how_to_quit says it, as it knows whether there is a
         // tray, and the search reads it there.
         description: "",
@@ -302,43 +302,43 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Tray,
         section: Section::Background,
-        label: "show kennel in the tray",
-        description: "where the panel has one: what waits on you, new tab, quit. from the next start",
+        label: "Show kennel in the tray",
+        description: "Where the panel has one: what waits on you, new tab, quit. From the next start",
         keywords: "tray panel system tray indicator status icon menu bar quit",
     },
     Entry {
         setting: Setting::Notify,
         section: Section::Background,
-        label: "notify when a background tab finishes",
-        description: "or when it waits on you. click to jump to it",
+        label: "Notify when a background tab finishes",
+        description: "Or when it waits on you. Click to jump to it",
         keywords: "notification notifications desktop waiting",
     },
     Entry {
         setting: Setting::KeepAwake,
         section: Section::Background,
-        label: "keep the computer awake while agents work",
-        description: "it won't go to sleep on its own while a tab works. the screen still locks, and closing the lid still sleeps",
+        label: "Keep the computer awake while agents work",
+        description: "It won't go to sleep on its own while a tab works. The screen still locks, and closing the lid still sleeps",
         keywords: "suspend power laptop lid battery inhibit",
     },
     Entry {
         setting: Setting::ClaudeUsage,
         section: Section::Background,
-        label: "show claude usage",
-        description: "[{show-usage}. ]claude tabs started from now on tell kennel through its status line",
+        label: "Show Claude usage",
+        description: "[{show-usage}. ]Claude tabs started from now on tell kennel through its status line",
         keywords: "limits usage status line cost context",
     },
     Entry {
         setting: Setting::AutoContinue,
         section: Section::Background,
-        label: "continue tabs when the limit resets",
-        description: "kennel types continue into a tab the usage limit stopped, once it resets. off, the tab's header offers it",
+        label: "Continue tabs when the limit resets",
+        description: "kennel types continue into a tab the usage limit stopped, once it resets. Off, the tab's header offers it",
         keywords: "usage limit reset resume continue rate plan",
     },
     Entry {
         setting: Setting::Agents,
         section: Section::Agents,
-        label: "agents",
-        description: "any coding cli in a tab",
+        label: "Agents",
+        description: "Any coding CLI in a tab",
         keywords: "cli command preset custom your own opencode aider gemini",
     },
     // Every action in keys.rs is a line under it (key_changer.rs), found by
@@ -346,9 +346,9 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Keys,
         section: Section::Keys,
-        label: "keys",
-        description: "click an action, or tab to it and press enter, then press its new key. \
-                      saved in keys.json",
+        label: "Keys",
+        description: "Click an action, or tab to it and press enter, then press its new key. \
+                      Saved in keys.json",
         keywords: "keyboard shortcuts shortcut hotkeys keybindings bindings bind rebind change \
                    reset keymap keys.json",
     },
@@ -358,7 +358,7 @@ impl Entry {
     fn matches(&self, query: &str) -> bool {
         [self.label, self.description, self.keywords]
             .iter()
-            .any(|text| keys::fill(text).contains(query))
+            .any(|text| keys::fill(text).to_lowercase().contains(query))
     }
 
     fn description(&self) -> String {
@@ -403,7 +403,7 @@ pub struct SettingsPage {
 
 impl SettingsPage {
     pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> SettingsPage {
-        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("search settings"));
+        let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
         let changes = cx.subscribe(&filter, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 if let Some(Overlay::Settings(page)) = &mut this.overlay {
@@ -557,7 +557,9 @@ fn galleries(dark_now: bool, query: &str) -> Vec<(bool, Vec<&'static Palette>)> 
                 .iter()
                 .filter(|p| p.dark == dark)
                 .filter(|p| {
-                    whole || p.name.contains(query) || p.id.replace('-', " ").contains(query)
+                    whole
+                        || p.name.to_lowercase().contains(query)
+                        || p.id.replace('-', " ").contains(query)
                 })
                 .collect();
             (dark, cards)
@@ -913,37 +915,37 @@ impl Workspace {
             }
         });
         let above = if page.previewing {
-            Some(footer_action("settings-keep", "enter", "keep", t).on_click(keep))
+            Some(footer_action("settings-keep", "enter", "Keep", t).on_click(keep))
         } else if let Some(p) = cursor {
             if p.dark != in_use.dark && picked(&self.prefs, p.dark).id != p.id {
                 let label = if p.dark {
-                    "keep for dark"
+                    "Keep for dark"
                 } else {
-                    "keep for light"
+                    "Keep for light"
                 };
                 Some(footer_action("settings-keep", "enter", label, t).on_click(keep))
             } else {
                 let label = if p.dark == in_use.dark {
-                    "preview"
+                    "Preview"
                 } else {
-                    "browse"
+                    "Browse"
                 };
                 Some(footer_hint("left+right", label, t).id("settings-arrows"))
             }
         } else if !galleries(in_use.dark, query).is_empty() {
             Some(
-                footer_action("settings-browse", "tab", "browse themes", t)
+                footer_action("settings-browse", "tab", "Browse themes", t)
                     .on_click(cx.listener(|this, _, window, cx| this.settings_tab(window, cx))),
             )
         } else {
             None
         };
         let esc = if page.previewing {
-            "go back"
+            "Go back"
         } else if !query.is_empty() {
-            "clear search"
+            "Clear search"
         } else {
-            "done"
+            "Done"
         };
         div().flex().flex_col().children(above).child(
             footer_action("settings-esc", "esc", esc, t).on_click(cx.listener(
@@ -968,7 +970,7 @@ impl Workspace {
                         cx.listener(move |this, _, _, cx| this.key_footer_click(click, cx)),
                     )
                 });
-        let esc = self.key_footer_esc().unwrap_or("done");
+        let esc = self.key_footer_esc().unwrap_or("Done");
         div().flex().flex_col().children(above).child(
             footer_action("settings-esc", "esc", esc, t).on_click(cx.listener(
                 |this, _, window, cx| {
@@ -1086,7 +1088,7 @@ impl Workspace {
                     .pt(px(S4))
                     .typ(Type::Display)
                     .text_color(t.text_primary)
-                    .child("settings"),
+                    .child("Settings"),
             )
             .child(
                 input_frame(&t, filter_focused)
@@ -1115,14 +1117,14 @@ impl Workspace {
             .child(
                 button_sized(
                     "settings-folder",
-                    "open config folder",
+                    "Open config folder",
                     Kind::Ghost,
                     Size::Md,
                     &t,
                 )
                 .px(px(S12))
                 .justify_start()
-                .tooltip(tooltip(format!("saved in {saved_in}"), None))
+                .tooltip(tooltip(format!("Saved in {saved_in}"), None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(move |_, _, cx| cx.open_with_system(&state_dir)),
             );
@@ -1135,8 +1137,8 @@ impl Workspace {
                 .pt(px(EMPTY_TOP))
                 .child(empty_state(
                     "icons/search.svg",
-                    format!("no setting matches “{query}”"),
-                    "try a word like theme, sleep or agents",
+                    format!("No setting matches “{query}”"),
+                    "Try a word like theme, sleep or agents",
                     &t,
                 ))
                 .into_any_element()
@@ -1339,7 +1341,7 @@ impl Workspace {
     // The keep-running row says how to quit as kennel runs now, so it is
     // searched by what it says.
     fn quit_hint_matches(&self, entry: &Entry, query: &str) -> bool {
-        entry.setting == Setting::KeepRunning && self.how_to_quit().contains(query)
+        entry.setting == Setting::KeepRunning && self.how_to_quit().to_lowercase().contains(query)
     }
 
     fn section_heading(&self, section: Section, first: bool, t: &Tokens) -> AnyElement {
@@ -1371,7 +1373,7 @@ impl Workspace {
                     .items_center()
                     .child(icon("icons/info.svg", 14., t.text_muted))
                     .tooltip(tooltip(
-                        format!("saved in {file}. edits there show up here"),
+                        format!("Saved in {file}. Edits there show up here"),
                         None,
                     ))
                     .tooltip_show_delay(TOOLTIP_DELAY),
@@ -1554,7 +1556,7 @@ impl Workspace {
             })
             .child(edge(div().absolute().inset_0().rounded_full()))
             .child(ring("accent-theme", chosen.is_none()))
-            .tooltip(tooltip("the theme's own", None))
+            .tooltip(tooltip("The theme's own", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.prefs.accent = None;
@@ -1783,11 +1785,11 @@ impl Workspace {
                 let id = p.id;
                 let chosen = picked(&self.prefs, p.dark).id == id;
                 let note = if p.dark == dark_now {
-                    format!("by {} · {} license", p.credit, p.license)
+                    format!("By {} · {} license", p.credit, p.license)
                 } else if system {
-                    format!("used when your desktop is {}", side(p.dark))
+                    format!("Used when your desktop is {}", side(p.dark))
                 } else {
-                    format!("used in {} mode", side(p.dark))
+                    format!("Used in {} mode", side(p.dark))
                 };
                 let preview = page.preview(p);
                 let card = theme_card(p, preview, chosen, cursor == Some(p.id), note, t);
@@ -1823,7 +1825,7 @@ impl Workspace {
             .map(|(i, agent)| {
                 let name = agent.name.clone();
                 let remove = icon_button(("agent-remove", i), IconName::Close.path(), t)
-                    .tooltip(tooltip(format!("remove {name}"), None))
+                    .tooltip(tooltip(format!("Remove {name}"), None))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, _, cx| this.remove_agent(&name, cx)));
                 let commands = match &agent.resume {
@@ -1876,7 +1878,7 @@ impl Workspace {
             .collect();
         let own = chip(
             "agent-own",
-            "your own…".into(),
+            "Your own…".into(),
             Some(div().child(icon(IconName::Plus.path(), 12., t.text_secondary))),
             t,
         )
@@ -1899,11 +1901,11 @@ impl Workspace {
                             div()
                                 .typ(Type::Body)
                                 .text_color(t.text_primary)
-                                .child(if none { "add an agent" } else { "add another" }),
+                                .child(if none { "Add an agent" } else { "Add another" }),
                         )
                         .child(
                             div().typ(Type::Small).text_color(t.text_muted).child(
-                                "any coding cli runs in a tab: a preset, or your own command",
+                                "Any coding CLI runs in a tab: a preset, or your own command",
                             ),
                         ),
                 )
@@ -1931,7 +1933,7 @@ impl Workspace {
     pub(super) fn add_agent(&mut self, agent: Agent, cx: &mut Context<Workspace>) {
         let name = agent.name.clone();
         match self.kennel.add_agent(agent) {
-            Ok(()) => self.done(format!("added {name}"), cx),
+            Ok(()) => self.done(format!("Added {name}"), cx),
             Err(err) => self.toast(err, true, cx),
         }
         cx.notify();

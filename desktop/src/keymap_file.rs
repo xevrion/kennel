@@ -102,7 +102,7 @@ pub fn read(text: &str, system: System) -> (Vec<Vec<Key>>, Vec<Problem>) {
             let message = err.to_string();
             let message = message.split(" at line ").next().unwrap_or_default();
             let text = format!(
-                "line {}: {message}. kennel uses its own keys until the file reads",
+                "Line {}: {message}. kennel uses its own keys until the file reads",
                 err.line()
             );
             return (default_keys(system), vec![Problem::error(text)]);
@@ -110,8 +110,8 @@ pub fn read(text: &str, system: System) -> (Vec<Vec<Key>>, Vec<Problem>) {
     };
     if let Some(version) = file.version.filter(|v| v.as_u64() != Some(1)) {
         let text = format!(
-            "version {version} is not one this kennel reads, so it uses its own keys. \
-             the version it reads is 1"
+            "Version {version} is not one this kennel reads, so it uses its own keys. \
+             The version it reads is 1"
         );
         return (default_keys(system), vec![Problem::error(text)]);
     }
@@ -120,7 +120,7 @@ pub fn read(text: &str, system: System) -> (Vec<Vec<Key>>, Vec<Problem>) {
         .keys()
         .map(|name| {
             Problem::warning(format!(
-                "\"{name}\" is not something kennel reads. it reads \"version\" and \"keys\""
+                "\"{name}\" is not something kennel reads. It reads \"version\" and \"keys\""
             ))
         })
         .collect();
@@ -148,7 +148,7 @@ pub fn write(
     } else {
         let file = serde_json::from_str::<File>(old).map_err(|err| {
             format!(
-                "{FILE} has a mistake on line {}, so kennel leaves it as it is. fix it, or move it \
+                "{FILE} has a mistake on line {}, so kennel leaves it as it is. Fix it, or move it \
                  away, and try again",
                 err.line()
             )
@@ -276,7 +276,7 @@ fn merge(system: System, entries: &[(String, Value)]) -> (Vec<Vec<Key>>, Vec<Pro
     for (id, value) in entries {
         let Some(at) = crate::keys::index(id) else {
             let near = nearest(id)
-                .map(|n| format!(". did you mean {n}?"))
+                .map(|n| format!(". Did you mean {n}?"))
                 .unwrap_or_default();
             problems.push(Problem::error(format!(
                 "\"{id}\" is not one of kennel's actions{near}"
@@ -400,19 +400,19 @@ pub fn check(key: &Key, id: &str, entry: &Entry, system: System) -> Result<Optio
     }
     if system == System::Linux && key.cmd {
         return Ok(Some(format!(
-            "{label} may never reach kennel. your desktop keeps most super keys for itself"
+            "{label} may never reach kennel. Your desktop keeps most super keys for itself"
         )));
     }
     if system == System::Mac && key.alt && !key.cmd && !key.ctrl && key.name.chars().count() == 1 {
         return Ok(Some(format!(
-            "kennel takes {label} for itself. it types a character on many keyboard layouts"
+            "kennel takes {label} for itself. It types a character on many keyboard layouts"
         )));
     }
     // Graphics overlays and assistants take alt keys for the whole system
     // (see WINDOWS in keys.rs), and alt+shift switches keyboard layouts.
     if system == System::Windows && key.alt {
         return Ok(Some(format!(
-            "{label} may never reach kennel. overlays and assistants on Windows often take alt keys"
+            "{label} may never reach kennel. Overlays and assistants on Windows often take alt keys"
         )));
     }
     let a_default = defaults(system, id)
@@ -477,22 +477,22 @@ fn used_in_tabs(key: &Key) -> Option<&'static str> {
     let letter = key.name.len() == 1 && key.name.chars().all(|c| c.is_ascii_lowercase());
     if only_ctrl {
         return match key.name.as_str() {
-            "c" => Some("it stops the program in the tab"),
-            "d" => Some("it ends input, which closes a shell"),
-            "z" => Some("it suspends the program in the tab"),
-            "r" => Some("claude and your shell search history with it"),
-            "v" => Some("claude pastes images with it"),
-            _ if letter => Some("claude, codex and your shell use it"),
+            "c" => Some("It stops the program in the tab"),
+            "d" => Some("It ends input, which closes a shell"),
+            "z" => Some("It suspends the program in the tab"),
+            "r" => Some("Claude and your shell search history with it"),
+            "v" => Some("Claude pastes images with it"),
+            _ if letter => Some("Claude, Codex and your shell use it"),
             _ => None,
         };
     }
     if only_alt {
         return match key.name.as_str() {
-            "b" | "f" | "d" | "backspace" => Some("claude and your shell move by words with it"),
+            "b" | "f" | "d" | "backspace" => Some("Claude and your shell move by words with it"),
             "o" | "p" | "r" | "t" | "m" | "enter" | "up" | "down" => {
-                Some("claude or codex uses it")
+                Some("Claude or Codex uses it")
             }
-            "." | "y" | "c" | "l" | "u" => Some("your shell's line editor uses it"),
+            "." | "y" | "c" | "l" | "u" => Some("Your shell's line editor uses it"),
             _ => None,
         };
     }
@@ -654,7 +654,7 @@ mod tests {
         assert_eq!(
             errors(&problems),
             [
-                "keys.json: \"nxt-tab\" is not one of kennel's actions. did you mean next-tab?",
+                "keys.json: \"nxt-tab\" is not one of kennel's actions. Did you mean next-tab?",
                 "keys.json: new-tab: banana in \"ctrl+banana\" is not a key kennel knows",
                 "keys.json: y has no ctrl or alt, so it would take typing away from the tab \
                  or the dialog's fields, so sleep-tab keeps its keys",
@@ -731,7 +731,7 @@ mod tests {
         assert!(
             problems[0]
                 .text
-                .starts_with("keys.json: line 4: trailing comma")
+                .starts_with("keys.json: Line 4: trailing comma")
         );
     }
 
@@ -777,7 +777,7 @@ mod tests {
         assert_eq!(
             problems,
             [Problem::warning(
-                "kennel takes ctrl+r from every tab. claude and your shell search history \
+                "kennel takes ctrl+r from every tab. Claude and your shell search history \
                  with it"
                     .into()
             )]

@@ -153,7 +153,7 @@ pub fn shown_actions(query: &str, whole: bool) -> Vec<usize> {
     (0..ENTRIES.len())
         .filter(|&i| {
             whole
-                || ENTRIES[i].name.contains(query)
+                || ENTRIES[i].name.to_lowercase().contains(query)
                 || ENTRIES[i].id.contains(query)
                 || labels(&now[i]).iter().any(|label| {
                     label.to_lowercase().contains(query)
@@ -233,7 +233,7 @@ impl Workspace {
             Some(key) => self.offer_key(at, key, cx),
             None => {
                 changer.taken = None;
-                let text = format!("kennel can't use {name}. try another key");
+                let text = format!("kennel can't use {name}. Try another key");
                 changer.note(KeyLine::Action(at), text, true);
                 cx.notify();
             }
@@ -297,7 +297,7 @@ impl Workspace {
             return;
         }
         let after = keys::reset(&before, at, SYSTEM);
-        let mut said = vec!["back to kennel's own".to_string()];
+        let mut said = vec!["Back to kennel's own".to_string()];
         said.extend(others_changed(&before, &after, at));
         self.save_keys(after, KeyLine::Action(at), said.join(". "), cx);
     }
@@ -314,7 +314,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let said = "every key is kennel's own again".to_string();
+        let said = "Every key is kennel's own again".to_string();
         self.save_keys(keys::default_keys(SYSTEM), KeyLine::ResetAll, said, cx);
     }
 
@@ -429,13 +429,13 @@ impl Workspace {
         }
         match changer.cursor {
             Some(KeyLine::ResetAll) if changer.confirm_all => {
-                vec![("enter", "reset every key", FooterClick::ResetAll)]
+                vec![("enter", "Reset every key", FooterClick::ResetAll)]
             }
-            Some(KeyLine::ResetAll) => vec![("enter", "reset all", FooterClick::ResetAll)],
+            Some(KeyLine::ResetAll) => vec![("enter", "Reset all", FooterClick::ResetAll)],
             Some(KeyLine::Action(at)) => {
-                let mut offers = vec![("enter", "change key", FooterClick::Record(at))];
+                let mut offers = vec![("enter", "Change key", FooterClick::Record(at))];
                 if keys::now()[at] != keys::default_keys(SYSTEM)[at] {
-                    offers.push(("backspace", "reset", FooterClick::Reset(at)));
+                    offers.push(("backspace", "Reset", FooterClick::Reset(at)));
                 }
                 offers
             }
@@ -449,9 +449,9 @@ impl Workspace {
             return None;
         };
         if page.keys.recording.is_some() {
-            Some("cancel")
+            Some("Cancel")
         } else if page.keys.confirm_all {
-            Some("keep them")
+            Some("Keep them")
         } else {
             None
         }
@@ -486,7 +486,7 @@ impl Workspace {
         };
         if page.keys.confirm_all {
             return (
-                "every key back to kennel's own? enter resets them, esc keeps them".into(),
+                "Every key back to kennel's own? enter resets them, esc keeps them".into(),
                 false,
             );
         }
@@ -512,9 +512,9 @@ impl Workspace {
         let changer = &page.keys;
         let lit = focused && changer.cursor == Some(KeyLine::ResetAll);
         let (label, kind) = if changer.confirm_all {
-            ("reset every key", Kind::Danger)
+            ("Reset every key", Kind::Danger)
         } else {
-            ("reset all", Kind::Secondary)
+            ("Reset all", Kind::Secondary)
         };
         let gallery = page.gallery.clone();
         div()
@@ -572,7 +572,7 @@ impl Workspace {
                 match (&changer.taken, changer.note_on(KeyLine::Action(i))) {
                     (Some(key), _) => (held_words(i, key, now), t.warn_text),
                     (None, Some(note)) => (note.text.clone(), t.danger_text),
-                    (None, None) => ("press the new key. esc cancels".into(), t.text_muted),
+                    (None, None) => ("Press the new key. esc cancels".into(), t.text_muted),
                 },
             )
         } else {
@@ -600,14 +600,14 @@ impl Workspace {
                 // The key held back waiting for enter, or the ask for one.
                 .child(match &changer.taken {
                     Some(key) => key.label(SYSTEM),
-                    None => "press a key".to_string(),
+                    None => "Press a key".to_string(),
                 })
                 .into_any_element()
         } else if now[i].is_empty() {
             div()
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child("no key")
+                .child("No key")
                 .into_any_element()
         } else {
             div()
@@ -625,7 +625,7 @@ impl Workspace {
                 own => own.join(", "),
             };
             icon_button(("key-reset", i), RESET_ICON, t)
-                .tooltip(tooltip(format!("back to {own}"), None))
+                .tooltip(tooltip(format!("Back to {own}"), None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(cx.listener(move |this, _, _, cx| this.reset_key(i, cx)))
                 .into_any_element()
@@ -691,7 +691,7 @@ impl Workspace {
                 }
                 this.record_key(i, cx);
             }))
-            .tooltip(tooltip("click, then press the new key", None))
+            .tooltip(tooltip("Click, then press the new key", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .into_any_element()
     }
@@ -749,8 +749,8 @@ fn held_words(at: usize, key: &Key, now: &[Vec<Key>]) -> String {
 // What enter does with a key held back: the footer's word for it.
 fn held_action(at: usize, key: &Key) -> &'static str {
     if keys::owners(&keys::now(), at, key).is_empty() {
-        "use it"
+        "Use it"
     } else {
-        "swap"
+        "Swap"
     }
 }

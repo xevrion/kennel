@@ -66,270 +66,270 @@ impl Entry {
 pub const ENTRIES: &[Entry] = &[
     Entry {
         id: "new-tab",
-        name: "new tab",
+        name: "New tab",
         binds: &[(CONTEXT, &NewTab)],
     },
     Entry {
         id: "open-session",
-        name: "open a session",
+        name: "Open a session",
         binds: &[(CONTEXT, &OpenSession)],
     },
     Entry {
         id: "library",
-        name: "every session, in the library",
+        name: "Every session, in the library",
         binds: &[(CONTEXT, &OpenLibrary)],
     },
     Entry {
         id: "quick-switch",
-        name: "go to a tab or folder by name",
+        name: "Go to a tab or folder by name",
         binds: &[(CONTEXT, &QuickSwitch)],
     },
     Entry {
         id: "needs-you",
-        name: "go to the tab that needs you",
+        name: "Go to the tab that needs you",
         binds: &[(CONTEXT, &NeedsYou)],
     },
     Entry {
         id: "inbox",
-        name: "inbox",
+        name: "Inbox",
         binds: &[(CONTEXT, &ShowInbox)],
     },
     Entry {
         id: "queue-message",
-        name: "send a message when the agent is free",
+        name: "Send a message when the agent is free",
         binds: &[(CONTEXT, &QueueMessage)],
     },
     Entry {
         id: "next-tab",
-        name: "next tab",
+        name: "Next tab",
         binds: &[(CONTEXT, &NextTab)],
     },
     Entry {
         id: "prev-tab",
-        name: "previous tab",
+        name: "Previous tab",
         binds: &[(CONTEXT, &PrevTab)],
     },
     Entry {
         id: "select-tab-1",
-        name: "go to tab 1",
+        name: "Go to tab 1",
         binds: &[(CONTEXT, &SelectTab(0))],
     },
     Entry {
         id: "select-tab-2",
-        name: "go to tab 2",
+        name: "Go to tab 2",
         binds: &[(CONTEXT, &SelectTab(1))],
     },
     Entry {
         id: "select-tab-3",
-        name: "go to tab 3",
+        name: "Go to tab 3",
         binds: &[(CONTEXT, &SelectTab(2))],
     },
     Entry {
         id: "select-tab-4",
-        name: "go to tab 4",
+        name: "Go to tab 4",
         binds: &[(CONTEXT, &SelectTab(3))],
     },
     Entry {
         id: "select-tab-5",
-        name: "go to tab 5",
+        name: "Go to tab 5",
         binds: &[(CONTEXT, &SelectTab(4))],
     },
     Entry {
         id: "select-tab-6",
-        name: "go to tab 6",
+        name: "Go to tab 6",
         binds: &[(CONTEXT, &SelectTab(5))],
     },
     Entry {
         id: "select-tab-7",
-        name: "go to tab 7",
+        name: "Go to tab 7",
         binds: &[(CONTEXT, &SelectTab(6))],
     },
     Entry {
         id: "select-tab-8",
-        name: "go to tab 8",
+        name: "Go to tab 8",
         binds: &[(CONTEXT, &SelectTab(7))],
     },
     Entry {
         id: "select-tab-9",
-        name: "go to the last tab",
+        name: "Go to the last tab",
         binds: &[(CONTEXT, &SelectTab(8))],
     },
     Entry {
         id: "move-tab-down",
-        name: "move the tab down",
+        name: "Move the tab down",
         binds: &[(CONTEXT, &MoveTabDown)],
     },
     Entry {
         id: "move-tab-up",
-        name: "move the tab up",
+        name: "Move the tab up",
         binds: &[(CONTEXT, &MoveTabUp)],
     },
     Entry {
         id: "rename-tab",
-        name: "rename the tab",
+        name: "Rename the tab",
         binds: &[(CONTEXT, &RenameTab)],
     },
     Entry {
         id: "note-tab",
-        name: "note on the tab",
+        name: "Note on the tab",
         binds: &[(CONTEXT, &NoteTab)],
     },
     Entry {
         id: "sleep-tab",
-        name: "sleep the tab",
+        name: "Sleep the tab",
         binds: &[(CONTEXT, &SleepTab)],
     },
     Entry {
         id: "sleep-idle",
-        name: "sleep every idle tab but this one",
+        name: "Sleep every idle tab but this one",
         binds: &[(CONTEXT, &SleepIdle)],
     },
     // On a sleeping, exited or failed tab's card, and on tabs selected in
     // the sidebar, where no terminal has focus.
     Entry {
         id: "wake-tab",
-        name: "wake a sleeping tab or the selected tabs",
+        name: "Wake a sleeping tab or the selected tabs",
         binds: &[(CARD, &WakeTab), (LIST, &WakeTab)],
     },
     Entry {
         id: "retry-tab",
-        name: "try a failed start again, on its card",
+        name: "Try a failed start again, on its card",
         binds: &[(CARD, &RetryTab)],
     },
     Entry {
         id: "close-tab",
-        name: "close the tab",
+        name: "Close the tab",
         binds: &[(CONTEXT, &CloseTab)],
     },
     Entry {
         id: "reopen-tab",
-        name: "reopen the tab you closed",
+        name: "Reopen the tab you closed",
         binds: &[(CONTEXT, &ReopenTab)],
     },
     Entry {
         id: "new-folder",
-        name: "new folder",
+        name: "New folder",
         binds: &[(CONTEXT, &NewFolder)],
     },
     Entry {
         id: "toggle-sidebar",
-        name: "show or hide the sidebar",
+        name: "Show or hide the sidebar",
         binds: &[(CONTEXT, &ToggleSidebar)],
     },
     // Pressed again in the quick look, it closes it.
     Entry {
         id: "show-images",
-        name: "look at the tab's images",
+        name: "Look at the tab's images",
         binds: &[(CONTEXT, &LookAtImages), (LOOK_CONTEXT, &CloseLook)],
     },
     Entry {
         id: "hide-sleeping",
-        name: "hide or show sleeping tabs",
+        name: "Hide or show sleeping tabs",
         binds: &[(CONTEXT, &HideSleeping)],
     },
     Entry {
         id: "show-usage",
-        name: "claude and codex usage, memory",
+        name: "Claude and Codex usage, memory",
         binds: &[(CONTEXT, &ShowUsage)],
     },
     Entry {
         id: "zoom-in",
-        name: "terminal font bigger",
+        name: "Terminal font bigger",
         binds: &[(CONTEXT, &ZoomIn)],
     },
     Entry {
         id: "zoom-out",
-        name: "terminal font smaller",
+        name: "Terminal font smaller",
         binds: &[(CONTEXT, &ZoomOut)],
     },
     Entry {
         id: "zoom-reset",
-        name: "terminal font back to its size",
+        name: "Terminal font back to its size",
         binds: &[(CONTEXT, &ZoomReset)],
     },
     Entry {
         id: "interface-bigger",
-        name: "interface bigger",
+        name: "Interface bigger",
         binds: &[(CONTEXT, &InterfaceBigger)],
     },
     Entry {
         id: "interface-smaller",
-        name: "interface smaller",
+        name: "Interface smaller",
         binds: &[(CONTEXT, &InterfaceSmaller)],
     },
     Entry {
         id: "interface-reset",
-        name: "interface back to 100%",
+        name: "Interface back to 100%",
         binds: &[(CONTEXT, &InterfaceReset)],
     },
     Entry {
         id: "copy",
-        name: "copy, in a terminal",
+        name: "Copy, in a terminal",
         binds: &[(KEY_CONTEXT, &CopySelection)],
     },
     Entry {
         id: "paste",
-        name: "paste, in a terminal",
+        name: "Paste, in a terminal",
         binds: &[(KEY_CONTEXT, &Paste)],
     },
     // Again while the find bar has focus, it selects the query to type
     // over.
     Entry {
         id: "find",
-        name: "find in the terminal",
+        name: "Find in the terminal",
         binds: &[(KEY_CONTEXT, &OpenFind), (FIND_CONTEXT, &OpenFind)],
     },
     Entry {
         id: "settings",
-        name: "settings",
+        name: "Settings",
         binds: &[(CONTEXT, &Settings)],
     },
     Entry {
         id: "help",
-        name: "every key, the key sheet",
+        name: "Every key, the key sheet",
         binds: &[(CONTEXT, &Help)],
     },
     Entry {
         id: "quit",
-        name: "quit",
+        name: "Quit",
         binds: &[(CONTEXT, &Quit)],
     },
     Entry {
         id: "close-window",
-        name: "close the window, tabs keep running",
+        name: "Close the window, tabs keep running",
         binds: &[(CONTEXT, &CloseWindow)],
     },
     // In the new tab dialog, where no terminal has focus.
     Entry {
         id: "toggle-worktree",
-        name: "new tab dialog: in a new worktree",
+        name: "New tab dialog: in a new worktree",
         binds: &[(NEW_TAB, &ToggleWorktree)],
     },
     Entry {
         id: "focus-task",
-        name: "new tab dialog: the task field",
+        name: "New tab dialog: the task field",
         binds: &[(NEW_TAB, &FocusTask)],
     },
     // In the folder environment dialog, where enter makes a new line.
     Entry {
         id: "env-save",
-        name: "folder environment: save",
+        name: "Folder environment: save",
         binds: &[(ENV, &Submit)],
     },
     // In the session library, where no terminal has focus.
     Entry {
         id: "library-days",
-        name: "library: by project or by day",
+        name: "Library: by project or by day",
         binds: &[(LIBRARY, &ByDay)],
     },
     Entry {
         id: "library-folder",
-        name: "library: this project or every one",
+        name: "Library: this project or every one",
         binds: &[(LIBRARY, &ThisFolder)],
     },
     Entry {
         id: "library-agent",
-        name: "library: every agent, claude, codex",
+        name: "Library: every agent, Claude, Codex",
         binds: &[(LIBRARY, &NextAgent)],
     },
 ];
@@ -963,7 +963,7 @@ impl Live {
                 self.keys = default_keys(self.system);
                 return vec![Problem {
                     error: true,
-                    text: format!("{}: could not read it: {err}", keymap_file::FILE),
+                    text: format!("{}: Could not read it: {err}", keymap_file::FILE),
                 }];
             }
         };
@@ -1157,8 +1157,8 @@ pub fn with_key(said: &str, id: &str, does: &str) -> String {
 
 // `text` with each {id} in it written as that action's main key: "{zoom-in}
 // bigger" reads "ctrl+= bigger". A clause in square brackets goes whole
-// when an {id} in it has no key, so "[{hide-sleeping}. ]the tab you're on
-// always shows" never reads "no key. the tab…", and a comma left at either
+// when an {id} in it has no key, so "[{hide-sleeping}. ]The tab you're on
+// always shows" never reads "no key. The tab…", and a comma left at either
 // end goes with it. A bare {id} with no key reads "no key". Braces and
 // brackets around anything else stay as they are.
 pub fn fill(text: &str) -> String {
@@ -1327,18 +1327,18 @@ pub fn save(after: Vec<Vec<Key>>, cx: &mut App) -> Result<(), String> {
     // undo that, so it reads the file again first.
     if stamp(&file) != read_at {
         return Err(format!(
-            "{} changed since kennel read it. press the key again",
+            "{} changed since kennel read it. Press the key again",
             keymap_file::FILE
         ));
     }
     let old = match fs::read_to_string(&file) {
         Ok(text) => text,
         Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(err) => return Err(format!("{}: could not read it: {err}", keymap_file::FILE)),
+        Err(err) => return Err(format!("{}: Could not read it: {err}", keymap_file::FILE)),
     };
     let text = keymap_file::write(&old, &before, &after, system)?;
     write_file(&file, &text)
-        .map_err(|err| format!("could not save {}: {err}", keymap_file::FILE))?;
+        .map_err(|err| format!("Could not save {}: {err}", keymap_file::FILE))?;
     LIVE.with_borrow_mut(|live| {
         live.keys = after;
         live.stamp = stamp(&file);

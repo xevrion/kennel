@@ -37,9 +37,9 @@ impl ThemeChoice {
 
     pub fn label(self) -> &'static str {
         match self {
-            ThemeChoice::System => "system",
-            ThemeChoice::Dark => "dark",
-            ThemeChoice::Light => "light",
+            ThemeChoice::System => "System",
+            ThemeChoice::Dark => "Dark",
+            ThemeChoice::Light => "Light",
         }
     }
 }
@@ -69,12 +69,12 @@ impl AccentChoice {
 
     pub fn label(self) -> &'static str {
         match self {
-            AccentChoice::Blue => "blue",
-            AccentChoice::Cyan => "cyan",
-            AccentChoice::Green => "green",
-            AccentChoice::Yellow => "yellow",
-            AccentChoice::Red => "red",
-            AccentChoice::Magenta => "magenta",
+            AccentChoice::Blue => "Blue",
+            AccentChoice::Cyan => "Cyan",
+            AccentChoice::Green => "Green",
+            AccentChoice::Yellow => "Yellow",
+            AccentChoice::Red => "Red",
+            AccentChoice::Magenta => "Magenta",
         }
     }
 
@@ -125,7 +125,7 @@ impl SleepAfter {
 
     pub fn label(self) -> &'static str {
         match self {
-            SleepAfter::Never => "never",
+            SleepAfter::Never => "Never",
             SleepAfter::Minutes15 => "15 min",
             SleepAfter::Hour => "1 hour",
             SleepAfter::Hours4 => "4 hours",
@@ -167,10 +167,10 @@ impl OptionAsMeta {
 
     pub fn label(self) -> &'static str {
         match self {
-            OptionAsMeta::Off => "off",
-            OptionAsMeta::Left => "left",
-            OptionAsMeta::Right => "right",
-            OptionAsMeta::Both => "both",
+            OptionAsMeta::Off => "Off",
+            OptionAsMeta::Left => "Left",
+            OptionAsMeta::Right => "Right",
+            OptionAsMeta::Both => "Both",
         }
     }
 

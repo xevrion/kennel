@@ -108,7 +108,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "catppuccin-mocha",
-        name: "catppuccin mocha",
+        name: "Catppuccin Mocha",
         dark: true,
         credit: "Catppuccin org (github.com/catppuccin/catppuccin)",
         license: "MIT",
@@ -137,7 +137,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "catppuccin-macchiato",
-        name: "catppuccin macchiato",
+        name: "Catppuccin Macchiato",
         dark: true,
         credit: "Catppuccin org (github.com/catppuccin/catppuccin)",
         license: "MIT",
@@ -166,7 +166,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "catppuccin-frappe",
-        name: "catppuccin frappé",
+        name: "Catppuccin Frappé",
         dark: true,
         credit: "Catppuccin org (github.com/catppuccin/catppuccin)",
         license: "MIT",
@@ -195,7 +195,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "tokyo-night",
-        name: "tokyo night",
+        name: "Tokyo Night",
         dark: true,
         credit: "folke (github.com/folke/tokyonight.nvim), after enkia's Tokyo Night VS Code theme",
         license: "MIT",
@@ -224,7 +224,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "tokyo-night-storm",
-        name: "tokyo night storm",
+        name: "Tokyo Night Storm",
         dark: true,
         credit: "folke (github.com/folke/tokyonight.nvim), after enkia's Tokyo Night VS Code theme",
         license: "MIT",
@@ -253,7 +253,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "rose-pine",
-        name: "rosé pine",
+        name: "Rosé Pine",
         dark: true,
         credit: "Rosé Pine (github.com/rose-pine)",
         license: "MIT",
@@ -282,7 +282,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "rose-pine-moon",
-        name: "rosé pine moon",
+        name: "Rosé Pine Moon",
         dark: true,
         credit: "Rosé Pine (github.com/rose-pine)",
         license: "MIT",
@@ -311,7 +311,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "gruvbox-dark",
-        name: "gruvbox dark",
+        name: "Gruvbox Dark",
         dark: true,
         credit: "Pavel Pertsev (github.com/morhetz/gruvbox); terminal colors via Zed's bundled port",
         license: "MIT",
@@ -340,7 +340,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "everforest-dark",
-        name: "everforest dark",
+        name: "Everforest Dark",
         dark: true,
         credit: "sainnhe (github.com/sainnhe/everforest)",
         license: "MIT",
@@ -369,7 +369,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "kanagawa-wave",
-        name: "kanagawa wave",
+        name: "Kanagawa Wave",
         dark: true,
         credit: "Tommaso Laurenzi (github.com/rebelot/kanagawa.nvim)",
         license: "MIT",
@@ -398,7 +398,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "nord",
-        name: "nord",
+        name: "Nord",
         dark: true,
         credit: "Sven Greb / Arctic Ice Studio (nordtheme.com)",
         license: "MIT",
@@ -427,7 +427,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "dracula",
-        name: "dracula",
+        name: "Dracula",
         dark: true,
         credit: "Zeno Rocha and Dracula Theme contributors (draculatheme.com)",
         license: "MIT",
@@ -456,7 +456,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "one-dark",
-        name: "one dark",
+        name: "One Dark",
         dark: true,
         credit: "GitHub Inc. (Atom One Dark/Light); values from Zed's bundled port",
         license: "MIT",
@@ -485,7 +485,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "github-dark",
-        name: "github dark",
+        name: "GitHub Dark",
         dark: true,
         credit: "GitHub Primer (github.com/primer/primitives, github.com/primer/github-vscode-theme)",
         license: "MIT",
@@ -514,7 +514,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "github-dark-dimmed",
-        name: "github dark dimmed",
+        name: "GitHub Dark Dimmed",
         dark: true,
         credit: "GitHub Primer (github.com/primer/primitives, github.com/primer/github-vscode-theme)",
         license: "MIT",
@@ -543,7 +543,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "ayu-dark",
-        name: "ayu dark",
+        name: "Ayu Dark",
         dark: true,
         credit: "Ike Ku / Konstantin Pschera (github.com/dempfi/ayu, ayu-theme/ayu-colors); values from Zed's bundled port",
         license: "MIT",
@@ -572,7 +572,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "ayu-mirage",
-        name: "ayu mirage",
+        name: "Ayu Mirage",
         dark: true,
         credit: "Ike Ku / Konstantin Pschera (github.com/dempfi/ayu, ayu-theme/ayu-colors); values from Zed's bundled port",
         license: "MIT",
@@ -601,7 +601,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "solarized-dark",
-        name: "solarized dark",
+        name: "Solarized Dark",
         dark: true,
         credit: "Ethan Schoonover (ethanschoonover.com/solarized)",
         license: "MIT",
@@ -630,7 +630,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "night-owl",
-        name: "night owl",
+        name: "Night Owl",
         dark: true,
         credit: "Sarah Drasner (github.com/sdras/night-owl-vscode-theme)",
         license: "MIT",
@@ -688,7 +688,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "catppuccin-latte",
-        name: "catppuccin latte",
+        name: "Catppuccin Latte",
         dark: false,
         credit: "Catppuccin org (github.com/catppuccin/catppuccin)",
         license: "MIT",
@@ -717,7 +717,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "tokyo-night-day",
-        name: "tokyo night day",
+        name: "Tokyo Night Day",
         dark: false,
         credit: "folke (github.com/folke/tokyonight.nvim), after enkia's Tokyo Night VS Code theme",
         license: "MIT",
@@ -746,7 +746,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "rose-pine-dawn",
-        name: "rosé pine dawn",
+        name: "Rosé Pine Dawn",
         dark: false,
         credit: "Rosé Pine (github.com/rose-pine)",
         license: "MIT",
@@ -775,7 +775,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "gruvbox-light",
-        name: "gruvbox light",
+        name: "Gruvbox Light",
         dark: false,
         credit: "Pavel Pertsev (github.com/morhetz/gruvbox); terminal colors via Zed's bundled port",
         license: "MIT",
@@ -804,7 +804,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "everforest-light",
-        name: "everforest light",
+        name: "Everforest Light",
         dark: false,
         credit: "sainnhe (github.com/sainnhe/everforest)",
         license: "MIT",
@@ -833,7 +833,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "kanagawa-lotus",
-        name: "kanagawa lotus",
+        name: "Kanagawa Lotus",
         dark: false,
         credit: "Tommaso Laurenzi (github.com/rebelot/kanagawa.nvim)",
         license: "MIT",
@@ -862,7 +862,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "one-light",
-        name: "one light",
+        name: "One Light",
         dark: false,
         credit: "GitHub Inc. (Atom One Dark/Light); values from Zed's bundled port",
         license: "MIT",
@@ -891,7 +891,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "github-light",
-        name: "github light",
+        name: "GitHub Light",
         dark: false,
         credit: "GitHub Primer (github.com/primer/primitives, github.com/primer/github-vscode-theme)",
         license: "MIT",
@@ -920,7 +920,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "ayu-light",
-        name: "ayu light",
+        name: "Ayu Light",
         dark: false,
         credit: "Ike Ku / Konstantin Pschera (github.com/dempfi/ayu, ayu-theme/ayu-colors); values from Zed's bundled port",
         license: "MIT",
@@ -949,7 +949,7 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "solarized-light",
-        name: "solarized light",
+        name: "Solarized Light",
         dark: false,
         credit: "Ethan Schoonover (ethanschoonover.com/solarized)",
         license: "MIT",

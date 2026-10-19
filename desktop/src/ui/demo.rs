@@ -286,13 +286,18 @@ impl Workspace {
             }
             // accent=green, or accent=theme for the theme's own.
             "accent" => {
-                self.prefs.accent = AccentChoice::ALL.into_iter().find(|a| a.label() == arg);
+                self.prefs.accent = AccentChoice::ALL
+                    .into_iter()
+                    .find(|a| a.label().eq_ignore_ascii_case(arg));
                 super::theme::apply(&self.prefs, window.appearance(), cx);
                 cx.refresh_windows();
             }
             // mode=system, dark or light, like the settings' segments.
             "mode" => {
-                if let Some(mode) = ThemeChoice::ALL.into_iter().find(|m| m.label() == arg) {
+                if let Some(mode) = ThemeChoice::ALL
+                    .into_iter()
+                    .find(|m| m.label().eq_ignore_ascii_case(arg))
+                {
                     self.prefs.theme = mode;
                     super::theme::apply(&self.prefs, window.appearance(), cx);
                     cx.refresh_windows();
