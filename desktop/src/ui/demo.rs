@@ -411,11 +411,55 @@ impl Workspace {
                 });
                 if let (Some(id), Some(header)) = (active, header) {
                     HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
-                    self.sidebar.drag = Some(super::sidebar::RowDrag {
-                        what: super::sidebar::Dragged::Tab(id),
-                        grab: super::sidebar::ROW / 2.,
-                        y: Some(header.top + super::sidebar::FOLDER_ROW / 2.),
-                    });
+                    let mut drag =
+                        super::sidebar::RowDrag::tab(id, vec![id], super::sidebar::ROW / 2.);
+                    drag.y = Some(header.top + super::sidebar::FOLDER_ROW / 2.);
+                    self.sidebar.drag = Some(drag);
+                    self.spring_load(cx);
+                }
+            }
+            // select=N and select-range=N click the tab at place N with ctrl
+            // (cmd on a Mac) and with shift held; select-clear is esc on
+            // the list, select-menu a right click on the first selected
+            // row, and select-close and select-sleep their keys.
+            "select" | "select-range" => {
+                let how = match name {
+                    "select" => super::selection::Click::Toggle,
+                    _ => super::selection::Click::Range,
+                };
+                let at = arg.parse::<usize>().ok();
+                if let Some(id) = at.and_then(|i| self.kennel.tabs.get(i)).map(|t| t.id) {
+                    self.select_row(id, how, window, cx);
+                }
+            }
+            "select-clear" => {
+                self.clear_selection(cx);
+                self.focus_active(window, cx);
+            }
+            "select-menu" => {
+                let ids = self.selected_tabs();
+                if !ids.is_empty() {
+                    let menu = Menu::tabs(ids, point(px(180.), px(120.)));
+                    self.open_overlay(Overlay::Menu(menu), window, cx);
+                }
+            }
+            "select-close" => self.close_tab(&crate::actions::CloseTab, window, cx),
+            "select-sleep" => self.sleep_tab(&crate::actions::SleepTab, window, cx),
+            // drag-selected=N holds the selection over folder N's header,
+            // grabbed by its first row, as drag-over-folder does one tab.
+            "drag-selected" => {
+                let header = arg.parse::<usize>().ok().and_then(|f| {
+                    self.rows()
+                        .into_iter()
+                        .find(|p| p.row == super::sidebar::Row::Folder(f))
+                });
+                let tabs = self.selected_tabs();
+                if let (Some(&id), Some(header)) = (tabs.first(), header) {
+                    HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
+                    let grab = super::sidebar::ROW / 2.;
+                    let mut drag = super::sidebar::RowDrag::tab(id, tabs, grab);
+                    drag.y = Some(header.top + super::sidebar::FOLDER_ROW / 2.);
+                    self.sidebar.drag = Some(drag);
                     self.spring_load(cx);
                 }
             }

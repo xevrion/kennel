@@ -48,8 +48,9 @@ pub enum Note {
 // The one thing a toast offers to do.
 #[derive(Clone, Debug)]
 pub enum Act {
-    // Reopens the tab that was closed then, from the closed list.
-    Reopen { at: u64, cwd: PathBuf },
+    // Reopens the tabs closed then, from the closed list, by when each
+    // closed and where it worked.
+    Reopen(Vec<(u64, PathBuf)>),
     // Wakes the tabs that were just put to sleep.
     Wake(Vec<u64>),
     // Opens the inbox (alt+i).
@@ -61,7 +62,7 @@ pub enum Act {
 impl Act {
     fn label(&self) -> &'static str {
         match self {
-            Act::Reopen { .. } | Act::Unpick(_) => "undo",
+            Act::Reopen(_) | Act::Unpick(_) => "undo",
             Act::Wake(_) => "wake them",
             Act::Inbox => "open",
         }
@@ -220,14 +221,16 @@ impl Workspace {
             .and_then(|t| t.act.clone());
         self.dismiss_toast(serial, cx);
         match act {
-            Some(Act::Reopen { at, cwd }) => {
-                let closed = self
-                    .kennel
-                    .closed
-                    .iter()
-                    .position(|c| c.at == at && c.tab.cwd == cwd);
-                if let Some(index) = closed {
-                    self.reopen_closed(index, window, cx);
+            Some(Act::Reopen(closed)) => {
+                for (at, cwd) in closed {
+                    let index = self
+                        .kennel
+                        .closed
+                        .iter()
+                        .position(|c| c.at == at && c.tab.cwd == cwd);
+                    if let Some(index) = index {
+                        self.reopen_closed(index, window, cx);
+                    }
                 }
             }
             Some(Act::Wake(ids)) => {

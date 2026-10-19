@@ -8,6 +8,9 @@ pub const CONTEXT: &str = "Kennel";
 // while a terminal has focus, and alt+r, which claude and codex use, is free
 // there to try a failed start again.
 pub const CARD: &str = "Card";
+// The sidebar's list while tabs are selected in it. No terminal has focus
+// then, so enter is free to wake them.
+pub const LIST: &str = "TabList";
 // Dialogs, the palette, the context menu and the inline rename.
 pub const OVERLAY: &str = "Overlay";
 // Confirm dialogs, where y and n answer and left and right move the focus.

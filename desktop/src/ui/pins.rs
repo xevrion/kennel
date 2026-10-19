@@ -14,7 +14,13 @@ use crate::assets::PIN;
 impl Workspace {
     // Letting a tab go over a pinned row pins it there: before that row in
     // its upper half, after it in its lower half.
-    pub(super) fn pin_drop(&self, id: u64, index: usize, middle: Pixels, under: &Placed) -> Drop {
+    pub(super) fn pin_drop(
+        &self,
+        ids: &[u64],
+        index: usize,
+        middle: Pixels,
+        under: &Placed,
+    ) -> Drop {
         let k = &self.kennel;
         if middle < under.top + under.height / 2. {
             return Drop::Pinned {
@@ -25,7 +31,7 @@ impl Workspace {
         let before = k.tabs[index + 1..]
             .iter()
             .take_while(|t| t.spec.pinned)
-            .find(|t| t.id != id)
+            .find(|t| !ids.contains(&t.id))
             .map(|t| t.id);
         Drop::Pinned {
             before,
