@@ -73,7 +73,96 @@ pub fn scan_since(roots: &[Roots], since: SystemTime) -> Vec<Session> {
         }
     }
     files.retain(|t| t.modified >= since);
+    read_all(&files)
+}
 
+// The sessions that may have changed files under `folders`: the ones started
+// in one of them, in a folder inside one, or in a folder that holds one,
+// since an agent started in ~ can still edit ~/Coding/api. Claude keeps each
+// folder's sessions in a project folder named after it, so only those
+// project folders are read; every Codex rollout costs a read of its head.
+pub fn near(roots: &[Roots], folders: &[PathBuf]) -> Vec<Session> {
+    let mut names: Vec<(String, bool)> = Vec::new();
+    for folder in folders {
+        // The folder and anything inside it.
+        names.push((project_name(folder), true));
+        for up in folder.ancestors().skip(1) {
+            names.push((project_name(up), false));
+        }
+    }
+    let wanted = |name: &str| {
+        names.iter().any(|(n, inside)| {
+            name == n
+                || (*inside
+                    && name
+                        .strip_prefix(n.as_str())
+                        .is_some_and(|r| r.starts_with('-')))
+        })
+    };
+    let mut files = Vec::new();
+    let mut seen: Vec<&Path> = Vec::new();
+    for r in roots {
+        if !seen.contains(&r.claude.as_path()) {
+            seen.push(&r.claude);
+            for project in entries(&r.claude.join("projects")) {
+                let name = project.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if !wanted(name) {
+                    continue;
+                }
+                for path in entries(&project) {
+                    if path.extension().is_some_and(|e| e == "jsonl") {
+                        files.extend(transcript(Provider::Claude, &r.claude, path));
+                    }
+                }
+            }
+        }
+        if !seen.contains(&r.codex.as_path()) {
+            seen.push(&r.codex);
+            walk_codex(&r.codex, &r.codex.join("sessions"), &mut files);
+        }
+    }
+    let mut sessions = read_all(&files);
+    sessions.retain(|s| {
+        folders
+            .iter()
+            .any(|f| s.cwd.starts_with(f) || f.starts_with(&s.cwd))
+    });
+    sessions
+}
+
+// The folder Claude keeps a working folder's sessions in, under projects/:
+// the path with every character but a letter or digit made a dash, so
+// /home/me/my.app is -home-me-my-app.
+pub fn project_name(folder: &Path) -> String {
+    folder
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
+// The transcripts of the agents a Claude session started (its Task tool,
+// workflows), kept in a folder named after the session beside its
+// transcript, at any depth below `subagents`. Their edits are the session's.
+pub fn subagent_transcripts(session: &Session) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if session.provider == Provider::Claude {
+        walk_jsonl(&session.path.with_extension("").join("subagents"), &mut out);
+    }
+    out
+}
+
+fn walk_jsonl(dir: &Path, out: &mut Vec<PathBuf>) {
+    for path in entries(dir) {
+        if path.extension().is_some_and(|e| e == "jsonl") {
+            out.push(path);
+        } else if path.is_dir() {
+            walk_jsonl(&path, out);
+        }
+    }
+}
+
+fn read_all(files: &[Transcript]) -> Vec<Session> {
     let threads = thread::available_parallelism().map_or(4, |n| n.get().min(8));
     let per_thread = files.len().div_ceil(threads).max(1);
     let mut sessions: Vec<Session> = thread::scope(|s| {
@@ -698,6 +787,41 @@ mod tests {
         let sessions = scan(home.path());
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].id, "main");
+    }
+
+    #[test]
+    fn near_finds_sessions_in_inside_and_above_a_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let in_dir = |cwd: &str, text: &str| {
+            serde_json::json!({"type": "user", "cwd": cwd, "message": {"content": text}})
+                .to_string()
+        };
+        let put = |cwd: &str, id: &str| {
+            let dir = home
+                .path()
+                .join(".claude/projects")
+                .join(project_name(Path::new(cwd)));
+            write(&dir.join(format!("{id}.jsonl")), &[in_dir(cwd, id)], 0);
+        };
+        put("/work/api", "same");
+        put("/work/api/src", "inside");
+        put("/work", "above");
+        put("/work/api-v2", "beside");
+        put("/elsewhere", "other");
+        let agent = home
+            .path()
+            .join(".claude/projects/-work-api/same/subagents/workflows/w/agent-1.jsonl");
+        write(&agent, &[in_dir("/work/api", "sub")], 0);
+        let found = super::near(&[Roots::home(home.path())], &[PathBuf::from("/work/api")]);
+        let mut ids: Vec<&str> = found.iter().map(|s| s.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, ["above", "inside", "same"]);
+        let same = found.iter().find(|s| s.id == "same").unwrap();
+        assert_eq!(subagent_transcripts(same), [agent]);
+        assert_eq!(
+            project_name(Path::new("/home/me/my.app")),
+            "-home-me-my-app"
+        );
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 pub mod agents;
 pub mod closed;
+pub mod edits;
 pub mod facts;
 pub mod file_links;
 pub mod folders;
