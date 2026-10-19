@@ -57,6 +57,8 @@ A new install opens on a welcome that lists your newest Claude and Codex session
 
 ## Keys
 
+These are the keys on Linux. Windows has its own, off `alt` (see [your own keys](#your-own-keys) for every one).
+
 | key | |
 |---|---|
 | `alt+n` | new tab |
@@ -118,46 +120,50 @@ kennel's keys are yours to change in `keys.json`, in kennel's state folder next 
 - Mistakes are told in a toast and skip only their own entry. A file that isn't valid JSON is ignored whole, and kennel's own keys apply until it reads.
 - kennel reads the file again when its window comes to the front and when settings opens, so a change shows without a restart. The key sheet (`alt+/`), tooltips, buttons and hints all show your keys.
 
-Keys inside a dialog, a menu, the find bar or a confirm (arrows, `enter`, `esc`, `tab`, `y` / `n`) stay as they are. The actions, with their keys on Linux:
+Keys inside a dialog, a menu, the find bar or a confirm (arrows, `enter`, `esc`, `tab`, `y` / `n`) stay as they are.
 
-| id | what | keys |
-|---|---|---|
-| `new-tab` | new tab | `alt+n` |
-| `open-session` | open a session | `alt+g`, `ctrl+shift+p` |
-| `library` | the session library | `alt+shift+g` |
-| `quick-switch` | go to a tab or folder by name | `ctrl+shift+k` |
-| `needs-you` | go to the tab that needs you | `alt+u` |
-| `inbox` | the inbox | `alt+i` |
-| `queue-message` | the tab's next message | `alt+a` |
-| `next-tab`, `prev-tab` | next / previous tab | `alt+j`, `ctrl+tab` / `alt+k`, `ctrl+shift+tab` |
-| `select-tab-1` … `select-tab-9` | jump to a tab | `ctrl+1` … `ctrl+9` |
-| `move-tab-down`, `move-tab-up` | move the tab | `alt+shift+j` / `alt+shift+k` |
-| `rename-tab` | rename the tab | `alt+e` |
-| `note-tab` | the tab's note | `alt+shift+e` |
-| `sleep-tab` | sleep the tab | `alt+z` |
-| `sleep-idle` | sleep every idle tab | `alt+shift+z` |
-| `wake-tab` | wake a tab, on its card | `enter` |
-| `retry-tab` | try a failed start again, on its card | `alt+r` |
-| `close-tab` | close the tab | `alt+w`, `ctrl+shift+w` |
-| `reopen-tab` | reopen the tab you closed | `ctrl+shift+t` |
-| `new-folder` | new folder | `ctrl+shift+n` |
-| `toggle-sidebar` | show or hide the sidebar | `alt+s` |
-| `show-images` | look at the tab's images | `alt+shift+i` |
-| `hide-sleeping` | hide or show sleeping tabs | `alt+shift+h` |
-| `show-usage` | usage and memory | `alt+l` |
-| `zoom-in`, `zoom-out`, `zoom-reset` | terminal font | `ctrl+=`, `ctrl++`, `ctrl+shift+=` / `ctrl+-` / `ctrl+0` |
-| `copy`, `paste` | in a terminal | `ctrl+shift+c` / `ctrl+shift+v`, `shift+insert` |
-| `find` | find in the terminal | `ctrl+shift+f` |
-| `settings` | settings | `ctrl+,` |
-| `help` | the key sheet | `alt+/`, `alt+shift+/`, `alt+?` |
-| `quit` | quit | `alt+q`, `ctrl+shift+q` |
-| `close-window` | close the window, tabs keep running | none |
-| `toggle-worktree` | "in a new worktree", in the new tab dialog | `alt+b` |
-| `focus-task` | the task field, in the new tab dialog | `alt+t` |
-| `env-save` | save, in the folder environment dialog | `ctrl+s` |
-| `library-days` | by project or by day, in the library | `alt+d` |
-| `library-folder` | only the selected session's project, or every project, in the library | `alt+f` |
-| `library-agent` | every agent, claude only, codex only, in the library | `alt+c` |
+On Windows no key kennel starts with holds `alt`. Programs running in the background take `alt` keys for the whole system, so a press never reaches kennel: graphics drivers' overlays (`alt+z`, `alt+r`, `alt+f1`, `alt+f9`) and assistant apps (`alt+space`, `alt+g`). kennel's own keys there are `ctrl+shift` and a letter, which a program in a terminal can't tell from `ctrl` and the letter and so never uses, mostly the Linux key's letter. Windows Terminal binds keys of the same kind, and kennel takes them for the same things (new tab, close, find, copy, paste). It stays off `ctrl+shift` with `e`, `g`, `i`, `l`, `o`, `r` and `s`, which graphics drivers record, stream and take screenshots with. Where Windows has a key of its own for something, kennel uses it: `f1` for help, `f2` to rename, `ctrl+pgdn` / `ctrl+pgup` for the next and previous tab. In a dialog or on a card, where no terminal has focus, `ctrl` and a letter is free. A key with `alt` in `keys.json` works on Windows, with a note that it may never arrive.
+
+The actions, with their keys:
+
+| id | what | Linux | Windows |
+|---|---|---|---|
+| `new-tab` | new tab | `alt+n` | `ctrl+shift+n` |
+| `open-session` | open a session | `alt+g`, `ctrl+shift+p` | `ctrl+shift+p` |
+| `library` | the session library | `alt+shift+g` | `ctrl+shift+a` |
+| `quick-switch` | go to a tab or folder by name | `ctrl+shift+k` | `ctrl+shift+k` |
+| `needs-you` | go to the tab that needs you | `alt+u` | `ctrl+shift+y` |
+| `inbox` | the inbox | `alt+i` | `ctrl+shift+m` |
+| `queue-message` | the tab's next message | `alt+a` | `ctrl+shift+enter` |
+| `next-tab`, `prev-tab` | next / previous tab | `alt+j`, `ctrl+tab` / `alt+k`, `ctrl+shift+tab` | `ctrl+tab`, `ctrl+pgdn` / `ctrl+shift+tab`, `ctrl+pgup` |
+| `select-tab-1` … `select-tab-9` | jump to a tab | `ctrl+1` … `ctrl+9` | `ctrl+1` … `ctrl+9` |
+| `move-tab-down`, `move-tab-up` | move the tab | `alt+shift+j` / `alt+shift+k` | `ctrl+shift+pgdn` / `ctrl+shift+pgup` |
+| `rename-tab` | rename the tab | `alt+e` | `f2` |
+| `note-tab` | the tab's note | `alt+shift+e` | `shift+f2` |
+| `sleep-tab` | sleep the tab | `alt+z` | `ctrl+shift+z` |
+| `sleep-idle` | sleep every idle tab | `alt+shift+z` | `ctrl+shift+x` |
+| `wake-tab` | wake a tab, on its card | `enter` | `enter` |
+| `retry-tab` | try a failed start again, on its card | `alt+r` | `ctrl+r` |
+| `close-tab` | close the tab | `alt+w`, `ctrl+shift+w` | `ctrl+shift+w` |
+| `reopen-tab` | reopen the tab you closed | `ctrl+shift+t` | `ctrl+shift+t` |
+| `new-folder` | new folder | `ctrl+shift+n` | `ctrl+shift+d` |
+| `toggle-sidebar` | show or hide the sidebar | `alt+s` | `ctrl+shift+b` |
+| `show-images` | look at the tab's images | `alt+shift+i` | `ctrl+shift+space` |
+| `hide-sleeping` | hide or show sleeping tabs | `alt+shift+h` | `ctrl+shift+h` |
+| `show-usage` | usage and memory | `alt+l` | `ctrl+shift+u` |
+| `zoom-in`, `zoom-out`, `zoom-reset` | terminal font | `ctrl+=`, `ctrl++`, `ctrl+shift+=` / `ctrl+-` / `ctrl+0` | the same |
+| `copy`, `paste` | in a terminal | `ctrl+shift+c` / `ctrl+shift+v`, `shift+insert` | `ctrl+shift+c`, `ctrl+insert` / `ctrl+shift+v`, `shift+insert` |
+| `find` | find in the terminal | `ctrl+shift+f` | `ctrl+shift+f` |
+| `settings` | settings | `ctrl+,` | `ctrl+,` |
+| `help` | the key sheet | `alt+/`, `alt+shift+/`, `alt+?` | `f1`, `ctrl+shift+/` |
+| `quit` | quit | `alt+q`, `ctrl+shift+q` | `ctrl+shift+q` |
+| `close-window` | close the window, tabs keep running | none | none (`alt+f4` closes it) |
+| `toggle-worktree` | "in a new worktree", in the new tab dialog | `alt+b` | `ctrl+b` |
+| `focus-task` | the task field, in the new tab dialog | `alt+t` | `ctrl+t` |
+| `env-save` | save, in the folder environment dialog | `ctrl+s` | `ctrl+s` |
+| `library-days` | by project or by day, in the library | `alt+d` | `ctrl+d` |
+| `library-folder` | only the selected session's project, or every project, in the library | `alt+f` | `ctrl+shift+f` |
+| `library-agent` | every agent, claude only, codex only, in the library | `alt+c` | `ctrl+j` |
 
 ## While agents work
 

@@ -267,6 +267,13 @@ fn check(key: &Key, id: &str, entry: &Entry, system: System) -> Result<Option<St
             "kennel takes {label} for itself. it types a character on many keyboard layouts"
         )));
     }
+    // Graphics overlays and assistants take alt keys for the whole system
+    // (see WINDOWS in keys.rs), and alt+shift switches keyboard layouts.
+    if system == System::Windows && key.alt {
+        return Ok(Some(format!(
+            "{label} may never reach kennel. overlays and assistants on Windows often take alt keys"
+        )));
+    }
     let a_default = defaults(system, id)
         .iter()
         .filter_map(|text| Key::parse(text, system).ok())

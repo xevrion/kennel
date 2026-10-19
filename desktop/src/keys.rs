@@ -350,11 +350,85 @@ const LINUX: Table = &[
     ("library-agent", &["alt+c"]),
 ];
 
-// Windows has no menu bar on alt in a GPUI window, so alt+letter is as free
-// as on Linux, and the keys are Linux's but for these.
+// Windows: no alt at all. Programs running in the background take alt keys
+// for the whole system, so a press never reaches kennel: graphics overlays
+// (alt+z, alt+r, alt+f1 to alt+f3, alt+f9, alt+f10) and assistants
+// (alt+space, alt+g). alt+shift is no way out either, since it switches the
+// keyboard layout for anyone with two. So kennel's own keys are ctrl+shift
+// and a letter, which a terminal program can't tell from ctrl and the letter
+// and so never uses, mostly Linux's letter with ctrl+shift for alt. Windows
+// Terminal binds the same kind of keys, and kennel takes them for the same
+// things (tabs, close, find, copy and paste) or for things Terminal has and
+// kennel doesn't (select all, mark mode, duplicate a tab); the letters it
+// leaves free cover the rest. Not e, g, i, l, o, r or s, which graphics
+// drivers' recorders take with ctrl+shift (record, stream, screenshot,
+// overlay, logging, replay). Where Windows itself has a key for something,
+// kennel uses it: f1 for help, f2 to rename, ctrl+pgdn and ctrl+pgup for
+// the next and previous tab, with shift to move one, as in browsers.
+//
+// Dialogs and cards have no terminal in focus, so there ctrl and a letter is
+// free, the Mac's keys with ctrl for cmd. Not ctrl+f in the library: its
+// search field takes that.
 const WINDOWS: Table = &[
+    ("new-tab", &["ctrl+shift+n"]),
+    ("open-session", &["ctrl+shift+p"]),
+    // Every session there is: a for all.
+    ("library", &["ctrl+shift+a"]),
+    ("quick-switch", &["ctrl+shift+k"]),
+    // y for you.
+    ("needs-you", &["ctrl+shift+y"]),
+    // m for messages: what finished, asked or exited.
+    ("inbox", &["ctrl+shift+m"]),
+    // Enter sends; with ctrl+shift it waits for the agent to be free.
+    ("queue-message", &["ctrl+shift+enter"]),
+    ("next-tab", &["ctrl+tab", "ctrl+pagedown"]),
+    ("prev-tab", &["ctrl+shift+tab", "ctrl+pageup"]),
+    ("select-tab-1", &["ctrl+1"]),
+    ("select-tab-2", &["ctrl+2"]),
+    ("select-tab-3", &["ctrl+3"]),
+    ("select-tab-4", &["ctrl+4"]),
+    ("select-tab-5", &["ctrl+5"]),
+    ("select-tab-6", &["ctrl+6"]),
+    ("select-tab-7", &["ctrl+7"]),
+    ("select-tab-8", &["ctrl+8"]),
+    ("select-tab-9", &["ctrl+9"]),
+    ("move-tab-down", &["ctrl+shift+pagedown"]),
+    ("move-tab-up", &["ctrl+shift+pageup"]),
+    ("rename-tab", &["f2"]),
+    ("note-tab", &["shift+f2"]),
+    ("sleep-tab", &["ctrl+shift+z"]),
+    // Next to ctrl+shift+z, which sleeps the one tab.
+    ("sleep-idle", &["ctrl+shift+x"]),
+    ("wake-tab", &["enter"]),
+    ("retry-tab", &["ctrl+r"]),
+    ("close-tab", &["ctrl+shift+w"]),
+    ("reopen-tab", &["ctrl+shift+t"]),
+    // d for directory.
+    ("new-folder", &["ctrl+shift+d"]),
+    // VS Code's ctrl+b, which a terminal tab needs for itself.
+    ("toggle-sidebar", &["ctrl+shift+b"]),
+    // Like quick look on a Mac, and pressed again it closes.
+    ("show-images", &["ctrl+shift+space"]),
+    ("hide-sleeping", &["ctrl+shift+h"]),
+    ("show-usage", &["ctrl+shift+u"]),
+    ("zoom-in", &["ctrl+=", "ctrl++", "ctrl+shift+="]),
+    ("zoom-out", &["ctrl+-"]),
+    ("zoom-reset", &["ctrl+0"]),
     // As in the Windows console.
     ("copy", &["ctrl+shift+c", "ctrl+insert"]),
+    ("paste", &["ctrl+shift+v", "shift+insert"]),
+    ("find", &["ctrl+shift+f"]),
+    ("settings", &["ctrl+,"]),
+    ("help", &["f1", "ctrl+shift+/"]),
+    ("quit", &["ctrl+shift+q"]),
+    // alt+f4 and the title bar close windows.
+    ("close-window", &[]),
+    ("toggle-worktree", &["ctrl+b"]),
+    ("focus-task", &["ctrl+t"]),
+    ("env-save", &["ctrl+s"]),
+    ("library-days", &["ctrl+d"]),
+    ("library-folder", &["ctrl+shift+f"]),
+    ("library-agent", &["ctrl+j"]),
 ];
 
 // The Mac's own way: cmd for the app, which a terminal never sends to the
@@ -427,7 +501,7 @@ pub fn defaults(system: System, id: &str) -> &'static [&'static str] {
     let find = |table: Table| table.iter().find(|(i, _)| *i == id).map(|(_, keys)| *keys);
     let found = match system {
         System::Linux => find(LINUX),
-        System::Windows => find(WINDOWS).or_else(|| find(LINUX)),
+        System::Windows => find(WINDOWS),
         System::Mac => find(MAC),
     };
     found.unwrap_or(&[])
@@ -1101,9 +1175,9 @@ mod tests {
     }
 
     #[test]
-    fn linux_and_mac_say_something_for_every_entry() {
+    fn every_system_says_something_for_every_entry() {
         for entry in ENTRIES {
-            for table in [LINUX, MAC] {
+            for table in [LINUX, WINDOWS, MAC] {
                 assert!(
                     table.iter().any(|(id, _)| *id == entry.id),
                     "{} has no row",
@@ -1242,19 +1316,33 @@ mod tests {
         assert_eq!(key("enter").label(System::Mac), "↩");
     }
 
+    // A tester's alt+g opened an assistant instead of the picker: on
+    // Windows no default holds alt, nor a key graphics drivers' recorders
+    // take with ctrl+shift.
     #[test]
-    fn windows_is_linux_but_for_copy() {
-        for entry in ENTRIES {
-            let (linux, windows) = (
-                defaults(System::Linux, entry.id),
-                defaults(System::Windows, entry.id),
-            );
-            if entry.id == "copy" {
-                assert_eq!(windows, ["ctrl+shift+c", "ctrl+insert"]);
-            } else {
-                assert_eq!(linux, windows, "{}", entry.id);
+    fn windows_keeps_off_the_keys_other_programs_take() {
+        let windows = default_keys(System::Windows);
+        let recorders = ["e", "g", "i", "l", "o", "r", "s"];
+        for (entry, keys) in ENTRIES.iter().zip(&windows) {
+            for key in keys {
+                assert!(!key.alt, "{} has {}", entry.id, key.spelling());
+                assert!(!key.cmd, "{} has {}", entry.id, key.spelling());
+                let ctrl_shift = key.ctrl && key.shift && !key.alt && !key.cmd;
+                assert!(
+                    !(ctrl_shift && recorders.contains(&key.name.as_str())),
+                    "{} has {}",
+                    entry.id,
+                    key.spelling()
+                );
             }
         }
+        assert_eq!(defaults(System::Windows, "new-tab"), ["ctrl+shift+n"]);
+        assert_eq!(defaults(System::Windows, "open-session"), ["ctrl+shift+p"]);
+        assert_eq!(defaults(System::Windows, "rename-tab"), ["f2"]);
+        assert_eq!(
+            defaults(System::Windows, "copy"),
+            ["ctrl+shift+c", "ctrl+insert"]
+        );
     }
 
     #[test]
