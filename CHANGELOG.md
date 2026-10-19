@@ -31,6 +31,8 @@ The first release. Everything below is new.
   limit resets.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
   worktree.
+- Select several tabs with `ctrl+click` (`⌘-click` on a Mac) and `shift+click`, then drag,
+  sleep, wake, close or move them to a folder together.
 - Every key can be changed in `keys.json`, with default keys for Linux, macOS and Windows.
 - 32 themes (kennel's own brand theme first), color emoji, clickable file paths and links, image previews and find in
   scrollback.
