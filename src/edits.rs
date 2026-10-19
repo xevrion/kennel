@@ -17,11 +17,11 @@
 //! copy (Codex's, or an older Claude's) are placed by their context, and
 //! failing that, by matching the lines they inserted.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::fs::{self, File};
 use std::hash::{DefaultHasher, Hasher};
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Read as _, Seek, SeekFrom};
 use std::marker::PhantomData;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -136,6 +136,14 @@ pub struct Edit {
     // The text it swapped, as the agent sent it, for replaying a fragment
     // exactly on a known copy of the file.
     swaps: Vec<Swap>,
+    // The transcript line Claude logged its outcome on, which holds the
+    // whole file before it.
+    spot: Option<Spot>,
+    // Made by a shell command, which Claude saw change the file: a script,
+    // a formatter, or git bringing in others' work (`carried`), whose lines
+    // are not its own.
+    shell: bool,
+    carried: bool,
     transcript: usize,
     // The time its prompt is looked up by.
     asked: i64,
@@ -310,15 +318,34 @@ fn json_text(path: &Path) -> Vec<u8> {
 }
 
 // What one transcript said, for the files in one scope.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Read {
     edits: Vec<Edit>,
     prompts: Vec<(i64, String)>,
-    // Whole reads of the file being looked up.
-    views: Vec<View>,
+    // Where an agent read a file whole.
+    looks: Vec<Look>,
     // The first record's time: when an agent's transcript began, which is
     // when the session started it.
     started: Option<i64>,
+}
+
+// Where in a transcript a line is, to read it again on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Spot {
+    offset: u64,
+    len: usize,
+}
+
+// An agent reading a file whole, and the line in the transcript its output
+// is on: a copy of the file, read again when that file is looked up.
+#[derive(Clone, Debug)]
+struct Look {
+    at: i64,
+    top: PathBuf,
+    rel: PathBuf,
+    spot: Spot,
+    call: String,
+    transcript: usize,
 }
 
 // The file as an agent read it whole: a copy to replay from, for agents
@@ -327,15 +354,8 @@ struct Read {
 struct View {
     at: i64,
     top: PathBuf,
-    rel: PathBuf,
     lines: Arc<Vec<Line>>,
     transcript: usize,
-}
-
-impl Read {
-    fn touches(&self, rel: &Path) -> bool {
-        self.edits.iter().any(|e| e.rel == rel)
-    }
 }
 
 // Transcripts already read, by path, size and modified time, so a second
@@ -351,43 +371,45 @@ struct Cached {
     size: u64,
     modified: SystemTime,
     scope: Scope,
-    // The file whose copies before each edit were kept.
-    focus: Option<PathBuf>,
-    read: Arc<Read>,
+    // Where the next read starts, and the reader to go on with.
+    offset: u64,
+    reader: Reader,
 }
 
 impl Cache {
-    // How many transcripts were read from disk, not taken from the cache.
+    // How many transcripts were read from disk, wholly or the part written
+    // since, not taken from the cache.
     pub fn misses(&self) -> usize {
         self.misses.load(Ordering::Relaxed)
     }
 
-    fn read(&self, t: &Transcript, scope: &Scope, focus: Option<&Path>) -> Option<Arc<Read>> {
+    fn read(&self, t: &Transcript, scope: &Scope) -> Option<Arc<Read>> {
         let meta = fs::metadata(&t.path).ok()?;
         let (size, modified) = (meta.len(), meta.modified().ok()?);
-        {
-            let reads = self.reads.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(c) = reads.get(&t.path)
-                && c.size == size
-                && c.modified == modified
-                && &c.scope == scope
-                && focus.is_none_or(|f| c.focus.as_deref() == Some(f) || !c.read.touches(f))
-            {
-                return Some(c.read.clone());
+        let earlier = {
+            let mut reads = self.reads.lock().unwrap_or_else(PoisonError::into_inner);
+            match reads.get(&t.path) {
+                Some(c) if c.size == size && c.modified == modified && &c.scope == scope => {
+                    return Some(c.reader.read());
+                }
+                // Grown since: go on from where the last read stopped.
+                Some(c) if size >= c.offset && &c.scope == scope => reads.remove(&t.path),
+                _ => None,
             }
-        }
+        };
         self.misses.fetch_add(1, Ordering::Relaxed);
-        let read = Arc::new(match t.provider {
-            Provider::Claude => read_claude(&t.path, t.own, scope, focus)?,
-            Provider::Codex => read_codex(&t.path, &t.cwd, scope)?,
-            Provider::Shell => return None,
-        });
+        let (mut reader, from) = match earlier {
+            Some(c) => (c.reader, c.offset),
+            None => (Reader::new(t)?, 0),
+        };
+        let offset = lines_from(&t.path, from, |spot, line| reader.line(spot, line, scope))?;
+        let read = reader.read();
         let cached = Cached {
             size,
             modified,
             scope: scope.clone(),
-            focus: focus.map(Path::to_path_buf),
-            read: read.clone(),
+            offset,
+            reader,
         };
         self.reads
             .lock()
@@ -414,16 +436,13 @@ pub struct Index {
     // Oldest first.
     edits: Vec<Edit>,
     transcripts: Vec<Transcript>,
-    // The file whose copies were kept when the index was built, and the
-    // whole reads of it.
-    focus: Option<PathBuf>,
-    views: Vec<View>,
+    // Where agents read files whole.
+    looks: Vec<Look>,
 }
 
 impl Index {
     // The project `path` is in (a file or a folder in it), with every
-    // account in `roots`. Naming a file keeps what it takes to say where
-    // its lines came from; other files can still be asked about after.
+    // account in `roots`.
     pub fn build(roots: &[Roots], path: &Path, cache: &Cache) -> Index {
         let dir = if path.is_dir() {
             path
@@ -431,10 +450,6 @@ impl Index {
             path.parent().unwrap_or(path)
         };
         let scope = Scope::new(dir);
-        let focus = (!path.is_dir())
-            .then(|| scope.place(path))
-            .flatten()
-            .map(|(_, rel)| rel);
         let found = sessions::near(roots, &scope.folders());
         let mut transcripts = Vec::new();
         for (i, s) in found.iter().enumerate() {
@@ -455,7 +470,7 @@ impl Index {
                 });
             }
         }
-        let reads = read_all(&transcripts, &scope, focus.as_deref(), cache);
+        let reads = read_all(&transcripts, &scope, cache);
         let mut sessions: Vec<Seen> = found
             .into_iter()
             .map(|session| Seen {
@@ -465,7 +480,7 @@ impl Index {
             })
             .collect();
         let mut edits = Vec::new();
-        let mut views = Vec::new();
+        let mut looks = Vec::new();
         for (j, (t, read)) in transcripts.iter().zip(&reads).enumerate() {
             let Some(read) = read else { continue };
             sessions[t.session].transcripts += 1;
@@ -482,23 +497,17 @@ impl Index {
                 e.asked = asked.unwrap_or(e.at);
                 e
             }));
-            views.extend(
-                read.views
-                    .iter()
-                    .filter(|v| focus.as_ref() == Some(&v.rel))
-                    .map(|v| View {
-                        transcript: j,
-                        ..v.clone()
-                    }),
-            );
+            looks.extend(read.looks.iter().map(|l| Look {
+                transcript: j,
+                ..l.clone()
+            }));
         }
         let mut index = Index {
             scope,
             sessions,
             edits,
             transcripts,
-            focus,
-            views,
+            looks,
         };
         index.settle_edits();
         index
@@ -565,7 +574,12 @@ impl Index {
             return Vec::new();
         };
         let mut out: Vec<usize> = Vec::new();
-        for e in self.edits.iter().rev().filter(|e| e.rel == rel) {
+        for e in self
+            .edits
+            .iter()
+            .rev()
+            .filter(|e| e.rel == rel && !e.carried)
+        {
             if !out.contains(&e.session) {
                 out.push(e.session);
             }
@@ -576,7 +590,12 @@ impl Index {
     // The files `session` edited, the latest first.
     pub fn touched(&self, session: usize) -> Vec<Touch> {
         let mut out: Vec<Touch> = Vec::new();
-        for e in self.edits.iter().filter(|e| e.session == session) {
+        // What git brought in is not the session's change.
+        for e in self
+            .edits
+            .iter()
+            .filter(|e| e.session == session && !e.carried)
+        {
             let i = match out.iter().position(|t| t.rel == e.rel) {
                 Some(i) => i,
                 None => {
@@ -606,14 +625,14 @@ impl Index {
     }
 
     // Where each line of `file`, as it is on disk now, came from.
-    pub fn origins(&self, file: &Path, cache: &Cache) -> io::Result<Vec<Origin>> {
+    pub fn origins(&self, file: &Path) -> io::Result<Vec<Origin>> {
         let text = fs::read(file)?;
         let text = String::from_utf8_lossy(&text);
         let current = lines_of(text.lines(), None);
         let Some((top, rel)) = self.scope.place(file) else {
             return Ok(vec![Origin::NONE; current.len()]);
         };
-        let (focused, views) = self.focused(&rel, cache);
+        let (focused, views) = self.focused(&rel);
         let (global, edits): (Vec<usize>, Vec<Edit>) = focused.into_iter().unzip();
         let mut found = origins(&edits, &views, &top, &current);
         for o in &mut found {
@@ -626,41 +645,64 @@ impl Index {
     // copy of the file before it that Claude recorded, and the whole reads
     // of it. The index has those when it was built for this file; otherwise
     // the transcripts that edited it are read again for them.
-    fn focused(&self, rel: &Path, cache: &Cache) -> (Vec<(usize, Edit)>, Vec<View>) {
-        let mine = self.edits.iter().enumerate().filter(|(_, e)| e.rel == rel);
-        if self.focus.as_deref() == Some(rel) {
-            let edits = mine.map(|(i, e)| (i, e.clone())).collect();
-            return (edits, self.views.clone());
-        }
-        let mine: HashMap<(usize, &str), usize> = mine
-            .map(|(i, e)| ((e.transcript, e.call.as_str()), i))
+    fn focused(&self, rel: &Path) -> (Vec<(usize, Edit)>, Vec<View>) {
+        let mut edits: Vec<(usize, Edit)> = self
+            .edits
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.rel == rel)
+            .map(|(i, e)| (i, e.clone()))
             .collect();
-        let wanted: HashSet<usize> = mine.keys().map(|(j, _)| *j).collect();
-        let mut edits = Vec::new();
+        let looks: Vec<&Look> = self.looks.iter().filter(|l| l.rel == rel).collect();
         let mut views = Vec::new();
-        for (j, t) in self.transcripts.iter().enumerate() {
-            if !wanted.contains(&j) {
-                continue;
-            }
-            let Some(read) = cache.read(t, &self.scope, Some(rel)) else {
-                continue;
-            };
-            views.extend(read.views.iter().filter(|v| v.rel == rel).map(|v| View {
-                transcript: j,
-                ..v.clone()
-            }));
-            for e in read.edits.iter().filter(|e| e.rel == rel) {
-                // The same edit as the index knows it, with its prompt.
-                if let Some(&i) = mine.get(&(j, e.call.as_str())) {
-                    let edit = Edit {
-                        before: e.before.clone(),
-                        ..self.edits[i].clone()
-                    };
-                    edits.push((i, edit));
+        let mut wanted: Vec<usize> = edits
+            .iter()
+            .filter(|(_, e)| e.spot.is_some())
+            .map(|(_, e)| e.transcript)
+            .chain(looks.iter().map(|l| l.transcript))
+            .collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        for j in wanted {
+            // Only the lines that hold a copy of this file are read again.
+            let mut spots: Vec<Spot> = edits
+                .iter()
+                .filter(|(_, e)| e.transcript == j)
+                .filter_map(|(_, e)| e.spot)
+                .chain(looks.iter().filter(|l| l.transcript == j).map(|l| l.spot))
+                .collect();
+            spots.sort_by_key(|s| s.offset);
+            spots.dedup();
+            let mut originals: HashMap<u64, String> = HashMap::new();
+            lines_at(&self.transcripts[j].path, &spots, |spot, line| {
+                for look in looks.iter().filter(|l| l.transcript == j && l.spot == spot) {
+                    if let Some(lines) = read_output(line, &look.call) {
+                        views.push(View {
+                            at: look.at,
+                            top: look.top.clone(),
+                            lines: Arc::new(lines),
+                            transcript: j,
+                        });
+                    }
                 }
+                let file = edits
+                    .iter()
+                    .find(|(_, e)| e.transcript == j && e.spot == Some(spot))
+                    .map(|(_, e)| e.file.as_path());
+                if let Some(file) = file
+                    && let Some(original) = original_file(line, file)
+                {
+                    originals.insert(spot.offset, original);
+                }
+            });
+            // In the transcript's order, so each copy that only repeats what
+            // its previous edit left is kept once.
+            let mut after: HashMap<PathBuf, u64> = HashMap::new();
+            for (_, e) in edits.iter_mut().filter(|(_, e)| e.transcript == j) {
+                let original = e.spot.and_then(|s| originals.remove(&s.offset));
+                remember_before(e, original, &mut after);
             }
         }
-        edits.sort_by_key(|(i, _)| *i);
         (edits, views)
     }
 
@@ -715,12 +757,7 @@ fn fold(net: &mut Vec<Hunk>, hunks: &[Hunk]) {
     }
 }
 
-fn read_all(
-    transcripts: &[Transcript],
-    scope: &Scope,
-    focus: Option<&Path>,
-    cache: &Cache,
-) -> Vec<Option<Arc<Read>>> {
+fn read_all(transcripts: &[Transcript], scope: &Scope, cache: &Cache) -> Vec<Option<Arc<Read>>> {
     // The biggest first, so one huge transcript doesn't start last.
     let mut order: Vec<(u64, usize)> = transcripts
         .iter()
@@ -737,7 +774,7 @@ fn read_all(
                 loop {
                     let n = next.fetch_add(1, Ordering::Relaxed);
                     let Some(&(_, i)) = order.get(n) else { break };
-                    let read = cache.read(&transcripts[i], scope, focus);
+                    let read = cache.read(&transcripts[i], scope);
                     out.lock().unwrap_or_else(PoisonError::into_inner)[i] = read;
                 }
             });
@@ -752,6 +789,8 @@ struct ClaudeFind {
     tool_use: Finder<'static>,
     tools: Vec<Finder<'static>>,
     read: Finder<'static>,
+    bash: Finder<'static>,
+    bash_diff: Finder<'static>,
     tool_result: Finder<'static>,
     user: Finder<'static>,
     text: Finder<'static>,
@@ -766,6 +805,8 @@ impl ClaudeFind {
                 .map(|t| Finder::new(format!(r#""name":"{t}""#).as_bytes()).into_owned())
                 .collect(),
             read: Finder::new(br#""name":"Read""#),
+            bash: Finder::new(br#""name":"Bash""#),
+            bash_diff: Finder::new(br#""bashEditDiff""#),
             tool_result: Finder::new(br#""tool_result""#),
             user: Finder::new(br#""type":"user""#),
             text: Finder::new(br#""type":"text""#),
@@ -782,50 +823,140 @@ struct Pending {
     rel: PathBuf,
 }
 
-fn read_claude(path: &Path, own: bool, scope: &Scope, focus: Option<&Path>) -> Option<Read> {
-    let file = File::open(path).ok()?;
+// A transcript read so far, with what its reader still waits for (a tool
+// call's result, say), so that only the lines written since are read the
+// next time. Claude and Codex only ever append to a transcript.
+enum Reader {
+    Claude(Box<ClaudeReader>),
+    Codex(Box<CodexReader>),
+}
+
+impl Reader {
+    fn new(t: &Transcript) -> Option<Reader> {
+        match t.provider {
+            Provider::Claude => Some(Reader::Claude(Box::new(ClaudeReader {
+                own: t.own,
+                find: ClaudeFind::new(),
+                read: Arc::default(),
+                pending: HashMap::new(),
+                commands: VecDeque::new(),
+            }))),
+            Provider::Codex => Some(Reader::Codex(Box::new(CodexReader {
+                cwd: t.cwd.clone(),
+                find: CodexFind::new(),
+                read: Read::default(),
+                pending: HashMap::new(),
+                worked: Vec::new(),
+                ended: HashSet::new(),
+            }))),
+            Provider::Shell => None,
+        }
+    }
+
+    fn line(&mut self, spot: Spot, line: &[u8], scope: &Scope) {
+        match self {
+            Reader::Claude(r) => r.line(spot, line, scope),
+            Reader::Codex(r) => r.line(line, scope),
+        }
+    }
+
+    // What it read so far. Shared with whoever holds it until the reader
+    // goes on, which copies it then.
+    fn read(&self) -> Arc<Read> {
+        match self {
+            Reader::Claude(r) => r.read.clone(),
+            Reader::Codex(r) => Arc::new(r.read()),
+        }
+    }
+}
+
+// Shell commands remembered until their result, which comes right after
+// them.
+const COMMANDS: usize = 64;
+
+// Hands each whole line from byte `from` on to `visit`, and says where the
+// next read starts: after the last line that ended, since a transcript that
+// is being written can end part way through one.
+fn lines_from(path: &Path, from: u64, mut visit: impl FnMut(Spot, &[u8])) -> Option<u64> {
+    let mut file = File::open(path).ok()?;
+    file.seek(SeekFrom::Start(from)).ok()?;
     let mut lines = BufReader::with_capacity(256 * 1024, file);
-    let find = ClaudeFind::new();
-    let mut read = Read::default();
-    let mut pending: HashMap<String, Pending> = HashMap::new();
-    // The hash of the focus file after this transcript's last edit to it,
-    // so the copy before the next one is kept only when it differs.
-    let mut after: HashMap<PathBuf, u64> = HashMap::new();
+    let mut at = from;
     let mut line = Vec::new();
     loop {
         line.clear();
-        match lines.read_until(b'\n', &mut line) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(_) => return None,
+        let n = lines.read_until(b'\n', &mut line).ok()?;
+        // A last line with no newline counts once it is whole JSON.
+        let whole =
+            line.last() == Some(&b'\n') || serde_json::from_slice::<IgnoredAny>(&line).is_ok();
+        if n == 0 || !whole {
+            return Some(at);
         }
-        if read.started.is_none() {
-            read.started = stamp(&line);
-        }
-        if find.tool_use.find(&line).is_some() {
-            let wanted = find.tools.iter().any(|t| t.find(&line).is_some())
-                || (focus.is_some() && find.read.find(&line).is_some());
-            if wanted && scope.mentions(&line) {
-                claude_calls(&line, scope, focus, &mut pending);
-            }
-            continue;
-        }
-        if find.tool_result.find(&line).is_some() {
-            if pending
-                .keys()
-                .any(|id| memmem::find(&line, id.as_bytes()).is_some())
-            {
-                claude_results(&line, focus, &mut pending, &mut after, &mut read);
-            }
-            if find.text.find(&line).is_none() {
-                continue;
-            }
-        }
-        if own && find.user.find(&line).is_some() {
-            claude_prompt(&line, &mut read.prompts);
+        visit(Spot { offset: at, len: n }, &line);
+        at += n as u64;
+    }
+}
+
+// The lines at `spots`, read again on their own, in order.
+fn lines_at(path: &Path, spots: &[Spot], mut visit: impl FnMut(Spot, &[u8])) {
+    let Ok(mut file) = File::open(path) else {
+        return;
+    };
+    let mut line = Vec::new();
+    for &spot in spots {
+        line.resize(spot.len, 0);
+        if file.seek(SeekFrom::Start(spot.offset)).is_ok() && file.read_exact(&mut line).is_ok() {
+            visit(spot, &line);
         }
     }
-    Some(read)
+}
+
+struct ClaudeReader {
+    own: bool,
+    find: ClaudeFind,
+    read: Arc<Read>,
+    pending: HashMap<String, Pending>,
+    // The latest shell commands, and whether each is git's.
+    commands: VecDeque<(String, bool)>,
+}
+
+impl ClaudeReader {
+    fn line(&mut self, spot: Spot, line: &[u8], scope: &Scope) {
+        let find = &self.find;
+        if self.read.started.is_none() {
+            Arc::make_mut(&mut self.read).started = stamp(line);
+        }
+        if find.tool_use.find(line).is_some() {
+            let wanted =
+                find.tools.iter().any(|t| t.find(line).is_some()) || find.read.find(line).is_some();
+            if wanted && scope.mentions(line) {
+                claude_calls(line, scope, &mut self.pending);
+            }
+            if find.bash.find(line).is_some() {
+                bash_calls(line, &mut self.commands);
+            }
+            return;
+        }
+        if find.tool_result.find(line).is_some() {
+            if self
+                .pending
+                .keys()
+                .any(|id| memmem::find(line, id.as_bytes()).is_some())
+            {
+                claude_results(line, spot, &mut self.pending, Arc::make_mut(&mut self.read));
+            }
+            if find.bash_diff.find(line).is_some() && scope.mentions(line) {
+                let edits = &mut Arc::make_mut(&mut self.read).edits;
+                bash_results(line, scope, &mut self.commands, edits);
+            }
+            if find.text.find(line).is_none() {
+                return;
+            }
+        }
+        if self.own && find.user.find(line).is_some() {
+            claude_prompt(line, &mut Arc::make_mut(&mut self.read).prompts);
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -870,12 +1001,7 @@ struct OneEdit {
     replace_all: Option<bool>,
 }
 
-fn claude_calls(
-    line: &[u8],
-    scope: &Scope,
-    focus: Option<&Path>,
-    pending: &mut HashMap<String, Pending>,
-) {
+fn claude_calls(line: &[u8], scope: &Scope, pending: &mut HashMap<String, Pending>) {
     let Ok(call) = serde_json::from_slice::<ClaudeCall>(line) else {
         return;
     };
@@ -906,14 +1032,14 @@ fn claude_calls(
         let Some((top, rel)) = scope.place(&file) else {
             continue;
         };
-        // A read of the whole file being looked up is a copy of it, as the
-        // agent saw it just before its next edit.
+        // A read of a whole file is a copy of it, as the agent saw it just
+        // before its next edit.
         let whole = input.limit.is_none()
             && input
                 .offset
                 .as_ref()
                 .is_none_or(|o| o.as_u64().is_some_and(|o| o <= 1));
-        if reads && (focus != Some(rel.as_path()) || !whole) {
+        if reads && !whole {
             continue;
         }
         pending.insert(
@@ -955,8 +1081,8 @@ struct ResultPart {
 }
 
 // What Claude logs about a finished edit beside its result: the patch it
-// applied, with line numbers, and (in the second form) the whole file
-// before it. Parsed without the file unless it is the one looked up.
+// applied, with line numbers, and (in the second form, read only for the
+// file being looked up) the whole file before it.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Outcome {
@@ -970,9 +1096,6 @@ struct Outcome {
 #[serde(rename_all = "camelCase")]
 struct OutcomeWithFile {
     file_path: Option<String>,
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    structured_patch: Option<Vec<PatchHunk>>,
     original_file: Option<String>,
 }
 
@@ -986,50 +1109,16 @@ struct PatchHunk {
 
 fn claude_results(
     line: &[u8],
-    focus: Option<&Path>,
+    spot: Spot,
     pending: &mut HashMap<String, Pending>,
-    after: &mut HashMap<PathBuf, u64>,
     read: &mut Read,
 ) {
-    // Only the file being looked up needs the copy before each edit, which
-    // is most of the line.
-    let wants_file = focus.is_some_and(|f| {
-        pending.iter().any(|(id, p)| {
-            p.rel == f && p.name != "Read" && memmem::find(line, id.as_bytes()).is_some()
-        })
-    });
-    let parsed = if wants_file {
-        serde_json::from_slice::<ClaudeResult<OutcomeWithFile>>(line)
-            .ok()
-            .map(|r| {
-                let outcome = r.tool_use_result.0.map(|o| {
-                    (
-                        Outcome {
-                            file_path: o.file_path,
-                            kind: o.kind,
-                            structured_patch: o.structured_patch,
-                        },
-                        o.original_file,
-                    )
-                });
-                (r.timestamp, r.message, outcome)
-            })
-    } else {
-        serde_json::from_slice::<ClaudeResult<Outcome>>(line)
-            .ok()
-            .map(|r| {
-                (
-                    r.timestamp,
-                    r.message,
-                    r.tool_use_result.0.map(|o| (o, None)),
-                )
-            })
-    };
-    let Some((timestamp, message, mut outcome)) = parsed else {
+    let Ok(r) = serde_json::from_slice::<ClaudeResult<Outcome>>(line) else {
         return;
     };
-    let at = timestamp.as_deref().and_then(parse_iso_ms).unwrap_or(0);
-    let Some(Blocks(parts)) = message.and_then(|m| m.content) else {
+    let mut outcome = r.tool_use_result.0;
+    let at = r.timestamp.as_deref().and_then(parse_iso_ms).unwrap_or(0);
+    let Some(Blocks(parts)) = r.message.and_then(|m| m.content) else {
         return;
     };
     let results: Vec<ResultPart> = parts
@@ -1046,18 +1135,14 @@ fn claude_results(
             continue;
         }
         if call.name == "Read" {
-            let lines = part
-                .content
-                .and_then(|Texts(texts)| numbered(&texts.concat()));
-            if let Some(lines) = lines {
-                read.views.push(View {
-                    at,
-                    top: call.top,
-                    rel: call.rel,
-                    lines: Arc::new(lines),
-                    transcript: 0,
-                });
-            }
+            read.looks.push(Look {
+                at,
+                top: call.top,
+                rel: call.rel,
+                spot,
+                call: id,
+                transcript: 0,
+            });
             continue;
         }
         // With several results on one line, the outcome is only known to be
@@ -1068,16 +1153,36 @@ fn claude_results(
                     .as_deref()
                     .is_some_and(|p| Path::new(p) == call.file)
         };
-        let mine = if outcome.as_ref().is_some_and(|(o, _)| fits(o)) {
+        let mine = if outcome.as_ref().is_some_and(fits) {
             outcome.take()
         } else {
             None
         };
-        let focused = focus == Some(call.rel.as_path());
-        if let Some(edit) = claude_edit(id, call, at, mine, focused, after) {
+        if let Some(edit) = claude_edit(id, call, at, mine, spot) {
             read.edits.push(edit);
         }
     }
+}
+
+// The whole file before an edit, from the line Claude logged its outcome
+// on, when that outcome is about `file`.
+fn original_file(line: &[u8], file: &Path) -> Option<String> {
+    let r = serde_json::from_slice::<ClaudeResult<OutcomeWithFile>>(line).ok()?;
+    let o = r.tool_use_result.0?;
+    let same = o.file_path.as_deref().is_none_or(|p| Path::new(p) == file);
+    same.then_some(o.original_file).flatten()
+}
+
+// A whole Read's output, from the line its result is on, as the file's
+// lines.
+fn read_output(line: &[u8], call: &str) -> Option<Vec<Line>> {
+    let r = serde_json::from_slice::<ClaudeResult<IgnoredAny>>(line).ok()?;
+    let Blocks(parts) = r.message?.content?;
+    let part = parts
+        .into_iter()
+        .find(|p| p.tool_use_id.as_deref() == Some(call))?;
+    let Texts(texts) = part.content?;
+    numbered(&texts.concat())
 }
 
 // A record's own time, found without parsing it: Claude writes it compact,
@@ -1114,10 +1219,11 @@ fn claude_edit(
     call: String,
     p: Pending,
     at: i64,
-    outcome: Option<(Outcome, Option<String>)>,
-    focused: bool,
-    after: &mut HashMap<PathBuf, u64>,
+    outcome: Option<Outcome>,
+    spot: Spot,
 ) -> Option<Edit> {
+    // Only an outcome holds the file before the edit.
+    let spot = outcome.as_ref().map(|_| spot);
     let make = |change, hunks, fragment| Edit {
         session: 0,
         at,
@@ -1130,8 +1236,11 @@ fn claude_edit(
         call: call.clone(),
         fragment,
         swaps: Vec::new(),
+        shell: false,
+        carried: false,
         transcript: 0,
         asked: at,
+        spot,
         before: None,
     };
     let swap = |old: &Option<String>, new: &Option<String>, all: Option<bool>| Swap {
@@ -1139,13 +1248,9 @@ fn claude_edit(
         new: new.clone().unwrap_or_default(),
         all: all.unwrap_or(false),
     };
-    let (outcome, original) = match outcome {
-        Some((o, original)) => (Some(o), original),
-        None => (None, None),
-    };
     let patch = outcome.as_ref().and_then(|o| o.structured_patch.as_ref());
     let created = outcome.as_ref().and_then(|o| o.kind.as_deref()) == Some("create");
-    let mut edit = match (p.name.as_str(), patch) {
+    let edit = match (p.name.as_str(), patch) {
         ("Write", _) if created || patch.is_none_or(Vec::is_empty) => {
             let content = p.input.content.as_deref()?;
             make(Change::Whole, vec![whole(content)], false)
@@ -1190,15 +1295,12 @@ fn claude_edit(
             }
         }
     };
-    if focused {
-        remember_before(&mut edit, original, after);
-    }
     Some(edit)
 }
 
-// The copy of the file before a focus edit: its hash, and its lines unless
-// they are what this transcript's previous edit left, which replaying works
-// out without keeping them twice.
+// The copy of the file before an edit to the file looked up: its hash, and
+// its lines unless they are what this transcript's previous edit left,
+// which replaying works out without keeping them twice.
 fn remember_before(edit: &mut Edit, original: Option<String>, after: &mut HashMap<PathBuf, u64>) {
     match (edit.change, original) {
         (Change::Whole, _) => {
@@ -1264,6 +1366,164 @@ fn claude_prompt(line: &[u8], prompts: &mut Vec<(i64, String)>) {
     }
 }
 
+// Shell commands, by call, and whether each runs git to bring in other
+// work.
+fn bash_calls(line: &[u8], commands: &mut VecDeque<(String, bool)>) {
+    let Ok(call) = serde_json::from_slice::<ClaudeCall>(line) else {
+        return;
+    };
+    let Some(Blocks(parts)) = call.message.and_then(|m| m.content) else {
+        return;
+    };
+    for part in parts {
+        if let (Some("tool_use"), Some("Bash"), Some(id), Some(input)) = (
+            part.kind.as_deref(),
+            part.name.as_deref(),
+            part.id,
+            part.input,
+        ) {
+            let command = input.get("command").and_then(Value::as_str).unwrap_or("");
+            commands.push_back((id, carries(command)));
+            if commands.len() > COMMANDS {
+                commands.pop_front();
+            }
+        }
+    }
+}
+
+// `git merge`, `git checkout` and the like change files with lines someone
+// else wrote.
+fn carries(command: &str) -> bool {
+    const BRINGS: [&str; 12] = [
+        "merge",
+        "cherry-pick",
+        "rebase",
+        "pull",
+        "checkout",
+        "switch",
+        "restore",
+        "reset",
+        "stash",
+        "am",
+        "apply",
+        "revert",
+    ];
+    let words: Vec<&str> = command
+        .split(|c: char| c.is_whitespace() || ";&|()".contains(c))
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.iter().enumerate().any(|(i, w)| {
+        if *w != "git" && !w.ends_with("/git") {
+            return false;
+        }
+        let mut rest = words[i + 1..].iter();
+        while let Some(next) = rest.next() {
+            match *next {
+                // These take a value.
+                "-C" | "-c" | "--git-dir" | "--work-tree" => {
+                    rest.next();
+                }
+                option if option.starts_with('-') => {}
+                sub => return BRINGS.contains(&sub),
+            }
+        }
+        false
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BashOutcome {
+    bash_edit_diff: Option<BashDiff>,
+}
+
+#[derive(Deserialize)]
+struct BashDiff {
+    #[serde(default)]
+    files: Vec<BashFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BashFile {
+    file_path: Option<String>,
+    #[serde(default)]
+    hunks: Vec<PatchHunk>,
+    #[serde(default)]
+    created: bool,
+}
+
+// What a shell command changed, as Claude logs it beside the command's
+// output: each file with its hunks. Kept even when the command failed, since
+// the files changed all the same.
+fn bash_results(
+    line: &[u8],
+    scope: &Scope,
+    commands: &mut VecDeque<(String, bool)>,
+    out: &mut Vec<Edit>,
+) {
+    let Ok(r) = serde_json::from_slice::<ClaudeResult<BashOutcome>>(line) else {
+        return;
+    };
+    let Some(diff) = r.tool_use_result.0.and_then(|o| o.bash_edit_diff) else {
+        return;
+    };
+    let id = r
+        .message
+        .and_then(|m| m.content)
+        .and_then(|Blocks(parts)| parts.into_iter().find_map(|p| p.tool_use_id))
+        .unwrap_or_default();
+    let carried = commands
+        .iter()
+        .position(|(c, _)| *c == id)
+        .and_then(|i| commands.remove(i))
+        .is_some_and(|(_, git)| git);
+    let at = r.timestamp.as_deref().and_then(parse_iso_ms).unwrap_or(0);
+    for (n, f) in diff.files.into_iter().enumerate() {
+        let Some(file) = f.file_path.as_deref().and_then(|p| absolute(p, None)) else {
+            continue;
+        };
+        let Some((top, rel)) = scope.place(&file) else {
+            continue;
+        };
+        let (change, hunks) = if f.created {
+            let inserted = f
+                .hunks
+                .iter()
+                .flat_map(|h| h.lines.iter())
+                .filter_map(|l| l.strip_prefix('+').map(String::from))
+                .collect();
+            let all = Hunk {
+                at: Some(0),
+                inserted,
+                ..Hunk::default()
+            };
+            (Change::Whole, vec![all])
+        } else {
+            (Change::Patch, hunks_from_patch(&f.hunks))
+        };
+        out.push(Edit {
+            session: 0,
+            at,
+            file,
+            top,
+            rel,
+            change,
+            hunks,
+            prompt: None,
+            call: format!("{id}#{n}"),
+            fragment: false,
+            swaps: Vec::new(),
+            shell: true,
+            carried,
+            transcript: 0,
+            asked: at,
+            spot: None,
+            before: None,
+        });
+    }
+}
+
 // --- Codex ---
 
 struct CodexFind {
@@ -1274,59 +1534,60 @@ struct CodexFind {
     output: Finder<'static>,
 }
 
-fn read_codex(path: &Path, cwd: &Path, scope: &Scope) -> Option<Read> {
-    let file = File::open(path).ok()?;
-    let mut lines = BufReader::with_capacity(256 * 1024, file);
-    let find = CodexFind {
-        user: Finder::new(br#""user_message""#),
-        turn: Finder::new(br#""turn_context""#),
-        end: Finder::new(br#""patch_apply_end""#),
-        begin: Finder::new(b"*** Begin Patch"),
-        output: Finder::new(br#"_call_output""#),
-    };
-    let mut read = Read::default();
-    let mut cwd = cwd.to_path_buf();
+impl CodexFind {
+    fn new() -> CodexFind {
+        CodexFind {
+            user: Finder::new(br#""user_message""#),
+            turn: Finder::new(br#""turn_context""#),
+            end: Finder::new(br#""patch_apply_end""#),
+            begin: Finder::new(b"*** Begin Patch"),
+            output: Finder::new(br#"_call_output""#),
+        }
+    }
+}
+
+struct CodexReader {
+    cwd: PathBuf,
+    find: CodexFind,
+    read: Read,
     // Patches sent, by call, until their outcome comes.
-    let mut pending: HashMap<String, Vec<Edit>> = HashMap::new();
+    pending: HashMap<String, Vec<Edit>>,
     // Patches that worked by their output; kept unless a patch_apply_end
     // event, which says exactly what changed, covers the same call.
-    let mut worked: Vec<(String, Vec<Edit>)> = Vec::new();
-    let mut ended: HashSet<String> = HashSet::new();
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        match lines.read_until(b'\n', &mut line) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(_) => return None,
-        }
-        if find.end.find(&line).is_some() {
-            if let Some((call, edits)) = codex_applied(&line, &cwd, scope) {
-                ended.insert(call);
-                read.edits.extend(edits);
+    worked: Vec<(String, Vec<Edit>)>,
+    ended: HashSet<String>,
+}
+
+impl CodexReader {
+    fn line(&mut self, line: &[u8], scope: &Scope) {
+        let find = &self.find;
+        if find.end.find(line).is_some() {
+            if let Some((call, edits)) = codex_applied(line, &self.cwd, scope) {
+                self.ended.insert(call);
+                self.read.edits.extend(edits);
             }
-        } else if find.begin.find(&line).is_some() {
-            if let Some((call, edits)) = codex_call(&line, &cwd, scope) {
-                pending.insert(call, edits);
+        } else if find.begin.find(line).is_some() {
+            if let Some((call, edits)) = codex_call(line, &self.cwd, scope) {
+                self.pending.insert(call, edits);
             }
-        } else if find.output.find(&line).is_some() {
-            if !pending.is_empty()
-                && let Ok(r) = serde_json::from_slice::<CodexLine>(&line)
+        } else if find.output.find(line).is_some() {
+            if !self.pending.is_empty()
+                && let Ok(r) = serde_json::from_slice::<CodexLine>(line)
                 && let Some(call) = r.payload.call_id
-                && let Some(edits) = pending.remove(&call)
+                && let Some(edits) = self.pending.remove(&call)
                 && r.payload.output.as_ref().is_some_and(patch_worked)
             {
-                worked.push((call, edits));
+                self.worked.push((call, edits));
             }
-        } else if find.turn.find(&line).is_some() {
-            if let Ok(r) = serde_json::from_slice::<CodexLine>(&line)
+        } else if find.turn.find(line).is_some() {
+            if let Ok(r) = serde_json::from_slice::<CodexLine>(line)
                 && r.kind == "turn_context"
                 && let Some(dir) = r.payload.cwd
             {
-                cwd = PathBuf::from(dir);
+                self.cwd = PathBuf::from(dir);
             }
-        } else if find.user.find(&line).is_some()
-            && let Ok(r) = serde_json::from_slice::<CodexLine>(&line)
+        } else if find.user.find(line).is_some()
+            && let Ok(r) = serde_json::from_slice::<CodexLine>(line)
             && r.kind == "event_msg"
             && r.payload.kind.as_deref() == Some("user_message")
             && let (Some(at), Some(text)) = (
@@ -1334,16 +1595,20 @@ fn read_codex(path: &Path, cwd: &Path, scope: &Scope) -> Option<Read> {
                 r.payload.message.as_deref().and_then(clip),
             )
         {
-            read.prompts.push((at, text));
+            self.read.prompts.push((at, text));
         }
     }
-    for (call, edits) in worked {
-        if !ended.contains(&call) {
-            read.edits.extend(edits);
+
+    fn read(&self) -> Read {
+        let mut read = self.read.clone();
+        for (call, edits) in &self.worked {
+            if !self.ended.contains(call) {
+                read.edits.extend(edits.iter().cloned());
+            }
         }
+        read.edits.sort_by_key(|e| e.at);
+        read
     }
-    read.edits.sort_by_key(|e| e.at);
-    Some(read)
 }
 
 #[derive(Deserialize)]
@@ -1495,8 +1760,11 @@ fn codex_edit(
         call: call.to_string(),
         fragment: false,
         swaps: Vec::new(),
+        shell: false,
+        carried: false,
         transcript: 0,
         asked: at,
+        spot: None,
         before: None,
     })
 }
@@ -1775,7 +2043,9 @@ enum Step<'a> {
 // Copies of the file kept from earlier replays, at most: enough to find the
 // one a worktree started from, without keeping every step of a long file's
 // history.
-const KNOWN: usize = 512;
+const KNOWN: usize = 256;
+// Copies kept from one checkout's replay, at most, spread over its steps.
+const COPIES: usize = 64;
 // Earlier copies tried for an edit with no copy of its own, newest first.
 const BORROWS: usize = 64;
 
@@ -1816,8 +2086,9 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
     let mut unplaced = Vec::new();
     let mut copies = Vec::new();
     let mut last: Option<i64> = None;
-    for (at, step) in steps {
-        if let (Some(last), Some(s)) = (last, &state) {
+    let every = steps.len().div_ceil(COPIES).max(1);
+    for (n, (at, step)) in steps.iter().enumerate() {
+        if let (Some(last), Some(s), 0) = (last, &state, n % every) {
             copies.push((last, s.clone()));
         }
         last = Some(*at);
@@ -1843,7 +2114,7 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
                     e.hunks
                         .iter()
                         .flat_map(|h| h.inserted.iter().map(String::as_str)),
-                    Some(i),
+                    (!e.carried).then_some(i),
                 );
                 let new = match state.take() {
                     Some(old) => carry(&old, new),
@@ -1890,10 +2161,18 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
                         });
                     }
                 }
-                let mut placed = state.as_mut().is_some_and(|s| apply(s, &e.hunks, Some(i)));
+                // A shell command's lines that only moved or were
+                // reformatted keep who wrote them, and git's are not its.
+                let by = (!e.carried).then_some(i);
+                let old = state.clone().filter(|_| e.shell);
+                let mut placed = state.as_mut().is_some_and(|s| apply(s, &e.hunks, by));
+                if placed && let Some(old) = old {
+                    state = state.map(|s| carry(&old, s));
+                }
                 if !placed
                     && e.before.is_none()
-                    && let Some(copy) = borrow(known, *at, |c| apply(c, &e.hunks, Some(i)))
+                    && !e.carried
+                    && let Some(copy) = borrow(known, *at, |c| apply(c, &e.hunks, by))
                 {
                     state = Some(match state.take() {
                         Some(old) => merge(&old, copy),
@@ -2062,6 +2341,9 @@ fn match_inserted(edits: &[Edit], unplaced: &[usize], current: &[Line], result: 
     let mut parts: Vec<(usize, String)> = Vec::new();
     for &i in unplaced {
         let e = &edits[i];
+        if e.carried {
+            continue;
+        }
         for h in &e.hunks {
             // A line an edit took out and put back is not its own.
             let kept: HashSet<u64> = keys(&h.removed).into_iter().collect();
@@ -2439,9 +2721,9 @@ mod tests {
     }
 
     // Who wrote each line, as (prompt, confidence), with "-" for nobody.
-    fn authors(index: &Index, file: &Path, cache: &Cache) -> Vec<(String, Confidence)> {
+    fn authors(index: &Index, file: &Path) -> Vec<(String, Confidence)> {
         index
-            .origins(file, cache)
+            .origins(file)
             .unwrap()
             .into_iter()
             .map(|o| {
@@ -2508,7 +2790,7 @@ mod tests {
         assert_eq!(index.sessions().len(), 1);
         assert_eq!(index.edits().len(), 3);
         assert_eq!(
-            authors(&index, &file, &cache),
+            authors(&index, &file),
             [
                 row("write main", E),
                 row("rename start", E),
@@ -2516,7 +2798,7 @@ mod tests {
                 row("write main", E),
             ]
         );
-        let spans = index.spans(&index.origins(&file, &cache).unwrap(), Some((2, 4)));
+        let spans = index.spans(&index.origins(&file).unwrap(), Some((2, 4)));
         let ranges: Vec<(usize, usize)> = spans.iter().map(|s| (s.start, s.end)).collect();
         assert_eq!(ranges, [(2, 2), (3, 3), (4, 4)]);
     }
@@ -2552,7 +2834,7 @@ mod tests {
         let cache = Cache::default();
         let index = f.build(&file, &cache);
         assert_eq!(
-            authors(&index, &file, &cache),
+            authors(&index, &file),
             [
                 row("-", U),
                 row("add a handler", L),
@@ -2632,7 +2914,7 @@ mod tests {
         let cache = Cache::default();
         let index = f.build(&file, &cache);
         assert_eq!(
-            authors(&index, &file, &cache),
+            authors(&index, &file),
             [
                 row("rename both", E),
                 row("-", U),
@@ -2647,6 +2929,71 @@ mod tests {
         assert_eq!(numbered("1\tonly\n2\tthis").map(|l| l.len()), Some(2));
         assert!(numbered("5\tfrom the middle").is_none());
         assert!(numbered("no numbers").is_none());
+    }
+
+    #[test]
+    fn shell_commands_that_change_files_count_but_git_brings_others_work() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("list.txt");
+        let v1 = "alpha\nbeta\ngamma\n";
+        let s = f.claude(&app, "cdcd-0001");
+        let bash = |f: &mut Fixture, id: &str, command: &str| {
+            call(f, &app, id, "Bash", json!({"command": command}))
+        };
+        let diff = |f: &mut Fixture, id: &str, lines: &[&str]| {
+            json!({
+                "type": "user",
+                "timestamp": f.tick(),
+                "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": id, "content": "", "is_error": false},
+                ]},
+                "toolUseResult": {"stdout": "", "bashEditDiff": {"files": [{
+                    "filePath": file,
+                    "hunks": [{"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": lines.len(), "lines": lines}],
+                }], "moreFiles": 0}},
+            })
+        };
+        let lines = [
+            prompt(&mut f, &app, "write the list"),
+            call(
+                &mut f,
+                &app,
+                "w1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "w1", created(&file, v1), false),
+            prompt(&mut f, &app, "shout beta with a script"),
+            bash(&mut f, "b1", "python3 fix.py"),
+            diff(
+                &mut f,
+                "b1",
+                &[" alpha", "-beta", "-gamma", "+BETA", "+  gamma"],
+            ),
+            prompt(&mut f, &app, "merge the branch"),
+            bash(&mut f, "b2", "cd app && git -C . merge feature"),
+            diff(&mut f, "b2", &[" alpha", " BETA", "   gamma", "+delta"]),
+        ];
+        append(&s, &lines);
+        fs::write(&file, "alpha\nBETA\n  gamma\ndelta\n").unwrap();
+        let cache = Cache::default();
+        let index = f.build(&file, &cache);
+        assert_eq!(
+            authors(&index, &file),
+            [
+                row("write the list", E),
+                row("shout beta with a script", E),
+                // Only reindented by the script.
+                row("write the list", E),
+                row("-", U),
+            ]
+        );
+        assert_eq!(index.touched(0)[0].edits, 2);
+        assert!(carries("git merge main"));
+        assert!(carries("cd x && /usr/bin/git -c a=b checkout -- f"));
+        assert!(!carries("git status && git diff"));
+        assert!(!carries("cargo fmt"));
     }
 
     #[test]
@@ -2676,7 +3023,7 @@ mod tests {
         let cache = Cache::default();
         let index = f.build(&file, &cache);
         assert!(index.edits().is_empty());
-        assert_eq!(authors(&index, &file, &cache), [row("-", U)]);
+        assert_eq!(authors(&index, &file), [row("-", U)]);
         assert!(index.touchers(&file).is_empty());
     }
 
@@ -2719,7 +3066,7 @@ mod tests {
         let cache = Cache::default();
         let index = f.build(&file, &cache);
         assert_eq!(
-            authors(&index, &file, &cache),
+            authors(&index, &file),
             [
                 row("first writes", E),
                 row("-", U),
@@ -2799,7 +3146,7 @@ mod tests {
         assert_eq!(index.edits().len(), 2);
         assert_eq!(index.sessions()[0].session.provider, Provider::Codex);
         assert_eq!(
-            authors(&index, &file, &cache),
+            authors(&index, &file),
             [
                 row("make the tool", E),
                 row("make the tool", E),
@@ -2838,7 +3185,7 @@ mod tests {
         let cache = Cache::default();
         let index = f.build(&file, &cache);
         assert_eq!(
-            authors(&index, &file, &cache),
+            authors(&index, &file),
             [row("start it", E), row("fix two", E), row("start it", E)]
         );
     }
@@ -2883,7 +3230,7 @@ mod tests {
         assert_eq!(index.sessions()[0].session.id, "eeee-0001");
         assert_eq!(index.sessions()[0].transcripts, 2);
         assert_eq!(
-            authors(&index, &file, &cache),
+            authors(&index, &file),
             [row("have an agent write lib.rs", E)]
         );
     }
@@ -2969,7 +3316,7 @@ mod tests {
             Some((gone.clone(), PathBuf::from("a.rs")))
         );
         assert_eq!(
-            authors(&index, &repo.join("a.rs"), &cache),
+            authors(&index, &repo.join("a.rs")),
             [
                 row("-", U),
                 row("live work", E),
@@ -3006,8 +3353,8 @@ mod tests {
         let index = f.build(&file, &cache);
         assert_eq!(cache.misses(), 2);
         assert_eq!(index.edits().len(), 1);
-        // A file another lookup has not seen is read for its own copies only
-        // from the transcripts that edited it.
+        // A transcript that grew is read again from where the last read
+        // stopped; the one that did not is not read at all.
         let b = app.join("b.txt");
         let lines = [
             call(
@@ -3023,8 +3370,42 @@ mod tests {
         fs::write(&b, "b\n").unwrap();
         let index = f.build(&b, &cache);
         assert_eq!(cache.misses(), 3);
-        assert_eq!(authors(&index, &b, &cache), [row("write a", E)]);
-        assert_eq!(authors(&index, &file, &cache), [row("write a", E)]);
+        assert_eq!(authors(&index, &b), [row("write a", E)]);
+        assert_eq!(authors(&index, &file), [row("write a", E)]);
+
+        // A transcript caught part way through a line: that line waits for
+        // the next read, which reads only what came after the last one.
+        let c = app.join("c.txt");
+        let call = call(
+            &mut f,
+            &app,
+            "t3",
+            "Write",
+            json!({"file_path": c, "content": "c\n"}),
+        );
+        let done = result(&mut f, "t3", created(&c, "c\n"), false).to_string();
+        append(&s, &[call]);
+        let (head, tail) = done.split_at(done.len() / 2);
+        File::options()
+            .append(true)
+            .open(&s)
+            .and_then(|mut file| std::io::Write::write_all(&mut file, head.as_bytes()))
+            .unwrap();
+        fs::write(&c, "c\n").unwrap();
+        let index = f.build(&b, &cache);
+        assert!(index.edits().iter().all(|e| e.call != "t3"));
+        File::options()
+            .append(true)
+            .open(&s)
+            .and_then(|mut file| {
+                std::io::Write::write_all(&mut file, format!("{tail}\n").as_bytes())
+            })
+            .unwrap();
+        let before = cache.misses();
+        let index = f.build(&b, &cache);
+        assert_eq!(cache.misses(), before + 1);
+        assert!(index.edits().iter().any(|e| e.call == "t3"));
+        assert_eq!(authors(&index, &c), [row("write a", E)]);
     }
 
     #[test]

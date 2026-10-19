@@ -121,7 +121,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
     let roots = [Roots::new(&home, &[])];
     let cache = Cache::default();
     let index = Index::build(&roots, &file, &cache);
-    let origins = match index.origins(&file, &cache) {
+    let origins = match index.origins(&file) {
         Ok(origins) => origins,
         Err(err) => {
             eprintln!(
