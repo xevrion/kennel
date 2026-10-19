@@ -12,6 +12,11 @@ pub const FONT_DEFAULT: f32 = 14.;
 pub const FONT_MIN: f32 = 8.;
 pub const FONT_MAX: f32 = 32.;
 
+// The interface size, in percent of the app as designed: the steps the keys
+// and the settings stepper move between.
+pub const INTERFACE_SIZES: [u32; 8] = [80, 90, 100, 110, 120, 130, 140, 150];
+pub const INTERFACE_DEFAULT: u32 = 100;
+
 // kennel's own brand theme. A settings file that names another keeps it.
 pub const THEME_DARK: &str = "kennel";
 pub const THEME_LIGHT: &str = "kennel-light";
@@ -273,6 +278,10 @@ pub struct Prefs {
     pub window_width: f32,
     pub window_height: f32,
     pub font_size: f32,
+    // How big everything is, in percent: the sidebar, dialogs, settings and
+    // text, and the terminal on top of its own font size. A number, like
+    // font_size, so a hand-edited 125.0 still loads.
+    pub interface_size: f32,
     // The mode: follow the desktop, or always dark or light. The file has
     // always called it "theme".
     pub theme: ThemeChoice,
@@ -347,6 +356,7 @@ impl Default for Prefs {
             window_width: 1280.,
             window_height: 800.,
             font_size: FONT_DEFAULT,
+            interface_size: INTERFACE_DEFAULT as f32,
             theme: ThemeChoice::System,
             theme_dark: THEME_DARK.into(),
             theme_light: THEME_LIGHT.into(),
@@ -377,6 +387,37 @@ impl Prefs {
     pub fn font_size(&self) -> f32 {
         self.font_size.round().clamp(FONT_MIN, FONT_MAX)
     }
+
+    // The step nearest what the file says, so a hand-written 117 or 300
+    // still lands on a size the stepper shows.
+    pub fn interface_size(&self) -> u32 {
+        let wanted = self.interface_size;
+        INTERFACE_SIZES
+            .into_iter()
+            .min_by(|a, b| {
+                (*a as f32 - wanted)
+                    .abs()
+                    .total_cmp(&(*b as f32 - wanted).abs())
+            })
+            .unwrap_or(INTERFACE_DEFAULT)
+    }
+
+    // As a factor of the design's sizes, for style::set_scale.
+    pub fn interface_scale(&self) -> f32 {
+        self.interface_size() as f32 / 100.
+    }
+}
+
+// The interface size `by` steps up (or down, when negative) from `size`,
+// staying on the ends.
+pub fn interface_step(size: u32, by: i32) -> u32 {
+    let last = INTERFACE_SIZES.len() - 1;
+    let at = INTERFACE_SIZES
+        .iter()
+        .position(|&s| s >= size)
+        .unwrap_or(last);
+    let to = (at as i32 + by).clamp(0, last as i32);
+    INTERFACE_SIZES[to as usize]
 }
 
 pub fn load(dir: &Path) -> Prefs {
@@ -556,5 +597,36 @@ mod tests {
         assert_eq!(prefs(3.).font_size(), FONT_MIN);
         assert_eq!(prefs(99.).font_size(), FONT_MAX);
         assert_eq!(prefs(15.4).font_size(), 15.);
+    }
+
+    #[test]
+    fn interface_size_loads_old_files_and_lands_on_a_step() {
+        let tmp = tempfile::tempdir().unwrap();
+        // A file from before the setting is the app as designed.
+        fs::write(tmp.path().join(FILE), r#"{"font_size": 16}"#).unwrap();
+        assert_eq!(load(tmp.path()).interface_size(), 100);
+        fs::write(tmp.path().join(FILE), r#"{"interface_size": 125.0}"#).unwrap();
+        let loaded = load(tmp.path());
+        assert_eq!(loaded.font_size, FONT_DEFAULT);
+        assert_eq!(loaded.interface_size(), 120);
+        let prefs = |interface_size| Prefs {
+            interface_size,
+            ..Prefs::default()
+        };
+        assert_eq!(prefs(10.).interface_size(), 80);
+        assert_eq!(prefs(300.).interface_size(), 150);
+        assert_eq!(prefs(140.).interface_scale(), 1.4);
+        let saved = prefs(90.);
+        save(tmp.path(), &saved).unwrap();
+        assert_eq!(load(tmp.path()), saved);
+    }
+
+    #[test]
+    fn interface_steps_stop_at_the_ends() {
+        assert_eq!(interface_step(100, 1), 110);
+        assert_eq!(interface_step(100, -1), 90);
+        assert_eq!(interface_step(150, 1), 150);
+        assert_eq!(interface_step(80, -1), 80);
+        assert_eq!(interface_step(80, 7), 150);
     }
 }

@@ -46,6 +46,13 @@ pub fn hairline() -> Pixels {
     gpui_kit::px(1.)
 }
 
+// GPUI's own sizes in rems, gpui-component's input line height among them,
+// grow with the rest. Set by the window's root view as it renders, before
+// anything in it is laid out.
+pub fn fit_rem(window: &mut Window) {
+    window.set_rem_size(px(16.));
+}
+
 // Spacing, on a 4 px grid with a few 2 px steps for tight spots. Inside a
 // control (icon to label) 6, between sibling controls 8, between a label and
 // its description 2, between groups 16, between sections 24.

@@ -158,6 +158,12 @@ impl Workspace {
                     self.set_font_size(size, cx);
                 }
             }
+            // scale=150: the interface size, in percent.
+            "scale" => {
+                if let Ok(size) = arg.parse() {
+                    self.set_interface_size(size, cx);
+                }
+            }
             // group=NAME:0:2 makes a folder holding the tabs at those places.
             "group" => {
                 let mut parts = arg.split(':');

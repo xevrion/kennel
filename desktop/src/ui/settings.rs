@@ -28,8 +28,8 @@ use crate::assets;
 use crate::keys;
 use crate::platform::{self, System};
 use crate::prefs::{
-    AccentChoice, FONT_MAX, FONT_MIN, OptionAsMeta, Prefs, SleepAfter, THEME_DARK, THEME_LIGHT,
-    ThemeChoice,
+    AccentChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, OptionAsMeta, Prefs, SleepAfter, THEME_DARK,
+    THEME_LIGHT, ThemeChoice,
 };
 
 // The sheet: a nav down the left, the settings scrolling on the right.
@@ -119,6 +119,7 @@ impl Section {
 enum Setting {
     Mode,
     Accent,
+    InterfaceSize,
     FontSize,
     DarkThemes,
     LightThemes,
@@ -140,6 +141,13 @@ enum Setting {
     Editor,
     OptionAsMeta,
     PickUp,
+}
+
+// What a stepper on the page steps.
+#[derive(Clone, Copy)]
+enum Stepper {
+    Interface,
+    Font,
 }
 
 // One line of the page: where it lives, what it says, and the other words
@@ -168,6 +176,13 @@ const ENTRIES: &[Entry] = &[
         label: "accent",
         description: "the active tab, focus and buttons. the theme's own, or one of its colors",
         keywords: "color colour highlight theme",
+    },
+    Entry {
+        setting: Setting::InterfaceSize,
+        section: Section::Appearance,
+        label: "interface size",
+        description: "[{interface-bigger} bigger, ][{interface-smaller} smaller, ][{interface-reset} resets]",
+        keywords: "scale zoom ui size bigger smaller sidebar text dpi",
     },
     Entry {
         setting: Setting::FontSize,
@@ -1275,6 +1290,7 @@ impl Workspace {
         match setting {
             Setting::Mode => mode_control(self.prefs.theme, t, cx),
             Setting::Accent => self.accent_control(window, t, cx),
+            Setting::InterfaceSize => self.interface_control(t, cx),
             Setting::FontSize => self.font_control(t, cx),
             Setting::NewTabsRun => self.programs_control(t, cx),
             Setting::Sidebar => {
@@ -1465,18 +1481,27 @@ impl Workspace {
             .into_any_element()
     }
 
+    // One step of a stepper, and whether it moved: at either end it stops
+    // repeating.
+    fn stepper_step(&mut self, what: Stepper, by: i32, cx: &mut Context<Workspace>) -> bool {
+        match what {
+            Stepper::Font => {
+                let before = self.prefs.font_size();
+                self.set_font_size(before + by as f32, cx);
+                self.prefs.font_size() != before
+            }
+            Stepper::Interface => self.step_interface(by, cx),
+        }
+    }
+
     // A stepper pressed: one step at once, and more while it is held.
-    fn hold_font_step(&mut self, step: f32, cx: &mut Context<Workspace>) {
-        self.set_font_size(self.prefs.font_size() + step, cx);
+    fn hold_step(&mut self, what: Stepper, by: i32, cx: &mut Context<Workspace>) {
+        self.stepper_step(what, by, cx);
         let repeat = cx.spawn(async move |this, cx| {
             let mut wait = REPEAT_AFTER;
             loop {
                 cx.background_executor().timer(wait).await;
-                let stepped = this.update(cx, |this, cx| {
-                    let before = this.prefs.font_size();
-                    this.set_font_size(before + step, cx);
-                    this.prefs.font_size() != before
-                });
+                let stepped = this.update(cx, |this, cx| this.stepper_step(what, by, cx));
                 if !matches!(stepped, Ok(true)) {
                     break;
                 }
@@ -1489,34 +1514,59 @@ impl Workspace {
     }
 
     // Let go, on the stepper or anywhere else: no more steps.
-    fn release_font_step(&mut self) {
+    fn release_step(&mut self) {
         if let Some(Overlay::Settings(page)) = &mut self.overlay {
             page.repeat = None;
         }
     }
 
-    // The terminal font a step at a time, in one well like a segmented
-    // control; the keys do the same from anywhere. A stepper steps as it is
-    // pressed and keeps stepping while held.
+    // The terminal font a step at a time; the keys do the same from
+    // anywhere.
     fn font_control(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let size = self.prefs.font_size();
-        let stepper = |id: &'static str, path: SharedString, step: f32, enabled: bool| {
+        let ends = (size > FONT_MIN, size < FONT_MAX);
+        self.stepper(Stepper::Font, format!("{size} px"), ends, t, cx)
+    }
+
+    // The whole interface a step at a time, like the font.
+    fn interface_control(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let size = self.prefs.interface_size();
+        let ends = (
+            size > INTERFACE_SIZES[0],
+            size < INTERFACE_SIZES[INTERFACE_SIZES.len() - 1],
+        );
+        self.stepper(Stepper::Interface, format!("{size}%"), ends, t, cx)
+    }
+
+    // Minus, the value and plus in one well like a segmented control,
+    // `ends` saying whether each way has a step left. A button steps as it
+    // is pressed and keeps stepping while held.
+    fn stepper(
+        &self,
+        what: Stepper,
+        value: String,
+        (smaller, bigger): (bool, bool),
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let button = |id: (&'static str, usize), path: SharedString, by: i32, enabled: bool| {
             step_button(id, path, enabled, t)
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| this.hold_font_step(step, cx)),
+                    cx.listener(move |this, _, _, cx| this.hold_step(what, by, cx)),
                 )
                 .on_mouse_up(
                     MouseButton::Left,
-                    cx.listener(|this, _, _, _| this.release_font_step()),
+                    cx.listener(|this, _, _, _| this.release_step()),
                 )
                 .on_mouse_up_out(
                     MouseButton::Left,
-                    cx.listener(|this, _, _, _| this.release_font_step()),
+                    cx.listener(|this, _, _, _| this.release_step()),
                 )
         };
-        let smaller = stepper("font-smaller", assets::MINUS.into(), -1., size > FONT_MIN);
-        let bigger = stepper("font-bigger", IconName::Plus.path(), 1., size < FONT_MAX);
+        let id = what as usize;
+        let smaller = button(("step-smaller", id), assets::MINUS.into(), -1, smaller);
+        let bigger = button(("step-bigger", id), IconName::Plus.path(), 1, bigger);
         div()
             .flex()
             .flex_none()
@@ -1535,7 +1585,7 @@ impl Workspace {
                     .justify_center()
                     .typ(Type::Mono)
                     .text_color(t.text_primary)
-                    .child(format!("{size} px")),
+                    .child(value),
             )
             .child(bigger)
             .into_any_element()

@@ -37,7 +37,8 @@ impl Locked {
 }
 
 impl Render for Locked {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Locked>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Locked>) -> impl IntoElement {
+        super::style::fit_rem(window);
         let t = theme::tokens(cx).clone();
         div()
             .key_context("Locked")

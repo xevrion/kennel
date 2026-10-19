@@ -317,10 +317,17 @@ fn push(t: &Tokens, cx: &mut App) {
         theme.scrollbar = transparent_black();
         theme.scrollbar_thumb = t.scrollbar_thumb;
         theme.scrollbar_thumb_hover = t.scrollbar_thumb_hover;
+        theme.mono_font_family = mono().into();
+    });
+    push_sizes(cx);
+}
+
+// gpui-component's sizes, at the interface size: again whenever it changes.
+pub fn push_sizes(cx: &mut App) {
+    Theme::update(cx, |theme| {
         theme.radius = px(6.);
         theme.radius_lg = px(12.);
         theme.font_size = px(13.);
-        theme.mono_font_family = mono().into();
         theme.mono_font_size = px(12.);
     });
 }

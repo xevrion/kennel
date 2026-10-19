@@ -751,6 +751,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
+        super::style::fit_rem(window);
         self.update_title(window);
         self.sidebar.forget_finished_drag(cx);
         // A drag cancelled or let go outside the list folds what it opened.
@@ -962,6 +963,9 @@ impl Workspace {
             .on_action(cx.listener(Self::zoom_in))
             .on_action(cx.listener(Self::zoom_out))
             .on_action(cx.listener(Self::zoom_reset))
+            .on_action(cx.listener(Self::interface_bigger))
+            .on_action(cx.listener(Self::interface_smaller))
+            .on_action(cx.listener(Self::interface_reset))
             .on_action(cx.listener(Self::show_usage))
             .on_action(cx.listener(Self::queue_message))
             .on_action(cx.listener(Self::look_at_images))

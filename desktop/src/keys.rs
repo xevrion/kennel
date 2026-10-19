@@ -18,11 +18,12 @@ use std::time::SystemTime;
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, Unbind};
 
 use crate::actions::{
-    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, ENV, FocusTask, Help, HideSleeping, LIBRARY,
-    MoveTabDown, MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab,
-    OpenLibrary, OpenSession, PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab,
-    RetryTab, SelectTab, Settings, ShowInbox, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder,
-    ToggleSidebar, ToggleWorktree, WakeTab, ZoomIn, ZoomOut, ZoomReset,
+    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, ENV, FocusTask, Help, HideSleeping,
+    InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, MoveTabDown, MoveTabUp, NEW_TAB,
+    NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab, OpenLibrary, OpenSession, PrevTab,
+    QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings,
+    ShowInbox, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder, ToggleSidebar, ToggleWorktree,
+    WakeTab, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::{self, System};
@@ -209,6 +210,18 @@ pub const ENTRIES: &[Entry] = &[
         binds: &[(CONTEXT, &ZoomReset)],
     },
     Entry {
+        id: "interface-bigger",
+        binds: &[(CONTEXT, &InterfaceBigger)],
+    },
+    Entry {
+        id: "interface-smaller",
+        binds: &[(CONTEXT, &InterfaceSmaller)],
+    },
+    Entry {
+        id: "interface-reset",
+        binds: &[(CONTEXT, &InterfaceReset)],
+    },
+    Entry {
         id: "copy",
         binds: &[(KEY_CONTEXT, &CopySelection)],
     },
@@ -327,6 +340,12 @@ const LINUX: Table = &[
     ("zoom-in", &["ctrl+=", "ctrl++", "ctrl+shift+="]),
     ("zoom-out", &["ctrl+-"]),
     ("zoom-reset", &["ctrl+0"]),
+    // The whole interface: the same keys on alt, kennel's own modifier, so
+    // ctrl stays the terminal font's. Claude, codex and the shells' line
+    // editors leave alt with these keys alone.
+    ("interface-bigger", &["alt+=", "alt++", "alt+shift+="]),
+    ("interface-smaller", &["alt+-"]),
+    ("interface-reset", &["alt+0"]),
     // Never ctrl+v: claude reads it itself to paste images.
     ("copy", &["ctrl+shift+c"]),
     ("paste", &["ctrl+shift+v", "shift+insert"]),
@@ -401,6 +420,10 @@ const MAC: Table = &[
     ("zoom-in", &["cmd+=", "cmd++"]),
     ("zoom-out", &["cmd+-"]),
     ("zoom-reset", &["cmd+0"]),
+    // Not alt+cmd, which the system's own zoom takes when it is on.
+    ("interface-bigger", &["ctrl+cmd+=", "ctrl+cmd++"]),
+    ("interface-smaller", &["ctrl+cmd+-"]),
+    ("interface-reset", &["ctrl+cmd+0"]),
     // ctrl+v still reaches claude for pasting images.
     ("copy", &["cmd+c"]),
     ("paste", &["cmd+v"]),
@@ -1166,6 +1189,11 @@ mod tests {
             "Kennel ctrl-shift-= kennel::ZoomIn",
             "Kennel ctrl-- kennel::ZoomOut",
             "Kennel ctrl-0 kennel::ZoomReset",
+            "Kennel alt-= kennel::InterfaceBigger",
+            "Kennel alt-+ kennel::InterfaceBigger",
+            "Kennel alt-shift-= kennel::InterfaceBigger",
+            "Kennel alt-- kennel::InterfaceSmaller",
+            "Kennel alt-0 kennel::InterfaceReset",
             "Kennel alt-i kennel::ShowInbox",
             "Kennel alt-shift-e kennel::NoteTab",
             "Kennel alt-a kennel::QueueMessage",

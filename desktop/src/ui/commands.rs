@@ -8,10 +8,11 @@ use super::settings::Section;
 use super::switcher::Switcher;
 use super::tab_row::Renaming;
 use super::workspace::{Overlay, Workspace};
+use super::{style, theme};
 use crate::actions::*;
 use crate::app::Confirm;
 use crate::keys;
-use crate::prefs::{FONT_DEFAULT, FONT_MAX, FONT_MIN};
+use crate::prefs::{self, FONT_DEFAULT, FONT_MAX, FONT_MIN, INTERFACE_DEFAULT};
 
 // Rows moved by pageup and pagedown in the palette.
 const PAGE: isize = 10;
@@ -180,6 +181,59 @@ impl Workspace {
         self.save_prefs();
         self.toast(format!("terminal font {size} px"), false, cx);
         cx.notify();
+    }
+
+    pub(super) fn interface_bigger(
+        &mut self,
+        _: &InterfaceBigger,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.step_interface(1, cx);
+    }
+
+    pub(super) fn interface_smaller(
+        &mut self,
+        _: &InterfaceSmaller,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.step_interface(-1, cx);
+    }
+
+    pub(super) fn interface_reset(
+        &mut self,
+        _: &InterfaceReset,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.set_interface_size(INTERFACE_DEFAULT, cx);
+    }
+
+    // Whether it moved: the stepper stops repeating at either end.
+    pub(super) fn step_interface(&mut self, by: i32, cx: &mut Context<Workspace>) -> bool {
+        let before = self.prefs.interface_size();
+        self.set_interface_size(prefs::interface_step(before, by), cx);
+        self.prefs.interface_size() != before
+    }
+
+    // The whole app shares one scale (style::set_scale). The terminals'
+    // fonts are sized through it too, so they are set again, which also
+    // fits their grids to the new cell size.
+    pub(super) fn set_interface_size(&mut self, size: u32, cx: &mut Context<Workspace>) {
+        if size == self.prefs.interface_size() {
+            return;
+        }
+        self.prefs.interface_size = size as f32;
+        style::set_scale(self.prefs.interface_scale());
+        theme::push_sizes(cx);
+        let font = self.font_size();
+        for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
+            view.update(cx, |view, cx| view.set_font_size(font, cx));
+        }
+        self.save_prefs();
+        self.toast(format!("interface size {size}%"), false, cx);
+        cx.refresh_windows();
     }
 
     pub(super) fn reopen_tab(
