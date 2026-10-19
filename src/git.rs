@@ -487,8 +487,8 @@ mod tests {
         assert_eq!(head(&path), Some(Head::Branch("fix/login".into())));
         assert_eq!(Checkout::find(&path).unwrap().main(), repo);
         let listed = |dir: &Path| Checkout::find(dir).unwrap().worktrees();
-        assert_eq!(listed(&repo), [path.clone()]);
-        assert_eq!(listed(&path), [path.clone()]);
+        assert_eq!(listed(&repo), std::slice::from_ref(&path));
+        assert_eq!(listed(&path), std::slice::from_ref(&path));
 
         let again = add_worktree(&repo, "fix/login", &tmp.path().join("other")).unwrap_err();
         assert!(again.contains("already exists"), "{again}");

@@ -133,8 +133,20 @@ pub struct Edit {
     // From a substring edit with no patch of its own: its first and last
     // lines may be parts of lines.
     pub fragment: bool,
+    // The text it swapped, as the agent sent it, for replaying a fragment
+    // exactly on a known copy of the file.
+    swaps: Vec<Swap>,
     transcript: usize,
+    // The time its prompt is looked up by.
+    asked: i64,
     before: Option<Before>,
+}
+
+#[derive(Clone, Debug)]
+struct Swap {
+    old: String,
+    new: String,
+    all: bool,
 }
 
 // The file just before an edit, as Claude recorded it: its hash always, and
@@ -302,6 +314,22 @@ fn json_text(path: &Path) -> Vec<u8> {
 struct Read {
     edits: Vec<Edit>,
     prompts: Vec<(i64, String)>,
+    // Whole reads of the file being looked up.
+    views: Vec<View>,
+    // The first record's time: when an agent's transcript began, which is
+    // when the session started it.
+    started: Option<i64>,
+}
+
+// The file as an agent read it whole: a copy to replay from, for agents
+// whose transcripts log no copy with their edits.
+#[derive(Clone, Debug)]
+struct View {
+    at: i64,
+    top: PathBuf,
+    rel: PathBuf,
+    lines: Arc<Vec<Line>>,
+    transcript: usize,
 }
 
 impl Read {
@@ -386,8 +414,10 @@ pub struct Index {
     // Oldest first.
     edits: Vec<Edit>,
     transcripts: Vec<Transcript>,
-    // The file whose copies were kept when the index was built.
+    // The file whose copies were kept when the index was built, and the
+    // whole reads of it.
     focus: Option<PathBuf>,
+    views: Vec<View>,
 }
 
 impl Index {
@@ -435,17 +465,32 @@ impl Index {
             })
             .collect();
         let mut edits = Vec::new();
+        let mut views = Vec::new();
         for (j, (t, read)) in transcripts.iter().zip(&reads).enumerate() {
             let Some(read) = read else { continue };
             sessions[t.session].transcripts += 1;
             if t.own {
                 sessions[t.session].prompts = read.prompts.clone();
             }
+            // An agent's edits go down to what you asked before the
+            // session started the agent, not to what you said while it
+            // worked.
+            let asked = (!t.own).then_some(read.started).flatten();
             edits.extend(read.edits.iter().cloned().map(|mut e| {
                 e.session = t.session;
                 e.transcript = j;
+                e.asked = asked.unwrap_or(e.at);
                 e
             }));
+            views.extend(
+                read.views
+                    .iter()
+                    .filter(|v| focus.as_ref() == Some(&v.rel))
+                    .map(|v| View {
+                        transcript: j,
+                        ..v.clone()
+                    }),
+            );
         }
         let mut index = Index {
             scope,
@@ -453,6 +498,7 @@ impl Index {
             edits,
             transcripts,
             focus,
+            views,
         };
         index.settle_edits();
         index
@@ -487,7 +533,7 @@ impl Index {
         self.edits.sort_by_key(|e| e.at);
         for e in &mut self.edits {
             let prompts = &sessions[e.session].prompts;
-            let n = prompts.partition_point(|(at, _)| *at <= e.at);
+            let n = prompts.partition_point(|(at, _)| *at <= e.asked);
             e.prompt = n.checked_sub(1);
         }
     }
@@ -567,9 +613,9 @@ impl Index {
         let Some((top, rel)) = self.scope.place(file) else {
             return Ok(vec![Origin::NONE; current.len()]);
         };
-        let (global, edits): (Vec<usize>, Vec<Edit>) =
-            self.focused(&rel, cache).into_iter().unzip();
-        let mut found = origins(&edits, &top, &current);
+        let (focused, views) = self.focused(&rel, cache);
+        let (global, edits): (Vec<usize>, Vec<Edit>) = focused.into_iter().unzip();
+        let mut found = origins(&edits, &views, &top, &current);
         for o in &mut found {
             o.edit = o.edit.map(|i| global[i]);
         }
@@ -577,19 +623,21 @@ impl Index {
     }
 
     // The edits to `rel`, oldest first, by their index here, each with the
-    // copy of the file before it that Claude recorded. The index has those
-    // when it was built for this file; otherwise the transcripts that
-    // edited it are read again for them.
-    fn focused(&self, rel: &Path, cache: &Cache) -> Vec<(usize, Edit)> {
+    // copy of the file before it that Claude recorded, and the whole reads
+    // of it. The index has those when it was built for this file; otherwise
+    // the transcripts that edited it are read again for them.
+    fn focused(&self, rel: &Path, cache: &Cache) -> (Vec<(usize, Edit)>, Vec<View>) {
         let mine = self.edits.iter().enumerate().filter(|(_, e)| e.rel == rel);
         if self.focus.as_deref() == Some(rel) {
-            return mine.map(|(i, e)| (i, e.clone())).collect();
+            let edits = mine.map(|(i, e)| (i, e.clone())).collect();
+            return (edits, self.views.clone());
         }
         let mine: HashMap<(usize, &str), usize> = mine
             .map(|(i, e)| ((e.transcript, e.call.as_str()), i))
             .collect();
         let wanted: HashSet<usize> = mine.keys().map(|(j, _)| *j).collect();
         let mut edits = Vec::new();
+        let mut views = Vec::new();
         for (j, t) in self.transcripts.iter().enumerate() {
             if !wanted.contains(&j) {
                 continue;
@@ -597,6 +645,10 @@ impl Index {
             let Some(read) = cache.read(t, &self.scope, Some(rel)) else {
                 continue;
             };
+            views.extend(read.views.iter().filter(|v| v.rel == rel).map(|v| View {
+                transcript: j,
+                ..v.clone()
+            }));
             for e in read.edits.iter().filter(|e| e.rel == rel) {
                 // The same edit as the index knows it, with its prompt.
                 if let Some(&i) = mine.get(&(j, e.call.as_str())) {
@@ -609,7 +661,7 @@ impl Index {
             }
         }
         edits.sort_by_key(|(i, _)| *i);
-        edits
+        (edits, views)
     }
 
     // `origins` grouped into spans of lines, within `lines` (from 1) when
@@ -699,6 +751,7 @@ fn read_all(
 struct ClaudeFind {
     tool_use: Finder<'static>,
     tools: Vec<Finder<'static>>,
+    read: Finder<'static>,
     tool_result: Finder<'static>,
     user: Finder<'static>,
     text: Finder<'static>,
@@ -712,6 +765,7 @@ impl ClaudeFind {
                 .iter()
                 .map(|t| Finder::new(format!(r#""name":"{t}""#).as_bytes()).into_owned())
                 .collect(),
+            read: Finder::new(br#""name":"Read""#),
             tool_result: Finder::new(br#""tool_result""#),
             user: Finder::new(br#""type":"user""#),
             text: Finder::new(br#""type":"text""#),
@@ -745,9 +799,14 @@ fn read_claude(path: &Path, own: bool, scope: &Scope, focus: Option<&Path>) -> O
             Ok(_) => {}
             Err(_) => return None,
         }
+        if read.started.is_none() {
+            read.started = stamp(&line);
+        }
         if find.tool_use.find(&line).is_some() {
-            if find.tools.iter().any(|t| t.find(&line).is_some()) && scope.mentions(&line) {
-                claude_calls(&line, scope, &mut pending);
+            let wanted = find.tools.iter().any(|t| t.find(&line).is_some())
+                || (focus.is_some() && find.read.find(&line).is_some());
+            if wanted && scope.mentions(&line) {
+                claude_calls(&line, scope, focus, &mut pending);
             }
             continue;
         }
@@ -756,7 +815,7 @@ fn read_claude(path: &Path, own: bool, scope: &Scope, focus: Option<&Path>) -> O
                 .keys()
                 .any(|id| memmem::find(&line, id.as_bytes()).is_some())
             {
-                claude_results(&line, focus, &mut pending, &mut after, &mut read.edits);
+                claude_results(&line, focus, &mut pending, &mut after, &mut read);
             }
             if find.text.find(&line).is_none() {
                 continue;
@@ -795,18 +854,28 @@ struct EditInput {
     notebook_path: Option<String>,
     old_string: Option<String>,
     new_string: Option<String>,
+    replace_all: Option<bool>,
     content: Option<String>,
     new_source: Option<String>,
     edits: Option<Vec<OneEdit>>,
+    // A Read's window.
+    offset: Option<Value>,
+    limit: Option<Value>,
 }
 
 #[derive(Deserialize)]
 struct OneEdit {
     old_string: Option<String>,
     new_string: Option<String>,
+    replace_all: Option<bool>,
 }
 
-fn claude_calls(line: &[u8], scope: &Scope, pending: &mut HashMap<String, Pending>) {
+fn claude_calls(
+    line: &[u8],
+    scope: &Scope,
+    focus: Option<&Path>,
+    pending: &mut HashMap<String, Pending>,
+) {
     let Ok(call) = serde_json::from_slice::<ClaudeCall>(line) else {
         return;
     };
@@ -820,7 +889,8 @@ fn claude_calls(line: &[u8], scope: &Scope, pending: &mut HashMap<String, Pendin
         else {
             continue;
         };
-        if !EDIT_TOOLS.contains(&name.as_str()) {
+        let reads = name == "Read";
+        if !reads && !EDIT_TOOLS.contains(&name.as_str()) {
             continue;
         }
         let Ok(input) = serde_json::from_value::<EditInput>(input) else {
@@ -836,6 +906,16 @@ fn claude_calls(line: &[u8], scope: &Scope, pending: &mut HashMap<String, Pendin
         let Some((top, rel)) = scope.place(&file) else {
             continue;
         };
+        // A read of the whole file being looked up is a copy of it, as the
+        // agent saw it just before its next edit.
+        let whole = input.limit.is_none()
+            && input
+                .offset
+                .as_ref()
+                .is_none_or(|o| o.as_u64().is_some_and(|o| o <= 1));
+        if reads && (focus != Some(rel.as_path()) || !whole) {
+            continue;
+        }
         pending.insert(
             id,
             Pending {
@@ -870,6 +950,8 @@ struct ResultPart {
     tool_use_id: Option<String>,
     #[serde(default)]
     is_error: bool,
+    // What the tool said; for a Read, the file with line numbers.
+    content: Option<Texts>,
 }
 
 // What Claude logs about a finished edit beside its result: the patch it
@@ -907,14 +989,14 @@ fn claude_results(
     focus: Option<&Path>,
     pending: &mut HashMap<String, Pending>,
     after: &mut HashMap<PathBuf, u64>,
-    out: &mut Vec<Edit>,
+    read: &mut Read,
 ) {
     // Only the file being looked up needs the copy before each edit, which
     // is most of the line.
     let wants_file = focus.is_some_and(|f| {
-        pending
-            .iter()
-            .any(|(id, p)| p.rel == f && memmem::find(line, id.as_bytes()).is_some())
+        pending.iter().any(|(id, p)| {
+            p.rel == f && p.name != "Read" && memmem::find(line, id.as_bytes()).is_some()
+        })
     });
     let parsed = if wants_file {
         serde_json::from_slice::<ClaudeResult<OutcomeWithFile>>(line)
@@ -963,6 +1045,21 @@ fn claude_results(
         if part.is_error {
             continue;
         }
+        if call.name == "Read" {
+            let lines = part
+                .content
+                .and_then(|Texts(texts)| numbered(&texts.concat()));
+            if let Some(lines) = lines {
+                read.views.push(View {
+                    at,
+                    top: call.top,
+                    rel: call.rel,
+                    lines: Arc::new(lines),
+                    transcript: 0,
+                });
+            }
+            continue;
+        }
         // With several results on one line, the outcome is only known to be
         // this call's by its file.
         let fits = |o: &Outcome| {
@@ -978,9 +1075,39 @@ fn claude_results(
         };
         let focused = focus == Some(call.rel.as_path());
         if let Some(edit) = claude_edit(id, call, at, mine, focused, after) {
-            out.push(edit);
+            read.edits.push(edit);
         }
     }
+}
+
+// A record's own time, found without parsing it: Claude writes it compact,
+// and one inside a string has its quotes escaped.
+fn stamp(line: &[u8]) -> Option<i64> {
+    const STAMP: &[u8] = br#""timestamp":""#;
+    let at = memmem::find(line, STAMP)? + STAMP.len();
+    let end = memchr::memchr(b'"', &line[at..])?;
+    parse_iso_ms(std::str::from_utf8(&line[at..at + end]).ok()?)
+}
+
+// A Read's output, `1<TAB>first line` and on (or with an arrow, from an
+// older Claude), as the file's lines. None when it was cut at Read's
+// default length, so it may not be the whole file.
+fn numbered(text: &str) -> Option<Vec<Line>> {
+    const READ_LIMIT: usize = 2000;
+    let mut out: Vec<&str> = Vec::new();
+    for line in text.split('\n') {
+        let t = line.trim_start_matches(' ');
+        let digits = t.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 || t[..digits].parse::<usize>().ok() != Some(out.len() + 1) {
+            break;
+        }
+        let rest = &t[digits..];
+        let Some(body) = rest.strip_prefix('\t').or_else(|| rest.strip_prefix('→')) else {
+            break;
+        };
+        out.push(body);
+    }
+    (!out.is_empty() && out.len() < READ_LIMIT).then(|| lines_of(out.into_iter(), None))
 }
 
 fn claude_edit(
@@ -1002,8 +1129,15 @@ fn claude_edit(
         prompt: None,
         call: call.clone(),
         fragment,
+        swaps: Vec::new(),
         transcript: 0,
+        asked: at,
         before: None,
+    };
+    let swap = |old: &Option<String>, new: &Option<String>, all: Option<bool>| Swap {
+        old: old.clone().unwrap_or_default(),
+        new: new.clone().unwrap_or_default(),
+        all: all.unwrap_or(false),
     };
     let (outcome, original) = match outcome {
         Some((o, original)) => (Some(o), original),
@@ -1034,12 +1168,26 @@ fn claude_edit(
                     )
                 })
                 .collect();
-            make(Change::Patch, hunks, true)
+            let swaps = p
+                .input
+                .edits
+                .iter()
+                .flatten()
+                .map(|e| swap(&e.old_string, &e.new_string, e.replace_all))
+                .collect();
+            Edit {
+                swaps,
+                ..make(Change::Patch, hunks, true)
+            }
         }
         (_, None) => {
             let old = p.input.old_string.as_deref().unwrap_or("");
             let new = p.input.new_string.as_deref()?;
-            make(Change::Patch, vec![fragment(old, new)], true)
+            let i = &p.input;
+            Edit {
+                swaps: vec![swap(&i.old_string, &i.new_string, i.replace_all)],
+                ..make(Change::Patch, vec![fragment(old, new)], true)
+            }
         }
     };
     if focused {
@@ -1166,7 +1314,7 @@ fn read_codex(path: &Path, cwd: &Path, scope: &Scope) -> Option<Read> {
                 && let Ok(r) = serde_json::from_slice::<CodexLine>(&line)
                 && let Some(call) = r.payload.call_id
                 && let Some(edits) = pending.remove(&call)
-                && r.payload.output.as_ref().is_some_and(|o| patch_worked(o))
+                && r.payload.output.as_ref().is_some_and(patch_worked)
             {
                 worked.push((call, edits));
             }
@@ -1346,7 +1494,9 @@ fn codex_edit(
         prompt: None,
         call: call.to_string(),
         fragment: false,
+        swaps: Vec::new(),
         transcript: 0,
+        asked: at,
         before: None,
     })
 }
@@ -1538,7 +1688,7 @@ fn fragment(old: &str, new: &str) -> Hunk {
 
 // --- Where each line came from ---
 
-fn origins(edits: &[Edit], top: &Path, current: &[Line]) -> Vec<Origin> {
+fn origins(edits: &[Edit], views: &[View], top: &Path, current: &[Line]) -> Vec<Origin> {
     let mut result = vec![Origin::NONE; current.len()];
     // Each checkout's edits replay on their own: worktrees hold different
     // copies of the file until they are merged. This checkout's first.
@@ -1552,10 +1702,35 @@ fn origins(edits: &[Edit], top: &Path, current: &[Line]) -> Vec<Origin> {
     let mut unplaced: Vec<usize> = Vec::new();
     // Lines this checkout's own replay explains, which nothing replaces.
     let mut settled = vec![false; current.len()];
-    for t in tops {
+    let mut groups: Vec<(&Path, Vec<(i64, Step)>)> = tops
+        .into_iter()
+        .map(|t| {
+            let mut steps: Vec<(i64, Step)> = (0..edits.len())
+                .filter(|&i| edits[i].top == t)
+                .map(|i| (edits[i].at, Step::Edit(i)))
+                .chain(
+                    views
+                        .iter()
+                        .filter(|v| v.top == t)
+                        .map(|v| (v.at, Step::View(v))),
+                )
+                .collect();
+            steps.sort_by_key(|(at, _)| *at);
+            (t, steps)
+        })
+        .collect();
+    // This checkout first, then the others in the order they started: a
+    // worktree starts as a copy of the clone, so one whose transcripts hold
+    // no copy of the file starts from the newest copy replayed before it
+    // that its first edit fits.
+    groups.sort_by_key(|(t, steps)| (*t != top, steps.first().map(|s| s.0)));
+    let mut known: Vec<(i64, Vec<Line>)> = Vec::new();
+    for (t, steps) in groups {
         let own = t == top;
-        let order: Vec<usize> = (0..edits.len()).filter(|&i| edits[i].top == t).collect();
-        let replayed = replay(edits, &order);
+        let replayed = replay(edits, &steps, &known);
+        known.extend(replayed.copies);
+        known.sort_by_key(|(at, _)| *at);
+        thin(&mut known);
         unplaced.extend(replayed.unplaced);
         let Some(state) = replayed.state else {
             continue;
@@ -1588,15 +1763,78 @@ fn origins(edits: &[Edit], top: &Path, current: &[Line]) -> Vec<Origin> {
 struct Replayed {
     state: Option<Vec<Line>>,
     unplaced: Vec<usize>,
+    // The file after each step, with when.
+    copies: Vec<(i64, Vec<Line>)>,
 }
 
-fn replay(edits: &[Edit], order: &[usize]) -> Replayed {
+enum Step<'a> {
+    Edit(usize),
+    View(&'a View),
+}
+
+// Copies of the file kept from earlier replays, at most: enough to find the
+// one a worktree started from, without keeping every step of a long file's
+// history.
+const KNOWN: usize = 512;
+// Earlier copies tried for an edit with no copy of its own, newest first.
+const BORROWS: usize = 64;
+
+// Every other copy goes, oldest first, once there are too many.
+fn thin(known: &mut Vec<(i64, Vec<Line>)>) {
+    while known.len() > KNOWN {
+        let mut n = 0;
+        known.retain(|_| {
+            n += 1;
+            n % 2 == 0
+        });
+    }
+}
+
+// The newest copy from before `at` that `fits` changes as the edit asks,
+// changed.
+fn borrow(
+    known: &[(i64, Vec<Line>)],
+    at: i64,
+    fits: impl Fn(&mut Vec<Line>) -> bool,
+) -> Option<Vec<Line>> {
+    known
+        .iter()
+        .rev()
+        .filter(|(when, _)| *when <= at)
+        .take(BORROWS)
+        .find_map(|(_, copy)| {
+            let mut copy = copy.clone();
+            fits(&mut copy).then_some(copy)
+        })
+}
+
+fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> Replayed {
     let mut state: Option<Vec<Line>> = None;
     // Each transcript's copy of the file right after its last edit, which
     // is the copy before its next one unless the transcript says otherwise.
     let mut chains: HashMap<usize, Vec<Line>> = HashMap::new();
     let mut unplaced = Vec::new();
-    for &i in order {
+    let mut copies = Vec::new();
+    let mut last: Option<i64> = None;
+    for (at, step) in steps {
+        if let (Some(last), Some(s)) = (last, &state) {
+            copies.push((last, s.clone()));
+        }
+        last = Some(*at);
+        let i = match step {
+            Step::Edit(i) => *i,
+            // The file as the agent read it: what it is, whoever changed it.
+            Step::View(view) => {
+                let seen = view.lines.as_ref().clone();
+                let synced = match state.take() {
+                    Some(old) => carry(&old, seen),
+                    None => seen,
+                };
+                chains.insert(view.transcript, synced.clone());
+                state = Some(synced);
+                continue;
+            }
+        };
         let e = &edits[i];
         match e.change {
             Change::Deleted => state = None,
@@ -1614,7 +1852,30 @@ fn replay(edits: &[Edit], order: &[usize]) -> Replayed {
                 chains.insert(e.transcript, new.clone());
                 state = Some(new);
             }
-            Change::Patch if e.fragment => unplaced.push(i),
+            Change::Patch if e.fragment => {
+                // Claude makes an edit only when its old text is in the
+                // file once, so on a copy known to be right it lands
+                // exactly where it did.
+                let mut placed =
+                    !e.swaps.is_empty() && state.as_mut().is_some_and(|s| swap_in(s, &e.swaps, i));
+                if !placed
+                    && !e.swaps.is_empty()
+                    && let Some(copy) = borrow(known, *at, |c| swap_in(c, &e.swaps, i))
+                {
+                    state = Some(match state.take() {
+                        Some(old) => merge(&old, copy),
+                        None => copy,
+                    });
+                    placed = true;
+                }
+                if placed {
+                    if let Some(s) = &state {
+                        chains.insert(e.transcript, s.clone());
+                    }
+                } else {
+                    unplaced.push(i);
+                }
+            }
             Change::Patch => {
                 if let Some(before) = &e.before {
                     let in_sync = state.as_ref().is_some_and(|s| hash_lines(s) == before.hash);
@@ -1629,7 +1890,17 @@ fn replay(edits: &[Edit], order: &[usize]) -> Replayed {
                         });
                     }
                 }
-                let placed = state.as_mut().is_some_and(|s| apply(s, &e.hunks, Some(i)));
+                let mut placed = state.as_mut().is_some_and(|s| apply(s, &e.hunks, Some(i)));
+                if !placed
+                    && e.before.is_none()
+                    && let Some(copy) = borrow(known, *at, |c| apply(c, &e.hunks, Some(i)))
+                {
+                    state = Some(match state.take() {
+                        Some(old) => merge(&old, copy),
+                        None => copy,
+                    });
+                    placed = true;
+                }
                 if !placed {
                     unplaced.push(i);
                 }
@@ -1639,7 +1910,56 @@ fn replay(edits: &[Edit], order: &[usize]) -> Replayed {
             }
         }
     }
-    Replayed { state, unplaced }
+    if let (Some((at, _)), Some(s)) = (steps.last(), &state) {
+        copies.push((*at, s.clone()));
+    }
+    Replayed {
+        state,
+        unplaced,
+        copies,
+    }
+}
+
+// A borrowed copy, with what this checkout's own replay knew about the
+// lines the two share.
+fn merge(old: &[Line], mut new: Vec<Line>) -> Vec<Line> {
+    for (i, j, _) in same(old, &new) {
+        if old[i].by.is_some() {
+            new[j].by = old[i].by;
+        }
+    }
+    new
+}
+
+// Replaces each swap's old text with its new text in the file, as the agent
+// asked; the lines that changed are the edit's. False when an old text is
+// not there (the copy is wrong, or someone changed the file first), and
+// then nothing changes.
+fn swap_in(lines: &mut Vec<Line>, swaps: &[Swap], by: usize) -> bool {
+    let mut text = lines
+        .iter()
+        .map(|l| l.text.as_ref())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for s in swaps {
+        if s.old.is_empty() {
+            return false;
+        }
+        if s.all {
+            if !text.contains(&s.old) {
+                return false;
+            }
+            text = text.replace(&s.old, &s.new);
+        } else {
+            let Some(at) = text.find(&s.old) else {
+                return false;
+            };
+            text.replace_range(at..at + s.old.len(), &s.new);
+        }
+    }
+    let new = lines_of(text.split('\n'), Some(by));
+    *lines = carry(lines, new);
+    true
 }
 
 // Puts each hunk in, bottom up so the places of the ones above hold. A hunk
@@ -2243,6 +2563,93 @@ mod tests {
     }
 
     #[test]
+    fn edits_with_no_patch_replay_on_what_the_agent_read() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("lib.rs");
+        let before = "fn a() {\n    one();\n}\n\nfn b() {\n    one();\n}\n";
+        let s = f.claude(&app, "baba-0001");
+        let shown: String = before
+            .lines()
+            .enumerate()
+            .map(|(n, l)| format!("{}\t{l}\n", n + 1))
+            .collect();
+        let read = json!({
+            "type": "user",
+            "timestamp": f.tick(),
+            "message": {"role": "user", "content": [{
+                "type": "tool_result", "tool_use_id": "r1",
+                "content": format!("{shown}\n<system-reminder>\nnote\n</system-reminder>"),
+            }]},
+        });
+        let lines = [
+            prompt(&mut f, &app, "make b call two"),
+            call(&mut f, &app, "r1", "Read", json!({"file_path": file})),
+            read,
+            // No toolUseResult at all, as agents' transcripts log them.
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Edit",
+                json!({
+                    "file_path": file,
+                    "old_string": "fn b() {\n    one();",
+                    "new_string": "fn b() {\n    two();",
+                }),
+            ),
+            json!({
+                "type": "user",
+                "timestamp": f.tick(),
+                "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "content": "updated"},
+                ]},
+            }),
+            prompt(&mut f, &app, "rename both"),
+            call(
+                &mut f,
+                &app,
+                "t2",
+                "Edit",
+                json!({
+                    "file_path": file, "old_string": "fn ", "new_string": "pub fn ", "replace_all": true,
+                }),
+            ),
+            json!({
+                "type": "user",
+                "timestamp": f.tick(),
+                "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "t2", "content": "updated"},
+                ]},
+            }),
+        ];
+        append(&s, &lines);
+        fs::write(
+            &file,
+            "pub fn a() {\n    one();\n}\n\npub fn b() {\n    two();\n}\n",
+        )
+        .unwrap();
+        let cache = Cache::default();
+        let index = f.build(&file, &cache);
+        assert_eq!(
+            authors(&index, &file, &cache),
+            [
+                row("rename both", E),
+                row("-", U),
+                row("-", U),
+                row("-", U),
+                row("rename both", E),
+                row("make b call two", E),
+                row("-", U),
+            ]
+        );
+        // A read of part of the file is no copy of it.
+        assert_eq!(numbered("1\tonly\n2\tthis").map(|l| l.len()), Some(2));
+        assert!(numbered("5\tfrom the middle").is_none());
+        assert!(numbered("no numbers").is_none());
+    }
+
+    #[test]
     fn a_failed_edit_counts_for_nothing() {
         let mut f = Fixture::new();
         let app = f.dir("app");
@@ -2453,8 +2860,13 @@ mod tests {
             .join("subagents/workflows/wf_1/agent-a1.jsonl");
         fs::create_dir_all(agent.parent().unwrap()).unwrap();
         let content = "pub fn lib() {}\n";
+        append(
+            &agent,
+            &[prompt(&mut f, &app, "a task the agent was given")],
+        );
+        // You go on talking to the session while its agent works.
+        append(&main, &[prompt(&mut f, &home, "meanwhile, something else")]);
         let lines = [
-            prompt(&mut f, &app, "a task the agent was given"),
             call(
                 &mut f,
                 &app,
