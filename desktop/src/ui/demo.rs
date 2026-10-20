@@ -423,6 +423,23 @@ impl Workspace {
                     .detach();
                 }
             }
+            // type=TEXT types TEXT and enter into the active tab
+            // (underscores for spaces); scroll=N scrolls its view N lines
+            // back, as the wheel would.
+            "type" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    let line = format!("{}\r", arg.replace('_', " "));
+                    view.read(cx).write(line.into_bytes());
+                }
+            }
+            "scroll" => {
+                if let (Some(view), Ok(lines)) = (
+                    self.kennel.tab().and_then(|t| t.view()).cloned(),
+                    arg.parse::<i32>(),
+                ) {
+                    view.update(cx, |view, cx| view.scroll(lines, cx));
+                }
+            }
             // find-miss presses enter in the open find bar, which shakes
             // when nothing matches.
             "find-miss" => {

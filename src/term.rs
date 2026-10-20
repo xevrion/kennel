@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Grid, Scroll};
@@ -30,6 +30,12 @@ pub const GRID_MIN_ROWS: u16 = 1;
 // Front ends that never learn the real cell size answer pixel queries with a
 // typical one, which keeps the answers plausible.
 const DEFAULT_CELL_PX: (u16, u16) = (8, 16);
+
+// How many lines with text at the top of a scrolled back view mark the
+// place, and how long after the scrollback was cleared kennel goes on
+// looking for them in what the program prints again (see Hold).
+const MARK_LINES: usize = 3;
+const HOLD_FOR: Duration = Duration::from_secs(2);
 
 #[derive(Clone)]
 struct Events(Sender<Event>);
@@ -92,6 +98,22 @@ pub struct Screen {
     cols: u16,
     rows: u16,
     cell_px: (u16, u16),
+    hold: Option<Hold>,
+}
+
+// A program that redraws everything (claude does at times) clears the
+// scrollback with CSI 3 J and prints it all again. alacritty then puts the view back at the bottom, so someone
+// reading back is thrown to the end. Before output lands kennel notes the
+// lines at the top of a scrolled back view; when the scrollback is cleared
+// under it, it finds those lines in what comes back and scrolls there.
+// If they don't come back in time (a /clear, a different screen), the view
+// stays at the bottom, as it would have.
+struct Hold {
+    // The marking lines' text, each with its row in the view.
+    marks: Vec<(usize, String)>,
+    // How far back the view was, to choose among copies of the same lines.
+    offset: usize,
+    since: Instant,
 }
 
 impl Screen {
@@ -110,11 +132,14 @@ impl Screen {
             cols,
             rows,
             cell_px: DEFAULT_CELL_PX,
+            hold: None,
         }
     }
 
     pub fn feed(&mut self, bytes: &[u8], colors: &Colors) -> Vec<u8> {
+        let before = self.view_marks();
         self.parser.advance(&mut self.term, bytes);
+        self.keep_view(before);
         let mut reply = xtversion_reply(bytes);
         if contains(bytes, b"\x1b]7501;?") {
             reply.extend_from_slice(b"\x1b]7501;?\x1b\\");
@@ -154,8 +179,94 @@ impl Screen {
 
     pub fn flush(&mut self) {
         if self.sync_deadline().is_some_and(|at| at <= Instant::now()) {
+            let before = self.view_marks();
             self.parser.stop_sync(&mut self.term);
+            self.keep_view(before);
         }
+    }
+
+    // The view's place, while it is scrolled back: the first lines with
+    // text from its top, and how far back it is.
+    fn view_marks(&self) -> Option<(Vec<(usize, String)>, usize)> {
+        let offset = self.scrolled();
+        if offset == 0 {
+            return None;
+        }
+        let top = -(offset as i32);
+        let marks: Vec<(usize, String)> = (0..usize::from(self.rows))
+            .map(|row| (row, self.row_text(Line(top + row as i32))))
+            .filter(|(_, text)| !text.is_empty())
+            .take(MARK_LINES)
+            .collect();
+        (!marks.is_empty()).then_some((marks, offset))
+    }
+
+    fn row_text(&self, line: Line) -> String {
+        let row = &self.term.grid()[line];
+        let text: String = (0..self.term.columns()).map(|x| row[Column(x)].c).collect();
+        text.trim_end_matches(' ').to_string()
+    }
+
+    // Whether a row reads `text`, compared cell by cell without building
+    // it: looking for a place reads the whole scrollback after each read.
+    fn row_is(&self, line: Line, text: &str) -> bool {
+        let row = &self.term.grid()[line];
+        let mut chars = text.chars();
+        (0..self.term.columns()).all(|x| match chars.next() {
+            Some(c) => row[Column(x)].c == c,
+            None => row[Column(x)].c == ' ',
+        }) && chars.next().is_none()
+    }
+
+    // After output: if it cleared the scrollback under a view that was
+    // scrolled back, look for the view's place until it comes back.
+    fn keep_view(&mut self, before: Option<(Vec<(usize, String)>, usize)>) {
+        let alt = self.term.mode().contains(TermMode::ALT_SCREEN);
+        if let Some((marks, offset)) = before
+            && self.scrolled() == 0
+            && !alt
+        {
+            self.hold = Some(Hold {
+                marks,
+                offset,
+                since: Instant::now(),
+            });
+        }
+        let Some(hold) = &self.hold else {
+            return;
+        };
+        if alt || hold.since.elapsed() > HOLD_FOR {
+            self.hold = None;
+            return;
+        }
+        if let Some(offset) = self.find_marks(hold) {
+            self.hold = None;
+            self.term.scroll_display(Scroll::Delta(offset as i32));
+        }
+    }
+
+    // The offset that puts the held lines back where they were in the view,
+    // of all the places they appear the one nearest how far back it was.
+    // None while they aren't all there.
+    fn find_marks(&self, hold: &Hold) -> Option<usize> {
+        let grid = self.term.grid();
+        let (first_row, first) = hold.marks.first()?;
+        let top = grid.topmost_line().0;
+        let bottom = grid.bottommost_line().0;
+        (top..=bottom)
+            .filter(|&at| self.row_is(Line(at), first))
+            .filter_map(|at| {
+                // Where the view's top would be, and whether the rest match.
+                let view_top = at - *first_row as i32;
+                let all = hold.marks.iter().all(|(row, text)| {
+                    let line = view_top + *row as i32;
+                    line <= bottom && self.row_is(Line(line), text)
+                });
+                // At the live screen's top or below it they may still move
+                // up as more comes, and showing them there needs no scroll.
+                (all && view_top < 0).then_some((-view_top) as usize)
+            })
+            .min_by_key(|offset| offset.abs_diff(hold.offset))
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) {
@@ -172,11 +283,14 @@ impl Screen {
         self.cell_px = (width, height);
     }
 
+    // A scroll of your own ends any looking for where you were.
     pub fn scroll(&mut self, lines: i32) {
+        self.hold = None;
         self.term.scroll_display(Scroll::Delta(lines));
     }
 
     pub fn scroll_to_bottom(&mut self) {
+        self.hold = None;
         self.term.scroll_display(Scroll::Bottom);
     }
 
@@ -207,6 +321,7 @@ impl Screen {
             return;
         }
         let wanted = rows / 2 - line.0;
+        self.hold = None;
         self.term.scroll_display(Scroll::Delta(wanted - offset));
     }
 
@@ -936,6 +1051,125 @@ mod tests {
         assert_eq!(s.selection_text().as_deref(), Some("second\n"));
         s.clear_selection();
         assert_eq!(s.selection_text(), None);
+    }
+
+    // Lines `from..to` of a transcript, as a program prints them.
+    fn transcript(from: usize, to: usize) -> Vec<u8> {
+        (from..to)
+            .map(|i| format!("turn {i}: the agent said something\r\n"))
+            .collect::<String>()
+            .into_bytes()
+    }
+
+    // How claude redraws everything: clear the screen and the scrollback,
+    // home, and print it all again.
+    const CLEAR_ALL: &[u8] = b"\x1b[2J\x1b[3J\x1b[H";
+
+    fn view_top(s: &Screen) -> String {
+        s.row_text(Line(-(s.scrolled() as i32)))
+    }
+
+    // What alacritty does by itself, which kennel's Screen sets right: a
+    // view scrolled back goes to the bottom when the scrollback is cleared.
+    #[test]
+    fn alacritty_alone_throws_a_scrolled_view_to_the_bottom() {
+        let (tx, _events) = channel();
+        let config = Config {
+            scrolling_history: SCROLLBACK,
+            ..Config::default()
+        };
+        let mut term = Term::new(config, &size(60, 20), Events(tx));
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, &transcript(0, 200));
+        term.scroll_display(Scroll::Delta(50));
+        assert_eq!(term.grid().display_offset(), 50);
+        parser.advance(&mut term, CLEAR_ALL);
+        parser.advance(&mut term, &transcript(0, 200));
+        assert_eq!(term.grid().display_offset(), 0);
+    }
+
+    #[test]
+    fn a_redraw_that_clears_the_scrollback_keeps_the_view_where_it_was() {
+        let mut s = Screen::new(60, 20);
+        s.feed(&transcript(0, 200), &COLORS);
+        s.scroll(50);
+        let reading = view_top(&s);
+        assert_eq!(reading, "turn 131: the agent said something");
+        // All at once, then in pieces as a pty hands it over, then with a
+        // new turn printed under it: the same lines stay at the top.
+        let mut all = CLEAR_ALL.to_vec();
+        all.extend(transcript(0, 200));
+        s.feed(&all, &COLORS);
+        assert_eq!((view_top(&s), s.scrolled()), (reading.clone(), 50));
+        // However the pieces fall, one byte at a time included.
+        for size in [1, 7, 33, 34, 35, 36, 37, 64, 512, 4096] {
+            s.feed(CLEAR_ALL, &COLORS);
+            for piece in transcript(0, 200).chunks(size) {
+                s.feed(piece, &COLORS);
+            }
+            assert_eq!(
+                (view_top(&s), s.scrolled()),
+                (reading.clone(), 50),
+                "{size}"
+            );
+        }
+        s.feed(CLEAR_ALL, &COLORS);
+        s.feed(&transcript(0, 205), &COLORS);
+        assert_eq!((view_top(&s), s.scrolled()), (reading.clone(), 55));
+    }
+
+    // claude can wrap a redraw in a synchronized update (mode 2026), which
+    // alacritty holds back until it ends: nothing in between ever shows.
+    #[test]
+    fn a_synchronized_redraw_shows_only_when_done_and_keeps_the_view() {
+        let mut s = Screen::new(60, 20);
+        s.feed(&transcript(0, 200), &COLORS);
+        s.scroll(50);
+        let reading = view_top(&s);
+        let mut first = b"\x1b[?2026h".to_vec();
+        first.extend(CLEAR_ALL);
+        first.extend(transcript(0, 100));
+        s.feed(&first, &COLORS);
+        // Half the redraw is in, and the screen still shows the old frame.
+        assert!(s.sync_deadline().is_some());
+        assert_eq!((view_top(&s), s.scrolled()), (reading.clone(), 50));
+        let mut rest = transcript(100, 200);
+        rest.extend(b"\x1b[?2026l");
+        s.feed(&rest, &COLORS);
+        assert!(s.sync_deadline().is_none());
+        assert_eq!((view_top(&s), s.scrolled()), (reading, 50));
+    }
+
+    #[test]
+    fn a_view_whose_lines_never_come_back_stays_at_the_bottom() {
+        let mut s = Screen::new(60, 20);
+        s.feed(&transcript(0, 200), &COLORS);
+        s.scroll(50);
+        // A /clear: the scrollback goes and something else is printed.
+        let mut cleared = CLEAR_ALL.to_vec();
+        cleared.extend(b"fresh start\r\n");
+        s.feed(&cleared, &COLORS);
+        assert_eq!(s.scrolled(), 0);
+        // Scrolling yourself, or typing (which goes to the bottom), ends
+        // the looking: the old lines printed later don't pull the view up.
+        s.scroll_to_bottom();
+        s.feed(&transcript(0, 200), &COLORS);
+        assert_eq!(s.scrolled(), 0);
+        // At the bottom already, a redraw leaves it there.
+        s.feed(CLEAR_ALL, &COLORS);
+        s.feed(&transcript(0, 200), &COLORS);
+        assert_eq!(s.scrolled(), 0);
+    }
+
+    #[test]
+    fn a_full_screen_program_is_left_alone() {
+        let mut s = Screen::new(60, 20);
+        s.feed(&transcript(0, 200), &COLORS);
+        s.scroll(30);
+        // An alternate screen has no scrollback to keep a place in.
+        s.feed(b"\x1b[?1049h\x1b[2J\x1b[3J\x1b[Hfull screen", &COLORS);
+        assert!(s.modes().alt_screen);
+        assert!(s.hold.is_none());
     }
 
     // alacritty leaves out the spaces at the end of a screen line, but not

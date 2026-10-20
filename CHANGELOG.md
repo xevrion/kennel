@@ -50,6 +50,8 @@ The first release. Everything below is new.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.
+- Reading back while claude redraws its whole screen keeps your place: when a program clears the
+  scrollback and prints the same lines again, the view goes back to them instead of to the end.
 - Clean copy: text copied from a tab has no spaces at the ends of its lines, and from a claude tab
   none of the indentation claude's layout adds, while a code block keeps its own.
 - Packages for any distro (`.tar.xz`), Debian and Ubuntu (`.deb`), Fedora and openSUSE
