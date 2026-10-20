@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -144,6 +145,30 @@ pub fn parse_iso_ms(text: &str) -> Option<i64> {
 // What is printed from a prompt you typed, with anything that looks like a
 // key, a token or a password replaced, since prompts get pasted secrets
 // too. Whitespace is collapsed to single spaces.
+// A block you pasted into Claude's prompt is logged inside it between
+// `<pasted_content id="...">` and `</pasted_content>`; a prompt shown on a
+// line or two says "[pasted text]" for it. One cut off before its end tag
+// goes to the end.
+pub fn unpasted(text: &str) -> Cow<'_, str> {
+    const OPEN: &str = "<pasted_content";
+    const CLOSE: &str = "</pasted_content>";
+    if !text.contains(OPEN) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(OPEN) {
+        out.push_str(&rest[..at]);
+        out.push_str(" [pasted text] ");
+        rest = match rest[at..].find(CLOSE) {
+            Some(end) => &rest[at + end + CLOSE.len()..],
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
+}
+
 pub fn mask_secrets(text: &str) -> String {
     const MASK: &str = "[secret]";
     let mut out: Vec<String> = Vec::new();
@@ -291,6 +316,15 @@ pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasted_blocks_read_as_a_short_mark() {
+        let pasted = "fix this\n<pasted_content id=\"1e2d\">\nerror\n</pasted_content>\nplease";
+        assert_eq!(unpasted(pasted), "fix this\n [pasted text] \nplease");
+        let cut = "look <pasted_content id=\"9\">\nlong output that never ends";
+        assert_eq!(unpasted(cut), "look  [pasted text] ");
+        assert!(matches!(unpasted("no tags here"), Cow::Borrowed(_)));
+    }
 
     #[test]
     fn calendar_dates_and_day_counts_round_trip() {

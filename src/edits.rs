@@ -20,7 +20,6 @@
 //! lines holding copies of the file asked about are read again, and a
 //! transcript that grew is read from where the last read stopped.
 
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::fs::{self, File};
@@ -44,7 +43,7 @@ use crate::launch::Roots;
 use crate::provider::Provider;
 use crate::search::Texts;
 use crate::sessions::{self, Session, typed};
-use crate::text::parse_iso_ms;
+use crate::text::{parse_iso_ms, unpasted};
 
 // What is kept of a prompt: enough to recognise it.
 const PROMPT_CHARS: usize = 400;
@@ -2518,30 +2517,6 @@ fn absolute(path: &str, cwd: Option<&Path>) -> Option<PathBuf> {
         }
     }
     out.is_absolute().then_some(out)
-}
-
-// A block you pasted is logged inside the prompt between
-// `<pasted_content id="...">` and `</pasted_content>`; a prompt shown on one
-// line says "[pasted text]" for it. One cut off before its end tag goes to
-// the end.
-fn unpasted(text: &str) -> Cow<'_, str> {
-    const OPEN: &str = "<pasted_content";
-    const CLOSE: &str = "</pasted_content>";
-    if !text.contains(OPEN) {
-        return Cow::Borrowed(text);
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(OPEN) {
-        out.push_str(&rest[..at]);
-        out.push_str(" [pasted text] ");
-        rest = match rest[at..].find(CLOSE) {
-            Some(end) => &rest[at + end + CLOSE.len()..],
-            None => "",
-        };
-    }
-    out.push_str(rest);
-    Cow::Owned(out)
 }
 
 fn clip(text: &str) -> Option<String> {

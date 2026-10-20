@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use crate::launch::{self, Roots};
 use crate::provider::Provider;
+use crate::text::unpasted;
 
 const CHUNK: usize = 64 * 1024;
 const HEAD_CAP: usize = 2 * 1024 * 1024;
@@ -599,6 +600,7 @@ fn tail_lines(file: &mut File) -> String {
 }
 
 fn clean(text: &str) -> Option<String> {
+    let text = unpasted(text);
     let mut title = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if let Some((i, _)) = title.char_indices().nth(TITLE_CHARS) {
         title.truncate(i);

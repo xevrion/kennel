@@ -16,7 +16,8 @@ The first release. Everything below is new.
   terminal, and `tab` in there searches inside all of them.
 - The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
   with what the selected one did (its first prompt, where it stopped, the files it changed
-  and the commands it ran), and once a day at start an offer to pick up yesterday's sessions
+  and the commands it ran; a block you pasted into a prompt reads as `[pasted text]`, in
+  session titles too), and once a day at start an offer to pick up yesterday's sessions
   that no tab has.
 - A status dot on every tab (working, waiting on you, finished, asleep), read from what the
   CLIs report themselves. `alt+u` jumps to the tab that has waited longest, and the inbox

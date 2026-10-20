@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::provider::Provider;
 use crate::search::Texts;
 use crate::sessions::typed;
-use crate::text::parse_iso;
+use crate::text::{parse_iso, unpasted};
 
 // What one session did, for the session library: how long it went on, what
 // you asked first, its last few messages, the files it changed and the
@@ -226,6 +226,8 @@ impl Reader {
     }
 
     fn said(&mut self, user: bool, text: &str, head: bool) {
+        let text = unpasted(text);
+        let text = text.as_ref();
         if user && self.facts.first.is_none() {
             self.facts.first = Some(clip(text, FIRST_CHARS)).filter(|t| !t.is_empty());
         }
