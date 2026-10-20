@@ -20,6 +20,7 @@
 //! lines holding copies of the file asked about are read again, and a
 //! transcript that grew is read from where the last read stopped.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::fs::{self, File};
@@ -422,6 +423,24 @@ impl Cache {
     }
 }
 
+// How far a build has got: the transcripts it has read of those it will.
+// Shared with a view that shows it while the build runs elsewhere.
+#[derive(Debug, Default)]
+pub struct Progress {
+    read: AtomicUsize,
+    total: AtomicUsize,
+}
+
+impl Progress {
+    // Read so far, and in all; the total is 0 until the sessions are found.
+    pub fn get(&self) -> (usize, usize) {
+        (
+            self.read.load(Ordering::Relaxed),
+            self.total.load(Ordering::Relaxed),
+        )
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Transcript {
     path: PathBuf,
@@ -447,6 +466,11 @@ impl Index {
     // The project `path` is in (a file or a folder in it), with every
     // account in `roots`.
     pub fn build(roots: &[Roots], path: &Path, cache: &Cache) -> Index {
+        Index::build_with(roots, path, cache, &Progress::default())
+    }
+
+    // The same, counting the transcripts read in `progress` as it goes.
+    pub fn build_with(roots: &[Roots], path: &Path, cache: &Cache, progress: &Progress) -> Index {
         let dir = if path.is_dir() {
             path
         } else {
@@ -473,7 +497,8 @@ impl Index {
                 });
             }
         }
-        let reads = read_all(&transcripts, &scope, cache);
+        progress.total.store(transcripts.len(), Ordering::Relaxed);
+        let reads = read_all(&transcripts, &scope, cache, progress);
         let mut sessions: Vec<Seen> = found
             .into_iter()
             .map(|session| Seen {
@@ -760,7 +785,12 @@ fn fold(net: &mut Vec<Hunk>, hunks: &[Hunk]) {
     }
 }
 
-fn read_all(transcripts: &[Transcript], scope: &Scope, cache: &Cache) -> Vec<Option<Arc<Read>>> {
+fn read_all(
+    transcripts: &[Transcript],
+    scope: &Scope,
+    cache: &Cache,
+    progress: &Progress,
+) -> Vec<Option<Arc<Read>>> {
     // The biggest first, so one huge transcript doesn't start last.
     let mut order: Vec<(u64, usize)> = transcripts
         .iter()
@@ -779,6 +809,7 @@ fn read_all(transcripts: &[Transcript], scope: &Scope, cache: &Cache) -> Vec<Opt
                     let Some(&(_, i)) = order.get(n) else { break };
                     let read = cache.read(&transcripts[i], scope);
                     out.lock().unwrap_or_else(PoisonError::into_inner)[i] = read;
+                    progress.read.fetch_add(1, Ordering::Relaxed);
                 }
             });
         }
@@ -1364,7 +1395,7 @@ fn claude_prompt(line: &[u8], prompts: &mut Vec<(i64, String)>) {
     };
     let text: Vec<String> = parts.iter().filter_map(|p| typed(p)).collect();
     let at = r.timestamp.as_deref().and_then(parse_iso_ms);
-    if let (Some(at), Some(text)) = (at, clip(&text.join(" "))) {
+    if let (Some(at), Some(text)) = (at, clip(&unpasted(&text.join(" ")))) {
         prompts.push((at, text));
     }
 }
@@ -1595,7 +1626,7 @@ impl CodexReader {
             && r.payload.kind.as_deref() == Some("user_message")
             && let (Some(at), Some(text)) = (
                 r.timestamp.as_deref().and_then(parse_iso_ms),
-                r.payload.message.as_deref().and_then(clip),
+                r.payload.message.as_deref().and_then(|m| clip(&unpasted(m))),
             )
         {
             self.read.prompts.push((at, text));
@@ -2472,6 +2503,30 @@ fn absolute(path: &str, cwd: Option<&Path>) -> Option<PathBuf> {
         }
     }
     out.is_absolute().then_some(out)
+}
+
+// A block you pasted is logged inside the prompt between
+// `<pasted_content id="...">` and `</pasted_content>`; a prompt shown on one
+// line says "[pasted text]" for it. One cut off before its end tag goes to
+// the end.
+fn unpasted(text: &str) -> Cow<'_, str> {
+    const OPEN: &str = "<pasted_content";
+    const CLOSE: &str = "</pasted_content>";
+    if !text.contains(OPEN) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(OPEN) {
+        out.push_str(&rest[..at]);
+        out.push_str(" [pasted text] ");
+        rest = match rest[at..].find(CLOSE) {
+            Some(end) => &rest[at + end + CLOSE.len()..],
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
 }
 
 fn clip(text: &str) -> Option<String> {
@@ -3482,6 +3537,41 @@ mod tests {
         assert_eq!(hunks[0].at, Some(2));
         assert_eq!(hunks[1].at, Some(9));
         assert_eq!(hunks[1].inserted, ["z"]);
+    }
+
+    #[test]
+    fn pasted_blocks_show_as_a_short_mark() {
+        let pasted = "fix this\n\n<pasted_content id=\"1e2d\">\nerror: a\n  at b\n</pasted_content>\nplease";
+        assert_eq!(
+            clip(&unpasted(pasted)).as_deref(),
+            Some("fix this [pasted text] please")
+        );
+        let cut = "look <pasted_content id=\"9\">\nlong output that never ends";
+        assert_eq!(clip(&unpasted(cut)).as_deref(), Some("look [pasted text]"));
+        assert_eq!(unpasted("no tags here"), "no tags here");
+
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("a.txt");
+        let s = f.claude(&app, "adad-0001");
+        let lines = [
+            prompt(&mut f, &app, pasted),
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Write",
+                json!({"file_path": file, "content": "a\n"}),
+            ),
+            result(&mut f, "t1", created(&file, "a\n"), false),
+        ];
+        append(&s, &lines);
+        fs::write(&file, "a\n").unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(
+            authors(&index, &file),
+            [row("fix this [pasted text] please", E)]
+        );
     }
 
     #[test]
