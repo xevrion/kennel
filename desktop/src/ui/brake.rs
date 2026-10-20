@@ -16,6 +16,7 @@ use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::app::Tab;
 use crate::attention::What;
+use crate::awake;
 use crate::brake::{self, Brakes, Trip, Why};
 use crate::notify::{self, News};
 use crate::platform::power;
@@ -247,14 +248,14 @@ impl Workspace {
     // whenever a tab's activity may have changed and when a status line
     // reports.
     pub(super) fn watch_usage(&mut self, cx: &mut Context<Workspace>) {
-        if self.watch.ticker.is_some() || !self.any_working() {
+        if self.watch.ticker.is_some() || !self.any_working(cx) {
             return;
         }
         self.watch.ticker = Some(cx.spawn(async move |this, cx| {
             loop {
                 let next = this.update(cx, |this, cx| {
                     this.read_shares(cx);
-                    let next = this.watch_again();
+                    let next = this.watch_again(cx);
                     if next.is_none() {
                         this.watch.ticker = None;
                     }
@@ -268,20 +269,33 @@ impl Workspace {
         }));
     }
 
-    fn any_working(&self) -> bool {
-        self.kennel.tabs.iter().any(|tab| {
-            tab.running() && tab.activity == Activity::Working && self.account_of(tab).is_some()
-        })
+    fn any_working(&self, cx: &App) -> bool {
+        self.kennel
+            .tabs
+            .iter()
+            .any(|tab| self.spending(tab, cx) && self.account_of(tab).is_some())
+    }
+
+    // A tab at work: one stuck at "working" (an agent killed mid-turn, a
+    // hung one) stops counting once it has printed nothing for a while, as
+    // for keeping the machine awake.
+    fn spending(&self, tab: &Tab, cx: &App) -> bool {
+        let printed = tab
+            .view()
+            .map(|view| view.read(cx).last_output().elapsed() < awake::QUIET);
+        tab.activity == Activity::Working && printed == Some(true)
     }
 
     // How long until the next look, or None to stop looking.
-    fn watch_again(&self) -> Option<Duration> {
-        if !self.any_working() {
+    fn watch_again(&self, cx: &App) -> Option<Duration> {
+        if !self.any_working(cx) {
             return None;
         }
-        let braked = self.kennel.tabs.iter().any(|tab| {
-            tab.running() && tab.activity == Activity::Working && self.brake_of(tab).is_some()
-        });
+        let braked = self
+            .kennel
+            .tabs
+            .iter()
+            .any(|tab| self.spending(tab, cx) && self.brake_of(tab).is_some());
         Some(if braked { BRAKED_EVERY } else { WATCH_EVERY })
     }
 
@@ -481,11 +495,20 @@ impl Workspace {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
-        let slept = tab.running() && tab.activity == Activity::Working;
+        // Typed into while it stopped: you took it over, and it stays up.
+        let taken = self.watch.brakes.get(id).is_some_and(|t| t.let_go);
+        let slept = !taken && tab.running() && tab.activity == Activity::Working;
         let name = fit(&tab.name(), 24);
         if slept {
             self.brake_sleep(id, cx);
         }
+        // What it had used by the time it stopped, which an agent slow to
+        // stop took past the brake.
+        let now = self.watch.shares.get(&id).and_then(|s| s.five);
+        let trip = Trip {
+            share: now.map_or(trip.share, |now| now.max(trip.share)),
+            ..trip
+        };
         let share = trip.share.floor().clamp(0., 100.) as u8;
         self.attend(id, What::Braked { share, slept }, cx);
         let text = brake::describe(&trip, slept);
