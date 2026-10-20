@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::launch::Roots;
 use crate::paths::expand_home;
 use crate::state::TabSpec;
 
@@ -96,6 +97,19 @@ pub fn env_of(folders: &[Folder], folder: Option<&str>, home: &Path) -> Vec<(Str
                 .collect()
         })
         .unwrap_or_default()
+}
+
+// Every claude and codex account kennel's tabs use: kennel's own, then the
+// ones folders point to with their variables, each once.
+pub fn accounts(folders: &[Folder], home: &Path) -> Vec<Roots> {
+    let mut out = vec![Roots::new(home, &[])];
+    for folder in folders.iter().filter(|f| !f.env.is_empty()) {
+        let roots = Roots::new(home, &env_of(folders, Some(&folder.id), home));
+        if !out.contains(&roots) {
+            out.push(roots);
+        }
+    }
+    out
 }
 
 // The place of a tab's group in the sidebar: its folder's place, or after
@@ -237,6 +251,15 @@ mod tests {
         assert!(vars.contains(&("A".into(), "b=c".into())));
         assert!(env_of(&folders, Some("plain"), home).is_empty());
         assert!(env_of(&folders, None, home).is_empty());
+
+        // A second folder on the same account adds no account.
+        let mut again = folders[0].clone();
+        again.id = "again".into();
+        let folders = [folders[0].clone(), again, folders[1].clone()];
+        let accounts = accounts(&folders, home);
+        assert_eq!(accounts.len(), 2);
+        assert_eq!(accounts[1].claude, Path::new("/home/me/.claude-work"));
+        assert_eq!(accounts[1].codex, Path::new("/home/me/.codex-work"));
     }
 
     fn layout(tabs: &[TabSpec]) -> Vec<String> {

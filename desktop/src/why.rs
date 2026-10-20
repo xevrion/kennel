@@ -9,9 +9,9 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kennel::edits::{Cache, Index, Span};
-use kennel::launch::{self, Roots};
+use kennel::launch;
 use kennel::text::{self, mask_secrets};
-use kennel::{paths, platform};
+use kennel::{folders, paths, platform, state};
 use serde_json::{Value, json};
 
 use crate::doorbell::Resume;
@@ -116,9 +116,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
         return Outcome::Done(ExitCode::FAILURE);
     }
     let file = platform::canonical(&file);
-    // The accounts kennel's own environment names; a folder's second
-    // account in kennel's settings is not read here.
-    let roots = [Roots::new(&home, &[])];
+    // The account kennel's own environment names, and any second account a
+    // folder in kennel points to, read from its tabs.json without changing
+    // it.
+    let roots = folders::accounts(&state::peek(&state::dir()).folders, &home);
     let cache = Cache::default();
     let index = Index::build(&roots, &file, &cache);
     let origins = match index.origins(&file) {
