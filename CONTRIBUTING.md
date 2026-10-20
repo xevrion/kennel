@@ -1,15 +1,59 @@
 # Contributing to kennel
 
 Thanks for wanting to help. kennel stays small on purpose, so the best
-contributions fix something that bothers you every day: a bug, a rough
-edge, a missing key. Read "What kennel is not" in [TODO.md](TODO.md) before
-proposing a bigger feature, and open an issue first so we can agree on the
-shape before you write it.
+contributions fix something that bothers you every day: a bug, a rough edge,
+a missing key, an agent CLI kennel doesn't know yet. Read "What kennel is not"
+in [TODO.md](TODO.md) before proposing a bigger feature.
+
+- [Your first pull request](#your-first-pull-request)
+- [Building](#building) on Linux, macOS and Windows
+- [Checks](#checks) every pull request passes
+- [Common changes](#common-changes): an agent preset, a theme, a key, a setting
+- [Testing without a screen](#testing-without-a-screen)
+- [Using AI tools](#using-ai-tools)
+- [Pull requests and review](#pull-requests-and-review)
+- [Contributor agreement](#contributor-agreement)
+
+[AGENTS.md](AGENTS.md) has the layout of the code, the rules and the things
+that bite. It is written for coding agents and is just as useful to people:
+read it before your first change.
+
+## Your first pull request
+
+1. **Find or open an issue.** Issues labelled
+   [good first issue](https://github.com/xevrion/kennel/labels/good%20first%20issue)
+   are small and well described. For anything that isn't a plain bug fix,
+   open an issue first and agree on the shape before writing it, so nobody's
+   work goes unused.
+2. **Say you're on it.** Comment on the issue so two people don't do the
+   same work. If you stop, say so, and someone else can pick it up.
+3. **Fork, branch and build** (below). One issue per pull request, as small
+   as it can be. A draft pull request early is welcome when you want a look
+   at the direction.
+4. **Run the checks** (`scripts/check.sh`), use the thing you changed in the
+   real app, and open the pull request with the template filled in.
 
 ## Building
 
-The desktop app needs Rust 1.95 (pinned in `desktop/rust-toolchain.toml`,
-rustup picks it up) and GPUI's system libraries. On Ubuntu or Debian:
+The desktop app is Rust (1.95, pinned in `desktop/rust-toolchain.toml`;
+[rustup](https://rustup.rs) installs it by itself the first time) on
+[GPUI](https://www.gpui.rs). Always build it from `desktop/`:
+
+```sh
+cd desktop
+cargo run                                    # the app, debug build
+KENNEL_STATE_DIR=/tmp/kennel-test cargo run  # without touching your own tabs
+cargo test --workspace                       # desktop and core tests
+cargo build --profile desktop                # the optimized build
+```
+
+Use `KENNEL_STATE_DIR` whenever you try a change, so your own tabs and
+settings stay as they are. For anything that reads sessions, also point
+`HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` at a test folder.
+
+### Linux
+
+GPUI needs a few system libraries. On Ubuntu or Debian:
 
 ```sh
 sudo apt install pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev \
@@ -23,84 +67,182 @@ sudo dnf install pkgconf fontconfig-devel freetype-devel libxkbcommon-devel \
   libxkbcommon-x11-devel wayland-devel vulkan-loader-devel libxcb-devel
 ```
 
-Then, always from `desktop/`:
+On Arch: `sudo pacman -S fontconfig freetype2 libxkbcommon libxkbcommon-x11
+wayland vulkan-icd-loader libxcb`.
+
+### macOS
+
+Install Apple's command line tools (`xcode-select --install`) and Rust, then:
 
 ```sh
 cd desktop
-cargo run                      # the desktop app
-cargo test --workspace         # desktop and core tests
+cargo run --features mac-test
 ```
 
+`mac-test` has GPUI compile its Metal shaders when the app starts, so you
+don't need full Xcode. `desktop/packaging/macos/build.sh --open` builds and
+opens a `kennel.app` the same way. The macOS version is new: if something
+doesn't build or run, open an issue with what happened.
+
+### Windows
+
+Install [Rust](https://rustup.rs) with its default MSVC toolchain and the
+Visual Studio Build Tools with "Desktop development with C++" (it brings the
+Windows SDK: GPUI compiles its shaders with the SDK's `fxc.exe` at build
+time; set `GPUI_FXC_PATH` if it isn't found). Then, in PowerShell:
+
+```powershell
+cd desktop
+cargo run
+```
+
+Building on Windows itself is newer than the cross-build below; if a step
+here doesn't work, open an issue with what happened.
+
+### Checking Windows and macOS from Linux
+
+You can lint and build for the other systems without leaving Linux. The
+scripts write only under `~/.cache` (`KENNEL_WINDOWS_DIR` and
+`KENNEL_MACOS_CHECK_DIR` move that):
+
+- `desktop/packaging/windows/build.sh` cross-compiles `kennel-desktop.exe`
+  with [cargo-xwin](https://github.com/rust-cross/cargo-xwin) into a folder
+  you can copy to a Windows PC (run `run.bat` there), and `build.sh clippy`
+  lints the Windows code. Setup: `rustup target add x86_64-pc-windows-msvc
+  --toolchain 1.95.0`, `cargo install cargo-xwin`, and clang, lld and llvm
+  from your distro.
+- `scripts/check-macos.sh` runs `cargo check` for Apple silicon, and
+  `check-macos.sh clippy` lints it. Setup: `rustup target add
+  aarch64-apple-darwin --toolchain 1.95.0` and rsync.
+
+Code that differs between systems lives in `src/platform` or
+`desktop/src/platform`, never behind a `cfg` anywhere else; the table in
+`desktop/src/platform/mod.rs` says what each system does.
+
+### The terminal UI
+
 From the repo root, plain `cargo run` builds the older terminal UI on stable
-Rust. It shares the core library and `tabs.json` with the desktop app and has
-to keep working, but new features go into the desktop app.
+Rust (Linux and macOS). It shares the core library and `tabs.json` with the
+desktop app and has to keep building and passing its tests; new features go
+into the desktop app.
 
-To try kennel without touching your own tabs, point it at another state
-folder: `KENNEL_STATE_DIR=/tmp/kennel-test cargo run`.
+## Checks
 
-### Windows and macOS
+`scripts/check.sh` runs everything a pull request needs:
 
-kennel is being ported to Windows and macOS. Both already build from a
-Linux machine with the scripts below, but much of what makes kennel useful
-there is still to come: memory figures, notifications, the tray, a second
-launch finding the first, and more (the table in
-`desktop/src/platform/mod.rs` says what each system has). Code that differs
-between systems goes in `src/platform` or `desktop/src/platform`, never
-behind a `cfg` anywhere else. The scripts keep everything they write under
-`~/.cache` (`KENNEL_WINDOWS_DIR` and `KENNEL_MACOS_CHECK_DIR` move it
-elsewhere):
+- `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo test --workspace`
+- the terminal UI's check and tests
+- the license files (`scripts/licenses.sh --check`) and `cargo deny` when
+  it is installed
 
-- **Windows:** `desktop/packaging/windows/build.sh` cross-compiles
-  `kennel-desktop.exe` with [cargo-xwin](https://github.com/rust-cross/cargo-xwin)
-  and stages it with GPUI's shader sources and a `run.bat` in
-  `~/.cache/kennel-windows/kennel-desktop`, ready to copy to a Windows PC.
-  `build.sh clippy` lints the Windows code instead. One-time setup:
+`scripts/check.sh --all` also lints the Windows and macOS code from Linux,
+once their targets are set up as above.
 
-  ```sh
-  rustup target add x86_64-pc-windows-msvc --toolchain 1.95.0
-  cargo install cargo-xwin
-  sudo dnf install clang lld llvm   # for clang-cl, lld-link and llvm-rc
-  ```
+Beyond the checks, every pull request keeps these true:
 
-- **macOS:** `scripts/check-macos.sh` runs `cargo check` (or `clippy`) for
-  Apple silicon. Building and running need a Mac. One-time setup:
-  `rustup target add aarch64-apple-darwin --toolchain 1.95.0`.
+- **Old files still load.** New fields in `tabs.json`, `desktop.json` or
+  `keys.json` are optional with defaults, and nothing an older kennel wrote
+  gets thrown away.
+- **Other tools' files stay untouched.** Nothing writes to `~/.claude`,
+  `~/.codex` or another tool's config, reads a login token, or opens a
+  network connection.
+- **Docs follow the change.** Anything you can see or press is in
+  `desktop/README.md` and the in-app key sheet (`desktop/src/ui/help.rs`),
+  and anything new kennel stores or reads is in [PRIVACY.md](PRIVACY.md).
+- **The changelog says it.** A change people will notice gets a line under
+  "Unreleased" in [CHANGELOG.md](CHANGELOG.md), written for someone using
+  kennel, not someone reading the code.
+- **Licenses stay current.** If `Cargo.lock` changed, run
+  `scripts/licenses.sh` to regenerate `THIRD_PARTY_LICENSES.md` and
+  `THIRD_PARTY_NOTICES.txt`.
 
-The Windows build uses the `wintest` profile, which is for testing only: its
-shaders are compiled when the app starts, from a path that only exists on
-the machine `run.bat` set up.
+## Common changes
 
-## Before you open a pull request
+**Add an agent CLI.** Presets live in `presets()` in `src/agents.rs`. Each
+has a comment with the link to the CLI's own docs for the command and its
+resume flag. Give a preset a resume command only if those docs say it
+continues the latest session *in that folder*, and use long flags only; the
+tests check both. kennel then offers it by itself in the new tab dialog
+whenever the command is on the PATH. The [agent CLI request](https://github.com/xevrion/kennel/issues/new?template=agent_preset.yml)
+template asks for the same facts.
 
-- `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`
-  and `cargo test --workspace` pass, and so does
-  `cargo deny --manifest-path ../Cargo.toml --workspace check` (licenses).
-- Old state files still load: new fields in `tabs.json` or `desktop.json` are
-  optional, and nothing an older kennel wrote gets thrown away.
-- kennel never writes to `~/.claude`, `~/.codex` or any other tool's config,
-  never reads login tokens, and never sends anything over the network. Keep
-  it that way.
-- Anything you can see or press is in `desktop/README.md` and the in-app key
-  list (`alt+/`).
-- If `Cargo.lock` changed, `scripts/licenses.sh` has regenerated
-  `THIRD_PARTY_LICENSES.md` and `THIRD_PARTY_NOTICES.txt`.
-- A change people will notice has a line under "Unreleased" in
-  [CHANGELOG.md](CHANGELOG.md), written for someone using kennel, not
-  someone reading the code.
-- Comments say why, in plain words. Commit messages are one line.
+**Add a theme.** Palettes live in `desktop/src/ui/palettes.rs`; every color
+in the app is derived from one (`desktop/src/ui/theme.rs`). The contrast
+tests in `theme.rs` must pass for your palette, and the theme count in the
+README and the site changes with it.
+
+**Add or change a key.** Every key kennel binds is an entry in
+`desktop/src/keys.rs` with an id and its default on Linux, macOS and
+Windows (Windows keeps off `alt`, which other apps take system-wide). The UI
+shows a key with `keys::first("id")`, never a written-out label, so a key
+someone changed in settings shows everywhere. Add it to the key sheet in
+`help.rs` and to `desktop/README.md`.
+
+**Add a setting.** Preferences live in `desktop/src/prefs.rs` (saved in
+`desktop.json`, so a new field is optional with a default) and appear in
+`desktop/src/ui/settings.rs`. Settings search finds rows by their words.
+
+**Change how something looks.** Colors come from `Tokens`, sizes from
+`desktop/src/ui/style.rs`, shared pieces from `desktop/src/ui/controls.rs`.
+Nothing is hard-coded. Check every theme and interface sizes from 80% to
+150%, and include a screenshot in the pull request.
+
+**UI copy** is sentence case ("New tab", "Keep agents running when the
+window is closed"), short and concrete. The name "kennel" stays lowercase,
+even at the start of a sentence, and keys are written like `alt+g`.
+
+## Testing without a screen
+
+Debug builds read `KENNEL_DEMO`, a comma-separated list of steps from
+`desktop/src/ui/demo.rs` (for example `picker,query=api` or
+`theme=nord,settings`) that drive the app the way keys would. With a
+headless compositor (`weston --backend=headless`) and a test state folder,
+that gives repeatable screenshots of any surface, and it is how changes are
+checked here. `KENNEL_SLOW=10` plays motion ten times slower. Add a step
+when your change needs one.
 
 ## Using AI tools
 
-kennel is built with coding agents, inside kennel, so they are welcome
-here. Two things are asked of you either way:
+kennel is built with coding agents, inside kennel, so they are welcome here.
+Most agents read [AGENTS.md](AGENTS.md) by themselves (Claude Code reads it
+through `CLAUDE.md`); point yours at it if it doesn't. Whatever wrote the
+code, you are the author, and three things are asked of you:
 
 - **You understand every line you submit.** If you can't explain what a
   change does and how it fits the code around it, it isn't ready.
-- **You ran it.** Tests passing is the start: open the app and use the
-  thing you changed. Say in the pull request which agent you used, if any.
+- **You ran it.** Tests passing is the start: open the app and use the thing
+  you changed. Say in the pull request which agent you used, if any.
+- **You wrote the words.** Issues, pull request descriptions and review
+  replies are in your own words, short and to the point. A pasted wall of
+  generated text takes longer to read than it took to make.
 
-Issues and comments should be in your own words, short and to the point.
-A pasted wall of generated text takes longer to read than to write.
+Pull requests that look generated and unchecked (changes nobody asked for,
+invented APIs, tests that don't run, descriptions that don't match the diff)
+get closed with a short note, so the review time goes to the ones that are
+ready. Don't open many pull requests at once from an agent; one good one
+gets merged faster than five rushed ones.
+
+## Pull requests and review
+
+- **Small and focused.** One issue, one pull request. Unrelated cleanups go
+  in their own.
+- **Commit messages are one line** that says what changed for the person
+  using kennel, for example "Toasts pause while the window is in the
+  background". No body needed.
+- **Review.** The maintainer reviews every pull request and replies as soon
+  as possible. You may be asked for changes; push them to the same branch. Once
+  it's ready it is squash-merged, with your name kept as the author.
+- **Not every idea lands.** kennel says no to things that would make it
+  bigger without making its core better. That isn't a judgment on your work,
+  and the reason will be said.
+- **Credit.** Every contributor is thanked in the release notes of the
+  release their change ships in.
+
+Be kind, in issues and reviews alike: the [code of conduct](CODE_OF_CONDUCT.md)
+applies everywhere in the project. Questions go to
+[Discussions](https://github.com/xevrion/kennel/discussions); security
+problems go privately, as [SECURITY.md](SECURITY.md) says.
 
 ## Contributor agreement
 
@@ -120,63 +262,5 @@ pull request and we'll talk.
 
 ## Releasing
 
-For the maintainer. A release is a git tag `vX.Y.Z` and a GitHub release
-carrying the files `desktop/packaging/release.sh` makes. Versions are plain
-`X.Y.Z`: rpm and pacman have no room for a `-beta`.
-
-1. **Bump the version** in `desktop/Cargo.toml` and the root `Cargo.toml`
-   (the TUI keeps the same number), then run `cargo build` from `desktop/`
-   so `Cargo.lock` follows. Add a `<release version="X.Y.Z" date="...">`
-   with a line or two of notes at the top of `<releases>` in
-   `desktop/packaging/io.github.xevrion.kennel.metainfo.xml`. If
-   dependencies changed, run `scripts/licenses.sh`. Run the checks from
-   "Before you open a pull request" and commit.
-2. **Build the packages** from a clean checkout of that commit:
-   `desktop/packaging/release.sh`. It refuses to run with uncommitted
-   changes, while `THIRD_PARTY_LICENSES.md` or `THIRD_PARTY_NOTICES.txt` is
-   out of date, or when the binary reports another version, and leaves in
-   `dist/`:
-   - `kennel-desktop-X.Y.Z-linux-x86_64.tar.xz`
-   - `kennel_X.Y.Z_amd64.deb`
-   - `kennel-X.Y.Z-1.x86_64.rpm`
-   - `SHA256SUMS`
-
-   It needs `rpmbuild`, `jq`, `ar` and `xz`, but not dpkg. The binary runs
-   on the glibc it was built against or newer (2.39 from Fedora 43); the
-   script prints it. Building inside an older distro reaches more people.
-   Before uploading, try the `.deb` in a throwaway container:
-
-   ```sh
-   podman run --rm -it -v ./dist:/d:ro,Z ubuntu:24.04 bash
-   # then, inside it:
-   apt-get update && apt-get install -y /d/kennel_X.Y.Z_amd64.deb && kennel-desktop --version
-   ```
-3. **Commit the AUR update.** `release.sh` set `pkgver` and the tarball's
-   checksum in `desktop/packaging/aur/kennel-bin/PKGBUILD` and rewrote its
-   `.SRCINFO`. Commit both as "Release X.Y.Z".
-4. **Tag and publish**:
-
-   ```sh
-   git tag -a vX.Y.Z -m "kennel X.Y.Z"
-   git push origin main vX.Y.Z
-   gh release create vX.Y.Z dist/kennel-desktop-X.Y.Z-linux-x86_64.tar.xz \
-     dist/kennel_X.Y.Z_amd64.deb dist/kennel-X.Y.Z-1.x86_64.rpm dist/SHA256SUMS \
-     --title "kennel X.Y.Z" --notes "..."
-   ```
-
-   Upload exactly the files from that run: the AUR checksum is for that
-   tarball, and a second build produces a different binary.
-5. **Update the AUR.** On an Arch machine or container, for `kennel-bin`
-   every release, and for `kennel-git` only when its PKGBUILD changes:
-
-   ```sh
-   git clone ssh://aur@aur.archlinux.org/kennel-bin.git
-   cp desktop/packaging/aur/kennel-bin/PKGBUILD kennel-bin/
-   cd kennel-bin
-   makepkg --printsrcinfo > .SRCINFO   # trust this over the generated one
-   makepkg -si && namcap PKGBUILD *.pkg.tar.zst
-   git add PKGBUILD .SRCINFO && git commit -m "Update to X.Y.Z" && git push
-   ```
-
-   Off Arch, `desktop/packaging/aur/srcinfo.sh` writes a `.SRCINFO` from a
-   PKGBUILD the same way.
+For the maintainer: how versions work is in AGENTS.md ("Versions and
+releases"), and the commands are in [docs/RELEASING.md](docs/RELEASING.md).

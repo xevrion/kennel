@@ -55,9 +55,11 @@ desktop/             the desktop app (GPUI), where new features go
 site/                the website (Next.js, bun): `bun dev` there; it copies the app's
                      colors, status marks and icons, so change both together
 scripts/bench.sh     memory, CPU and startup numbers for the README
+scripts/check.sh     every check a pull request needs; --all adds Windows and macOS
 scripts/check-macos.sh  cargo check for macOS, on Linux
 scripts/icons.sh     the app icon's PNGs, kennel.ico and the macOS and Windows tray icons
 scripts/licenses.sh  the THIRD_PARTY_* license files, from Cargo.lock
+docs/RELEASING.md    the commands for a release
 ```
 
 ## Build and check
@@ -72,13 +74,17 @@ KENNEL_STATE_DIR=/tmp/kennel-test cargo run # without touching your own tabs
 cargo build --profile desktop               # the release build install.sh uses
 ```
 
-Before every commit, from `desktop/`:
+Before every commit, `scripts/check.sh` (or by hand, from `desktop/`):
 
 ```sh
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+Building, running and checking on Linux, macOS and Windows themselves, and
+the common changes (an agent preset, a theme, a key, a setting), are in
+CONTRIBUTING.md.
 
 The TUI at the repo root (`cargo run` there) shares the core library and
 `tabs.json`. It has to keep building and passing its tests.

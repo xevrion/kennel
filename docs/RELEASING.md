@@ -1,0 +1,68 @@
+# Releasing kennel
+
+For the maintainer. What a version means, what never breaks and what a
+release updates are in [AGENTS.md](../AGENTS.md) ("Versions and releases");
+this page has the commands. A release is a git tag `vX.Y.Z` and a GitHub
+release carrying the files `desktop/packaging/release.sh` makes. Release
+versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
+
+1. **Bump the version** in `desktop/Cargo.toml` and the root `Cargo.toml`
+   (the TUI keeps the same number), then run `cargo build` from `desktop/`
+   so `Cargo.lock` follows. Add a `<release version="X.Y.Z" date="...">`
+   with a line or two of notes at the top of `<releases>` in
+   `desktop/packaging/io.github.xevrion.kennel.metainfo.xml`, and turn
+   "Unreleased" in `CHANGELOG.md` into `## X.Y.Z - YYYY-MM-DD` with a new
+   empty "Unreleased" above it. If dependencies changed, run
+   `scripts/licenses.sh`. Run `scripts/check.sh --all` and commit.
+2. **Build the packages** from a clean checkout of that commit:
+   `desktop/packaging/release.sh`. It refuses to run with uncommitted
+   changes, while `THIRD_PARTY_LICENSES.md` or `THIRD_PARTY_NOTICES.txt` is
+   out of date, or when the binary reports another version, and leaves in
+   `dist/`:
+   - `kennel-desktop-X.Y.Z-linux-x86_64.tar.xz`
+   - `kennel_X.Y.Z_amd64.deb`
+   - `kennel-X.Y.Z-1.x86_64.rpm`
+   - `SHA256SUMS`
+
+   It needs `rpmbuild`, `jq`, `ar` and `xz`, but not dpkg. The binary runs
+   on the glibc it was built against or newer (2.39 from Fedora 43); the
+   script prints it. Building inside an older distro reaches more people.
+   Before uploading, try the `.deb` in a throwaway container:
+
+   ```sh
+   podman run --rm -it -v ./dist:/d:ro,Z ubuntu:24.04 bash
+   # then, inside it:
+   apt-get update && apt-get install -y /d/kennel_X.Y.Z_amd64.deb && kennel-desktop --version
+   ```
+3. **Commit the AUR update.** `release.sh` set `pkgver` and the tarball's
+   checksum in `desktop/packaging/aur/kennel-bin/PKGBUILD` and rewrote its
+   `.SRCINFO`. Commit both as "Release X.Y.Z".
+4. **Tag and publish**, with the changelog section as the notes:
+
+   ```sh
+   git tag -a vX.Y.Z -m "kennel X.Y.Z"
+   git push origin main vX.Y.Z
+   gh release create vX.Y.Z dist/kennel-desktop-X.Y.Z-linux-x86_64.tar.xz \
+     dist/kennel_X.Y.Z_amd64.deb dist/kennel-X.Y.Z-1.x86_64.rpm dist/SHA256SUMS \
+     --title "kennel X.Y.Z" --notes-file <the changelog section>
+   ```
+
+   Upload exactly the files from that run: the AUR checksum is for that
+   tarball, and a second build produces a different binary.
+5. **Update the AUR.** On an Arch machine or container, for `kennel-bin`
+   every release, and for `kennel-git` only when its PKGBUILD changes:
+
+   ```sh
+   git clone ssh://aur@aur.archlinux.org/kennel-bin.git
+   cp desktop/packaging/aur/kennel-bin/PKGBUILD kennel-bin/
+   cd kennel-bin
+   makepkg --printsrcinfo > .SRCINFO   # trust this over the generated one
+   makepkg -si && namcap PKGBUILD *.pkg.tar.zst
+   git add PKGBUILD .SRCINFO && git commit -m "Update to X.Y.Z" && git push
+   ```
+
+   Off Arch, `desktop/packaging/aur/srcinfo.sh` writes a `.SRCINFO` from a
+   PKGBUILD the same way.
+
+Windows and macOS release files, the one-line installers and `latest.json`
+are still to come (TODO.md, "Ready to install"); this page grows with them.

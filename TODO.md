@@ -185,6 +185,16 @@ checked 2026-10-20)
 - [ ] Decide what to do with the history: keep it, or squash it into one first commit.
       Old commits mention other apps by name in TODO and bench docs.
 - [ ] Turn on Discussions, upload the social preview image.
+- [ ] Pull request checks on GitHub Actions (free once public): `scripts/check.sh` on Linux,
+      and fmt, clippy and tests on real macOS and Windows runners, for every pull request.
+      Runs from forks wait for the maintainer's approval (the repo setting for first-time
+      contributors).
+- [ ] Protect `main`: pull requests only, checks must pass, no force pushes.
+- [ ] Labels: bug, enhancement, good first issue, help wanted, agent preset, linux, macos,
+      windows, docs. Then open 10 to 15 good first issues from small TODO items, each with
+      where in the code to look.
+- [ ] Turn on private vulnerability reporting (SECURITY.md points to it) and Dependabot
+      security alerts.
 
 ## Next up
 

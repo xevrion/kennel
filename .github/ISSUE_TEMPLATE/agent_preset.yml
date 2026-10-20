@@ -1,0 +1,53 @@
+name: Agent CLI request
+description: Ask for an agent CLI kennel doesn't offer yet
+labels: ['agent preset']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        kennel offers an agent CLI in the new tab dialog by itself when its command is on your
+        PATH. Each one is a preset in `src/agents.rs`, checked against the CLI's own docs, so the
+        facts below are what it takes. Any CLI also works today as your own agent in settings.
+
+  - type: input
+    id: name
+    attributes:
+      label: The CLI
+      description: Its name and its home page or repository.
+      placeholder: "examplecli, https://github.com/example/examplecli"
+    validations:
+      required: true
+
+  - type: input
+    id: command
+    attributes:
+      label: The command that starts it
+      description: What you type in a terminal to start an interactive session.
+      placeholder: examplecli
+    validations:
+      required: true
+
+  - type: textarea
+    id: resume
+    attributes:
+      label: How it continues a session
+      description: |
+        The flag or subcommand that continues the latest session, and a link to where its docs
+        say so. Say whether it picks the latest session in the current folder or the latest
+        anywhere, and whether it can resume a session by its id.
+      placeholder: |
+        `examplecli --continue` continues the latest session in the current folder:
+        https://example.com/docs/cli#continue
+
+  - type: textarea
+    id: sessions
+    attributes:
+      label: Where it keeps its sessions (optional)
+      description: The folder and file format, if you know them. It helps kennel list and search them later.
+
+  - type: checkboxes
+    id: pr
+    attributes:
+      label: Pull request
+      options:
+        - label: I'd like to add the preset myself (CONTRIBUTING.md, "Add an agent CLI", says how)
