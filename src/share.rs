@@ -124,6 +124,8 @@ struct Ledger {
     spends: Vec<Spend>,
     // Claude: each message's place in `spends` and its counts so far.
     messages: HashMap<String, (usize, Tokens, String)>,
+    // Claude: the time of the first call in the file, however old.
+    first_at: Option<i64>,
     // Codex: the session's totals at its last token count, to skip one
     // written twice.
     last_total: Option<u64>,
@@ -137,7 +139,9 @@ pub struct Book {
     provider: Provider,
     files: HashMap<PathBuf, Ledger>,
     // A Claude message id seen in one file is not counted again in another:
-    // a resumed or forked session can carry the turns it came from.
+    // a resumed or forked session can carry the turns it came from. It
+    // belongs to the file whose first call is older, the one it came from,
+    // whichever is read first.
     owners: HashMap<String, PathBuf>,
 }
 
@@ -194,10 +198,10 @@ impl Book {
         };
         let mut ledger = self.files.remove(path).unwrap_or_default();
         let provider = self.provider;
-        let owners = &mut self.owners;
+        let (owners, files) = (&mut self.owners, &mut self.files);
         let keep_from = now - KEEP;
         let read_to = lines_from(path, from, |line| match provider {
-            Provider::Claude => claude_line(line, path, keep_from, &mut ledger, owners),
+            Provider::Claude => claude_line(line, path, keep_from, &mut ledger, owners, files),
             Provider::Codex => codex_line(line, keep_from, &mut ledger),
             Provider::Shell => {}
         });
@@ -282,6 +286,7 @@ fn claude_line(
     keep_from: i64,
     ledger: &mut Ledger,
     owners: &mut HashMap<String, PathBuf>,
+    files: &mut HashMap<PathBuf, Ledger>,
 ) {
     // A cheap look first: most lines are prompts and tool output.
     if memmem::find(line, b"\"usage\"").is_none() || memmem::find(line, b"\"assistant\"").is_none()
@@ -311,8 +316,21 @@ fn claude_line(
         ledger.spends[*index].weight = weight(Provider::Claude, model, *before);
         return;
     }
-    if at < keep_from || owners.get(&id).is_some_and(|owner| owner != path) {
+    let first_at = *ledger.first_at.get_or_insert(at);
+    if at < keep_from {
         return;
+    }
+    if let Some(owner) = owners.get(&id).filter(|owner| *owner != path) {
+        let Some(other) = files.get_mut(owner) else {
+            return;
+        };
+        // Read first, a fork took it; it goes back to where it came from.
+        if other.first_at.is_none_or(|theirs| theirs <= first_at) {
+            return;
+        }
+        if let Some((index, _, _)) = other.messages.remove(&id) {
+            other.spends[index].weight = 0.;
+        }
     }
     owners.insert(id.clone(), path.to_path_buf());
     let index = ledger.spends.len();
@@ -645,6 +663,35 @@ mod tests {
         assert_eq!(book.spent_by(&first, 0), 130.);
         assert_eq!(book.spent_by(&forked, 0), 5.);
         assert_eq!(book.spent(0), 135.);
+    }
+
+    #[test]
+    fn a_fork_read_first_gives_back_the_turns_it_carried() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = tmp.path().join("projects/-p/a.jsonl");
+        let forked = tmp.path().join("projects/-p/b.jsonl");
+        append(
+            &first,
+            &[claude("m0", NOON - 3600, 10, 0), claude("m1", NOON, 100, 0)],
+        );
+        // The fork carries m1 from the session it came from, then its own.
+        append(
+            &forked,
+            &[claude("m1", NOON, 100, 0), claude("m2", NOON + 2, 5, 0)],
+        );
+        let mut book = Book::new(Provider::Claude);
+        book.read(&forked, NOON);
+        book.read(&first, NOON);
+        assert_eq!(book.spent_by(&first, 0), 110.);
+        assert_eq!(book.spent_by(&forked, 0), 5.);
+        assert_eq!(book.spent(0), 115.);
+        // A later line of the message still lands with its owner.
+        append(&forked, &[claude("m1", NOON + 1, 100, 20)]);
+        append(&first, &[claude("m1", NOON + 1, 100, 20)]);
+        book.read(&forked, NOON);
+        book.read(&first, NOON);
+        assert_eq!(book.spent_by(&first, 0), 210.);
+        assert_eq!(book.spent(0), 215.);
     }
 
     #[test]
