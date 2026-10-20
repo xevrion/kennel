@@ -381,3 +381,15 @@ fn read_into<T: Copy>(process: &Handle, at: usize, into: &mut [T]) -> bool {
 // Windows runs a file by its extension, not a mode bit.
 #[cfg(test)]
 pub fn make_executable(_: &Path) {}
+
+// Background mode lowers the thread's CPU, disk and memory priority.
+pub fn background_thread() {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+    };
+    // SAFETY: GetCurrentThread returns a pseudo handle that needs no
+    // closing, and SetThreadPriority only reads its arguments.
+    unsafe {
+        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    }
+}

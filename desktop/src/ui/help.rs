@@ -119,7 +119,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 24] = [
+const TABS: [Line; 25] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -206,6 +206,11 @@ const TABS: [Line; 24] = [
     Line::new(
         "Reopen the tab you closed",
         Keys::Main(&["reopen-tab"]),
+        RUNS,
+    ),
+    Line::on_tab(
+        "Undo what an agent did, from the tab's timeline",
+        Keys::Main(&["timeline"]),
         RUNS,
     ),
 ];
@@ -854,7 +859,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 37);
+        assert_eq!(found("  ").len(), 38);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -866,7 +871,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 37] = [
+        let before: [(&str, &[&str]); 38] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -894,6 +899,10 @@ mod tests {
             ("Wake a sleeping tab", &["enter"]),
             ("Close the tab", &["alt+w"]),
             ("Reopen the tab you closed", &["ctrl+shift+t"]),
+            (
+                "Undo what an agent did, from the tab's timeline",
+                &["alt+shift+u"],
+            ),
             ("New folder", &["ctrl+shift+n"]),
             ("Show or hide the sidebar", &["alt+s"]),
             ("Look at the tab's images", &["alt+shift+i"]),

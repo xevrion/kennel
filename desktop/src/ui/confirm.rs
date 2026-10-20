@@ -45,8 +45,10 @@ impl ConfirmDialog {
         // them is in the middle of something.
         let careful =
             matches!(&kind, Confirm::CloseTabs(ids) if busy_and_running(kennel, ids).0 > 0);
-        let yes_focused =
-            !matches!(kind, Confirm::OpenLive(_) | Confirm::RemoveWorktree { .. }) && !careful;
+        let yes_focused = !matches!(
+            kind,
+            Confirm::OpenLive(_) | Confirm::RemoveWorktree { .. } | Confirm::ClearCopies
+        ) && !careful;
         let loses = match &kind {
             Confirm::Close(id) => match kennel.by_id(*id) {
                 Some(tab) if tab.spec.is_shell() => Loss::Shell,
@@ -148,6 +150,14 @@ impl ConfirmDialog {
                 ),
                 no: "Keep it",
                 yes: "Remove worktree",
+            },
+            Confirm::ClearCopies => Wording {
+                title: "Clear every copy kennel keeps?".into(),
+                body: "Every tab's timeline empties, so nothing an agent did before now can \
+                       be undone. Your project files stay as they are."
+                    .into(),
+                no: "Keep them",
+                yes: "Clear copies",
             },
         }
     }

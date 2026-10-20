@@ -73,6 +73,7 @@ gpui_kit::actions!(
         NoteTab,
         OpenLibrary,
         WhoWrote,
+        ShowTimeline,
     ]
 );
 

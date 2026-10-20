@@ -834,6 +834,30 @@ impl Workspace {
                     self.submit_inbox(inbox, window, cx);
                 }
             }
+            // keep-copy=WHY takes a copy of the active tab's folder for undo,
+            // as starting (started), working (working) or a few minutes in
+            // (still) would. timeline opens the active tab's timeline;
+            // timeline-down picks the next copy, timeline-pick=PATH ticks a
+            // file, timeline-remove ticks "also remove", timeline-enter is
+            // enter (the preview, then the restore).
+            "keep-copy" => {
+                let why = match arg {
+                    "started" => kennel::snapshots::Why::Started,
+                    "still" => kennel::snapshots::Why::StillWorking,
+                    _ => kennel::snapshots::Why::Working,
+                };
+                if let Some(id) = active {
+                    self.keep_copy(id, why);
+                }
+            }
+            "timeline" => {
+                if let Some(id) = active {
+                    self.open_timeline(id, window, cx);
+                }
+            }
+            "timeline-down" => self.down(&crate::actions::Down, window, cx),
+            "timeline-pick" | "timeline-remove" => self.demo_timeline(name, arg, cx),
+            "timeline-enter" => self.submit(&crate::actions::Submit, window, cx),
             // away-for=MIN: as if the window went to the back MIN minutes
             // ago and just came back, which shows the "while you were away"
             // summary. nap=N puts the tab at place N to sleep as the idle

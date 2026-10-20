@@ -38,7 +38,9 @@ use super::style::px;
 use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::theme;
+use super::timeline::Timeline;
 use super::toasts::Toasts;
+use super::undo_setting::{CopiesSize, ExcludeField};
 use super::usage::UsageState;
 use super::who_wrote::WhoView;
 use crate::actions::{CONTEXT, Quit};
@@ -49,6 +51,7 @@ use crate::doorbell::{self, Open, Quitting};
 use crate::keys;
 use crate::notify;
 use crate::prefs::{self, Prefs};
+use crate::undo::Keeper;
 
 // Below this window width the sidebar hides itself unless alt+s forces it back.
 const AUTO_SIDEBAR: f32 = 720.;
@@ -78,6 +81,8 @@ pub enum Overlay {
     // "Who wrote this?": a file's lines by the session that wrote them
     // (who_wrote.rs).
     Who(Box<WhoView>),
+    // A tab's copies of its folder, to undo what an agent did (timeline.rs).
+    Timeline(Box<Timeline>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -178,6 +183,15 @@ pub struct Workspace {
     // The pick-up offer, made while the window was in the background, until
     // you come to it.
     pub(super) waiting_offer: Option<PickUp>,
+    // Takes the copies of agent tabs' folders for undo, off the UI thread.
+    pub(super) keeper: Keeper,
+    // Asks for another copy every few minutes while an agent works.
+    pub(super) keeping: Option<Task<()>>,
+    // What all the copies take on disk, once the settings have counted it,
+    // and the settings field for what they leave out.
+    pub(super) undo_size: CopiesSize,
+    pub(super) exclude_field: Option<ExcludeField>,
+    _kept: Task<()>,
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
@@ -229,6 +243,8 @@ impl Workspace {
             let _ = entity.update(cx, |this, cx| this.window_closed(id, cx));
         });
         let welcome = Welcome::new(!kennel.tabs.is_empty());
+        let keeper = Keeper::start(kennel.state_dir().to_path_buf());
+        let kept = Self::listen_for_copies(keeper.kept.clone(), cx);
         let mut workspace = Workspace {
             kennel,
             overlay: None,
@@ -275,6 +291,11 @@ impl Workspace {
             asks: HashMap::new(),
             typed: false,
             waiting_offer: None,
+            keeper,
+            keeping: None,
+            undo_size: CopiesSize::Unknown,
+            exclude_field: None,
+            _kept: kept,
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
@@ -311,6 +332,7 @@ impl Workspace {
         }
         workspace.schedule_tick(cx);
         workspace.prune_screens(cx);
+        workspace.finish_restores(cx);
         workspace.focus_active(window, cx);
         workspace.offer_pick_up(cx);
         #[cfg(debug_assertions)]
@@ -751,7 +773,9 @@ impl Workspace {
                 self.help_filter.focus_handle(cx)
             }
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
-            Overlay::Inbox(_) | Overlay::PickUp(_) => self.overlay_focus.clone(),
+            Overlay::Inbox(_) | Overlay::PickUp(_) | Overlay::Timeline(_) => {
+                self.overlay_focus.clone()
+            }
             Overlay::Library(library) => library.query.focus_handle(cx),
             Overlay::Who(view) => view.query.focus_handle(cx),
         };
@@ -1022,6 +1046,7 @@ impl Workspace {
             .on_action(cx.listener(Self::note_tab))
             .on_action(cx.listener(Self::open_library))
             .on_action(cx.listener(Self::who_wrote))
+            .on_action(cx.listener(Self::show_timeline))
             .on_action(cx.listener(Self::pick_sessions))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {

@@ -143,6 +143,67 @@ impl SleepAfter {
     }
 }
 
+// The most the copies of one folder may take on disk, for undo (see
+// kennel::snapshots). Older copies thin out first, then the oldest go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UndoCap {
+    #[serde(rename = "500mb")]
+    Mb500,
+    #[serde(rename = "1gb")]
+    Gb1,
+    #[default]
+    #[serde(rename = "2gb")]
+    Gb2,
+    #[serde(rename = "5gb")]
+    Gb5,
+    #[serde(rename = "10gb")]
+    Gb10,
+}
+
+impl UndoCap {
+    pub const ALL: [UndoCap; 5] = [
+        UndoCap::Mb500,
+        UndoCap::Gb1,
+        UndoCap::Gb2,
+        UndoCap::Gb5,
+        UndoCap::Gb10,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            UndoCap::Mb500 => "500 MB",
+            UndoCap::Gb1 => "1 GB",
+            UndoCap::Gb2 => "2 GB",
+            UndoCap::Gb5 => "5 GB",
+            UndoCap::Gb10 => "10 GB",
+        }
+    }
+
+    pub fn bytes(self) -> u64 {
+        const MB: u64 = 1024 * 1024;
+        match self {
+            UndoCap::Mb500 => 500 * MB,
+            UndoCap::Gb1 => 1024 * MB,
+            UndoCap::Gb2 => 2048 * MB,
+            UndoCap::Gb5 => 5120 * MB,
+            UndoCap::Gb10 => 10240 * MB,
+        }
+    }
+}
+
+// A cap this version doesn't know reads as the default.
+fn lenient_cap<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<UndoCap, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+fn undo_exclude() -> Vec<String> {
+    kennel::snapshots::EXCLUDE
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+}
+
 // On a Mac, which Option keys a terminal reads as meta (Alt elsewhere):
 // option+b sends esc b, so a shell moves back a word and claude and codex
 // get their alt keys. Off, Option types characters (é, ü, @ on many
@@ -358,6 +419,14 @@ pub struct Prefs {
     // minutes.
     #[serde(deserialize_with = "lenient_minutes")]
     pub away_after: u32,
+    // Whether kennel copies an agent tab's folder before the agent works,
+    // so the tab's timeline can undo what it did (ui/timeline.rs).
+    pub undo: bool,
+    #[serde(deserialize_with = "lenient_cap")]
+    pub undo_cap: UndoCap,
+    // Lines like a .gitignore's, left out of the copies on top of what the
+    // folder's own .gitignore says.
+    pub undo_exclude: Vec<String>,
 }
 
 // Minutes from 1 to a day, or the default for anything else, so a
@@ -407,6 +476,9 @@ impl Default for Prefs {
             picked_up_on: None,
             away_brake: None,
             away_after: 30,
+            undo: true,
+            undo_cap: UndoCap::Gb2,
+            undo_exclude: undo_exclude(),
         }
     }
 }
@@ -433,6 +505,15 @@ impl Prefs {
     // As a factor of the design's sizes, for style::set_scale.
     pub fn interface_scale(&self) -> f32 {
         self.interface_size() as f32 / 100.
+    }
+
+    // What the copies for undo leave out and how big they may get.
+    pub fn undo_options(&self) -> kennel::snapshots::Options {
+        kennel::snapshots::Options {
+            cap: self.undo_cap.bytes(),
+            exclude: self.undo_exclude.clone(),
+            ..kennel::snapshots::Options::default()
+        }
     }
 }
 
@@ -542,6 +623,11 @@ mod tests {
             let loaded = load(tmp.path());
             assert_eq!((loaded.away_after, loaded.font_size), (30, 16.), "{odd}");
         }
+        // Undo is on for a file from before it, with the default cap and
+        // the default folders left out.
+        assert!(load(tmp.path()).undo);
+        assert_eq!(load(tmp.path()).undo_cap, UndoCap::Gb2);
+        assert_eq!(load(tmp.path()).undo_exclude, undo_exclude());
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }
@@ -638,6 +724,30 @@ mod tests {
         .unwrap();
         let newer = load(tmp.path());
         assert_eq!(newer.option_as_meta, OptionAsMeta::Off);
+        assert_eq!(newer.font_size, 16.);
+    }
+
+    #[test]
+    fn undo_settings_round_trip_and_an_unknown_cap_is_the_default() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prefs = Prefs {
+            undo: false,
+            undo_cap: UndoCap::Gb5,
+            undo_exclude: vec!["*.sqlite".into()],
+            ..Prefs::default()
+        };
+        save(tmp.path(), &prefs).unwrap();
+        assert_eq!(load(tmp.path()), prefs);
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(text.contains(r#""undo_cap": "5gb""#), "{text}");
+        assert_eq!(prefs.undo_options().cap, 5 * 1024 * 1024 * 1024);
+        fs::write(
+            tmp.path().join(FILE),
+            r#"{"undo_cap": "1tb", "font_size": 16}"#,
+        )
+        .unwrap();
+        let newer = load(tmp.path());
+        assert_eq!(newer.undo_cap, UndoCap::Gb2);
         assert_eq!(newer.font_size, 16.);
     }
 

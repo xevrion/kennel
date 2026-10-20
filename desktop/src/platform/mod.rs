@@ -127,6 +127,8 @@ pub use imp::console;
 //   process still in it. None where closing the terminal reaches them
 //   already (the hangup on unix).
 // - `make_executable(path)`, for tests that stand a script in for a program.
+// - `background_thread()`: lowers the calling thread's priority, so the
+//   copies kept for undo (undo.rs) give way to the agents' own work.
 pub use imp::process;
 
 // What a tab's programs use, read off the UI thread.

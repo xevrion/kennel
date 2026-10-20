@@ -15,7 +15,7 @@ agents in its tabs talk to their own servers, as they do in any terminal.
 
 ## Windows
 
-**Get it:** unzip `kennel-w4.zip` anywhere and double-click **`run.bat`**, not the
+**Get it:** unzip `kennel-w5.zip` anywhere and double-click **`run.bat`**, not the
 `.exe`: run.bat puts the shaders where the app looks for them. If you tried the first round
 (`kennel-w3-full.zip`), quit that kennel first; your tabs and settings carry over.
 
@@ -29,7 +29,7 @@ one. Shell tabs work without either.
 overlays and assistant apps take for the whole system. They are `ctrl+shift` and a letter
 instead: `ctrl+shift+n` new tab, `ctrl+shift+p` open a session, `ctrl+shift+a` session
 library, `ctrl+shift+y` the tab waiting on you, `ctrl+shift+x` sleep idle tabs,
-`ctrl+shift+u` plan usage, `ctrl+shift+j` who wrote a line, `f2` rename a tab, `ctrl+,`
+`ctrl+shift+u` plan usage, `ctrl+shift+j` who wrote a line, `ctrl+shift+backspace` undo, `f2` rename a tab, `ctrl+,`
 settings, `f1` every key, `ctrl+shift+q` quit. Copy and paste in a terminal are
 `ctrl+shift+c` and `ctrl+shift+v`. `f1` shows the rest.
 
@@ -60,7 +60,7 @@ the `PATH` your login shell sets up, even when opened from Finder or the Dock.
 
 **Keys:** `cmd+t` new tab, `cmd+o` open a session, `shift+cmd+o` session library, `cmd+u`
 the tab waiting on you, `alt+shift+cmd+s` (option) sleep idle tabs, `cmd+l` plan usage,
-`cmd+y` who wrote a line, `cmd+,` settings, `cmd+/` every key, `cmd+q` quit.
+`cmd+y` who wrote a line, `shift+cmd+u` undo, `cmd+,` settings, `cmd+/` every key, `cmd+q` quit.
 
 kennel's own files are in `~/Library/Application Support/kennel`; delete that folder to start
 fresh.
@@ -149,4 +149,17 @@ fresh.
     spaces at the ends of lines, and none of the indentation claude adds on the left.
 29. Scroll up in a claude tab while it is writing a long answer: the view stays where you
     scrolled, and doesn't jump to the top or the bottom.
-30. Anything else that looks off, feels slow, or surprised you.
+
+**Undo** (only in a throwaway folder, never in real work)
+30. Make a folder with a few files and a subfolder, and start a claude tab there. In another
+    terminal, delete the subfolder and empty one of the files. Open the tab's timeline
+    (Windows `ctrl+shift+backspace`, Mac `shift+cmd+u`, or "Undo changes…" in the tab's menu): the copy at
+    the top lists the deleted and changed files. Press enter twice: everything is back. Click
+    Undo on the toast: it is gone again.
+31. Rename a file only in its case (`notes.md` to `NOTES.md`), and a folder (`src` to `Src`),
+    then open the timeline: neither is listed as deleted. Restore everything: the file
+    should come back as `notes.md`, with no second file next to it.
+32. Make a file read-only and restore: it should be writable again, as it was. On Windows,
+    also try a file that was replaced by a shortcut-like symbolic link, if you have developer
+    mode on.
+33. Anything else that looks off, feels slow, or surprised you.

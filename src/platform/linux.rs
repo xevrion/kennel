@@ -2,11 +2,15 @@
 //! $SHELL names, and programs found on PATH by their exec bit.
 
 use std::env;
+use std::fs::File;
+use std::io;
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
 pub use super::unix::{
-    BACKSLASH_ESCAPES, NO_TUI, SEPARATORS, canonical, file_name, find_program, find_program_on,
-    hide_console, is_program, names_a_path, private, stdin_ready,
+    BACKSLASH_ESCAPES, NO_TUI, SEPARATORS, canonical, change_stamp, disk_size, file_mode,
+    file_name, find_program, find_program_on, free_space, hide_console, is_program, let_write,
+    make_link, names_a_path, private, set_file_mode, stdin_ready,
 };
 #[cfg(test)]
 pub use super::unix::{is_private, symlink_dir};
@@ -37,6 +41,22 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
 
 pub fn same_folder_text(a: &Path, b: &Path) -> bool {
     a == b
+}
+
+// Past this many files one syncfs is cheaper than a sync each: the first
+// snapshot of a project writes thousands.
+const SYNC_EACH_UP_TO: usize = 64;
+
+pub fn sync_written(files: &[PathBuf]) -> io::Result<()> {
+    let Some(first) = files.first().filter(|_| files.len() > SYNC_EACH_UP_TO) else {
+        return super::unix::sync_each(files);
+    };
+    let file = File::open(first)?;
+    // SAFETY: the descriptor is open for as long as `file` lives.
+    if unsafe { libc::syncfs(file.as_raw_fd()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

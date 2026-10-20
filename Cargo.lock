@@ -3576,16 +3576,20 @@ dependencies = [
  "alacritty_terminal",
  "crossterm",
  "dunce",
+ "flate2",
+ "ignore",
  "libc",
  "memchr",
  "portable-pty",
  "ratatui",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "similar",
  "tempfile",
  "unicode-width",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

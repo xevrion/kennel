@@ -58,6 +58,15 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
+// Linux gives each thread a nice value of its own, and setpriority with a
+// who of 0 sets the calling thread's. The I/O scheduler follows it.
+pub fn background_thread() {
+    // SAFETY: setpriority only reads its arguments.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

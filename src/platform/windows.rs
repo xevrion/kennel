@@ -4,7 +4,8 @@
 
 use std::env;
 use std::ffi::OsStr;
-use std::fs::{DirBuilder, OpenOptions};
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -101,6 +102,113 @@ pub fn stdin_ready(_: Duration) -> bool {
 // A user's own folders under their profile are closed to other users by
 // their ACLs already, and the files made in them inherit that.
 pub fn private(_: &mut DirBuilder, _: &mut OpenOptions) {}
+
+// Windows has a read-only flag and no exec bit.
+pub fn file_mode(meta: &fs::Metadata) -> u32 {
+    if meta.permissions().readonly() {
+        0o444
+    } else {
+        0o644
+    }
+}
+
+pub fn set_file_mode(path: &Path, mode: u32) -> io::Result<()> {
+    let mut permissions = fs::metadata(path)?.permissions();
+    permissions.set_readonly(mode & 0o200 == 0);
+    fs::set_permissions(path, permissions)
+}
+
+// A read-only file can be neither replaced by a rename nor deleted. The
+// lint warns of unix, where this makes a file writable by everyone;
+// Windows has the one flag.
+#[allow(clippy::permissions_set_readonly_false)]
+pub fn let_write(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    let mut permissions = meta.permissions();
+    if !permissions.readonly() {
+        return Ok(());
+    }
+    permissions.set_readonly(false);
+    fs::set_permissions(path, permissions)
+}
+
+// A link to a folder is a different kind of link on Windows, so the target
+// decides, read from where the link will be.
+pub fn make_link(target: &Path, link: &Path) -> io::Result<()> {
+    let base = link.parent().unwrap_or(Path::new("."));
+    if base.join(target).is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    }
+}
+
+// NTFS's change time, which any write, rename or attribute change moves on
+// and which copies that keep the modified time (Explorer, Copy-Item,
+// robocopy) don't carry over. std doesn't read it, so the file is opened for
+// its attributes only, whatever else has it open. 0 when it can't be read,
+// which leaves the file to be read in full.
+pub fn change_stamp(path: &Path, _: &fs::Metadata) -> i64 {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileBasicInfo,
+        GetFileInformationByHandleEx,
+    };
+    let Ok(file) = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+    else {
+        return 0;
+    };
+    // SAFETY: FILE_BASIC_INFO is plain numbers, so all zeros is a valid one.
+    let mut info: FILE_BASIC_INFO = unsafe { std::mem::zeroed() };
+    // SAFETY: the handle is open for as long as `file` lives, and the
+    // buffer is a FILE_BASIC_INFO of the size passed.
+    let read = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileBasicInfo,
+            (&raw mut info).cast(),
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    };
+    if read == 0 { 0 } else { info.ChangeTime }
+}
+
+pub fn free_space(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut free = 0u64;
+    // SAFETY: the path is NUL-terminated, and the totals not asked for may
+    // be null.
+    let read = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (read != 0).then_some(free)
+}
+
+pub fn disk_size(meta: &fs::Metadata) -> u64 {
+    meta.len().div_ceil(4096).saturating_mul(4096)
+}
+
+// FlushFileBuffers wants a handle open for writing; a folder can't be
+// flushed.
+pub fn sync_written(files: &[PathBuf]) -> io::Result<()> {
+    for file in files {
+        OpenOptions::new().write(true).open(file)?.sync_all()?;
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 pub fn is_private(_: &Path) -> bool {

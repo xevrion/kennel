@@ -14,6 +14,7 @@ mod composer;
 mod confirm;
 #[allow(dead_code)]
 pub mod controls;
+mod copies;
 #[cfg(debug_assertions)]
 pub mod demo;
 mod editor_setting;
@@ -56,8 +57,10 @@ mod tabs;
 mod task;
 #[allow(dead_code)]
 pub mod theme;
+mod timeline;
 mod toasts;
 pub mod tray_model;
+mod undo_setting;
 mod usage;
 mod who_wrote;
 pub mod workspace;

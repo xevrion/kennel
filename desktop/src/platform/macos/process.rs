@@ -140,3 +140,12 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
         .collect();
     (!path.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(&path)))
 }
+
+// Darwin's background band for the calling thread: lower CPU priority and
+// throttled disk access, as Time Machine runs.
+pub fn background_thread() {
+    // SAFETY: setpriority only reads its arguments.
+    unsafe {
+        libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
+    }
+}

@@ -13,6 +13,7 @@ use super::library;
 use super::style::px;
 use super::style::{H_SEARCH, INSET_X, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
+use super::timeline;
 use super::who_wrote;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY, PICK_UP};
@@ -61,6 +62,7 @@ enum Kind {
     Library,
     PickUp,
     Who,
+    Timeline,
 }
 
 // How an overlay comes and goes.
@@ -101,6 +103,7 @@ impl Kind {
             Overlay::Library(_) => Kind::Library,
             Overlay::PickUp(_) => Kind::PickUp,
             Overlay::Who(_) => Kind::Who,
+            Overlay::Timeline(_) => Kind::Timeline,
         }
     }
 
@@ -112,6 +115,7 @@ impl Kind {
             | Kind::Inbox
             | Kind::Library
             | Kind::Who => Pace::Instant,
+            Kind::Timeline => Pace::Instant,
             Kind::NewTab
             | Kind::Confirm
             | Kind::Settings
@@ -134,6 +138,7 @@ impl Kind {
             Kind::Library => (library::WIDTH, library::TOP),
             Kind::PickUp => (480., 0.18),
             Kind::Who => (who_wrote::WIDTH, who_wrote::TOP),
+            Kind::Timeline => (timeline::WIDTH, timeline::TOP),
         };
         Frame {
             width,
@@ -257,6 +262,7 @@ impl Workspace {
             Kind::Library => self.render_library(window, cx),
             Kind::PickUp => self.render_pick_up(cx),
             Kind::Who => self.render_who(window, cx),
+            Kind::Timeline => self.render_timeline(cx),
             Kind::Menu | Kind::Usage => Empty.into_any_element(),
         }
     }
@@ -285,7 +291,12 @@ impl Workspace {
         // "Who wrote this?" showing a file's lines has no field to type in.
         let own_focus = matches!(
             kind,
-            Kind::Confirm | Kind::Help | Kind::Settings | Kind::Inbox | Kind::PickUp
+            Kind::Confirm
+                | Kind::Help
+                | Kind::Settings
+                | Kind::Inbox
+                | Kind::PickUp
+                | Kind::Timeline
         ) || matches!(&self.overlay, Some(Overlay::Who(view)) if view.look.is_some());
         let top = (size.height * frame.top)
             .min(size.height - px(BOTTOM + ROOM))
