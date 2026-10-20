@@ -61,9 +61,17 @@ The three headlines, one per big pain:
    bar against fake claude and codex CLIs burning tokens on a schedule
    (trips at its share every run, never below, an agent ignoring esc is
    slept, waking resumes the exact session, the away brake waits for away).
-   Left: the separate review that tries to break it, Windows and macOS
-   testers, a real claude and codex run (esc as their stop key is from their
-   own UIs, not tried here), and the screen lock on macOS and Windows.
+   Reviewed 2026-10-20 by a separate pass that tried to break it, and fixed:
+   an agent going back to work by itself after the esc (a loop, a scheduled
+   task) ran on unbraked, a tab moved to a new session by /clear lost what
+   it had used, a fork read before its original took the original's turns,
+   a system bus that never answered stopped every brake, and a bad
+   `away_after` reset every setting.
+   Left: Windows and macOS testers, a real claude and codex run (esc as
+   their stop key is from their own UIs, not tried here), the screen lock
+   on macOS and Windows, a fork that copied all of its original (both
+   start at the same call, so the first read keeps the turns), and a tab's
+   sessions from before kennel last started, which are not counted.
 
 The line for all of it: **kennel knows what every agent did, and can take
 it back.**
