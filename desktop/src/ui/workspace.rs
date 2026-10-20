@@ -166,9 +166,9 @@ pub struct Workspace {
     // What the transcripts said about edits, for "Who wrote this?", kept
     // between lookups so the next one reads only what changed.
     pub(super) who_cache: Arc<kennel::edits::Cache>,
-    // The question for a tab woken to be asked it, until its program is up
-    // (who_wrote.rs).
-    pub(super) asks: HashMap<u64, String>,
+    // The session and question for a tab woken to be asked it, until its
+    // program is up (who_wrote.rs).
+    pub(super) asks: HashMap<u64, (String, String)>,
     // A key was pressed since kennel started; the pick-up offer then stays
     // away, as you are already at work.
     pub(super) typed: bool,

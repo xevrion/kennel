@@ -31,6 +31,7 @@ use super::switcher::{fuzzy, fuzzy_marks};
 use super::theme::{self, MONO_12, Tokens};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
+use crate::app::{Kennel, Tab};
 use crate::doorbell::Resume;
 use crate::why;
 
@@ -730,17 +731,22 @@ impl Workspace {
         self.notice(
             Note::Done,
             "Opened its session".into(),
-            Some(Act::Ask(tab.0, ask)),
+            Some(Act::Ask(session.id.clone(), ask)),
             cx,
         );
     }
 
     // The toast's "Ask why": the question goes into the agent's prompt, and
-    // enter stays yours to press. A tab still starting gets it once its
-    // program is up; one waiting on a question of its own never gets it,
-    // since what kennel types could answer that question.
-    pub(super) fn ask_why(&mut self, id: u64, text: String, cx: &mut Context<Workspace>) {
-        let Some(tab) = self.kennel.by_id(id) else {
+    // enter stays yours to press. It goes to the tab that has the session
+    // now, never to one that has moved on to another (a cleared
+    // conversation is a new session that never wrote the line). A tab still
+    // starting gets it once its program is up; one waiting on a question of
+    // its own never gets it, since what kennel types could answer that
+    // question.
+    pub(super) fn ask_why(&mut self, session: &str, text: String, cx: &mut Context<Workspace>) {
+        let Some(tab) = asked_tab(&self.kennel, session) else {
+            let text = "That session isn't open in a tab any more";
+            self.toast(text.into(), false, cx);
             return;
         };
         if tab.activity == kennel::term::Activity::Blocked {
@@ -754,7 +760,7 @@ impl Workspace {
                 view.update(cx, |view, cx| view.type_text(&text, cx));
             }
             crate::app::Status::Running(_) => {
-                self.asks.insert(id, text);
+                self.asks.insert(tab.id, (session.to_string(), text));
             }
             _ => self.toast("Wake the tab first (enter)".into(), false, cx),
         }
@@ -763,12 +769,12 @@ impl Workspace {
     // A tab's program printed its first output: a question waiting for it
     // goes in a moment later.
     pub(super) fn ask_when_started(&mut self, id: u64, cx: &mut Context<Workspace>) {
-        let Some(text) = self.asks.remove(&id) else {
+        let Some((session, text)) = self.asks.remove(&id) else {
             return;
         };
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(ASK_AFTER).await;
-            let _ = this.update(cx, |this, cx| this.ask_why(id, text, cx));
+            let _ = this.update(cx, |this, cx| this.ask_why(&session, text, cx));
         })
         .detach();
     }
@@ -1444,6 +1450,11 @@ fn arrows_hint(label: &'static str, t: &Tokens) -> Div {
         .child(label)
 }
 
+// The tab whose session is `session` now.
+fn asked_tab<'a>(kennel: &'a Kennel, session: &str) -> Option<&'a Tab> {
+    kennel.tabs.get(kennel.with_session(session)?)
+}
+
 // The checkout a folder is in, or the folder itself.
 fn project_of(dir: &Path) -> PathBuf {
     Checkout::find(dir).map_or_else(|| dir.to_path_buf(), |c| c.top)
@@ -1461,8 +1472,38 @@ mod tests {
     use kennel::edits::Confidence;
     use kennel::platform;
 
-    use super::{Found, Group, Listed, Look, Row, Who, list_files, pasted, question, ranked, rows};
+    use super::{
+        Found, Group, Listed, Look, Row, Who, asked_tab, list_files, pasted, question, ranked, rows,
+    };
+    use crate::app::Kennel;
     use crate::doorbell::Resume;
+    use kennel::provider::Provider;
+    use kennel::state::TabSpec;
+
+    #[test]
+    fn the_question_goes_only_to_the_tab_that_has_the_session_now() {
+        let missing = PathBuf::from("/nonexistent/kennel-state");
+        let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let spec = |session: &str| TabSpec {
+            name: None,
+            cwd: "/home/me/api".into(),
+            provider: Provider::Claude,
+            session: Some(session.into()),
+            folder: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+        };
+        k.insert(spec("aaaa"), None);
+        k.insert(spec("bbbb"), None);
+        let b = k.tabs[1].id;
+        assert_eq!(asked_tab(&k, "bbbb").map(|t| t.id), Some(b));
+        // The conversation was cleared: the tab runs a new session, which
+        // never wrote the line.
+        k.tabs[1].spec.session = Some("cccc".into());
+        assert!(asked_tab(&k, "bbbb").is_none());
+    }
 
     fn listed(rel: &str, age: u64) -> Listed {
         Listed {
