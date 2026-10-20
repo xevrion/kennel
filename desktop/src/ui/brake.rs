@@ -53,6 +53,24 @@ pub struct Shares {
     pub week: Option<f64>,
     // The 5-hour percentage it is laid over is recent enough to brake on.
     pub fresh: bool,
+    // When the windows they were worked out in start over (unix seconds).
+    pub five_until: Option<i64>,
+    pub week_until: Option<i64>,
+}
+
+impl Shares {
+    // As shown at `now`: nothing for a window that has started over since,
+    // which a sleeping tab's shares, read no more, can outlive.
+    pub fn at(self, now: i64) -> Shares {
+        let live = |share: Option<f64>, until: Option<i64>| {
+            share.filter(|_| until.is_none_or(|until| until > now))
+        };
+        Shares {
+            five: live(self.five, self.five_until),
+            week: live(self.week, self.week_until),
+            ..self
+        }
+    }
 }
 
 // The two windows a share is worked out in.
@@ -467,24 +485,28 @@ impl Workspace {
         let mut shares = Vec::new();
         for f in &found {
             let limits = self.account_limits(f.provider, &f.root);
-            let (_, used, _) = window(limits, span.name(), span.length(), now);
+            let (_, used, until) = window(limits, span.name(), span.length(), now);
             let fresh = limits.is_some_and(|l| now - l.as_of <= FRESH);
             for &(id, spent) in &f.tabs {
                 let share = used.and_then(|used| share::share(spent, f.total, used));
-                shares.push((id, share, fresh));
+                shares.push((id, share, fresh, until));
             }
         }
         // Tabs of accounts not read this time keep what they had.
         let mut changed = false;
-        for (id, share, fresh) in shares {
+        for (id, share, fresh, until) in shares {
             let shares = self.watch.shares.entry(id).or_default();
             let before = *shares;
             match span {
                 Span::Five => {
                     shares.five = share;
                     shares.fresh = fresh;
+                    shares.five_until = until;
                 }
-                Span::Week => shares.week = share,
+                Span::Week => {
+                    shares.week = share;
+                    shares.week_until = until;
+                }
             }
             changed |= *shares != before;
         }
@@ -670,13 +692,14 @@ impl Workspace {
     // tooltip and the popover.
     pub(super) fn brake_note(&self, tab: &Tab) -> Option<String> {
         let at = tab.spec.brake?;
-        if let Some(trip) = self.watch.brakes.get(tab.id) {
+        let now = usage::now();
+        if let Some(trip) = self.shown_trip(tab.id, now) {
             return Some(match trip.let_go {
                 true => "Brake let go until the window resets".into(),
                 false => format!("Braked at about {}%", trip.share.floor()),
             });
         }
-        let share = self.watch.shares.get(&tab.id);
+        let share = self.shown_shares(tab.id, now);
         match share {
             Some(s) if s.fresh && s.five.is_some() => Some(format!("Brake at {at}%")),
             _ if tab.running() => Some(format!("Brake at {at}%, waiting for a usage report")),
@@ -687,11 +710,22 @@ impl Workspace {
     // On the row: "Braked", true, or the tab's share once it is worth a
     // look.
     pub(super) fn share_row_mark(&self, tab: &Tab) -> Option<(String, bool)> {
-        if self.watch.brakes.get(tab.id).is_some_and(|t| !t.let_go) {
+        let now = usage::now();
+        if self.shown_trip(tab.id, now).is_some_and(|t| !t.let_go) {
             return Some(("Braked".into(), true));
         }
-        let five = self.watch.shares.get(&tab.id)?.five?;
+        let five = self.shown_shares(tab.id, now)?.five?;
         (five >= WORTH_SHOWING).then(|| (format!("~{}%", five.round()), false))
+    }
+
+    // A tab's shares and its trip as they are shown: none from a window
+    // that has started over, though nothing has read the tab since.
+    pub(super) fn shown_shares(&self, id: u64, now: i64) -> Option<Shares> {
+        self.watch.shares.get(&id).map(|s| s.at(now))
+    }
+
+    fn shown_trip(&self, id: u64, now: i64) -> Option<&Trip> {
+        self.watch.brakes.get(id).filter(|t| t.resets_at > now)
     }
 }
 
@@ -792,14 +826,35 @@ fn read(books: &Mutex<HashMap<PathBuf, Book>>, asks: Vec<Ask>, now: i64) -> Vec<
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
-        Ask, FIVE, FIVE_HOURS, Limits, RAN_KEPT, WEEK, WEEKLY, full_windows, read, remember,
-        window, window_words,
+        Ask, FIVE, FIVE_HOURS, Limits, RAN_KEPT, Shares, WEEK, WEEKLY, full_windows, read,
+        remember, window, window_words,
     };
     use crate::prefs;
     use crate::usage::{Limit, Window};
     use kennel::provider::Provider;
     use std::collections::HashMap;
     use std::sync::Mutex;
+
+    #[test]
+    fn shares_from_a_window_that_started_over_show_nothing() {
+        let shares = Shares {
+            five: Some(23.),
+            week: Some(4.),
+            fresh: true,
+            five_until: Some(1000),
+            week_until: Some(9000),
+        };
+        assert_eq!(shares.at(999), shares);
+        let later = shares.at(1000);
+        assert_eq!((later.five, later.week), (None, Some(4.)));
+        assert_eq!(shares.at(9000).week, None);
+        // A window with no known reset is as read.
+        let unknown = Shares {
+            five_until: None,
+            ..shares
+        };
+        assert_eq!(unknown.at(5000).five, Some(23.));
+    }
 
     #[test]
     fn a_tab_keeps_every_session_it_ran_once() {

@@ -373,7 +373,7 @@ impl Workspace {
             .tabs
             .iter()
             .filter_map(|tab| {
-                let shares = self.watch.shares.get(&tab.id).copied().unwrap_or_default();
+                let shares = self.shown_shares(tab.id, usage::now()).unwrap_or_default();
                 let took = [shares.five, shares.week]
                     .into_iter()
                     .flatten()

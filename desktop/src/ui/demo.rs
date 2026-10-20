@@ -909,6 +909,7 @@ impl Workspace {
                     five: numbers.first().copied(),
                     week: numbers.get(1).copied(),
                     fresh: true,
+                    ..Default::default()
                 };
                 self.watch.shares.insert(id, shares);
             }
