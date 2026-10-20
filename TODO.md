@@ -272,8 +272,8 @@ checked 2026-10-20)
       folders' tabs. Deleting a folder that has folders in it asks what happens
       to them, the same as for its tabs. Stored as an optional parent on each
       folder in tabs.json, so an older kennel still loads the file and just
-      shows the folders flat. Also in the tab menu's "Move to folder" list and
-      the multi-select move, and indented so the nesting reads at a glance.
+      shows the folders flat. Inner folders show in the tab menu's "Move to"
+      list and the multi-select move, and indented so the nesting reads at a glance.
 
 - [ ] **Faint black specks in text while the window is focused.** They go away
       when the window loses focus. Need a zoomed screenshot to find which cells.
