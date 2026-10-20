@@ -603,12 +603,17 @@ impl Workspace {
         let mut look = Look::new(file.clone(), line);
         let progress = look.progress.clone();
         let task = cx.spawn(async move |this, cx| {
+            let asked = file.clone();
             let found = cx
                 .background_spawn(async move { look_up(&roots, &file, &cache, &progress) })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                // Only into the look it was for, never one for another file
+                // picked since.
                 if let Some(Overlay::Who(view)) = &mut this.overlay
                     && let Some(look) = &mut view.look
+                    && look.file == asked
+                    && look.found.is_none()
                 {
                     look.found = Some(found.map(Arc::new));
                     look.settle();
