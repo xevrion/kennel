@@ -583,6 +583,7 @@ impl Workspace {
             Some(Overlay::Picker(picker)) => picker.step(step),
             Some(Overlay::Switcher(switcher)) => switcher.step(step),
             Some(Overlay::Library(library)) => library.step(step),
+            Some(Overlay::Who(view)) => view.step(step),
             Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel, &self.branches),
             Some(Overlay::Inbox(inbox)) => {
                 let listed = self.attention.listed();
@@ -639,6 +640,10 @@ impl Workspace {
             Some(Overlay::Env(form)) => self.submit_env(form, window, cx),
             Some(Overlay::Inbox(inbox)) => self.submit_inbox(inbox, window, cx),
             Some(Overlay::Library(library)) => self.submit_library(library, window, cx),
+            Some(Overlay::Who(view)) => {
+                self.overlay = Some(Overlay::Who(view));
+                self.submit_who(window, cx);
+            }
             Some(Overlay::PickUp(offer)) => {
                 self.overlay = Some(Overlay::PickUp(offer));
                 self.pick_up_all(window, cx);
@@ -673,7 +678,10 @@ impl Workspace {
             self.open_settings_at(Section::Agents, window, cx);
             return;
         }
-        if self.settings_escape(window, cx) || self.library_escape(window, cx) {
+        if self.settings_escape(window, cx)
+            || self.library_escape(window, cx)
+            || self.who_escape(window, cx)
+        {
             return;
         }
         // A folder list or a submenu closes before what holds it.

@@ -3599,6 +3599,7 @@ dependencies = [
  "futures-lite",
  "gpui-kit",
  "gpui-pre-apple",
+ "ignore",
  "image",
  "kennel",
  "ksni",

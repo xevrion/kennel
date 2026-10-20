@@ -119,7 +119,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 22] = [
+const TABS: [Line; 23] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -151,6 +151,11 @@ const TABS: [Line; 22] = [
         "Library: this project, agent, by day",
         Keys::Main(&["library-folder", "library-agent", "library-days"]),
         TEXT,
+    ),
+    Line::new(
+        "Who wrote a line, and ask that agent why",
+        Keys::Main(&["who-wrote"]),
+        RUNS,
     ),
     Line::new(
         "Go to a tab or folder by name",
@@ -844,7 +849,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 35);
+        assert_eq!(found("  ").len(), 36);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -856,7 +861,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 35] = [
+        let before: [(&str, &[&str]); 36] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -867,6 +872,10 @@ mod tests {
             (
                 "Library: this project, agent, by day",
                 &["alt+f", "alt+c", "alt+d"],
+            ),
+            (
+                "Who wrote a line, and ask that agent why",
+                &["alt+shift+y"],
             ),
             ("Go to a tab or folder by name", &["ctrl+shift+k"]),
             ("Go to the tab that needs you", &["alt+u"]),

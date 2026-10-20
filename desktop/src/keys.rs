@@ -23,7 +23,7 @@ use crate::actions::{
     NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab, OpenLibrary, OpenSession,
     PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings,
     ShowInbox, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder, ToggleSidebar, ToggleWorktree,
-    WakeTab, ZoomIn, ZoomOut, ZoomReset,
+    WakeTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::{self, System};
@@ -78,6 +78,11 @@ pub const ENTRIES: &[Entry] = &[
         id: "library",
         name: "Every session, in the library",
         binds: &[(CONTEXT, &OpenLibrary)],
+    },
+    Entry {
+        id: "who-wrote",
+        name: "Who wrote a line of a file",
+        binds: &[(CONTEXT, &WhoWrote)],
     },
     Entry {
         id: "quick-switch",
@@ -346,6 +351,8 @@ const LINUX: Table = &[
     ("open-session", &["alt+g", "ctrl+shift+p"]),
     // Every session, a bigger alt+g. Nothing in a tab uses alt+shift+g.
     ("library", &["alt+shift+g"]),
+    // y for why. Not alt+y, which the shell's line editor yanks with.
+    ("who-wrote", &["alt+shift+y"]),
     // Not ctrl+k: claude, codex and the shell all kill to the end of the
     // line with it, and alt+k is the previous tab.
     ("quick-switch", &["ctrl+shift+k"]),
@@ -447,6 +454,8 @@ const WINDOWS: Table = &[
     ("open-session", &["ctrl+shift+p"]),
     // Every session there is: a for all.
     ("library", &["ctrl+shift+a"]),
+    // The one letter left free; y, for why, is the tab that needs you.
+    ("who-wrote", &["ctrl+shift+j"]),
     ("quick-switch", &["ctrl+shift+k"]),
     // y for you.
     ("needs-you", &["ctrl+shift+y"]),
@@ -519,6 +528,8 @@ const MAC: Table = &[
     ("new-tab", &["cmd+t", "cmd+n"]),
     ("open-session", &["cmd+o"]),
     ("library", &["shift+cmd+o"]),
+    // y for why.
+    ("who-wrote", &["cmd+y"]),
     ("quick-switch", &["cmd+p"]),
     ("needs-you", &["cmd+u"]),
     ("inbox", &["cmd+i"]),
@@ -1497,6 +1508,7 @@ mod tests {
             "Kennel alt-shift-e kennel::NoteTab",
             "Kennel alt-a kennel::QueueMessage",
             "Kennel alt-shift-g kennel::OpenLibrary",
+            "Kennel alt-shift-y kennel::WhoWrote",
             "Library alt-d library::ByDay",
             "Library alt-f library::ThisFolder",
             "Library alt-c library::NextAgent",

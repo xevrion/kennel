@@ -442,7 +442,7 @@ fn ranked(candidates: &[(Row, Vec<String>)], query: &str) -> Vec<Row> {
 // Scores `word` as a subsequence of `text`, ignoring case: None unless its
 // letters all appear in order. Letters that start a word or follow the
 // previous match score more, so "dapp" ranks "desktop app" above "dumb apple".
-fn fuzzy(word: &str, text: &str) -> Option<i32> {
+pub(super) fn fuzzy(word: &str, text: &str) -> Option<i32> {
     let text: Vec<char> = text.to_lowercase().chars().collect();
     let mut from = 0;
     let mut score = 0;
@@ -464,7 +464,7 @@ fn fuzzy(word: &str, text: &str) -> Option<i32> {
 
 // Where the letters of `word` land in `text` the way fuzzy finds them, each
 // at its first place after the one before, as byte ranges.
-fn fuzzy_marks(word: &str, text: &str) -> Option<Vec<Range<usize>>> {
+pub(super) fn fuzzy_marks(word: &str, text: &str) -> Option<Vec<Range<usize>>> {
     let mut chars = text.char_indices();
     word.chars()
         .map(|w| {

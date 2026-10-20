@@ -38,10 +38,14 @@ belong to Claude and Codex.
   (`alt+shift+g`) reads them too, for what a session did (its prompts and answers, the files
   it edited and the commands it ran), and keeps that in memory only until kennel quits.
 - **The files in your project, and the edits in your transcripts**, for
-  `kennel-desktop why`: it reads the file you ask about, the edits and file reads your
-  sessions made in that project (and the prompts you typed in them), and your git worktree
-  list, and matches them up to say which session wrote each line. All of it happens locally
-  and in memory; nothing is stored or sent anywhere.
+  `kennel-desktop why` and "Who wrote this?": they read the file you ask about, the edits
+  and file reads your sessions made in that project (and the prompts you typed in them), and
+  your git worktree list, and match them up to say which session wrote each line.
+  "Who wrote this?" also lists the names of the open tab's project files (leaving out what
+  git ignores) to find one by, and keeps what the transcripts said in memory until kennel
+  quits, so the next lookup is quicker. `kennel-desktop why` reads kennel's own `tabs.json`
+  for the second accounts your folders point to, and changes nothing in it. All of it
+  happens locally and in memory; nothing is stored or sent anywhere.
 - **Claude's own settings files**, read only, to find and run your status line command (see
   "Usage limits" in the [full guide](desktop/README.md)), and the one usage entry Claude Code
   caches in `.claude.json`.

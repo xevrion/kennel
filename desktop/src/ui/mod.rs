@@ -58,4 +58,5 @@ pub mod theme;
 mod toasts;
 pub mod tray_model;
 mod usage;
+mod who_wrote;
 pub mod workspace;

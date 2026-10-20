@@ -73,8 +73,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> 
 }
 
 // `src/a.rs:12` or `src/a.rs:12-30`. A colon that is not followed by line
-// numbers is part of the name.
-fn split_lines(text: &str) -> Result<(&str, Option<Lines>), String> {
+// numbers is part of the name. "Who wrote this?" reads a pasted path the
+// same way.
+pub(crate) fn split_lines(text: &str) -> Result<(&str, Option<Lines>), String> {
     let Some((file, range)) = text.rsplit_once(':') else {
         return Ok((text, None));
     };

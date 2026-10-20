@@ -9,9 +9,10 @@ use kennel::sessions::Session;
 use kennel::state::TabSpec;
 use kennel::text::fit;
 
+use super::menu::Menu;
 use super::theme;
 use super::toasts::{Act, Note};
-use super::workspace::Workspace;
+use super::workspace::{Overlay, Workspace};
 use crate::app::{Reopened, Run, Status};
 use crate::attention::What;
 use crate::doorbell::Open;
@@ -81,6 +82,7 @@ impl Workspace {
                 {
                     run.started = true;
                 }
+                self.ask_when_started(id, cx);
             }
             TerminalEvent::Activity(activity) => {
                 let before = self.kennel.by_id(id).map(|t| t.activity);
@@ -135,6 +137,15 @@ impl Workspace {
                 let target = target.clone();
                 self.if_shown(cx, move |this, window, cx| {
                     this.open_target(id, target, window, cx)
+                });
+            }
+            TerminalEvent::FileMenu(place, at) => {
+                let (place, at) = (place.clone(), *at);
+                self.if_shown(cx, move |this, window, cx| {
+                    if this.overlay.is_none() {
+                        let menu = Menu::file(id, place, at);
+                        this.open_overlay(Overlay::Menu(menu), window, cx);
+                    }
                 });
             }
         }

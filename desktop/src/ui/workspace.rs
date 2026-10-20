@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::ActiveTheme;
@@ -37,6 +39,7 @@ use super::tab_row::Rename;
 use super::theme;
 use super::toasts::Toasts;
 use super::usage::UsageState;
+use super::who_wrote::WhoView;
 use crate::actions::{CONTEXT, Quit};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::attention::Attention;
@@ -71,6 +74,9 @@ pub enum Overlay {
     Library(Box<Library>),
     // Yesterday's sessions, offered at start (pick_up.rs).
     PickUp(PickUp),
+    // "Who wrote this?": a file's lines by the session that wrote them
+    // (who_wrote.rs).
+    Who(Box<WhoView>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -157,6 +163,12 @@ pub struct Workspace {
     pub(super) editor_field: Option<EditorField>,
     // What the session library read from transcripts, kept between openings.
     pub(super) shelf: Shelf,
+    // What the transcripts said about edits, for "Who wrote this?", kept
+    // between lookups so the next one reads only what changed.
+    pub(super) who_cache: Arc<kennel::edits::Cache>,
+    // The question for a tab woken to be asked it, until its program is up
+    // (who_wrote.rs).
+    pub(super) asks: HashMap<u64, String>,
     // A key was pressed since kennel started; the pick-up offer then stays
     // away, as you are already at work.
     pub(super) typed: bool,
@@ -255,6 +267,8 @@ impl Workspace {
             look: None,
             editor_field: None,
             shelf: Shelf::default(),
+            who_cache: Arc::default(),
+            asks: HashMap::new(),
             typed: false,
             waiting_offer: None,
             window: None,
@@ -735,6 +749,7 @@ impl Workspace {
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
             Overlay::Inbox(_) | Overlay::PickUp(_) => self.overlay_focus.clone(),
             Overlay::Library(library) => library.query.focus_handle(cx),
+            Overlay::Who(view) => view.query.focus_handle(cx),
         };
         self.present(&overlay, cx);
         self.onboarding_saw(&overlay, cx);
@@ -883,6 +898,7 @@ impl Workspace {
         let picker_busy = match &self.overlay {
             Some(Overlay::Picker(picker)) => self.scanning || picker.searching(),
             Some(Overlay::Library(library)) => self.scanning || library.busy(),
+            Some(Overlay::Who(view)) => view.busy(),
             _ => false,
         };
         // The switcher lists every tab with its mark, like the sidebar, and
@@ -1000,6 +1016,7 @@ impl Workspace {
             .on_action(cx.listener(Self::mark_all_read))
             .on_action(cx.listener(Self::note_tab))
             .on_action(cx.listener(Self::open_library))
+            .on_action(cx.listener(Self::who_wrote))
             .on_action(cx.listener(Self::pick_sessions))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {

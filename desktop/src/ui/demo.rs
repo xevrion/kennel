@@ -115,6 +115,41 @@ impl Workspace {
                 }
             }
             "inside" => self.toggle_inside(window, cx),
+            // "Who wrote this?": its key, a query typed into its finder,
+            // straight to who-file=PATH:LINE (from the open tab's folder),
+            // and enter.
+            "who" => self.who_wrote(&crate::actions::WhoWrote, window, cx),
+            "who-query" => {
+                if let Some(Overlay::Who(view)) = &self.overlay {
+                    let query = view.query.clone();
+                    query.update(cx, |q, cx| q.set_value(arg.replace('_', " "), window, cx));
+                    self.refilter_who(cx);
+                }
+            }
+            "who-file" | "file-menu" => {
+                let (path, line) = match arg.rsplit_once(':') {
+                    Some((path, line)) if line.parse::<u32>().is_ok() => (path, line.parse().ok()),
+                    _ => (arg, None),
+                };
+                let cwd = self
+                    .kennel
+                    .tab()
+                    .map(|t| t.spec.cwd.clone())
+                    .unwrap_or_default();
+                let path = cwd.join(path);
+                if name == "who-file" {
+                    self.show_who(path, line.map(|l: u32| l as usize), window, cx);
+                } else if let Some(id) = active {
+                    let place = crate::open_file::Place {
+                        path,
+                        line,
+                        col: None,
+                    };
+                    let menu = Menu::file(id, place, point(px(420.), px(260.)));
+                    self.open_overlay(Overlay::Menu(menu), window, cx);
+                }
+            }
+            "who-enter" => self.submit_who(window, cx),
             // Reads the session list again under an open picker, as opening
             // it does, to see rows follow their sessions when the order moves.
             "rescan" => self.scan(cx),

@@ -1,0 +1,1556 @@
+use std::cmp::Reverse;
+use std::fs;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use gpui_kit::assets::IconNamed;
+use gpui_kit::component::IconName;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use kennel::edits::{Cache, Confidence, Index, Progress};
+use kennel::git::Checkout;
+use kennel::launch::Roots;
+use kennel::paths::{expand_home, tilde};
+use kennel::platform;
+use kennel::text::{age, fit, mask_secrets};
+
+use super::controls::{
+    Tone, badge, divider, empty_state, hint, icon, icon_button, keycap, middle, tooltip,
+};
+use super::marks;
+use super::overlay::{
+    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row,
+};
+use super::style::px;
+use super::style::{H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt};
+use super::switcher::{fuzzy, fuzzy_marks};
+use super::theme::{self, MONO_12, Tokens};
+use super::toasts::{Act, Note};
+use super::workspace::{Overlay, Workspace};
+use crate::doorbell::Resume;
+use crate::why;
+
+// "Who wrote this?": a file of the open tab's project, found by typing a
+// few letters of its path (or a path:line pasted or dropped on it), shown
+// line by line grouped by the session that wrote each run of lines, from
+// the Claude and Codex transcripts on this machine (kennel::edits). Picking
+// a group opens that session in a tab, and offers to type the question.
+// Transcripts are read off the UI thread; what they said stays in memory
+// (Workspace::who_cache) so the next lookup reads only what changed.
+
+// The page's width and height at most, and where it sits (overlay.rs).
+pub(super) const WIDTH: f32 = 980.;
+pub(super) const TOP: f32 = 0.06;
+const HEIGHT: f32 = 760.;
+const BOTTOM: f32 = 32.;
+// One line of the file, and the two lines over each group.
+const ROW: f32 = 22.;
+const FILE_ROW: f32 = H_LIST_ROW;
+// The sessions that worked on the file, beside the lines.
+const SIDE: f32 = 260.;
+// The line numbers' column.
+const GUTTER: f32 = 52.;
+// Files the finder lists at once, and reads from a project at most; its
+// list is this many rows tall, fewest and most, and scrolls past that.
+const SHOWN: usize = 200;
+const LISTED_FEW: usize = 6;
+const LISTED_MOST: usize = 12;
+const FILES_MOST: usize = 50_000;
+// A file bigger than this is not read line by line.
+const FILE_BYTES: u64 = 4 * 1024 * 1024;
+// Characters of a prompt on its line.
+const PROMPT: usize = 160;
+// A word found in a file's name counts this much more than in its folders.
+const NAME_BONUS: i32 = 4;
+// A tab woken for the question gets this long after its first output, so
+// the agent's own prompt is up before the question is typed into it.
+const ASK_AFTER: Duration = Duration::from_millis(1500);
+
+// A file of the project, by its path inside it.
+#[derive(Clone, Debug)]
+pub struct Listed {
+    rel: String,
+    modified: Option<SystemTime>,
+}
+
+// The session behind a group of lines: enough to open it, and to say when
+// and what you had asked it.
+#[derive(Clone, Debug)]
+pub struct Who {
+    resume: Resume,
+    at: i64,
+    prompt: Option<String>,
+}
+
+// Lines in a row from one session and prompt, counted from 1.
+#[derive(Clone, Debug)]
+struct Group {
+    start: usize,
+    end: usize,
+    // None for lines no session kennel can see wrote, and for text several
+    // sessions wrote, which kennel won't guess between.
+    who: Option<Who>,
+    confidence: Confidence,
+    several: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Toucher {
+    who: Who,
+    edits: usize,
+}
+
+// What one lookup found.
+pub struct Found {
+    lines: Vec<String>,
+    groups: Vec<Group>,
+    touchers: Vec<Toucher>,
+    sessions: usize,
+    took: Duration,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Row {
+    // A group's heading and the prompt under it.
+    Head(usize),
+    Prompt(usize),
+    // A line of the file (from 1), in a group.
+    Code(usize, usize),
+    Gap,
+}
+
+// The file being looked at.
+pub struct Look {
+    file: PathBuf,
+    line: Option<usize>,
+    progress: Arc<Progress>,
+    found: Option<Result<Arc<Found>, String>>,
+    rows: Vec<Row>,
+    // The group the keys are on.
+    picked: Option<usize>,
+    scroll: UniformListScrollHandle,
+    side: ScrollHandle,
+    _task: Option<Task<()>>,
+}
+
+pub struct WhoView {
+    pub query: Entity<InputState>,
+    // The folder the finder lists, the open tab's project; None without a
+    // tab, where a pasted or dropped path still works.
+    root: Option<PathBuf>,
+    files: Option<Arc<Vec<Listed>>>,
+    matches: Vec<usize>,
+    // A path, or path:line, typed or pasted that names a file.
+    pasted: Option<(PathBuf, Option<usize>)>,
+    selected: usize,
+    scroll: UniformListScrollHandle,
+    pub look: Option<Look>,
+    // Opened straight on a file, so esc closes instead of going back.
+    direct: bool,
+    _listing: Option<Task<()>>,
+    _changes: Subscription,
+}
+
+impl WhoView {
+    fn new(root: Option<PathBuf>, window: &mut Window, cx: &mut Context<Workspace>) -> WhoView {
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Find a file, or paste path:line"));
+        let changes = cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.refilter_who(cx);
+                cx.notify();
+            }
+        });
+        WhoView {
+            query: input,
+            root,
+            files: None,
+            matches: Vec::new(),
+            pasted: None,
+            selected: 0,
+            scroll: UniformListScrollHandle::new(),
+            look: None,
+            direct: false,
+            _listing: None,
+            _changes: changes,
+        }
+    }
+
+    pub fn query(&self, cx: &App) -> String {
+        self.query.read(cx).value().to_string()
+    }
+
+    // Reading transcripts or listing files: a spinner turns.
+    pub fn busy(&self) -> bool {
+        match &self.look {
+            Some(look) => look.found.is_none(),
+            None => self.files.is_none() && self.root.is_some(),
+        }
+    }
+
+    // The finder's lines: a pasted path first, then the files.
+    fn count(&self) -> usize {
+        usize::from(self.pasted.is_some()) + self.matches.len()
+    }
+
+    pub fn step(&mut self, step: isize) {
+        match &mut self.look {
+            Some(look) => look.step(step),
+            None => {
+                let n = self.count();
+                if n == 0 {
+                    return;
+                }
+                let at = (self.selected as isize + step).clamp(0, n as isize - 1) as usize;
+                self.selected = at;
+                self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
+            }
+        }
+    }
+
+    // The file and line the finder's selection names.
+    fn chosen(&self) -> Option<(PathBuf, Option<usize>)> {
+        if let Some(pasted) = &self.pasted
+            && self.selected == 0
+        {
+            return Some(pasted.clone());
+        }
+        let at = self.selected - usize::from(self.pasted.is_some());
+        let file = &self.files.as_ref()?[*self.matches.get(at)?];
+        Some((self.root.as_ref()?.join(&file.rel), None))
+    }
+}
+
+impl Look {
+    fn new(file: PathBuf, line: Option<usize>) -> Look {
+        Look {
+            file,
+            line,
+            progress: Arc::default(),
+            found: None,
+            rows: Vec::new(),
+            picked: None,
+            scroll: UniformListScrollHandle::new(),
+            side: ScrollHandle::new(),
+            _task: None,
+        }
+    }
+
+    fn found(&self) -> Option<&Found> {
+        self.found.as_ref()?.as_ref().ok().map(Arc::as_ref)
+    }
+
+    // Moves to the next group a session wrote, up or down.
+    fn step(&mut self, step: isize) {
+        let Some(found) = self.found() else {
+            return;
+        };
+        let pickable: Vec<usize> = (0..found.groups.len())
+            .filter(|&g| found.groups[g].who.is_some())
+            .collect();
+        let Some(&first) = pickable.first() else {
+            return;
+        };
+        let at = match self
+            .picked
+            .and_then(|p| pickable.iter().position(|&g| g == p))
+        {
+            Some(i) => (i as isize + step.signum()).clamp(0, pickable.len() as isize - 1) as usize,
+            None => 0,
+        };
+        let picked = pickable.get(at).copied().unwrap_or(first);
+        self.picked = Some(picked);
+        if let Some(row) = self.rows.iter().position(|r| *r == Row::Head(picked)) {
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
+    }
+
+    // The rows, the group the asked line is in picked, and that line in
+    // view.
+    fn settle(&mut self) {
+        let Some(found) = self.found() else {
+            return;
+        };
+        let rows = rows(found);
+        let asked = self.line.and_then(|line| {
+            let g = found
+                .groups
+                .iter()
+                .position(|g| (g.start..=g.end).contains(&line))?;
+            Some((line, g))
+        });
+        let picked = match asked {
+            Some((_, g)) if found.groups[g].who.is_some() => Some(g),
+            _ => found.groups.iter().position(|g| g.who.is_some()),
+        };
+        self.picked = picked;
+        if let Some((line, g)) = asked
+            && let Some(row) = rows.iter().position(|r| *r == Row::Code(line, g))
+        {
+            self.scroll.scroll_to_item(row, ScrollStrategy::Center);
+        }
+        self.rows = rows;
+    }
+
+    // The line to ask about in a group: the one you asked about, if it is
+    // in there, else its first.
+    fn line_in(&self, g: &Group) -> usize {
+        self.line
+            .filter(|l| (g.start..=g.end).contains(l))
+            .unwrap_or(g.start)
+    }
+}
+
+// Each group's heading (and prompt, if there is one), its lines, and a gap
+// before the next.
+fn rows(found: &Found) -> Vec<Row> {
+    let mut out = Vec::new();
+    for (g, group) in found.groups.iter().enumerate() {
+        if g > 0 {
+            out.push(Row::Gap);
+        }
+        out.push(Row::Head(g));
+        if group.who.as_ref().is_some_and(|w| w.prompt.is_some()) {
+            out.push(Row::Prompt(g));
+        }
+        out.extend((group.start..=group.end).map(|n| Row::Code(n, g)));
+    }
+    out
+}
+
+// Every file in `root` that git would not ignore, newest first: hidden
+// files and folders (.git, .claude) left out, at most FILES_MOST.
+fn list_files(root: &Path) -> Vec<Listed> {
+    let walk = ignore::WalkBuilder::new(root)
+        .hidden(true)
+        .require_git(false)
+        .build();
+    let mut out = Vec::new();
+    for entry in walk.flatten() {
+        if out.len() >= FILES_MOST {
+            break;
+        }
+        if !entry.file_type().is_some_and(|t| t.is_file()) {
+            continue;
+        }
+        let Ok(rel) = entry.path().strip_prefix(root) else {
+            continue;
+        };
+        let modified = entry.metadata().ok().and_then(|m| m.modified().ok());
+        out.push(Listed {
+            rel: rel.to_string_lossy().into_owned(),
+            modified,
+        });
+    }
+    out.sort_by_key(|f| Reverse(f.modified));
+    out
+}
+
+// The files every word of the query matches, best first, at most SHOWN: a
+// word found in a file's name counts more than in its folders, and a
+// shorter path wins a tie. With no query, the newest files.
+fn ranked(files: &[Listed], query: &str) -> Vec<usize> {
+    let words: Vec<String> = query
+        .to_lowercase()
+        .split_whitespace()
+        .map(String::from)
+        .collect();
+    if words.is_empty() {
+        return (0..files.len().min(SHOWN)).collect();
+    }
+    let mut scored: Vec<(i32, usize, usize)> = files
+        .iter()
+        .enumerate()
+        .filter_map(|(i, f)| {
+            let name = Path::new(&f.rel)
+                .file_name()
+                .map_or(f.rel.as_str(), |n| n.to_str().unwrap_or(""));
+            let mut total = 0;
+            for word in &words {
+                let in_name = fuzzy(word, name).map(|s| s + NAME_BONUS);
+                total += in_name.into_iter().chain(fuzzy(word, &f.rel)).max()?;
+            }
+            Some((total, f.rel.len(), i))
+        })
+        .collect();
+    scored.sort_by_key(|&(score, len, _)| (Reverse(score), len));
+    scored.truncate(SHOWN);
+    scored.into_iter().map(|(_, _, i)| i).collect()
+}
+
+// A query that names a file: a path, `~/path` or one inside `root`, with or
+// without `:LINE` after it, quotes around it allowed.
+fn pasted(query: &str, root: Option<&Path>, home: &Path) -> Option<(PathBuf, Option<usize>)> {
+    let text = query.trim().trim_matches(|c| c == '"' || c == '\'');
+    if text.is_empty() {
+        return None;
+    }
+    let (file, lines) = why::split_lines(text).ok()?;
+    let path = expand_home(file, home);
+    let path = if path.is_absolute() {
+        path
+    } else {
+        root?.join(path)
+    };
+    path.is_file()
+        .then(|| (platform::canonical(&path), lines.map(|(first, _)| first)))
+}
+
+// Where each line of `file` came from, and the sessions that worked on it,
+// with every account in `roots`. Slow the first time on a long history; run
+// off the UI thread.
+fn look_up(
+    roots: &[Roots],
+    file: &Path,
+    cache: &Cache,
+    progress: &Progress,
+) -> Result<Found, String> {
+    let started = Instant::now();
+    let size = fs::metadata(file)
+        .map_err(|err| format!("Couldn't read {}: {err}", file.display()))?
+        .len();
+    if size > FILE_BYTES {
+        return Err("This file is too big to read line by line".into());
+    }
+    let index = Index::build_with(roots, file, cache, progress);
+    let origins = index
+        .origins(file)
+        .map_err(|err| format!("Couldn't read {}: {err}", file.display()))?;
+    let text = fs::read(file).map_err(|err| format!("Couldn't read {}: {err}", file.display()))?;
+    let lines: Vec<String> = String::from_utf8_lossy(&text)
+        .lines()
+        .map(|l| l.replace('\t', "    "))
+        .collect();
+    let groups = index
+        .spans(&origins, None)
+        .into_iter()
+        .map(|span| {
+            let sure = span.confidence != Confidence::Unknown;
+            Group {
+                start: span.start,
+                end: span.end,
+                who: span.edit.filter(|_| sure).map(|i| who(&index, i)),
+                confidence: span.confidence,
+                several: span.edit.is_some() && !sure,
+            }
+        })
+        .collect();
+    let rel = index.place(file).map(|(_, rel)| rel);
+    let touchers = index
+        .touchers(file)
+        .into_iter()
+        .filter_map(|s| {
+            let edits: Vec<usize> = (0..index.edits().len())
+                .filter(|&i| {
+                    let e = &index.edits()[i];
+                    e.session == s && Some(&e.rel) == rel.as_ref()
+                })
+                .collect();
+            let last = *edits.last()?;
+            Some(Toucher {
+                who: who(&index, last),
+                edits: edits.len(),
+            })
+        })
+        .collect();
+    Ok(Found {
+        lines,
+        groups,
+        touchers,
+        sessions: index.sessions().len(),
+        took: started.elapsed(),
+    })
+}
+
+fn who(index: &Index, edit: usize) -> Who {
+    let e = &index.edits()[edit];
+    let s = &index.sessions()[e.session].session;
+    Who {
+        resume: Resume {
+            provider: s.provider,
+            id: s.id.clone(),
+            // Often the first prompt, so masked like it.
+            title: mask_secrets(&s.title),
+            config: s.config.clone(),
+            dir: s.cwd.clone(),
+        },
+        at: e.at,
+        prompt: index.prompt(e).map(|p| fit(&mask_secrets(p), PROMPT)),
+    }
+}
+
+// The question for the agent, with the file as it would name it: from its
+// folder when the file is in there.
+fn question(file: &Path, line: usize, cwd: &Path) -> String {
+    let name = match file.strip_prefix(cwd) {
+        Ok(inside) if !inside.as_os_str().is_empty() => inside.display().to_string(),
+        _ => file.display().to_string(),
+    };
+    format!("Why did you write {name}:{line}?")
+}
+
+fn ago(ms: i64, now: SystemTime) -> String {
+    let at = UNIX_EPOCH + Duration::from_millis(ms.max(0) as u64);
+    match age(at, now).as_str() {
+        "now" => "just now".into(),
+        age => format!("{age} ago"),
+    }
+}
+
+fn sure(confidence: Confidence) -> &'static str {
+    match confidence {
+        Confidence::Exact => "Exact",
+        Confidence::Likely => "Likely",
+        Confidence::Unknown => "Unsure",
+    }
+}
+
+impl Workspace {
+    // The key: the finder for the open tab's project, or closed again.
+    pub(super) fn who_wrote(
+        &mut self,
+        _: &crate::actions::WhoWrote,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match &self.overlay {
+            None => {}
+            Some(Overlay::Who(_)) => return self.close_overlay(window, cx),
+            Some(_) => return,
+        }
+        let root = self.kennel.tab().map(|tab| project_of(&tab.spec.cwd));
+        self.open_who(root, window, cx);
+    }
+
+    pub(super) fn open_who(
+        &mut self,
+        root: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let view = WhoView::new(root.clone(), window, cx);
+        self.open_overlay(Overlay::Who(Box::new(view)), window, cx);
+        let Some(root) = root else {
+            return;
+        };
+        let task = cx.spawn(async move |this, cx| {
+            let files = cx.background_spawn(async move { list_files(&root) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(Overlay::Who(view)) = &mut this.overlay {
+                    view.files = Some(Arc::new(files));
+                    this.refilter_who(cx);
+                    cx.notify();
+                }
+            });
+        });
+        if let Some(Overlay::Who(view)) = &mut self.overlay {
+            view._listing = Some(task);
+        }
+    }
+
+    // Straight to a file: from a path in a tab, the library, or a drop.
+    pub(super) fn show_who(
+        &mut self,
+        file: PathBuf,
+        line: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if !matches!(self.overlay, Some(Overlay::Who(_))) {
+            let root = file.parent().map(project_of);
+            self.open_who(root, window, cx);
+            if let Some(Overlay::Who(view)) = &mut self.overlay {
+                view.direct = true;
+            }
+        }
+        self.who_look(file, line, window, cx);
+    }
+
+    pub(super) fn refilter_who(&mut self, cx: &mut Context<Workspace>) {
+        let home = self.kennel.home.clone();
+        let Some(Overlay::Who(view)) = &mut self.overlay else {
+            return;
+        };
+        let query = view.query(cx);
+        view.pasted = pasted(&query, view.root.as_deref(), &home);
+        view.matches = match &view.files {
+            Some(files) => ranked(files, &query),
+            None => Vec::new(),
+        };
+        view.selected = 0;
+        view.scroll.scroll_to_item(0, ScrollStrategy::Top);
+    }
+
+    // Reads where the file's lines came from, off the UI thread; the page
+    // shows how far it has got meanwhile.
+    fn who_look(
+        &mut self,
+        file: PathBuf,
+        line: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let roots = self.kennel.accounts();
+        let cache = self.who_cache.clone();
+        let mut look = Look::new(file.clone(), line);
+        let progress = look.progress.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_spawn(async move { look_up(&roots, &file, &cache, &progress) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(Overlay::Who(view)) = &mut this.overlay
+                    && let Some(look) = &mut view.look
+                {
+                    look.found = Some(found.map(Arc::new));
+                    look.settle();
+                    cx.notify();
+                }
+            });
+        });
+        // The spinner's redraws (Workspace::sync_spin) move the count of
+        // transcripts read while this runs.
+        look._task = Some(task);
+        if let Some(Overlay::Who(view)) = &mut self.overlay {
+            view.look = Some(look);
+        }
+        window.focus(&self.overlay_focus, cx);
+        cx.notify();
+    }
+
+    // Enter: the file picked in the finder, or the session of the group
+    // picked in the lines.
+    pub(super) fn submit_who(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Who(view)) = &self.overlay else {
+            return;
+        };
+        match &view.look {
+            None => {
+                if let Some((file, line)) = view.chosen() {
+                    self.who_look(file, line, window, cx);
+                }
+            }
+            Some(look) => {
+                if let Some(g) = look.picked {
+                    self.who_open_group(g, window, cx);
+                }
+            }
+        }
+    }
+
+    // Esc goes back from a file to the finder it came from, then closes.
+    pub(super) fn who_escape(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> bool {
+        let Some(Overlay::Who(view)) = &mut self.overlay else {
+            return false;
+        };
+        if view.look.is_none() || view.direct {
+            return false;
+        }
+        view.look = None;
+        let focus = view.query.focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.notify();
+        true
+    }
+
+    // A file dropped on the page.
+    fn who_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Workspace>) {
+        match paths.iter().find(|p| p.is_file()) {
+            Some(file) => {
+                let file = platform::canonical(file);
+                self.who_look(file, None, window, cx);
+            }
+            None => self.toast("Drop a file, not a folder".into(), false, cx),
+        }
+    }
+
+    fn who_open_group(&mut self, g: usize, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Who(view)) = &self.overlay else {
+            return;
+        };
+        let Some(look) = &view.look else {
+            return;
+        };
+        let Some(group) = look.found().and_then(|f| f.groups.get(g)) else {
+            return;
+        };
+        let Some(who) = group.who.clone() else {
+            return;
+        };
+        let line = look.line_in(group);
+        let file = look.file.clone();
+        self.who_open(who, &file, line, window, cx);
+    }
+
+    // Opens the session: the tab that has it, or a new one woken into it.
+    // Then a toast offers to type the question in, without sending it.
+    fn who_open(
+        &mut self,
+        who: Who,
+        file: &Path,
+        line: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Err(err) = who.resume.check() {
+            self.toast(format!("Can't open that session: {err}"), true, cx);
+            return;
+        }
+        self.close_overlay(window, cx);
+        let session = who.resume.session();
+        self.open(&session, window, cx);
+        let Some(tab) = self
+            .kennel
+            .with_session(&session.id)
+            .and_then(|i| self.kennel.tabs.get(i))
+            .map(|tab| (tab.id, tab.running()))
+        else {
+            return;
+        };
+        // A tab that has it but sleeps wakes, so the agent can be asked.
+        if !tab.1 {
+            self.wake(tab.0, window, cx);
+        }
+        let ask = question(file, line, &session.cwd);
+        self.notice(
+            Note::Done,
+            "Opened its session".into(),
+            Some(Act::Ask(tab.0, ask)),
+            cx,
+        );
+    }
+
+    // The toast's "Ask why": the question goes into the agent's prompt, and
+    // enter stays yours to press. A tab still starting gets it once its
+    // program is up; one waiting on a question of its own never gets it,
+    // since what kennel types could answer that question.
+    pub(super) fn ask_why(&mut self, id: u64, text: String, cx: &mut Context<Workspace>) {
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        if tab.activity == kennel::term::Activity::Blocked {
+            let text = "It's waiting on you. Answer it first, then ask";
+            self.toast(text.into(), false, cx);
+            return;
+        }
+        match &tab.status {
+            crate::app::Status::Running(run) if run.started => {
+                let view = run.view.clone();
+                view.update(cx, |view, cx| view.type_text(&text, cx));
+            }
+            crate::app::Status::Running(_) => {
+                self.asks.insert(id, text);
+            }
+            _ => self.toast("Wake the tab first (enter)".into(), false, cx),
+        }
+    }
+
+    // A tab's program printed its first output: a question waiting for it
+    // goes in a moment later.
+    pub(super) fn ask_when_started(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        let Some(text) = self.asks.remove(&id) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ASK_AFTER).await;
+            let _ = this.update(cx, |this, cx| this.ask_why(id, text, cx));
+        })
+        .detach();
+    }
+
+    pub(super) fn render_who(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let t = theme::tokens(cx).clone();
+        let viewport = window.viewport_size();
+        let width = modal_width(WIDTH, window);
+        let height = (viewport.height * (1. - TOP) - px(BOTTOM)).min(px(HEIGHT));
+        let looking = matches!(&self.overlay, Some(Overlay::Who(v)) if v.look.is_some());
+        // The finder is as tall as its list; a file's lines take the page.
+        let body = if looking {
+            self.who_lines(width, &t, cx)
+        } else {
+            self.who_finder(&t, cx)
+        };
+        let (accent, tint) = (t.accent, t.accent_soft);
+        div()
+            .id("who")
+            .flex()
+            .flex_col()
+            .w(width)
+            .when(looking, |el| el.h(height))
+            .max_h(height)
+            .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(tint).border_color(accent))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                this.who_dropped(paths.paths(), window, cx)
+            }))
+            .child(body)
+            .into_any_element()
+    }
+
+    // The finder: the query, the files that match it, and the keys.
+    fn who_finder(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let Some(Overlay::Who(view)) = &self.overlay else {
+            return Empty.into_any_element();
+        };
+        let home = &self.kennel.home;
+        let spinner = view
+            .busy()
+            .then(|| marks::spinner(t.text_muted).into_any_element());
+        let folder = view.root.as_ref().map(|root| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S4))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(icon(IconName::Folder.path(), 12., t.text_muted))
+                .child(middle(&tilde(root, home), 36))
+                .into_any_element()
+        });
+        let header = search_row(&view.query, spinner.into_iter().chain(folder), t);
+        let query = view.query(cx);
+        let count = view.count();
+        let list = if count > 0 {
+            let words: Vec<String> = query
+                .to_lowercase()
+                .split_whitespace()
+                .map(String::from)
+                .collect();
+            let list = uniform_list(
+                "who-files",
+                count,
+                cx.processor(move |this, range: Range<usize>, _, cx| {
+                    this.who_file_rows(range, &words, cx)
+                }),
+            )
+            .track_scroll(&view.scroll)
+            .size_full();
+            let shown = count.clamp(LISTED_FEW, LISTED_MOST) as f32;
+            div()
+                .relative()
+                .flex_none()
+                .h(px(shown * FILE_ROW + 2. * LIST_PAD))
+                .p(px(LIST_PAD))
+                .child(list)
+                .vertical_scrollbar(&view.scroll)
+                .into_any_element()
+        } else {
+            let (title, line) = match (&view.root, &view.files) {
+                (None, _) => (
+                    "No project open".to_string(),
+                    "Paste a path:line, or drop a file here".to_string(),
+                ),
+                (Some(_), None) => ("Listing the project's files…".into(), String::new()),
+                (Some(_), Some(_)) if query.trim().is_empty() => (
+                    "No files here".into(),
+                    "Paste a path:line, or drop a file here".into(),
+                ),
+                (Some(_), Some(_)) => (
+                    format!("No file matches “{}”", query.trim()),
+                    "Paste a path:line, or drop a file here".into(),
+                ),
+            };
+            div()
+                .flex()
+                .flex_none()
+                .h(px(LISTED_FEW as f32 * FILE_ROW + 2. * LIST_PAD))
+                .items_center()
+                .justify_center()
+                .child(empty_state(IconName::Search.path(), title, line, t))
+                .into_any_element()
+        };
+        let files = view.files.as_ref().map_or(0, |f| f.len());
+        let counted = match files {
+            0 => String::new(),
+            1 => "1 file".into(),
+            n if n >= FILES_MOST => format!("The first {n} files"),
+            n => format!("{n} files"),
+        };
+        let footer = palette_footer(
+            counted,
+            [
+                hint("enter", "Who wrote it", t).into_any_element(),
+                hint("esc", "Close", t).into_any_element(),
+            ],
+            t,
+        );
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(header)
+            .child(divider(false, t))
+            .child(list)
+            .child(footer)
+            .into_any_element()
+    }
+
+    fn who_file_rows(
+        &mut self,
+        range: Range<usize>,
+        words: &[String],
+        cx: &mut Context<Workspace>,
+    ) -> Vec<AnyElement> {
+        let t = theme::tokens(cx).clone();
+        let home = self.kennel.home.clone();
+        let Some(Overlay::Who(view)) = &self.overlay else {
+            return Vec::new();
+        };
+        let pasted = usize::from(view.pasted.is_some());
+        range
+            .filter_map(|ix| {
+                let selected = ix == view.selected;
+                let (name, folder, marks_in) = if ix < pasted {
+                    let (file, line) = view.pasted.as_ref()?;
+                    let name = match line {
+                        Some(line) => format!("{}:{line}", tilde(file, &home)),
+                        None => tilde(file, &home),
+                    };
+                    (name, Some("As typed".to_string()), Vec::new())
+                } else {
+                    let f = &view.files.as_ref()?[*view.matches.get(ix - pasted)?];
+                    let path = Path::new(&f.rel);
+                    let name = path.file_name()?.to_string_lossy().into_owned();
+                    let folder = path
+                        .parent()
+                        .map(|p| p.display().to_string())
+                        .filter(|p| !p.is_empty());
+                    let marks_in = words
+                        .iter()
+                        .filter_map(|w| fuzzy_marks(w, &name))
+                        .flatten()
+                        .collect();
+                    (name, folder, marks_in)
+                };
+                let pressed = t.selected_hover;
+                Some(
+                    super::controls::row(("who-file", ix), selected, &t)
+                        .w_full()
+                        .h(px(FILE_ROW))
+                        .px(px(INSET_X))
+                        .gap(px(MARK_GAP))
+                        .active(move |s| s.bg(pressed))
+                        .when(selected, |el| {
+                            el.child(super::controls::accent_bar(FILE_ROW, &t))
+                        })
+                        .child(icon("icons/file.svg", MARK, t.text_muted))
+                        .child(
+                            div()
+                                .flex_none()
+                                .max_w(relative(0.6))
+                                .truncate()
+                                .typ(Type::Body)
+                                .text_color(t.text_primary)
+                                .child(emphasized(name, marks_in, None)),
+                        )
+                        .children(folder.map(|folder| {
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .typ(Type::Mono)
+                                .text_color(t.text_muted)
+                                .child(folder)
+                        }))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if let Some(Overlay::Who(view)) = &mut this.overlay {
+                                view.selected = ix;
+                            }
+                            this.submit_who(window, cx);
+                        }))
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    }
+
+    // The file's lines in groups, and the sessions that worked on it.
+    fn who_lines(&self, width: Pixels, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let Some(Overlay::Who(view)) = &self.overlay else {
+            return Empty.into_any_element();
+        };
+        let Some(look) = &view.look else {
+            return Empty.into_any_element();
+        };
+        let home = &self.kennel.home;
+        let back = (!view.direct).then(|| {
+            icon_button("who-back", IconName::ArrowLeft.path(), t)
+                .tooltip(tooltip("Back to the files", Some("esc")))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.who_escape(window, cx);
+                }))
+                .into_any_element()
+        });
+        let place = match look.line {
+            Some(line) => format!("{}:{line}", tilde(&look.file, home)),
+            None => tilde(&look.file, home),
+        };
+        let status = match &look.found {
+            None => {
+                let (read, total) = look.progress.get();
+                let text = match total {
+                    0 => "Finding the sessions that worked here…".to_string(),
+                    total => format!("Reading {read} of {total} transcripts…"),
+                };
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(S6))
+                    .child(marks::spinner(t.text_muted))
+                    .child(text)
+            }
+            Some(Ok(found)) => div().flex_none().child(match found.touchers.len() {
+                0 => "No session kennel can see edited it".to_string(),
+                1 => "1 session worked on it".into(),
+                n => format!("{n} sessions worked on it"),
+            }),
+            Some(Err(_)) => div(),
+        };
+        let header = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S8))
+            .h(px(48.))
+            .pl(px(if back.is_some() { S8 } else { S16 }))
+            .pr(px(S16))
+            .children(back)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Mono)
+                    .text_color(t.text_primary)
+                    .child(place),
+            )
+            .child(status.typ(Type::Small).text_color(t.text_muted));
+        let body = match &look.found {
+            None => div().flex_1().into_any_element(),
+            Some(Err(err)) => div()
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .child(empty_state(
+                    IconName::FileText.path(),
+                    err.clone(),
+                    String::new(),
+                    t,
+                ))
+                .into_any_element(),
+            Some(Ok(found)) => {
+                let side = self.who_side(found, look, t, cx);
+                let rows = look.rows.len();
+                let list_width = width - px(SIDE) - px(1.);
+                let list = uniform_list(
+                    "who-lines",
+                    rows,
+                    cx.processor(move |this, range: Range<usize>, _, cx| {
+                        this.who_rows(range, list_width, cx)
+                    }),
+                )
+                .track_scroll(&look.scroll)
+                .size_full();
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .relative()
+                            .w(list_width)
+                            .h_full()
+                            .py(px(S8))
+                            .child(list)
+                            .vertical_scrollbar(&look.scroll),
+                    )
+                    .child(divider(true, t))
+                    .child(side)
+                    .into_any_element()
+            }
+        };
+        let took = look
+            .found()
+            .map(|f| {
+                let sessions = match f.sessions {
+                    1 => "1 session".to_string(),
+                    n => format!("{n} sessions"),
+                };
+                format!("{sessions} read in {:.1} s", f.took.as_secs_f32())
+            })
+            .unwrap_or_default();
+        let back_hint = if view.direct { "Close" } else { "Back" };
+        let footer = palette_footer(
+            took,
+            [
+                arrows_hint("Pick a session", t).into_any_element(),
+                hint("enter", "Open it", t).into_any_element(),
+                hint("esc", back_hint, t).into_any_element(),
+            ],
+            t,
+        );
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(header)
+            .child(divider(false, t))
+            .child(body)
+            .child(footer)
+            .into_any_element()
+    }
+
+    fn who_rows(
+        &mut self,
+        range: Range<usize>,
+        list_width: Pixels,
+        cx: &mut Context<Workspace>,
+    ) -> Vec<AnyElement> {
+        let t = theme::tokens(cx).clone();
+        let Some(Overlay::Who(view)) = &self.overlay else {
+            return Vec::new();
+        };
+        let Some(look) = &view.look else {
+            return Vec::new();
+        };
+        let Some(found) = look.found() else {
+            return Vec::new();
+        };
+        let now = SystemTime::now();
+        let code_chars = (f32::from(list_width - px(GUTTER + 3. * S12)) / f32::from(px(MONO_12)))
+            .floor()
+            .max(8.) as usize;
+        range
+            .filter_map(|ix| {
+                let row = *look.rows.get(ix)?;
+                let g = match row {
+                    Row::Head(g) | Row::Prompt(g) | Row::Code(_, g) => g,
+                    Row::Gap => return Some(div().h(px(ROW)).into_any_element()),
+                };
+                let group = &found.groups[g];
+                let picked = look.picked == Some(g);
+                let edge = if picked { t.accent } else { t.border_subtle };
+                let base = div()
+                    .id(("who-row", ix))
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .overflow_hidden()
+                    .h(px(ROW))
+                    .pl(px(S12))
+                    .pr(px(S12))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(S4))
+                            .top_0()
+                            .bottom_0()
+                            .w(px(2.))
+                            .bg(edge),
+                    );
+                let el = match row {
+                    Row::Head(_) => match &group.who {
+                        Some(who) => {
+                            let lines = if group.start == group.end {
+                                format!("line {}", group.start)
+                            } else {
+                                format!("lines {}–{}", group.start, group.end)
+                            };
+                            let hover = t.hover;
+                            base.gap(px(S6))
+                                .cursor_pointer()
+                                .rounded(px(R_SM))
+                                .when(picked, |el| el.bg(t.selected))
+                                .hover(move |s| s.bg(hover))
+                                .child(
+                                    marks::provider(who.resume.provider, t.text_secondary)
+                                        .size(px(12.)),
+                                )
+                                .child(
+                                    div()
+                                        .typ(Type::BodyStrong)
+                                        .text_color(t.text_primary)
+                                        .child(who.resume.provider.label()),
+                                )
+                                .child(
+                                    div()
+                                        .typ(Type::Small)
+                                        .text_color(t.text_muted)
+                                        .child(ago(who.at, now)),
+                                )
+                                .child(badge(
+                                    sure(group.confidence),
+                                    if group.confidence == Confidence::Exact {
+                                        Tone::Ok
+                                    } else {
+                                        Tone::Neutral
+                                    },
+                                    &t,
+                                ))
+                                .child(div().flex_1())
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .typ(Type::Mono)
+                                        .text_color(t.text_muted)
+                                        .child(lines),
+                                )
+                                .when(picked, |el| el.child(hint("enter", "Open", &t)))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.who_open_group(g, window, cx)
+                                }))
+                        }
+                        None => {
+                            let text = if group.several {
+                                "Several sessions wrote the same text, so kennel won't guess"
+                            } else {
+                                "Not from a session kennel can see"
+                            };
+                            base.child(div().typ(Type::Small).text_color(t.text_muted).child(text))
+                        }
+                    },
+                    Row::Prompt(_) => {
+                        let prompt = group
+                            .who
+                            .as_ref()
+                            .and_then(|w| w.prompt.clone())
+                            .unwrap_or_default();
+                        base.pl(px(S12 + 12. + S6)).child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .typ(Type::Small)
+                                .text_color(t.text_secondary)
+                                .child(format!("“{prompt}”")),
+                        )
+                    }
+                    Row::Code(n, _) => {
+                        let asked = look.line == Some(n);
+                        let text = found.lines.get(n - 1).map_or("", String::as_str);
+                        let code = if text.chars().count() > code_chars {
+                            fit(text, code_chars)
+                        } else {
+                            text.to_string()
+                        };
+                        let color = if asked {
+                            t.text_primary
+                        } else if group.who.is_some() {
+                            t.text_secondary
+                        } else {
+                            t.text_muted
+                        };
+                        base.when(asked, |el| el.bg(t.selection_ui))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(px(GUTTER))
+                                    .pr(px(S12))
+                                    .text_right()
+                                    .typ(Type::Mono)
+                                    .text_color(t.text_muted)
+                                    .child(n.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .typ(Type::Mono)
+                                    .text_color(color)
+                                    .child(code),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(Overlay::Who(view)) = &mut this.overlay
+                                    && let Some(look) = &mut view.look
+                                    && look.found().is_some_and(|f| f.groups[g].who.is_some())
+                                {
+                                    look.picked = Some(g);
+                                    cx.notify();
+                                }
+                            }))
+                    }
+                    Row::Gap => base,
+                };
+                Some(el.into_any_element())
+            })
+            .collect()
+    }
+
+    // "Sessions that worked on this file", the latest first: a click opens
+    // one at the last line it wrote.
+    fn who_side(
+        &self,
+        found: &Found,
+        look: &Look,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let now = SystemTime::now();
+        let rows: Vec<AnyElement> = found
+            .touchers
+            .iter()
+            .enumerate()
+            .map(|(i, toucher)| {
+                let who = toucher.who.clone();
+                let file = look.file.clone();
+                let line = look.line.unwrap_or(1);
+                let edits = match toucher.edits {
+                    1 => "1 edit".to_string(),
+                    n => format!("{n} edits"),
+                };
+                let hover = t.hover;
+                div()
+                    .id(("who-session", i))
+                    .flex()
+                    .flex_col()
+                    .gap(px(S2))
+                    .px(px(S8))
+                    .py(px(S6))
+                    .rounded(px(R_SM))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(S6))
+                            .child(
+                                marks::provider(who.resume.provider, t.text_secondary)
+                                    .size(px(12.)),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .typ(Type::Body)
+                                    .text_color(t.text_primary)
+                                    .child(who.resume.title.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .pl(px(12. + S6))
+                            .typ(Type::Small)
+                            .text_color(t.text_muted)
+                            .child(format!("{edits} · {}", ago(who.at, now))),
+                    )
+                    .tooltip(tooltip("Open this session", None))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.who_open(who.clone(), &file, line, window, cx)
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let empty = rows.is_empty().then(|| {
+            div()
+                .px(px(S8))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child("None that kennel can see")
+        });
+        div()
+            .relative()
+            .flex_none()
+            .w(px(SIDE))
+            .h_full()
+            .bg(t.bg_chrome)
+            .child(
+                div()
+                    .id("who-side")
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .p(px(S8))
+                    .overflow_y_scroll()
+                    .track_scroll(&look.side)
+                    .child(
+                        div()
+                            .px(px(S8))
+                            .pb(px(S6))
+                            .typ(Type::Label)
+                            .text_color(t.text_muted)
+                            .child("Sessions that worked on this file"),
+                    )
+                    .children(rows)
+                    .children(empty),
+            )
+            .vertical_scrollbar(&look.side)
+            .into_any_element()
+    }
+}
+
+// Up and down, drawn as keys, and what they do.
+fn arrows_hint(label: &'static str, t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S6))
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .child(
+            div()
+                .flex()
+                .gap(px(S4))
+                .child(keycap("up", t))
+                .child(keycap("down", t)),
+        )
+        .child(label)
+}
+
+// The checkout a folder is in, or the folder itself.
+fn project_of(dir: &Path) -> PathBuf {
+    Checkout::find(dir).map_or_else(|| dir.to_path_buf(), |c| c.top)
+}
+
+#[cfg(test)]
+mod tests {
+    // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
+    // the built-in one.
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::time::{Duration, SystemTime};
+
+    use kennel::edits::Confidence;
+    use kennel::platform;
+
+    use super::{Found, Group, Listed, Look, Row, Who, list_files, pasted, question, ranked, rows};
+    use crate::doorbell::Resume;
+
+    fn listed(rel: &str, age: u64) -> Listed {
+        Listed {
+            rel: rel.into(),
+            modified: Some(SystemTime::now() - Duration::from_secs(age)),
+        }
+    }
+
+    #[test]
+    fn files_rank_by_their_names_first() {
+        let files = [
+            listed("docs/app-notes.md", 30),
+            listed("src/app.rs", 20),
+            listed("src/ui/application/mod.rs", 10),
+        ];
+        let rels = |q: &str| -> Vec<&str> {
+            ranked(&files, q)
+                .into_iter()
+                .map(|i| files[i].rel.as_str())
+                .collect()
+        };
+        assert_eq!(rels("app")[0], "src/app.rs");
+        assert_eq!(rels("ui app"), ["src/ui/application/mod.rs"]);
+        assert!(rels("zzz").is_empty());
+        // No query: as listed, which is newest first.
+        assert_eq!(rels("").len(), 3);
+    }
+
+    #[test]
+    fn a_pasted_path_with_a_line_names_the_file() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("api");
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/app.rs"), "fn main() {}\n").unwrap();
+        let file = platform::canonical(&root.join("src/app.rs"));
+        let at = |q: &str| pasted(q, Some(&root), home.path());
+        assert_eq!(at("src/app.rs:12"), Some((file.clone(), Some(12))));
+        assert_eq!(at("  'src/app.rs'  "), Some((file.clone(), None)));
+        assert_eq!(at("~/api/src/app.rs:3-9"), Some((file.clone(), Some(3))));
+        assert_eq!(at(&format!("{}:1", file.display())), Some((file, Some(1))));
+        assert_eq!(at("src/gone.rs:1"), None);
+        assert_eq!(at("src"), None);
+        assert_eq!(pasted("src/app.rs", None, home.path()), None);
+    }
+
+    #[test]
+    fn listing_leaves_out_what_git_ignores() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::create_dir_all(root.join("target/debug")).unwrap();
+        fs::create_dir_all(root.join(".claude/worktrees/x")).unwrap();
+        fs::write(root.join(".gitignore"), "target/\n*.log\n").unwrap();
+        fs::write(root.join("src/a.rs"), "a").unwrap();
+        fs::write(root.join("notes.log"), "x").unwrap();
+        fs::write(root.join("target/debug/big"), "x").unwrap();
+        fs::write(root.join(".claude/worktrees/x/a.rs"), "x").unwrap();
+        let mut rels: Vec<String> = list_files(root).into_iter().map(|f| f.rel).collect();
+        rels.sort();
+        assert_eq!(rels, [Path::new("src/a.rs").display().to_string()]);
+    }
+
+    #[test]
+    fn groups_make_a_heading_a_prompt_and_their_lines() {
+        let who = Who {
+            resume: Resume {
+                provider: kennel::provider::Provider::Claude,
+                id: "a".into(),
+                title: "t".into(),
+                config: PathBuf::new(),
+                dir: PathBuf::from("/work/api"),
+            },
+            at: 0,
+            prompt: Some("add serve".into()),
+        };
+        let found = Found {
+            lines: vec!["a".into(), "b".into(), "c".into()],
+            groups: vec![
+                Group {
+                    start: 1,
+                    end: 1,
+                    who: None,
+                    confidence: Confidence::Unknown,
+                    several: false,
+                },
+                Group {
+                    start: 2,
+                    end: 3,
+                    who: Some(who),
+                    confidence: Confidence::Exact,
+                    several: false,
+                },
+            ],
+            touchers: Vec::new(),
+            sessions: 1,
+            took: Duration::ZERO,
+        };
+        assert_eq!(
+            rows(&found),
+            [
+                Row::Head(0),
+                Row::Code(1, 0),
+                Row::Gap,
+                Row::Head(1),
+                Row::Prompt(1),
+                Row::Code(2, 1),
+                Row::Code(3, 1),
+            ]
+        );
+        let mut look = Look::new(PathBuf::from("/work/api/a.rs"), Some(3));
+        look.found = Some(Ok(Arc::new(found)));
+        look.settle();
+        assert_eq!(look.picked, Some(1));
+        let group = &look.found().unwrap().groups[1];
+        assert_eq!(look.line_in(group), 3);
+        assert_eq!(
+            question(Path::new("/work/api/src/a.rs"), 3, Path::new("/work/api")),
+            "Why did you write src/a.rs:3?"
+        );
+        assert_eq!(
+            question(Path::new("/elsewhere/a.rs"), 1, Path::new("/work/api")),
+            "Why did you write /elsewhere/a.rs:1?"
+        );
+    }
+}
