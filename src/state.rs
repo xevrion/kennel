@@ -41,6 +41,10 @@ pub struct TabSpec {
     // when it last went to sleep (see kennel::still).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<String>,
+    // The tab's brake: the desktop app stops its agent once it has used
+    // about this many percent of the account's 5-hour window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brake: Option<u8>,
 }
 
 impl TabSpec {
@@ -225,6 +229,7 @@ mod tests {
                     note: None,
                     pinned: false,
                     screen: None,
+                    brake: None,
                 },
                 TabSpec {
                     name: None,
@@ -236,6 +241,7 @@ mod tests {
                     note: None,
                     pinned: false,
                     screen: None,
+                    brake: None,
                 },
             ],
             folders: Vec::new(),
@@ -315,6 +321,24 @@ mod tests {
         let (loaded, _) = load(tmp.path());
         assert_eq!(loaded.tabs[0], state.tabs[1]);
         assert_eq!(loaded.active, 0);
+    }
+
+    #[test]
+    fn brakes_round_trip_and_older_files_load_without_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = sample();
+        state.tabs[0].brake = Some(20);
+        save(tmp.path(), &state).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["tabs"][0]["brake"], 20);
+        assert!(!value["tabs"][1].as_object().unwrap().contains_key("brake"));
+        assert_eq!(load(tmp.path()), (state, None));
+        // Written before brakes: every tab loads with none.
+        let old = r#"{"version":1,"active":0,"tabs":[{"name":null,"cwd":"/a","provider":"claude","session":null}]}"#;
+        fs::write(tmp.path().join(FILE), old).unwrap();
+        let (loaded, warning) = load(tmp.path());
+        assert_eq!((loaded.tabs[0].brake, warning), (None, None));
     }
 
     #[test]

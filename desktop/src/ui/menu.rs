@@ -1141,6 +1141,7 @@ mod tests {
             note: None,
             pinned: false,
             screen: None,
+            brake: None,
         };
         kennel.insert(shell, None);
         let id = kennel.tabs[0].id;

@@ -119,6 +119,7 @@ mod tests {
                 note: None,
                 pinned: false,
                 screen: None,
+                brake: None,
             };
             kennel.insert(spec, None);
         }

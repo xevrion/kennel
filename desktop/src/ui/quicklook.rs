@@ -206,6 +206,7 @@ impl Workspace {
             note: None,
             pinned: false,
             screen: None,
+            brake: None,
         };
         let index = self.add(spec, window, cx);
         if let Some(view) = self.kennel.tabs.get(index).and_then(|t| t.view()) {

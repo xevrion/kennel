@@ -18,6 +18,7 @@ pub mod platform;
 pub mod provider;
 pub mod search;
 pub mod sessions;
+pub mod share;
 pub mod state;
 pub mod still;
 pub mod term;

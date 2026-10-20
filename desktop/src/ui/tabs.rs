@@ -403,6 +403,7 @@ impl Workspace {
             note: None,
             pinned: false,
             screen: None,
+            brake: None,
         };
         self.add(spec, window, cx);
     }
@@ -435,6 +436,7 @@ impl Workspace {
             note: None,
             pinned: false,
             screen: None,
+            brake: None,
         };
         self.add(spec, window, cx);
     }
@@ -482,6 +484,7 @@ impl Workspace {
             note: None,
             pinned: false,
             screen: None,
+            brake: None,
         };
         self.report_blur(cx);
         let listed = self.kennel.closed.len();

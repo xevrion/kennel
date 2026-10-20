@@ -114,6 +114,7 @@ mod tests {
                 note: None,
                 pinned: false,
                 screen: None,
+                brake: None,
             },
             title: None,
             at: 0,

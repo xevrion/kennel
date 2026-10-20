@@ -1173,6 +1173,7 @@ mod tests {
             note: None,
             pinned: false,
             screen: None,
+            brake: None,
         }
     }
 

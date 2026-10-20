@@ -1033,6 +1033,7 @@ mod tests {
             note: None,
             pinned: false,
             screen: None,
+            brake: None,
         };
         let title = Some("fix the parser".into());
         closed::remember(&mut k.closed, Closed::new(tab, title));
