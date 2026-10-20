@@ -257,14 +257,23 @@ checked 2026-10-20)
       config; without it the window stays where it is.
 - [ ] Unfolding a folder: its tabs start stacked under the header for a
       moment. Clip them below the header if it bothers.
-- [ ] **Drag a folder to reorder it** (S, bug): dragging a folder by its header
-      doesn't move it on the real screen, though the sidebar has the code for it
-      (`folder_drop`, `move_folder`). Find why (the header's click handlers, the
-      multi-select change, or the drop line), then: a folder lifts as one block
-      with its tabs, a line shows where it lands among the other folders, open
-      or folded, and the order is kept in tabs.json after a restart. Test it
-      with folded and unfolded folders, the first and last place, and a drop
-      back where it started.
+- [ ] **Drag a folder anywhere in the sidebar** (M, bug): dropping a folder
+      between tabs that aren't in a folder doesn't work properly; today folders
+      only reorder among themselves (`folder_drop`, `move_folder`), and loose
+      tabs always sit below them. A folder should drop anywhere a tab can:
+      between loose tabs, above or below other folders, first or last. It lifts
+      as one block with its tabs, a line shows where it lands, and the mixed
+      order is kept in tabs.json after a restart. Test folded and unfolded
+      folders, the first and last place, a drop back where it started, and
+      dropping next to pinned tabs (those stay on top).
+- [ ] **Folders inside folders** (M): drop a folder onto another folder's header
+      to put it inside; drag it out to take it back out. Folding the outer one
+      hides everything in it, and its unread count and status include the inner
+      folders' tabs. Deleting a folder that has folders in it asks what happens
+      to them, the same as for its tabs. Stored as an optional parent on each
+      folder in tabs.json, so an older kennel still loads the file and just
+      shows the folders flat. Also in the tab menu's "Move to folder" list and
+      the multi-select move, and indented so the nesting reads at a glance.
 
 - [ ] **Faint black specks in text while the window is focused.** They go away
       when the window loses focus. Need a zoomed screenshot to find which cells.
