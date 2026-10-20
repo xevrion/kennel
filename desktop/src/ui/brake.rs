@@ -26,8 +26,10 @@ use crate::usage::{self, Limits};
 // and the popover is open, in the background; nothing ticks at rest.
 
 // While a tab with a brake works, its share is read this often; while only
-// other tabs work, less often.
-const BRAKED_EVERY: Duration = Duration::from_secs(3);
+// other tabs work, less often. Claude's status line also asks for a read
+// each time it reports; codex has nothing like it, so this is how late its
+// brake can be.
+const BRAKED_EVERY: Duration = Duration::from_secs(1);
 const WATCH_EVERY: Duration = Duration::from_secs(20);
 const READ_GAP: Duration = Duration::from_secs(1);
 // An account's percentage older than this is too old to brake on: the
@@ -52,16 +54,44 @@ pub struct Shares {
     pub fresh: bool,
 }
 
-pub struct Watch {
-    // Every account's transcripts as read so far, by its folder. Locked
-    // only by the read in the background.
+// The two windows a share is worked out in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Span {
+    Five,
+    Week,
+}
+
+impl Span {
+    fn name(self) -> &'static str {
+        match self {
+            Span::Five => FIVE,
+            Span::Week => WEEKLY,
+        }
+    }
+
+    fn length(self) -> i64 {
+        match self {
+            Span::Five => FIVE_HOURS,
+            Span::Week => WEEK,
+        }
+    }
+}
+
+// One window's reading: every account's transcripts as read so far, by its
+// folder, locked only by the read in the background. Each window reads on
+// its own, so the first weekly read, which can take seconds, never holds up
+// the 5-hour one the brakes go by.
+#[derive(Default)]
+struct Reader {
     books: Arc<Mutex<HashMap<PathBuf, Book>>>,
     reading: bool,
     read_at: Option<Instant>,
+}
+
+pub struct Watch {
+    five: Reader,
+    week: Reader,
     pub shares: HashMap<u64, Shares>,
-    // The weekly window is read back too once the popover has asked; it is
-    // a lot more to read the first time.
-    week: bool,
     ticker: Option<Task<()>>,
     pub brakes: Brakes,
     // The last key or click anywhere in kennel.
@@ -77,11 +107,9 @@ pub struct Watch {
 impl Default for Watch {
     fn default() -> Watch {
         Watch {
-            books: Arc::default(),
-            reading: false,
-            read_at: None,
+            five: Reader::default(),
+            week: Reader::default(),
             shares: HashMap::new(),
-            week: false,
             ticker: None,
             brakes: Brakes::default(),
             input_at: Instant::now(),
@@ -92,25 +120,38 @@ impl Default for Watch {
     }
 }
 
-// What one account's read is asked for: its folder, which windows, and the
-// sessions of its tabs.
+impl Watch {
+    fn reader(&self, span: Span) -> &Reader {
+        match span {
+            Span::Five => &self.five,
+            Span::Week => &self.week,
+        }
+    }
+
+    fn reader_mut(&mut self, span: Span) -> &mut Reader {
+        match span {
+            Span::Five => &mut self.five,
+            Span::Week => &mut self.week,
+        }
+    }
+}
+
+// What one account's read is asked for: its folder, where the window
+// starts, and the sessions of its tabs.
 struct Ask {
     root: PathBuf,
     provider: Provider,
-    since: i64,
-    five: i64,
-    week: i64,
+    start: i64,
     tabs: Vec<(u64, String)>,
 }
 
-// What it found: the weight of every session of the account in each
+// What it found: the weight of every session of the account in the
 // window, each tab's, and for Codex the newest rate limits.
 struct Found {
     root: PathBuf,
     provider: Provider,
-    five: f64,
-    week: f64,
-    tabs: Vec<(u64, f64, f64)>,
+    total: f64,
+    tabs: Vec<(u64, f64)>,
     rate_limits: Option<(i64, Value)>,
 }
 
@@ -244,48 +285,51 @@ impl Workspace {
         Some(if braked { BRAKED_EVERY } else { WATCH_EVERY })
     }
 
-    // The popover wants the weekly shares too.
-    pub(super) fn read_week(&mut self, cx: &mut Context<Workspace>) {
-        self.watch.week = true;
-        self.read_shares(cx);
-    }
-
-    // Reads what the accounts' transcripts gained, in the background, then
+    // Reads what the accounts' transcripts gained in the 5-hour window, and
+    // while the popover shows them in the week too, in the background; then
     // works out the shares and checks the brakes and the 80% alerts.
     pub(super) fn read_shares(&mut self, cx: &mut Context<Workspace>) {
+        self.read_span(Span::Five, cx);
+        if matches!(self.overlay, Some(Overlay::Usage)) {
+            self.read_span(Span::Week, cx);
+        }
+    }
+
+    fn read_span(&mut self, span: Span, cx: &mut Context<Workspace>) {
+        let reader = self.watch.reader(span);
         // A status line can report several times a second while claude
         // streams; one read a second is plenty.
-        let soon = self
-            .watch
-            .read_at
-            .is_some_and(|at| at.elapsed() < READ_GAP);
-        if self.watch.reading || soon {
+        let soon = reader.read_at.is_some_and(|at| at.elapsed() < READ_GAP);
+        if reader.reading || soon {
             return;
         }
-        self.watch.read_at = Some(Instant::now());
-        let asks = self.asks();
+        let asks = self.asks(span);
         if asks.is_empty() {
             return;
         }
-        self.watch.reading = true;
-        let books = self.watch.books.clone();
-        let ask_lock = self.prefs.away_brake.is_some();
+        let reader = self.watch.reader_mut(span);
+        reader.read_at = Some(Instant::now());
+        reader.reading = true;
+        let books = reader.books.clone();
+        let ask_lock = span == Span::Five && self.prefs.away_brake.is_some();
         cx.spawn(async move |this, cx| {
             let locked = if ask_lock { power::locked().await } else { None };
             let found = cx
                 .background_spawn(async move { read(&books, asks, usage::now()) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.watch.reading = false;
-                this.watch.locked = locked;
-                this.found(found, cx);
+                this.watch.reader_mut(span).reading = false;
+                if ask_lock {
+                    this.watch.locked = locked;
+                }
+                this.found(span, found, cx);
             });
         })
         .detach();
     }
 
     // One ask per account that has a claude or codex tab.
-    fn asks(&self) -> Vec<Ask> {
+    fn asks(&self, span: Span) -> Vec<Ask> {
         let now = usage::now();
         let mut asks: Vec<Ask> = Vec::new();
         for tab in &self.kennel.tabs {
@@ -301,15 +345,11 @@ impl Workspace {
                 Some(at) => at,
                 None => {
                     let limits = self.account_limits(provider, &root);
-                    let five = window(limits, FIVE, FIVE_HOURS, now).0;
-                    let week = window(limits, WEEKLY, WEEK, now).0;
-                    let since = if self.watch.week { five.min(week) } else { five };
+                    let start = window(limits, span.name(), span.length(), now).0;
                     asks.push(Ask {
                         root,
                         provider,
-                        since,
-                        five,
-                        week,
+                        start,
                         tabs: Vec::new(),
                     });
                     asks.len() - 1
@@ -330,7 +370,7 @@ impl Workspace {
         asks
     }
 
-    fn found(&mut self, found: Vec<Found>, cx: &mut Context<Workspace>) {
+    fn found(&mut self, span: Span, found: Vec<Found>, cx: &mut Context<Workspace>) {
         let now = usage::now();
         // Codex's own percentages ride along in its rollouts: newer ones
         // take the place of what kennel knew.
@@ -350,24 +390,33 @@ impl Workspace {
                 self.usage.codex.insert(f.root.clone(), limits);
             }
         }
-        let mut shares = HashMap::new();
+        let mut shares = Vec::new();
         for f in &found {
             let limits = self.account_limits(f.provider, &f.root);
-            let (_, five_used, _) = window(limits, FIVE, FIVE_HOURS, now);
-            let (_, week_used, _) = window(limits, WEEKLY, WEEK, now);
+            let (_, used, _) = window(limits, span.name(), span.length(), now);
             let fresh = limits.is_some_and(|l| now - l.as_of <= FRESH);
-            for &(id, five, week) in &f.tabs {
-                let five = five_used.and_then(|used| share::share(five, f.five, used));
-                let week = week_used.and_then(|used| share::share(week, f.week, used));
-                shares.insert(id, Shares { five, week, fresh });
+            for &(id, spent) in &f.tabs {
+                let share = used.and_then(|used| share::share(spent, f.total, used));
+                shares.push((id, share, fresh));
             }
         }
         // Tabs of accounts not read this time keep what they had.
-        let changed = shares
-            .iter()
-            .any(|(id, s)| self.watch.shares.get(id) != Some(s));
-        self.watch.shares.extend(shares);
-        self.check_brakes(cx);
+        let mut changed = false;
+        for (id, share, fresh) in shares {
+            let shares = self.watch.shares.entry(id).or_default();
+            let before = *shares;
+            match span {
+                Span::Five => {
+                    shares.five = share;
+                    shares.fresh = fresh;
+                }
+                Span::Week => shares.week = share,
+            }
+            changed |= *shares != before;
+        }
+        if span == Span::Five {
+            self.check_brakes(cx);
+        }
         self.check_alerts(cx);
         if changed {
             cx.notify();
@@ -470,21 +519,14 @@ impl Workspace {
         accounts.extend(self.usage.codex.keys().map(|r| (Provider::Codex, r.clone())));
         let mut full = Vec::new();
         for (provider, root) in accounts {
-            let Some(limits) = self.account_limits(provider, &root) else {
-                continue;
-            };
-            for limit in &limits.limits {
-                let Some(resets_at) = limit.window.resets_at.filter(|at| *at > now) else {
-                    continue;
-                };
-                if limit.window.used >= ALERT {
-                    let key = (root.clone(), limit.name.clone(), resets_at);
-                    full.push((key, provider, limit.window.used));
+            if let Some(limits) = self.account_limits(provider, &root) {
+                for (name, used, resets_at) in full_windows(limits, now) {
+                    full.push((root.clone(), provider, name, used, resets_at));
                 }
             }
         }
         let mut due = Vec::new();
-        for ((root, name, resets_at), provider, used) in full {
+        for (root, provider, name, used, resets_at) in full {
             if self.watch.alerted.insert((root, name.clone(), resets_at)) {
                 due.push((provider, name, used, resets_at));
             }
@@ -558,6 +600,21 @@ pub(super) fn window(
     (start, used, resets_at)
 }
 
+// The windows at 80% or more that have yet to start over, with how full
+// each is and when it does; a window it doesn't know the reset of is left
+// out, as there is no telling one window from the next.
+pub(super) fn full_windows(limits: &Limits, now: i64) -> Vec<(String, f64, i64)> {
+    limits
+        .limits
+        .iter()
+        .filter(|l| l.window.used >= ALERT)
+        .filter_map(|l| {
+            let resets_at = l.window.resets_at.filter(|at| *at > now)?;
+            Some((l.name.clone(), l.window.used, resets_at))
+        })
+        .collect()
+}
+
 // "5-hour window", "Weekly limit", for the alert.
 fn window_words(name: &str) -> String {
     match name {
@@ -574,7 +631,7 @@ fn read(books: &Mutex<HashMap<PathBuf, Book>>, asks: Vec<Ask>, now: i64) -> Vec<
             let book = books
                 .entry(ask.root.clone())
                 .or_insert_with(|| Book::new(ask.provider));
-            book.refresh(&ask.root, ask.since, now);
+            book.refresh(&ask.root, ask.start, now);
             let roots = match ask.provider {
                 Provider::Codex => Roots {
                     claude: PathBuf::new(),
@@ -594,16 +651,11 @@ fn read(books: &Mutex<HashMap<PathBuf, Book>>, asks: Vec<Ask>, now: i64) -> Vec<
                         _ => launch::claude_transcript(&roots, session)?,
                     };
                     book.read(&path, now);
-                    Some((
-                        *id,
-                        book.spent_by(&path, ask.five),
-                        book.spent_by(&path, ask.week),
-                    ))
+                    Some((*id, book.spent_by(&path, ask.start)))
                 })
                 .collect();
             Found {
-                five: book.spent(ask.five),
-                week: book.spent(ask.week),
+                total: book.spent(ask.start),
                 tabs,
                 rate_limits: book.rate_limits().map(|(at, v)| (at, v.clone())),
                 root: ask.root,
@@ -616,7 +668,7 @@ fn read(books: &Mutex<HashMap<PathBuf, Book>>, asks: Vec<Ask>, now: i64) -> Vec<
 #[cfg(test)]
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
-    use super::{FIVE, FIVE_HOURS, Limits, WEEK, WEEKLY, window, window_words};
+    use super::{FIVE, FIVE_HOURS, Limits, WEEK, WEEKLY, full_windows, window, window_words};
     use crate::prefs;
     use crate::usage::{Limit, Window};
 
@@ -652,6 +704,29 @@ mod tests {
         assert_eq!(window(None, FIVE, FIVE_HOURS, 500), (500 - FIVE_HOURS, None, None));
         assert_eq!(window_words(FIVE), "5-hour window");
         assert_eq!(window_words(WEEKLY), "Weekly limit");
+    }
+
+    #[test]
+    fn only_full_windows_still_running_get_an_alert() {
+        let limit = |name: &str, used, resets_at| Limit {
+            name: name.into(),
+            window: Window { used, resets_at },
+        };
+        let limits = Limits {
+            limits: vec![
+                limit(FIVE, 80., Some(1000)),
+                limit(WEEKLY, 79.9, Some(9000)),
+                limit("Weekly Fable", 99., None),
+                limit("Monthly", 95., Some(400)),
+            ],
+            as_of: 0,
+            plan: None,
+            stale: true,
+        };
+        // 80% exactly counts; under it, an unknown reset or one already
+        // past does not.
+        assert_eq!(full_windows(&limits, 500), [(FIVE.to_string(), 80., 1000)]);
+        assert!(full_windows(&limits, 1000).is_empty());
     }
 
     #[test]

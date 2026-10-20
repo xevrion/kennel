@@ -130,8 +130,8 @@ impl Workspace {
     pub(super) fn open_usage(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.open_overlay(Overlay::Usage, window, cx);
         self.read_usage(cx);
-        // Each tab's share, the weekly window's too.
-        self.read_week(cx);
+        // Each tab's share, the weekly window's too while it is open.
+        self.read_shares(cx);
     }
 
     // Reads Claude Code's cache for every claude account, and asks codex
@@ -450,7 +450,7 @@ impl Workspace {
             })
             .collect();
         rows.push(note(
-            "About, from each session's tokens: the plans don't publish their formula",
+            "Estimates from each session's tokens. The plans don't publish how they count",
             t,
         ));
         let heading = div()

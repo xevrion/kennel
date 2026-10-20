@@ -723,4 +723,36 @@ mod tests {
         assert_eq!(a.spent_by(&mine, start), 300.);
         assert_eq!(a.spent_by(&mine, NOON - WEEK), 1300.);
     }
+
+    // How long reading a real account takes, the first time and again:
+    // KENNEL_SHARE_ROOT=~/.claude cargo test -p kennel share::tests::timing
+    // -- --ignored --nocapture. Read-only, like everything here.
+    #[test]
+    #[ignore]
+    fn timing() {
+        let Some(root) = std::env::var_os("KENNEL_SHARE_ROOT") else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        let provider = if root.join("projects").is_dir() {
+            Provider::Claude
+        } else {
+            Provider::Codex
+        };
+        let now = now();
+        for (window, since) in [("5 hours", now - FIVE_HOURS), ("week", now - WEEK)] {
+            let mut book = Book::new(provider);
+            let first = std::time::Instant::now();
+            book.refresh(&root, since, now);
+            let first = first.elapsed();
+            let again = std::time::Instant::now();
+            book.refresh(&root, since, now);
+            let again = again.elapsed();
+            println!(
+                "{window}: {} files, first read {first:?}, again {again:?}, weight {:.0}",
+                book.files.len(),
+                book.spent(since)
+            );
+        }
+    }
 }
