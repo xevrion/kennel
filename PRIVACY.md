@@ -19,8 +19,9 @@ Everything kennel stores is in one folder on your machine:
 
 `KENNEL_STATE_DIR` moves it anywhere else. In it:
 
-- `tabs.json`: each tab's name, folder, program, session id, note, its brake if you set
-  one, and the last screen a sleeping tab showed, so you can see what it was doing.
+- `tabs.json`: each tab's name, folder and place in the sidebar, program, session id, note,
+  its brake if you set one, and the last screen a sleeping tab showed, so you can see what it
+  was doing; and your folders, with the folder each one sits in.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.
 - `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
   when kennel last ran, the day it last offered to pick up your sessions, the name of the

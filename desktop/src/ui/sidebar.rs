@@ -19,6 +19,7 @@ use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{LIST, Quit};
 use crate::assets;
 use crate::keys;
+use kennel::folders::{self, FolderAt, Group, Slot, Top};
 
 // The sidebar's widths, like every size here, are design pixels: px() puts
 // them on screen at the interface size.
@@ -143,15 +144,18 @@ impl Placed {
     }
 }
 
-// What letting go of the dragged row does.
+// What letting go of the dragged row does. `indent` is how far in the drop
+// line starts, in design pixels.
 pub enum Drop {
-    // The tab lands in `folder` before `before`, or at the folder's end.
+    // The tab lands in `group` before `before`, or at the group's end.
     Tab {
-        folder: Option<String>,
+        group: Group,
         before: Option<u64>,
         line: Pixels,
+        indent: f32,
     },
-    // Dropped on a folder's header: the tab goes in at the end.
+    // Dropped on a folder's header, or a folder among its tabs: it goes in
+    // at the end.
     IntoFolder(String),
     // Among the pinned tabs: pinned there, before `before` or last.
     Pinned {
@@ -159,8 +163,9 @@ pub enum Drop {
         line: Pixels,
     },
     Folder {
-        to: usize,
+        at: FolderAt,
         line: Pixels,
+        indent: f32,
     },
 }
 
@@ -269,46 +274,50 @@ impl SidebarState {
 }
 
 impl Workspace {
-    // The list from top to bottom: each folder's header with its tabs under
-    // it, then the tabs in no folder. A collapsed folder shows only the
-    // active tab, and a folder being dragged none. Hidden sleeping tabs
-    // have no row either.
+    // The list from top to bottom, as folders::outline lays it out: the
+    // pinned tabs, then the folders and the tabs in no folder in their
+    // order, each folder's header with its tabs and then the folders inside
+    // it. A collapsed folder shows only the active tab, and nothing of the
+    // folders inside it; a folder being dragged keeps only its header's
+    // place. Hidden sleeping tabs have no row either.
     pub(super) fn rows(&self) -> Vec<Placed> {
         let k = &self.kennel;
         let lifted = match &self.sidebar.drag {
             Some(drag) if drag.y.is_some() => match &drag.what {
-                Dragged::Folder(id) => Some(id.as_str()),
+                Dragged::Folder(id) => k.folder_index(id),
                 Dragged::Tab(_) => None,
             },
             _ => None,
         };
+        let in_lifted = |f: usize| lifted.is_some_and(|l| folders::within(&k.folders, f, l));
         let pinned = |i: usize| k.tabs[i].spec.pinned;
-        // The pinned tabs come first, above every folder.
-        let mut rows: Vec<Row> = (0..k.tabs.len())
-            .filter(|&i| pinned(i))
-            .map(Row::Tab)
-            .collect();
-        for (index, folder) in k.folders.iter().enumerate() {
-            rows.push(Row::Folder(index));
-            if lifted == Some(folder.id.as_str()) {
-                continue;
+        let groups: Vec<Group> = (0..k.tabs.len()).map(|i| k.group_at(i)).collect();
+        let mut rows = Vec::new();
+        for slot in folders::outline(&k.folders) {
+            match slot {
+                Slot::Header(f) => {
+                    if lifted == Some(f) || !in_lifted(f) && !k.shut(f, false) {
+                        rows.push(Row::Folder(f));
+                    }
+                }
+                Slot::Tabs(group) => {
+                    let gone = match &group {
+                        Group::In(id) => k.folder_index(id).is_some_and(in_lifted),
+                        _ => false,
+                    };
+                    if !gone {
+                        rows.extend(
+                            (0..k.tabs.len())
+                                .filter(|&i| groups[i] == group && !k.hidden(i))
+                                .map(Row::Tab),
+                        );
+                    }
+                }
             }
-            rows.extend(
-                (0..k.tabs.len())
-                    .filter(|&i| k.tabs[i].spec.folder.as_deref() == Some(&folder.id))
-                    .filter(|&i| !k.hidden(i) && !pinned(i))
-                    .map(Row::Tab),
-            );
         }
-        rows.extend(
-            (0..k.tabs.len())
-                .filter(|&i| k.tabs[i].spec.folder.is_none())
-                .filter(|&i| !k.hidden(i) && !pinned(i))
-                .map(Row::Tab),
-        );
         let mut top = px(LIST_PAD);
-        // Whether the row above is a folder's tab, or anything of a folder's,
-        // or a pinned tab.
+        // Whether the row above is a tab under the pins, or anything of a
+        // folder's, or a pinned tab.
         let (mut after_tab, mut after_folder, mut after_pin) = (false, false, false);
         rows.into_iter()
             .map(|row| {
@@ -317,8 +326,8 @@ impl Workspace {
                     Row::Tab(_) => px(ROW),
                 };
                 // A group starts with more room above it: a folder's header
-                // after another folder's tabs, the tabs in no folder after
-                // any folder, folded or not, and anything after the pins.
+                // after any tab, the tabs in no folder after any folder,
+                // folded or not, and anything after the pins.
                 let pin = matches!(row, Row::Tab(i) if pinned(i));
                 let nested = matches!(row, Row::Tab(i) if k.tabs[i].spec.folder.is_some()) && !pin;
                 let starts_group = match row {
@@ -326,7 +335,7 @@ impl Workspace {
                     Row::Tab(_) => after_folder && !nested,
                 } || after_pin && !pin;
                 after_pin = pin;
-                after_tab = nested;
+                after_tab = matches!(row, Row::Tab(_)) && !pin;
                 after_folder = nested || matches!(row, Row::Folder(_));
                 if starts_group {
                     top += px(GROUP_GAP);
@@ -372,7 +381,24 @@ impl Workspace {
             .any(|f| f.collapsed && !self.motion.shut.contains(&f.id));
         let response = (!calm).then_some(if folding { CLOSE } else { OPEN });
         self.motion.show_asleep(k.hidden_asleep() > 0);
-        let mut header: Option<(&str, f32)> = None;
+        // Where each header is drawn this frame. A row showing up because a
+        // folder holding it opened comes out from under the outermost one.
+        let mut headers: Vec<(usize, f32)> = Vec::new();
+        let opened: Vec<usize> = (0..k.folders.len())
+            .filter(|&f| {
+                let id = k.folders[f].id.as_str();
+                self.motion.shut.contains(id) && !shut_now(id)
+            })
+            .collect();
+        let under = |headers: &[(usize, f32)], f: usize, own: bool| {
+            folders::ancestry(&k.folders, f)
+                .into_iter()
+                .skip(usize::from(!own))
+                .rev()
+                .filter(|a| opened.contains(a))
+                .find_map(|a| headers.iter().find(|(h, _)| *h == a).map(|&(_, y)| y))
+                .map_or(Enter::Ease, Enter::Under)
+        };
         let rows = self.rows();
         for placed in &rows {
             let top = design(placed.top);
@@ -381,19 +407,18 @@ impl Workspace {
                 Row::Folder(f) => {
                     let id = k.folders[f].id.as_str();
                     self.motion.turn(id, !k.folders[f].collapsed, response);
-                    let drawn = self.motion.rows.place(key, top, Enter::Ease, response);
-                    header = Some((id, drawn));
+                    let enter = under(&headers, f, false);
+                    let drawn = self.motion.rows.place(key, top, enter, response);
+                    headers.push((f, drawn));
                 }
                 Row::Tab(i) => {
-                    let folder = k.tabs[i].spec.folder.as_deref();
-                    let enter = match header {
-                        Some((id, drawn))
-                            if folder == Some(id)
-                                && self.motion.shut.contains(id)
-                                && !shut_now(id) =>
-                        {
-                            Enter::Under(drawn)
-                        }
+                    let folder = k.tabs[i]
+                        .spec
+                        .folder
+                        .as_deref()
+                        .and_then(|id| k.folder_index(id));
+                    let enter = match folder {
+                        Some(f) if !k.tabs[i].spec.pinned => under(&headers, f, true),
                         _ => Enter::Ease,
                     };
                     self.motion.rows.place(key, top, enter, response);
@@ -445,21 +470,30 @@ impl Workspace {
 
     // Decided by the row under the middle of the lifted tab: its upper half
     // puts the tabs before that row, the lower half after it, and a folder's
-    // header takes them in. Over one of the tabs that move, nothing changes.
+    // header takes them in, but for the top of a top-level folder's header,
+    // which puts them in no folder right above it. Over one of the tabs that
+    // move, nothing changes.
     fn tab_drop(&self, ids: &[u64], middle: Pixels, rows: &[Placed]) -> Option<Drop> {
         let k = &self.kennel;
         let Some(under) = rows.iter().find(|p| middle < p.bottom() + px(ROW_GAP / 2.)) else {
             // Below everything: the end of the tabs in no folder.
-            let line = rows
-                .last()
-                .map_or(px(LIST_PAD), |p| p.bottom() + px((ROW_GAP - LINE) / 2.));
+            let line = rows.last().map_or(px(LIST_PAD), line_below);
             return Some(Drop::Tab {
-                folder: None,
+                group: Group::Loose(None),
                 before: None,
                 line,
+                indent: 0.,
             });
         };
         let i = match under.row {
+            Row::Folder(f) if k.depth(f) == 0 && upper_third(under, middle) => {
+                return Some(Drop::Tab {
+                    group: Group::Loose(Some(k.folders[f].id.clone())),
+                    before: None,
+                    line: line_above(under),
+                    indent: 0.,
+                });
+            }
             Row::Folder(f) => return Some(Drop::IntoFolder(k.folders[f].id.clone())),
             Row::Tab(i) => i,
         };
@@ -470,55 +504,73 @@ impl Workspace {
         if tab.spec.pinned {
             return Some(self.pin_drop(ids, i, middle, under));
         }
-        let folder = tab.spec.folder.clone();
+        let group = k.group_at(i);
+        let indent = NEST * k.tab_depth(i) as f32;
         if middle < under.top + under.height / 2. {
             return Some(Drop::Tab {
-                folder,
+                group,
                 before: Some(tab.id),
-                line: under.top - px((ROW_GAP + LINE) / 2.),
+                line: line_above(under),
+                indent,
             });
         }
-        let before = k.tabs[i + 1..]
-            .iter()
-            .take_while(|t| t.spec.folder == folder)
-            .find(|t| !ids.contains(&t.id))
-            .map(|t| t.id);
+        let before = (i + 1..k.tabs.len())
+            .take_while(|&j| k.group_at(j) == group)
+            .map(|j| k.tabs[j].id)
+            .find(|id| !ids.contains(id));
         Some(Drop::Tab {
-            folder,
+            group,
             before,
-            line: under.bottom() + px((ROW_GAP - LINE) / 2.),
+            line: line_below(under),
+            indent,
         })
     }
 
-    // A folder lands after every other folder whose header is above the
-    // middle of the lifted one.
+    // Decided by the row under the middle of the lifted folder: the top of
+    // a header puts it right before that folder, beside it, and the rest of
+    // the header puts it inside, last, as does a folder's tab. A tab in no
+    // folder puts it right above or below that tab, and below everything is
+    // last at the top level.
     fn folder_drop(&self, id: &str, middle: Pixels, rows: &[Placed]) -> Option<Drop> {
         let k = &self.kennel;
         let from = k.folder_index(id)?;
-        let headers: Vec<&Placed> = rows
-            .iter()
-            .filter(|p| matches!(p.row, Row::Folder(f) if f != from))
-            .collect();
-        let to = headers
-            .iter()
-            .filter(|p| p.top + p.height / 2. < middle)
-            .count();
-        let line = match headers.get(to) {
-            Some(p) => p.top - px((ROW_GAP + LINE) / 2.),
-            None => {
-                // After the last folder: below its last row.
-                let end = rows
-                    .iter()
-                    .filter(|p| match p.row {
-                        Row::Folder(_) => true,
-                        Row::Tab(i) => k.tabs[i].spec.folder.is_some(),
-                    })
-                    .map(Placed::bottom)
-                    .fold(px(LIST_PAD), Pixels::max);
-                end + px((ROW_GAP - LINE) / 2.)
-            }
+        let Some(under) = rows.iter().find(|p| middle < p.bottom() + px(ROW_GAP / 2.)) else {
+            let line = rows.last().map_or(px(LIST_PAD), line_below);
+            return Some(Drop::Folder {
+                at: FolderAt::Top(usize::MAX),
+                line,
+                indent: 0.,
+            });
         };
-        Some(Drop::Folder { to, line })
+        match under.row {
+            Row::Folder(f) if f == from => None,
+            Row::Folder(f) if upper_third(under, middle) => Some(Drop::Folder {
+                at: FolderAt::Before(k.folders[f].id.clone()),
+                line: line_above(under),
+                indent: NEST * k.depth(f) as f32,
+            }),
+            Row::Folder(f) => Some(Drop::IntoFolder(k.folders[f].id.clone())),
+            Row::Tab(i) => match k.group_at(i) {
+                Group::In(folder) => Some(Drop::IntoFolder(folder)),
+                Group::Pinned => None,
+                Group::Loose(_) => {
+                    let lifted = Top::Folder(id.to_string());
+                    let order: Vec<Top> =
+                        k.top_level().into_iter().filter(|t| *t != lifted).collect();
+                    let at = order.iter().position(|t| *t == Top::Tab(i))?;
+                    let (at, line) = if middle < under.top + under.height / 2. {
+                        (at, line_above(under))
+                    } else {
+                        (at + 1, line_below(under))
+                    };
+                    Some(Drop::Folder {
+                        at: FolderAt::Top(at),
+                        line,
+                        indent: 0.,
+                    })
+                }
+            },
+        }
     }
 
     // Whether the drop would change anything; nothing is drawn otherwise.
@@ -529,13 +581,16 @@ impl Workspace {
         };
         let tabs = &drag.tabs;
         match (&drag.what, drop) {
-            (Dragged::Tab(_), Drop::Tab { folder, before, .. }) => {
-                k.would_place_all(tabs, folder.clone(), *before)
+            (Dragged::Tab(_), Drop::Tab { group, before, .. }) => {
+                k.would_place_all(tabs, group.clone(), *before)
             }
             (Dragged::Tab(_), Drop::IntoFolder(folder)) => {
-                k.would_place_all(tabs, Some(folder.clone()), None)
+                k.would_place_all(tabs, Group::In(folder.clone()), None)
             }
-            (Dragged::Folder(id), Drop::Folder { to, .. }) => k.folder_index(id) != Some(*to),
+            (Dragged::Folder(id), Drop::Folder { at, .. }) => k.would_place_folder(id, at),
+            (Dragged::Folder(id), Drop::IntoFolder(folder)) => {
+                k.would_place_folder(id, &FolderAt::Into(folder.clone()))
+            }
             (Dragged::Tab(_), Drop::Pinned { before, .. }) => k.would_pin_all(tabs, *before),
             _ => false,
         }
@@ -947,7 +1002,10 @@ impl Workspace {
         self.sidebar.spring = None;
         let kept = match &drop {
             Some(Drop::IntoFolder(id)) => Some(id.clone()),
-            Some(Drop::Tab { folder, .. }) => folder.clone(),
+            Some(Drop::Tab {
+                group: Group::In(id),
+                ..
+            }) => Some(id.clone()),
             _ => None,
         };
         let folded = self.fold_sprung(kept.as_deref());
@@ -963,14 +1021,17 @@ impl Workspace {
         // By id: a tab closed or moved during the drag shifts the indexes.
         let tabs = &drag.tabs;
         let moved = match (drag.what, drop) {
-            (Dragged::Tab(_), Some(Drop::Tab { folder, before, .. })) => {
-                self.kennel.place_all(tabs, folder, before)
+            (Dragged::Tab(_), Some(Drop::Tab { group, before, .. })) => {
+                self.kennel.place_all(tabs, group, before)
             }
             (Dragged::Tab(_), Some(Drop::IntoFolder(folder))) => {
-                self.kennel.place_all(tabs, Some(folder), None)
+                self.kennel.place_all(tabs, Group::In(folder), None)
             }
-            (Dragged::Folder(id), Some(Drop::Folder { to, .. })) => {
-                self.kennel.move_folder(&id, to)
+            (Dragged::Folder(id), Some(Drop::Folder { at, .. })) => {
+                self.kennel.place_folder(&id, &at)
+            }
+            (Dragged::Folder(id), Some(Drop::IntoFolder(folder))) => {
+                self.kennel.place_folder(&id, &FolderAt::Into(folder))
             }
             (Dragged::Tab(_), Some(Drop::Pinned { before, .. })) => {
                 self.kennel.pin_all(tabs, before)
@@ -1133,6 +1194,21 @@ impl Workspace {
 // and a button there would take the jump field's keys at the default width.
 // A visible quit everywhere means the tray menu where there is a tray, and
 // this button where there is none.
+// The drop line in the gap above a row, and below it.
+fn line_above(row: &Placed) -> Pixels {
+    row.top - px((ROW_GAP + LINE) / 2.)
+}
+
+fn line_below(row: &Placed) -> Pixels {
+    row.bottom() + px((ROW_GAP - LINE) / 2.)
+}
+
+// The top third of a folder's header puts what is dropped there before the
+// folder instead of inside it.
+fn upper_third(row: &Placed, middle: Pixels) -> bool {
+    middle < row.top + row.height / 3.
+}
+
 fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
     icon_button("footer-quit", assets::POWER, t)
         .tooltip(last_key_tooltip("Quit kennel", "quit"))

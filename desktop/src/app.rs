@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use gpui_kit::{Entity, Subscription};
 use kennel::agents::{self, Agent};
 use kennel::closed::{self, Closed};
-use kennel::folders::{self, Folder, group, rank};
+use kennel::folders::{self, Folder, FolderAt, Group, Top, group};
 use kennel::launch::{self, Launch, Roots};
 use kennel::paths::{folder_name, tilde};
 use kennel::provider::Provider;
@@ -437,9 +437,15 @@ impl Kennel {
         self.folders.iter().position(|f| f.id == id)
     }
 
-    // Pinned tabs first, then each folder's, then those in no folder.
+    // The place of the tab's group in the sidebar, top to bottom (see
+    // folders::outline).
     pub fn group_of(&self, index: usize) -> usize {
         group(&self.folders, &self.tabs[index].spec)
+    }
+
+    // The group itself.
+    pub fn group_at(&self, index: usize) -> Group {
+        folders::group_of(&self.folders, &self.tabs[index].spec)
     }
 
     // The tabs that sit under the folder in the sidebar: a pinned tab keeps
@@ -448,6 +454,33 @@ impl Kennel {
         self.tabs
             .iter()
             .filter(move |t| t.spec.folder.as_deref() == Some(id) && !t.spec.pinned)
+    }
+
+    // The same, with the tabs of every folder inside it.
+    pub fn in_tree(&self, id: &str) -> impl Iterator<Item = &Tab> {
+        let top = self.folder_index(id);
+        self.tabs.iter().filter(move |t| {
+            !t.spec.pinned
+                && t.spec
+                    .folder
+                    .as_deref()
+                    .and_then(|f| self.folder_index(f))
+                    .zip(top)
+                    .is_some_and(|(f, top)| folders::within(&self.folders, f, top))
+        })
+    }
+
+    // How many folders the folder at `index` sits in.
+    pub fn depth(&self, index: usize) -> usize {
+        folders::depth(&self.folders, index)
+    }
+
+    // How far a tab's row sits in: one step for each folder it is in.
+    pub fn tab_depth(&self, index: usize) -> usize {
+        match self.group_at(index) {
+            Group::In(id) => self.folder_index(&id).map_or(0, |f| self.depth(f) + 1),
+            _ => 0,
+        }
     }
 
     // A collapsed folder hides its tabs, except the active one: the tab you
@@ -459,13 +492,23 @@ impl Kennel {
             && (self.folded(index) || self.hide_asleep && self.asleep(index))
     }
 
+    // In a collapsed folder, or a folder inside one.
     fn folded(&self, index: usize) -> bool {
         self.tabs[index]
             .spec
             .folder
             .as_deref()
-            .and_then(|id| self.folder(id))
-            .is_some_and(|f| f.collapsed)
+            .and_then(|id| self.folder_index(id))
+            .is_some_and(|f| self.shut(f, true))
+    }
+
+    // Whether a collapsed folder holds the folder at `index`, or with `own`,
+    // whether it is collapsed itself.
+    pub fn shut(&self, index: usize, own: bool) -> bool {
+        folders::ancestry(&self.folders, index)
+            .into_iter()
+            .skip(usize::from(!own))
+            .any(|f| self.folders[f].collapsed)
     }
 
     // What hiding sleeping tabs takes out of the sidebar: tabs that sleep or
@@ -487,11 +530,12 @@ impl Kennel {
             .count()
     }
 
-    // A folder with tabs, every one of them hidden for sleeping.
+    // A folder with tabs, every one of them hidden for sleeping, the tabs
+    // of the folders inside it too.
     pub fn folder_asleep(&self, id: &str) -> bool {
+        let tree: Vec<u64> = self.in_tree(id).map(|t| t.id).collect();
         let mut tabs = (0..self.tabs.len())
-            .filter(|&i| self.tabs[i].spec.folder.as_deref() == Some(id))
-            .filter(|&i| !self.tabs[i].spec.pinned)
+            .filter(|&i| tree.contains(&self.tabs[i].id))
             .peekable();
         self.hide_asleep
             && tabs.peek().is_some()
@@ -538,56 +582,162 @@ impl Kennel {
         }
     }
 
-    // The folder goes and its tabs stay, as the first tabs in no folder.
-    // Returns how many tabs it showed, and how many pinned tabs, drawn
-    // above it, were in it too and lose its settings.
-    pub fn delete_folder(&mut self, id: &str) -> (usize, usize) {
+    // The folder goes and what was in it stays where it was: its tabs and
+    // the folders inside it move into the folder holding it, or at the top
+    // level take its place there. Returns how many tabs it showed, how many
+    // pinned tabs, drawn above it, were in it too and lose its settings, and
+    // how many folders were inside it.
+    pub fn delete_folder(&mut self, id: &str) -> (usize, usize, usize) {
         let Some(index) = self.folder_index(id) else {
-            return (0, 0);
+            return (0, 0, 0);
         };
-        self.folders.remove(index);
+        let up = folders::parent(&self.folders, index).map(|p| self.folders[p].id.clone());
+        let inner: Vec<String> = (0..self.folders.len())
+            .filter(|&f| folders::parent(&self.folders, f) == Some(index))
+            .map(|f| self.folders[f].id.clone())
+            .collect();
+        let order = self.top_level();
         let (mut held, mut pinned) = (0, 0);
-        for tab in &mut self.tabs {
+        let mut freed = Vec::new();
+        for (i, tab) in self.tabs.iter_mut().enumerate() {
             if tab.spec.folder.as_deref() == Some(id) {
-                tab.spec.folder = None;
+                tab.spec.folder = up.clone();
                 match tab.spec.pinned {
                     true => pinned += 1,
-                    false => held += 1,
+                    false => {
+                        held += 1;
+                        freed.push(Top::Tab(i));
+                    }
                 }
             }
         }
+        for folder in &mut self.folders {
+            if inner.contains(&folder.id) {
+                folder.parent = up.clone();
+            }
+        }
+        if up.is_none() {
+            // Its tabs, then the folders it held, take its place.
+            let gone = Top::Folder(id.to_string());
+            let order: Vec<Top> = order
+                .into_iter()
+                .flat_map(|top| match top == gone {
+                    true => freed
+                        .iter()
+                        .cloned()
+                        .chain(inner.iter().map(|f| Top::Folder(f.clone())))
+                        .collect(),
+                    false => vec![top],
+                })
+                .collect();
+            folders::set_top(&mut self.tabs, &mut self.folders, &order, |t| &mut t.spec);
+        }
+        self.folders.remove(index);
         self.arrange();
-        (held, pinned)
+        (held, pinned, inner.len())
     }
 
-    // Moves a folder, with its tabs, to place `to` among the folders.
-    pub fn move_folder(&mut self, id: &str, to: usize) -> bool {
-        let Some(from) = self.folder_index(id) else {
-            return false;
-        };
-        let to = to.min(self.folders.len() - 1);
-        if from == to {
-            return false;
-        }
-        let folder = self.folders.remove(from);
-        self.folders.insert(to, folder);
+    // Moves a folder, with its tabs and the folders inside it, to `at`.
+    // Returns whether anything changed.
+    pub fn place_folder(&mut self, id: &str, at: &FolderAt) -> bool {
+        let before = (self.folders.clone(), self.specs());
+        folders::place_folder(&mut self.tabs, &mut self.folders, id, at, |t| &mut t.spec);
         self.arrange();
-        true
+        (self.folders.clone(), self.specs()) != before
+    }
+
+    // Whether place_folder would change anything, for drawing the drop
+    // line only where a drop does something.
+    pub fn would_place_folder(&self, id: &str, at: &FolderAt) -> bool {
+        let (mut folders, mut specs) = (self.folders.clone(), self.specs());
+        folders::place_folder(&mut specs, &mut folders, id, at, |t| t);
+        folders::arrange(&mut specs, &folders, 0, |t| t);
+        (folders, specs) != (self.folders.clone(), self.specs())
+    }
+
+    // The top level below the pinned tabs, in order.
+    pub fn top_level(&self) -> Vec<Top> {
+        folders::top_level(&self.tabs, &self.folders, |t| &t.spec)
+    }
+
+    // Where one place up or down takes the folder: past the next thing at
+    // the top level, a tab or a folder, or past the next folder in the
+    // folder holding it. None at the end.
+    pub fn folder_step(&self, id: &str, down: bool) -> Option<FolderAt> {
+        let index = self.folder_index(id)?;
+        match folders::parent(&self.folders, index) {
+            None => {
+                let mut order = self.top_level();
+                let at = order
+                    .iter()
+                    .position(|t| *t == Top::Folder(id.to_string()))?;
+                order.remove(at);
+                let to = if down { at + 1 } else { at.checked_sub(1)? };
+                (to <= order.len()).then_some(FolderAt::Top(to))
+            }
+            Some(up) => {
+                let siblings: Vec<usize> = (0..self.folders.len())
+                    .filter(|&f| folders::parent(&self.folders, f) == Some(up))
+                    .collect();
+                let at = siblings.iter().position(|&f| f == index)?;
+                if down {
+                    siblings.get(at + 1)?;
+                    Some(match siblings.get(at + 2) {
+                        Some(&after) => FolderAt::Before(self.folders[after].id.clone()),
+                        None => FolderAt::Into(self.folders[up].id.clone()),
+                    })
+                } else {
+                    let before = siblings[at.checked_sub(1)?];
+                    Some(FolderAt::Before(self.folders[before].id.clone()))
+                }
+            }
+        }
+    }
+
+    // Out of the folder holding it, right under that folder.
+    pub fn folder_out(&self, id: &str) -> Option<FolderAt> {
+        let index = self.folder_index(id)?;
+        let up = folders::parent(&self.folders, index)?;
+        let up_id = self.folders[up].id.clone();
+        match folders::parent(&self.folders, up) {
+            None => {
+                let order = self.top_level();
+                let up = Top::Folder(up_id);
+                let at = order.iter().position(|t| *t == up)?;
+                Some(FolderAt::Top(at + 1))
+            }
+            Some(outer) => {
+                let after = (up + 1..self.folders.len())
+                    .find(|&f| folders::parent(&self.folders, f) == Some(outer));
+                Some(match after {
+                    Some(f) => FolderAt::Before(self.folders[f].id.clone()),
+                    None => FolderAt::Into(self.folders[outer].id.clone()),
+                })
+            }
+        }
+    }
+
+    fn specs(&self) -> Vec<TabSpec> {
+        self.tabs.iter().map(|t| t.spec.clone()).collect()
     }
 
     fn order(&self) -> Vec<Spot> {
         self.tabs
             .iter()
-            .map(|t| (t.id, t.spec.folder.clone(), t.spec.pinned))
+            .map(|t| Spot {
+                id: t.id,
+                folder: t.spec.folder.clone(),
+                pinned: t.spec.pinned,
+                above: t.spec.above.clone(),
+            })
             .collect()
     }
 
-    // Puts a tab in `folder` (None for no folder), right before the tab
-    // `before` when that one is in the same folder, else at the folder's end.
-    // A pinned tab put in a folder is pinned no more. Returns whether
-    // anything changed.
-    pub fn place(&mut self, id: u64, folder: Option<String>, before: Option<u64>) -> bool {
-        self.put(id, folder, false, before)
+    // Puts a tab in `group`, right before the tab `before` when that one is
+    // in the same group, else at the group's end. A pinned tab put
+    // elsewhere is pinned no more. Returns whether anything changed.
+    pub fn place(&mut self, id: u64, group: impl Into<Group>, before: Option<u64>) -> bool {
+        self.put(id, group.into(), before)
     }
 
     // Pins a tab, right before the pinned tab `before`, else after the
@@ -597,7 +747,6 @@ impl Kennel {
         let Some(index) = self.index_of(id) else {
             return false;
         };
-        let folder = self.tabs[index].spec.folder.clone();
         if !self.tabs[index].spec.pinned {
             let mine = self.group_of(index);
             let next = (self.tabs.get(index + 1))
@@ -605,19 +754,20 @@ impl Kennel {
                 .map(|t| t.id);
             self.tabs[index].unpin_before = next;
         }
-        self.put(id, folder, true, before)
+        self.put(id, Group::Pinned, before)
     }
 
     // Several tabs at once, as one drag of a selection moves them: each in
-    // turn lands right before `before`, or at the folder's end, so they
+    // turn lands right before `before`, or at the group's end, so they
     // keep the order of `ids`. Asked first, since moves in between can add
     // up to no move at all.
-    pub fn place_all(&mut self, ids: &[u64], folder: Option<String>, before: Option<u64>) -> bool {
-        if !self.would_place_all(ids, folder.clone(), before) {
+    pub fn place_all(&mut self, ids: &[u64], group: impl Into<Group>, before: Option<u64>) -> bool {
+        let group = group.into();
+        if !self.would_place_all(ids, group.clone(), before) {
             return false;
         }
         for &id in ids {
-            self.place(id, folder.clone(), before);
+            self.place(id, group.clone(), before);
         }
         true
     }
@@ -628,13 +778,14 @@ impl Kennel {
     pub fn would_place_all(
         &self,
         ids: &[u64],
-        folder: Option<String>,
+        group: impl Into<Group>,
         before: Option<u64>,
     ) -> bool {
+        let group = group.into();
         let order = self.order();
         let known = ids.iter().filter(|&&id| self.by_id(id).is_some());
         let after = known.fold(order.clone(), |order, &id| {
-            placed(&order, &self.folders, (id, folder.clone(), false), before)
+            placed(&order, &self.folders, id, &group, before)
         });
         after != order
     }
@@ -650,13 +801,7 @@ impl Kennel {
     }
 
     pub fn would_pin_all(&self, ids: &[u64], before: Option<u64>) -> bool {
-        let order = self.order();
-        let known = ids.iter().filter_map(|&id| self.by_id(id));
-        let after = known.fold(order.clone(), |order, tab| {
-            let spot = (tab.id, tab.spec.folder.clone(), true);
-            placed(&order, &self.folders, spot, before)
-        });
-        after != order
+        self.would_place_all(ids, Group::Pinned, before)
     }
 
     // Back to its folder, where it was if this run pinned it, else at the
@@ -665,24 +810,27 @@ impl Kennel {
         let Some(tab) = self.by_id(id).filter(|t| t.spec.pinned) else {
             return false;
         };
-        let (folder, before) = (tab.spec.folder.clone(), tab.unpin_before);
-        self.put(id, folder, false, before)
+        let mut unpinned = tab.spec.clone();
+        unpinned.pinned = false;
+        let group = folders::group_of(&self.folders, &unpinned);
+        self.put(id, group, tab.unpin_before)
     }
 
-    fn put(&mut self, id: u64, folder: Option<String>, pinned: bool, before: Option<u64>) -> bool {
+    fn put(&mut self, id: u64, group: Group, before: Option<u64>) -> bool {
         let order = self.order();
-        let placed = placed(&order, &self.folders, (id, folder, pinned), before);
+        let placed = placed(&order, &self.folders, id, &group, before);
         if placed == order {
             return false;
         }
         let active = self.tab().map(|t| t.id);
         let mut old: Vec<Option<Tab>> = self.tabs.drain(..).map(Some).collect();
-        for (id, folder, pinned) in placed {
-            let Some(mut tab) = old.iter_mut().find_map(|t| t.take_if(|t| t.id == id)) else {
+        for spot in placed {
+            let Some(mut tab) = old.iter_mut().find_map(|t| t.take_if(|t| t.id == spot.id)) else {
                 continue;
             };
-            tab.spec.folder = folder;
-            tab.spec.pinned = pinned;
+            tab.spec.folder = spot.folder;
+            tab.spec.pinned = spot.pinned;
+            tab.spec.above = spot.above;
             self.tabs.push(tab);
         }
         self.active = active.and_then(|a| self.index_of(a)).unwrap_or(0);
@@ -711,7 +859,7 @@ impl Kennel {
         }
         group != 0
             && if down {
-                group <= self.folders.len()
+                group + 1 < folders::groups(&self.folders).len()
             } else {
                 group > 1
             }
@@ -772,12 +920,20 @@ impl Kennel {
     }
 
     // New tabs become active. One in the active tab's folder goes right
-    // after it, one in another folder at that folder's end. A session that
-    // gets a tab, by whatever route, leaves the recently closed list, so
-    // ctrl+shift+t never lands on it; the caller saves that list.
-    pub fn insert(&mut self, spec: TabSpec, title: Option<String>) -> usize {
+    // after it, one in another folder at that folder's end. One in no
+    // folder made while a tab in no folder is active joins it, wherever it
+    // sits. A session that gets a tab, by whatever route, leaves the
+    // recently closed list, so ctrl+shift+t never lands on it; the caller
+    // saves that list.
+    pub fn insert(&mut self, mut spec: TabSpec, title: Option<String>) -> usize {
         if let Some(id) = spec.session.as_deref() {
             self.closed.retain(|c| c.tab.session.as_deref() != Some(id));
+        }
+        if let Some(Group::Loose(above)) = self.tab().map(|_| self.group_at(self.active))
+            && spec.folder.is_none()
+            && !spec.pinned
+        {
+            spec.above = above;
         }
         let id = self.alloc_id();
         let mine = group(&self.folders, &spec);
@@ -1037,7 +1193,14 @@ impl Kennel {
 
 // A tab's place in the sidebar's groups: its id, folder and whether it is
 // pinned.
-type Spot = (u64, Option<String>, bool);
+// A tab's place in the sidebar, as placing it works it out.
+#[derive(Clone, PartialEq)]
+struct Spot {
+    id: u64,
+    folder: Option<String>,
+    pinned: bool,
+    above: Option<String>,
+}
 
 // The longest note kept, in characters: a line, not a page.
 pub const NOTE_MAX: usize = 200;
@@ -1055,22 +1218,37 @@ pub fn tidy_note(text: &str) -> Option<String> {
     (!line.is_empty()).then(|| line.to_string())
 }
 
-// The tab order after taking the tab out and putting it back as `spot` says:
-// before `before` if that tab is in the same group, else at the group's end.
-fn placed(order: &[Spot], folders: &[Folder], spot: Spot, before: Option<u64>) -> Vec<Spot> {
-    let id = spot.0;
-    let mut placed: Vec<Spot> = order.iter().filter(|s| s.0 != id).cloned().collect();
-    let group_of = |(_, folder, pinned): &Spot| {
-        if *pinned {
-            0
-        } else {
-            1 + rank(folders, folder.as_deref())
-        }
+// The tab order after taking the tab out and putting it in `group`: before
+// `before` if that tab is in the same group, else at the group's end.
+fn placed(
+    order: &[Spot],
+    folders: &[Folder],
+    id: u64,
+    group: &Group,
+    before: Option<u64>,
+) -> Vec<Spot> {
+    let Some(mut spot) = order.iter().find(|s| s.id == id).cloned() else {
+        return order.to_vec();
     };
-    let goal = group_of(&spot);
+    match group {
+        Group::Pinned => spot.pinned = true,
+        Group::Loose(above) => {
+            (spot.folder, spot.pinned, spot.above) = (None, false, above.clone());
+        }
+        Group::In(folder) => {
+            (spot.folder, spot.pinned, spot.above) = (Some(folder.clone()), false, None);
+        }
+    }
+    let mut placed: Vec<Spot> = order.iter().filter(|s| s.id != id).cloned().collect();
+    let groups = folders::groups(folders);
+    let rank = |s: &Spot| {
+        let group = folders::group_from(folders, s.folder.as_deref(), s.pinned, s.above.as_deref());
+        folders::rank_of(&groups, &group)
+    };
+    let goal = rank(&spot);
     let at = before
-        .and_then(|b| placed.iter().position(|s| s.0 == b && group_of(s) == goal))
-        .unwrap_or_else(|| placed.iter().filter(|s| group_of(s) <= goal).count());
+        .and_then(|b| placed.iter().position(|s| s.id == b && rank(s) == goal))
+        .unwrap_or_else(|| placed.iter().filter(|s| rank(s) <= goal).count());
     placed.insert(at, spot);
     placed
 }
@@ -1168,6 +1346,7 @@ mod tests {
             provider: Provider::Shell,
             session: None,
             folder: None,
+            above: None,
             agent: None,
             note: None,
             pinned: false,
@@ -1493,7 +1672,7 @@ mod tests {
         k.place(id_of(&k, "c"), Some(work.clone()), None);
         k.rename_folder(&work, "  ");
         assert_eq!(k.folder(&work).unwrap().name, "work");
-        assert_eq!(k.delete_folder(&work), (1, 0));
+        assert_eq!(k.delete_folder(&work), (1, 0, 0));
         assert_eq!(names(&k), ["c", "a", "b"]);
         assert_eq!(k.tabs[k.active].name(), "c");
         assert!(k.folders.is_empty());
@@ -1502,7 +1681,7 @@ mod tests {
         k.place(id_of(&k, "a"), Some(fun.clone()), None);
         k.place(id_of(&k, "b"), Some(fun.clone()), None);
         assert!(k.pin(id_of(&k, "b"), None));
-        assert_eq!(k.delete_folder(&fun), (1, 1));
+        assert_eq!(k.delete_folder(&fun), (1, 1, 0));
         assert!(k.tabs.iter().all(|t| t.spec.folder.is_none()));
     }
 
@@ -1512,9 +1691,99 @@ mod tests {
         let (work, fun) = (k.new_folder("work"), k.new_folder("fun"));
         k.place(id_of(&k, "a"), Some(work.clone()), None);
         k.place(id_of(&k, "b"), Some(fun.clone()), None);
-        assert!(k.move_folder(&fun, 0));
+        assert!(k.place_folder(&fun, &FolderAt::Top(0)));
         assert_eq!(layout(&k), ["fun/b", "work/a"]);
-        assert!(!k.move_folder(&fun, 0));
+        assert!(!k.place_folder(&fun, &FolderAt::Top(0)));
+    }
+
+    #[test]
+    fn a_tab_can_sit_between_folders_and_new_ones_join_it() {
+        let mut k = kennel(&["a", "b", "c"]);
+        let (work, fun) = (k.new_folder("work"), k.new_folder("fun"));
+        k.place(id_of(&k, "a"), Some(work.clone()), None);
+        k.place(id_of(&k, "b"), Some(fun.clone()), None);
+        let c = id_of(&k, "c");
+        assert!(k.place(c, Group::Loose(Some(fun.clone())), None));
+        assert_eq!(layout(&k), ["work/a", "c", "fun/b"]);
+        assert!(!k.would_place_all(&[c], Group::Loose(Some(fun.clone())), None));
+        assert!(k.would_place_all(&[c], None, None));
+        // A tab made while c is open goes right after it, between the folders.
+        k.focus(1);
+        k.insert(spec("d"), None);
+        assert_eq!(layout(&k), ["work/a", "c", "d", "fun/b"]);
+        // A folder dropped between them splits them.
+        assert_eq!(
+            k.top_level(),
+            [
+                Top::Folder(work.clone()),
+                Top::Tab(1),
+                Top::Tab(2),
+                Top::Folder(fun.clone())
+            ]
+        );
+        assert!(k.place_folder(&fun, &FolderAt::Top(2)));
+        assert_eq!(layout(&k), ["work/a", "c", "fun/b", "d"]);
+        // Pinning and unpinning puts it back between the folders.
+        let d = id_of(&k, "d");
+        assert!(k.pin(d, None));
+        assert!(k.unpin(d));
+        assert_eq!(layout(&k), ["work/a", "c", "fun/b", "d"]);
+        assert!(k.pin(c, None));
+        assert!(k.unpin(c));
+        assert_eq!(layout(&k), ["work/a", "c", "fun/b", "d"]);
+    }
+
+    #[test]
+    fn folders_inside_folders_fold_move_and_delete_without_losing_anything() {
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        let (work, api, fun) = (
+            k.new_folder("work"),
+            k.new_folder("api"),
+            k.new_folder("fun"),
+        );
+        assert!(k.place_folder(&api, &FolderAt::Into(work.clone())));
+        assert!(!k.place_folder(&work, &FolderAt::Into(api.clone())));
+        k.place(id_of(&k, "a"), Some(work.clone()), None);
+        k.place(id_of(&k, "b"), Some(api.clone()), None);
+        k.place(id_of(&k, "c"), Some(fun.clone()), None);
+        assert_eq!(layout(&k), ["work/a", "api/b", "fun/c", "d"]);
+        assert_eq!(
+            (k.in_tree(&work).count(), k.in_folder(&work).count()),
+            (2, 1)
+        );
+        let at = |k: &Kennel, name: &str| k.index_of(id_of(k, name)).unwrap();
+        assert_eq!(k.tab_depth(at(&k, "b")), 2);
+        // Folding work hides api's tabs too, all but the active one.
+        k.focus(at(&k, "d"));
+        k.toggle_folder(&work);
+        assert!(k.hidden(at(&k, "a")) && k.hidden(at(&k, "b")));
+        assert!(k.shut(k.folder_index(&api).unwrap(), false));
+        k.focus(at(&k, "b"));
+        assert!(!k.hidden(at(&k, "b")));
+        k.toggle_folder(&work);
+        // Up and down go past one thing at the top level; a folder alone
+        // in its folder has nowhere to go.
+        assert_eq!(k.folder_step(&fun, false), Some(FolderAt::Top(0)));
+        assert_eq!(k.folder_step(&fun, true), Some(FolderAt::Top(2)));
+        assert_eq!(k.folder_step(&work, false), None);
+        assert_eq!(k.folder_step(&api, true), None);
+        // Out of work, right under it.
+        let out = k.folder_out(&api).unwrap();
+        assert!(k.place_folder(&api, &out));
+        assert_eq!(k.depth(k.folder_index(&api).unwrap()), 0);
+        assert_eq!(layout(&k), ["work/a", "api/b", "fun/c", "d"]);
+        assert_eq!(k.folder_out(&api), None);
+        // Deleting work keeps its tab and the folder in it where work was.
+        assert!(k.place_folder(&api, &FolderAt::Into(work.clone())));
+        assert_eq!(k.delete_folder(&work), (1, 0, 1));
+        assert_eq!(layout(&k), ["a", "api/b", "fun/c", "d"]);
+        assert_eq!(k.depth(k.folder_index(&api).unwrap()), 0);
+        // Deleting a folder inside another moves its tabs into that one.
+        assert!(k.place_folder(&api, &FolderAt::Into(fun.clone())));
+        assert_eq!(layout(&k), ["a", "fun/c", "api/b", "d"]);
+        assert_eq!(k.delete_folder(&api), (1, 0, 0));
+        assert_eq!(layout(&k), ["a", "fun/c", "fun/b", "d"]);
+        assert_eq!(names(&k).len(), 4);
     }
 
     #[test]
@@ -1528,6 +1797,11 @@ mod tests {
         assert_eq!(layout(&k), ["a", "b"]);
         assert!(k.move_tab(-1));
         assert_eq!(layout(&k), ["work/a", "b"]);
+        // Up once more: out of work, above it, and that is the top.
+        assert!(k.can_move(0, false));
+        assert!(k.move_tab(-1));
+        assert_eq!(layout(&k), ["a", "b"]);
+        assert_eq!(k.top_level()[0], Top::Tab(0));
         assert!(!k.can_move(0, false));
         assert!(!k.move_tab(-1));
     }

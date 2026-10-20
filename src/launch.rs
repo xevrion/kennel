@@ -511,6 +511,7 @@ mod tests {
             provider: Provider::Shell,
             session: None,
             folder: None,
+            above: None,
             agent: agent.map(String::from),
             note: None,
             pinned: false,

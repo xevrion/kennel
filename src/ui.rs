@@ -755,6 +755,7 @@ mod tests {
                 provider: Provider::Shell,
                 session: None,
                 folder: None,
+                above: None,
                 agent: None,
                 note: None,
                 pinned: false,

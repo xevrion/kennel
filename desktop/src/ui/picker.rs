@@ -1029,6 +1029,7 @@ mod tests {
             provider: Provider::Claude,
             session: Some("s1".into()),
             folder: None,
+            above: None,
             agent: None,
             note: None,
             pinned: false,

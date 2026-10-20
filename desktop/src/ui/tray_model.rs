@@ -121,6 +121,7 @@ mod tests {
                 provider: Provider::Claude,
                 session: None,
                 folder: None,
+                above: None,
                 agent: None,
                 note: None,
                 pinned: false,

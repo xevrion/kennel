@@ -283,10 +283,10 @@ impl Workspace {
             });
         let mut out = vec![lifted.into_any_element()];
         let line = match drop {
-            Some(Drop::Tab { line, folder, .. }) => {
-                Some((*line, if folder.is_some() { NEST } else { 0. }))
+            Some(Drop::Tab { line, indent, .. } | Drop::Folder { line, indent, .. }) => {
+                Some((*line, *indent))
             }
-            Some(Drop::Folder { line, .. } | Drop::Pinned { line, .. }) => Some((*line, 0.)),
+            Some(Drop::Pinned { line, .. }) => Some((*line, 0.)),
             _ => None,
         };
         // Drawn over the lifted row, which often covers the slot's edge.
@@ -315,8 +315,7 @@ impl Workspace {
         let active = index == self.kennel.active;
         let shape = Shape::of(tab);
         let asleep = shape == Shape::Sleeping;
-        let nested = tab.spec.folder.is_some() && !tab.spec.pinned;
-        let indent = if nested { NEST } else { 0. };
+        let indent = NEST * self.kennel.tab_depth(index) as f32;
         let group: SharedString = format!("row-{id}").into();
         // The active row is opaque: it is drawn over the rows it passes
         // while it glides to a new place. A tab waiting on you gets a warm
@@ -695,7 +694,10 @@ impl Workspace {
         let t = theme::tokens(cx).clone();
         let folder = &self.kennel.folders[index];
         let id = folder.id.clone();
-        let tabs: Vec<&Tab> = self.kennel.in_folder(&folder.id).collect();
+        // The tabs of the folders inside it count too: folded, it stands
+        // for all of them.
+        let tabs: Vec<&Tab> = self.kennel.in_tree(&folder.id).collect();
+        let indent = NEST * self.kennel.depth(index) as f32;
         let collapsed = folder.collapsed;
         // A folded folder still says what its tabs are up to, most urgent first.
         let summary = collapsed.then(|| summary(&tabs)).flatten();
@@ -772,8 +774,8 @@ impl Workspace {
                     this.open_new_tab_in(id.clone(), window, cx);
                 }
             }));
-        // Tabs dragged over the header: the count it would have with them
-        // dropped in, in the accent.
+        // Tabs or a folder dragged over the header: the count it would have
+        // with them dropped in, in the accent.
         let count = if highlight {
             let joining = match &self.sidebar.drag {
                 Some(RowDrag {
@@ -785,7 +787,15 @@ impl Workspace {
                     .filter_map(|&id| self.kennel.by_id(id))
                     .filter(|tab| !tabs.iter().any(|t| t.id == tab.id))
                     .count(),
-                _ => 0,
+                Some(RowDrag {
+                    what: Dragged::Folder(dragged),
+                    ..
+                }) => self
+                    .kennel
+                    .in_tree(dragged)
+                    .filter(|tab| !tabs.iter().any(|t| t.id == tab.id))
+                    .count(),
+                None => 0,
             };
             badge((tabs.len() + joining).to_string(), Tone::Accent, &t)
         } else {
@@ -808,6 +818,7 @@ impl Workspace {
             .items_center()
             .gap(px(S8))
             .h(px(FOLDER_ROW))
+            .ml(px(indent))
             .pl(px(ROW_X))
             .pr(px(S6))
             .rounded(px(R_SM))

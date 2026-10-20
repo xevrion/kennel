@@ -137,8 +137,16 @@ impl Workspace {
                 let Some(folder) = self.kennel.folders.get(f).cloned() else {
                     return;
                 };
-                if folder.collapsed {
-                    self.kennel.toggle_folder(&folder.id);
+                // It opens, and so does every folder holding it.
+                let shut: Vec<String> = kennel::folders::ancestry(&self.kennel.folders, f)
+                    .into_iter()
+                    .filter(|&a| self.kennel.folders[a].collapsed)
+                    .map(|a| self.kennel.folders[a].id.clone())
+                    .collect();
+                for id in &shut {
+                    self.kennel.toggle_folder(id);
+                }
+                if !shut.is_empty() {
                     self.save(cx);
                 }
                 self.kennel

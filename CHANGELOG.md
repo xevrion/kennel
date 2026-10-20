@@ -50,6 +50,10 @@ The first release. Everything below is new.
   or "continue" into a braked tab until you take it over or the window starts over.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
   worktree.
+- Folders go anywhere in the sidebar: drag one between tabs in no folder, above or below another
+  folder, first or last, and drop it on another folder's header to put it inside. Folding one
+  hides the folders in it too, its count includes them, and an inner folder starts from the
+  outer one's environment. Deleting a folder keeps its tabs and folders where it was.
 - Select several tabs with `ctrl+click` (`⌘-click` on a Mac) and `shift+click`, then drag,
   sleep, wake, close or move them to a folder together.
 - Every key can be changed in Settings › Keys: pick an action, press its new key, and a key

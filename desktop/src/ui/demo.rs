@@ -2,6 +2,7 @@ use std::time::SystemTime;
 
 use gpui_kit::*;
 use kennel::agents::{self, Program};
+use kennel::folders::FolderAt;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::term::Activity;
@@ -551,6 +552,54 @@ impl Workspace {
                     drag.y = Some(header.top + px(super::sidebar::FOLDER_ROW / 2.));
                     self.sidebar.drag = Some(drag);
                     self.spring_load(cx);
+                }
+            }
+            // drag-to=f0:4:20 holds folder 0 (t2: the tab at place 2) with
+            // its middle over row 4 of the list, 20% of the way down it.
+            "drag-to" => {
+                let mut parts = arg.split(':');
+                let what = parts.next().unwrap_or("");
+                let mut num = || parts.next().and_then(|p| p.parse::<usize>().ok());
+                let (row, part) = (num(), num().unwrap_or(50));
+                let index = what.get(1..).and_then(|i| i.parse::<usize>().ok());
+                let under = row.and_then(|r| self.rows().into_iter().nth(r));
+                let drag = match (what.chars().next(), index) {
+                    (Some('f'), Some(f)) => self.kennel.folders.get(f).map(|folder| {
+                        let grab = px(super::sidebar::FOLDER_ROW / 2.);
+                        super::sidebar::RowDrag {
+                            what: super::sidebar::Dragged::Folder(folder.id.clone()),
+                            tabs: Vec::new(),
+                            grab,
+                            y: None,
+                        }
+                    }),
+                    (Some('t'), Some(t)) => self.kennel.tabs.get(t).map(|tab| {
+                        super::sidebar::RowDrag::tab(
+                            tab.id,
+                            vec![tab.id],
+                            px(super::sidebar::ROW / 2.),
+                        )
+                    }),
+                    _ => None,
+                };
+                if let (Some(mut drag), Some(under)) = (drag, under) {
+                    HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
+                    drag.y = Some(under.top + under.height * (part as f32 / 100.));
+                    self.sidebar.drag = Some(drag);
+                }
+            }
+            // nest=1:0 puts folder 1 inside folder 0.
+            "nest" => {
+                let mut parts = arg.split(':').filter_map(|p| p.parse::<usize>().ok());
+                let ids = (parts.next(), parts.next());
+                if let (Some(child), Some(parent)) = ids
+                    && let (Some(child), Some(parent)) = (
+                        self.kennel.folders.get(child),
+                        self.kennel.folders.get(parent),
+                    )
+                {
+                    let (child, parent) = (child.id.clone(), parent.id.clone());
+                    self.kennel.place_folder(&child, &FolderAt::Into(parent));
                 }
             }
             // drag-cancel ends that drag the way esc does; drag-drop lets

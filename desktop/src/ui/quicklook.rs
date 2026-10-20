@@ -202,6 +202,7 @@ impl Workspace {
             provider: Provider::Shell,
             session: None,
             folder: tab.spec.folder.clone(),
+            above: None,
             agent: None,
             note: None,
             pinned: false,

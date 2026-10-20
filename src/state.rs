@@ -25,6 +25,10 @@ pub struct TabSpec {
     // The id of the sidebar folder the tab sits in, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    // A tab in no folder sits right above this top-level folder; none puts
+    // it after every folder, where a kennel from before this shows them all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub above: Option<String>,
     // The name of the custom agent the tab runs (see agents.rs). Its
     // provider stays "shell", so a kennel from before agents opens a shell
     // in that folder instead of refusing the whole file.
@@ -141,8 +145,9 @@ fn parse(text: &str) -> Result<State, String> {
     }
     let mut disk: Disk = serde_json::from_value(value).map_err(|e| e.to_string())?;
     let active = disk.active.min(disk.tabs.len().saturating_sub(1));
-    // A hand-edited file may have a folder's tabs apart, or name a folder
-    // that is gone.
+    // A hand-edited file may have a folder's tabs apart, name a folder that
+    // is gone, or put folders inside each other in a loop.
+    folders::tidy(&mut disk.folders);
     let active = folders::arrange(&mut disk.tabs, &disk.folders, active, |t| t);
     Ok(State {
         active,
@@ -251,6 +256,7 @@ mod tests {
                     provider: Provider::Claude,
                     session: Some("da7e08a2-7f5e-4155-8d7d-ae2a7bee9911".into()),
                     folder: None,
+                    above: None,
                     agent: None,
                     note: None,
                     pinned: false,
@@ -263,6 +269,7 @@ mod tests {
                     provider: Provider::Codex,
                     session: None,
                     folder: None,
+                    above: None,
                     agent: None,
                     note: None,
                     pinned: false,

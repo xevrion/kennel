@@ -1515,6 +1515,7 @@ mod tests {
             provider: Provider::Claude,
             session: Some(session.into()),
             folder: None,
+            above: None,
             agent: None,
             note: None,
             pinned: false,

@@ -110,6 +110,7 @@ mod tests {
                 provider: Provider::Claude,
                 session: session.map(String::from),
                 folder: None,
+                above: None,
                 agent: None,
                 note: None,
                 pinned: false,

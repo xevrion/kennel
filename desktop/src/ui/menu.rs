@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::folders::{self, Group, Slot};
 use kennel::launch;
 use kennel::text::fit;
 
@@ -82,6 +83,8 @@ impl Item {
     // In the submenu a folder is just its name.
     fn label(self, kennel: &Kennel, sub: bool) -> String {
         let folder = |i: usize| kennel.folders.get(i).map_or("", |f| f.name.as_str());
+        // In the submenu, a folder inside another sits in under it.
+        let inset = |i: usize| "  ".repeat(kennel.folders.get(i).map_or(0, |_| kennel.depth(i)));
         match self {
             Item::Rename => "Rename".into(),
             Item::Sleep => "Sleep".into(),
@@ -89,7 +92,7 @@ impl Item {
             Item::NewSession => "Start a new session".into(),
             Item::MoveUp | Item::FolderUp => "Move up".into(),
             Item::MoveDown | Item::FolderDown => "Move down".into(),
-            Item::MoveTo(i) if sub => fit(folder(i), 24),
+            Item::MoveTo(i) if sub => format!("{}{}", inset(i), fit(folder(i), 24)),
             Item::MoveTo(i) => format!("Move to {}", fit(folder(i), 24)),
             Item::MoveToNew if sub => "New folder…".into(),
             Item::MoveToNew => "Move to a new folder…".into(),
@@ -280,16 +283,24 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     entries
 }
 
-// The folders a tab can move into: every one but its own.
+// The folders a tab can move into: every one but its own, in the
+// sidebar's order.
 fn move_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     let current = kennel.tabs[index].spec.folder.as_deref();
-    kennel
-        .folders
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| Some(f.id.as_str()) != current)
-        .map(|(i, _)| Some((Item::MoveTo(i), true)))
+    in_order(kennel)
+        .filter(|&i| Some(kennel.folders[i].id.as_str()) != current)
+        .map(|i| Some((Item::MoveTo(i), true)))
         .collect()
+}
+
+// Every folder, by its place in the folder list, as the sidebar shows them.
+fn in_order(kennel: &Kennel) -> impl Iterator<Item = usize> {
+    folders::outline(&kennel.folders)
+        .into_iter()
+        .filter_map(|slot| match slot {
+            Slot::Header(i) => Some(i),
+            Slot::Tabs(_) => None,
+        })
 }
 
 // Each share the brake can stop a tab at, the one it has left out, then
@@ -343,31 +354,38 @@ fn picked_moves(kennel: &Kennel, ids: &[u64]) -> Vec<Entry> {
             .filter_map(|&id| kennel.by_id(id))
             .all(|t| t.spec.folder.as_deref() == Some(folder) && !t.spec.pinned)
     };
-    kennel
-        .folders
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| !holds_all(&f.id))
-        .map(|(i, _)| Some((Item::MoveTo(i), true)))
+    in_order(kennel)
+        .filter(|&i| !holds_all(&kennel.folders[i].id))
+        .map(|i| Some((Item::MoveTo(i), true)))
         .collect()
 }
 
 fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
-    let fold = if kennel.folders[index].collapsed {
+    let folder = &kennel.folders[index];
+    let fold = if folder.collapsed {
         Item::Unfold
     } else {
         Item::Fold
     };
-    vec![
+    let mut entries = vec![
         Some((Item::Rename, true)),
         Some((Item::NewTabHere, true)),
         Some((Item::Environment, true)),
         Some((fold, true)),
-        Some((Item::FolderUp, index > 0)),
-        Some((Item::FolderDown, index + 1 < kennel.folders.len())),
-        None,
-        Some((Item::DeleteFolder, true)),
-    ]
+        Some((
+            Item::FolderUp,
+            kennel.folder_step(&folder.id, false).is_some(),
+        )),
+        Some((
+            Item::FolderDown,
+            kennel.folder_step(&folder.id, true).is_some(),
+        )),
+    ];
+    if kennel.folder_out(&folder.id).is_some() {
+        entries.push(Some((Item::TakeOut, true)));
+    }
+    entries.extend([None, Some((Item::DeleteFolder, true))]);
+    entries
 }
 
 #[derive(Clone)]
@@ -762,12 +780,14 @@ impl Workspace {
             }
             Item::MoveTo(folder) => {
                 let folder = self.kennel.folders.get(folder).map(|f| f.id.clone());
-                if folder.is_some() && self.kennel.place(id, folder, None) {
+                if let Some(folder) = folder
+                    && self.kennel.place(id, Group::In(folder), None)
+                {
                     self.save(cx);
                 }
             }
             Item::MoveToNew => self.make_folder(&[id], window, cx),
-            Item::TakeOut if self.kennel.place(id, None, None) => self.save(cx),
+            Item::TakeOut if self.kennel.place(id, Group::Loose(None), None) => self.save(cx),
             Item::Timeline => self.open_timeline(id, window, cx),
             Item::OpenFolder => cx.open_with_system(&cwd),
             Item::CopyPath => {
@@ -815,7 +835,9 @@ impl Workspace {
             Item::CloseTabs(_) => self.ask_close_all(ids, window, cx),
             Item::MoveTo(folder) => {
                 let folder = self.kennel.folders.get(folder).map(|f| f.id.clone());
-                if folder.is_some() && self.kennel.place_all(&ids, folder, None) {
+                if let Some(folder) = folder
+                    && self.kennel.place_all(&ids, Group::In(folder), None)
+                {
                     self.save(cx);
                 }
             }
@@ -828,7 +850,7 @@ impl Workspace {
                     .filter(|t| t.spec.folder.is_some() && !t.spec.pinned)
                     .map(|t| t.id)
                     .collect();
-                if self.kennel.place_all(&held, None, None) {
+                if self.kennel.place_all(&held, Group::Loose(None), None) {
                     self.save(cx);
                 }
             }
@@ -856,24 +878,37 @@ impl Workspace {
                 self.save(cx);
             }
             Item::FolderUp | Item::FolderDown => {
-                let to = if item == Item::FolderUp {
-                    index.saturating_sub(1)
-                } else {
-                    index + 1
-                };
-                if self.kennel.move_folder(&id, to) {
+                let at = self.kennel.folder_step(&id, item == Item::FolderDown);
+                if let Some(at) = at
+                    && self.kennel.place_folder(&id, &at)
+                {
                     self.save(cx);
                 }
             }
-            // Deleting a folder closes nothing, so it needs no question.
+            Item::TakeOut => {
+                if let Some(at) = self.kennel.folder_out(&id)
+                    && self.kennel.place_folder(&id, &at)
+                {
+                    self.save(cx);
+                }
+            }
+            // Deleting a folder closes nothing, so it needs no question:
+            // what was in it stays where it was.
             Item::DeleteFolder => {
                 let name = self.kennel.folders[index].name.clone();
-                let (held, pinned) = self.kennel.delete_folder(&id);
+                let (held, pinned, inner) = self.kennel.delete_folder(&id);
                 self.save(cx);
-                let tabs = match held {
-                    0 => String::new(),
-                    1 => ", its tab stays".into(),
-                    n => format!(", its {n} tabs stay"),
+                let tabs = match (held, inner) {
+                    (0, 0) => String::new(),
+                    (1, 0) => ", its tab stays".into(),
+                    (n, 0) => format!(", its {n} tabs stay"),
+                    (0, 1) => ", the folder in it stays".into(),
+                    (0, f) => format!(", the {f} folders in it stay"),
+                    (n, f) => {
+                        let tabs = if n == 1 { "tab" } else { "tabs" };
+                        let folders = if f == 1 { "folder" } else { "folders" };
+                        format!(", its {n} {tabs} and {f} {folders} stay")
+                    }
                 };
                 // Pinned tabs drawn above it were in it too, and lose its
                 // settings without a sign.
@@ -1254,6 +1289,7 @@ mod tests {
             provider: Provider::Shell,
             session: None,
             folder: None,
+            above: None,
             agent: None,
             note: None,
             pinned: false,

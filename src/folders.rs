@@ -1,8 +1,10 @@
 //! Folders group tabs in the sidebar. Pinned tabs come first, then the
-//! folders in their own order, and the tabs in no folder follow them. The
-//! tab list is kept in that same order, so a folder's tabs always sit next
-//! to each other and the next and previous tab keys walk the sidebar from
-//! top to bottom.
+//! folders and the tabs in no folder, mixed in any order: a tab in no folder
+//! names the top-level folder it sits above, or none to come after them all.
+//! A folder can sit inside another; its tabs come right under its header,
+//! then the folders inside it. The tab list is kept in that same order, so a
+//! folder's tabs always sit next to each other and the next and previous tab
+//! keys walk the sidebar from top to bottom.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -23,6 +25,10 @@ pub struct Folder {
     // codex account is CLAUDE_CONFIG_DIR or CODEX_HOME pointing elsewhere.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    // The folder this one sits in. A kennel from before folders inside
+    // folders shows every folder at the top.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 
 impl Folder {
@@ -32,8 +38,349 @@ impl Folder {
             name: name.to_string(),
             collapsed: false,
             env: BTreeMap::new(),
+            parent: None,
         }
     }
+}
+
+// The groups of tabs in the sidebar. Each tab is in one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Group {
+    Pinned,
+    // Tabs in no folder, right above this top-level folder, or after every
+    // folder for None.
+    Loose(Option<String>),
+    In(String),
+}
+
+// A folder, or none for the end of the tabs in no folder: where moving a tab
+// into a folder, or out of one, puts it.
+impl From<Option<String>> for Group {
+    fn from(folder: Option<String>) -> Group {
+        match folder {
+            Some(id) => Group::In(id),
+            None => Group::Loose(None),
+        }
+    }
+}
+
+// One line of the sidebar's outline: a folder's header, by its place in the
+// folder list, or a group's tabs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Header(usize),
+    Tabs(Group),
+}
+
+// Where a dragged folder lands: at a place among the top level's folders
+// and tabs in no folder (counted without the folder itself), right before
+// another folder inside the same folder as it, or inside a folder, last.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FolderAt {
+    Top(usize),
+    Before(String),
+    Into(String),
+}
+
+// One thing at the top level, below the pinned tabs: a top-level folder, or
+// a tab in no folder by its index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Top {
+    Folder(String),
+    Tab(usize),
+}
+
+fn index_of(folders: &[Folder], id: &str) -> Option<usize> {
+    folders.iter().position(|f| f.id == id)
+}
+
+// The folder's parent, when it names a folder whose own parents end at the
+// top. A hand-edited file can make a loop; every folder in one sits at the
+// top instead.
+pub fn parent(folders: &[Folder], index: usize) -> Option<usize> {
+    let up = |i: usize| {
+        folders[i]
+            .parent
+            .as_deref()
+            .and_then(|p| index_of(folders, p))
+    };
+    let first = up(index)?;
+    let mut at = first;
+    for _ in 0..folders.len() {
+        match up(at) {
+            Some(next) => at = next,
+            None => return Some(first),
+        }
+    }
+    None
+}
+
+// The folder and the folders it sits in, innermost first.
+pub fn ancestry(folders: &[Folder], index: usize) -> Vec<usize> {
+    let mut out = vec![index];
+    while let Some(up) = parent(folders, *out.last().unwrap_or(&index)) {
+        out.push(up);
+    }
+    out
+}
+
+// How many folders the folder sits in.
+pub fn depth(folders: &[Folder], index: usize) -> usize {
+    ancestry(folders, index).len() - 1
+}
+
+// Whether the folder at `index` is `ancestor` or sits somewhere inside it.
+pub fn within(folders: &[Folder], index: usize, ancestor: usize) -> bool {
+    ancestry(folders, index).contains(&ancestor)
+}
+
+// Forgets parents that name no folder or make a loop, so the file says what
+// the sidebar shows.
+pub fn tidy(folders: &mut [Folder]) {
+    let parents: Vec<Option<String>> = (0..folders.len())
+        .map(|i| parent(folders, i).map(|p| folders[p].id.clone()))
+        .collect();
+    for (folder, parent) in folders.iter_mut().zip(parents) {
+        folder.parent = parent;
+    }
+}
+
+// The sidebar from top to bottom: the pinned tabs, then each top-level
+// folder with the tabs in no folder above it, and last the tabs in no
+// folder after every folder. A folder is its header, its tabs, then the
+// folders inside it in their order.
+pub fn outline(folders: &[Folder]) -> Vec<Slot> {
+    let parents: Vec<Option<usize>> = (0..folders.len()).map(|i| parent(folders, i)).collect();
+    fn add(folders: &[Folder], parents: &[Option<usize>], index: usize, out: &mut Vec<Slot>) {
+        out.push(Slot::Header(index));
+        out.push(Slot::Tabs(Group::In(folders[index].id.clone())));
+        for child in (0..folders.len()).filter(|&c| parents[c] == Some(index)) {
+            add(folders, parents, child, out);
+        }
+    }
+    let mut out = vec![Slot::Tabs(Group::Pinned)];
+    for top in (0..folders.len()).filter(|&i| parents[i].is_none()) {
+        out.push(Slot::Tabs(Group::Loose(Some(folders[top].id.clone()))));
+        add(folders, &parents, top, &mut out);
+    }
+    out.push(Slot::Tabs(Group::Loose(None)));
+    out
+}
+
+// The groups in sidebar order.
+pub fn groups(folders: &[Folder]) -> Vec<Group> {
+    outline(folders)
+        .into_iter()
+        .filter_map(|slot| match slot {
+            Slot::Tabs(group) => Some(group),
+            Slot::Header(_) => None,
+        })
+        .collect()
+}
+
+// The group a tab is in. A folder that is gone counts as none, and a tab
+// in no folder above a folder that sits inside another is above the
+// top-level folder holding it.
+pub fn group_of(folders: &[Folder], spec: &TabSpec) -> Group {
+    group_from(
+        folders,
+        spec.folder.as_deref(),
+        spec.pinned,
+        spec.above.as_deref(),
+    )
+}
+
+// The same from a tab's three fields.
+pub fn group_from(
+    folders: &[Folder],
+    folder: Option<&str>,
+    pinned: bool,
+    above: Option<&str>,
+) -> Group {
+    if pinned {
+        return Group::Pinned;
+    }
+    if let Some(id) = folder.filter(|id| index_of(folders, id).is_some()) {
+        return Group::In(id.to_string());
+    }
+    Group::Loose(loose_above(folders, above))
+}
+
+// The top-level folder a tab in no folder sits above: the one named, or
+// the one holding it, or none when it is gone.
+fn loose_above(folders: &[Folder], above: Option<&str>) -> Option<String> {
+    let index = above.and_then(|id| index_of(folders, id))?;
+    let top = *ancestry(folders, index).last().unwrap_or(&index);
+    Some(folders[top].id.clone())
+}
+
+// The place of a group in the sidebar; one that is not there goes last.
+pub fn rank_of(groups: &[Group], group: &Group) -> usize {
+    groups
+        .iter()
+        .position(|g| g == group)
+        .unwrap_or(groups.len())
+}
+
+// Puts a tab in a group, as dropping or moving it there would.
+pub fn join(spec: &mut TabSpec, group: &Group) {
+    match group {
+        Group::Pinned => spec.pinned = true,
+        Group::Loose(above) => {
+            spec.pinned = false;
+            spec.folder = None;
+            spec.above = above.clone();
+        }
+        Group::In(id) => {
+            spec.pinned = false;
+            spec.folder = Some(id.clone());
+            spec.above = None;
+        }
+    }
+}
+
+// The top level in sidebar order. Each tab's place comes from its group, so
+// the tabs need not be arranged yet; within a group they keep their order.
+pub fn top_level<T>(tabs: &[T], folders: &[Folder], spec: impl Fn(&T) -> &TabSpec) -> Vec<Top> {
+    let of: Vec<Group> = tabs.iter().map(|t| group_of(folders, spec(t))).collect();
+    top_of(&of, folders)
+}
+
+fn top_of(of: &[Group], folders: &[Folder]) -> Vec<Top> {
+    let mut out = Vec::new();
+    for slot in outline(folders) {
+        match slot {
+            Slot::Header(i) if parent(folders, i).is_none() => {
+                out.push(Top::Folder(folders[i].id.clone()));
+            }
+            Slot::Tabs(group @ Group::Loose(_)) => {
+                out.extend((0..of.len()).filter(|&i| of[i] == group).map(Top::Tab));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+// Lays the top level out as `order` says: the top-level folders in its
+// order, each tab in no folder above the folder after it. Folders inside
+// others keep their places. Arrange the tabs after.
+pub fn set_top<T>(
+    tabs: &mut [T],
+    folders: &mut [Folder],
+    order: &[Top],
+    spec: impl Fn(&mut T) -> &mut TabSpec,
+) {
+    let wanted: Vec<&str> = order
+        .iter()
+        .filter_map(|top| match top {
+            Top::Folder(id) => Some(id.as_str()),
+            Top::Tab(_) => None,
+        })
+        .collect();
+    let places: Vec<usize> = (0..folders.len())
+        .filter(|&i| wanted.contains(&folders[i].id.as_str()))
+        .collect();
+    let mut moved: Vec<Folder> = wanted
+        .iter()
+        .filter_map(|id| index_of(folders, id).map(|i| folders[i].clone()))
+        .collect();
+    for (&place, folder) in places.iter().zip(moved.drain(..)) {
+        folders[place] = folder;
+    }
+    let mut above = None;
+    for top in order.iter().rev() {
+        match top {
+            Top::Folder(id) => above = Some(id.clone()),
+            Top::Tab(i) => {
+                if let Some(tab) = tabs.get_mut(*i) {
+                    spec(tab).above = above.clone();
+                }
+            }
+        }
+    }
+}
+
+// Moves a folder, with everything in it, to `at`. A folder never goes
+// inside itself or a folder inside it. Arrange the tabs after.
+pub fn place_folder<T>(
+    tabs: &mut [T],
+    folders: &mut Vec<Folder>,
+    id: &str,
+    at: &FolderAt,
+    spec: impl Fn(&mut T) -> &mut TabSpec + Copy,
+) {
+    let Some(from) = index_of(folders, id) else {
+        return;
+    };
+    let target = match at {
+        FolderAt::Top(_) => None,
+        FolderAt::Before(other) | FolderAt::Into(other) => match index_of(folders, other) {
+            Some(i) if !within(folders, i, from) => Some(i),
+            _ => return,
+        },
+    };
+    // Where it lands inside a folder, or at the top when the folder it
+    // goes before is at the top itself.
+    let (inside, before) = match (at, target) {
+        (FolderAt::Into(_), Some(t)) => (Some(t), None),
+        (FolderAt::Before(_), Some(t)) => (parent(folders, t), Some(t)),
+        _ => (None, None),
+    };
+    if inside.is_none() {
+        let mut order = top_now(tabs, folders, spec);
+        order.retain(|top| *top != Top::Folder(id.to_string()));
+        let at = match (at, before) {
+            (FolderAt::Top(n), _) => (*n).min(order.len()),
+            (_, Some(b)) => {
+                let other = Top::Folder(folders[b].id.clone());
+                order
+                    .iter()
+                    .position(|top| *top == other)
+                    .unwrap_or(order.len())
+            }
+            _ => order.len(),
+        };
+        order.insert(at, Top::Folder(id.to_string()));
+        folders[from].parent = None;
+        set_top(tabs, folders, &order, spec);
+        return;
+    }
+    // Into a folder: the top level closes up around where it was first.
+    if parent(folders, from).is_none() {
+        let mut order = top_now(tabs, folders, spec);
+        order.retain(|top| *top != Top::Folder(id.to_string()));
+        set_top(tabs, folders, &order, spec);
+    }
+    let mut folder = folders.remove(from);
+    folder.parent = inside.map(|i| folders_id(folders, i, from));
+    let at = match before {
+        Some(b) => {
+            let b = if b > from { b - 1 } else { b };
+            b.min(folders.len())
+        }
+        None => folders.len(),
+    };
+    folders.insert(at, folder);
+}
+
+// The id of the folder that was at `index` before the one at `removed`
+// came out of the list.
+fn folders_id(folders: &[Folder], index: usize, removed: usize) -> String {
+    let index = if index > removed { index - 1 } else { index };
+    folders[index].id.clone()
+}
+
+fn top_now<T>(
+    tabs: &mut [T],
+    folders: &[Folder],
+    spec: impl Fn(&mut T) -> &mut TabSpec,
+) -> Vec<Top> {
+    let of: Vec<Group> = tabs
+        .iter_mut()
+        .map(|t| group_of(folders, spec(t)))
+        .collect();
+    top_of(&of, folders)
 }
 
 // The folder environment dialog's text: one KEY=VALUE per line. Blank lines
@@ -83,28 +430,34 @@ fn unquote(value: &str) -> &str {
 }
 
 // What a tab in `folder` starts with on top of kennel's own environment,
-// with a leading ~ expanded. Nothing else is: no $VARS.
+// with a leading ~ expanded. Nothing else is: no $VARS. A folder inside
+// another starts from the outer one's, and its own win.
 pub fn env_of(folders: &[Folder], folder: Option<&str>, home: &Path) -> Vec<(String, String)> {
-    folder
-        .and_then(|id| folders.iter().find(|f| f.id == id))
-        .map(|f| {
-            f.env
-                .iter()
-                .map(|(k, v)| {
-                    let value = expand_home(v, home).to_string_lossy().into_owned();
-                    (k.clone(), value)
-                })
-                .collect()
+    let Some(index) = folder.and_then(|id| index_of(folders, id)) else {
+        return Vec::new();
+    };
+    let mut env = BTreeMap::new();
+    for i in ancestry(folders, index).into_iter().rev() {
+        env.extend(folders[i].env.iter());
+    }
+    env.into_iter()
+        .map(|(k, v)| {
+            let value = expand_home(v, home).to_string_lossy().into_owned();
+            (k.clone(), value)
         })
-        .unwrap_or_default()
+        .collect()
 }
 
 // Every claude and codex account kennel's tabs use: kennel's own, then the
 // ones folders point to with their variables, each once.
 pub fn accounts(folders: &[Folder], home: &Path) -> Vec<Roots> {
     let mut out = vec![Roots::new(home, &[])];
-    for folder in folders.iter().filter(|f| !f.env.is_empty()) {
-        let roots = Roots::new(home, &env_of(folders, Some(&folder.id), home));
+    for folder in folders {
+        let env = env_of(folders, Some(&folder.id), home);
+        if env.is_empty() {
+            continue;
+        }
+        let roots = Roots::new(home, &env);
         if !out.contains(&roots) {
             out.push(roots);
         }
@@ -112,42 +465,38 @@ pub fn accounts(folders: &[Folder], home: &Path) -> Vec<Roots> {
     out
 }
 
-// The place of a tab's group in the sidebar: its folder's place, or after
-// every folder for a tab in none.
-pub fn rank(folders: &[Folder], folder: Option<&str>) -> usize {
-    folder
-        .and_then(|id| folders.iter().position(|f| f.id == id))
-        .unwrap_or(folders.len())
-}
-
-// The place of a tab's group in the sidebar: the pinned tabs come first,
-// then each folder's tabs, then the tabs in no folder.
+// The place of a tab's group in the sidebar, top to bottom (see outline).
 pub fn group(folders: &[Folder], spec: &TabSpec) -> usize {
-    if spec.pinned {
-        0
-    } else {
-        1 + rank(folders, spec.folder.as_deref())
-    }
+    rank_of(&groups(folders), &group_of(folders, spec))
 }
 
-// Puts the tabs in sidebar order, keeping their order within each group, and
-// forgets folder ids that name no folder. Returns where the tab at `active`
-// ended up.
+// Puts the tabs in sidebar order, keeping their order within each group,
+// forgets folder ids that name no folder, and says which top-level folder a
+// tab in no folder sits above. Returns where the tab at `active` ended up.
 pub fn arrange<T>(
     tabs: &mut Vec<T>,
     folders: &[Folder],
     active: usize,
     spec: impl Fn(&mut T) -> &mut TabSpec,
 ) -> usize {
+    let groups = groups(folders);
     let mut keyed: Vec<(usize, usize, T)> = tabs
         .drain(..)
         .enumerate()
         .map(|(i, mut tab)| {
             let s = spec(&mut tab);
-            if rank(folders, s.folder.as_deref()) == folders.len() {
+            if s.folder
+                .as_deref()
+                .is_some_and(|id| index_of(folders, id).is_none())
+            {
                 s.folder = None;
             }
-            (group(folders, s), i, tab)
+            // A pinned tab keeps where it goes back to when unpinned.
+            s.above = match s.folder {
+                Some(_) => None,
+                None => loose_above(folders, s.above.as_deref()),
+            };
+            (rank_of(&groups, &group_of(folders, s)), i, tab)
         })
         .collect();
     keyed.sort_by_key(|&(rank, i, _)| (rank, i));
@@ -164,9 +513,10 @@ pub fn arrange<T>(
 // Moves the tab at `index` one place up or down the sidebar. At the edge of
 // its group it changes group instead of place: going down past a folder's
 // last tab makes it the first tab of the next group, which can be an empty
-// folder, and going up works the same way. Returns the tab's new index, or
-// None when it is already at the very top or bottom. Pinned tabs only move
-// among themselves, and moving never pins a tab: that takes pinning it.
+// folder or the place between two folders, and going up works the same
+// way. Returns the tab's new index, or None when it is already at the very
+// top or bottom. Pinned tabs only move among themselves, and moving never
+// pins a tab: that takes pinning it.
 pub fn step<T>(
     tabs: &mut [T],
     folders: &[Folder],
@@ -174,7 +524,9 @@ pub fn step<T>(
     down: bool,
     spec: impl Fn(&mut T) -> &mut TabSpec,
 ) -> Option<usize> {
-    let group_at = |tabs: &mut [T], i: usize| group(folders, spec(&mut tabs[i]));
+    let groups = groups(folders);
+    let group_at =
+        |tabs: &mut [T], i: usize| rank_of(&groups, &group_of(folders, spec(&mut tabs[i])));
     let mine = group_at(tabs, index);
     let neighbor = if down {
         Some(index + 1).filter(|&i| i < tabs.len())
@@ -191,10 +543,10 @@ pub fn step<T>(
         return None;
     }
     let next = if down { mine + 1 } else { mine - 1 };
-    if next == 0 || next > folders.len() + 1 {
+    if next == 0 || next >= groups.len() {
         return None;
     }
-    spec(&mut tabs[index]).folder = folders.get(next - 1).map(|f| f.id.clone());
+    join(spec(&mut tabs[index]), &groups[next]);
     Some(index)
 }
 
@@ -210,6 +562,7 @@ mod tests {
             provider: Provider::Shell,
             session: None,
             folder: folder.map(String::from),
+            above: None,
             agent: None,
             note: None,
             pinned: false,
@@ -300,11 +653,20 @@ mod tests {
         ];
         assert_eq!(step(&mut tabs, &folders, 0, true, |t| t), Some(1));
         assert_eq!(layout(&tabs), ["work/b", "work/a", "c"]);
+        // Out of work, it sits between the two folders first.
+        assert_eq!(step(&mut tabs, &folders, 1, true, |t| t), Some(1));
+        assert_eq!(layout(&tabs), ["work/b", "a", "c"]);
+        assert_eq!(tabs[1].above.as_deref(), Some("empty"));
         assert_eq!(step(&mut tabs, &folders, 1, true, |t| t), Some(1));
         assert_eq!(layout(&tabs), ["work/b", "empty/a", "c"]);
         assert_eq!(step(&mut tabs, &folders, 1, true, |t| t), Some(1));
         assert_eq!(layout(&tabs), ["work/b", "a", "c"]);
+        assert_eq!(tabs[1].above, None);
         assert_eq!(step(&mut tabs, &folders, 2, true, |t| t), None);
+        // Up out of the first folder: above it, the first row under the pins.
+        assert_eq!(step(&mut tabs, &folders, 0, false, |t| t), Some(0));
+        assert_eq!(layout(&tabs), ["b", "a", "c"]);
+        assert_eq!(tabs[0].above.as_deref(), Some("work"));
         assert_eq!(step(&mut tabs, &folders, 0, false, |t| t), None);
     }
 
@@ -341,12 +703,15 @@ mod tests {
         assert_eq!(step(&mut tabs, &folders, 0, true, |t| t), Some(1));
         assert_eq!(layout(&tabs), ["work/q", "p", "work/a"]);
         // At the pinned group's edge they stay put, and so does the first
-        // tab under it: moving up never pins it.
+        // tab under it, once it is out above its folder: moving up never
+        // pins it.
         assert_eq!(step(&mut tabs, &folders, 1, true, |t| t), None);
         assert_eq!(step(&mut tabs, &folders, 0, false, |t| t), None);
+        assert_eq!(step(&mut tabs, &folders, 2, false, |t| t), Some(2));
         assert_eq!(step(&mut tabs, &folders, 2, false, |t| t), None);
-        assert_eq!(layout(&tabs), ["work/q", "p", "work/a"]);
+        assert_eq!(layout(&tabs), ["work/q", "p", "a"]);
         assert!(!tabs[2].pinned);
+        assert_eq!(tabs[2].above.as_deref(), Some("work"));
     }
 
     #[test]
@@ -355,6 +720,287 @@ mod tests {
         let mut tabs = vec![tab("a", None)];
         assert_eq!(step(&mut tabs, &folders, 0, false, |t| t), Some(0));
         assert_eq!(layout(&tabs), ["empty/a"]);
+        assert_eq!(step(&mut tabs, &folders, 0, false, |t| t), Some(0));
+        assert_eq!(layout(&tabs), ["a"]);
+        assert_eq!(tabs[0].above.as_deref(), Some("empty"));
         assert_eq!(step(&mut tabs, &folders, 0, false, |t| t), None);
+    }
+
+    fn loose_above(name: &str, above: &str) -> TabSpec {
+        TabSpec {
+            above: Some(above.into()),
+            ..tab(name, None)
+        }
+    }
+
+    fn inside(id: &str, parent: &str) -> Folder {
+        Folder {
+            parent: Some(parent.into()),
+            ..folder(id)
+        }
+    }
+
+    // The outline as text: headers indented by depth, then each group.
+    fn sketch(folders: &[Folder]) -> Vec<String> {
+        outline(folders)
+            .into_iter()
+            .map(|slot| match slot {
+                Slot::Header(i) => format!("{}[{}]", "  ".repeat(depth(folders, i)), folders[i].id),
+                Slot::Tabs(Group::Pinned) => "pinned".into(),
+                Slot::Tabs(Group::Loose(None)) => "loose".into(),
+                Slot::Tabs(Group::Loose(Some(f))) => format!("loose above {f}"),
+                Slot::Tabs(Group::In(f)) => format!("in {f}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tabs_in_no_folder_can_sit_between_folders() {
+        let folders = [folder("work"), folder("fun")];
+        let mut tabs = vec![
+            tab("end", None),
+            tab("b", Some("fun")),
+            loose_above("first", "work"),
+            tab("c", Some("work")),
+            loose_above("middle", "fun"),
+            loose_above("gone", "nowhere"),
+        ];
+        let active = arrange(&mut tabs, &folders, 0, |t| t);
+        assert_eq!(
+            layout(&tabs),
+            ["first", "work/c", "middle", "fun/b", "end", "gone"]
+        );
+        assert_eq!(active, 4);
+        // A folder that is gone puts its tabs after every folder, as before.
+        assert_eq!(tabs[5].above, None);
+        let top = top_level(&tabs, &folders, |t| t);
+        assert_eq!(
+            top,
+            [
+                Top::Tab(0),
+                Top::Folder("work".into()),
+                Top::Tab(2),
+                Top::Folder("fun".into()),
+                Top::Tab(4),
+                Top::Tab(5),
+            ]
+        );
+    }
+
+    #[test]
+    fn folders_inside_folders_show_their_tabs_then_their_folders() {
+        let folders = [
+            inside("api", "work"),
+            folder("work"),
+            inside("db", "api"),
+            folder("fun"),
+            inside("web", "work"),
+        ];
+        assert_eq!(
+            sketch(&folders),
+            [
+                "pinned",
+                "loose above work",
+                "[work]",
+                "in work",
+                "  [api]",
+                "in api",
+                "    [db]",
+                "in db",
+                "  [web]",
+                "in web",
+                "loose above fun",
+                "[fun]",
+                "in fun",
+                "loose",
+            ]
+        );
+        let mut tabs = vec![
+            tab("x", Some("db")),
+            tab("y", Some("work")),
+            tab("z", Some("web")),
+            loose_above("w", "api"),
+            tab("v", Some("api")),
+        ];
+        arrange(&mut tabs, &folders, 0, |t| t);
+        assert_eq!(layout(&tabs), ["w", "work/y", "api/v", "db/x", "web/z"]);
+        // Above a folder inside another means above the top-level one.
+        assert_eq!(tabs[0].above.as_deref(), Some("work"));
+        assert_eq!(depth(&folders, 2), 2);
+        assert!(within(&folders, 2, 1) && !within(&folders, 1, 2));
+    }
+
+    #[test]
+    fn a_loop_of_parents_puts_its_folders_at_the_top() {
+        let mut folders = vec![
+            inside("a", "b"),
+            inside("b", "c"),
+            inside("c", "b"),
+            inside("d", "gone"),
+        ];
+        assert_eq!(
+            (0..4).map(|i| parent(&folders, i)).collect::<Vec<_>>(),
+            [None, None, None, None]
+        );
+        // Every folder still shows, once.
+        let headers = outline(&folders)
+            .iter()
+            .filter(|s| matches!(s, Slot::Header(_)))
+            .count();
+        assert_eq!(headers, 4);
+        tidy(&mut folders);
+        assert!(folders.iter().all(|f| f.parent.is_none()));
+        let mut folders = vec![folder("top"), inside("kept", "top")];
+        tidy(&mut folders);
+        assert_eq!(folders[1].parent.as_deref(), Some("top"));
+    }
+
+    #[test]
+    fn a_folder_inside_another_starts_from_its_environment() {
+        let mut work = folder("work");
+        work.env = parse_env("CLAUDE_CONFIG_DIR=~/.claude-work\nA=outer").unwrap();
+        let mut api = inside("api", "work");
+        api.env = parse_env("A=inner").unwrap();
+        let folders = [work, api, inside("plain", "api")];
+        let home = Path::new("/home/me");
+        let vars = env_of(&folders, Some("plain"), home);
+        assert!(vars.contains(&("CLAUDE_CONFIG_DIR".into(), "/home/me/.claude-work".into())));
+        assert!(vars.contains(&("A".into(), "inner".into())));
+        assert_eq!(env_of(&folders, Some("work"), home).len(), 2);
+        // One account, however many folders lead to it.
+        assert_eq!(accounts(&folders, home).len(), 2);
+    }
+
+    fn moved(folders: &mut Vec<Folder>, tabs: &mut Vec<TabSpec>, id: &str, at: FolderAt) {
+        place_folder(tabs, folders, id, &at, |t| t);
+        arrange(tabs, folders, 0, |t| t);
+    }
+
+    fn tree(folders: &[Folder], tabs: &[TabSpec]) -> Vec<String> {
+        let mut out = Vec::new();
+        for slot in outline(folders) {
+            match slot {
+                Slot::Header(i) => out.push(format!(
+                    "{}[{}]",
+                    "  ".repeat(depth(folders, i)),
+                    folders[i].id
+                )),
+                Slot::Tabs(group) => out.extend(
+                    tabs.iter()
+                        .filter(|t| group_of(folders, t) == group)
+                        .map(|t| t.name.clone().unwrap()),
+                ),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_folder_lands_anywhere_with_everything_in_it() {
+        let mut folders = vec![folder("work"), folder("fun"), inside("api", "work")];
+        let mut tabs = vec![
+            tab("w", Some("work")),
+            tab("a", Some("api")),
+            tab("f", Some("fun")),
+            tab("x", None),
+            tab("y", None),
+        ];
+        arrange(&mut tabs, &folders, 0, |t| t);
+        assert_eq!(
+            tree(&folders, &tabs),
+            ["[work]", "w", "  [api]", "a", "[fun]", "f", "x", "y"]
+        );
+        // Between the two tabs in no folder, at the top level's 3rd place
+        // (work, x, then it).
+        moved(&mut folders, &mut tabs, "fun", FolderAt::Top(2));
+        assert_eq!(
+            tree(&folders, &tabs),
+            ["[work]", "w", "  [api]", "a", "x", "[fun]", "f", "y"]
+        );
+        // First of all.
+        moved(&mut folders, &mut tabs, "fun", FolderAt::Top(0));
+        assert_eq!(
+            tree(&folders, &tabs),
+            ["[fun]", "f", "[work]", "w", "  [api]", "a", "x", "y"]
+        );
+        // Last of all.
+        moved(&mut folders, &mut tabs, "work", FolderAt::Top(9));
+        assert_eq!(
+            tree(&folders, &tabs),
+            ["[fun]", "f", "x", "y", "[work]", "w", "  [api]", "a"]
+        );
+        // Into another folder, with the folder inside it; the tabs around
+        // where it was stay put.
+        moved(
+            &mut folders,
+            &mut tabs,
+            "work",
+            FolderAt::Into("fun".into()),
+        );
+        assert_eq!(
+            tree(&folders, &tabs),
+            ["[fun]", "f", "  [work]", "w", "    [api]", "a", "x", "y"]
+        );
+        // Never into itself or a folder inside it.
+        moved(
+            &mut folders,
+            &mut tabs,
+            "work",
+            FolderAt::Into("api".into()),
+        );
+        moved(&mut folders, &mut tabs, "fun", FolderAt::Into("fun".into()));
+        moved(
+            &mut folders,
+            &mut tabs,
+            "fun",
+            FolderAt::Before("api".into()),
+        );
+        assert_eq!(
+            tree(&folders, &tabs),
+            ["[fun]", "f", "  [work]", "w", "    [api]", "a", "x", "y"]
+        );
+        // Before a folder inside the same one: a sibling, in that place.
+        moved(
+            &mut folders,
+            &mut tabs,
+            "api",
+            FolderAt::Before("work".into()),
+        );
+        assert_eq!(
+            tree(&folders, &tabs),
+            ["[fun]", "f", "  [api]", "a", "  [work]", "w", "x", "y"]
+        );
+        // And back out to the top, between x and y.
+        moved(&mut folders, &mut tabs, "work", FolderAt::Top(2));
+        assert_eq!(
+            tree(&folders, &tabs),
+            ["[fun]", "f", "  [api]", "a", "x", "[work]", "w", "y"]
+        );
+        // Before a top-level folder is a place at the top level too.
+        moved(
+            &mut folders,
+            &mut tabs,
+            "api",
+            FolderAt::Before("fun".into()),
+        );
+        assert_eq!(
+            tree(&folders, &tabs),
+            ["[api]", "a", "[fun]", "f", "x", "[work]", "w", "y"]
+        );
+    }
+
+    #[test]
+    fn new_fields_stay_out_of_a_file_that_does_not_use_them() {
+        let text = serde_json::to_string(&(folder("work"), tab("a", Some("work")))).unwrap();
+        assert!(
+            !text.contains("parent") && !text.contains("above"),
+            "{text}"
+        );
+        let text =
+            serde_json::to_string(&(inside("api", "work"), loose_above("a", "work"))).unwrap();
+        assert!(
+            text.contains("\"parent\":\"work\"") && text.contains("\"above\":\"work\""),
+            "{text}"
+        );
     }
 }
