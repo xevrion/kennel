@@ -310,6 +310,15 @@ impl Look {
     }
 }
 
+// A look that goes (another file picked, back to the finder, closed) stops
+// its read, which would otherwise keep up to eight threads busy beside the
+// agents for nothing.
+impl Drop for Look {
+    fn drop(&mut self) {
+        self.progress.stop();
+    }
+}
+
 // Each group's heading (and prompt, if there is one), its lines, and a gap
 // before the next.
 fn rows(found: &Found) -> Vec<Row> {
@@ -422,6 +431,11 @@ fn look_up(
         return Err("This file is too big to read line by line".into());
     }
     let index = Index::build_with(roots, file, cache, progress);
+    // Left for another file or closed: what was read stays in the cache,
+    // and this index, missing the rest, is never shown.
+    if progress.stopped() {
+        return Err("Stopped".into());
+    }
     // Read once: an agent may change the file while the transcripts are
     // read, and the lines shown have to be the ones the answer is for.
     let text = fs::read(file).map_err(|err| format!("Couldn't read {}: {err}", file.display()))?;
@@ -604,16 +618,16 @@ impl Workspace {
         let mut look = Look::new(file.clone(), line);
         let progress = look.progress.clone();
         let task = cx.spawn(async move |this, cx| {
-            let asked = file.clone();
+            let asked = progress.clone();
             let found = cx
                 .background_spawn(async move { look_up(&roots, &file, &cache, &progress) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                // Only into the look it was for, never one for another file
-                // picked since.
+                // Only into the look it was for, never one picked since, even
+                // for the same file: a stopped read is missing transcripts.
                 if let Some(Overlay::Who(view)) = &mut this.overlay
                     && let Some(look) = &mut view.look
-                    && look.file == asked
+                    && Arc::ptr_eq(&look.progress, &asked)
                     && look.found.is_none()
                 {
                     look.found = Some(found.map(Arc::new));

@@ -27,7 +27,7 @@ use std::hash::{DefaultHasher, Hasher};
 use std::io::{self, BufRead, BufReader, Read as _, Seek, SeekFrom};
 use std::marker::PhantomData;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -423,11 +423,13 @@ impl Cache {
 }
 
 // How far a build has got: the transcripts it has read of those it will.
-// Shared with a view that shows it while the build runs elsewhere.
+// Shared with a view that shows it while the build runs elsewhere, which
+// stops it when nobody waits for it any more.
 #[derive(Debug, Default)]
 pub struct Progress {
     read: AtomicUsize,
     total: AtomicUsize,
+    stopped: AtomicBool,
 }
 
 impl Progress {
@@ -437,6 +439,16 @@ impl Progress {
             self.read.load(Ordering::Relaxed),
             self.total.load(Ordering::Relaxed),
         )
+    }
+
+    // No transcript is read after this; the index built is missing them,
+    // so whoever stops a build drops what it returns.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
     }
 }
 
@@ -823,7 +835,7 @@ fn read_all(
     thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
-                loop {
+                while !progress.stopped() {
                     let n = next.fetch_add(1, Ordering::Relaxed);
                     let Some(&(_, i)) = order.get(n) else { break };
                     let read = cache.read(&transcripts[i], scope);
@@ -3623,6 +3635,39 @@ mod tests {
         let index = f.build(&file, &Cache::default());
         assert_eq!(index.edits().len(), 1);
         assert_eq!(authors(&index, &file)[1], row("-", U));
+    }
+
+    #[test]
+    fn a_stopped_build_reads_no_more_transcripts() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("a.txt");
+        fs::write(&file, "a\n").unwrap();
+        for (id, call_id) in [("abab-0001", "t1"), ("abab-0002", "t2")] {
+            let s = f.claude(&app, id);
+            let lines = [
+                prompt(&mut f, &app, "write a"),
+                call(
+                    &mut f,
+                    &app,
+                    call_id,
+                    "Write",
+                    json!({"file_path": file, "content": "a\n"}),
+                ),
+                result(&mut f, call_id, created(&file, "a\n"), false),
+            ];
+            append(&s, &lines);
+        }
+        let progress = Progress::default();
+        progress.stop();
+        let cache = Cache::default();
+        Index::build_with(&f.roots(), &file, &cache, &progress);
+        assert_eq!(progress.get(), (0, 2));
+        // A build nobody stopped reads them all.
+        let progress = Progress::default();
+        let index = Index::build_with(&f.roots(), &file, &cache, &progress);
+        assert_eq!(progress.get(), (2, 2));
+        assert_eq!(index.edits().len(), 2);
     }
 
     #[test]
