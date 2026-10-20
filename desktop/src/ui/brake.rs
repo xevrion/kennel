@@ -103,6 +103,9 @@ pub struct Watch {
     alerted: HashSet<(PathBuf, String, i64)>,
     // Tabs given esc, until it is clear whether they stopped.
     stopping: HashMap<u64, Task<()>>,
+    // Every session each tab ran while kennel was up, newest last: /clear
+    // moves a tab to a new one, and what it spent before still counts.
+    ran: HashMap<u64, Vec<String>>,
 }
 
 impl Default for Watch {
@@ -117,6 +120,7 @@ impl Default for Watch {
             locked: None,
             alerted: HashSet::new(),
             stopping: HashMap::new(),
+            ran: HashMap::new(),
         }
     }
 }
@@ -143,7 +147,22 @@ struct Ask {
     root: PathBuf,
     provider: Provider,
     start: i64,
-    tabs: Vec<(u64, String)>,
+    tabs: Vec<(u64, Vec<String>)>,
+}
+
+// How many of a tab's sessions are kept: more than a window holds.
+const RAN_KEPT: usize = 16;
+
+// Adds the session a tab runs now to the ones it ran, once.
+fn remember(ran: &mut Vec<String>, session: &str) {
+    if ran.last().is_some_and(|last| last == session) {
+        return;
+    }
+    ran.retain(|s| s != session);
+    ran.push(session.to_string());
+    if ran.len() > RAN_KEPT {
+        ran.remove(0);
+    }
 }
 
 // What it found: the weight of every session of the account in the
@@ -222,6 +241,7 @@ impl Workspace {
         self.watch.brakes.forget(id);
         self.watch.shares.remove(&id);
         self.watch.stopping.remove(&id);
+        self.watch.ran.remove(&id);
     }
 
     // The tab menu's brake, or none.
@@ -317,6 +337,7 @@ impl Workspace {
         if reader.reading || soon {
             return;
         }
+        self.note_sessions();
         let asks = self.asks(span);
         if asks.is_empty() {
             return;
@@ -346,6 +367,26 @@ impl Workspace {
         .detach();
     }
 
+    // Adds the session each claude or codex tab runs now to the ones it ran.
+    fn note_sessions(&mut self) {
+        let now: Vec<(u64, String)> = self
+            .kennel
+            .tabs
+            .iter()
+            .filter(|tab| self.account_of(tab).is_some())
+            .filter_map(|tab| {
+                let session = self
+                    .usage
+                    .reported_session(tab.id)
+                    .or(tab.spec.session.as_deref())?;
+                Some((tab.id, session.to_string()))
+            })
+            .collect();
+        for (id, session) in now {
+            remember(self.watch.ran.entry(id).or_default(), &session);
+        }
+    }
+
     // One ask per account that has a claude or codex tab.
     fn asks(&self, span: Span) -> Vec<Ask> {
         let now = usage::now();
@@ -354,11 +395,7 @@ impl Workspace {
             let Some((provider, root)) = self.account_of(tab) else {
                 continue;
             };
-            let session = self
-                .usage
-                .reported_session(tab.id)
-                .or(tab.spec.session.as_deref())
-                .map(String::from);
+            let sessions = self.watch.ran.get(&tab.id).cloned().unwrap_or_default();
             let at = match asks.iter().position(|a| a.root == root) {
                 Some(at) => at,
                 None => {
@@ -373,8 +410,8 @@ impl Workspace {
                     asks.len() - 1
                 }
             };
-            if let Some(session) = session {
-                asks[at].tabs.push((tab.id, session));
+            if !sessions.is_empty() {
+                asks[at].tabs.push((tab.id, sessions));
             }
         }
         // Only accounts where something can have changed: a tab of theirs
@@ -699,16 +736,27 @@ fn read(books: &Mutex<HashMap<PathBuf, Book>>, asks: Vec<Ask>, now: i64) -> Vec<
                     codex: PathBuf::new(),
                 },
             };
+            // A tab's share is every session it ran in the window.
             let tabs = ask
                 .tabs
                 .iter()
-                .filter_map(|(id, session)| {
-                    let path = match ask.provider {
-                        Provider::Codex => sessions::rollout(&roots, session)?,
-                        _ => launch::claude_transcript(&roots, session)?,
-                    };
-                    book.read(&path, now);
-                    Some((*id, book.spent_by(&path, ask.start)))
+                .filter_map(|(id, ran)| {
+                    let paths: Vec<PathBuf> = ran
+                        .iter()
+                        .filter_map(|session| match ask.provider {
+                            Provider::Codex => sessions::rollout(&roots, session),
+                            _ => launch::claude_transcript(&roots, session),
+                        })
+                        .collect();
+                    if paths.is_empty() {
+                        return None;
+                    }
+                    let mut spent = 0.;
+                    for path in &paths {
+                        book.read(path, now);
+                        spent += book.spent_by(path, ask.start);
+                    }
+                    Some((*id, spent))
                 })
                 .collect();
             Found {
@@ -725,9 +773,83 @@ fn read(books: &Mutex<HashMap<PathBuf, Book>>, asks: Vec<Ask>, now: i64) -> Vec<
 #[cfg(test)]
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
-    use super::{FIVE, FIVE_HOURS, Limits, WEEK, WEEKLY, full_windows, window, window_words};
+    use super::{
+        Ask, FIVE, FIVE_HOURS, Limits, RAN_KEPT, WEEK, WEEKLY, full_windows, read, remember,
+        window, window_words,
+    };
     use crate::prefs;
     use crate::usage::{Limit, Window};
+    use kennel::provider::Provider;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    #[test]
+    fn a_tab_keeps_every_session_it_ran_once() {
+        let mut ran = Vec::new();
+        for s in ["a", "a", "b", "b", "a", "c"] {
+            remember(&mut ran, s);
+        }
+        assert_eq!(ran, ["b", "a", "c"]);
+        for i in 0..40 {
+            remember(&mut ran, &i.to_string());
+        }
+        assert_eq!(ran.len(), RAN_KEPT);
+        assert_eq!(ran.last().map(String::as_str), Some("39"));
+    }
+
+    #[test]
+    fn a_tab_that_moved_to_a_new_session_counts_both() {
+        let tmp = tempfile::tempdir().unwrap();
+        let now = kennel::share::now();
+        let stamp = |at: i64| {
+            let (y, m, d) = kennel::text::civil_from_days(at.div_euclid(86_400));
+            let s = at.rem_euclid(86_400);
+            format!(
+                "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z",
+                s / 3600,
+                s % 3600 / 60,
+                s % 60
+            )
+        };
+        let line = |id: &str, at: i64, input: u64| {
+            format!(
+                r#"{{"type":"assistant","timestamp":"{}","message":{{"id":"{id}","model":"claude-sonnet-4-5","usage":{{"input_tokens":{input},"output_tokens":0}}}}}}"#,
+                stamp(at)
+            ) + "\n"
+        };
+        let (old, new) = (
+            "5e550000-0000-4000-8000-0000000000a1",
+            "5e550000-0000-4000-8000-0000000000a2",
+        );
+        let project = tmp.path().join("projects/-p");
+        std::fs::create_dir_all(&project).unwrap();
+        // Before and after a /clear, and another tab's session.
+        std::fs::write(
+            project.join(format!("{old}.jsonl")),
+            line("m1", now - 60, 300),
+        )
+        .unwrap();
+        std::fs::write(
+            project.join(format!("{new}.jsonl")),
+            line("m2", now - 30, 100),
+        )
+        .unwrap();
+        std::fs::write(project.join("other.jsonl"), line("m3", now - 30, 600)).unwrap();
+        let ask = |sessions: &[&str]| Ask {
+            root: tmp.path().to_path_buf(),
+            provider: Provider::Claude,
+            start: now - FIVE_HOURS,
+            tabs: vec![(7, sessions.iter().map(|s| s.to_string()).collect())],
+        };
+        let books = Mutex::new(HashMap::new());
+        let found = read(&books, vec![ask(&[new])], now);
+        assert_eq!(
+            (found[0].total, &found[0].tabs[..]),
+            (1000., &[(7, 100.)][..])
+        );
+        let found = read(&books, vec![ask(&[old, new])], now);
+        assert_eq!(found[0].tabs, [(7, 400.)]);
+    }
 
     #[test]
     fn a_window_has_reset_or_says_how_full_it_is() {
