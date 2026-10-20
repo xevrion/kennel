@@ -171,8 +171,9 @@ fn dashed(path: &str) -> String {
 // The 32-bit hash Claude names long folders by: h * 31 + each UTF-16 unit,
 // wrapping.
 fn string_hash(text: &str) -> i32 {
-    text.encode_utf16()
-        .fold(0i32, |h, unit| h.wrapping_mul(31).wrapping_add(i32::from(unit)))
+    text.encode_utf16().fold(0i32, |h, unit| {
+        h.wrapping_mul(31).wrapping_add(i32::from(unit))
+    })
 }
 
 fn base36(mut n: u32) -> String {
@@ -894,17 +895,11 @@ mod tests {
         let inside = project.join("src");
         for (cwd, id) in [(&project, "long"), (&inside, "long-inside")] {
             let line = serde_json::json!({"type": "user", "cwd": cwd, "message": {"content": id}});
-            let dir = home
-                .path()
-                .join(".claude/projects")
-                .join(project_name(cwd));
+            let dir = home.path().join(".claude/projects").join(project_name(cwd));
             assert!(dir.file_name().unwrap().len() > PROJECT_NAME);
             write(&dir.join(format!("{id}.jsonl")), &[line.to_string()], 0);
         }
-        let found = super::near(
-            &[Roots::home(home.path())],
-            std::slice::from_ref(&project),
-        );
+        let found = super::near(&[Roots::home(home.path())], std::slice::from_ref(&project));
         let mut ids: Vec<&str> = found.iter().map(|s| s.id.as_str()).collect();
         ids.sort();
         assert_eq!(ids, ["long", "long-inside"]);

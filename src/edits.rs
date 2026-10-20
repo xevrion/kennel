@@ -1626,7 +1626,10 @@ impl CodexReader {
             && r.payload.kind.as_deref() == Some("user_message")
             && let (Some(at), Some(text)) = (
                 r.timestamp.as_deref().and_then(parse_iso_ms),
-                r.payload.message.as_deref().and_then(|m| clip(&unpasted(m))),
+                r.payload
+                    .message
+                    .as_deref()
+                    .and_then(|m| clip(&unpasted(m))),
             )
         {
             self.read.prompts.push((at, text));
@@ -2207,7 +2210,7 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
                     }
                     placed
                 };
-                let mut placed = state.as_mut().is_some_and(|s| change(s));
+                let mut placed = state.as_mut().is_some_and(&change);
                 if !placed
                     && e.before.is_none()
                     && !e.carried
@@ -3646,7 +3649,8 @@ mod tests {
 
     #[test]
     fn pasted_blocks_show_as_a_short_mark() {
-        let pasted = "fix this\n\n<pasted_content id=\"1e2d\">\nerror: a\n  at b\n</pasted_content>\nplease";
+        let pasted =
+            "fix this\n\n<pasted_content id=\"1e2d\">\nerror: a\n  at b\n</pasted_content>\nplease";
         assert_eq!(
             clip(&unpasted(pasted)).as_deref(),
             Some("fix this [pasted text] please")
