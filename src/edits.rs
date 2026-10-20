@@ -614,6 +614,20 @@ impl Index {
         out
     }
 
+    // The edits `session` made to `file` (in any worktree), oldest first,
+    // leaving out what git brought in through its commands.
+    pub fn edits_by(&self, session: usize, file: &Path) -> Vec<usize> {
+        let Some((_, rel)) = self.scope.place(file) else {
+            return Vec::new();
+        };
+        (0..self.edits.len())
+            .filter(|&i| {
+                let e = &self.edits[i];
+                e.session == session && e.rel == rel && !e.carried
+            })
+            .collect()
+    }
+
     // The files `session` edited, the latest first.
     pub fn touched(&self, session: usize) -> Vec<Touch> {
         let mut out: Vec<Touch> = Vec::new();
@@ -654,10 +668,16 @@ impl Index {
     // Where each line of `file`, as it is on disk now, came from.
     pub fn origins(&self, file: &Path) -> io::Result<Vec<Origin>> {
         let text = fs::read(file)?;
-        let text = String::from_utf8_lossy(&text);
+        Ok(self.origins_in(file, &String::from_utf8_lossy(&text)))
+    }
+
+    // The same for `text`, a copy of `file` read once: what shows its lines
+    // beside their sessions reads it only once, as an agent may change the
+    // file while the transcripts are read.
+    pub fn origins_in(&self, file: &Path, text: &str) -> Vec<Origin> {
         let current = lines_of(text.lines(), None);
         let Some((top, rel)) = self.scope.place(file) else {
-            return Ok(vec![Origin::NONE; current.len()]);
+            return vec![Origin::NONE; current.len()];
         };
         let (focused, views) = self.focused(&rel);
         let (global, edits): (Vec<usize>, Vec<Edit>) = focused.into_iter().unzip();
@@ -665,7 +685,7 @@ impl Index {
         for o in &mut found {
             o.edit = o.edit.map(|i| global[i]);
         }
-        Ok(found)
+        found
     }
 
     // The edits to `rel`, oldest first, by their index here, each with the
@@ -3038,6 +3058,14 @@ mod tests {
             ]
         );
         assert_eq!(index.touched(0)[0].edits, 2);
+        // The merge is the session's command but not its edit.
+        assert_eq!(index.edits().len(), 3);
+        let own = index.edits_by(0, &file);
+        assert_eq!(own.len(), 2);
+        assert_eq!(
+            index.prompt(&index.edits()[own[1]]),
+            Some("shout beta with a script")
+        );
         assert!(carries("git merge main"));
         assert!(carries("cd x && /usr/bin/git -c a=b checkout -- f"));
         assert!(!carries("git status && git diff"));
@@ -3595,6 +3623,36 @@ mod tests {
         let index = f.build(&file, &Cache::default());
         assert_eq!(index.edits().len(), 1);
         assert_eq!(authors(&index, &file)[1], row("-", U));
+    }
+
+    #[test]
+    fn origins_are_of_the_text_read_not_of_the_file_changed_since() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("a.rs");
+        let v1 = "fn a() {\n    one();\n}\n";
+        let s = f.claude(&app, "acac-0001");
+        let lines = [
+            prompt(&mut f, &app, "write a"),
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "t1", created(&file, v1), false),
+        ];
+        append(&s, &lines);
+        fs::write(&file, v1).unwrap();
+        let index = f.build(&file, &Cache::default());
+        // Another agent puts two lines on top after the copy shown was
+        // read: the answer is for the lines shown.
+        fs::write(&file, format!("// mine\n// mine\n{v1}")).unwrap();
+        let origins = index.origins_in(&file, v1);
+        assert_eq!(origins.len(), 3);
+        assert!(origins.iter().all(|o| o.confidence == E));
+        assert!(origins.iter().all(|o| o.edit.is_some()));
     }
 
     #[test]

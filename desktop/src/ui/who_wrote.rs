@@ -417,14 +417,12 @@ fn look_up(
         return Err("This file is too big to read line by line".into());
     }
     let index = Index::build_with(roots, file, cache, progress);
-    let origins = index
-        .origins(file)
-        .map_err(|err| format!("Couldn't read {}: {err}", file.display()))?;
+    // Read once: an agent may change the file while the transcripts are
+    // read, and the lines shown have to be the ones the answer is for.
     let text = fs::read(file).map_err(|err| format!("Couldn't read {}: {err}", file.display()))?;
-    let lines: Vec<String> = String::from_utf8_lossy(&text)
-        .lines()
-        .map(|l| l.replace('\t', "    "))
-        .collect();
+    let text = String::from_utf8_lossy(&text);
+    let origins = index.origins_in(file, &text);
+    let lines: Vec<String> = text.lines().map(|l| l.replace('\t', "    ")).collect();
     let groups = index
         .spans(&origins, None)
         .into_iter()
@@ -439,17 +437,12 @@ fn look_up(
             }
         })
         .collect();
-    let rel = index.place(file).map(|(_, rel)| rel);
     let touchers = index
         .touchers(file)
         .into_iter()
         .filter_map(|s| {
-            let edits: Vec<usize> = (0..index.edits().len())
-                .filter(|&i| {
-                    let e = &index.edits()[i];
-                    e.session == s && Some(&e.rel) == rel.as_ref()
-                })
-                .collect();
+            // Not counting what git brought in through its commands.
+            let edits = index.edits_by(s, file);
             let last = *edits.last()?;
             Some(Toucher {
                 who: who(&index, last),
