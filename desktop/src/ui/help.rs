@@ -873,10 +873,7 @@ mod tests {
                 "Library: this project, agent, by day",
                 &["alt+f", "alt+c", "alt+d"],
             ),
-            (
-                "Who wrote a line, and ask that agent why",
-                &["alt+shift+y"],
-            ),
+            ("Who wrote a line, and ask that agent why", &["alt+shift+y"]),
             ("Go to a tab or folder by name", &["ctrl+shift+k"]),
             ("Go to the tab that needs you", &["alt+u"]),
             ("Inbox: what finished, asked or exited", &["alt+i"]),

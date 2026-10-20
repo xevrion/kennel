@@ -150,6 +150,15 @@ impl Workspace {
                 }
             }
             "who-enter" => self.submit_who(window, cx),
+            // A file dropped on the open "Who wrote this?".
+            "who-drop" => {
+                let cwd = self
+                    .kennel
+                    .tab()
+                    .map(|t| t.spec.cwd.clone())
+                    .unwrap_or_default();
+                self.who_dropped(&[cwd.join(arg)], window, cx);
+            }
             // Reads the session list again under an open picker, as opening
             // it does, to see rows follow their sessions when the order moves.
             "rescan" => self.scan(cx),

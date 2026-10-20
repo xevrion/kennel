@@ -19,7 +19,7 @@ use kennel::platform;
 use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
-    Tone, badge, divider, empty_state, hint, icon, icon_button, keycap, middle, tooltip,
+    Tone, badge, divider, empty_state, hint, icon, icon_button, keycap, middle, progress, tooltip,
 };
 use super::marks;
 use super::overlay::{
@@ -484,13 +484,17 @@ fn who(index: &Index, edit: usize) -> Who {
 }
 
 // The question for the agent, with the file as it would name it: from its
-// folder when the file is in there.
-fn question(file: &Path, line: usize, cwd: &Path) -> String {
+// folder when the file is in there. Without a line (a session picked from
+// the list beside the lines) it asks about the file.
+fn question(file: &Path, line: Option<usize>, cwd: &Path) -> String {
     let name = match file.strip_prefix(cwd) {
         Ok(inside) if !inside.as_os_str().is_empty() => inside.display().to_string(),
         _ => file.display().to_string(),
     };
-    format!("Why did you write {name}:{line}?")
+    match line {
+        Some(line) => format!("Why did you write {name}:{line}?"),
+        None => format!("Why did you change {name}?"),
+    }
 }
 
 fn ago(ms: i64, now: SystemTime) -> String {
@@ -658,7 +662,12 @@ impl Workspace {
     }
 
     // A file dropped on the page.
-    fn who_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn who_dropped(
+        &mut self,
+        paths: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         match paths.iter().find(|p| p.is_file()) {
             Some(file) => {
                 let file = platform::canonical(file);
@@ -683,7 +692,7 @@ impl Workspace {
         };
         let line = look.line_in(group);
         let file = look.file.clone();
-        self.who_open(who, &file, line, window, cx);
+        self.who_open(who, &file, Some(line), window, cx);
     }
 
     // Opens the session: the tab that has it, or a new one woken into it.
@@ -692,7 +701,7 @@ impl Workspace {
         &mut self,
         who: Who,
         file: &Path,
-        line: usize,
+        line: Option<usize>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
@@ -993,20 +1002,7 @@ impl Workspace {
             None => tilde(&look.file, home),
         };
         let status = match &look.found {
-            None => {
-                let (read, total) = look.progress.get();
-                let text = match total {
-                    0 => "Finding the sessions that worked here…".to_string(),
-                    total => format!("Reading {read} of {total} transcripts…"),
-                };
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(S6))
-                    .child(marks::spinner(t.text_muted))
-                    .child(text)
-            }
+            None => div(),
             Some(Ok(found)) => div().flex_none().child(match found.touchers.len() {
                 0 => "No session kennel can see edited it".to_string(),
                 1 => "1 session worked on it".into(),
@@ -1034,7 +1030,7 @@ impl Workspace {
             )
             .child(status.typ(Type::Small).text_color(t.text_muted));
         let body = match &look.found {
-            None => div().flex_1().into_any_element(),
+            None => reading(&look.progress, t),
             Some(Err(err)) => div()
                 .flex()
                 .flex_1()
@@ -1089,13 +1085,21 @@ impl Workspace {
             })
             .unwrap_or_default();
         let back_hint = if view.direct { "Close" } else { "Back" };
-        let footer = palette_footer(
-            took,
+        let pickable = look
+            .found()
+            .is_some_and(|f| f.groups.iter().any(|g| g.who.is_some()));
+        let picks = pickable.then(|| {
             [
                 arrows_hint("Pick a session", t).into_any_element(),
                 hint("enter", "Open it", t).into_any_element(),
-                hint("esc", back_hint, t).into_any_element(),
-            ],
+            ]
+        });
+        let footer = palette_footer(
+            took,
+            picks
+                .into_iter()
+                .flatten()
+                .chain([hint("esc", back_hint, t).into_any_element()]),
             t,
         );
         div()
@@ -1250,7 +1254,7 @@ impl Workspace {
                         } else {
                             t.text_muted
                         };
-                        base.when(asked, |el| el.bg(t.selection_ui))
+                        base.when(asked, |el| el.bg(t.accent_soft))
                             .child(
                                 div()
                                     .flex_none()
@@ -1305,7 +1309,8 @@ impl Workspace {
             .map(|(i, toucher)| {
                 let who = toucher.who.clone();
                 let file = look.file.clone();
-                let line = look.line.unwrap_or(1);
+                // The line asked about may be another session's.
+                let line = None;
                 let edits = match toucher.edits {
                     1 => "1 edit".to_string(),
                     n => format!("{n} edits"),
@@ -1389,6 +1394,34 @@ impl Workspace {
             .vertical_scrollbar(&look.side)
             .into_any_element()
     }
+}
+
+// The page while the transcripts are read: how many of how many, on a bar.
+fn reading(far: &Progress, t: &Tokens) -> AnyElement {
+    let (read, total) = far.get();
+    let (text, fraction) = match total {
+        0 => ("Finding the sessions that worked here…".to_string(), 0.),
+        total => (
+            format!("Reading {read} of {total} transcripts…"),
+            read as f32 / total as f32,
+        ),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .gap(px(S8))
+        .child(marks::spinner(t.text_muted).size(px(16.)))
+        .child(div().typ(Type::Body).text_color(t.text_primary).child(text))
+        .child(div().w(px(240.)).child(progress(fraction, Tone::Accent, t)))
+        .child(
+            div().typ(Type::Small).text_color(t.text_muted).child(
+                "The first time in a project takes longest; after that only what's new is read",
+            ),
+        )
+        .into_any_element()
 }
 
 // Up and down, drawn as keys, and what they do.
@@ -1544,13 +1577,18 @@ mod tests {
         assert_eq!(look.picked, Some(1));
         let group = &look.found().unwrap().groups[1];
         assert_eq!(look.line_in(group), 3);
+        let api = Path::new("/work/api");
         assert_eq!(
-            question(Path::new("/work/api/src/a.rs"), 3, Path::new("/work/api")),
+            question(Path::new("/work/api/src/a.rs"), Some(3), api),
             "Why did you write src/a.rs:3?"
         );
         assert_eq!(
-            question(Path::new("/elsewhere/a.rs"), 1, Path::new("/work/api")),
+            question(Path::new("/elsewhere/a.rs"), Some(1), api),
             "Why did you write /elsewhere/a.rs:1?"
+        );
+        assert_eq!(
+            question(Path::new("/work/api/a.rs"), None, api),
+            "Why did you change a.rs?"
         );
     }
 }
