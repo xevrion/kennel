@@ -17,7 +17,7 @@ use super::workspace::{Overlay, Workspace};
 use crate::app::Tab;
 use crate::attention::What;
 use crate::awake;
-use crate::brake::{self, Brakes, Trip, Why};
+use crate::brake::{self, Brakes, Stop, Trip, Why};
 use crate::notify::{self, News};
 use crate::platform::power;
 use crate::usage::{self, Limits};
@@ -448,6 +448,10 @@ impl Workspace {
         self.watch.brakes.reset(now);
         let mut trips = Vec::new();
         for tab in &self.kennel.tabs {
+            // Given esc already: after_esc decides.
+            if self.watch.stopping.contains_key(&tab.id) {
+                continue;
+            }
             let Some(limit) = self.brake_of(tab) else {
                 continue;
             };
@@ -462,16 +466,22 @@ impl Workspace {
                 .unwrap_or(now + FIVE_HOURS);
             let working = tab.running() && tab.activity == Activity::Working;
             let five = share.and_then(|s| s.five);
-            if let Some(trip) =
+            if let Some(stop) =
                 self.watch
                     .brakes
                     .check(tab.id, five, Some(limit), working, resets_at)
             {
-                trips.push((tab.id, trip));
+                trips.push((tab.id, stop));
             }
         }
-        for (id, trip) in trips {
-            self.trip(id, trip, cx);
+        for (id, stop) in trips {
+            match stop {
+                Stop::Trip(trip) => self.trip(id, trip, cx),
+                Stop::Again(trip) => {
+                    self.brake_sleep(id, cx);
+                    self.braked(id, trip, true, cx);
+                }
+            }
         }
     }
 
@@ -498,10 +508,19 @@ impl Workspace {
         // Typed into while it stopped: you took it over, and it stays up.
         let taken = self.watch.brakes.get(id).is_some_and(|t| t.let_go);
         let slept = !taken && tab.running() && tab.activity == Activity::Working;
-        let name = fit(&tab.name(), 24);
         if slept {
             self.brake_sleep(id, cx);
         }
+        self.braked(id, trip, slept, cx);
+    }
+
+    // Says what the brake did: the inbox, a toast while you're in kennel,
+    // and a notification.
+    fn braked(&mut self, id: u64, trip: Trip, slept: bool, cx: &mut Context<Workspace>) {
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        let name = fit(&tab.name(), 24);
         // What it had used by the time it stopped, which an agent slow to
         // stop took past the brake.
         let now = self.watch.shares.get(&id).and_then(|s| s.five);

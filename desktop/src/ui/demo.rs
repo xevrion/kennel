@@ -509,6 +509,19 @@ impl Workspace {
             // brake=N:20 sets its brake, and braked=N trips it.
             "limits" => self.demo_limits(arg, cx),
             "share" | "brake" | "braked" => self.demo_brake(name, arg, cx),
+            // type=TEXT types into the open tab as keys at it would.
+            "type" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    for c in arg.chars() {
+                        let keystroke = Keystroke {
+                            modifiers: Modifiers::default(),
+                            key: c.to_string(),
+                            key_char: Some(c.to_string()),
+                        };
+                        view.update(cx, |view, cx| view.type_key(&keystroke, cx));
+                    }
+                }
+            }
             // help-filter=alt_z types into the key sheet's filter
             // (underscores for spaces); help-down moves its arrow keys.
             "help-filter" => {

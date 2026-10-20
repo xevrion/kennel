@@ -63,6 +63,17 @@ pub struct Trip {
     pub let_go: bool,
 }
 
+// What the brake does to a working tab.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stop {
+    // It reached its brake: esc, then sleep if it goes on.
+    Trip(Trip),
+    // It was stopped in this window and went back to work with nobody at
+    // it (a loop, a scheduled task, a background job finishing): sleep,
+    // since esc only ends the turn it is in.
+    Again(Trip),
+}
+
 #[derive(Default)]
 pub struct Brakes {
     trips: HashMap<u64, Trip>,
@@ -70,8 +81,8 @@ pub struct Brakes {
 
 impl Brakes {
     // Whether the tab should be stopped now: at or over its brake, while
-    // its agent works, unless it tripped already in this window. Records
-    // the trip when it should.
+    // its agent works, or working again after it tripped in this window
+    // unless you took it over. Records the trip when it should.
     pub fn check(
         &mut self,
         tab: u64,
@@ -79,9 +90,12 @@ impl Brakes {
         limit: Option<(u8, Why)>,
         working: bool,
         resets_at: i64,
-    ) -> Option<Trip> {
-        if self.trips.contains_key(&tab) || !working {
+    ) -> Option<Stop> {
+        if !working {
             return None;
+        }
+        if let Some(trip) = self.trips.get(&tab) {
+            return (!trip.let_go).then_some(Stop::Again(*trip));
         }
         let (at, why) = limit?;
         if !reached(share, Some(at)) {
@@ -95,7 +109,7 @@ impl Brakes {
             let_go: false,
         };
         self.trips.insert(tab, trip);
-        Some(trip)
+        Some(Stop::Trip(trip))
     }
 
     // Whether kennel keeps from typing into the tab (a queued message,
@@ -184,10 +198,12 @@ mod tests {
         // An idle tab over it is held, not stopped: there is nothing to stop.
         assert_eq!(brakes.check(1, Some(25.), at, false, 500), None);
         assert!(brakes.holds(1, Some(25.), at));
-        let trip = brakes.check(1, Some(20.), at, true, 500).unwrap();
+        let Some(Stop::Trip(trip)) = brakes.check(1, Some(20.), at, true, 500) else {
+            panic!("no trip at 20%");
+        };
         assert_eq!((trip.share, trip.limit, trip.why), (20., 20, Why::Tab));
-        // Once per window.
-        assert_eq!(brakes.check(1, Some(30.), at, true, 500), None);
+        // Once per window: stopped, it is not tripped again.
+        assert_eq!(brakes.check(1, Some(30.), at, false, 500), None);
         assert!(brakes.holds(1, Some(30.), at));
         // Other tabs have their own.
         assert_eq!(brakes.check(2, Some(15.), at, true, 500), None);
@@ -206,6 +222,7 @@ mod tests {
         assert!(!brakes.let_go(1));
         assert!(!brakes.holds(1, Some(40.), at));
         assert_eq!(brakes.check(1, Some(40.), at, true, 500), None);
+        assert_eq!(brakes.check(1, Some(40.), at, false, 500), None);
         // A new window, a new brake.
         brakes.reset(499);
         assert!(brakes.get(1).is_some());
@@ -214,6 +231,23 @@ mod tests {
         assert!(brakes.check(1, Some(40.), at, true, 900).is_some());
         brakes.forget(1);
         assert!(brakes.get(1).is_none());
+    }
+
+    #[test]
+    fn an_agent_that_starts_again_on_its_own_is_stopped_again() {
+        let mut brakes = Brakes::default();
+        let at = Some((20, Why::Tab));
+        let first = brakes.check(1, Some(22.), at, true, 500);
+        assert!(matches!(first, Some(Stop::Trip(_))));
+        // Stopped, it is left alone.
+        assert_eq!(brakes.check(1, Some(22.), at, false, 500), None);
+        // A loop or a scheduled task sets it going again with nobody at
+        // it: this time it goes to sleep.
+        let again = brakes.check(1, Some(23.), at, true, 500);
+        assert!(matches!(again, Some(Stop::Again(trip)) if trip.share == 22.));
+        // Once you take it over, it runs.
+        brakes.let_go(1);
+        assert_eq!(brakes.check(1, Some(40.), at, true, 500), None);
     }
 
     #[test]

@@ -41,7 +41,8 @@ The first release. Everything below is new.
   one in Settings › Background for while you're away ("While you're away, stop any tab past
   25%", away after 15 minutes to 2 hours without a key or click, or a locked screen on
   Linux). A tab that reaches its brake gets `esc`, and is put to sleep if it is still working
-  4 seconds later; its session is kept, and waking the tab resumes it. A notification and an
+  4 seconds later, or at once if it goes back to work by itself after that (a loop, a
+  scheduled task); its session is kept, and waking the tab resumes it. A notification and an
   inbox entry say what happened and how much it had used, and kennel types no queued message
   or "continue" into a braked tab until you take it over or the window starts over.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
