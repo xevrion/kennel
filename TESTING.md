@@ -22,6 +22,12 @@ agents in its tabs talk to their own servers, as they do in any terminal.
 Windows may say "Windows protected your PC", because this test build isn't signed. Click
 **More info**, then **Run anyway**.
 
+New in this round: tabs run on kennel's own copy of the Windows console host (`conpty.dll` and
+the `x64` folder beside the exe, from Microsoft's open source terminal), not the one Windows
+ships, to see whether that brings back the status dots and notifications. If tabs don't start
+or look broken, quit kennel, rename `conpty.dll` to `conpty.dll.off`, start it again and tell
+us whether that fixed it.
+
 You need `claude` (Claude Code) installed for the claude checks, and `codex` for the codex
 one. Shell tabs work without either.
 
@@ -92,7 +98,8 @@ fresh.
 **Notifications**
 10. While you're in another app, let a claude tab finish or ask you something. A notification
     should say which tab. Click it: kennel comes to the front on that tab. (On a Mac it may
-    first ask whether kennel can send notifications.)
+    first ask whether kennel can send notifications.) On Windows this didn't work in the first
+    round; say whether it does now, and whether check 3's dot changes.
 11. The tray or menu bar menu lists the tabs waiting on you, new tab, sleep idle tabs and quit.
 
 **Memory and sleep**

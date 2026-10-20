@@ -137,7 +137,10 @@ runs the bridge, named instead of `kennel-desktop statusline`.
   GPUI then compiles its shaders when the app starts, from the `.hlsl` files
   staged next to the exe; `run.bat` there puts them where the exe looks. The
   C runtime is linked in (`.cargo/config.toml`), and `desktop/build.rs`
-  embeds `assets/kennel.ico` and the version. Needs the
+  embeds `assets/kennel.ico` and the version. build.sh stages Microsoft's
+  ConPTY beside the exe (`conpty.dll`, `x64\OpenConsole.exe`, a pinned NuGet
+  package checked by SHA-256), which portable-pty prefers to the system's;
+  the one Windows ships can drop escape sequences it doesn't know. Needs the
   `x86_64-pc-windows-msvc` target, `cargo install cargo-xwin`, clang, lld
   and llvm. Toasts go by the AppUserModelID `io.github.xevrion.kennel`
   (`gpui_notify::APP_ID`); a Start menu shortcut needs the same id for them

@@ -19,7 +19,10 @@
 #                    and grows with every rebuild; delete just that when it
 #                    gets big
 #   kennel-desktop/  the folder to copy to the PC: kennel-desktop.exe, the
-#                    shader sources, run.bat, a README.txt and the licenses
+#                    shader sources, run.bat, a README.txt, the licenses and
+#                    kennel's own ConPTY (conpty.dll, x64\OpenConsole.exe)
+#   conpty/          Microsoft's ConPTY package, downloaded once from NuGet
+#                    and checked against its SHA-256
 #
 # GPUI's Windows renderer compiles its shaders when the app starts in these
 # builds, reading them from the folder they had on this machine (the path is
@@ -59,6 +62,8 @@ need cargo-xwin "Install it with: cargo install cargo-xwin"
 need clang-cl "Install clang."
 need lld-link "Install lld."
 need llvm-rc "Install llvm."
+need unzip "Install unzip."
+need sha256sum "Install coreutils."
 if ! (cd "$desktop" && rustup target list --installed) | grep -qx "$target"; then
     echo "windows/build.sh: the $target target is missing. From desktop/: rustup target add $target" >&2
     exit 1
@@ -115,6 +120,29 @@ cp "$repo/THIRD_PARTY_NOTICES.txt" "$out/"
 # The fonts the .exe carries are under the SIL OFL, which travels with them.
 mkdir -p "$out/licenses"
 cp "$desktop/assets/fonts/FunnelSans-OFL.txt" "$out/licenses/"
+# The ConPTY that comes with Windows can drop escape sequences it doesn't
+# know, such as claude's status reports, and older Windows has an older one.
+# portable-pty uses a conpty.dll beside the .exe before the system's, and
+# that conpty.dll starts the OpenConsole.exe in x64\ beside it, the layout
+# Microsoft's own package uses.
+conpty_version=1.25.260930003
+conpty_sha256=02b07b349af66d801159bdf9e440d4a1ce78bb951f37fc8609731665afdae7ee
+conpty_pkg="$cache/conpty/$conpty_version/conpty.nupkg"
+if [ ! -f "$conpty_pkg" ]; then
+    need curl "Install curl."
+    mkdir -p "$(dirname "$conpty_pkg")"
+    curl -fsSL -o "$conpty_pkg.part" \
+        "https://api.nuget.org/v3-flatcontainer/microsoft.windows.console.conpty/$conpty_version/microsoft.windows.console.conpty.$conpty_version.nupkg"
+    mv "$conpty_pkg.part" "$conpty_pkg"
+fi
+if ! printf '%s  %s\n' "$conpty_sha256" "$conpty_pkg" | sha256sum -c --status; then
+    echo "windows/build.sh: $conpty_pkg doesn't match its SHA-256; delete it to download it again" >&2
+    exit 1
+fi
+mkdir -p "$out/x64"
+unzip -p "$conpty_pkg" runtimes/win-x64/native/conpty.dll >"$out/conpty.dll"
+unzip -p "$conpty_pkg" build/native/runtimes/x64/OpenConsole.exe >"$out/x64/OpenConsole.exe"
+cp "$desktop/packaging/windows/ConPTY-LICENSE.txt" "$out/licenses/"
 # What a tester tries, with Windows line endings so Notepad shows it right.
 sed 's/$/\r/' "$repo/TESTING.md" >"$out/TESTING.txt"
 

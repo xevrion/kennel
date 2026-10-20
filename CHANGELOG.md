@@ -83,3 +83,5 @@ The first release. Everything below is new.
   none of the indentation claude's layout adds, while a code block keeps its own.
 - Packages for any distro (`.tar.xz`), Debian and Ubuntu (`.deb`), Fedora and openSUSE
   (`.rpm`), and Arch (AUR).
+- On Windows (in testing), tabs run on kennel's own copy of Microsoft's ConPTY, beside the
+  app, instead of the one Windows ships.
