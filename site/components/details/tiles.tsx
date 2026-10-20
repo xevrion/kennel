@@ -265,7 +265,7 @@ function Code() {
   );
 }
 
-// A few of the app's 32 themes, as tiny windows: sidebar, accent dot,
+// A few of the app's 33 themes, as tiny windows: sidebar, accent dot,
 // text lines. These colors stay inside the crop.
 const SWATCHES = [
   { bg: "#16161a", side: "#121215", fg: "#ececef", accent: "#ffa21a" },
@@ -339,7 +339,7 @@ const ITEMS: Item[] = [
     ),
     crop: () => <Code />,
   },
-  { title: "32 themes", text: "Every one checked for contrast, light and dark.", crop: () => <Themes /> },
+  { title: "33 themes", text: "Every one checked for contrast, light and dark.", crop: () => <Themes /> },
 ];
 
 // A screen you touch can't hover, so there each tile plays its bit once as

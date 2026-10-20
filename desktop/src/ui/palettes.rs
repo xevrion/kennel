@@ -1,7 +1,7 @@
 // Every bundled theme, in the order the gallery shows them: dark, then light.
 // The values come from each theme's upstream files (all MIT, credited per
-// theme below) via the design research's palettes.json; kennel dark and
-// kennel light are kennel's own. A theme is these few colors, and
+// theme below) via the design research's palettes.json; kennel, kennel
+// black, kennel dark and kennel light are kennel's own. A theme is these few colors, and
 // theme::derive makes every token from them, so a const table means nothing
 // is parsed at startup.
 
@@ -69,6 +69,40 @@ pub const PALETTES: &[Palette] = &[
             foreground: 0xedece7,
             cursor: 0xf6f1e4,
             cursor_text: 0x0c0c0d,
+            selection_bg: 0x3a3a37,
+            selection_fg: 0xedece7,
+            ansi: [
+                0x3a3a37, 0xff6b5b, 0x7ed9a0, 0xffc94a, 0x8ab4ff, 0xd9a6f2, 0x7fd4d0, 0xa4a39d,
+                0x5c5c58, 0xff8a7d, 0x9fe6b8, 0xffd77a, 0xa9c8ff, 0xe6c2f7, 0x9fe2de, 0xedece7,
+            ],
+        },
+    },
+    // kennel's own with the night taken all the way down: true black behind
+    // the window, the sidebar and the terminal, for OLED screens, with the
+    // same porchlight, lamplight, pilot and flare. A pane that is already
+    // black has no darker step, so the sidebar is black too and the
+    // divider sets it apart.
+    Palette {
+        id: "kennel-black",
+        name: "kennel black",
+        dark: true,
+        credit: "kennel",
+        license: "MIT",
+        bg: 0x000000,
+        bg_alt: 0x000000,
+        fg: 0xedece7,
+        fg_muted: 0xa4a39d,
+        fg_muted_aa: None,
+        accent: 0xffa21a,
+        accent_fg: 0x000000,
+        ok: 0x7ed9a0,
+        warn: 0xffa21a,
+        danger: 0xff6b5b,
+        working: Some(0xf6f1e4),
+        term: TermPalette {
+            foreground: 0xedece7,
+            cursor: 0xf6f1e4,
+            cursor_text: 0x000000,
             selection_bg: 0x3a3a37,
             selection_fg: 0xedece7,
             ansi: [

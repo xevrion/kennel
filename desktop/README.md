@@ -65,6 +65,10 @@ The Windows and macOS builds, still being ported, have the same menu in their ow
 
 A new install opens on a welcome that lists your newest Claude and Codex sessions, with the newest one selected so `enter` reopens it. A small "Getting started" list at the bottom of the sidebar names the five keys that matter and ticks each one off as you use it, then folds away. A few one-time tips explain the status marks the first time you meet them, never more than one at a time; turn them off in Settings › Tabs. Bring the list back from the key sheet (`alt+/`) or settings. People who used kennel before the list existed don't see it.
 
+## Themes
+
+Settings › Appearance has 33 themes, 22 dark and 11 light, with a dark pick and a light pick that follow your desktop (or stay on one), and an accent of your own if you want one. A test checks every theme's text, marks and selection for contrast. kennel's own theme comes first, then kennel black: true black (`#000000`) behind the window, the sidebar and the terminal, for OLED screens, with kennel's amber for what waits on you, warm white for work going on, and its green and red. Menus and dialogs sit one step above the black so their edges show, and a hairline sets the sidebar apart.
+
 ## Keys
 
 These are the keys on Linux. Windows has its own, off `alt` (see [your own keys](#your-own-keys) for every one), and any key can be changed in Settings › Keys.

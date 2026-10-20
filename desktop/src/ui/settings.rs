@@ -2238,7 +2238,7 @@ mod tests {
         // Rosé pine is found without its accent.
         let rose = galleries(true, "rose pine");
         assert_eq!(rose.iter().map(|(_, c)| c.len()).sum::<usize>(), 3);
-        assert_eq!(galleries(true, "theme")[0].1.len(), 21);
+        assert_eq!(galleries(true, "theme")[0].1.len(), 22);
         assert!(galleries(true, "notify").is_empty());
         let found: Vec<_> = ENTRIES
             .iter()

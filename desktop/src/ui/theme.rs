@@ -737,6 +737,35 @@ mod tests {
         }
     }
 
+    // kennel black is black behind everything you look at for long: the
+    // window's pane, the sidebar and the terminal. Only what floats (menus,
+    // dialogs) and the input wells sit a step off it, to show their edges.
+    // It keeps kennel's porchlight, lamplight, pilot and flare.
+    #[test]
+    fn kennel_black_is_true_black_in_kennels_colors() {
+        let t = derive(palettes::by_id("kennel-black").unwrap(), None);
+        let kennel = derived(THEME_DARK);
+        for (what, c) in [
+            ("pane", t.bg_pane),
+            ("sidebar", t.bg_chrome),
+            ("terminal", t.terminal.background),
+        ] {
+            assert_eq!(rgb_of(c), [0, 0, 0], "{what}");
+        }
+        assert_eq!(t.terminal.query.bg.r, 0);
+        assert!(t.dark && rgb_of(t.bg_elevated) != [0, 0, 0]);
+        for (what, black, own) in [
+            ("porchlight", t.accent, kennel.accent),
+            ("waiting", t.warn, kennel.warn),
+            ("lamplight", t.working, kennel.working),
+            ("pilot", t.ok, kennel.ok),
+            ("flare", t.danger, kennel.danger),
+            ("chalk", t.text_primary, kennel.text_primary),
+        ] {
+            assert_eq!(rgb_of(black), rgb_of(own), "{what}");
+        }
+    }
+
     #[test]
     fn palette_ids_are_unique_and_kebab_case() {
         let mut seen = std::collections::HashSet::new();
@@ -750,9 +779,11 @@ mod tests {
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
             assert!(kebab, "{}", p.id);
         }
-        assert_eq!(PALETTES.len(), 32);
-        assert_eq!(PALETTES.iter().filter(|p| p.dark).count(), 21);
+        assert_eq!(PALETTES.len(), 33);
+        assert_eq!(PALETTES.iter().filter(|p| p.dark).count(), 22);
         assert_eq!(PALETTES[0].id, THEME_DARK);
+        // The gallery shows kennel black right after kennel's own.
+        assert_eq!(PALETTES[1].id, "kennel-black");
         assert!(palettes::by_id(THEME_LIGHT).is_some());
     }
 
