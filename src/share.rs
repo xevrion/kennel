@@ -10,7 +10,7 @@
 //! its weight over the weight of every session of that account in the
 //! window, times the percentage the account reports. Use from outside this
 //! computer (the web, another machine) is in that percentage but in no
-//! transcript here, so a share can read high, never low.
+//! transcript here, which makes a share read high.
 //!
 //! Read-only: transcripts are only ever opened for reading, and a file that
 //! grew is read from where the last read stopped.

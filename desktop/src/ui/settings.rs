@@ -341,7 +341,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::AwayBrake,
         section: Section::Background,
         label: "While you're away, stop any tab past",
-        description: "Its share of the 5-hour window, about. kennel presses esc, then puts it to sleep if it goes on. Its session is kept",
+        description: "Its share of the 5-hour window, as kennel estimates it. kennel presses esc, then puts it to sleep if it goes on. Its session is kept",
         keywords: "brake limit usage plan window overnight stop runaway tokens share",
     },
     Entry {
