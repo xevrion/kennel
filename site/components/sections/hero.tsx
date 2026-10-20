@@ -37,10 +37,10 @@ export function Hero() {
             delay={80}
             className="t-hero text-chalk lg:[align-self:last_baseline]"
             lines={[
-              "Your agents,",
-              "exactly where",
+              "Know what",
+              "every agent did,",
               <Fragment key="3">
-                you left them
+                and take it back
                 <PorchDot delay={1100} />
               </Fragment>,
             ]}
@@ -53,9 +53,12 @@ export function Hero() {
 
         <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_520px] lg:items-end lg:gap-12">
           <p className="kh-in t-lede max-w-[48ch]" style={{ "--d": "380ms" } as React.CSSProperties}>
-            <b>kennel keeps every coding agent you run in one native window.</b> Close it, reboot or
-            crash, and every tab comes back; Claude Code and Codex resume their exact session. Nothing
-            to import, nothing installed into your agents.
+            <b>
+              kennel brings back files an agent deleted, opens the session that wrote any line, and stops
+              the tab eating your limit.
+            </b>{" "}
+            Every coding agent you run, in one native window. Close it, reboot or crash, and every tab
+            comes back; Claude Code and Codex resume their exact session. Nothing installed into your agents.
           </p>
           {/* A phone can't install a desktop app, so it gets a way to send
               itself the link instead of a command it can't run. */}

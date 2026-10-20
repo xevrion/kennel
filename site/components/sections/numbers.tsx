@@ -2,7 +2,7 @@ import { Odometer } from "@/components/numbers/odometer";
 import { Section, Wrap } from "@/components/ui/frame";
 import { REPO, SECTIONS } from "@/lib/sections";
 
-// 08 Numbers: four measured facts in a ruled row (2 x 2 on phones). The
+// 09 Numbers: four measured facts in a ruled row (2 x 2 on phones). The
 // digits roll in once, like an odometer. Every number is from the README's
 // "Numbers" table, measured by scripts/bench.sh.
 // The two "~1" sit first and last, so they never touch: not in the row of

@@ -4,7 +4,7 @@ import { Reveal } from "@/components/ui/rise";
 import { SectionHead } from "@/components/ui/section-head";
 import { SECTIONS } from "@/lib/sections";
 
-// 03 Restarts (DESIGN.md): copy on the left, the plug on the right.
+// 04 Restarts (DESIGN.md): copy on the left, the plug on the right.
 export function Restart() {
   return (
     <Section {...SECTIONS.restart} className="pb-[clamp(5rem,9vw,8.5rem)]">

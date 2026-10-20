@@ -142,7 +142,10 @@ The supporting features below stand on the same engine.
       session with its prompt as the draft message, from what the sessions
       recorded rather than a guess.
 - [ ] Then: the three features in README.md, the site's hero and FAQ,
-      llms.txt and the link preview image, with a short demo of each.
+      llms.txt and the link preview image, with a short demo of each. The words
+      are in (2026-10-21: the README's "Undo, ask, brake", the site's hero, a new
+      section 01 and three FAQ answers, llms.txt, the link card); the short demo
+      of each and the new hero screenshot are left.
 
 ## Launch checklist
 

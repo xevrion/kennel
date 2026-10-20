@@ -4,7 +4,7 @@ import { AgentGlyph } from "@/components/ui/marks";
 import { Marquee } from "@/components/ui/marquee";
 import { SECTIONS } from "@/lib/sections";
 
-// 01 Any agent CLI: one line, then a band of the CLIs a tab can run. claude
+// 02 Any agent CLI: one line, then a band of the CLIs a tab can run. claude
 // and codex carry their own glyphs, the presets carry the marks kennel draws
 // for them (src/agents.rs: bot unless the preset names another), and the
 // shells the shell glyph. The band eases to a stop under the pointer.

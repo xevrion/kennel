@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import { SITE_URL } from "@/lib/site";
+import { HEADLINE, SITE_URL } from "@/lib/site";
 
 // The card a link to kennel shows on X, Discord, Slack and in search: the
 // night wall, the headline with its porchlight full stop, and the address.
@@ -10,7 +10,7 @@ import { SITE_URL } from "@/lib/site";
 // Built once, into the static site.
 export const dynamic = "force-static";
 
-export const alt = "kennel: your agents, exactly where you left them";
+export const alt = `kennel: ${HEADLINE}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -91,27 +91,30 @@ export default async function Image() {
                 display: "flex",
                 flexDirection: "column",
                 fontFamily: "Funnel Display",
-                fontSize: 92,
+                fontSize: 84,
                 lineHeight: 1,
                 letterSpacing: "-0.02em",
                 color: CHALK,
               }}
             >
-              <span>Your agents, exactly</span>
+              {/* Three lines, as the page's headline, so the lit panes on the
+                  right stay clear of the words. */}
+              <span>Know what</span>
+              <span>every agent did,</span>
               {/* The full stop is the porchlight, on the last word. */}
               <span style={{ display: "flex", alignItems: "flex-end" }}>
-                where you left them
+                and take it back
                 <span
-                  style={{ width: 20, height: 20, borderRadius: 10, background: PORCH, marginLeft: 6, marginBottom: 16 }}
+                  style={{ width: 18, height: 18, borderRadius: 9, background: PORCH, marginLeft: 6, marginBottom: 14 }}
                 />
               </span>
             </div>
             <div style={{ display: "flex", marginTop: 30, fontFamily: "Funnel Display", fontSize: 30, color: ASH }}>
-              Claude Code, Codex and every agent CLI, in one native window.
+              Undo, ask, brake. Every agent CLI, in one window.
             </div>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontFamily: "Martian Mono", fontSize: 22 }}>
-            <span style={{ color: SMOKE }}>free and open source · linux today, macos and windows soon</span>
+            <span style={{ color: SMOKE }}>free and open source · linux · macos and windows in testing</span>
             <span style={{ color: CHALK }}>{host}</span>
           </div>
         </div>

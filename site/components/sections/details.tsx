@@ -3,7 +3,7 @@ import { Section, Wrap } from "@/components/ui/frame";
 import { SectionHead } from "@/components/ui/section-head";
 import { SECTIONS } from "@/lib/sections";
 
-// 07 Small things: eight tiles, each a crop of the app with one live bit
+// 08 Small things: eight tiles, each a crop of the app with one live bit
 // (components/details/tiles.tsx).
 export function Details() {
   return (

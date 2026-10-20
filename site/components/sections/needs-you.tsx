@@ -5,7 +5,7 @@ import { Reveal } from "@/components/ui/rise";
 import { SectionHead } from "@/components/ui/section-head";
 import { SECTIONS } from "@/lib/sections";
 
-// 05 Needs you (DESIGN.md): copy on the left, the notifications on the right.
+// 06 Needs you (DESIGN.md): copy on the left, the notifications on the right.
 export function NeedsYou() {
   return (
     <Section {...SECTIONS.needs} className="pb-[clamp(5rem,9vw,8.5rem)]">

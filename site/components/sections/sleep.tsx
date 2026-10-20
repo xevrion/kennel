@@ -4,7 +4,7 @@ import { Reveal } from "@/components/ui/rise";
 import { SectionHead } from "@/components/ui/section-head";
 import { SECTIONS } from "@/lib/sections";
 
-// 04 Sleep (DESIGN.md): the house on the left, the copy on the right. On a
+// 05 Sleep (DESIGN.md): the house on the left, the copy on the right. On a
 // phone the copy comes first.
 export function Sleep() {
   return (

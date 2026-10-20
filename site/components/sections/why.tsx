@@ -6,7 +6,7 @@ import { SectionHead } from "@/components/ui/section-head";
 import { SECTIONS } from "@/lib/sections";
 import { useSeen } from "@/lib/use-visible";
 
-// 06 Why kennel: a ledger, not cards. One panel, two columns read across:
+// 07 Why kennel: a ledger, not cards. One panel, two columns read across:
 // "kennel does" (each row a light that comes on) and "kennel doesn't" (each
 // row asleep). The rows line up across the columns on a subgrid. When the
 // ledger first scrolls into view the "does" lights wake one by one, the
@@ -17,7 +17,7 @@ const DOES = [
   ["Run the real CLI, untouched", "A tab runs claude or codex exactly as it ships, so new features work the day they land."],
   ["Resume each tab by its exact session id", "Close it, reboot or crash. Every tab comes back to its own session, not just the folder."],
   ["Put idle tabs to sleep and give the memory back", "A tab you aren't using stops its process, and wakes into the same session when you need it."],
-  // The memory figure lives in 08 Numbers, measured; not said twice.
+  // The memory figure lives in 09 Numbers, measured; not said twice.
   ["Run native and offline", "Rust, drawn on the GPU, no browser inside."],
 ] as const;
 

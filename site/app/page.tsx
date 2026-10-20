@@ -3,6 +3,7 @@ import { PageKeys } from "@/components/page-keys";
 import { SiteNav } from "@/components/site-nav";
 import { Agents } from "@/components/sections/agents";
 import { Details } from "@/components/sections/details";
+import { Did } from "@/components/sections/did";
 import { Faq } from "@/components/sections/faq";
 import { Footer } from "@/components/sections/footer";
 import { Hero } from "@/components/sections/hero";
@@ -25,6 +26,7 @@ export default function Home() {
       <main className="relative isolate">
         <Rails />
         <Hero />
+        <Did />
         <Agents />
         <Sessions />
         <Restart />

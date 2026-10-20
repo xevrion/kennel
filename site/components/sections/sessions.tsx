@@ -3,7 +3,7 @@ import { Section, Wrap } from "@/components/ui/frame";
 import { SectionHead } from "@/components/ui/section-head";
 import { SECTIONS } from "@/lib/sections";
 
-// 02 Sessions (DESIGN.md): every session on disk, one key away. The wall
+// 03 Sessions (DESIGN.md): every session on disk, one key away. The wall
 // runs the full width of the page; you can search it.
 export function Sessions() {
   return (

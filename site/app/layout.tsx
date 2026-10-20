@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Funnel_Display, Funnel_Sans, JetBrains_Mono, Martian_Mono } from "next/font/google";
-import { DESCRIPTION, NAME, SITE_URL, TITLE } from "@/lib/site";
+import { DESCRIPTION, HEADLINE, NAME, SITE_URL, TITLE } from "@/lib/site";
 import { StructuredData } from "./structured-data";
 import "./globals.css";
 
@@ -42,12 +42,12 @@ export const metadata: Metadata = {
     type: "website",
     url: "/",
     siteName: NAME,
-    title: "kennel: your agents, exactly where you left them",
+    title: `kennel: ${HEADLINE}`,
     description: DESCRIPTION,
   },
   twitter: {
     card: "summary_large_image",
-    title: "kennel: your agents, exactly where you left them",
+    title: `kennel: ${HEADLINE}`,
     description: DESCRIPTION,
     creator: "@xevrion_the1",
   },

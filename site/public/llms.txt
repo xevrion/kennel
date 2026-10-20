@@ -4,8 +4,13 @@
 
 kennel is a native desktop app (Rust, drawn on the GPU, no browser inside) with a sidebar of named tabs. Each tab runs the real `claude`, `codex`, a shell or any other agent CLI, exactly as it ships. Close the window, reboot or crash, and every tab comes back in the same folder; Claude Code and Codex tabs resume their exact session with `claude --resume <id>` or `codex resume <id>`.
 
+kennel knows what every agent did, and can take it back: it reads every Claude Code and Codex session on the computer, with no hooks.
+
 ## What it does
 
+- Undo what an agent did (alt+shift+u): before an agent tab works, kennel keeps a copy of the tab's folder in its own store, so after an rm -rf, a git reset --hard or an emptied file it shows what changed, previews the restore and brings the files back; the restore can be undone too. Covers the files under the tab's folder that git doesn't ignore, up to 50 MB each; not databases or anything outside the folder.
+- Ask who wrote a line (alt+shift+y, or `kennel-desktop why FILE:LINE`): names the Claude Code or Codex session that wrote each line, when, and what was asked, from the session files on disk, and opens that exact session with the question typed in. Says unknown when it isn't sure; `--json` for editors.
+- Brake the tab eating your limit: each tab's share of the 5-hour and weekly use, from its own session's token counts, and a brake per tab or for while you're away that stops the tab at its share (esc, then sleep; waking resumes the same session).
 - Lists every Claude Code and Codex session on the computer, from any terminal and any date (alt+g), and searches inside them: what you said and what the agent answered.
 - Session library (alt+shift+g): every session by project or by day, with its first prompt, where it stopped, the files it changed and the commands it ran.
 - A status mark on every tab: working, waiting on you, running or asleep, read from what the CLIs report themselves (no hooks).

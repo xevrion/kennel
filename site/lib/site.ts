@@ -11,9 +11,12 @@ export const TITLE = "kennel: desktop app for Claude Code, Codex and any agent C
 
 // Under 160 characters, so search results show all of it.
 export const DESCRIPTION =
-  "Claude Code, Codex and 30 more coding agents in one desktop window. Close it, reboot or crash: every tab comes back. Free and open source.";
+  "Undo what a coding agent deleted, ask the session that wrote any line, and brake the tab eating your limit. Claude Code, Codex and 30 more, in one window.";
+
+// The brand line: the page's headline, the link card's and the social titles.
+export const HEADLINE = "know what every agent did, and take it back";
 
 // The one-line definition used everywhere kennel is described (the README,
 // the GitHub About box, social bios), so every mention reads the same.
 export const DEFINITION =
-  "kennel is a free, open-source desktop app that keeps every coding agent you run (Claude Code, Codex and 30 more agent CLIs) in one window, and resumes Claude Code and Codex sessions by their exact id after a restart.";
+  "kennel is a free, open-source desktop app that keeps every coding agent you run (Claude Code, Codex and 30 more agent CLIs) in one window, resumes Claude Code and Codex sessions by their exact id after a restart, and knows what each agent did: it can undo an agent's changes to your files, open the session that wrote a line, and stop a tab before it uses up your plan.";

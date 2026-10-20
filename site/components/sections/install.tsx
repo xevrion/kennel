@@ -8,7 +8,7 @@ import { RiseLines } from "@/components/ui/rise";
 import { PorchDot } from "@/components/ui/wordmark";
 import { REPO, SECTIONS } from "@/lib/sections";
 
-// 09 Install: the one section waiting on you, so the one with the
+// 10 Install: the one section waiting on you, so the one with the
 // porchlight mark, and the page's last porch dot.
 export function Install() {
   return (

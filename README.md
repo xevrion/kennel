@@ -6,6 +6,7 @@
 
 <h4 align="center">
   <a href="#install">Install</a> |
+  <a href="#undo-ask-brake">Undo, ask, brake</a> |
   <a href="#how-kennel-is-different">How it's different</a> |
   <a href="#what-you-get">Features</a> |
   <a href="#how-it-works">How it works</a> |
@@ -15,7 +16,7 @@
 
 <div align="center">
   <h3>
-    Your agents, exactly where you left them.<br />
+    kennel knows what every agent did, and can take it back.<br />
     Every coding agent you run, in one native window. Claude Code and Codex resume by their exact id.
   </h3>
 </div>
@@ -23,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/xevrion/kennel/stargazers"><img src="https://img.shields.io/github/stars/xevrion/kennel?style=flat&color=blue" alt="Stars" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT licensed" /></a>
-  <img src="https://img.shields.io/badge/platform-Linux-blue" alt="Linux" />
+  <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20Windows%20and%20macOS%20in%20testing-blue" alt="Linux; Windows and macOS in testing" />
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-orange" alt="Built with Rust and GPUI" />
   <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome" /></a>
 </p>
@@ -42,8 +43,36 @@ named tabs. Each tab runs the real `claude`, `codex`, your shell or any other ag
 as it ships. Close the window, reboot, or crash, and every tab comes back: same name, same
 folder, same session, resumed with `claude --resume <id>` or `codex resume <id>`.
 
-It is native: Rust and [GPUI](https://www.gpui.rs), the GPU UI framework Zed is built on. There
-is no browser engine inside, no account, and no network connection of its own.
+It is native: Rust and [GPUI](https://www.gpui.rs), a UI framework drawn on the GPU. There is
+no browser engine inside, no account, and no network connection of its own.
+
+## Undo, ask, brake
+
+kennel reads every Claude Code and Codex session on your machine, so it knows what each agent
+did. Three things stand on that, with no hooks and nothing installed into your agents:
+
+- **Undo what an agent did** (`alt+shift+u`). An `rm -rf`, a `git reset --hard`, a file
+  emptied. Before an agent tab works, and every few minutes while it does, kennel keeps a copy
+  of the tab's folder in its own store (no git needed, deduplicated, capped per folder). The
+  tab's timeline shows what changed since each copy and exactly what a restore will do, then
+  brings the files back, and the restore can itself be undone. It covers what a shell command
+  did too, not only the agent's own edits. Limits: the files under the tab's folder that git
+  doesn't ignore, up to 50 MB each; not databases, and nothing outside the folder.
+- **Ask who wrote a line** (`alt+shift+y`, or `kennel-desktop why src/app.rs:42`). kennel
+  replays the edits recorded in your sessions against the file as it is now, and names the
+  session that wrote each line, when, and what you had asked it. Pick it and that exact session
+  opens in a tab with "Why did you write src/app.rs:42?" typed in. It works on code written
+  before kennel was installed, and says unknown rather than guess. `--json` is for editors.
+- **Brake the tab eating your limit** (the tab menu). Every tab shows its share of your 5-hour
+  and weekly use, worked out from the token counts in its own session file. Set a brake on a tab
+  ("stop at 20% of my window"), or one for while you're away, and kennel stops that tab at its
+  share: esc first, then sleep. Waking it resumes the same session.
+
+On Linux, undo is tested by doing the damage for real in throwaway repositories, with a test
+that replays random edits, deletes and restores and checks nothing is lost, and with kennel
+killed in the middle of a copy and of a restore. The brake is tested against stand-in agents
+that burn tokens on a schedule. How each works and what it leaves out is in the
+[full guide](desktop/README.md).
 
 ## How kennel is different
 
