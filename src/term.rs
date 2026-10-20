@@ -11,6 +11,8 @@ use alacritty_terminal::term::search::{RegexIter, RegexSearch};
 use alacritty_terminal::term::{Config, RenderableContent, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, NamedColor, Processor};
 
+use crate::text::{FirstLine, clean_copy};
+
 pub use alacritty_terminal::term::search::Match;
 pub use alacritty_terminal::vte::ansi::Rgb;
 
@@ -234,6 +236,30 @@ impl Screen {
 
     pub fn selection_text(&self) -> Option<String> {
         self.term.selection_to_string()
+    }
+
+    // The selection as copy and the primary selection take it: see
+    // text::clean_copy. `dedent` is for a program whose layout indents what
+    // it prints (claude). A plain selection that began after the first
+    // column cut its first line; a block selection cuts every line at the
+    // same column, and a line selection none, so theirs count as whole.
+    pub fn copy_text(&self, dedent: bool) -> Option<String> {
+        let text = self.selection_text()?;
+        let selection = self.term.selection.as_ref()?;
+        let mut first = FirstLine::default();
+        if !matches!(selection.ty, SelectionType::Block | SelectionType::Lines)
+            && let Some(range) = selection.to_range(&self.term)
+        {
+            let row = &self.term.grid()[range.start.line];
+            let spaces = (0..self.term.columns())
+                .take_while(|&x| row[Column(x)].c == ' ')
+                .count();
+            first = FirstLine {
+                column: range.start.column.0,
+                indent: (spaces > 0 && spaces < self.term.columns()).then_some(spaces),
+            };
+        }
+        Some(clean_copy(&text, dedent, first))
     }
 
     pub fn last_lines(&self, n: usize) -> Vec<String> {
@@ -910,6 +936,44 @@ mod tests {
         assert_eq!(s.selection_text().as_deref(), Some("second\n"));
         s.clear_selection();
         assert_eq!(s.selection_text(), None);
+    }
+
+    // alacritty leaves out the spaces at the end of a screen line, but not
+    // the ones a selection ends in when text sits further right (a border,
+    // a right-hand column). kennel's copy drops those too, and in a claude
+    // tab the two columns its layout indents by.
+    #[test]
+    fn copies_drop_padding_and_claudes_indent() {
+        let mut s = Screen::new(30, 4);
+        s.feed(
+            b"\x1b[38;5;246m  def go():\x1b[0m\r\n      return 1             |\r\n",
+            &COLORS,
+        );
+        s.start_selection(SelectionType::Simple, at(0, 0), Side::Left);
+        s.update_selection(at(1, 22), Side::Right);
+        let raw = s.selection_text().unwrap();
+        assert_eq!(raw, "  def go():\n      return 1         ");
+        assert_eq!(
+            s.copy_text(false).as_deref(),
+            Some("  def go():\n      return 1")
+        );
+        assert_eq!(
+            s.copy_text(true).as_deref(),
+            Some("def go():\n    return 1")
+        );
+        // Begun at go, the line under it stays four past def.
+        s.start_selection(SelectionType::Simple, at(0, 6), Side::Left);
+        s.update_selection(at(1, 22), Side::Right);
+        assert_eq!(s.copy_text(true).as_deref(), Some("go():\n    return 1"));
+        // A block from column 2 cuts every line there alike.
+        s.start_selection(SelectionType::Block, at(0, 2), Side::Left);
+        s.update_selection(at(1, 22), Side::Right);
+        assert_eq!(
+            s.copy_text(true).as_deref(),
+            Some("def go():\n    return 1")
+        );
+        s.clear_selection();
+        assert_eq!(s.copy_text(true), None);
     }
 
     fn found(s: &Screen, query: &str) -> Vec<((i32, usize), (i32, usize))> {

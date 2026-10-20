@@ -303,7 +303,7 @@ impl TerminalView {
     // primary selection, which middle click pastes.
     fn end_drag(&mut self, cx: &mut Context<TerminalView>) {
         self.drag = None;
-        if let Some(text) = self.screen.selection_text() {
+        if let Some(text) = self.copy_text() {
             clipboard::write_primary(cx, text);
         }
     }
