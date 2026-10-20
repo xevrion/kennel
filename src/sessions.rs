@@ -82,21 +82,26 @@ pub fn scan_since(roots: &[Roots], since: SystemTime) -> Vec<Session> {
 // folder's sessions in a project folder named after it, so only those
 // project folders are read; every Codex rollout costs a read of its head.
 pub fn near(roots: &[Roots], folders: &[PathBuf]) -> Vec<Session> {
-    let mut names: Vec<(String, bool)> = Vec::new();
+    // Each folder's own name, and for the folder and anything inside it the
+    // start their names share. A folder inside one whose name is cut short
+    // and hashed still starts that way; the folders the sessions say they
+    // ran in sort out the rest.
+    let mut names: Vec<(String, Option<String>)> = Vec::new();
     for folder in folders {
-        // The folder and anything inside it.
-        names.push((project_name(folder), true));
+        let mut stem = dashed(&folder.to_string_lossy());
+        stem.truncate(PROJECT_NAME);
+        names.push((project_name(folder), Some(stem)));
         for up in folder.ancestors().skip(1) {
-            names.push((project_name(up), false));
+            names.push((project_name(up), None));
         }
     }
     let wanted = |name: &str| {
-        names.iter().any(|(n, inside)| {
+        names.iter().any(|(n, stem)| {
             name == n
-                || (*inside
-                    && name
-                        .strip_prefix(n.as_str())
-                        .is_some_and(|r| r.starts_with('-')))
+                || stem.as_ref().is_some_and(|stem| {
+                    name.strip_prefix(stem.as_str())
+                        .is_some_and(|r| r.starts_with('-'))
+                })
         })
     };
     let mut files = Vec::new();
@@ -130,15 +135,57 @@ pub fn near(roots: &[Roots], folders: &[PathBuf]) -> Vec<Session> {
     sessions
 }
 
+// Claude cuts a project folder's name to this many characters, and adds a
+// hash of the whole path after it.
+const PROJECT_NAME: usize = 200;
+
 // The folder Claude keeps a working folder's sessions in, under projects/:
 // the path with every character but a letter or digit made a dash, so
-// /home/me/my.app is -home-me-my-app.
+// /home/me/my.app is -home-me-my-app. A name longer than PROJECT_NAME is cut
+// there and ends in a dash and the path's hash, as Claude Code 2.1 names it.
 pub fn project_name(folder: &Path) -> String {
-    folder
-        .to_string_lossy()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect()
+    let path = folder.to_string_lossy();
+    let mut name = dashed(&path);
+    if name.len() > PROJECT_NAME {
+        name.truncate(PROJECT_NAME);
+        name.push('-');
+        name.push_str(&base36(string_hash(&path).unsigned_abs()));
+    }
+    name
+}
+
+// Counted the way JavaScript counts a string: a character outside the basic
+// plane is two, and makes two dashes.
+fn dashed(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else {
+            out.extend(std::iter::repeat_n('-', c.len_utf16()));
+        }
+    }
+    out
+}
+
+// The 32-bit hash Claude names long folders by: h * 31 + each UTF-16 unit,
+// wrapping.
+fn string_hash(text: &str) -> i32 {
+    text.encode_utf16()
+        .fold(0i32, |h, unit| h.wrapping_mul(31).wrapping_add(i32::from(unit)))
+}
+
+fn base36(mut n: u32) -> String {
+    const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut out = Vec::new();
+    loop {
+        out.push(DIGITS[(n % 36) as usize]);
+        n /= 36;
+        if n == 0 {
+            break;
+        }
+    }
+    out.into_iter().rev().map(char::from).collect()
 }
 
 // The transcripts of the agents a Claude session started (its Task tool,
@@ -822,6 +869,45 @@ mod tests {
             project_name(Path::new("/home/me/my.app")),
             "-home-me-my-app"
         );
+    }
+
+    #[test]
+    fn long_project_folders_are_named_as_claude_names_them() {
+        // Worked out with Claude Code's own function.
+        let long = format!("/home/me/{}app", "a-very-long-folder-name/".repeat(9));
+        let want = format!(
+            "-home-me-{}a-very-long-folder-name-ecvilk",
+            "a-very-long-folder-name-".repeat(7)
+        );
+        assert_eq!(project_name(Path::new(&long)), want);
+        assert_eq!(project_name(Path::new("/tmp/é😀x")), "-tmp----x");
+        assert_eq!(base36(string_hash("/home/me/a").unsigned_abs()), "nlviq3");
+        assert_eq!(base36(0), "0");
+
+        // Sessions in a folder whose name is that long, and in one inside it.
+        let home = tempfile::tempdir().unwrap();
+        let project = home
+            .path()
+            .join("Coding")
+            .join("x".repeat(120))
+            .join("y".repeat(100));
+        let inside = project.join("src");
+        for (cwd, id) in [(&project, "long"), (&inside, "long-inside")] {
+            let line = serde_json::json!({"type": "user", "cwd": cwd, "message": {"content": id}});
+            let dir = home
+                .path()
+                .join(".claude/projects")
+                .join(project_name(cwd));
+            assert!(dir.file_name().unwrap().len() > PROJECT_NAME);
+            write(&dir.join(format!("{id}.jsonl")), &[line.to_string()], 0);
+        }
+        let found = super::near(
+            &[Roots::home(home.path())],
+            std::slice::from_ref(&project),
+        );
+        let mut ids: Vec<&str> = found.iter().map(|s| s.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, ["long", "long-inside"]);
     }
 
     #[test]
