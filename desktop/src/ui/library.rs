@@ -1664,7 +1664,7 @@ impl Workspace {
             .children(state);
         let known = self.shelf.get(s).cloned();
         let said = match known {
-            Some(Known::Read(facts)) => self.facts_blocks(s, &facts, now, t),
+            Some(Known::Read(facts)) => self.facts_blocks(s, &facts, now, t, cx),
             Some(Known::Unreadable) => vec![
                 note(
                     "Couldn't read this session's transcript. It may have moved or been cleaned up",
@@ -1712,13 +1712,15 @@ impl Workspace {
     }
 
     // When it ran, what you asked first, how it ended, the files it changed
-    // and the commands it ran.
+    // (a click on one that is still there shows who wrote its lines) and the
+    // commands it ran.
     fn facts_blocks(
         &self,
         s: &Session,
         facts: &Facts,
         now: SystemTime,
         t: &Tokens,
+        cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
         let home = &self.kennel.home;
         let mut blocks = Vec::new();
@@ -1808,9 +1810,26 @@ impl Workspace {
         if facts.files.is_empty() {
             blocks.push(note("None", t).into_any_element());
         }
-        for file in facts.files.iter().take(FILES_SHOWN) {
+        for (n, file) in facts.files.iter().take(FILES_SHOWN).enumerate() {
+            let row = counted(&short_file(&file.what, &s.cwd, home), file.times, t);
+            let path = s.cwd.join(&file.what);
+            if !path.is_file() {
+                blocks.push(row.into_any_element());
+                continue;
+            }
+            let hover = t.hover;
             blocks.push(
-                counted(&short_file(&file.what, &s.cwd, home), file.times, t).into_any_element(),
+                row.id(("library-file", n))
+                    .px(px(S4))
+                    .mx(px(-S4))
+                    .rounded(px(R_SM))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .tooltip(action_tooltip("Who wrote it, line by line", "who-wrote"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.show_who(path.clone(), None, window, cx)
+                    }))
+                    .into_any_element(),
             );
         }
         if let Some(more) = facts
