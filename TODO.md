@@ -156,7 +156,8 @@ checked 2026-10-20)
 **Looks like kennel**
 - [x] The brand in the desktop app: its fonts and colours (site/BRAND.md), with the
       app's own themes kept as a choice (79f623e: the "kennel" theme, Funnel Sans).
-- [ ] A full black dark theme ("dark with full black", asked on 2026-10-19): true
+- [x] A full black dark theme ("dark with full black", asked on 2026-10-19; e19983d,
+      "kennel black", right after kennel in the gallery): true
       #000 behind everything, for OLED screens, in the brand's colours.
 - [ ] A new hero screenshot and a short demo video of the restart, for the README and
       the posts.
@@ -371,8 +372,8 @@ Small things that make a new user's first day better.
 - [x] **Every agent you have, found for you** (landed 2026-10-19, 30 presets): the new tab
       dialog lists every agent CLI kennel knows that is on your PATH (Linux,
       macOS and Windows alike), with no setup and no adding presets in
-      settings first (the run choice is still a plain grid, see "A new tab
-      dialog that holds 20 agents"). Each row says honestly
+      settings first (one row of four and "More agents" since 0bd24e6). Each
+      row says honestly
       what waking does: "resumes the exact session" for claude and codex,
       "continues the latest" or "starts fresh" for the rest. More presets
       too, each command and resume flag checked against the CLI's own docs.
@@ -395,12 +396,15 @@ Small things that make a new user's first day better.
       sideloaded conpty.dll and OpenConsole.exe (microsoft/terminal, MIT)
       beside the exe, which portable-pty prefers. Check first whether the
       tab's dot changes on Windows.
-- [ ] **Claude Code without flicker or scroll jumps** (M, check first): Claude Code
+- [x] **Claude Code without flicker or scroll jumps** (checked 2026-10-20, 7afd8d6): Claude Code
       scrolling to the top of history while it writes, and flickering, happen in the
-      terminal, which kennel draws. Check whether kennel's terminal shows them (synchronized output, mode 2026;
-      keeping the view where you scrolled while output arrives) and fix what does.
-      If kennel has neither, say so in the README.
-- [ ] **Clean copy** (S): text copied from a claude tab without the indentation and
+      terminal, which kennel draws.
+      Synchronized output (mode 2026) was already there; a view scrolled back now
+      keeps its place when a redraw clears the scrollback (it went to the bottom,
+      never the top). desktop/README.md says what is and isn't fixed. Left: a
+      redraw that isn't synchronized can still show a part-drawn frame; check
+      on the real screen with a real claude whether its redraws are synchronized.
+- [x] **Clean copy** (S, c059e21): text copied from a claude tab without the indentation and
       trailing spaces claude's layout adds.
 - [ ] **Notifications that say which tab** (S): A notification names the tab,
       folder and how long it has waited, not just 'waiting for input'.
@@ -412,7 +416,7 @@ Small things that make a new user's first day better.
       notification at 80%; a click opens the full popover. "Plan usage" in
       the tray menu and the command list too. The brake headline lives here
       later.
-- [ ] **A new tab dialog that holds 20 agents** (S, first after the reset):
+- [x] **A new tab dialog that holds 20 agents** (S, 0bd24e6, `alt+m` opens the list):
       the run choice is a grid of tall tiles, 4 a row, with no scroll or cap,
       so 20 found CLIs make 6 rows and push the dialog off a laptop screen.
       One row of 4 tiles (claude, codex, shell, your last used agent), then

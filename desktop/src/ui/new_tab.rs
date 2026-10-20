@@ -15,8 +15,8 @@ use kennel::provider::Provider;
 use kennel::sessions::Session;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, bare_input, hint, icon, icon_button, input_frame, key_button, keycap,
-    keycap_disabled, popover_surface, section_label, switch, tooltip,
+    Kind, TOOLTIP_DELAY, bare_input, divider, hint, icon, icon_button, input_frame, key_button,
+    keycap, keycap_disabled, popover_surface, section_label, switch, tooltip,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::marks;
@@ -26,6 +26,7 @@ use super::style::{
 };
 use super::theme::{self, Elevation, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
+use crate::actions::MoreAgents;
 use crate::app::Kennel;
 use crate::keys;
 use crate::procs;
@@ -34,11 +35,17 @@ use crate::procs;
 const MATCH_ROWS: usize = 6;
 const RECENT: usize = 5;
 
-// Programs per row in the run choice; more wrap onto the next row. Four
-// keeps a name like "opencode" whole beside its mark.
+// The run choice is one row of four: claude, codex, a shell and one other
+// agent, so the dialog keeps its height however many agents are installed.
+// The rest are in "More agents". Four keeps a name like "opencode" whole
+// beside its mark.
 const PROGRAM_COLUMNS: usize = 4;
 // The run choice's thumbs, taller than a segmented control's to hold a mark.
 const H_PROGRAM: f32 = 32.;
+// Rows the "More agents" list shows at once, like the folder list, and the
+// height of the row that opens it.
+const MORE_ROWS: usize = 6;
+const H_MORE: f32 = 28.;
 
 pub struct NewTab {
     pub input: Entity<InputState>,
@@ -76,6 +83,20 @@ pub struct NewTab {
     making: bool,
     // What a new claude or codex session starts on (alt+t), if anything.
     pub task: Entity<InputState>,
+    // The agent in the run choice's fourth tile: the one picked last, from
+    // "More agents" or the last tab opened with one.
+    pub fourth: Option<String>,
+    // The "More agents" list while it is open.
+    more: Option<More>,
+}
+
+// The agents past the run choice's row: a filter field, which has the keys
+// while the list is open, and the highlighted row.
+struct More {
+    query: Entity<InputState>,
+    selected: usize,
+    // The filter the highlight was moved for; a new one starts at the top.
+    seen: String,
 }
 
 // The folder list under the field: subfolders tab completed, or the recent
@@ -155,6 +176,125 @@ impl NewTab {
             refused: None,
             making: false,
             task: super::task::input(window, cx),
+            fourth: None,
+            more: None,
+        }
+    }
+
+    // What the tab will run. An agent takes the fourth tile.
+    pub fn choose(&mut self, program: Program) {
+        if let Program::Agent(name) = &program {
+            self.fourth = Some(name.clone());
+        }
+        self.program = program;
+    }
+
+    pub fn top_row(&self, offered: &[Agent]) -> Vec<Program> {
+        top_row(self.fourth.as_deref(), offered)
+    }
+
+    fn others<'a>(&self, offered: &'a [Agent]) -> Vec<&'a Agent> {
+        others(self.fourth.as_deref(), offered)
+    }
+
+    // The others that the filter leaves.
+    fn matching<'a>(&self, offered: &'a [Agent], cx: &App) -> Vec<&'a Agent> {
+        let query = self
+            .more
+            .as_ref()
+            .map(|more| more.query.read(cx).value().to_string())
+            .unwrap_or_default();
+        self.others(offered)
+            .into_iter()
+            .filter(|a| matches_filter(a, &query))
+            .collect()
+    }
+
+    // Whether "More agents" is open: while its filter has the keys. A click
+    // anywhere that takes them, or esc, closes it.
+    fn more_open(&self, window: &Window, cx: &App) -> bool {
+        self.more
+            .as_ref()
+            .is_some_and(|more| more.query.focus_handle(cx).is_focused(window))
+    }
+
+    // "More agents" opens with its filter taking the keys, and the folder
+    // list closes: one list at a time. Pressed again, it closes.
+    pub fn toggle_more(&mut self, window: &mut Window, cx: &mut App) {
+        if self.close_more(window, cx) {
+            return;
+        }
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Filter agents"));
+        query.update(cx, |input, cx| input.focus(window, cx));
+        self.listed = None;
+        self.more = Some(More {
+            query,
+            selected: 0,
+            seen: String::new(),
+        });
+    }
+
+    // Closes "More agents" and gives the keys back to the folder field.
+    // Returns whether it was open.
+    pub fn close_more(&mut self, window: &mut Window, cx: &mut App) -> bool {
+        let open = self.more_open(window, cx);
+        if self.more.take().is_some() && open {
+            let focus = self.input.focus_handle(cx);
+            window.focus(&focus, cx);
+        }
+        open
+    }
+
+    // Enter in "More agents": the highlighted agent becomes the fourth tile
+    // and what the tab runs. Returns whether the list was open.
+    pub fn take_more(&mut self, offered: &[Agent], window: &mut Window, cx: &mut App) -> bool {
+        if !self.more_open(window, cx) {
+            return false;
+        }
+        self.refilter_more(cx);
+        let selected = self.more.as_ref().map_or(0, |more| more.selected);
+        let picked = self
+            .matching(offered, cx)
+            .get(selected)
+            .map(|a| Program::Agent(a.name.clone()))
+            .filter(|program| !self.missing.contains(program));
+        if let Some(program) = picked {
+            self.choose(program);
+        }
+        self.close_more(window, cx)
+    }
+
+    // The keys that pick tabs one to four (ctrl+1 to ctrl+4) pick the run
+    // choice's tiles; the agents in "More agents" have no number.
+    pub fn pick_tile(
+        &mut self,
+        index: usize,
+        offered: &[Agent],
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(program) = self.top_row(offered).into_iter().nth(index) else {
+            return;
+        };
+        if !self.missing.contains(&program) {
+            self.choose(program);
+            self.close_more(window, cx);
+        }
+    }
+
+    // The filter of "More agents", while it is open, for the demo steps.
+    pub fn more_query(&self) -> Option<Entity<InputState>> {
+        self.more.as_ref().map(|more| more.query.clone())
+    }
+
+    // A new filter puts the highlight back on the first row it leaves.
+    fn refilter_more(&mut self, cx: &App) {
+        if let Some(more) = &mut self.more {
+            let text = more.query.read(cx).value().to_string();
+            if text != more.seen {
+                more.seen = text;
+                more.selected = 0;
+            }
         }
     }
 
@@ -243,9 +383,9 @@ impl NewTab {
             .map(|(_, message)| message.as_str())
     }
 
-    // What the run choice offers: your agents, then the presets found on
+    // The agents the dialog offers: your agents, then the presets found on
     // PATH that you haven't added.
-    fn offered(&self, agents: &[Agent]) -> Vec<Agent> {
+    pub fn offered(&self, agents: &[Agent]) -> Vec<Agent> {
         agents.iter().chain(&self.found).cloned().collect()
     }
 
@@ -258,20 +398,30 @@ impl NewTab {
         self.found.iter().find(|a| &a.name == name)
     }
 
-    // Up and down move through the folder list while it is open, and through
-    // the programs otherwise, past the ones that aren't installed.
+    // Up and down move through the folder list or "More agents" while one
+    // is open, and through the run choice's row otherwise, past the ones
+    // that aren't installed.
     pub fn step(&mut self, step: isize, agents: &[Agent], cx: &App) {
         if let Some(count) = self.listed(cx).map(|l| l.names.len()) {
             self.selected = (self.selected as isize + step).clamp(0, count as isize - 1) as usize;
             return;
         }
-        let all = Program::all(&self.offered(agents));
+        let offered = self.offered(agents);
+        if self.more.is_some() {
+            self.refilter_more(cx);
+            let last = self.matching(&offered, cx).len().saturating_sub(1) as isize;
+            if let Some(more) = &mut self.more {
+                more.selected = (more.selected as isize + step).clamp(0, last) as usize;
+            }
+            return;
+        }
+        let all = self.top_row(&offered);
         let n = all.len() as isize;
         let mut at = all.iter().position(|p| *p == self.program).unwrap_or(0) as isize;
         for _ in 0..n {
             at = (at + step.signum()).rem_euclid(n);
             if !self.missing.contains(&all[at as usize]) {
-                self.program = all[at as usize].clone();
+                self.choose(all[at as usize].clone());
                 return;
             }
         }
@@ -281,7 +431,11 @@ impl NewTab {
     // lists them, the next takes the highlighted one. On the text the dialog
     // opened with, the first tab lists recent folders instead.
     pub fn complete(&mut self, home: &Path, window: &mut Window, cx: &mut App) {
-        if self.leave_branch(window, cx) || self.leave_task(window, cx) {
+        // Tab in "More agents" goes back to the folder field.
+        if self.close_more(window, cx)
+            || self.leave_branch(window, cx)
+            || self.leave_task(window, cx)
+        {
             return;
         }
         if self.listed(cx).is_some() {
@@ -384,6 +538,36 @@ impl NewTab {
     }
 }
 
+// The fourth tile's agent: the one picked last while it is still on offer,
+// else the first one there is.
+fn fourth_agent<'a>(picked: Option<&str>, offered: &'a [Agent]) -> Option<&'a Agent> {
+    picked
+        .and_then(|name| agents::find(offered, name))
+        .or_else(|| offered.first())
+}
+
+// The run choice's row: the built-ins, and one agent if there is any. It
+// never holds more, however many agents are on offer.
+fn top_row(picked: Option<&str>, offered: &[Agent]) -> Vec<Program> {
+    let fourth = fourth_agent(picked, offered).map(|a| Program::Agent(a.name.clone()));
+    Program::all(&[]).into_iter().chain(fourth).collect()
+}
+
+// The agents in "More agents": every one on offer but the fourth tile's.
+fn others<'a>(picked: Option<&str>, offered: &'a [Agent]) -> Vec<&'a Agent> {
+    let fourth = fourth_agent(picked, offered).map(|a| a.name.as_str());
+    offered
+        .iter()
+        .filter(|a| Some(a.name.as_str()) != fourth)
+        .collect()
+}
+
+// Whether an agent's name or command has the filter in it, without case.
+fn matches_filter(agent: &Agent, filter: &str) -> bool {
+    let filter = filter.trim().to_lowercase();
+    agent.name.to_lowercase().contains(&filter) || agent.command.to_lowercase().contains(&filter)
+}
+
 // A path's last folder is the part being typed, so a long one scrolls to
 // its end. The input clamps the offset to the text.
 fn show_end(input: &mut InputState, cx: &mut Context<InputState>) {
@@ -481,6 +665,13 @@ impl Workspace {
             self.overlay = Some(Overlay::NewTab(dialog));
             return;
         }
+        // Enter in "More agents" picks the agent and leaves the dialog open.
+        let offered = dialog.offered(&self.kennel.agents);
+        if dialog.take_more(&offered, window, cx) {
+            self.overlay = Some(Overlay::NewTab(dialog));
+            cx.notify();
+            return;
+        }
         // Enter with the list open opens the highlighted folder: a recent
         // one, or the subfolder, which take() leaves as a whole path.
         if dialog.listed(cx).is_some() {
@@ -495,6 +686,7 @@ impl Workspace {
             } else {
                 self.next_task = dialog.task_text(cx);
                 self.adopt_preset(&dialog);
+                self.remember_agent(&dialog);
                 self.create(path, dialog.program.clone(), window, cx);
                 self.leave(Overlay::NewTab(dialog), cx);
             }
@@ -583,6 +775,7 @@ impl Workspace {
                 if let Some(Overlay::NewTab(dialog)) = self.overlay.take() {
                     self.next_task = dialog.task_text(cx);
                     self.adopt_preset(&dialog);
+                    self.remember_agent(&dialog);
                     self.create(start, dialog.program.clone(), window, cx);
                     self.leave(Overlay::NewTab(dialog), cx);
                 }
@@ -671,6 +864,17 @@ impl Workspace {
             && let Err(err) = self.kennel.add_agent(preset)
         {
             eprintln!("kennel-desktop: could not add the agent: {err}");
+        }
+    }
+
+    // The agent a tab is opening with takes the fourth tile the next time
+    // the dialog opens, after a restart too.
+    fn remember_agent(&mut self, dialog: &NewTab) {
+        if let Program::Agent(name) = &dialog.program
+            && self.prefs.last_agent.as_ref() != Some(name)
+        {
+            self.prefs.last_agent = Some(name.clone());
+            self.save_prefs();
         }
     }
 
@@ -799,6 +1003,11 @@ impl Workspace {
         if recent.is_some() {
             dialog.recent = recent;
         }
+        // Something else took the keys: "More agents" has closed.
+        if dialog.more.is_some() && !dialog.more_open(window, cx) {
+            dialog.more = None;
+        }
+        dialog.refilter_more(cx);
         let knob = self.fx.knob("worktree", dialog.worktree, calm);
         let Some(Overlay::NewTab(dialog)) = &self.overlay else {
             return Empty.into_any_element();
@@ -848,12 +1057,43 @@ impl Workspace {
             .children(error.map(|message| field_error(message.to_string(), &t)));
         let program = dialog.program.clone();
         let offered = dialog.offered(&self.kennel.agents);
+        // ctrl+1–4 while the four keys go together; keys.json pulling them
+        // apart leaves the tiles to the arrows.
+        let numbers = keys::numbers(dialog.top_row(&offered).len());
+        let run_hints = div()
+            .flex()
+            .items_center()
+            .gap(px(S16))
+            .children(match numbers.as_slice() {
+                [keys] => Some(hint(keys, "Pick", &t)),
+                _ => None,
+            })
+            .child(hint("up+down", "Switch", &t));
+        let more = dialog
+            .more
+            .as_ref()
+            .map(|more| dialog.render_more(more, &offered, &t, cx));
         let run = div()
             .flex()
             .flex_col()
             .mt(px(S16))
-            .child(label_row("Run", hint("up+down", "Switch", &t), &t))
-            .child(self.programs(&program, &dialog.missing, &offered, &t, cx))
+            .child(label_row("Run", run_hints, &t))
+            .child(self.programs(dialog, &offered, &t, cx))
+            .child(
+                div()
+                    .relative()
+                    .child(more_button(dialog, &offered, &t, cx))
+                    .children(more.map(|list| {
+                        deferred(
+                            div()
+                                .absolute()
+                                .top(px(H_MORE + S4))
+                                .left_0()
+                                .right_0()
+                                .child(list),
+                        )
+                    })),
+            )
             .child(wake_note(&program, &offered, &t));
         let task = super::task::section(dialog, &t, window, cx);
         let worktree = worktree_section(dialog, knob, &home, &t, window, cx);
@@ -878,26 +1118,41 @@ impl Workspace {
             .child(worktree)
             .child(footer)
             .on_action(cx.listener(Self::focus_task))
+            .on_action(cx.listener(Self::more_agents))
             .into_any_element()
     }
 
-    // The built-ins and your agents, in rows of equal cells.
+    // alt+m in the new tab dialog.
+    pub(super) fn more_agents(
+        &mut self,
+        _: &MoreAgents,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(Overlay::NewTab(dialog)) = &mut self.overlay
+            && !dialog.offered(&self.kennel.agents).is_empty()
+        {
+            dialog.toggle_more(window, cx);
+            cx.notify();
+        }
+    }
+
+    // The run choice's row: the built-ins and one agent, in equal cells.
     fn programs(
         &self,
-        chosen: &Program,
-        missing: &[Program],
+        dialog: &NewTab,
         agents: &[Agent],
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
-        let all = Program::all(agents);
+        let all = dialog.top_row(agents);
         let columns = all.len().min(PROGRAM_COLUMNS) as u16;
         let cells: Vec<Stateful<Div>> = all
             .iter()
             .enumerate()
             .map(|(i, program)| {
-                let there = !missing.contains(program);
-                program_thumb(i, program, program == chosen, there, agents, t, cx)
+                let there = !dialog.missing.contains(program);
+                program_thumb(i, program, *program == dialog.program, there, agents, t, cx)
             })
             .collect();
         div()
@@ -991,12 +1246,222 @@ fn program_thumb(
                 .active(move |s| s.bg(pressed))
         })
         .when(there, |el| {
-            el.on_click(cx.listener(move |this, _, _, cx| {
+            el.on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                    dialog.program = program.clone();
+                    dialog.choose(program.clone());
+                    dialog.close_more(window, cx);
                     cx.notify();
                 }
             }))
+        })
+}
+
+// "More agents (12)" under the run choice, a quiet row like a menu's, with
+// its key. Without other agents it stays, disabled, so the dialog keeps its
+// height.
+fn more_button(
+    dialog: &NewTab,
+    offered: &[Agent],
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    let count = dialog.others(offered).len();
+    let usable = count > 0;
+    let open = dialog.more.is_some();
+    let color = if usable {
+        t.text_secondary
+    } else {
+        t.text_disabled
+    };
+    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
+    let chevron = if open {
+        IconName::ChevronUp
+    } else {
+        IconName::ChevronDown
+    };
+    let key = keys::first("more-agents");
+    div()
+        .id("more-agents")
+        .flex()
+        .items_center()
+        .gap(px(S6))
+        .mt(px(S4))
+        .h(px(H_MORE))
+        .px(px(S8))
+        .rounded(px(R_SM))
+        .typ(Type::Body)
+        .text_color(color)
+        .when(open, |el| el.bg(t.selected).text_color(t.text_primary))
+        .child(icon(chevron.path(), 14., color))
+        .child(div().flex_1().child(format!("More agents ({count})")))
+        .children(key.map(|key| {
+            if usable {
+                keycap(&key, t)
+            } else {
+                keycap_disabled(&key, t)
+            }
+        }))
+        .when(!usable, |el| {
+            el.tooltip(tooltip("No other agent CLI is on your PATH", None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+        })
+        .when(usable, |el| {
+            el.cursor_pointer()
+                .hover(move |s| s.bg(hover).text_color(lit))
+                .active(move |s| s.bg(pressed))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                        dialog.toggle_more(window, cx);
+                        cx.notify();
+                    }
+                }))
+        })
+}
+
+impl NewTab {
+    // The list under "More agents": its filter, then the agents it leaves,
+    // each with its mark and what waking its tab does. Floats like the
+    // folder list, so the dialog keeps its height.
+    fn render_more(
+        &self,
+        more: &More,
+        offered: &[Agent],
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
+        let matching = self.matching(offered, cx);
+        let first = more.selected.saturating_sub(MORE_ROWS - 1);
+        let rest = matching.len().saturating_sub(first + MORE_ROWS);
+        let rows = matching
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(MORE_ROWS)
+            .map(|(i, agent)| {
+                let program = Program::Agent(agent.name.clone());
+                let there = !self.missing.contains(&program);
+                more_row(i, agent, i == more.selected, there, offered, t, cx)
+            });
+        let filter = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S8))
+            .h(px(H_INPUT))
+            .px(px(S6))
+            .child(icon(IconName::Search.path(), 14., t.text_muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(bare_input(&more.query, 13., 30.)),
+            );
+        let empty = matching.is_empty().then(|| {
+            div()
+                .flex()
+                .items_center()
+                .h(px(H_MENU_ITEM))
+                .px(px(S6))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child("No agent has that name")
+        });
+        popover_surface(t)
+            .w_full()
+            .occlude()
+            .child(filter)
+            .child(divider(false, t).mb(px(S4)))
+            .children(empty)
+            .children(rows)
+            .when(rest > 0, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(S6))
+                        .h(px(24.))
+                        .px(px(S6))
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child(icon(IconName::ChevronDown.path(), 12., t.text_muted))
+                        .child(format!("{rest} more")),
+                )
+            })
+    }
+}
+
+// One agent in "More agents": its mark and name, and on the right what
+// waking its tab does. The pointer moves the highlight, as in the folder
+// list; a click picks it.
+fn more_row(
+    index: usize,
+    agent: &Agent,
+    selected: bool,
+    there: bool,
+    offered: &[Agent],
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    let program = Program::Agent(agent.name.clone());
+    let color = match (there, selected) {
+        (false, _) => t.text_disabled,
+        (true, true) => t.text_primary,
+        (true, false) => t.text_secondary,
+    };
+    let note = if !there {
+        "Isn't installed"
+    } else if agent.resume.is_some() {
+        "Continues its latest session"
+    } else {
+        "Starts fresh each time"
+    };
+    let pressed = t.selected_hover;
+    div()
+        .id(("more-row", index))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S8))
+        .h(px(H_MENU_ITEM))
+        .px(px(S6))
+        .rounded(px(R_SM))
+        .typ(Type::Body)
+        .text_color(color)
+        .when(selected, |el| el.bg(t.selected))
+        .child(marks::program(&program, offered, color))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(agent.name.clone()),
+        )
+        .child(
+            div()
+                .flex_none()
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(note),
+        )
+        .on_mouse_move(cx.listener(move |this, _, _, cx| {
+            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay
+                && let Some(more) = &mut dialog.more
+                && more.selected != index
+            {
+                more.selected = index;
+                cx.notify();
+            }
+        }))
+        .when(there, |el| {
+            el.cursor_pointer()
+                .active(move |s| s.bg(pressed))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                        dialog.choose(program.clone());
+                        dialog.close_more(window, cx);
+                        cx.notify();
+                    }
+                }))
         })
 }
 
@@ -1139,4 +1604,79 @@ fn worktree_section(
                     .child(note),
             ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{matches_filter, others, top_row};
+    use kennel::agents::{self, Agent, Program};
+    use kennel::provider::Provider;
+
+    // Every preset kennel knows, as if all were on PATH, and one more of
+    // your own: more agents than the dialog ever had room for.
+    fn thirty_one() -> Vec<Agent> {
+        let mut offered = agents::presets();
+        offered.push(Agent {
+            name: "mine".into(),
+            command: "my-cli --fast".into(),
+            resume: None,
+            mark: None,
+        });
+        offered
+    }
+
+    fn names(row: &[Program]) -> Vec<&str> {
+        row.iter().map(Program::label).collect()
+    }
+
+    #[test]
+    fn the_row_holds_four_however_many_agents_there_are() {
+        let offered = thirty_one();
+        assert!(offered.len() >= 30);
+        let row = top_row(None, &offered);
+        assert_eq!(names(&row), ["claude", "codex", "shell", "opencode"]);
+        assert_eq!(others(None, &offered).len(), offered.len() - 1);
+        // The agent picked last takes the fourth tile and leaves the list.
+        let row = top_row(Some("aider"), &offered);
+        assert_eq!(row[3], Program::Agent("aider".into()));
+        let rest = others(Some("aider"), &offered);
+        assert!(rest.iter().all(|a| a.name != "aider"));
+        assert!(rest.iter().any(|a| a.name == "opencode"));
+        assert_eq!(rest.len(), offered.len() - 1);
+    }
+
+    #[test]
+    fn a_gone_agent_gives_the_fourth_tile_to_the_first_there_is() {
+        let offered = thirty_one();
+        assert_eq!(top_row(Some("removed"), &offered)[3].label(), "opencode");
+        // With no agents at all the row is the three built-ins, and there
+        // is nothing more.
+        let row = top_row(Some("aider"), &[]);
+        assert_eq!(
+            row,
+            Provider::ALL.map(Program::Builtin).to_vec(),
+            "{:?}",
+            names(&row)
+        );
+        assert!(others(Some("aider"), &[]).is_empty());
+    }
+
+    #[test]
+    fn the_filter_finds_names_and_commands_without_case() {
+        let offered = thirty_one();
+        let found = |filter: &str| -> Vec<String> {
+            offered
+                .iter()
+                .filter(|a| matches_filter(a, filter))
+                .map(|a| a.name.clone())
+                .collect()
+        };
+        assert_eq!(found("GEM"), ["gemini"]);
+        // cursor's command is `agent`; rovodev's is `acli rovodev run`.
+        assert!(found("agent").contains(&"cursor".to_string()));
+        assert_eq!(found(" acli "), ["rovodev"]);
+        assert_eq!(found("FAST"), ["mine"]);
+        assert_eq!(found("").len(), offered.len());
+        assert!(found("nothing-has-this").is_empty());
+    }
 }

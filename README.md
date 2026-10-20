@@ -166,7 +166,7 @@ in `~/.local/state/kennel` either way.
 - Click `src/main.rs:42` in an agent's output to open your editor at that line. Hover an image
   path, or Claude's `[Image #1]`, to see it, without opening a photo viewer.
 - A sleeping tab shows the last screen it had, so you know what each agent was doing.
-- Find in scrollback, clickable links, color emoji, font zoom, and 32 themes with a live
+- Find in scrollback, clickable links, color emoji, font zoom, and 33 themes with a live
   gallery.
 - Drop files on a tab to paste their paths, quoted for a shell.
 - `kennel-desktop open ~/Coding/api --codex` adds a tab from any terminal.

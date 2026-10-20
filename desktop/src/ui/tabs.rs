@@ -48,9 +48,13 @@ impl Workspace {
         let spawned = TerminalView::spawn(&launch, self.kennel.grid, colors, font, cx);
         let links = self.link_context(index, &launch.cwd);
         let tab = &mut self.kennel.tabs[index];
+        let claude = tab.spec.provider == Provider::Claude && tab.spec.agent.is_none();
         match spawned {
             Ok(view) => {
-                view.update(cx, |view, _| view.set_links(links));
+                view.update(cx, |view, _| {
+                    view.set_links(links);
+                    view.set_indents(claude);
+                });
                 let id = tab.id;
                 // Not tied to the window: a tab goes on with it closed, and
                 // its news must still arrive.

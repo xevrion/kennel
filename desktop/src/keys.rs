@@ -19,11 +19,11 @@ use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, Unbind};
 
 use crate::actions::{
     ByDay, CARD, CONTEXT, CloseTab, CloseWindow, ENV, FocusTask, Help, HideSleeping,
-    InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoveTabDown, MoveTabUp,
-    NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab, OpenLibrary, OpenSession,
-    PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings,
-    ShowInbox, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder, ToggleSidebar, ToggleWorktree,
-    WakeTab, ZoomIn, ZoomOut, ZoomReset,
+    InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown,
+    MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab, OpenLibrary,
+    OpenSession, PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab,
+    SelectTab, Settings, ShowInbox, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder,
+    ToggleSidebar, ToggleWorktree, WakeTab, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::{self, System};
@@ -310,6 +310,11 @@ pub const ENTRIES: &[Entry] = &[
         name: "New tab dialog: the task field",
         binds: &[(NEW_TAB, &FocusTask)],
     },
+    Entry {
+        id: "more-agents",
+        name: "New tab dialog: more agents",
+        binds: &[(NEW_TAB, &MoreAgents)],
+    },
     // In the folder environment dialog, where enter makes a new line.
     Entry {
         id: "env-save",
@@ -411,10 +416,11 @@ const LINUX: Table = &[
     ("quit", &["alt+q", "ctrl+shift+q"]),
     // The compositor closes windows.
     ("close-window", &[]),
-    // No terminal has focus in the new tab dialog, so alt+b and alt+t are
-    // free there.
+    // No terminal has focus in the new tab dialog, so alt+b, alt+t and
+    // alt+m are free there.
     ("toggle-worktree", &["alt+b"]),
     ("focus-task", &["alt+t"]),
+    ("more-agents", &["alt+m"]),
     ("env-save", &["ctrl+s"]),
     // In the library no terminal has focus: d for day, f for folder, c for
     // claude or codex.
@@ -505,6 +511,7 @@ const WINDOWS: Table = &[
     ("close-window", &[]),
     ("toggle-worktree", &["ctrl+b"]),
     ("focus-task", &["ctrl+t"]),
+    ("more-agents", &["ctrl+m"]),
     ("env-save", &["ctrl+s"]),
     ("library-days", &["ctrl+d"]),
     ("library-folder", &["ctrl+shift+f"]),
@@ -571,6 +578,8 @@ const MAC: Table = &[
     ("toggle-worktree", &["shift+cmd+b"]),
     // cmd+t would open another new tab dialog.
     ("focus-task", &["alt+cmd+t"]),
+    // cmd+m minimizes the window.
+    ("more-agents", &["shift+cmd+m"]),
     ("env-save", &["cmd+s"]),
     // Option types characters into the library's search field, and cmd+a
     // selects all in it. cmd+f is find everywhere else on a Mac, so
@@ -1103,7 +1112,15 @@ pub fn key(id: &str) -> String {
 // The keys that jump to tabs one to nine: ctrl+1–9 while they go together,
 // as they do unless keys.json pulls them apart.
 pub fn tab_numbers() -> Vec<String> {
-    let mains: Vec<Option<String>> = (1..=9).map(|n| first(&format!("select-tab-{n}"))).collect();
+    numbers(9)
+}
+
+// The same for the first `count` of them: the new tab dialog's tiles take
+// the keys for tabs one to four.
+pub fn numbers(count: usize) -> Vec<String> {
+    let mains: Vec<Option<String>> = (1..=count)
+        .map(|n| first(&format!("select-tab-{n}")))
+        .collect();
     number_ranges(&mains)
 }
 
@@ -1504,6 +1521,7 @@ mod tests {
             "TabList enter kennel::WakeTab",
             "Card alt-r kennel::RetryTab",
             "NewTab alt-b overlay::ToggleWorktree",
+            "NewTab alt-m overlay::MoreAgents",
             "NewTab alt-t overlay::FocusTask",
             "Env ctrl-s overlay::Submit",
             "Terminal ctrl-shift-c terminal::CopySelection",

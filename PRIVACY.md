@@ -23,7 +23,8 @@ Everything kennel stores is in one folder on your machine:
   sleeping tab showed, so you can see what it was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.
 - `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
-  when kennel last ran and the day it last offered to pick up your sessions.
+  when kennel last ran, the day it last offered to pick up your sessions, and the name of the
+  agent you last opened a tab with (for the new tab dialog's row).
 - `agents.json`: agent CLIs you added yourself.
 - A lock file and a socket (a named pipe on Windows) so a second kennel finds the first.
 

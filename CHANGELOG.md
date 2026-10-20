@@ -26,7 +26,9 @@ The first release. Everything below is new.
 - Desktop notifications, a tray icon with the tabs that need you, and quit from anywhere.
 - Every agent CLI you have, found for you: the new tab dialog offers each of the 30 agent CLIs
   kennel knows that is on your PATH, and says what waking its tab does (claude and codex resume
-  the exact session, the others continue their latest in the folder or start fresh).
+  the exact session, the others continue their latest in the folder or start fresh). The dialog
+  stays one size however many you have: claude, codex, a shell and your last agent in one row
+  (`ctrl+1` to `ctrl+4`), and the rest under "More agents" (`alt+m`), a list you type to filter.
 - Claude and Codex plan limits (`alt+l`), and "continue" typed into stopped tabs the minute a
   limit resets.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
@@ -45,7 +47,12 @@ The first release. Everything below is new.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine; `--open` wakes that session
   in a tab so you can ask the agent that wrote it, and `--json` is for editors.
-- 32 themes (kennel's own brand theme first), color emoji, clickable file paths and links, image previews and find in
+- 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
+  sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.
+- Reading back while claude redraws its whole screen keeps your place: when a program clears the
+  scrollback and prints the same lines again, the view goes back to them instead of to the end.
+- Clean copy: text copied from a tab has no spaces at the ends of its lines, and from a claude tab
+  none of the indentation claude's layout adds, while a code block keeps its own.
 - Packages for any distro (`.tar.xz`), Debian and Ubuntu (`.deb`), Fedora and openSUSE
   (`.rpm`), and Arch (AUR).

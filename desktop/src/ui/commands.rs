@@ -87,7 +87,7 @@ impl Workspace {
         if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
             // An agent removed since keeps the settings' choice.
             if !matches!(&program, Program::Agent(name) if self.kennel.agent(name).is_none()) {
-                dialog.program = program;
+                dialog.choose(program);
             }
             dialog.focus_branch(window, cx);
         }
@@ -100,7 +100,10 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         self.reload_agents(cx);
-        dialog.program = self.default_program();
+        // The fourth tile: the settings' agent when they start on one, else
+        // the one the last tab opened with.
+        dialog.fourth = self.prefs.last_agent.clone();
+        dialog.choose(self.default_program());
         self.open_overlay(Overlay::NewTab(Box::new(dialog)), window, cx);
     }
 
@@ -344,6 +347,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        // In the new tab dialog the first four pick what the tab runs.
+        if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+            let offered = dialog.offered(&self.kennel.agents);
+            dialog.pick_tile(action.0, &offered, window, cx);
+            cx.notify();
+            return;
+        }
         // ctrl+9 is the last tab, like in a browser. Tabs folded away in a
         // collapsed folder don't count.
         let index = self.kennel.nth_visible(action.0, action.0 == 8);
@@ -676,9 +686,10 @@ impl Workspace {
         if self.settings_escape(window, cx) || self.library_escape(window, cx) {
             return;
         }
-        // A folder list or a submenu closes before what holds it.
+        // A folder list, "More agents" or a submenu closes before what holds
+        // it.
         let inner = match &mut self.overlay {
-            Some(Overlay::NewTab(dialog)) => dialog.close_list(cx),
+            Some(Overlay::NewTab(dialog)) => dialog.close_more(window, cx) || dialog.close_list(cx),
             Some(Overlay::Menu(menu)) => menu.close_sub(),
             _ => false,
         };

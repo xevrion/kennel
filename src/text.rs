@@ -288,9 +288,137 @@ pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
+// Where a copied selection's first line began on the screen: the column,
+// 0 for a whole line, and how far the screen's line itself is set in by
+// spaces, None when it starts with something else (claude's ⏺).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FirstLine {
+    pub column: usize,
+    pub indent: Option<usize>,
+}
+
+// Text copied from a terminal, as it should land in an editor or a chat:
+// every line without the spaces that only pad it out to the edge of the
+// screen, and with `dedent`, without the indentation every line shares,
+// which an agent's layout adds around what it prints (claude sets its
+// replies and code blocks in by two columns). Only the part all the lines
+// share goes, so a code block's own indentation stays as it was.
+//
+// A first line begun partway counts with the indentation its screen line
+// has, so `go():` picked out of `  def go():` keeps the lines under it
+// where they were relative to it; one whose screen line starts with a
+// mark, like claude's first line of a reply, says nothing about it.
+pub fn clean_copy(text: &str, dedent: bool, first: FirstLine) -> String {
+    let lines: Vec<&str> = text
+        .split('\n')
+        .map(|l| l.trim_end_matches([' ', '\t']))
+        .collect();
+    let spaces = |line: &str| line.len() - line.trim_start_matches(' ').len();
+    let cut = first.column > 0;
+    // Each line's indentation in screen columns, None for a line that
+    // says nothing about it.
+    let indents = lines.iter().enumerate().map(|(i, line)| match i {
+        0 if cut => first.indent,
+        _ if line.is_empty() => None,
+        _ => Some(spaces(line)),
+    });
+    let shared = if dedent {
+        indents.flatten().min().unwrap_or(0)
+    } else {
+        0
+    };
+    lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| {
+            // A first line begun partway has lost the columns before it.
+            let take = match i {
+                0 if cut => shared.saturating_sub(first.column),
+                _ => shared,
+            };
+            &line[spaces(line).min(take)..]
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const WHOLE: FirstLine = FirstLine {
+        column: 0,
+        indent: None,
+    };
+
+    #[test]
+    fn copies_lose_trailing_spaces_on_every_line() {
+        assert_eq!(clean_copy("a  \nb\t \n  c   ", false, WHOLE), "a\nb\n  c");
+        // A selection that ends with a newline keeps it, and blank lines stay.
+        assert_eq!(
+            clean_copy("one   \n   \ntwo\n", false, WHOLE),
+            "one\n\ntwo\n"
+        );
+        assert_eq!(clean_copy("", true, WHOLE), "");
+        // Spaces inside a line are its own.
+        assert_eq!(clean_copy("a    b  ", true, WHOLE), "a    b");
+    }
+
+    #[test]
+    fn a_claude_layout_indent_goes_and_the_code_keeps_its_own() {
+        // A code block claude printed two columns in, padded to the screen's
+        // width, with lines of its own indentation and a blank line.
+        let copied = "  fn main() {          \n      let x = 1;        \n\n      if x > 0 {\n          go();\n      }\n  }      ";
+        assert_eq!(
+            clean_copy(copied, true, WHOLE),
+            "fn main() {\n    let x = 1;\n\n    if x > 0 {\n        go();\n    }\n}"
+        );
+        // Selected from inside the block, only the shared part goes: the
+        // lines keep their indentation relative to each other.
+        let inside = "      let x = 1;\n      if x > 0 {\n          go();\n      }";
+        assert_eq!(
+            clean_copy(inside, true, WHOLE),
+            "let x = 1;\nif x > 0 {\n    go();\n}"
+        );
+        // Without dedent (a shell or codex tab), only the trailing spaces go.
+        assert_eq!(clean_copy(inside, false, WHOLE), inside);
+        // Tabs are a line's own, never counted as the layout's.
+        assert_eq!(clean_copy("\tone\n\ttwo", true, WHOLE), "\tone\n\ttwo");
+    }
+
+    #[test]
+    fn a_first_line_begun_partway_counts_with_its_screen_line() {
+        // From the middle of claude's first reply line ("⏺ Here is"), on
+        // through the lines it set in by two: the mark says nothing.
+        let copied = "Here is the fix:   \n  it checks the token\n  before it reads it   ";
+        let marked = FirstLine {
+            column: 2,
+            indent: None,
+        };
+        assert_eq!(
+            clean_copy(copied, true, marked),
+            "Here is the fix:\nit checks the token\nbefore it reads it"
+        );
+        // `go():` picked out of `  def go():`: the line under it keeps its
+        // four columns past def.
+        let code = FirstLine {
+            column: 6,
+            indent: Some(2),
+        };
+        assert_eq!(
+            clean_copy("go():\n      return 1", true, code),
+            "go():\n    return 1"
+        );
+        // Begun inside its own indentation, at column 1 of four: it loses
+        // only what the shared two leave of what it has.
+        let early = FirstLine {
+            column: 1,
+            indent: Some(4),
+        };
+        assert_eq!(clean_copy("   x\n  y\n    z", true, early), "  x\ny\n  z");
+        // A first line begun partway with nothing under it to measure by.
+        assert_eq!(clean_copy("rest of it  ", true, marked), "rest of it");
+    }
 
     #[test]
     fn calendar_dates_and_day_counts_round_trip() {

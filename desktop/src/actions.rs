@@ -19,8 +19,9 @@ pub const CONFIRM: &str = "Confirm";
 pub const MENU: &str = "Menu";
 // The folder environment dialog, where enter makes a new line.
 pub const ENV: &str = "Env";
-// The new tab dialog, where alt+b turns "in a new worktree" on and off. No
-// terminal has focus while it is open, so the key is free to take.
+// The new tab dialog, where alt+b turns "in a new worktree" on and off and
+// alt+m opens "More agents". No terminal has focus while it is open, so the
+// keys are free to take.
 pub const NEW_TAB: &str = "NewTab";
 // The composer for a tab's next message (ui/composer.rs), where esc closes
 // it and enter queues.
@@ -95,7 +96,8 @@ gpui_kit::actions!(
         Yes,
         No,
         ToggleWorktree,
-        FocusTask
+        FocusTask,
+        MoreAgents
     ]
 );
 

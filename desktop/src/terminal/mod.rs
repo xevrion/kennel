@@ -171,6 +171,9 @@ pub struct TerminalView {
     flush: Option<Task<()>>,
     // How dropped files' paths are typed in, for the program in the tab.
     quoting: Quoting,
+    // Whether the program in the tab sets what it prints in by a few
+    // columns (claude), which a copy leaves out.
+    indents: bool,
     _pump: Task<()>,
 }
 
@@ -256,8 +259,21 @@ impl TerminalView {
             watching_focus: None,
             flush: None,
             quoting: Quoting::Posix,
+            indents: false,
             _pump: pump,
         }
+    }
+
+    // Set for a claude tab: copies leave out the indentation its layout
+    // adds (kennel::text::clean_copy).
+    pub fn set_indents(&mut self, indents: bool) {
+        self.indents = indents;
+    }
+
+    // What a copy takes from the selection: trailing spaces gone from every
+    // line, and in a claude tab its layout's indentation too.
+    fn copy_text(&self) -> Option<String> {
+        self.screen.copy_text(self.indents)
     }
 
     pub fn write(&self, bytes: Vec<u8>) {
@@ -612,7 +628,7 @@ impl TerminalView {
     }
 
     fn copy(&mut self, _: &CopySelection, _: &mut Window, cx: &mut Context<TerminalView>) {
-        if let Some(text) = self.screen.selection_text() {
+        if let Some(text) = self.copy_text() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
     }
