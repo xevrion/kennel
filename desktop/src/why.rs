@@ -9,9 +9,9 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kennel::edits::{Cache, Index, Span};
-use kennel::launch::{self, Roots};
+use kennel::launch;
 use kennel::text::{self, mask_secrets};
-use kennel::{paths, platform};
+use kennel::{folders, paths, platform, state};
 use serde_json::{Value, json};
 
 use crate::doorbell::Resume;
@@ -73,8 +73,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> 
 }
 
 // `src/a.rs:12` or `src/a.rs:12-30`. A colon that is not followed by line
-// numbers is part of the name.
-fn split_lines(text: &str) -> Result<(&str, Option<Lines>), String> {
+// numbers is part of the name. "Who wrote this?" reads a pasted path the
+// same way.
+pub(crate) fn split_lines(text: &str) -> Result<(&str, Option<Lines>), String> {
     let Some((file, range)) = text.rsplit_once(':') else {
         return Ok((text, None));
     };
@@ -116,9 +117,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
         return Outcome::Done(ExitCode::FAILURE);
     }
     let file = platform::canonical(&file);
-    // The accounts kennel's own environment names; a folder's second
-    // account in kennel's settings is not read here.
-    let roots = [Roots::new(&home, &[])];
+    // The account kennel's own environment names, and any second account a
+    // folder in kennel points to, read from its tabs.json without changing
+    // it.
+    let roots = folders::accounts(&state::peek(&state::dir()).folders, &home);
     let cache = Cache::default();
     let index = Index::build(&roots, &file, &cache);
     let origins = match index.origins(&file) {

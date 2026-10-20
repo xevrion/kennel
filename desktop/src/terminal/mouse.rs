@@ -9,7 +9,7 @@ use gpui_kit::{
 use kennel::keys::{self, KeyCode, KeyEvent, KeyModifiers};
 use kennel::term::Mouse;
 
-use super::{TerminalView, input};
+use super::{Target, TerminalEvent, TerminalView, input};
 use crate::platform::{self, clipboard};
 use crate::ui::style::px;
 
@@ -120,6 +120,17 @@ impl TerminalView {
             if was_focused && event.click_count == 1 {
                 self.click_link = Some((target, event.position));
             }
+        }
+        // A right click on a file path is its menu's, wherever the program
+        // would have taken it: target_under finds none while the program
+        // uses the mouse, unless ctrl (cmd) is held.
+        if event.button == MouseButton::Right
+            && let Some((Target::File(place), _)) =
+                self.target_under(event.position, event.modifiers)
+        {
+            self.card = None;
+            cx.emit(TerminalEvent::FileMenu(place, event.position));
+            return;
         }
         if self.reports_mouse(event.modifiers) {
             if let Some(code) = button_code(event.button) {

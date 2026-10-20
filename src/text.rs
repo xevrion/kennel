@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -139,6 +140,34 @@ pub fn parse_iso_ms(text: &str) -> Option<i64> {
         .and_then(|ms| ms.parse::<i64>().ok())
         .unwrap_or(0);
     Some(secs * 1000 + fraction)
+}
+
+// A block you pasted into Claude's prompt is logged inside it between
+// `<pasted_content id="...">` and `</pasted_content id="...">` (or a bare
+// `</pasted_content>`); a prompt shown on a line or two says "[pasted text]"
+// for it. One cut off before its end tag goes to the end.
+pub fn unpasted(text: &str) -> Cow<'_, str> {
+    const OPEN: &str = "<pasted_content";
+    const CLOSE: &str = "</pasted_content";
+    if !text.contains(OPEN) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(OPEN) {
+        out.push_str(&rest[..at]);
+        out.push_str(" [pasted text] ");
+        let after = &rest[at..];
+        rest = match after
+            .find(CLOSE)
+            .and_then(|end| Some(end + after[end..].find('>')? + 1))
+        {
+            Some(end) => &after[end..],
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
 }
 
 // What is printed from a prompt you typed, with anything that looks like a
@@ -418,6 +447,23 @@ mod tests {
         assert_eq!(clean_copy("   x\n  y\n    z", true, early), "  x\ny\n  z");
         // A first line begun partway with nothing under it to measure by.
         assert_eq!(clean_copy("rest of it  ", true, marked), "rest of it");
+    }
+
+    #[test]
+    fn pasted_blocks_read_as_a_short_mark() {
+        let pasted = "fix this\n<pasted_content id=\"1e2d\">\nerror\n</pasted_content>\nplease";
+        assert_eq!(unpasted(pasted), "fix this\n [pasted text] \nplease");
+        let cut = "look <pasted_content id=\"9\">\nlong output that never ends";
+        assert_eq!(unpasted(cut), "look  [pasted text] ");
+        assert!(matches!(unpasted("no tags here"), Cow::Borrowed(_)));
+
+        // As Claude Code logs it: the end tag carries the id too, and the
+        // words after the block are yours.
+        let logged = "fix this\n<pasted_content id=\"32d8\">\nerror\n</pasted_content id=\"32d8\">\n\n\n<pasted_content id=\"32d8\">\nmore\n</pasted_content id=\"32d8\">\nplease";
+        assert_eq!(
+            unpasted(logged),
+            "fix this\n [pasted text] \n\n\n [pasted text] \nplease"
+        );
     }
 
     #[test]

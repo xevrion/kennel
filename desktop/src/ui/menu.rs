@@ -18,6 +18,8 @@ use crate::actions::{MENU, OVERLAY};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::assets;
 use crate::keys;
+use crate::open_file::Place;
+use crate::terminal::Target as ClickTarget;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Item {
@@ -54,6 +56,10 @@ enum Item {
     SleepTabs(usize),
     WakeTabs(usize),
     CloseTabs(usize),
+    // For a file path printed in a tab.
+    OpenFile,
+    WhoWrote,
+    CopyFilePath,
 }
 
 // Past this many folders to move a tab to, they go in a submenu.
@@ -99,6 +105,9 @@ impl Item {
             Item::SleepTabs(n) => format!("Sleep {}", tabs(n)),
             Item::WakeTabs(n) => format!("Wake {}", tabs(n)),
             Item::CloseTabs(n) => format!("Close {}", tabs(n)),
+            Item::OpenFile => "Open".into(),
+            Item::WhoWrote => "Who wrote this?".into(),
+            Item::CopyFilePath => "Copy path".into(),
         }
     }
 
@@ -141,6 +150,9 @@ impl Item {
             Item::AddNote | Item::EditNote => assets::NOTE,
             Item::Pin => assets::PIN,
             Item::Unpin => assets::PIN_OFF,
+            Item::OpenFile => "icons/file.svg",
+            Item::WhoWrote => assets::HISTORY,
+            Item::CopyFilePath => "icons/copy.svg",
         }
     }
 
@@ -323,6 +335,17 @@ enum Target {
     // The selection, in sidebar order.
     Tabs(Vec<u64>),
     Folder(String),
+    // A file path the tab printed, from a right click on it.
+    File(u64, Place),
+}
+
+fn file_entries() -> Vec<Entry> {
+    vec![
+        Some((Item::OpenFile, true)),
+        Some((Item::WhoWrote, true)),
+        None,
+        Some((Item::CopyFilePath, true)),
+    ]
 }
 
 // The menu for one tab or folder, from a right click on its row or the pane
@@ -359,6 +382,10 @@ impl Menu {
 
     pub fn folder(id: String, position: Point<Pixels>) -> Menu {
         Menu::at(Target::Folder(id), position)
+    }
+
+    pub fn file(tab: u64, place: Place, position: Point<Pixels>) -> Menu {
+        Menu::at(Target::File(tab, place), position)
     }
 
     // A selection of one gets that tab's own menu.
@@ -433,6 +460,7 @@ impl Menu {
             Target::Folder(id) => kennel
                 .folder_index(id)
                 .map(|index| folder_entries(kennel, index)),
+            Target::File(..) => Some(file_entries()),
         }
         .unwrap_or_default()
     }
@@ -445,7 +473,7 @@ impl Menu {
                 None => return Vec::new(),
             },
             Target::Tabs(ids) => picked_moves(kennel, ids),
-            Target::Folder(_) => return Vec::new(),
+            Target::Folder(_) | Target::File(..) => return Vec::new(),
         };
         entries.extend([None, Some((Item::MoveToNew, true))]);
         entries
@@ -625,8 +653,36 @@ impl Workspace {
                 Target::Tab(id) => self.run_item(id, item, window, cx),
                 Target::Tabs(ids) => self.run_picked_item(ids, item, window, cx),
                 Target::Folder(id) => self.run_folder_item(id, item, window, cx),
+                Target::File(tab, place) => self.run_file_item(tab, place, item, window, cx),
             }
         }
+    }
+
+    fn run_file_item(
+        &mut self,
+        tab: u64,
+        place: Place,
+        item: Item,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match item {
+            Item::OpenFile => self.open_target(tab, ClickTarget::File(place), window, cx),
+            Item::WhoWrote => {
+                let line = place.line.map(|l| l as usize);
+                self.show_who(place.path, line, window, cx);
+            }
+            Item::CopyFilePath => {
+                let text = match place.line {
+                    Some(line) => format!("{}:{line}", place.path.display()),
+                    None => place.path.display().to_string(),
+                };
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                self.done("Copied path".into(), cx);
+            }
+            _ => {}
+        }
+        cx.notify();
     }
 
     fn run_item(&mut self, id: u64, item: Item, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -821,7 +877,7 @@ impl Workspace {
                 self.kennel.tab().map(|t| t.id) == Some(*id) && self.key_targets() == [*id]
             }
             Target::Tabs(_) => true,
-            Target::Folder(_) => false,
+            Target::Folder(_) | Target::File(..) => false,
         };
         let main = lines(&entries, menu.selected, false, keys, &self.kennel);
         let sub = menu

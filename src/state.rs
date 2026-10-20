@@ -102,6 +102,16 @@ pub fn load(dir: &Path) -> (State, Option<String>) {
     }
 }
 
+// tabs.json as it is, for a command that only looks (`kennel-desktop why`):
+// a missing or broken file is no tabs and no folders, and stays where it is
+// for the app to deal with.
+pub fn peek(dir: &Path) -> State {
+    fs::read_to_string(dir.join(FILE))
+        .ok()
+        .and_then(|text| parse(&text).ok())
+        .unwrap_or_default()
+}
+
 fn parse(text: &str) -> Result<State, String> {
     let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     match value.get("version").and_then(serde_json::Value::as_u64) {

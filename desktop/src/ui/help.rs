@@ -158,6 +158,11 @@ const TABS: [Line; 23] = [
         TEXT,
     ),
     Line::new(
+        "Who wrote a line, and ask that agent why",
+        Keys::Main(&["who-wrote"]),
+        RUNS,
+    ),
+    Line::new(
         "Go to a tab or folder by name",
         Keys::Main(&["quick-switch"]),
         RUNS,
@@ -874,6 +879,7 @@ mod tests {
                 "Library: this project, agent, by day",
                 &["alt+f", "alt+c", "alt+d"],
             ),
+            ("Who wrote a line, and ask that agent why", &["alt+shift+y"]),
             ("Go to a tab or folder by name", &["ctrl+shift+k"]),
             ("Go to the tab that needs you", &["alt+u"]),
             ("Inbox: what finished, asked or exited", &["alt+i"]),

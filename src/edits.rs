@@ -27,7 +27,7 @@ use std::hash::{DefaultHasher, Hasher};
 use std::io::{self, BufRead, BufReader, Read as _, Seek, SeekFrom};
 use std::marker::PhantomData;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -43,7 +43,7 @@ use crate::launch::Roots;
 use crate::provider::Provider;
 use crate::search::Texts;
 use crate::sessions::{self, Session, typed};
-use crate::text::parse_iso_ms;
+use crate::text::{parse_iso_ms, unpasted};
 
 // What is kept of a prompt: enough to recognise it.
 const PROMPT_CHARS: usize = 400;
@@ -422,6 +422,36 @@ impl Cache {
     }
 }
 
+// How far a build has got: the transcripts it has read of those it will.
+// Shared with a view that shows it while the build runs elsewhere, which
+// stops it when nobody waits for it any more.
+#[derive(Debug, Default)]
+pub struct Progress {
+    read: AtomicUsize,
+    total: AtomicUsize,
+    stopped: AtomicBool,
+}
+
+impl Progress {
+    // Read so far, and in all; the total is 0 until the sessions are found.
+    pub fn get(&self) -> (usize, usize) {
+        (
+            self.read.load(Ordering::Relaxed),
+            self.total.load(Ordering::Relaxed),
+        )
+    }
+
+    // No transcript is read after this; the index built is missing them,
+    // so whoever stops a build drops what it returns.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Transcript {
     path: PathBuf,
@@ -447,6 +477,11 @@ impl Index {
     // The project `path` is in (a file or a folder in it), with every
     // account in `roots`.
     pub fn build(roots: &[Roots], path: &Path, cache: &Cache) -> Index {
+        Index::build_with(roots, path, cache, &Progress::default())
+    }
+
+    // The same, counting the transcripts read in `progress` as it goes.
+    pub fn build_with(roots: &[Roots], path: &Path, cache: &Cache, progress: &Progress) -> Index {
         let dir = if path.is_dir() {
             path
         } else {
@@ -473,7 +508,8 @@ impl Index {
                 });
             }
         }
-        let reads = read_all(&transcripts, &scope, cache);
+        progress.total.store(transcripts.len(), Ordering::Relaxed);
+        let reads = read_all(&transcripts, &scope, cache, progress);
         let mut sessions: Vec<Seen> = found
             .into_iter()
             .map(|session| Seen {
@@ -590,6 +626,20 @@ impl Index {
         out
     }
 
+    // The edits `session` made to `file` (in any worktree), oldest first,
+    // leaving out what git brought in through its commands.
+    pub fn edits_by(&self, session: usize, file: &Path) -> Vec<usize> {
+        let Some((_, rel)) = self.scope.place(file) else {
+            return Vec::new();
+        };
+        (0..self.edits.len())
+            .filter(|&i| {
+                let e = &self.edits[i];
+                e.session == session && e.rel == rel && !e.carried
+            })
+            .collect()
+    }
+
     // The files `session` edited, the latest first.
     pub fn touched(&self, session: usize) -> Vec<Touch> {
         let mut out: Vec<Touch> = Vec::new();
@@ -630,10 +680,16 @@ impl Index {
     // Where each line of `file`, as it is on disk now, came from.
     pub fn origins(&self, file: &Path) -> io::Result<Vec<Origin>> {
         let text = fs::read(file)?;
-        let text = String::from_utf8_lossy(&text);
+        Ok(self.origins_in(file, &String::from_utf8_lossy(&text)))
+    }
+
+    // The same for `text`, a copy of `file` read once: what shows its lines
+    // beside their sessions reads it only once, as an agent may change the
+    // file while the transcripts are read.
+    pub fn origins_in(&self, file: &Path, text: &str) -> Vec<Origin> {
         let current = lines_of(text.lines(), None);
         let Some((top, rel)) = self.scope.place(file) else {
-            return Ok(vec![Origin::NONE; current.len()]);
+            return vec![Origin::NONE; current.len()];
         };
         let (focused, views) = self.focused(&rel);
         let (global, edits): (Vec<usize>, Vec<Edit>) = focused.into_iter().unzip();
@@ -641,7 +697,7 @@ impl Index {
         for o in &mut found {
             o.edit = o.edit.map(|i| global[i]);
         }
-        Ok(found)
+        found
     }
 
     // The edits to `rel`, oldest first, by their index here, each with the
@@ -760,7 +816,12 @@ fn fold(net: &mut Vec<Hunk>, hunks: &[Hunk]) {
     }
 }
 
-fn read_all(transcripts: &[Transcript], scope: &Scope, cache: &Cache) -> Vec<Option<Arc<Read>>> {
+fn read_all(
+    transcripts: &[Transcript],
+    scope: &Scope,
+    cache: &Cache,
+    progress: &Progress,
+) -> Vec<Option<Arc<Read>>> {
     // The biggest first, so one huge transcript doesn't start last.
     let mut order: Vec<(u64, usize)> = transcripts
         .iter()
@@ -774,11 +835,12 @@ fn read_all(transcripts: &[Transcript], scope: &Scope, cache: &Cache) -> Vec<Opt
     thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
-                loop {
+                while !progress.stopped() {
                     let n = next.fetch_add(1, Ordering::Relaxed);
                     let Some(&(_, i)) = order.get(n) else { break };
                     let read = cache.read(&transcripts[i], scope);
                     out.lock().unwrap_or_else(PoisonError::into_inner)[i] = read;
+                    progress.read.fetch_add(1, Ordering::Relaxed);
                 }
             });
         }
@@ -1364,7 +1426,7 @@ fn claude_prompt(line: &[u8], prompts: &mut Vec<(i64, String)>) {
     };
     let text: Vec<String> = parts.iter().filter_map(|p| typed(p)).collect();
     let at = r.timestamp.as_deref().and_then(parse_iso_ms);
-    if let (Some(at), Some(text)) = (at, clip(&text.join(" "))) {
+    if let (Some(at), Some(text)) = (at, clip(&unpasted(&text.join(" ")))) {
         prompts.push((at, text));
     }
 }
@@ -1595,7 +1657,10 @@ impl CodexReader {
             && r.payload.kind.as_deref() == Some("user_message")
             && let (Some(at), Some(text)) = (
                 r.timestamp.as_deref().and_then(parse_iso_ms),
-                r.payload.message.as_deref().and_then(clip),
+                r.payload
+                    .message
+                    .as_deref()
+                    .and_then(|m| clip(&unpasted(m))),
             )
         {
             self.read.prompts.push((at, text));
@@ -2166,16 +2231,21 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
                 }
                 // A shell command's lines that only moved or were
                 // reformatted keep who wrote them, and git's are not its.
+                // On a borrowed copy as much as on this one.
                 let by = (!e.carried).then_some(i);
-                let old = state.clone().filter(|_| e.shell);
-                let mut placed = state.as_mut().is_some_and(|s| apply(s, &e.hunks, by));
-                if placed && let Some(old) = old {
-                    state = state.map(|s| carry(&old, s));
-                }
+                let change = |s: &mut Vec<Line>| {
+                    let old = e.shell.then(|| s.clone());
+                    let placed = apply(s, &e.hunks, by);
+                    if placed && let Some(old) = old {
+                        *s = carry(&old, std::mem::take(s));
+                    }
+                    placed
+                };
+                let mut placed = state.as_mut().is_some_and(&change);
                 if !placed
                     && e.before.is_none()
                     && !e.carried
-                    && let Some(copy) = borrow(known, *at, |c| apply(c, &e.hunks, by))
+                    && let Some(copy) = borrow(known, *at, change)
                 {
                     state = Some(match state.take() {
                         Some(old) => merge(&old, copy),
@@ -2246,12 +2316,15 @@ fn swap_in(lines: &mut Vec<Line>, swaps: &[Swap], by: usize) -> bool {
 
 // Puts each hunk in, bottom up so the places of the ones above hold. A hunk
 // whose removed lines are not where it says is looked for by its context.
-// False when one could not be placed at all.
+// False when one could not be placed at all, and then nothing changes: half
+// an edit on a copy that isn't the one it was made on would leave lines it
+// took out beside the ones it put in.
 fn apply(lines: &mut Vec<Line>, hunks: &[Hunk], by: Option<usize>) -> bool {
     let mut order: Vec<&Hunk> = hunks.iter().collect();
     order.sort_by_key(|h| std::cmp::Reverse(h.at));
-    let mut all = true;
+    let mut done = lines.clone();
     for h in order {
+        let lines = &mut done;
         let removed = keys(&h.removed);
         let fits = |at: usize| {
             at + removed.len() <= lines.len()
@@ -2265,13 +2338,16 @@ fn apply(lines: &mut Vec<Line>, hunks: &[Hunk], by: Option<usize>) -> bool {
             hint => find(lines, &keys(&h.above), &removed, hint),
         };
         let Some(at) = at else {
-            all = false;
-            continue;
+            return false;
         };
+        // A line the hunk only reindented keeps who wrote it, as it does
+        // when Claude's own copy of the file is replayed.
         let new = lines_of(h.inserted.iter().map(String::as_str), by);
+        let new = carry(&lines[at..at + removed.len()], new);
         lines.splice(at..at + removed.len(), new);
     }
-    all
+    *lines = done;
+    true
 }
 
 // Where `above` followed by `removed` are in `lines`, nearest `hint`: the
@@ -2347,9 +2423,10 @@ fn match_inserted(edits: &[Edit], unplaced: &[usize], current: &[Line], result: 
         if e.carried {
             continue;
         }
+        // A line an edit took out and put back, reindented or somewhere else
+        // in the file, is not its own.
+        let kept: HashSet<u64> = e.hunks.iter().flat_map(|h| keys(&h.removed)).collect();
         for h in &e.hunks {
-            // A line an edit took out and put back is not its own.
-            let kept: HashSet<u64> = keys(&h.removed).into_iter().collect();
             for (n, text) in h.inserted.iter().enumerate() {
                 if trivial(text) || kept.contains(&key(text)) {
                     continue;
@@ -2993,6 +3070,14 @@ mod tests {
             ]
         );
         assert_eq!(index.touched(0)[0].edits, 2);
+        // The merge is the session's command but not its edit.
+        assert_eq!(index.edits().len(), 3);
+        let own = index.edits_by(0, &file);
+        assert_eq!(own.len(), 2);
+        assert_eq!(
+            index.prompt(&index.edits()[own[1]]),
+            Some("shout beta with a script")
+        );
         assert!(carries("git merge main"));
         assert!(carries("cd x && /usr/bin/git -c a=b checkout -- f"));
         assert!(!carries("git status && git diff"));
@@ -3482,6 +3567,198 @@ mod tests {
         assert_eq!(hunks[0].at, Some(2));
         assert_eq!(hunks[1].at, Some(9));
         assert_eq!(hunks[1].inserted, ["z"]);
+    }
+
+    #[test]
+    fn lines_another_edit_only_reindented_keep_who_wrote_them() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("a.rs");
+        let v1 = "fn a() {\n    one();\n    two();\n}\n";
+        let v2 = "fn a() {\n    if ready() {\n        one();\n        two();\n    }\n}\n";
+        let first = f.claude(&app, "aeae-0001");
+        let lines = [
+            prompt(&mut f, &app, "write a"),
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "t1", created(&file, v1), false),
+        ];
+        append(&first, &lines);
+        let second = f.claude(&app, "aeae-0002");
+        let lines = [
+            prompt(&mut f, &app, "only when ready"),
+            call(
+                &mut f,
+                &app,
+                "t2",
+                "Edit",
+                json!({"file_path": file, "old_string": "    one();\n    two();", "new_string": "    if ready() {\n        one();\n        two();\n    }"}),
+            ),
+            result(&mut f, "t2", outcome(&file, v1, v2), false),
+        ];
+        append(&second, &lines);
+        fs::write(&file, v2).unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(
+            authors(&index, &file),
+            [
+                row("write a", E),
+                row("only when ready", E),
+                row("write a", E),
+                row("write a", E),
+                row("only when ready", E),
+                row("write a", E),
+            ]
+        );
+
+        // Codex's patches have no copy to replay on: matched by text, a
+        // line the patch took out somewhere and put back is not the
+        // patch's.
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("b.rs");
+        fs::write(&file, "fn b() {\n    let total = sum(items);\n}\n").unwrap();
+        let s = f.codex("019a-0001");
+        let patch = "*** Begin Patch\n*** Update File: b.rs\n@@\n-let total = sum(items);\n fn b() {\n+    let total = sum(items);\n }\n*** End Patch";
+        let lines = [
+            json!({"type": "session_meta", "timestamp": f.tick(), "payload": {"id": "019a-0001", "cwd": app}}),
+            json!({"type": "event_msg", "timestamp": f.tick(), "payload": {"type": "user_message", "message": "move it in"}}),
+            json!({"type": "response_item", "timestamp": f.tick(), "payload": {"type": "custom_tool_call", "call_id": "c1", "name": "apply_patch", "input": patch}}),
+            json!({"type": "response_item", "timestamp": f.tick(), "payload": {"type": "custom_tool_call_output", "call_id": "c1", "output": "Success. Updated the following files:\nM b.rs"}}),
+        ];
+        append(&s, &lines);
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(index.edits().len(), 1);
+        assert_eq!(authors(&index, &file)[1], row("-", U));
+    }
+
+    #[test]
+    fn a_stopped_build_reads_no_more_transcripts() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("a.txt");
+        fs::write(&file, "a\n").unwrap();
+        for (id, call_id) in [("abab-0001", "t1"), ("abab-0002", "t2")] {
+            let s = f.claude(&app, id);
+            let lines = [
+                prompt(&mut f, &app, "write a"),
+                call(
+                    &mut f,
+                    &app,
+                    call_id,
+                    "Write",
+                    json!({"file_path": file, "content": "a\n"}),
+                ),
+                result(&mut f, call_id, created(&file, "a\n"), false),
+            ];
+            append(&s, &lines);
+        }
+        let progress = Progress::default();
+        progress.stop();
+        let cache = Cache::default();
+        Index::build_with(&f.roots(), &file, &cache, &progress);
+        assert_eq!(progress.get(), (0, 2));
+        // A build nobody stopped reads them all.
+        let progress = Progress::default();
+        let index = Index::build_with(&f.roots(), &file, &cache, &progress);
+        assert_eq!(progress.get(), (2, 2));
+        assert_eq!(index.edits().len(), 2);
+    }
+
+    #[test]
+    fn origins_are_of_the_text_read_not_of_the_file_changed_since() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("a.rs");
+        let v1 = "fn a() {\n    one();\n}\n";
+        let s = f.claude(&app, "acac-0001");
+        let lines = [
+            prompt(&mut f, &app, "write a"),
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "t1", created(&file, v1), false),
+        ];
+        append(&s, &lines);
+        fs::write(&file, v1).unwrap();
+        let index = f.build(&file, &Cache::default());
+        // Another agent puts two lines on top after the copy shown was
+        // read: the answer is for the lines shown.
+        fs::write(&file, format!("// mine\n// mine\n{v1}")).unwrap();
+        let origins = index.origins_in(&file, v1);
+        assert_eq!(origins.len(), 3);
+        assert!(origins.iter().all(|o| o.confidence == E));
+        assert!(origins.iter().all(|o| o.edit.is_some()));
+    }
+
+    #[test]
+    fn an_edit_that_does_not_fit_changes_nothing() {
+        let hunk = |at: usize, old: &[&str], new: &[&str]| Hunk {
+            at: Some(at),
+            above: Vec::new(),
+            removed: old.iter().map(|s| s.to_string()).collect(),
+            inserted: new.iter().map(|s| s.to_string()).collect(),
+        };
+        // Its second hunk is not in this copy: the first does not go in
+        // alone.
+        let mut lines = lines_of(["a", "b", "c", "d"].into_iter(), None);
+        let hunks = [hunk(0, &["a"], &["A"]), hunk(3, &["x"], &["X"])];
+        assert!(!apply(&mut lines, &hunks, Some(7)));
+        let text: Vec<&str> = lines.iter().map(|l| l.text.as_ref()).collect();
+        assert_eq!(text, ["a", "b", "c", "d"]);
+        assert!(lines.iter().all(|l| l.by.is_none()));
+
+        // A line a hunk only reindents keeps who wrote it.
+        let mut lines = lines_of(["fn a() {", "one();", "}"].into_iter(), Some(1));
+        let wrap = hunk(1, &["one();"], &["if x {", "    one();", "}"]);
+        assert!(apply(&mut lines, &[wrap], Some(2)));
+        let by: Vec<Option<usize>> = lines.iter().map(|l| l.by).collect();
+        assert_eq!(by, [Some(1), Some(2), Some(1), Some(2), Some(1)]);
+    }
+
+    #[test]
+    fn pasted_blocks_show_as_a_short_mark() {
+        let pasted =
+            "fix this\n\n<pasted_content id=\"1e2d\">\nerror: a\n  at b\n</pasted_content>\nplease";
+        assert_eq!(
+            clip(&unpasted(pasted)).as_deref(),
+            Some("fix this [pasted text] please")
+        );
+        let cut = "look <pasted_content id=\"9\">\nlong output that never ends";
+        assert_eq!(clip(&unpasted(cut)).as_deref(), Some("look [pasted text]"));
+        assert_eq!(unpasted("no tags here"), "no tags here");
+
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("a.txt");
+        let s = f.claude(&app, "adad-0001");
+        let lines = [
+            prompt(&mut f, &app, pasted),
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Write",
+                json!({"file_path": file, "content": "a\n"}),
+            ),
+            result(&mut f, "t1", created(&file, "a\n"), false),
+        ];
+        append(&s, &lines);
+        fs::write(&file, "a\n").unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(
+            authors(&index, &file),
+            [row("fix this [pasted text] please", E)]
+        );
     }
 
     #[test]

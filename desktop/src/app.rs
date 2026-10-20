@@ -306,10 +306,7 @@ impl Kennel {
     // Every account the picker lists sessions from: kennel's own, then any
     // a folder points to.
     pub fn accounts(&self) -> Vec<Roots> {
-        let folders = self.folders.iter().filter(|f| !f.env.is_empty());
-        std::iter::once(self.roots(None))
-            .chain(folders.map(|f| self.roots(Some(&f.id))))
-            .collect()
+        folders::accounts(&self.folders, &self.home)
     }
 
     // The folder a session from the picker opens in: `wanted` when its

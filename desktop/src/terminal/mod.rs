@@ -27,6 +27,7 @@ use kennel::keys;
 use kennel::launch::Launch;
 use kennel::term::{Activity, ActivityScan, Colors, Link, Screen};
 
+use crate::open_file::Place;
 use crate::platform::{self, System};
 use crate::prefs::OptionAsMeta;
 use crate::pty::{Pty, PtyEvent};
@@ -92,6 +93,9 @@ pub enum TerminalEvent {
     Typed { edits: bool },
     // A click on a file, an image or a pasted image in the output.
     Open(Target),
+    // A right click on a file path in the output, at that place in the
+    // window: its menu (open it, who wrote it).
+    FileMenu(Place, Point<Pixels>),
 }
 
 // Whether a key's bytes change what sits in an agent's prompt: enter,
@@ -580,6 +584,13 @@ impl TerminalView {
     // The bottom of the screen as text, for what an agent said last.
     pub fn last_lines(&self, n: usize) -> Vec<String> {
         self.screen.last_lines(n)
+    }
+
+    // Text kennel types into the agent's prompt for you to send, like the
+    // question "Who wrote this?" offers: no enter after it.
+    pub fn type_text(&mut self, text: &str, cx: &mut Context<TerminalView>) {
+        let bytes = crate::queue::paste(text, self.screen.modes().bracketed_paste);
+        self.input(bytes, true, cx);
     }
 
     fn paste_text(&mut self, text: &str, cx: &mut Context<TerminalView>) {

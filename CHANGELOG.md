@@ -16,7 +16,8 @@ The first release. Everything below is new.
   terminal, and `tab` in there searches inside all of them.
 - The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
   with what the selected one did (its first prompt, where it stopped, the files it changed
-  and the commands it ran), and once a day at start an offer to pick up yesterday's sessions
+  and the commands it ran; a block you pasted into a prompt reads as `[pasted text]`, in
+  session titles too), and once a day at start an offer to pick up yesterday's sessions
   that no tab has.
 - A status dot on every tab (working, waiting on you, finished, asleep), read from what the
   CLIs report themselves. `alt+u` jumps to the tab that has waited longest, and the inbox
@@ -45,8 +46,13 @@ The first release. Everything below is new.
   case ("Show kennel", "New tab…", "Keep agents running when the window is closed"), with
   Claude, Codex and Git named properly; kennel's own name and the keys stay lowercase.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
-  and what you had asked it, from the sessions on your machine; `--open` wakes that session
-  in a tab so you can ask the agent that wrote it, and `--json` is for editors.
+  and what you had asked it, from the sessions on your machine (a second account a folder
+  points to included); `--open` wakes that session in a tab so you can ask the agent that
+  wrote it, and `--json` is for editors.
+- "Who wrote this?" (`alt+shift+y`, a right click on a file path in a tab, or a file in the
+  library): find a file in the project, and see its lines grouped by the session that wrote
+  them, with when, how sure kennel is and what you had asked. Pick one and its session opens
+  in a tab with "Why did you write src/app.rs:42?" typed in, ready for you to send.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.

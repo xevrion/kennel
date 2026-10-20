@@ -72,6 +72,7 @@ gpui_kit::actions!(
         ShowInbox,
         NoteTab,
         OpenLibrary,
+        WhoWrote,
     ]
 );
 

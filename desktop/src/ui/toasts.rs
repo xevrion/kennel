@@ -59,6 +59,9 @@ pub enum Act {
     Inbox,
     // Takes back the sleeping tabs the pick-up offer just brought back.
     Unpick(Vec<u64>),
+    // Types the question into the tab that has the session "Who wrote
+    // this?" opened (by its id), without sending it.
+    Ask(String, String),
 }
 
 impl Act {
@@ -67,6 +70,7 @@ impl Act {
             Act::Reopen(_) | Act::Unpick(_) => "Undo",
             Act::Wake(_) => "Wake them",
             Act::Inbox => "Open",
+            Act::Ask(..) => "Ask why",
         }
     }
 }
@@ -243,6 +247,7 @@ impl Workspace {
                 }
             }
             Some(Act::Unpick(ids)) => self.unpick(ids, window, cx),
+            Some(Act::Ask(session, text)) => self.ask_why(&session, text, cx),
             // A click always answers: whatever else is open gives way.
             Some(Act::Inbox)
                 if !matches!(self.overlay, Some(super::workspace::Overlay::Inbox(_))) =>
