@@ -362,10 +362,16 @@ impl Workspace {
             .map_or(px(0.), |m| px(MONO_11) * m.len() as f32 + px(S8));
         // "queued" or a limit stop (composer.rs) sits after it.
         let prompt = self.prompt_row_mark(tab);
+        // Then its share of the 5-hour window once that is worth a look,
+        // or that its brake stopped it (brake.rs).
+        let share = self.share_row_mark(tab);
+        let marks = [prompt.as_ref(), share.as_ref().map(|(m, _)| m)];
         let memory_room = memory_room
-            + prompt
-                .as_ref()
-                .map_or(px(0.), |m| px(MONO_11) * m.len() as f32 + px(S8));
+            + marks
+                .into_iter()
+                .flatten()
+                .map(|m| px(MONO_11) * m.len() as f32 + px(S8))
+                .sum::<Pixels>();
         // The list's side padding, the row's own and the second line's indent.
         let row_room =
             px(self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2));
@@ -542,6 +548,14 @@ impl Workspace {
                     .children(
                         prompt.map(|m| div().flex_none().ml(px(S8)).typ(Type::MonoSmall).child(m)),
                     )
+                    .children(share.map(|(m, braked)| {
+                        div()
+                            .flex_none()
+                            .ml(px(S8))
+                            .typ(Type::MonoSmall)
+                            .when(braked, |el| el.text_color(t.warn_text))
+                            .child(m)
+                    }))
                     .children(timer),
             )
             .children(actions)

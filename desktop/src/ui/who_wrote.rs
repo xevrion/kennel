@@ -1519,6 +1519,7 @@ mod tests {
             note: None,
             pinned: false,
             screen: None,
+            brake: None,
         };
         k.insert(spec("aaaa"), None);
         k.insert(spec("bbbb"), None);

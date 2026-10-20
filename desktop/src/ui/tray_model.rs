@@ -2,7 +2,7 @@ use gpui_kit::*;
 use kennel::term::Activity;
 use kennel::text::fit;
 
-use super::workspace::Workspace;
+use super::workspace::{Overlay, Workspace};
 use crate::actions::{NeedsYou, Quit};
 use crate::app::Kennel;
 use crate::tray::{NAME_WIDTH, Row, Tray, TrayCommand, TrayModel};
@@ -75,6 +75,12 @@ fn run(workspace: &Entity<Workspace>, command: TrayCommand, cx: &mut App) {
             this.close_open_overlay(window, cx);
             this.open_new_tab(window, cx);
         }),
+        TrayCommand::Usage => Workspace::reveal(workspace, cx, |this, window, cx| {
+            if !matches!(this.overlay, Some(Overlay::Usage)) {
+                this.close_open_overlay(window, cx);
+                this.open_usage(window, cx);
+            }
+        }),
         TrayCommand::SleepIdle => workspace.update(cx, |this, cx| this.sleep_idle_now(cx)),
         // Nothing to stop, nothing to ask: as alt+q does.
         TrayCommand::Quit if workspace.read(cx).kennel.running_count() == 0 => cx.quit(),
@@ -119,6 +125,7 @@ mod tests {
                 note: None,
                 pinned: false,
                 screen: None,
+                brake: None,
             };
             kennel.insert(spec, None);
         }

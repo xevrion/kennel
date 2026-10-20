@@ -53,6 +53,8 @@ impl Workspace {
         let what = match news {
             News::Finished => What::Finished,
             News::Waiting => What::Waiting,
+            // Noted with the share it stopped at, where the brake trips.
+            News::Braked => return,
         };
         self.attend(id, what, cx);
     }

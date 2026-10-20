@@ -17,6 +17,7 @@ use super::workspace::{Overlay, Workspace};
 use crate::actions::{MENU, OVERLAY};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::assets;
+use crate::brake;
 use crate::keys;
 use crate::open_file::Place;
 use crate::terminal::Target as ClickTarget;
@@ -60,6 +61,11 @@ enum Item {
     OpenFile,
     WhoWrote,
     CopyFilePath,
+    // The tab's brake (brake.rs), as it is now, which opens the choices as
+    // a submenu; then each share it can stop at, and none.
+    BrakeMenu(Option<u8>),
+    BrakeAt(u8),
+    BrakeOff,
 }
 
 // Past this many folders to move a tab to, they go in a submenu.
@@ -108,7 +114,16 @@ impl Item {
             Item::OpenFile => "Open".into(),
             Item::WhoWrote => "Who wrote this?".into(),
             Item::CopyFilePath => "Copy path".into(),
+            Item::BrakeMenu(None) => "Set a brake".into(),
+            Item::BrakeMenu(Some(at)) => format!("Brake at {at}%"),
+            Item::BrakeAt(at) => format!("Stop at {at}% of my 5-hour window"),
+            Item::BrakeOff => "No brake".into(),
         }
+    }
+
+    // The lines that open a submenu instead of acting.
+    fn opens_sub(self) -> bool {
+        matches!(self, Item::MoveMenu | Item::BrakeMenu(_))
     }
 
     // The key that does the same, or "".
@@ -153,6 +168,8 @@ impl Item {
             Item::OpenFile => "icons/file.svg",
             Item::WhoWrote => assets::HISTORY,
             Item::CopyFilePath => "icons/copy.svg",
+            Item::BrakeMenu(_) | Item::BrakeAt(_) => "icons/pause.svg",
+            Item::BrakeOff => "icons/play.svg",
         }
     }
 
@@ -202,6 +219,10 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     // resume in that folder may refuse; this is the way out.
     if agent.is_some() && resumes && !tab.running() {
         entries.push(Some((Item::NewSession, true)));
+    }
+    // Only claude and codex write the token counts a brake reads.
+    if launch::takes_task(&tab.spec) {
+        entries.push(Some((Item::BrakeMenu(tab.spec.brake), true)));
     }
     let pin = if tab.spec.pinned {
         Item::Unpin
@@ -263,6 +284,20 @@ fn move_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
         .filter(|(_, f)| Some(f.id.as_str()) != current)
         .map(|(i, _)| Some((Item::MoveTo(i), true)))
         .collect()
+}
+
+// Each share the brake can stop a tab at, the one it has left out, then
+// none when it has one.
+fn brake_entries(now: Option<u8>) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = brake::CHOICES
+        .iter()
+        .filter(|&&at| Some(at) != now)
+        .map(|&at| Some((Item::BrakeAt(at), true)))
+        .collect();
+    if now.is_some() {
+        entries.extend([None, Some((Item::BrakeOff, true))]);
+    }
+    entries
 }
 
 // The menu for several picked tabs: only what makes sense for all of them
@@ -354,8 +389,10 @@ pub struct Menu {
     target: Target,
     position: Point<Pixels>,
     selected: Option<usize>,
-    // "move to" opened, and the folder highlighted in it.
+    // "move to" or the brake opened (`sub_of`), and the line highlighted
+    // in it.
     sub_open: bool,
+    sub_of: Item,
     sub_selected: Option<usize>,
     // The pointer on its way from "move to" to the submenu may cross other
     // lines; they leave the submenu open (see heading_for_sub). Where the
@@ -402,6 +439,7 @@ impl Menu {
             position,
             selected: None,
             sub_open: false,
+            sub_of: Item::MoveMenu,
             sub_selected: None,
             aim_from: None,
             sub_bounds: Rc::default(),
@@ -429,25 +467,28 @@ impl Menu {
         self._rest = Task::ready(());
     }
 
-    // "move to" opens its folders with the first one highlighted.
-    fn open_sub(&mut self, kennel: &Kennel) {
+    // "move to" opens its folders, and the brake its choices, with the
+    // first one highlighted.
+    fn open_sub(&mut self, of: Item, kennel: &Kennel) {
         self.sub_open = true;
+        self.sub_of = of;
         let entries = self.sub_entries(kennel);
         self.sub_selected = next_usable(&entries, None, 1);
     }
 
-    // Right on "move to" opens it, like enter.
+    // Right on "move to" or the brake opens it, like enter.
     pub fn open_sub_on_key(&mut self, kennel: &Kennel, branches: &Branches) -> bool {
         let entries = self.entries(kennel, branches);
-        let on_move = self
+        let on = self
             .selected
             .and_then(|i| entries.get(i).copied().flatten())
-            .is_some_and(|(item, _)| item == Item::MoveMenu);
-        if !on_move || self.sub_open {
+            .map(|(item, _)| item)
+            .filter(|item| item.opens_sub());
+        let Some(item) = on.filter(|_| !self.sub_open) else {
             return false;
-        }
+        };
         self.stop_crossing();
-        self.open_sub(kennel);
+        self.open_sub(item, kennel);
         true
     }
 
@@ -465,8 +506,11 @@ impl Menu {
         .unwrap_or_default()
     }
 
-    // The folders under "move to", then a new one.
+    // The folders under "move to", then a new one; or the brake's choices.
     fn sub_entries(&self, kennel: &Kennel) -> Vec<Entry> {
+        if let Item::BrakeMenu(now) = self.sub_of {
+            return brake_entries(now);
+        }
         let mut entries = match &self.target {
             Target::Tab(id) => match kennel.index_of(*id) {
                 Some(index) => move_entries(kennel, index),
@@ -639,10 +683,11 @@ impl Workspace {
                 .and_then(|i| entries.get(i).copied().flatten())
         }
         .filter(|(_, enabled)| *enabled);
-        // "move to" opens its folders and the menu stays.
-        if let Some((Item::MoveMenu, _)) = item {
+        // "move to" opens its folders, the brake its choices, and the menu
+        // stays.
+        if let Some((of, _)) = item.filter(|(item, _)| item.opens_sub()) {
             menu.stop_crossing();
-            menu.open_sub(&self.kennel);
+            menu.open_sub(of, &self.kennel);
             self.overlay = Some(Overlay::Menu(menu));
             cx.notify();
             return;
@@ -741,6 +786,8 @@ impl Workspace {
             Item::AddNote | Item::EditNote => self.start_note(id, window, cx),
             Item::Pin if self.kennel.pin(id, None) => self.save(cx),
             Item::Unpin if self.kennel.unpin(id) => self.save(cx),
+            Item::BrakeAt(at) => self.set_brake(id, Some(at), cx),
+            Item::BrakeOff => self.set_brake(id, None, cx),
             _ => {}
         }
         cx.notify();
@@ -885,7 +932,7 @@ impl Workspace {
             .then(|| {
                 let at = entries
                     .iter()
-                    .position(|e| matches!(e, Some((Item::MoveMenu, _))))?;
+                    .position(|e| e.is_some_and(|(item, _)| item == menu.sub_of))?;
                 let sub = menu.sub_entries(&self.kennel);
                 Some((
                     at,
@@ -987,11 +1034,12 @@ fn draw_menu(
     live: Option<(&mut Context<Workspace>, SubBounds)>,
 ) -> Div {
     let (mut cx, sub_bounds) = live.unzip();
+    let opened = look.sub.as_ref().map(|(at, _)| *at);
     let main: Vec<AnyElement> = look
         .lines
         .iter()
         .enumerate()
-        .map(|(i, line)| draw_line(i, line, false, look.sub.is_some(), t, cx.as_deref_mut()))
+        .map(|(i, line)| draw_line(i, line, false, opened, t, cx.as_deref_mut()))
         .collect();
     let sub = look.sub.as_ref().map(|(at, lines)| {
         // Lined up so its first folder sits level with "move to".
@@ -1008,7 +1056,7 @@ fn draw_menu(
         let rows: Vec<AnyElement> = lines
             .iter()
             .enumerate()
-            .map(|(i, line)| draw_line(i, line, true, false, t, cx.as_deref_mut()))
+            .map(|(i, line)| draw_line(i, line, true, None, t, cx.as_deref_mut()))
             .collect();
         let surface = popover_surface(t).min_w(px(SUB_WIDTH)).children(rows);
         let place = div().absolute().top(px(top));
@@ -1032,7 +1080,8 @@ fn draw_line(
     index: usize,
     line: &Line,
     sub: bool,
-    sub_open: bool,
+    // The line whose submenu is open.
+    opened: Option<usize>,
     t: &Tokens,
     cx: Option<&mut Context<Workspace>>,
 ) -> AnyElement {
@@ -1049,8 +1098,9 @@ fn draw_line(
         (true, true) => (t.danger_text, t.danger_text),
         (true, false) => (t.text_primary, t.text_muted),
     };
-    // The highlighted line; "move to" stays lit while its submenu is open.
-    let lit = line.selected || (item == Item::MoveMenu && sub_open);
+    // The highlighted line; "move to" or the brake stays lit while its
+    // submenu is open.
+    let lit = line.selected || opened == Some(index);
     // Lit, and pressed: the pointer lights the line it is on, so a press
     // deepens that fill. A danger line's soft red has no pressed token of
     // its own; it deepens by about as much as the neutral fills do.
@@ -1089,7 +1139,7 @@ fn draw_line(
                 keycap_disabled(keys, t)
             })
         })
-        .when(item == Item::MoveMenu, |el| {
+        .when(item.opens_sub(), |el| {
             el.child(icon("icons/chevron-right.svg", 14., t.text_muted))
         });
     let Some(cx) = cx.filter(|_| line.enabled) else {
@@ -1102,7 +1152,7 @@ fn draw_line(
                 return;
             };
             let before = (menu.selected, menu.sub_open, menu.sub_selected);
-            if !sub && item == Item::MoveMenu {
+            if !sub && item.opens_sub() {
                 menu.aim_from = Some(e.position);
             } else if !sub && menu.sub_open && menu.heading_for_sub(e.position) {
                 // Crossing this line on the way to the submenu: it stays
@@ -1117,10 +1167,14 @@ fn draw_line(
             if sub {
                 menu.sub_selected = Some(index);
             } else {
-                // Pointing at "move to" opens its folders; any other line
-                // closes them.
+                // Pointing at "move to" opens its folders, and at the
+                // brake its choices; any other line closes them.
                 menu.selected = Some(index);
-                menu.sub_open = item == Item::MoveMenu;
+                if item.opens_sub() && menu.sub_of != item {
+                    menu.sub_of = item;
+                    menu.sub_selected = None;
+                }
+                menu.sub_open = item.opens_sub();
                 if !menu.sub_open {
                     menu.sub_selected = None;
                 }
@@ -1197,6 +1251,7 @@ mod tests {
             note: None,
             pinned: false,
             screen: None,
+            brake: None,
         };
         kennel.insert(shell, None);
         let id = kennel.tabs[0].id;

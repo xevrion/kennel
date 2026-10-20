@@ -229,7 +229,7 @@ const VIEW: [Line; 9] = [
         RUNS,
     ),
     Line::new(
-        "Claude and Codex usage, memory",
+        "Plan usage: Claude and Codex limits, each tab's share, memory",
         Keys::Main(&["show-usage"]),
         RUNS,
     ),
@@ -898,7 +898,10 @@ mod tests {
             ("Show or hide the sidebar", &["alt+s"]),
             ("Look at the tab's images", &["alt+shift+i"]),
             ("Hide or show sleeping tabs", &["alt+shift+h"]),
-            ("Claude and Codex usage, memory", &["alt+l"]),
+            (
+                "Plan usage: Claude and Codex limits, each tab's share, memory",
+                &["alt+l"],
+            ),
             (
                 "Terminal font bigger, smaller, reset",
                 &["ctrl+=", "ctrl+-", "ctrl+0"],

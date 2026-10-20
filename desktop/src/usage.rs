@@ -286,7 +286,7 @@ pub use kennel::text::parse_iso;
 
 // Codex's limits from the rate limit object it hands out, either shape: the
 // app-server's camelCase one or the snake_case one in rollouts.
-fn codex_limits(snapshot: &Value, as_of: i64, stale: bool) -> Option<Limits> {
+pub fn codex_limits(snapshot: &Value, as_of: i64, stale: bool) -> Option<Limits> {
     let field = |value: &Value, camel: &str, snake: &str| -> Option<Value> {
         value.get(camel).or_else(|| value.get(snake)).cloned()
     };

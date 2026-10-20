@@ -286,6 +286,14 @@ fn walk_codex(config: &Path, dir: &Path, out: &mut Vec<Transcript>) {
     }
 }
 
+// A Codex session's rollout file, by its id.
+pub fn rollout(roots: &Roots, id: &str) -> Option<PathBuf> {
+    if !launch::is_session_id(id) {
+        return None;
+    }
+    find_rollout(&roots.codex.join("sessions"), &format!("-{id}.jsonl"))
+}
+
 // Matches on the file name first, so finding one rollout never stats the rest.
 fn find_rollout(dir: &Path, suffix: &str) -> Option<PathBuf> {
     for path in entries(dir) {

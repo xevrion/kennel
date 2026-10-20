@@ -177,6 +177,8 @@ impl Workspace {
         match tab.and_then(Tab::view).cloned() {
             Some(view) if free && !text.trim().is_empty() => {
                 self.prompts.queue.set(id, "");
+                // As typing into it does: you took it over from its brake.
+                self.brake_let_go(id);
                 view.update(cx, |view, cx| view.send_message(text.trim(), cx));
             }
             _ => {
@@ -232,6 +234,10 @@ impl Workspace {
             return;
         };
         if tab.activity != Activity::Idle || self.prompts.queue.queued(id).is_none() {
+            return;
+        }
+        // Its brake stopped it: the message waits for you, still queued.
+        if self.brake_holds(id) {
             return;
         }
         if self.resume.stalls.get(id).is_some() {

@@ -113,6 +113,8 @@ pub enum TrayCommand {
     // The window, on the next tab that needs you (alt+u).
     NeedsYou,
     NewTab,
+    // The window, with the plan usage popover open.
+    Usage,
     SleepIdle,
     Quit,
     // Not picked by anyone: whether something on the bus hosts the icon,
@@ -130,6 +132,7 @@ impl TrayCommand {
             TrayCommand::ShowTab(tab) => format!("tab-{tab}"),
             TrayCommand::NeedsYou => "needs-you".into(),
             TrayCommand::NewTab => "new-tab".into(),
+            TrayCommand::Usage => "usage".into(),
             TrayCommand::SleepIdle => "sleep-idle".into(),
             TrayCommand::Quit => "quit".into(),
             // Never on a menu.
@@ -142,6 +145,7 @@ impl TrayCommand {
             "show" => TrayCommand::Show,
             "needs-you" => TrayCommand::NeedsYou,
             "new-tab" => TrayCommand::NewTab,
+            "usage" => TrayCommand::Usage,
             "sleep-idle" => TrayCommand::SleepIdle,
             "quit" => TrayCommand::Quit,
             _ => TrayCommand::ShowTab(id.strip_prefix("tab-")?.parse().ok()?),
@@ -210,6 +214,7 @@ impl TrayModel {
         }
         entries.push(Entry::Separator);
         entries.push(item("New tab…", Some(TrayCommand::NewTab)));
+        entries.push(item("Plan usage", Some(TrayCommand::Usage)));
         let sleep = self.sleepable.then_some(TrayCommand::SleepIdle);
         entries.push(item("Sleep idle tabs", sleep));
         entries.push(Entry::Separator);
@@ -298,6 +303,7 @@ mod tests {
                 "Show kennel",
                 "--",
                 "New tab…",
+                "Plan usage",
                 "(Sleep idle tabs)",
                 "--",
                 "Quit kennel"
@@ -327,6 +333,7 @@ mod tests {
                 "tab 8 · claude",
                 "--",
                 "New tab…",
+                "Plan usage",
                 "Sleep idle tabs",
                 "--",
                 "Quit kennel…"
@@ -398,6 +405,7 @@ mod tests {
             TrayCommand::ShowTab(42),
             TrayCommand::NeedsYou,
             TrayCommand::NewTab,
+            TrayCommand::Usage,
             TrayCommand::SleepIdle,
             TrayCommand::Quit,
         ];

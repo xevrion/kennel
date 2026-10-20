@@ -8,12 +8,13 @@ use kennel::launch::Launch;
 use kennel::paths::{expand_home, tilde};
 use kennel::provider::Provider;
 
+use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY};
 use super::controls::{
     TOOLTIP_DELAY, Tone, action_tooltip, icon, keycap, popover_surface, progress,
 };
 use super::menu::Leaving;
 use super::style::px;
-use super::style::{H_MENU_ITEM, R_SM, S2, S4, S6, S8, S16, Type, TypeExt};
+use super::style::{H_MENU_ITEM, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{OVERLAY, ShowUsage};
@@ -42,10 +43,19 @@ pub struct UsageState {
     live: HashMap<PathBuf, Limits>,
     // What Claude Code cached in .claude.json.
     cached: HashMap<PathBuf, Limits>,
-    codex: HashMap<PathBuf, Limits>,
+    // From codex app-server, or the newest rollout (ui/brake.rs).
+    pub(super) codex: HashMap<PathBuf, Limits>,
     // When each codex account was last asked, and how many asks are out.
     asked: HashMap<PathBuf, Instant>,
     asking: usize,
+}
+
+impl UsageState {
+    // The session a claude tab's status line last named: the one running,
+    // which may have moved on from the one the tab was started with.
+    pub(super) fn reported_session(&self, tab: u64) -> Option<&str> {
+        self.tabs.get(&tab)?.session.as_deref()
+    }
 }
 
 impl Workspace {
@@ -76,14 +86,22 @@ impl Workspace {
             Some(dir) => expand_home(dir, home),
             None => home.join(".claude"),
         };
-        if let Some(limits) = report.limits(usage::now()) {
-            let limits = limits.over(self.usage.live.get(&account));
+        let fresh = report.limits(usage::now());
+        if let Some(limits) = &fresh {
+            let limits = limits.clone().over(self.usage.live.get(&account));
             self.usage.live.insert(account, limits);
         }
         let shown = matches!(self.overlay, Some(Overlay::Usage))
             || self.kennel.tab().is_some_and(|t| t.id == report.tab);
         self.usage.tabs.insert(report.tab, report);
-        if shown {
+        // New percentages: the shares laid over them, the brakes and the
+        // alerts look again. The sidebar's meter shows the active tab's.
+        if fresh.is_some() {
+            self.read_shares(cx);
+            self.check_alerts(cx);
+            self.watch_usage(cx);
+            cx.notify();
+        } else if shown {
             cx.notify();
         }
     }
@@ -112,6 +130,8 @@ impl Workspace {
     pub(super) fn open_usage(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.open_overlay(Overlay::Usage, window, cx);
         self.read_usage(cx);
+        // Each tab's share, the weekly window's too while it is open.
+        self.read_shares(cx);
     }
 
     // Reads Claude Code's cache for every claude account, and asks codex
@@ -135,6 +155,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.usage.cached.extend(read);
+                this.check_alerts(cx);
                 cx.notify();
             });
         })
@@ -177,6 +198,7 @@ impl Workspace {
                             this.usage.codex.insert(dir, limits);
                         }
                     }
+                    this.check_alerts(cx);
                     cx.notify();
                 });
             })
@@ -186,7 +208,7 @@ impl Workspace {
 
     // Every claude account kennel starts tabs in, and any a status line
     // reported from.
-    fn claude_accounts(&self) -> Vec<PathBuf> {
+    pub(super) fn claude_accounts(&self) -> Vec<PathBuf> {
         let mut dirs: Vec<PathBuf> = Vec::new();
         let known = self.kennel.accounts().into_iter().map(|r| r.claude);
         for dir in known.chain(self.usage.live.keys().cloned()) {
@@ -198,7 +220,7 @@ impl Workspace {
     }
 
     // The newer of what the status lines said and what the cache holds.
-    fn claude_limits(&self, account: &PathBuf) -> Option<&Limits> {
+    pub(super) fn claude_limits(&self, account: &PathBuf) -> Option<&Limits> {
         let live = self.usage.live.get(account);
         let cached = self.usage.cached.get(account);
         match (live, cached) {
@@ -309,6 +331,7 @@ impl Workspace {
                 t,
             ));
         }
+        sections.extend(self.tabs_section(t, live, cx));
         sections.push(self.memory_section(t, live, cx));
 
         let popover = popover_surface(t)
@@ -334,6 +357,120 @@ impl Workspace {
             .snap_to_window_with_margin(px(8.))
             .child(popover)
             .into_any_element()
+    }
+
+    // Which tab took how much of its account's windows, most first, with
+    // its brake. Only tabs that took something, or have a brake, are
+    // listed; a click goes to the tab.
+    fn tabs_section(
+        &self,
+        t: &Tokens,
+        live: bool,
+        cx: &mut Context<Workspace>,
+    ) -> Option<AnyElement> {
+        let mut tabs: Vec<(&Tab, Shares)> = self
+            .kennel
+            .tabs
+            .iter()
+            .filter_map(|tab| {
+                let shares = self.shown_shares(tab.id, usage::now()).unwrap_or_default();
+                let took = [shares.five, shares.week]
+                    .into_iter()
+                    .flatten()
+                    .any(|s| s >= 0.5);
+                (took || tab.spec.brake.is_some()).then_some((tab, shares))
+            })
+            .collect();
+        if tabs.is_empty() {
+            return None;
+        }
+        tabs.sort_by(|a, b| {
+            let five = |s: &Shares| s.five.unwrap_or(0.);
+            five(&b.1).total_cmp(&five(&a.1))
+        });
+        let (hover, pressed) = (t.hover, t.pressed);
+        let mut rows: Vec<AnyElement> = tabs
+            .into_iter()
+            .map(|(tab, shares)| {
+                let id = tab.id;
+                let figure = |share: Option<f64>| match share {
+                    Some(s) => format!("{}%", s.round()),
+                    None => "–".into(),
+                };
+                let brake = self.brake_note(tab);
+                div()
+                    .id(("usage-tab", id))
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .min_h(px(H_MENU_ITEM))
+                    .mx(px(-S8))
+                    .px(px(S8))
+                    .py(px(S4))
+                    .rounded(px(R_SM))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(S8))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .typ(Type::Small)
+                                    .text_color(t.text_secondary)
+                                    .child(tab.name()),
+                            )
+                            .child(share_figure(figure(shares.five), t))
+                            .child(share_figure(figure(shares.week), t)),
+                    )
+                    .children(brake.map(|brake| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(S4))
+                            .typ(Type::Small)
+                            .text_color(t.text_muted)
+                            .child(icon("icons/pause.svg", 11., t.text_muted))
+                            .child(brake)
+                    }))
+                    .when(live, |el| {
+                        el.cursor_pointer()
+                            .hover(move |s| s.bg(hover))
+                            .active(move |s| s.bg(pressed))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.close_overlay(window, cx);
+                                if let Some(index) = this.kennel.index_of(id) {
+                                    this.show(index, window, cx);
+                                }
+                            }))
+                    })
+                    .into_any_element()
+            })
+            .collect();
+        rows.push(note(
+            "Estimates from each session's tokens. The plans don't publish how they count",
+            t,
+        ));
+        let heading = div()
+            .flex()
+            .items_center()
+            .gap(px(S8))
+            .typ(Type::Label)
+            .text_color(t.text_muted)
+            .child(div().flex_1().child("Tabs"))
+            .child(share_figure("5h".into(), t).text_color(t.text_muted))
+            .child(share_figure("Week".into(), t).text_color(t.text_muted));
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(S4))
+                .child(heading)
+                .children(rows)
+                .into_any_element(),
+        )
     }
 
     // kennel's own memory and its tabs', with the row that sleeps idle
@@ -431,6 +568,182 @@ impl Workspace {
     }
 }
 
+// The meter at the foot of the sidebar: its row's height, padding included.
+pub const METER: f32 = 36.;
+
+impl Workspace {
+    // Whose usage the meter shows: the open tab's account, a shell's or
+    // another agent's folder's claude account, and with no tab the default
+    // one.
+    fn meter_account(&self) -> (Provider, PathBuf) {
+        let tab = self.kennel.tab();
+        if let Some(account) = tab.and_then(|tab| self.account_of(tab)) {
+            return account;
+        }
+        let folder = tab.and_then(|t| t.spec.folder.as_deref());
+        (Provider::Claude, self.kennel.roots(folder).claude)
+    }
+
+    // The two windows the meter shows, 5-hour and weekly when the account
+    // has them, else its first two.
+    fn meter_limits(&self) -> Option<(Provider, &Limits, Vec<&Limit>)> {
+        let (provider, root) = self.meter_account();
+        let limits = self.account_limits(provider, &root)?;
+        let named = |name: &str| limits.limits.iter().find(|l| l.name == name);
+        let mut shown: Vec<&Limit> = [named(FIVE), named(WEEKLY)].into_iter().flatten().collect();
+        if shown.is_empty() {
+            shown = limits.limits.iter().take(2).collect();
+        }
+        (!shown.is_empty()).then_some((provider, limits, shown))
+    }
+
+    pub(super) fn meter_height(&self) -> f32 {
+        if self.meter_limits().is_some() {
+            METER
+        } else {
+            0.
+        }
+    }
+
+    // "5h 42%  Week 91%" over thin bars, for the open tab's account, in
+    // porchlight from 80% and flare from 95%. Its tooltip says when each
+    // resets; a click opens the popover.
+    pub(super) fn render_usage_meter(
+        &self,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Option<AnyElement> {
+        let (provider, limits, shown) = self.meter_limits()?;
+        let now = usage::now();
+        let who = match provider {
+            Provider::Codex => "Codex",
+            _ => "Claude",
+        };
+        let mut tip = vec![format!("{who} usage")];
+        let cells: Vec<AnyElement> = shown
+            .iter()
+            .map(|limit| {
+                let used = shown_used(limit, now);
+                let when = match limit.window.resets_at {
+                    Some(at) => usage::resets(at, now).to_lowercase(),
+                    None => "no reset time yet".into(),
+                };
+                tip.push(format!(
+                    "{}: {}% used, {when}",
+                    long_name(&limit.name),
+                    used.round()
+                ));
+                meter_cell(short_name(&limit.name), used, t)
+            })
+            .collect();
+        let age = now - limits.as_of;
+        if age > FRESH || (limits.stale && age >= 60) {
+            tip.push(format!("As of {}", usage::ago(limits.as_of, now)));
+        }
+        let (hover, pressed) = (t.hover, t.pressed);
+        Some(
+            div()
+                .id("usage-meter")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S12))
+                .h(px(METER - S4))
+                .mx(px(S8))
+                .mt(px(S4))
+                .px(px(S8))
+                .rounded(px(R_SM))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
+                .tooltip(action_tooltip(tip.join(". "), "show-usage"))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.overlay.is_none() {
+                        this.open_usage(window, cx);
+                    }
+                }))
+                .children(cells)
+                .into_any_element(),
+        )
+    }
+}
+
+// What a window has used, as shown: nothing once it has started over.
+fn shown_used(limit: &Limit, now: i64) -> f64 {
+    let reset = limit.window.resets_at.is_some_and(|at| at <= now);
+    if reset {
+        0.
+    } else {
+        limit.window.used.clamp(0., 100.)
+    }
+}
+
+// Quiet until 80%, porchlight from there, flare from 95%.
+fn tone(used: f64) -> Tone {
+    match used {
+        u if u >= FULL => Tone::Danger,
+        u if u >= ALERT => Tone::Warn,
+        _ => Tone::Neutral,
+    }
+}
+
+// "5h", "Week", for the meter.
+fn short_name(name: &str) -> String {
+    match name {
+        FIVE => "5h".into(),
+        WEEKLY => "Week".into(),
+        other => other.into(),
+    }
+}
+
+// "5-hour window", "Weekly", for its tooltip.
+fn long_name(name: &str) -> String {
+    match name {
+        FIVE => "5-hour window".into(),
+        other => other.into(),
+    }
+}
+
+fn meter_cell(name: String, used: f64, t: &Tokens) -> AnyElement {
+    let tone = tone(used);
+    let figure = match tone {
+        Tone::Danger => t.danger_text,
+        Tone::Warn => t.warn_text,
+        _ => t.text_secondary,
+    };
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .gap(px(S4))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S6))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .typ(Type::MonoSmall)
+                        .text_color(figure)
+                        .child(format!("{}%", used.round())),
+                ),
+        )
+        .child(progress((used / 100.) as f32, tone, t).h(px(3.)))
+        .into_any_element()
+}
+
 // A heading, with whose account and which plan beside it, over its rows.
 fn section(
     name: &'static str,
@@ -489,11 +802,7 @@ fn bar(limit: &Limit, now: i64, t: &Tokens) -> AnyElement {
     } else {
         limit.window.used.clamp(0., 100.)
     };
-    let tone = match used {
-        u if u >= 90. => Tone::Danger,
-        u if u >= 70. => Tone::Warn,
-        _ => Tone::Neutral,
-    };
+    let tone = tone(used);
     let when = match (reset, limit.window.resets_at) {
         (true, _) => Some("Has reset".to_string()),
         (false, Some(at)) => Some(usage::resets(at, now)),
@@ -537,6 +846,17 @@ fn bar(limit: &Limit, now: i64, t: &Tokens) -> AnyElement {
                 .child(when)
         }))
         .into_any_element()
+}
+
+// A tab's share in its column, right-aligned so the figures line up.
+fn share_figure(text: String, t: &Tokens) -> Div {
+    div()
+        .flex_none()
+        .w(px(40.))
+        .text_right()
+        .typ(Type::Mono)
+        .text_color(t.text_primary)
+        .child(text)
 }
 
 // A name and its figure across one line.

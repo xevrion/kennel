@@ -18,6 +18,8 @@ const GAP: Duration = Duration::from_secs(5);
 pub enum News {
     Finished,
     Waiting,
+    // Its brake stopped the agent (brake.rs).
+    Braked,
 }
 
 impl News {
@@ -26,6 +28,7 @@ impl News {
         match self {
             News::Finished => format!("{who} finished"),
             News::Waiting => format!("{who} is waiting on you"),
+            News::Braked => format!("{who} stopped by its brake"),
         }
     }
 }

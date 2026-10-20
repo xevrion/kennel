@@ -91,7 +91,7 @@ These are the keys on Linux. Windows has its own, off `alt` (see [your own keys]
 | `alt+shift+i` | look at the tab's images |
 | `alt+z` | sleep the tab |
 | `alt+shift+z` | sleep every idle tab but the one you're on |
-| `alt+l`, or click the awake count (`2/5`) in the sidebar | Claude and Codex usage limits and memory, with a button to sleep idle tabs |
+| `alt+l`, or click the awake count (`2/5`) or the usage meter in the sidebar | plan usage: Claude and Codex limits, each tab's share of them, and memory, with a button to sleep idle tabs |
 | `enter` | wake a sleeping tab |
 | `alt+w`, `ctrl+shift+w`, or middle-click the row | close the tab |
 | `ctrl+shift+t` | reopen the tab you closed last, into the same session |
@@ -170,7 +170,7 @@ The actions, with their keys:
 | `toggle-sidebar` | show or hide the sidebar | `alt+s` | `ctrl+shift+b` |
 | `show-images` | look at the tab's images | `alt+shift+i` | `ctrl+shift+space` |
 | `hide-sleeping` | hide or show sleeping tabs | `alt+shift+h` | `ctrl+shift+h` |
-| `show-usage` | usage and memory | `alt+l` | `ctrl+shift+u` |
+| `show-usage` | plan usage and memory | `alt+l` | `ctrl+shift+u` |
 | `zoom-in`, `zoom-out`, `zoom-reset` | terminal font | `ctrl+=`, `ctrl++`, `ctrl+shift+=` / `ctrl+-` / `ctrl+0` | the same |
 | `interface-bigger`, `interface-smaller`, `interface-reset` | interface size | `alt+=`, `alt++`, `alt+shift+=` / `alt+-` / `alt+0` | `ctrl+shift+.`, `ctrl+>` / `ctrl+shift+,`, `ctrl+<` / none (settings steps it back) |
 | `copy`, `paste` | in a terminal | `ctrl+shift+c` / `ctrl+shift+v`, `shift+insert` | `ctrl+shift+c`, `ctrl+insert` / `ctrl+shift+v`, `shift+insert` |
@@ -274,7 +274,9 @@ Everything kennel reads about sessions follows those two variables, from its own
 
 ## Usage limits
 
-`alt+l`, or a click on the awake count, shows how much of your Claude and Codex plan limits you have used and when each one resets, a block per account (see above), and memory. It closes with `esc` or a click anywhere else, and nothing of it stays on screen. kennel never reads or sends your Claude or Codex login; it shows only what the two CLIs hand out themselves:
+The meter at the foot of the sidebar shows how much of the open tab's account's 5-hour window and week is used ("5h 42%", "Week 91%"; another agent's or a shell's tab shows its folder's Claude account). Hover it for when each resets. It turns porchlight at 80% and flare at 95%, and each window that reaches 80% gets one notification (a toast while you're in kennel). It shows once kennel has heard from the account.
+
+`alt+l`, a click on the meter or the awake count, or "Plan usage" in the tray shows how much of your Claude and Codex plan limits you have used and when each one resets, a block per account (see above), and memory. It closes with `esc` or a click anywhere else, and nothing of it stays on screen. kennel never reads or sends your Claude or Codex login; it shows only what the two CLIs hand out themselves:
 
 - **Claude** passes its 5 hour and weekly limits to its status line command, on Pro and Max plans and once a session has had its first answer. Claude tabs started by kennel get `--settings '{"statusLine": ...}'` on their command line, which runs `kennel-desktop statusline` as the status line of that one claude process. It tells kennel the numbers, then runs your own status line command (from the project's `.claude/settings.local.json` or `.claude/settings.json`, else your user `settings.json`) with the same input and prints what it prints, so claude's bottom bar looks as it did; with no status line of your own it prints nothing. Your settings files are never written. Until a claude tab has reported, kennel shows what Claude Code last cached for itself in `.claude.json` (only that one entry is read), with how old it is.
 - Hover a claude tab's status in the pane header for how full its context is and what the session cost so far, at list price.
@@ -283,6 +285,18 @@ Everything kennel reads about sessions follows those two variables, from its own
 Turn "Show Claude usage" off in settings and new claude tabs start exactly as they did before. Two things to know with it on: claude hides some of its footer hints (like "esc to interrupt") whenever a status line is set, so if you had none, kennel's claude tabs lose them too; and a status line from managed settings, `disableAllHooks` or `allowManagedHooksOnly` being set, or a folder you haven't trusted yet keeps the bridge from running, so those tabs report nothing (the cached figures still show). Your own status line command runs with `sh -c`, as claude runs hook commands, so an inline command written for bash only may show nothing. The TUI doesn't run the bridge.
 
 On Windows claude runs status lines with Git Bash, or PowerShell without it, so kennel's claude tabs get kennel's folder at the end of their `PATH` (first only when another `kennel-desktop` would be found before it) and the status line `kennel-desktop statusline` by name, with the settings in a file in kennel's state folder (`statusline\`), and your own status line runs with Git Bash or PowerShell the same way. For Codex's limits kennel starts the `codex.exe` that npm's `codex.cmd` would start, when it finds one. Not yet tried on a Windows PC: whether claude shows the status line when it runs it with PowerShell rather than Git Bash, and whether the mouse pointer flashes busy while claude refreshes it, since `kennel-desktop.exe` is a windowed program.
+
+### Which tab is eating your limit
+
+The popover lists every tab that used something in the window, most first, with about how much of the account's 5-hour window and week it took, and a tab's row says it too once it is 5% or more (`~12%`). kennel works it out from the token counts in the tab's own session files (every session it ran while kennel was up, since `/clear` starts a new one; Claude's usage on each assistant message, counted once per message; Codex's token counts) and the agents a Claude session started, weighs them like list prices (output more than input, cache reads far less, bigger models more), and divides the account's percentage by them over every session of that account in the window, from any terminal. The plans don't publish how they count, so these are estimates. What you use outside this computer (the web, another machine) is in the account's percentage but in no transcript here, which makes a share read high. It can read low too: the account's percentage can be up to 15 minutes old, and a tab's sessions from before kennel last started are not counted. Reading the transcripts happens in the background, only while an agent works or the popover is open: on one machine the first read of the 5-hour window took about half a second (13 transcripts, 380 MB), the first weekly read 5 to 6 seconds (500 transcripts, 3.4 GB), and later reads, which only read what the files gained, 15 to 55 ms. The weekly read never holds up the 5-hour one the brakes go by.
+
+### The brake
+
+Any claude or codex tab can have a brake, from its menu: "Set a brake" › "Stop at 20% of my 5-hour window" (10, 20, 30, 50 or 75%). Settings › Background has one for while you're away: "While you're away, stop any tab past" 10, 25, 50 or 75%, where away means no key or click in kennel for 15 minutes to 2 hours ("You're away after"), or a locked screen where kennel can tell (on Linux, from systemd-logind, for screen lockers that tell it; not yet on macOS or Windows). The lower of a tab's brakes holds.
+
+When a working tab's share reaches its brake, kennel presses `esc`, which stops claude's and codex's turn; if the agent is still working 4 seconds later, kennel puts the tab to sleep. An agent that goes back to work by itself after that (a loop, a scheduled task) is put to sleep at once. Either way the session is kept, and waking the tab resumes it. A notification and an inbox entry say what happened and how much it had used, the row says "Braked", and kennel types no queued message or "continue" into it. Typing into the tab, or waking it, lets it go on until the window starts over; changing its brake starts the brake afresh. A tab whose share is under its brake is never touched.
+
+The brake needs the account's percentage: for Claude from a claude tab's status line (so "Show Claude usage" stays on, on a Pro or Max plan), for Codex from its session files. Until a report from the last 15 minutes is in, the brake waits, and the popover says so under the tab. Claude reports as it works, so its brake checks on every report; a codex tab's is read once a second while it works. A codex tab that has not yet written its session file has no share yet.
 
 ## Memory and idle tabs
 

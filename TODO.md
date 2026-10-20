@@ -41,6 +41,23 @@ The three:
    burning it is obvious. Set a brake per tab or for while you're away
    ("stop at 20% of my window", "nothing over 50% overnight"): kennel stops
    that tab (esc, then sleep, resumable) before it drains the account.
+   Built 2026-10-20 (`src/share.rs`, `desktop/src/brake.rs`,
+   `desktop/src/ui/brake.rs`): shares on rows and in the popover, a brake
+   per tab and one for while you're away. On Linux it meets the brake's test
+   bar against fake claude and codex CLIs burning tokens on a schedule
+   (trips at its share every run, never below, an agent ignoring esc is
+   slept, waking resumes the exact session, the away brake waits for away).
+   Reviewed 2026-10-20 by a separate pass that tried to break it, and fixed:
+   an agent going back to work by itself after the esc (a loop, a scheduled
+   task) ran on unbraked, a tab moved to a new session by /clear lost what
+   it had used, a fork read before its original took the original's turns,
+   a system bus that never answered stopped every brake, and a bad
+   `away_after` reset every setting.
+   Left: Windows and macOS testers, a real claude and codex run (esc as
+   their stop key is from their own UIs, not tried here), the screen lock
+   on macOS and Windows, a fork that copied all of its original (both
+   start at the same call, so the first read keeps the turns), and a tab's
+   sessions from before kennel last started, which are not counted.
 
 The line for all of it: **kennel knows what every agent did, and can take
 it back.**
@@ -408,14 +425,14 @@ Small things that make a new user's first day better.
       trailing spaces claude's layout adds.
 - [ ] **Notifications that say which tab** (S): A notification names the tab,
       folder and how long it has waited, not just 'waiting for input'.
-- [ ] **Usage always in view, with alerts** (M, first after the 2026-10-21
-      reset): today plan usage hides behind a click on the awake count or
-      alt+l, and people can't find it. A quiet meter at the foot of the
-      sidebar for the open tab's account ("5h 42% · week 91%", thin bars,
-      reset time on hover), porchlight at 80%, flare at 95%, one
-      notification at 80%; a click opens the full popover. "Plan usage" in
-      the tray menu and the command list too. The brake headline lives here
-      later.
+- [x] **Usage always in view, with alerts** (landed 2026-10-20): a quiet
+      meter at the foot of the sidebar for the open tab's account ("5h 42%",
+      "Week 91%", thin bars, reset time on hover), porchlight at 80%, flare
+      at 95%, one notification at 80% per window; a click opens the full
+      popover. "Plan usage" in the tray menu and the key sheet. Left: the
+      80% notification is sent again after a restart within the same
+      window (which windows had theirs is kept in memory only), and the
+      meter's tooltip is untried on a real screen.
 - [x] **A new tab dialog that holds 20 agents** (S, 0bd24e6, `alt+m` opens the list):
       the run choice is a grid of tall tiles, 4 a row, with no scroll or cap,
       so 20 found CLIs make 6 rows and push the dialog off a laptop screen.

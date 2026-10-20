@@ -4,6 +4,7 @@
 
 mod app_mark;
 mod attend;
+mod brake;
 mod branches;
 mod cards;
 #[allow(dead_code)]

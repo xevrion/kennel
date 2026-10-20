@@ -659,6 +659,7 @@ impl Workspace {
             .child(self.render_sidebar_header(&t, cx))
             .child(self.render_list(cx))
             .children(self.render_corner(cx))
+            .children(self.render_usage_meter(&t, cx))
             .child(self.render_sidebar_footer(&t, cx));
         div()
             .flex()

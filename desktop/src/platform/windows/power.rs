@@ -61,6 +61,12 @@ pub fn hopeless(err: &Error) -> bool {
     err.kind() == io::ErrorKind::Unsupported
 }
 
+// Whether the screen is locked. Not read on Windows yet, so being away is
+// only the time without a key or a click in kennel.
+pub async fn locked() -> Option<bool> {
+    None
+}
+
 // Windows calls `resumed` on a thread of its own for each suspend and
 // resume. PBT_APMRESUMEAUTOMATIC comes with every wake, whether or not
 // someone is at the keyboard.

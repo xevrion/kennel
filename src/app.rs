@@ -401,6 +401,7 @@ impl App {
             note: None,
             pinned: false,
             screen: None,
+            brake: None,
         };
         let index = self.insert(spec, None);
         self.start(index, true);
@@ -425,6 +426,7 @@ impl App {
             note: None,
             pinned: false,
             screen: None,
+            brake: None,
         };
         let index = self.insert(spec, Some(session.title.clone()));
         self.start(index, false);

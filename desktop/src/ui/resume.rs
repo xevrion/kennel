@@ -187,7 +187,9 @@ impl Workspace {
             let Some(view) = tab.view().cloned() else {
                 continue;
             };
-            if tab.activity != Activity::Idle {
+            // Held by its brake, it stays stopped until its window starts
+            // over.
+            if tab.activity != Activity::Idle || self.brake_holds(id) {
                 continue;
             }
             continued.push(fit(&tab.name(), 24));

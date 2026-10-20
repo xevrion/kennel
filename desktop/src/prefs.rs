@@ -349,7 +349,29 @@ pub struct Prefs {
     pub last_run: Option<u64>,
     // The local day the offer last showed on, as days since 1970.
     pub picked_up_on: Option<i64>,
+    // The brake for while you're away (brake.rs): any tab that has used
+    // this many percent of its account's 5-hour window is stopped. None is
+    // off.
+    #[serde(deserialize_with = "kennel::state::lenient_percent")]
+    pub away_brake: Option<u8>,
+    // How long without a key or a click in kennel counts as away, in
+    // minutes.
+    #[serde(deserialize_with = "lenient_minutes")]
+    pub away_after: u32,
 }
+
+// Minutes from 1 to a day, or the default for anything else, so a
+// hand-edited time away costs no other setting.
+fn lenient_minutes<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_u64()
+        .filter(|m| (1..=1440).contains(m))
+        .map_or(Prefs::default().away_after, |m| m as u32))
+}
+
+// What the settings offer for how long counts as away, in minutes.
+pub const AWAY_AFTER: [u32; 4] = [15, 30, 60, 120];
 
 impl Default for Prefs {
     fn default() -> Prefs {
@@ -383,6 +405,8 @@ impl Default for Prefs {
             pick_up: true,
             last_run: None,
             picked_up_on: None,
+            away_brake: None,
+            away_after: 30,
         }
     }
 }
@@ -493,6 +517,31 @@ mod tests {
         assert!(load(tmp.path()).pick_up);
         assert_eq!(load(tmp.path()).last_run, None);
         assert_eq!(load(tmp.path()).picked_up_on, None);
+        // Nor brakes anything while you're away.
+        assert_eq!(load(tmp.path()).away_brake, None);
+        assert_eq!(load(tmp.path()).away_after, 30);
+        let away = Prefs {
+            away_brake: Some(25),
+            away_after: 60,
+            ..Prefs::default()
+        };
+        save(tmp.path(), &away).unwrap();
+        assert_eq!(load(tmp.path()), away);
+        // A brake no kennel writes is off, and costs nothing else.
+        fs::write(
+            tmp.path().join(FILE),
+            r#"{"away_brake": 400, "font_size": 16}"#,
+        )
+        .unwrap();
+        assert_eq!(load(tmp.path()).away_brake, None);
+        assert_eq!(load(tmp.path()).font_size, 16.);
+        // Nor does a time away no kennel writes.
+        for odd in ["-5", "\"30\"", "0", "null", "1e12"] {
+            let text = format!(r#"{{"away_after": {odd}, "font_size": 16}}"#);
+            fs::write(tmp.path().join(FILE), text).unwrap();
+            let loaded = load(tmp.path());
+            assert_eq!((loaded.away_after, loaded.font_size), (30, 16.), "{odd}");
+        }
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }

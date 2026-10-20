@@ -27,6 +27,10 @@ pub enum What {
     Exited(u32),
     // kennel put the tab to sleep after sitting idle this long.
     Slept(Duration),
+    // Its brake stopped the agent at about this share of the 5-hour
+    // window, in percent; `slept` when esc did not and the tab was put to
+    // sleep.
+    Braked { share: u8, slept: bool },
 }
 
 impl What {
@@ -40,6 +44,15 @@ impl What {
             What::Exited(code) => format!("exited with code {code}"),
             What::Slept(idle) if idle < MINUTE => "slept, idle".into(),
             What::Slept(idle) => format!("slept after {} idle", ago(idle)),
+            What::Braked {
+                share,
+                slept: false,
+            } => {
+                format!("stopped by its brake at about {share}%")
+            }
+            What::Braked { share, slept: true } => {
+                format!("put to sleep by its brake at about {share}%")
+            }
         }
     }
 
@@ -163,6 +176,7 @@ impl Attention {
         let failed = tabs(|w| matches!(w, What::Failed) || matches!(w, What::Exited(c) if c != 0));
         let exited = tabs(|w| w == What::Exited(0));
         let slept = tabs(|w| matches!(w, What::Slept(_)));
+        let braked = tabs(|w| matches!(w, What::Braked { .. }));
         let mut parts = Vec::new();
         if finished > 0 {
             parts.push(format!("{finished} finished"));
@@ -182,6 +196,9 @@ impl Attention {
         }
         if slept > 0 {
             parts.push(format!("{slept} slept"));
+        }
+        if braked > 0 {
+            parts.push(format!("{braked} braked"));
         }
         // Commas, not dots: the toast wraps this, and a line that starts
         // with a dot reads as a list item.
@@ -265,6 +282,22 @@ mod tests {
         assert_eq!(What::Slept(secs(3600)).label(), "slept after 1h idle");
         assert_eq!(What::Slept(secs(30 * 60)).label(), "slept after 30m idle");
         assert_eq!(What::Slept(secs(5)).label(), "slept, idle");
+    }
+
+    #[test]
+    fn a_braked_tab_says_how_much_it_used() {
+        let stopped = What::Braked {
+            share: 21,
+            slept: false,
+        };
+        assert_eq!(stopped.label(), "stopped by its brake at about 21%");
+        let slept = What::Braked {
+            share: 50,
+            slept: true,
+        };
+        assert_eq!(slept.label(), "put to sleep by its brake at about 50%");
+        // It asks you to look, unlike a tab slept for being idle.
+        assert!(slept.news());
     }
 
     #[test]
