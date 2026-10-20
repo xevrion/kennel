@@ -257,6 +257,14 @@ checked 2026-10-20)
       config; without it the window stays where it is.
 - [ ] Unfolding a folder: its tabs start stacked under the header for a
       moment. Clip them below the header if it bothers.
+- [ ] **Drag a folder to reorder it** (S, bug): dragging a folder by its header
+      doesn't move it on the real screen, though the sidebar has the code for it
+      (`folder_drop`, `move_folder`). Find why (the header's click handlers, the
+      multi-select change, or the drop line), then: a folder lifts as one block
+      with its tabs, a line shows where it lands among the other folders, open
+      or folded, and the order is kept in tabs.json after a restart. Test it
+      with folded and unfolded folders, the first and last place, and a drop
+      back where it started.
 
 - [ ] **Faint black specks in text while the window is focused.** They go away
       when the window loses focus. Need a zoomed screenshot to find which cells.
