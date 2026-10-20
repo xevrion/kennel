@@ -296,6 +296,9 @@ pub struct Prefs {
     // names one, else `provider`.
     pub provider: Provider,
     pub agent: Option<String>,
+    // The agent the last tab opened from the new tab dialog ran (not
+    // claude, codex or a shell), which takes the dialog's fourth tile.
+    pub last_agent: Option<String>,
     // Whether closing a running tab asks first.
     pub confirm_close: bool,
     // Whether an agent finishing or waiting in a tab you are not looking at
@@ -363,6 +366,7 @@ impl Default for Prefs {
             accent: None,
             provider: Provider::Claude,
             agent: None,
+            last_agent: None,
             confirm_close: true,
             notify: true,
             keep_running: true,

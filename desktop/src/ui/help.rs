@@ -119,7 +119,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 22] = [
+const TABS: [Line; 23] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -129,6 +129,11 @@ const TABS: [Line; 22] = [
     Line::new(
         "New tab that starts on a task",
         Keys::Then("new-tab", "focus-task"),
+        TEXT,
+    ),
+    Line::new(
+        "New tab running another agent",
+        Keys::Then("new-tab", "more-agents"),
         TEXT,
     ),
     Line::on_tab(
@@ -844,7 +849,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 35);
+        assert_eq!(found("  ").len(), 36);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -856,10 +861,11 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 35] = [
+        let before: [(&str, &[&str]); 36] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
+            ("New tab running another agent", &["alt+n then alt+m"]),
             ("Send a message when the agent is free", &["alt+a"]),
             ("Open a session", &["alt+g"]),
             ("There, search inside the sessions", &["tab"]),

@@ -9,7 +9,7 @@ use super::controls::{action_hint, bare_input, input_frame};
 use super::forms::field_label;
 use super::new_tab::NewTab;
 use super::style::px;
-use super::style::{S6, S16, Type, TypeExt};
+use super::style::{H_KEYCAP, S6, S16, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::FocusTask;
@@ -106,10 +106,13 @@ pub(super) fn section(
     let label = field_label("Task, optional", t)
         .mb_0()
         .when(!usable, |el| el.opacity(0.5));
+    // As tall as the keycap either way, so the dialog keeps its height as
+    // the program changes.
     let row = div()
         .flex()
         .items_end()
         .justify_between()
+        .min_h(px(H_KEYCAP))
         .mb(px(S6))
         .child(label)
         .child(aside);

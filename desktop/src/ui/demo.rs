@@ -223,9 +223,26 @@ impl Workspace {
                     &mut self.overlay,
                     arg.parse::<usize>().ok().and_then(|i| all.get(i)),
                 ) {
-                    dialog.program = program.clone();
+                    dialog.choose(program.clone());
                 }
             }
+            // more opens "More agents" as alt+m does; more-filter=TEXT types
+            // into its filter; tile=N presses the key for tab N+1 there;
+            // enter is enter in the dialog.
+            "more" => self.more_agents(&crate::actions::MoreAgents, window, cx),
+            "more-filter" => {
+                if let Some(Overlay::NewTab(dialog)) = &self.overlay
+                    && let Some(query) = dialog.more_query()
+                {
+                    query.update(cx, |q, cx| q.set_value(arg.replace('_', " "), window, cx));
+                }
+            }
+            "tile" => {
+                if let Ok(n) = arg.parse() {
+                    self.select_tab(&crate::actions::SelectTab(n), window, cx);
+                }
+            }
+            "enter" => self.submit(&crate::actions::Submit, window, cx),
             "agent-form" => self.open_agent_form(window, cx),
             // agent-field=1:my-cli_--fast fills a field, underscores for spaces.
             "agent-field" => {

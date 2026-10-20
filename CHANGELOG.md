@@ -26,7 +26,9 @@ The first release. Everything below is new.
 - Desktop notifications, a tray icon with the tabs that need you, and quit from anywhere.
 - Every agent CLI you have, found for you: the new tab dialog offers each of the 30 agent CLIs
   kennel knows that is on your PATH, and says what waking its tab does (claude and codex resume
-  the exact session, the others continue their latest in the folder or start fresh).
+  the exact session, the others continue their latest in the folder or start fresh). The dialog
+  stays one size however many you have: claude, codex, a shell and your last agent in one row
+  (`ctrl+1` to `ctrl+4`), and the rest under "More agents" (`alt+m`), a list you type to filter.
 - Claude and Codex plan limits (`alt+l`), and "continue" typed into stopped tabs the minute a
   limit resets.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
