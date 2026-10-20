@@ -2197,16 +2197,21 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
                 }
                 // A shell command's lines that only moved or were
                 // reformatted keep who wrote them, and git's are not its.
+                // On a borrowed copy as much as on this one.
                 let by = (!e.carried).then_some(i);
-                let old = state.clone().filter(|_| e.shell);
-                let mut placed = state.as_mut().is_some_and(|s| apply(s, &e.hunks, by));
-                if placed && let Some(old) = old {
-                    state = state.map(|s| carry(&old, s));
-                }
+                let change = |s: &mut Vec<Line>| {
+                    let old = e.shell.then(|| s.clone());
+                    let placed = apply(s, &e.hunks, by);
+                    if placed && let Some(old) = old {
+                        *s = carry(&old, std::mem::take(s));
+                    }
+                    placed
+                };
+                let mut placed = state.as_mut().is_some_and(|s| change(s));
                 if !placed
                     && e.before.is_none()
                     && !e.carried
-                    && let Some(copy) = borrow(known, *at, |c| apply(c, &e.hunks, by))
+                    && let Some(copy) = borrow(known, *at, change)
                 {
                     state = Some(match state.take() {
                         Some(old) => merge(&old, copy),
@@ -2277,12 +2282,15 @@ fn swap_in(lines: &mut Vec<Line>, swaps: &[Swap], by: usize) -> bool {
 
 // Puts each hunk in, bottom up so the places of the ones above hold. A hunk
 // whose removed lines are not where it says is looked for by its context.
-// False when one could not be placed at all.
+// False when one could not be placed at all, and then nothing changes: half
+// an edit on a copy that isn't the one it was made on would leave lines it
+// took out beside the ones it put in.
 fn apply(lines: &mut Vec<Line>, hunks: &[Hunk], by: Option<usize>) -> bool {
     let mut order: Vec<&Hunk> = hunks.iter().collect();
     order.sort_by_key(|h| std::cmp::Reverse(h.at));
-    let mut all = true;
+    let mut done = lines.clone();
     for h in order {
+        let lines = &mut done;
         let removed = keys(&h.removed);
         let fits = |at: usize| {
             at + removed.len() <= lines.len()
@@ -2296,13 +2304,16 @@ fn apply(lines: &mut Vec<Line>, hunks: &[Hunk], by: Option<usize>) -> bool {
             hint => find(lines, &keys(&h.above), &removed, hint),
         };
         let Some(at) = at else {
-            all = false;
-            continue;
+            return false;
         };
+        // A line the hunk only reindented keeps who wrote it, as it does
+        // when Claude's own copy of the file is replayed.
         let new = lines_of(h.inserted.iter().map(String::as_str), by);
+        let new = carry(&lines[at..at + removed.len()], new);
         lines.splice(at..at + removed.len(), new);
     }
-    all
+    *lines = done;
+    true
 }
 
 // Where `above` followed by `removed` are in `lines`, nearest `hint`: the
@@ -2378,9 +2389,10 @@ fn match_inserted(edits: &[Edit], unplaced: &[usize], current: &[Line], result: 
         if e.carried {
             continue;
         }
+        // A line an edit took out and put back, reindented or somewhere else
+        // in the file, is not its own.
+        let kept: HashSet<u64> = e.hunks.iter().flat_map(|h| keys(&h.removed)).collect();
         for h in &e.hunks {
-            // A line an edit took out and put back is not its own.
-            let kept: HashSet<u64> = keys(&h.removed).into_iter().collect();
             for (n, text) in h.inserted.iter().enumerate() {
                 if trivial(text) || kept.contains(&key(text)) {
                     continue;
@@ -3537,6 +3549,99 @@ mod tests {
         assert_eq!(hunks[0].at, Some(2));
         assert_eq!(hunks[1].at, Some(9));
         assert_eq!(hunks[1].inserted, ["z"]);
+    }
+
+    #[test]
+    fn lines_another_edit_only_reindented_keep_who_wrote_them() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("a.rs");
+        let v1 = "fn a() {\n    one();\n    two();\n}\n";
+        let v2 = "fn a() {\n    if ready() {\n        one();\n        two();\n    }\n}\n";
+        let first = f.claude(&app, "aeae-0001");
+        let lines = [
+            prompt(&mut f, &app, "write a"),
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "t1", created(&file, v1), false),
+        ];
+        append(&first, &lines);
+        let second = f.claude(&app, "aeae-0002");
+        let lines = [
+            prompt(&mut f, &app, "only when ready"),
+            call(
+                &mut f,
+                &app,
+                "t2",
+                "Edit",
+                json!({"file_path": file, "old_string": "    one();\n    two();", "new_string": "    if ready() {\n        one();\n        two();\n    }"}),
+            ),
+            result(&mut f, "t2", outcome(&file, v1, v2), false),
+        ];
+        append(&second, &lines);
+        fs::write(&file, v2).unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(
+            authors(&index, &file),
+            [
+                row("write a", E),
+                row("only when ready", E),
+                row("write a", E),
+                row("write a", E),
+                row("only when ready", E),
+                row("write a", E),
+            ]
+        );
+
+        // Codex's patches have no copy to replay on: matched by text, a
+        // line the patch took out somewhere and put back is not the
+        // patch's.
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("b.rs");
+        fs::write(&file, "fn b() {\n    let total = sum(items);\n}\n").unwrap();
+        let s = f.codex("019a-0001");
+        let patch = "*** Begin Patch\n*** Update File: b.rs\n@@\n-let total = sum(items);\n fn b() {\n+    let total = sum(items);\n }\n*** End Patch";
+        let lines = [
+            json!({"type": "session_meta", "timestamp": f.tick(), "payload": {"id": "019a-0001", "cwd": app}}),
+            json!({"type": "event_msg", "timestamp": f.tick(), "payload": {"type": "user_message", "message": "move it in"}}),
+            json!({"type": "response_item", "timestamp": f.tick(), "payload": {"type": "custom_tool_call", "call_id": "c1", "name": "apply_patch", "input": patch}}),
+            json!({"type": "response_item", "timestamp": f.tick(), "payload": {"type": "custom_tool_call_output", "call_id": "c1", "output": "Success. Updated the following files:\nM b.rs"}}),
+        ];
+        append(&s, &lines);
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(index.edits().len(), 1);
+        assert_eq!(authors(&index, &file)[1], row("-", U));
+    }
+
+    #[test]
+    fn an_edit_that_does_not_fit_changes_nothing() {
+        let hunk = |at: usize, old: &[&str], new: &[&str]| Hunk {
+            at: Some(at),
+            above: Vec::new(),
+            removed: old.iter().map(|s| s.to_string()).collect(),
+            inserted: new.iter().map(|s| s.to_string()).collect(),
+        };
+        // Its second hunk is not in this copy: the first does not go in
+        // alone.
+        let mut lines = lines_of(["a", "b", "c", "d"].into_iter(), None);
+        let hunks = [hunk(0, &["a"], &["A"]), hunk(3, &["x"], &["X"])];
+        assert!(!apply(&mut lines, &hunks, Some(7)));
+        let text: Vec<&str> = lines.iter().map(|l| l.text.as_ref()).collect();
+        assert_eq!(text, ["a", "b", "c", "d"]);
+        assert!(lines.iter().all(|l| l.by.is_none()));
+
+        // A line a hunk only reindents keeps who wrote it.
+        let mut lines = lines_of(["fn a() {", "one();", "}"].into_iter(), Some(1));
+        let wrap = hunk(1, &["one();"], &["if x {", "    one();", "}"]);
+        assert!(apply(&mut lines, &[wrap], Some(2)));
+        let by: Vec<Option<usize>> = lines.iter().map(|l| l.by).collect();
+        assert_eq!(by, [Some(1), Some(2), Some(1), Some(2), Some(1)]);
     }
 
     #[test]
