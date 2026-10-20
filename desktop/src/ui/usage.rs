@@ -8,10 +8,10 @@ use kennel::launch::Launch;
 use kennel::paths::{expand_home, tilde};
 use kennel::provider::Provider;
 
+use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY};
 use super::controls::{
     TOOLTIP_DELAY, Tone, action_tooltip, icon, keycap, popover_surface, progress,
 };
-use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY};
 use super::menu::Leaving;
 use super::style::px;
 use super::style::{H_MENU_ITEM, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt};
@@ -628,7 +628,11 @@ impl Workspace {
                     Some(at) => usage::resets(at, now).to_lowercase(),
                     None => "no reset time yet".into(),
                 };
-                tip.push(format!("{}: {}% used, {when}", long_name(&limit.name), used.round()));
+                tip.push(format!(
+                    "{}: {}% used, {when}",
+                    long_name(&limit.name),
+                    used.round()
+                ));
                 meter_cell(short_name(&limit.name), used, t)
             })
             .collect();

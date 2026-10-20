@@ -905,7 +905,11 @@ impl Workspace {
                 }
             }
             _ => {
-                let at = self.kennel.by_id(id).and_then(|t| t.spec.brake).unwrap_or(20);
+                let at = self
+                    .kennel
+                    .by_id(id)
+                    .and_then(|t| t.spec.brake)
+                    .unwrap_or(20);
                 let share = self.watch.shares.get(&id).and_then(|s| s.five);
                 let limit = Some((at, crate::brake::Why::Tab));
                 let resets = crate::usage::now() + 3600;

@@ -29,9 +29,9 @@ use crate::assets;
 use crate::brake;
 use crate::keys;
 use crate::platform::{self, System};
-use crate::prefs::{self,
-    AccentChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, OptionAsMeta, Prefs, SleepAfter, THEME_DARK,
-    THEME_LIGHT, ThemeChoice,
+use crate::prefs::{
+    self, AccentChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, OptionAsMeta, Prefs, SleepAfter,
+    THEME_DARK, THEME_LIGHT, ThemeChoice,
 };
 
 // The sheet: a nav down the left, the settings scrolling on the right.
@@ -1506,13 +1506,19 @@ impl Workspace {
                             Some(at) => format!("{at}%"),
                             None => "Off".into(),
                         };
-                        segment(("away-brake", i), label, None, at == self.prefs.away_brake, t)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.prefs.away_brake = at;
-                                this.save_prefs();
-                                this.check_brakes(cx);
-                                cx.notify();
-                            }))
+                        segment(
+                            ("away-brake", i),
+                            label,
+                            None,
+                            at == self.prefs.away_brake,
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.prefs.away_brake = at;
+                            this.save_prefs();
+                            this.check_brakes(cx);
+                            cx.notify();
+                        }))
                     }),
                 t,
             )

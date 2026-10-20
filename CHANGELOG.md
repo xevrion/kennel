@@ -29,6 +29,21 @@ The first release. Everything below is new.
   the exact session, the others continue their latest in the folder or start fresh).
 - Claude and Codex plan limits (`alt+l`), and "continue" typed into stopped tabs the minute a
   limit resets.
+- Plan usage always in view: a quiet meter at the foot of the sidebar shows the open tab's
+  account ("5h 42%", "Week 91%") with when each resets on hover, turns porchlight at 80% and
+  flare at 95%, and sends one notification per window at 80%. A click, `alt+l`, or "Plan
+  usage" in the tray opens the full popover.
+- Each tab's share of your 5-hour and weekly windows, worked out from the token counts in its
+  own session file and laid over the percentage the account reports: on the tab's row once
+  it is 5% or more (`~12%`), and for every tab in the usage popover. They are estimates; the
+  plans don't publish how they count.
+- A brake on any claude or codex tab, from its menu: "Stop at 20% of my 5-hour window", and
+  one in Settings › Background for while you're away ("While you're away, stop any tab past
+  25%", away after 15 minutes to 2 hours without a key or click, or a locked screen on
+  Linux). A tab that reaches its brake gets `esc`, and is put to sleep if it is still working
+  4 seconds later; its session is kept, and waking the tab resumes it. A notification and an
+  inbox entry say what happened and how much it had used, and kennel types no queued message
+  or "continue" into a braked tab until you take it over or the window starts over.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
   worktree.
 - Select several tabs with `ctrl+click` (`⌘-click` on a Mac) and `shift+click`, then drag,

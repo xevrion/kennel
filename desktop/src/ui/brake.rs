@@ -313,7 +313,11 @@ impl Workspace {
         let books = reader.books.clone();
         let ask_lock = span == Span::Five && self.prefs.away_brake.is_some();
         cx.spawn(async move |this, cx| {
-            let locked = if ask_lock { power::locked().await } else { None };
+            let locked = if ask_lock {
+                power::locked().await
+            } else {
+                None
+            };
             let found = cx
                 .background_spawn(async move { read(&books, asks, usage::now()) })
                 .await;
@@ -363,9 +367,10 @@ impl Workspace {
         // runs, or the popover shows them all.
         let all = matches!(self.overlay, Some(Overlay::Usage));
         asks.retain(|ask| {
-            all || ask.tabs.iter().any(|(id, _)| {
-                self.kennel.by_id(*id).is_some_and(|t| t.running())
-            })
+            all || ask
+                .tabs
+                .iter()
+                .any(|(id, _)| self.kennel.by_id(*id).is_some_and(|t| t.running()))
         });
         asks
     }
@@ -443,10 +448,10 @@ impl Workspace {
                 .unwrap_or(now + FIVE_HOURS);
             let working = tab.running() && tab.activity == Activity::Working;
             let five = share.and_then(|s| s.five);
-            if let Some(trip) = self
-                .watch
-                .brakes
-                .check(tab.id, five, Some(limit), working, resets_at)
+            if let Some(trip) =
+                self.watch
+                    .brakes
+                    .check(tab.id, five, Some(limit), working, resets_at)
             {
                 trips.push((tab.id, trip));
             }
@@ -485,7 +490,12 @@ impl Workspace {
         self.attend(id, What::Braked { share, slept }, cx);
         let text = brake::describe(&trip, slept);
         if self.window_active(cx) {
-            self.notice(Note::Info, format!("Braked {name}. {text}"), Some(Act::Inbox), cx);
+            self.notice(
+                Note::Info,
+                format!("Braked {name}. {text}"),
+                Some(Act::Inbox),
+                cx,
+            );
         }
         self.announce_with(id, News::Braked, text, cx);
         cx.notify();
@@ -516,7 +526,12 @@ impl Workspace {
             .into_iter()
             .map(|root| (Provider::Claude, root))
             .collect();
-        accounts.extend(self.usage.codex.keys().map(|r| (Provider::Codex, r.clone())));
+        accounts.extend(
+            self.usage
+                .codex
+                .keys()
+                .map(|r| (Provider::Codex, r.clone())),
+        );
         let mut full = Vec::new();
         for (provider, root) in accounts {
             if let Some(limits) = self.account_limits(provider, &root) {
@@ -700,8 +715,14 @@ mod tests {
             (1000 - FIVE_HOURS, Some(42.), Some(1000))
         );
         // Past its reset: nothing used yet in the new one.
-        assert_eq!(window(Some(&limits), WEEKLY, WEEK, 500), (400, None, Some(400)));
-        assert_eq!(window(None, FIVE, FIVE_HOURS, 500), (500 - FIVE_HOURS, None, None));
+        assert_eq!(
+            window(Some(&limits), WEEKLY, WEEK, 500),
+            (400, None, Some(400))
+        );
+        assert_eq!(
+            window(None, FIVE, FIVE_HOURS, 500),
+            (500 - FIVE_HOURS, None, None)
+        );
         assert_eq!(window_words(FIVE), "5-hour window");
         assert_eq!(window_words(WEEKLY), "Weekly limit");
     }

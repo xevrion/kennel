@@ -44,7 +44,10 @@ impl What {
             What::Exited(code) => format!("exited with code {code}"),
             What::Slept(idle) if idle < MINUTE => "slept, idle".into(),
             What::Slept(idle) => format!("slept after {} idle", ago(idle)),
-            What::Braked { share, slept: false } => {
+            What::Braked {
+                share,
+                slept: false,
+            } => {
                 format!("stopped by its brake at about {share}%")
             }
             What::Braked { share, slept: true } => {

@@ -19,11 +19,12 @@ Everything kennel stores is in one folder on your machine:
 
 `KENNEL_STATE_DIR` moves it anywhere else. In it:
 
-- `tabs.json`: each tab's name, folder, program, session id, note, and the last screen a
-  sleeping tab showed, so you can see what it was doing.
+- `tabs.json`: each tab's name, folder, program, session id, note, its brake if you set
+  one, and the last screen a sleeping tab showed, so you can see what it was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.
 - `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
-  when kennel last ran and the day it last offered to pick up your sessions.
+  when kennel last ran and the day it last offered to pick up your sessions, and the brake
+  for while you're away.
 - `agents.json`: agent CLIs you added yourself.
 - A lock file and a socket (a named pipe on Windows) so a second kennel finds the first.
 
@@ -42,6 +43,14 @@ belong to Claude and Codex.
   sessions made in that project (and the prompts you typed in them), and your git worktree
   list, and matches them up to say which session wrote each line. All of it happens locally
   and in memory; nothing is stored or sent anywhere.
+- **The token counts in your transcripts**, for each tab's share of your plan's 5-hour and
+  weekly windows and for the brakes: the usage numbers on every Claude assistant message and
+  every Codex token count (with the rate limit percentages Codex writes next to them), from
+  the transcripts written in those windows. Only the counts and their times are kept, in
+  memory, until kennel quits.
+- **Whether you're at the computer**, for the brake while you're away: when you last pressed
+  a key or clicked in kennel (kept in memory), and on Linux whether the screen is locked, as
+  systemd-logind tells it.
 - **Claude's own settings files**, read only, to find and run your status line command (see
   "Usage limits" in the [full guide](desktop/README.md)), and the one usage entry Claude Code
   caches in `.claude.json`.

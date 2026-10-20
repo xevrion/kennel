@@ -108,7 +108,8 @@ pub fn window_start(resets_at: Option<i64>, length: i64, now: i64) -> i64 {
 // every session of the account, times the account's percentage. None when
 // nothing of the account's is on record, so there is nothing to divide.
 pub fn share(part: f64, whole: f64, used: f64) -> Option<f64> {
-    if !(whole > 0.) || !part.is_finite() || !used.is_finite() {
+    let counted = whole.is_finite() && whole > 0.;
+    if !counted || !part.is_finite() || !used.is_finite() {
         return None;
     }
     let used = used.clamp(0., 100.);

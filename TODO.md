@@ -55,6 +55,15 @@ The three headlines, one per big pain:
    that tab (esc, then sleep, resumable) before it drains the account. No
    agent CLI or app has a per-session brake; people lose hundreds to
    thousands of dollars to runaway overnight runs.
+   Built 2026-10-20 (`src/share.rs`, `desktop/src/brake.rs`,
+   `desktop/src/ui/brake.rs`): shares on rows and in the popover, a brake
+   per tab and one for while you're away. On Linux it meets the brake's test
+   bar against fake claude and codex CLIs burning tokens on a schedule
+   (trips at its share every run, never below, an agent ignoring esc is
+   slept, waking resumes the exact session, the away brake waits for away).
+   Left: the separate review that tries to break it, Windows and macOS
+   testers, a real claude and codex run (esc as their stop key is from their
+   own UIs, not tried here), and the screen lock on macOS and Windows.
 
 The line for all of it: **kennel knows what every agent did, and can take
 it back.**
@@ -399,14 +408,14 @@ Small things that make a new user's first day better.
       trailing spaces claude's layout adds (an issue with 300 reactions).
 - [ ] **Notifications that say which tab** (S): A notification names the tab,
       folder and how long it has waited, not just 'waiting for input'.
-- [ ] **Usage always in view, with alerts** (M, first after the 2026-10-21
-      reset): today plan usage hides behind a click on the awake count or
-      alt+l, and people can't find it. A quiet meter at the foot of the
-      sidebar for the open tab's account ("5h 42% · week 91%", thin bars,
-      reset time on hover), porchlight at 80%, flare at 95%, one
-      notification at 80%; a click opens the full popover. "Plan usage" in
-      the tray menu and the command list too. The brake headline lives here
-      later.
+- [x] **Usage always in view, with alerts** (landed 2026-10-20): a quiet
+      meter at the foot of the sidebar for the open tab's account ("5h 42%",
+      "Week 91%", thin bars, reset time on hover), porchlight at 80%, flare
+      at 95%, one notification at 80% per window; a click opens the full
+      popover. "Plan usage" in the tray menu and the key sheet. Left: the
+      80% notification is sent again after a restart within the same
+      window (which windows had theirs is kept in memory only), and the
+      meter's tooltip is untried on a real screen.
 - [ ] **A new tab dialog that holds 20 agents** (S, first after the reset):
       the run choice is a grid of tall tiles, 4 a row, with no scroll or cap,
       so 20 found CLIs make 6 rows and push the dialog off a laptop screen.

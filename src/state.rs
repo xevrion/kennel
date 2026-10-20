@@ -357,10 +357,17 @@ mod tests {
         assert_eq!((loaded.tabs[0].brake, warning), (None, None));
         // A brake no kennel writes turns off, and the file still loads.
         for odd in ["0", "250", "\"20\"", "-5", "null", "12.5"] {
-            let text = old.replace(r#""session":null"#, &format!(r#""session":null,"brake":{odd}"#));
+            let text = old.replace(
+                r#""session":null"#,
+                &format!(r#""session":null,"brake":{odd}"#),
+            );
             fs::write(tmp.path().join(FILE), text).unwrap();
             let (loaded, warning) = load(tmp.path());
-            assert_eq!((loaded.tabs.len(), loaded.tabs[0].brake, warning), (1, None, None), "{odd}");
+            assert_eq!(
+                (loaded.tabs.len(), loaded.tabs[0].brake, warning),
+                (1, None, None),
+                "{odd}"
+            );
         }
     }
 
