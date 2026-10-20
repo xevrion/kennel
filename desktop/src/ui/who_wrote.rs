@@ -283,9 +283,13 @@ impl Look {
                 .position(|g| (g.start..=g.end).contains(&line))?;
             Some((line, g))
         });
-        let picked = match asked {
-            Some((_, g)) if found.groups[g].who.is_some() => Some(g),
-            _ => found.groups.iter().position(|g| g.who.is_some()),
+        // A line no session kennel sees wrote picks nothing, so enter
+        // doesn't open another session as if it were the line's; up and
+        // down still pick one.
+        let picked = match (self.line, asked) {
+            (_, Some((_, g))) => Some(g).filter(|&g| found.groups[g].who.is_some()),
+            (Some(_), None) => None,
+            (None, None) => found.groups.iter().position(|g| g.who.is_some()),
         };
         self.picked = picked;
         if let Some((line, g)) = asked
@@ -1086,17 +1090,16 @@ impl Workspace {
         let pickable = look
             .found()
             .is_some_and(|f| f.groups.iter().any(|g| g.who.is_some()));
-        let picks = pickable.then(|| {
-            [
-                arrows_hint("Pick a session", t).into_any_element(),
-                hint("enter", "Open it", t).into_any_element(),
-            ]
-        });
+        let picks = pickable.then(|| arrows_hint("Pick a session", t).into_any_element());
+        let open = look
+            .picked
+            .is_some()
+            .then(|| hint("enter", "Open it", t).into_any_element());
         let footer = palette_footer(
             took,
             picks
                 .into_iter()
-                .flatten()
+                .chain(open)
                 .chain([hint("esc", back_hint, t).into_any_element()]),
             t,
         );
@@ -1569,8 +1572,22 @@ mod tests {
                 Row::Code(3, 1),
             ]
         );
+        let found = Arc::new(found);
+        // Asked about a line no session kennel sees wrote: enter must not
+        // open another session as if it had written it.
+        let mut look = Look::new(PathBuf::from("/work/api/a.rs"), Some(1));
+        look.found = Some(Ok(found.clone()));
+        look.settle();
+        assert_eq!(look.picked, None);
+        look.step(1);
+        assert_eq!(look.picked, Some(1));
+        // Asked about nothing in particular: the first run a session wrote.
+        let mut look = Look::new(PathBuf::from("/work/api/a.rs"), None);
+        look.found = Some(Ok(found.clone()));
+        look.settle();
+        assert_eq!(look.picked, Some(1));
         let mut look = Look::new(PathBuf::from("/work/api/a.rs"), Some(3));
-        look.found = Some(Ok(Arc::new(found)));
+        look.found = Some(Ok(found));
         look.settle();
         assert_eq!(look.picked, Some(1));
         let group = &look.found().unwrap().groups[1];
