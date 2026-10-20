@@ -719,9 +719,10 @@ fn meter_cell(name: String, used: f64, t: &Tokens) -> AnyElement {
         .min_w_0()
         .gap(px(S4))
         .child(
+            // The sans name and the mono figure sit on one baseline.
             div()
                 .flex()
-                .items_center()
+                .items_baseline()
                 .gap(px(S6))
                 .child(
                     div()
