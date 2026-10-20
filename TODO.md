@@ -13,24 +13,13 @@ roadmap, next after the port.
 
 ## Headline features
 
-What kennel says when someone asks how it differs from the other agent apps.
-Picked on 2026-10-19 from what people ask for most (reactions on the Claude
-Code and Codex issue trackers, threads, posts) and checked against what the
-other apps and tools ship that day. Every one stands on what only kennel has:
-it reads every Claude Code and Codex session on the computer, from any
+The three features kennel is built around. Each stands on what kennel already
+has: it reads every Claude Code and Codex session on the computer, from any
 terminal and any date, runs the real CLIs and resumes them by exact id. The
-README, the site, llms.txt and the link preview say it only once it is built.
+README, the site, llms.txt and the link preview describe them only once they
+are built and tested.
 
-The pains, ranked from the evidence gathered on 2026-10-19 (issue reactions,
-Hacker News points, Reddit upvotes, January to October): usage limits running
-out (biggest, every month), agents destroying work with no real undo (the most
-costly: "an AI agent deleted our production database" 860 points, "rm -rf'd my
-pc" 3,289 upvotes), models getting worse (not ours to fix), nobody
-understanding the code agents wrote (865, 545 and 507 points; reviews the
-slowest step), and context lost between sessions. Running many agents at once
-is a real but smaller pain, shown more by new tools than by complaints.
-
-The three headlines, one per big pain:
+The three:
 
 1. **Undo anything an agent did** (L): `rm -rf`, `git reset --hard`, a file
    overwritten or emptied, by any agent or command, not only the agent's own
@@ -40,10 +29,9 @@ The three headlines, one per big pain:
    old snapshots pruned, a size cap). A timeline per tab says what changed
    since each snapshot; restore one file, a folder or everything, and the
    restore can be undone too. Precise "take back only this agent's edits"
-   uses the engine below. Other recovery tools need a wrapper installed first
-   and cover one command; agent rewinds miss shell commands; no agent app
-   does it. Honest limits: only files under the tab's folder, not databases
-   or anything outside it.
+   uses the engine below. It covers shell commands too, not only the agent's
+   own edits, with nothing to install. Honest limits: only files under the
+   tab's folder, not databases or anything outside it.
 2. **Every line remembers why** (M): point at a line and kennel opens the
    exact session that wrote it, with its memory, so you can ask the agent
    why. See "Ask the agent that wrote it" below.
@@ -52,9 +40,7 @@ The three headlines, one per big pain:
    session file, laid over the account's use claude reports), so the tab
    burning it is obvious. Set a brake per tab or for while you're away
    ("stop at 20% of my window", "nothing over 50% overnight"): kennel stops
-   that tab (esc, then sleep, resumable) before it drains the account. No
-   agent CLI or app has a per-session brake; people lose hundreds to
-   thousands of dollars to runaway overnight runs.
+   that tab (esc, then sleep, resumable) before it drains the account.
 
 The line for all of it: **kennel knows what every agent did, and can take
 it back.**
@@ -101,32 +87,26 @@ The supporting features below stand on the same engine.
 - [ ] **Ask the agent that wrote it** (M): point at a line (a file dropped
       on kennel, a path in a tab, the command, an editor) and kennel opens
       the exact session that wrote it, with its memory, so you can ask why.
-      Works on code written before kennel was installed, no hooks. Other
-      tools that trace lines need hooks set up beforehand or only read
-      Claude, and none brings the agent back.
+      Works on code written before kennel was installed, no hooks.
 - [ ] **Take back one agent's work** (M): undo only what one session did to
       your files, keeping the other agents' and your own changes; a preview
       first, hunks that no longer apply are listed, never touches git
-      history, and the take back can itself be undone. People ask for this
-      loudly (Codex "bring /undo back", 537 reactions; per-file undo; "keep
-      all or undo everything" in other editors) and nothing ships it.
+      history, and the take back can itself be undone.
 - [ ] **Two agents, one folder** (M): when two tabs' sessions edit the same
       file, both rows say so at once, with which file and which tab. Claude
       logs an edit 40 to 100 ms after making it (measured 2026-10-19), so
       this flags the overlap right after it happens, before anyone commits
-      the other agent's half-done work. Today the only answer elsewhere is a
-      separate worktree per agent.
+      the other agent's half-done work, without needing a worktree per agent.
 - [ ] **Commit by who did it** (M): your uncommitted changes sorted by the
       session that made them (and "you" for the rest), one commit per
-      session with its prompt as the draft message. Tools that split
-      commits guess the groups; kennel knows them.
-- [ ] Then: the headline in README.md, the site's hero and FAQ, llms.txt,
-      the link preview image and the launch posts, with a short demo of
-      each feature.
+      session with its prompt as the draft message, from what the sessions
+      recorded rather than a guess.
+- [ ] Then: the three features in README.md, the site's hero and FAQ,
+      llms.txt and the link preview image, with a short demo of each.
 
 ## Launch checklist
 
-The repo goes public and the posts go out when every box here is ticked.
+The repo goes public when every box here is ticked.
 
 **Works on every system, tested by a person**
 - [ ] Windows: try the test build on a real PC (`TESTING.txt` in the zip) and fix
@@ -205,7 +185,6 @@ checked 2026-10-20)
 - [ ] Decide what to do with the history: keep it, or squash it into one first commit.
       Old commits mention other apps by name in TODO and bench docs.
 - [ ] Turn on Discussions, upload the social preview image.
-- [ ] Launch posts: X thread with the video, Show HN, r/ClaudeAI.
 
 ## Next up
 
@@ -389,14 +368,13 @@ Small things that make a new user's first day better.
       sideloaded conpty.dll and OpenConsole.exe (microsoft/terminal, MIT)
       beside the exe, which portable-pty prefers. Check first whether the
       tab's dot changes on Windows.
-- [ ] **Claude Code without flicker or scroll jumps** (M, check first): two of the
-      most-reacted Claude Code issues (scrolled to the top of history while it
-      writes, 822; flicker, 336 and 321) happen in the terminal, which kennel draws.
-      Check whether kennel's terminal shows them (synchronized output, mode 2026;
+- [ ] **Claude Code without flicker or scroll jumps** (M, check first): Claude Code
+      scrolling to the top of history while it writes, and flickering, happen in the
+      terminal, which kennel draws. Check whether kennel's terminal shows them (synchronized output, mode 2026;
       keeping the view where you scrolled while output arrives) and fix what does.
       If kennel has neither, say so in the README.
 - [ ] **Clean copy** (S): text copied from a claude tab without the indentation and
-      trailing spaces claude's layout adds (an issue with 300 reactions).
+      trailing spaces claude's layout adds.
 - [ ] **Notifications that say which tab** (S): A notification names the tab,
       folder and how long it has waited, not just 'waiting for input'.
 - [ ] **Usage always in view, with alerts** (M, first after the 2026-10-21
@@ -584,21 +562,16 @@ build. Options, none started:
 - Run inside real Ghostty (the TUI): perfect rendering for free, but it is a
   TUI, not this app.
 
-## Growing kennel (later)
+## After launch
 
-Ideas for after launch, written down on 2026-10-20 so none is lost. Each still
-has to earn its place against "What kennel is not" before it is built.
+Work for after the first release. Each still has to earn its place against
+"What kennel is not" before it is built.
 
-**Launch as many shots, not one**
-- Launch day (the X thread with the restart clip, Show HN, r/ClaudeAI, r/linux), then one
-  post per headline feature, each with its own 15-second clip: an agent's `rm -rf` and
-  one click bringing everything back; pointing at a line and the agent that wrote it
-  waking up; the brake stopping a runaway tab. A first post that flops is normal; the
-  ones that land often come weeks later, posted by people who use it.
-- Ship often and visibly: small releases with clear notes, so the project looks alive.
-- A short "kennel in 60 seconds" video on the site and the README.
+- Small releases with clear notes, often.
+- A short "kennel in 60 seconds" video on the site and the README, and one short demo per
+  headline feature.
 
-**Things other people can build on** (each one advertises kennel)
+**Things other people can build on**
 - Editor extensions on `kennel-desktop why --json`: hover a line in VS Code, Neovim, Zed or
   JetBrains to see which agent wrote it and open that session. Small and separate repos.
 - A read-only command line others can call: `kennel-desktop tabs --json` (names, status,
@@ -628,13 +601,10 @@ stays fast and safe:
 - Later, if people ask for it: panels drawn inside kennel by a plugin, sandboxed (for
   example WebAssembly), only after steps 1 to 3 have real users.
 
-**Docs and reach**
+**Docs**
 - Docs on getkennel.dev/docs: install per system, every key, each feature, agent presets,
   troubleshooting, versioned per release.
-- README in more languages (Chinese first: many agent users read it), with a check that the
-  translations stay in step.
-- Honest comparison pages by category (terminal multiplexers, Electron agent apps, IDE
-  agents): what each is good at, and where kennel differs. No rival names in the repo.
+- README in more languages, with a check that the translations stay in step.
 - A benchmarks page: memory, startup and idle CPU, measured with `scripts/bench.sh`, with
   the method.
 - A wall of setups: people's themes and sidebars, sent in as screenshots.
@@ -644,12 +614,7 @@ stays fast and safe:
 - Good-first-issue labels, a MAINTAINERS file, clear review rules for outside PRs, and
   release notes thanking each contributor.
 - Discussions for ideas and questions (templates exist).
-- The only number kennel tracks stays downloads from GitHub Releases; no telemetry.
-
-**If it takes off**
-- Real numbers first (stars, downloads, people using it daily, said on their own), then
-  decide about an accelerator or funding. Whatever happens, the app stays free and open
-  source.
+- No telemetry, ever; downloads from GitHub Releases are the only count.
 
 ## Ideas
 

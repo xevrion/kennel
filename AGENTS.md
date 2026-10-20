@@ -186,6 +186,9 @@ runs the bridge, named instead of `kennel-desktop statusline`.
   what is planned. A number (memory, startup, themes, presets) is measured
   or counted, and changes everywhere it appears when it changes. A system
   nobody has tested kennel on is called "in testing", not supported.
+  TODO.md lists work on the repo only: features, fixes, tests, releases,
+  docs. Nothing about promotion, posts or plans outside the code goes in
+  the repo.
 - **No names.** No people's names (other than the author's own credit) and
   no other products' names in the repo, the site or commit messages.
   Comparisons are by category ("Electron agent apps", "terminal
