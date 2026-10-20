@@ -503,6 +503,12 @@ impl Workspace {
                 }
             }
             "usage" => self.open_usage(window, cx),
+            // limits=42:91 is a status line saying the open tab's account
+            // used 42% of its 5-hour window and 91% of its week;
+            // share=N:12:3 gives the tab at place N those shares;
+            // brake=N:20 sets its brake, and braked=N trips it.
+            "limits" => self.demo_limits(arg, cx),
+            "share" | "brake" | "braked" => self.demo_brake(name, arg, cx),
             // help-filter=alt_z types into the key sheet's filter
             // (underscores for spaces); help-down moves its arrow keys.
             "help-filter" => {
@@ -847,6 +853,68 @@ impl Workspace {
             }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
+    }
+
+    // A claude status line for the open tab's account, with its 5-hour
+    // window resetting in 2 h 10 min and its week in 3 days 4 h.
+    fn demo_limits(&mut self, arg: &str, cx: &mut Context<Workspace>) {
+        let mut parts = arg.split(':').map(|p| p.parse::<f64>().ok());
+        let (five, week) = (parts.next().flatten(), parts.next().flatten());
+        let now = crate::usage::now();
+        let window = |used: Option<f64>, left: i64| {
+            used.map(|used| crate::usage::Window {
+                used,
+                resets_at: Some(now + left),
+            })
+        };
+        let folder = self.kennel.tab().and_then(|t| t.spec.folder.clone());
+        let root = self.kennel.roots(folder.as_deref()).claude;
+        let report = crate::usage::Report {
+            tab: self.kennel.tab().map_or(0, |t| t.id),
+            config: Some(root.to_string_lossy().into_owned()),
+            five_hour: window(five, 2 * 3600 + 10 * 60),
+            seven_day: window(week, 3 * 86_400 + 4 * 3600),
+            ..Default::default()
+        };
+        self.heard_usage(report, cx);
+    }
+
+    fn demo_brake(&mut self, name: &str, arg: &str, cx: &mut Context<Workspace>) {
+        let mut parts = arg.split(':');
+        let tab = parts
+            .next()
+            .and_then(|i| i.parse::<usize>().ok())
+            .and_then(|i| self.kennel.tabs.get(i))
+            .map(|t| t.id);
+        let Some(id) = tab else {
+            return;
+        };
+        let numbers: Vec<f64> = parts.filter_map(|p| p.parse().ok()).collect();
+        match name {
+            "share" => {
+                let shares = super::brake::Shares {
+                    five: numbers.first().copied(),
+                    week: numbers.get(1).copied(),
+                    fresh: true,
+                };
+                self.watch.shares.insert(id, shares);
+            }
+            "brake" => {
+                if let Some(tab) = self.kennel.by_id_mut(id) {
+                    tab.spec.brake = numbers.first().map(|n| *n as u8);
+                }
+            }
+            _ => {
+                let at = self.kennel.by_id(id).and_then(|t| t.spec.brake).unwrap_or(20);
+                let share = self.watch.shares.get(&id).and_then(|s| s.five);
+                let limit = Some((at, crate::brake::Why::Tab));
+                let resets = crate::usage::now() + 3600;
+                self.watch
+                    .brakes
+                    .check(id, share.or(Some(f64::from(at))), limit, true, resets);
+            }
+        }
+        cx.notify();
     }
 
     // Puts the running tabs into each activity, as if their agents were busy,
