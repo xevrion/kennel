@@ -98,6 +98,9 @@ pub struct Watch {
     // The last key or click anywhere in kennel.
     input_at: Instant,
     locked: Option<bool>,
+    // An ask whether the screen is locked is out. It runs on its own, so a
+    // system bus slow to answer, or never answering, holds up no read.
+    asking_lock: bool,
     // The windows that had their 80% notification: account, window name,
     // when it resets.
     alerted: HashSet<(PathBuf, String, i64)>,
@@ -118,6 +121,7 @@ impl Default for Watch {
             brakes: Brakes::default(),
             input_at: Instant::now(),
             locked: None,
+            asking_lock: false,
             alerted: HashSet::new(),
             stopping: HashMap::new(),
             ran: HashMap::new(),
@@ -346,22 +350,36 @@ impl Workspace {
         reader.read_at = Some(Instant::now());
         reader.reading = true;
         let books = reader.books.clone();
-        let ask_lock = span == Span::Five && self.prefs.away_brake.is_some();
+        if span == Span::Five && self.prefs.away_brake.is_some() {
+            self.ask_lock(cx);
+        }
         cx.spawn(async move |this, cx| {
-            let locked = if ask_lock {
-                power::locked().await
-            } else {
-                None
-            };
             let found = cx
                 .background_spawn(async move { read(&books, asks, usage::now()) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.watch.reader_mut(span).reading = false;
-                if ask_lock {
-                    this.watch.locked = locked;
-                }
                 this.found(span, found, cx);
+            });
+        })
+        .detach();
+    }
+
+    // Whether the screen is locked, for the away brake; the brakes look
+    // again once it is known.
+    fn ask_lock(&mut self, cx: &mut Context<Workspace>) {
+        if self.watch.asking_lock {
+            return;
+        }
+        self.watch.asking_lock = true;
+        cx.spawn(async move |this, cx| {
+            let locked = power::locked().await;
+            let _ = this.update(cx, |this, cx| {
+                this.watch.asking_lock = false;
+                if this.watch.locked != locked {
+                    this.watch.locked = locked;
+                    this.check_brakes(cx);
+                }
             });
         })
         .detach();
