@@ -397,21 +397,29 @@ fn ranked(files: &[Listed], query: &str) -> Vec<usize> {
 }
 
 // A query that names a file: a path, `~/path` or one inside `root`, with or
-// without `:LINE` after it, quotes around it allowed.
+// without `:LINE` (or `:LINE:COLUMN`, as compilers print it) after it,
+// quotes around it allowed.
 fn pasted(query: &str, root: Option<&Path>, home: &Path) -> Option<(PathBuf, Option<usize>)> {
     let text = query.trim().trim_matches(|c| c == '"' || c == '\'');
     if text.is_empty() {
         return None;
     }
-    let (file, lines) = why::split_lines(text).ok()?;
-    let path = expand_home(file, home);
-    let path = if path.is_absolute() {
-        path
-    } else {
-        root?.join(path)
+    let found = |text: &str| {
+        let (file, lines) = why::split_lines(text).ok()?;
+        let path = expand_home(file, home);
+        let path = if path.is_absolute() {
+            path
+        } else {
+            root?.join(path)
+        };
+        path.is_file()
+            .then(|| (platform::canonical(&path), lines.map(|(first, _)| first)))
     };
-    path.is_file()
-        .then(|| (platform::canonical(&path), lines.map(|(first, _)| first)))
+    found(text).or_else(|| {
+        let (place, column) = text.rsplit_once(':')?;
+        column.parse::<usize>().ok()?;
+        found(place).filter(|(_, line)| line.is_some())
+    })
 }
 
 // Where each line of `file` came from, and the sessions that worked on it,
@@ -1560,6 +1568,9 @@ mod tests {
         assert_eq!(at("src/app.rs:12"), Some((file.clone(), Some(12))));
         assert_eq!(at("  'src/app.rs'  "), Some((file.clone(), None)));
         assert_eq!(at("~/api/src/app.rs:3-9"), Some((file.clone(), Some(3))));
+        // As compilers print it, with the column after the line.
+        assert_eq!(at("src/app.rs:12:5"), Some((file.clone(), Some(12))));
+        assert_eq!(at("src/app.rs:12:5:"), None);
         assert_eq!(at(&format!("{}:1", file.display())), Some((file, Some(1))));
         assert_eq!(at("src/gone.rs:1"), None);
         assert_eq!(at("src"), None);
