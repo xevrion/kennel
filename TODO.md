@@ -31,8 +31,16 @@ The three:
    against the test bar below (`src/snapshots/tests.rs`, "Undo's tests" in
    AGENTS.md), case-only renames on a Linux folder that ignores case too;
    the separate review that tried to break it ran the same day and its
-   fixes are in. Left: a tester on Windows and macOS (TESTING.md, case-only
-   renames there above all).
+   fixes are in. Merged 2026-10-21 (e928285, 4f751c8); the timeline, its
+   preview, a restore and the toast's Undo, and Settings › Undo checked in
+   screenshots of the merged build at 100% and 150%. Left: a tester on
+   Windows and macOS (TESTING.md 30 to 32, case-only renames there above
+   all; NTFS change times, symlinks without developer mode, macOS NFC and
+   NFD names); the first copy of a big folder races an agent that is
+   already deleting (about 340 of 20,004 files missed in a debug run, said
+   in desktop/README.md, not fixed); a symlink swapped in on purpose during
+   a restore; the 100k-file numbers measured by someone other than the
+   builder.
    A timeline per tab says what changed
    since each snapshot; restore one file, a folder or everything, and the
    restore can be undone too. Precise "take back only this agent's edits"
@@ -41,14 +49,22 @@ The three:
    tab's folder, not databases or anything outside it.
 2. **Every line remembers why** (M): point at a line and kennel opens the
    exact session that wrote it, with its memory, so you can ask the agent
-   why. See "Ask the agent that wrote it" below.
+   why. See "Ask the agent that wrote it" below. Built and merged
+   2026-10-20 (54a40b8, the engine and `why`; e4a9383, Who wrote this?),
+   reviewed by a separate pass and fixed. Checked against real histories on
+   this machine: 5,306 exact and 429 likely answers across 7 files matched
+   the transcripts' latest edit to that line, one flagged line checked by
+   hand (kennel was right), 8 lines not resolved. Left: a hand-checked
+   sample of lines whose author is known, Codex patches in it, and how a
+   real claude or codex takes the question typed in 1.5 s after waking (a
+   startup menu could catch it).
 3. **Which agent is eating your limit, with a brake** (M): every tab shows
    its share of your 5-hour and weekly use (from the token counts in its
    session file, laid over the account's use claude reports), so the tab
    burning it is obvious. Set a brake per tab or for while you're away
    ("stop at 20% of my window", "nothing over 50% overnight"): kennel stops
    that tab (esc, then sleep, resumable) before it drains the account.
-   Built 2026-10-20 (`src/share.rs`, `desktop/src/brake.rs`,
+   Built 2026-10-20, merged a4cb198 (`src/share.rs`, `desktop/src/brake.rs`,
    `desktop/src/ui/brake.rs`): shares on rows and in the popover, a brake
    per tab and one for while you're away. On Linux it meets the brake's test
    bar against fake claude and codex CLIs burning tokens on a schedule
@@ -102,13 +118,13 @@ real and on Windows and macOS by a tester:
 
 The supporting features below stand on the same engine.
 
-- [ ] **The engine** (in progress): from the transcripts, read-only and in
+- [x] **The engine** (54a40b8): from the transcripts, read-only and in
       memory, which session made which edit to which file, with the prompt
       behind it, for Claude Code (Edit, MultiEdit, Write, subagents) and
       Codex (apply_patch); line origins with a confidence; fast on hundreds
       of MB of history. `kennel-desktop why <file>:<line>` prints it,
       `--open` wakes that session, `--json` for editors.
-- [ ] **Ask the agent that wrote it** (M): point at a line (a file dropped
+- [x] **Ask the agent that wrote it** (M, e4a9383): point at a line (a file dropped
       on kennel, a path in a tab, the command, an editor) and kennel opens
       the exact session that wrote it, with its memory, so you can ask why.
       Works on code written before kennel was installed, no hooks.
@@ -136,7 +152,8 @@ The repo goes public when every box here is ticked.
 - [ ] Windows: try the test build on a real PC (`TESTING.txt` in the zip) and fix
       what breaks. First round (2026-10-19): it works and looks right; alt+g clashed with
       another app, everything was lowercase, notifications don't show (all in wave C).
-      Send a new zip with wave C and the headline features for round two.
+      Round two: `kennel-w5.zip`, built 2026-10-21 from main, with wave C, the headline
+      features and kennel's own ConPTY.
 - [ ] macOS: someone runs it on a real Mac. Nothing has run there yet; it is only
       type-checked from Linux. A release build needs a Mac or a macOS build machine.
 - [ ] Linux: the leftovers below that need the real screen (drag and drop on Wayland,
@@ -248,7 +265,7 @@ checked 2026-10-20)
       keys actually bound. A rebind screen in settings later. The registry,
       the macOS and Windows default tables and keys.json (read again when the
       window comes back or settings opens) landed 2026-10-18; the rebind
-      screen is left.
+      screen in settings landed 2026-10-20 (fe17ad9).
 - [x] **New app icon** (landed 2026-10-18): the "pane stack" concept, three
       cascading terminal panes with a status dot, on a graphite squircle.
       Replace kennel.svg, the PNGs and the welcome mark, with a hand-tuned
@@ -401,17 +418,17 @@ Small things that make a new user's first day better.
       what waking does: "resumes the exact session" for claude and codex,
       "continues the latest" or "starts fresh" for the rest. More presets
       too, each command and resume flag checked against the CLI's own docs.
-- [ ] **Change any key in settings** (M, in progress): click an action, press
+- [x] **Change any key in settings** (M, fe17ad9): click an action, press
       its new key; a key that is already taken says by what. Windows
       defaults that stay clear of keys other apps grab system-wide (a
       tester's alt+g opened Gemini; graphics overlays take alt+z, alt+r,
       alt+f1). keys.json stays underneath.
-- [ ] **Select several tabs** (M, in progress): ctrl+click picks tabs,
+- [x] **Select several tabs** (M, e96d6a1): ctrl+click picks tabs,
       shift+click a range; drag them into a folder together, or sleep,
       close or move them in one go.
-- [ ] **Bigger or smaller interface** (S, in progress): a setting and a key
+- [x] **Bigger or smaller interface** (S, 184bb81): a setting and a key
       that scale the whole UI, not only the terminal's font.
-- [ ] **Proper capitalization** (S, in progress): sentence case in every
+- [x] **Proper capitalization** (S, ea47366..5048bad): sentence case in every
       menu, setting, dialog, the tray and notifications ("New tab", "Quit
       kennel"), as professional apps do. The name "kennel" stays lowercase.
 - [ ] **Windows notifications don't show** (tester, 2026-10-19): a claude
@@ -419,7 +436,9 @@ Small things that make a new user's first day better.
       Windows dropping claude's OSC 7501 reports; the fix to try is a
       sideloaded conpty.dll and OpenConsole.exe (microsoft/terminal, MIT)
       beside the exe, which portable-pty prefers. Check first whether the
-      tab's dot changes on Windows.
+      tab's dot changes on Windows. The sideload is in `kennel-w5.zip`
+      (ConPTY 1.25.260930003, staged by `packaging/windows/build.sh`); waiting
+      on the tester.
 - [x] **Claude Code without flicker or scroll jumps** (checked 2026-10-20, 7afd8d6): Claude Code
       scrolling to the top of history while it writes, and flickering, happen in the
       terminal, which kennel draws.
@@ -500,7 +519,7 @@ before it is built.
       $EDITOR from the tab menu.
 - [ ] **Ports per tab** (M): See ':3000' on the row of the tab whose dev
       server holds it, and click to open it.
-- [ ] **Select several tabs** (M): Sleep, close, move or mark read many tabs
+- [x] **Select several tabs** (M, e96d6a1): Sleep, close, move or mark read many tabs
       at once.
 - [ ] **Undo sidebar actions** (M): Take back a wrong drag, a folder delete or
       a bulk sleep.
