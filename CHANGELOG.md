@@ -42,6 +42,11 @@ The first release. Everything below is new.
 - Menus, settings, dialogs, tooltips, toasts, notifications and the tray read in sentence
   case ("Show kennel", "New tab…", "Keep agents running when the window is closed"), with
   Claude, Codex and Git named properly; kennel's own name and the keys stay lowercase.
+- Undo what an agent did: before an agent tab starts and while its agent works, kennel keeps
+  a copy of the tab's folder, so `alt+shift+u` (or "Undo changes…" in the tab menu) can bring
+  back files an `rm -rf`, a `git reset --hard` or an emptied file took, with a preview of
+  exactly what changes first. A restore can be undone too. The copies stay on your machine, in
+  kennel's state folder, deduplicated and capped per folder (Settings › Undo).
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine; `--open` wakes that session
   in a tab so you can ask the agent that wrote it, and `--json` is for editors.

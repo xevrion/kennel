@@ -22,8 +22,8 @@ use crate::actions::{
     InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoveTabDown, MoveTabUp,
     NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab, OpenLibrary, OpenSession,
     PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings,
-    ShowInbox, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder, ToggleSidebar, ToggleWorktree,
-    WakeTab, ZoomIn, ZoomOut, ZoomReset,
+    ShowInbox, ShowTimeline, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder, ToggleSidebar,
+    ToggleWorktree, WakeTab, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::{self, System};
@@ -207,6 +207,11 @@ pub const ENTRIES: &[Entry] = &[
         binds: &[(CONTEXT, &ReopenTab)],
     },
     Entry {
+        id: "timeline",
+        name: "Undo what an agent did, from the tab's timeline",
+        binds: &[(CONTEXT, &ShowTimeline)],
+    },
+    Entry {
         id: "new-folder",
         name: "New folder",
         binds: &[(CONTEXT, &NewFolder)],
@@ -381,6 +386,9 @@ const LINUX: Table = &[
     ("close-tab", &["alt+w", "ctrl+shift+w"]),
     // Like a browser: the tab closed last comes back. New tabs are alt+n.
     ("reopen-tab", &["ctrl+shift+t"]),
+    // u for undo, beside alt+u. Neither claude, codex nor a shell's line
+    // editor takes alt+shift+u.
+    ("timeline", &["alt+shift+u"]),
     ("new-folder", &["ctrl+shift+n"]),
     ("toggle-sidebar", &["alt+s"]),
     // Beside alt+i for the inbox. Not taken by claude, codex or a shell's
@@ -476,6 +484,9 @@ const WINDOWS: Table = &[
     ("retry-tab", &["ctrl+r"]),
     ("close-tab", &["ctrl+shift+w"]),
     ("reopen-tab", &["ctrl+shift+t"]),
+    // j for journal: what happened to the folder. Free in Windows Terminal
+    // and with the graphics drivers' recorders.
+    ("timeline", &["ctrl+shift+j"]),
     // d for directory.
     ("new-folder", &["ctrl+shift+d"]),
     // VS Code's ctrl+b, which a terminal tab needs for itself.
@@ -546,6 +557,9 @@ const MAC: Table = &[
     ("retry-tab", &["cmd+r"]),
     ("close-tab", &["cmd+w"]),
     ("reopen-tab", &["shift+cmd+t"]),
+    // History, as in Safari. Not cmd+z, which a terminal's programs see as
+    // undo for their own text.
+    ("timeline", &["cmd+y"]),
     ("new-folder", &["shift+cmd+n"]),
     // As in VS Code and Zed.
     ("toggle-sidebar", &["cmd+b"]),
@@ -1461,6 +1475,7 @@ mod tests {
             "Kennel alt-k kennel::PrevTab",
             "Kennel alt-shift-j kennel::MoveTabDown",
             "Kennel alt-shift-k kennel::MoveTabUp",
+            "Kennel alt-shift-u kennel::ShowTimeline",
             "Kennel alt-e kennel::RenameTab",
             "Kennel alt-z kennel::SleepTab",
             "Kennel alt-shift-z kennel::SleepIdle",

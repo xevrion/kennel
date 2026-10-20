@@ -30,7 +30,7 @@ use crate::keys;
 use crate::platform::{self, System};
 use crate::prefs::{
     AccentChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, OptionAsMeta, Prefs, SleepAfter, THEME_DARK,
-    THEME_LIGHT, ThemeChoice,
+    THEME_LIGHT, ThemeChoice, UndoCap,
 };
 
 // The sheet: a nav down the left, the settings scrolling on the right.
@@ -68,7 +68,7 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 12] = [
+pub(super) const SWITCHES: [&str; 13] = [
     "sidebar",
     "asleep",
     "confirm",
@@ -81,6 +81,7 @@ pub(super) const SWITCHES: [&str; 12] = [
     "keep-awake",
     "keep-screens",
     "pick-up",
+    "undo",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,15 +89,17 @@ pub enum Section {
     Appearance,
     Tabs,
     Background,
+    Undo,
     Agents,
     Keys,
 }
 
 impl Section {
-    const ALL: [Section; 5] = [
+    const ALL: [Section; 6] = [
         Section::Appearance,
         Section::Tabs,
         Section::Background,
+        Section::Undo,
         Section::Agents,
         Section::Keys,
     ];
@@ -115,6 +118,7 @@ impl Section {
             Section::Appearance => "Appearance",
             Section::Tabs => "Tabs",
             Section::Background => "Background",
+            Section::Undo => "Undo",
             Section::Agents => "Agents",
             Section::Keys => "Keys",
         }
@@ -147,6 +151,10 @@ enum Setting {
     Editor,
     OptionAsMeta,
     PickUp,
+    Undo,
+    UndoCap,
+    UndoExclude,
+    UndoCovers,
     Keys,
 }
 
@@ -333,6 +341,34 @@ const ENTRIES: &[Entry] = &[
         label: "Continue tabs when the limit resets",
         description: "kennel types continue into a tab the usage limit stopped, once it resets. Off, the tab's header offers it",
         keywords: "usage limit reset resume continue rate plan",
+    },
+    Entry {
+        setting: Setting::Undo,
+        section: Section::Undo,
+        label: "Keep copies so agents' changes can be undone",
+        description: "Before an agent works, kennel copies its tab's folder[. {timeline} opens the tab's timeline]",
+        keywords: "undo restore rewind snapshot backup copy timeline rm reset deleted files lost",
+    },
+    Entry {
+        setting: Setting::UndoCap,
+        section: Section::Undo,
+        label: "Room for each folder's copies",
+        description: "Older copies thin out first, then the oldest go, to stay under it",
+        keywords: "undo size cap disk space limit snapshots storage",
+    },
+    Entry {
+        setting: Setting::UndoExclude,
+        section: Section::Undo,
+        label: "Leave out",
+        description: "Patterns like a .gitignore's, with commas between. What the folder's own .gitignore leaves out, .git and files over 50 MB are never copied",
+        keywords: "undo exclude ignore gitignore pattern node_modules build",
+    },
+    Entry {
+        setting: Setting::UndoCovers,
+        section: Section::Undo,
+        label: "What it covers",
+        description: "The files under each agent tab's folder, kept on this computer in kennel's own folder. Not databases or anything outside the tab's folder, and never your whole home folder",
+        keywords: "undo covers database outside privacy clear delete disk",
     },
     Entry {
         setting: Setting::Agents,
@@ -876,6 +912,10 @@ impl Workspace {
                 self.sync_awake(cx);
             }
             "keep-screens" => return self.set_keep_screens(!self.prefs.keep_screens, cx),
+            "undo" => {
+                self.prefs.undo = !self.prefs.undo;
+                self.sync_keeping(cx);
+            }
             _ => return,
         }
         self.save_prefs();
@@ -1490,6 +1530,30 @@ impl Workspace {
                 knob(self, "pick-up", on)
             }
             Setting::Editor => self.editor_control(window, t, cx),
+            Setting::Undo => {
+                let on = self.prefs.undo;
+                knob(self, "undo", on)
+            }
+            Setting::UndoCap => segmented(
+                UndoCap::ALL.map(|cap| {
+                    segment(
+                        ("undo-cap", cap as usize),
+                        cap.label(),
+                        None,
+                        cap == self.prefs.undo_cap,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.prefs.undo_cap = cap;
+                        this.save_prefs();
+                        cx.notify();
+                    }))
+                }),
+                t,
+            )
+            .into_any_element(),
+            Setting::UndoExclude => self.exclude_control(window, t, cx),
+            Setting::UndoCovers => self.clear_copies_control(t, cx),
             Setting::DarkThemes | Setting::LightThemes | Setting::Agents | Setting::Keys => {
                 div().into_any_element()
             }

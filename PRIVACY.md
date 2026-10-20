@@ -25,6 +25,15 @@ Everything kennel stores is in one folder on your machine:
 - `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
   when kennel last ran and the day it last offered to pick up your sessions.
 - `agents.json`: agent CLIs you added yourself.
+- `snapshots/`: **copies of your project files**, for undo. Before an agent tab starts and while
+  its agent works, kennel copies the files under the tab's folder that git doesn't ignore (not
+  `.git`, not files over 50 MB, not what Settings › Undo › "Leave out" names) into
+  `snapshots/<folder key>/`, each file's contents kept once and compressed, with a record of when
+  each copy was taken and which tab, agent and session id was about to work, and a file naming the
+  project folder. Anything in your project is copied this way, secrets in files git doesn't
+  ignore included. They take at most what Settings › Undo › "Room for each folder's copies" allows
+  per folder (2 GB to start with). Settings › Undo turns the copies off and clears them all, and
+  deleting `snapshots/` does the same. They never leave your machine.
 - A lock file and a socket (a named pipe on Windows) so a second kennel finds the first.
 
 Delete the folder and kennel starts fresh. Closing a tab never deletes a transcript: those
@@ -42,6 +51,10 @@ belong to Claude and Codex.
   sessions made in that project (and the prompts you typed in them), and your git worktree
   list, and matches them up to say which session wrote each line. All of it happens locally
   and in memory; nothing is stored or sent anywhere.
+- **The files in your agent tabs' folders**, to keep the copies above, and your git ignore rules
+  (the folder's `.gitignore` files, `.git/info/exclude` and your global excludes) to leave out
+  what git leaves out. kennel writes into your project only when you restore from the timeline
+  or undo a restore, and to finish a restore a stopped kennel left halfway.
 - **Claude's own settings files**, read only, to find and run your status line command (see
   "Usage limits" in the [full guide](desktop/README.md)), and the one usage entry Claude Code
   caches in `.claude.json`.

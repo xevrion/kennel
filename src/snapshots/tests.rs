@@ -1,0 +1,2010 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use super::*;
+
+// A file or link on disk, as the tests compare them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Thing {
+    File(Vec<u8>, bool),
+    Link(String),
+}
+
+// Everything under `folder` but .git folders: path, then contents and
+// whether it is read-only, or where a link points.
+fn disk(folder: &Path) -> BTreeMap<String, Thing> {
+    fn visit(top: &Path, at: &Path, out: &mut BTreeMap<String, Thing>) {
+        let Ok(entries) = fs::read_dir(at) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path).unwrap();
+            let rel = walk::relative(top, &path).unwrap();
+            if meta.file_type().is_symlink() {
+                let target = fs::read_link(&path).unwrap();
+                out.insert(rel, Thing::Link(target.to_string_lossy().into_owned()));
+            } else if meta.is_dir() {
+                if entry.file_name() != ".git" {
+                    visit(top, &path, out);
+                }
+            } else {
+                let bytes = fs::read(&path).unwrap();
+                out.insert(rel, Thing::File(bytes, meta.permissions().readonly()));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    visit(folder, folder, &mut out);
+    out
+}
+
+fn write(folder: &Path, path: &str, bytes: &[u8]) {
+    let full = walk::join(folder, path);
+    fs::create_dir_all(full.parent().unwrap()).unwrap();
+    if full.exists() {
+        let _ = platform::set_file_mode(&full, 0o644);
+    }
+    fs::write(full, bytes).unwrap();
+}
+
+struct Setup {
+    state: tempfile::TempDir,
+    project: tempfile::TempDir,
+}
+
+impl Setup {
+    fn new() -> Setup {
+        Setup {
+            state: tempfile::tempdir().unwrap(),
+            project: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    // A project on another disk, such as one that ignores case.
+    fn on(disk: &Path) -> Setup {
+        Setup {
+            state: tempfile::tempdir().unwrap(),
+            project: tempfile::tempdir_in(disk).unwrap(),
+        }
+    }
+
+    fn folder(&self) -> &Path {
+        self.project.path()
+    }
+
+    fn store(&self) -> Store {
+        Store::open(self.state.path(), self.folder()).unwrap()
+    }
+}
+
+fn label(why: Why) -> Label {
+    Label {
+        why,
+        tab: Some("api-fix".into()),
+        agent: Some("claude".into()),
+        session: Some("0123".into()),
+        late: false,
+    }
+}
+
+fn take(store: &Store) -> Snapshot {
+    // Files written in the same instant as the snapshot are read again
+    // next time, which the tests rely on not mattering.
+    store
+        .take(label(Why::Working), &Options::default())
+        .unwrap()
+        .snapshot()
+        .clone()
+}
+
+fn restore(store: &Store, id: &str, pick: Pick, remove: bool) -> Restored {
+    let options = Options::default();
+    let plan = store.plan(id, &pick, remove, &options).unwrap();
+    store.restore(&plan, label(Why::Other), &options).unwrap()
+}
+
+fn undo(store: &Store, done: &Restored) -> Restored {
+    let (id, pick, remove) = done.undo();
+    restore(store, &id, pick, remove)
+}
+
+// Every snapshot's every file reads back whole.
+fn check_store(store: &Store) {
+    for snapshot in store.list() {
+        let files = store.files(&snapshot).unwrap();
+        for entry in files.values().filter(|e| e.kind == Kind::File) {
+            assert_eq!(store.contents(entry).unwrap().len() as u64, entry.size);
+        }
+    }
+}
+
+fn project(s: &Setup) {
+    write(s.folder(), "README.md", b"# api\n");
+    write(s.folder(), "src/main.rs", b"fn main() {}\n");
+    write(s.folder(), "src/lib/util.rs", b"pub fn util() {}\n");
+    write(
+        s.folder(),
+        "data/blob.bin",
+        &(0..=255u8).cycle().take(5000).collect::<Vec<_>>(),
+    );
+    write(s.folder(), "notes/with space.txt", b"spaces\n");
+    write(s.folder(), "notes/ünïcödé ✓.md", b"unicode\n");
+    write(s.folder(), "empty", b"");
+}
+
+#[test]
+fn a_restore_brings_everything_back_and_its_undo_takes_it_back() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let first = take(&store);
+    let before = disk(s.folder());
+    assert_eq!(first.files, 7);
+
+    fs::remove_dir_all(s.folder().join("src")).unwrap();
+    write(s.folder(), "README.md", b"");
+    write(s.folder(), "notes/with space.txt", b"overwritten\n");
+    write(s.folder(), "new.txt", b"made after\n");
+    let damaged = disk(s.folder());
+
+    let plan = store
+        .plan(&first.id, &Pick::All, false, &Options::default())
+        .unwrap();
+    assert_eq!(plan.count(ChangeKind::Recreate), 2);
+    assert_eq!(plan.count(ChangeKind::Restore), 2);
+    assert_eq!(plan.count(ChangeKind::Remove), 0);
+    assert_eq!(plan.unchanged, 3);
+
+    let done = restore(&store, &first.id, Pick::All, false);
+    let mut expected = before.clone();
+    expected.insert("new.txt".into(), damaged["new.txt"].clone());
+    assert_eq!(disk(s.folder()), expected);
+    assert_eq!((done.restored, done.recreated, done.removed), (2, 2, 0));
+
+    // With removal, the file the snapshot didn't have goes too.
+    let all = restore(&store, &first.id, Pick::All, true);
+    assert_eq!(all.removed, 1);
+    assert_eq!(disk(s.folder()), before);
+
+    // Undoing both, newest first, gets back exactly what was there.
+    undo(&store, &all);
+    undo(&store, &done);
+    assert_eq!(disk(s.folder()), damaged);
+    // The folders the restore made go with its files, as rm -rf had them.
+    assert!(!s.folder().join("src").exists());
+    check_store(&store);
+}
+
+#[test]
+fn a_folder_deleted_whole_is_counted_and_its_first_files_named() {
+    let s = Setup::new();
+    write(s.folder(), "keep.txt", b"keep");
+    let n = tree::LISTED + 25;
+    for i in 0..n {
+        write(s.folder(), &format!("gen/m{}/f{i}.txt", i % 7), b"x");
+    }
+    write(s.folder(), "lone/a.txt", b"a");
+    write(s.folder(), "lone/b.txt", b"b");
+    let store = s.store();
+    let first = take(&store);
+    write(s.folder(), "keep.txt", b"kept, changed");
+    let second = take(&store);
+    fs::remove_dir_all(s.folder().join("gen")).unwrap();
+    // One file of a folder that stays, deleted on its own.
+    fs::remove_file(s.folder().join("lone/a.txt")).unwrap();
+    let (moments, _) = store.timeline(&Options::default()).unwrap();
+    for moment in &moments {
+        let since = &moment.since;
+        assert_eq!(since.deleted.len() + since.more_deleted, n + 1);
+        assert_eq!(since.deleted.len(), tree::LISTED + 1);
+        assert!(since.deleted.contains(&"lone/a.txt".to_string()));
+        assert!(
+            since
+                .deleted
+                .iter()
+                .all(|p| p == "lone/a.txt" || p.starts_with("gen/m"))
+        );
+    }
+    assert_eq!(moments[0].snapshot.id, second.id);
+    assert!(moments[0].since.changed.is_empty());
+    assert_eq!(moments[1].since.changed, ["keep.txt"]);
+    // A restore brings every one back, named or counted.
+    let done = restore(&store, &first.id, Pick::All, false);
+    assert_eq!(done.recreated, n + 1);
+    assert_eq!(disk(s.folder()).len(), n + 3);
+}
+
+#[test]
+fn a_folder_an_agent_deleted_whole_comes_back() {
+    let s = Setup::new();
+    let top = s.folder().join("api");
+    write(&top, "README.md", b"# api\n");
+    write(&top, "src/main.rs", b"fn main() {}\n");
+    // The tab's folder as it named it, through a link, as macOS's /tmp is.
+    platform::make_link(s.folder(), &s.state.path().join("via")).unwrap();
+    let named = s.state.path().join("via/api");
+    let wanted = disk(&top);
+    let first = take(&Store::open(s.state.path(), &named).unwrap());
+    // rm -rf of the tab's own folder.
+    fs::remove_dir_all(&top).unwrap();
+    // Opened again as the timeline does, with the folder gone.
+    let store = Store::open(s.state.path(), &named).unwrap();
+    let options = Options::default();
+    let (moments, _) = store.timeline(&options).unwrap();
+    assert_eq!(moments[0].snapshot.id, first.id);
+    assert_eq!(moments[0].since.deleted, ["README.md", "src/main.rs"]);
+    let plan = store.plan(&first.id, &Pick::All, true, &options).unwrap();
+    assert_eq!(plan.count(ChangeKind::Recreate), 2);
+    let done = store.restore(&plan, label(Why::Other), &options).unwrap();
+    assert_eq!(disk(&top), wanted);
+    // Its undo takes the files away again.
+    undo(&store, &done);
+    assert!(disk(&top).is_empty());
+}
+
+#[test]
+fn the_timeline_says_what_changed_since_each_snapshot() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let first = take(&store);
+    write(s.folder(), "README.md", b"changed");
+    let second = take(&store);
+    fs::remove_dir_all(s.folder().join("src")).unwrap();
+    write(s.folder(), "late.txt", b"late");
+    let (moments, now) = store.timeline(&Options::default()).unwrap();
+    assert_eq!(now.len(), 6);
+    let ids: Vec<&str> = moments.iter().map(|m| m.snapshot.id.as_str()).collect();
+    assert_eq!(ids, [second.id.as_str(), first.id.as_str()]);
+    let newest = &moments[0].since;
+    assert!(newest.changed.is_empty());
+    assert_eq!(newest.deleted, ["src/lib/util.rs", "src/main.rs"]);
+    assert_eq!(newest.added, ["late.txt"]);
+    assert_eq!(moments[1].since.changed, ["README.md"]);
+}
+
+#[test]
+fn a_file_git_ignores_now_or_too_big_now_is_not_said_to_be_deleted() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let first = take(&store);
+    // The agent has git ignore two files and rewrites one of them, and
+    // makes another bigger than the copies keep.
+    write(s.folder(), ".gitignore", b"README.md\nempty\n");
+    write(s.folder(), "README.md", b"rewritten, and ignored now");
+    write(s.folder(), "src/main.rs", &[1u8; 2048]);
+    fs::remove_file(s.folder().join("src/lib/util.rs")).unwrap();
+    let options = Options {
+        max_file: 1024,
+        ..Options::default()
+    };
+    let (moments, _) = store.timeline(&options).unwrap();
+    let since = &moments.last().unwrap().since;
+    assert_eq!(since.deleted, ["src/lib/util.rs"]);
+    // The ignored one that wasn't touched is as it was.
+    assert_eq!(since.changed, ["README.md", "src/main.rs"]);
+    assert_eq!(since.added, [".gitignore"]);
+    assert_eq!(first.id, moments.last().unwrap().snapshot.id);
+}
+
+#[test]
+fn nothing_changed_keeps_no_new_snapshot() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let first = take(&store);
+    let again = store
+        .take(label(Why::Started), &Options::default())
+        .unwrap();
+    assert!(matches!(again, Taken::Unchanged(ref same) if same.id == first.id));
+    // A new modified time alone is no change either.
+    write(s.folder(), "README.md", b"# api\n");
+    let touched = store
+        .take(label(Why::Started), &Options::default())
+        .unwrap();
+    assert!(matches!(touched, Taken::Unchanged(_)));
+    write(s.folder(), "README.md", b"# api!\n");
+    assert!(matches!(
+        store
+            .take(label(Why::Started), &Options::default())
+            .unwrap(),
+        Taken::New(_)
+    ));
+    assert_eq!(store.list().len(), 2);
+}
+
+#[test]
+fn what_git_ignores_and_big_files_are_left_out_and_said() {
+    let s = Setup::new();
+    let f = s.folder();
+    write(f, ".gitignore", b"build/\n*.log\n");
+    write(f, "build/out.o", b"object");
+    write(f, "run.log", b"log");
+    write(f, "node_modules/x/index.js", b"js");
+    write(f, ".git/HEAD", b"ref: refs/heads/main\n");
+    write(f, ".env", b"SECRET=1\n");
+    write(f, "keep.txt", b"keep");
+    write(f, "skip/me.txt", b"me");
+    write(f, "big.bin", &vec![7u8; 2048]);
+    let store = s.store();
+    let options = Options {
+        max_file: 1024,
+        exclude: vec!["skip/".into(), "node_modules/".into()],
+        ..Options::default()
+    };
+    let taken = store.take(label(Why::Started), &options).unwrap();
+    let snapshot = taken.snapshot();
+    let files = store.files(snapshot).unwrap();
+    let names: Vec<&str> = files.keys().map(String::as_str).collect();
+    // .env is not ignored here, so it is kept; .git never is.
+    assert_eq!(names, [".env", ".gitignore", "keep.txt"]);
+    assert_eq!(
+        snapshot.skipped,
+        [Skipped {
+            path: "big.bin".into(),
+            size: 2048,
+            why: Left::Large
+        }]
+    );
+}
+
+#[test]
+fn a_restore_keeps_whole_the_ignored_and_big_files_it_replaces() {
+    let s = Setup::new();
+    write(s.folder(), "notes.txt", b"the first notes");
+    write(s.folder(), "small.bin", b"small then");
+    let store = s.store();
+    let first = take(&store);
+    // The agent has git ignore the notes and rewrites them, and makes a
+    // file bigger than the copies keep.
+    write(s.folder(), ".gitignore", b"notes.txt\n");
+    write(s.folder(), "notes.txt", b"the agent's notes, ignored now");
+    write(s.folder(), "small.bin", &[9u8; 4096]);
+    let options = Options {
+        max_file: 1024,
+        ..Options::default()
+    };
+    let plan = store.plan(&first.id, &Pick::All, false, &options).unwrap();
+    assert_eq!(plan.count(ChangeKind::Restore), 2);
+    let done = store.restore(&plan, label(Why::Other), &options).unwrap();
+    assert_eq!(
+        fs::read(s.folder().join("notes.txt")).unwrap(),
+        b"the first notes"
+    );
+    // What it replaced is kept whole, not as an empty file.
+    let kept = store.get(&done.before).unwrap();
+    let files = store.files(&kept).unwrap();
+    assert_eq!(
+        store.contents(&files["notes.txt"]).unwrap(),
+        b"the agent's notes, ignored now"
+    );
+    let (id, pick, remove) = done.undo();
+    let plan = store.plan(&id, &pick, remove, &options).unwrap();
+    store.restore(&plan, label(Why::Other), &options).unwrap();
+    assert_eq!(
+        fs::read(s.folder().join("notes.txt")).unwrap(),
+        b"the agent's notes, ignored now"
+    );
+    assert_eq!(fs::read(s.folder().join("small.bin")).unwrap(), [9u8; 4096]);
+}
+
+#[test]
+fn a_file_a_copy_left_out_is_never_new_since_nor_removed() {
+    let s = Setup::new();
+    write(s.folder(), "keep.txt", b"keep");
+    write(s.folder(), "big.bin", &[7u8; 2048]);
+    let store = s.store();
+    let options = Options {
+        max_file: 1024,
+        ..Options::default()
+    };
+    let mut snapshot = store
+        .take(label(Why::Started), &options)
+        .unwrap()
+        .snapshot()
+        .clone();
+    // As a folder kennel couldn't read would be said; what is in it now
+    // was there then.
+    write(s.folder(), "locked/a.txt", b"a");
+    snapshot.skipped.push(Skipped {
+        path: "locked".into(),
+        size: 0,
+        why: Left::Unreadable,
+    });
+    let record = store
+        .root
+        .join(RECORDS)
+        .join(format!("{}.json", snapshot.id));
+    fs::write(&record, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+    // It was there all along; now it is small enough to keep.
+    write(s.folder(), "big.bin", b"small now");
+    let (moments, _) = store.timeline(&options).unwrap();
+    assert!(moments[0].since.added.is_empty(), "{:?}", moments[0].since);
+    let plan = store
+        .plan(&snapshot.id, &Pick::All, true, &options)
+        .unwrap();
+    assert!(plan.changes.is_empty(), "{:?}", plan.changes);
+}
+
+#[test]
+fn a_2_gb_file_is_left_out_without_being_read_and_said() {
+    let s = Setup::new();
+    write(s.folder(), "small.txt", b"kept");
+    // Sparse where the disk allows, so it costs no room.
+    let big = fs::File::create(s.folder().join("disk.img")).unwrap();
+    big.set_len(2 * 1024 * 1024 * 1024).unwrap();
+    drop(big);
+    let store = s.store();
+    let started = Instant::now();
+    let snapshot = take(&store);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(snapshot.files, 1);
+    assert_eq!(
+        snapshot.skipped,
+        [Skipped {
+            path: "disk.img".into(),
+            size: 2 * 1024 * 1024 * 1024,
+            why: Left::Large
+        }]
+    );
+    // And a restore asked to remove what the snapshot didn't have leaves
+    // it alone, as it does everything the copies leave out.
+    let options = Options::default();
+    let plan = store
+        .plan(&snapshot.id, &Pick::All, true, &options)
+        .unwrap();
+    assert!(plan.changes.is_empty(), "{:?}", plan.changes);
+}
+
+#[test]
+fn a_file_rewritten_with_its_old_size_and_time_is_still_seen() {
+    let s = Setup::new();
+    let path = s.folder().join("a.txt");
+    write(s.folder(), "a.txt", b"one");
+    let old = std::time::SystemTime::now() - Duration::from_secs(60);
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let store = s.store();
+    let first = take(&store);
+    // Same size, and the modified time put back, as a tool that keeps
+    // times would: the change stamp still tells.
+    fs::write(&path, b"two").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    // The change stamp tells, or with none the file is read again.
+    let second = take(&store);
+    assert_ne!(first.id, second.id);
+    let files = store.files(&second).unwrap();
+    assert_eq!(store.contents(&files["a.txt"]).unwrap(), b"two");
+}
+
+#[test]
+fn a_file_is_taken_as_unchanged_only_when_everything_says_so_and_it_settled() {
+    let at = 1_000_000u64;
+    let ns = |ms: u64| (ms * 1_000_000) as i64;
+    let old = Entry {
+        kind: Kind::File,
+        size: 3,
+        mode: 0o644,
+        mtime: ns(at - 60_000),
+        stamp: ns(at - 60_000),
+        hash: objects::hash(b"one"),
+        target: String::new(),
+    };
+    let same = |size, mtime, stamp, at| walk::unchanged(&old, size, mtime, stamp, at);
+    assert!(same(3, old.mtime, old.stamp, at));
+    assert!(!same(4, old.mtime, old.stamp, at));
+    assert!(!same(3, old.mtime + 1, old.stamp, at));
+    assert!(!same(3, old.mtime, old.stamp + 1, at));
+    // Changed less than two seconds before the snapshot: another write in
+    // the same tick of the disk's clock wouldn't show.
+    assert!(!same(3, old.mtime, old.stamp, at - 60_000 + 1_000));
+    // A system with no change stamp (Windows reads none from what std
+    // gives) can't tell a file put back with its old size and time, as a
+    // copy that keeps times does, so it is read.
+    let mut stampless = old.clone();
+    stampless.stamp = 0;
+    assert!(!walk::unchanged(&stampless, 3, old.mtime, 0, at));
+    // Nor is a file read while it was being written.
+    let mut torn = old.clone();
+    torn.mtime = 0;
+    assert!(!walk::unchanged(&torn, 3, 0, old.stamp, at));
+}
+
+#[test]
+fn a_file_gone_while_the_folder_was_read_is_not_called_unreadable() {
+    // What the walk says of a file an agent deleted after it was listed
+    // and before it was looked at, and of one kennel may not read.
+    let error = |kind| ignore::Error::WithPath {
+        path: "/project/src/gone.rs".into(),
+        err: Box::new(ignore::Error::Io(io::Error::from(kind))),
+    };
+    assert!(walk::gone(&error(io::ErrorKind::NotFound)));
+    assert!(!walk::gone(&error(io::ErrorKind::PermissionDenied)));
+}
+
+#[test]
+fn links_are_kept_as_links_and_never_followed_out() {
+    let s = Setup::new();
+    let outside = tempfile::tempdir().unwrap();
+    write(outside.path(), "secret.txt", b"outside");
+    write(s.folder(), "a.txt", b"a");
+    platform::make_link(outside.path(), &s.folder().join("out")).unwrap();
+    platform::make_link(Path::new("a.txt"), &s.folder().join("to-a")).unwrap();
+    let store = s.store();
+    let first = take(&store);
+    let files = store.files(&first).unwrap();
+    assert_eq!(files.len(), 3);
+    assert_eq!(files["out"].kind, Kind::Link);
+    assert_eq!(files["to-a"].target, "a.txt");
+    assert!(!files.keys().any(|p| p.contains("secret")));
+
+    // A file replaced by a link, and a link replaced by a file.
+    fs::remove_file(s.folder().join("a.txt")).unwrap();
+    platform::make_link(Path::new("/etc/passwd"), &s.folder().join("a.txt")).unwrap();
+    fs::remove_file(s.folder().join("to-a")).unwrap();
+    write(s.folder(), "to-a", b"now a file");
+    let done = restore(&store, &first.id, Pick::All, false);
+    assert_eq!(done.restored, 2);
+    assert_eq!(fs::read(s.folder().join("a.txt")).unwrap(), b"a");
+    assert_eq!(
+        fs::read_link(s.folder().join("to-a")).unwrap(),
+        Path::new("a.txt")
+    );
+    // The link that pointed out of the folder is a link again, and what it
+    // points to was never touched.
+    assert_eq!(
+        fs::read(outside.path().join("secret.txt")).unwrap(),
+        b"outside"
+    );
+}
+
+#[test]
+fn read_only_files_come_back_read_only_and_a_made_read_only_file_comes_back_writable() {
+    let s = Setup::new();
+    write(s.folder(), "locked.txt", b"locked");
+    write(s.folder(), "open.txt", b"open");
+    platform::set_file_mode(&s.folder().join("locked.txt"), 0o444).unwrap();
+    let store = s.store();
+    let first = take(&store);
+    let before = disk(s.folder());
+
+    platform::set_file_mode(&s.folder().join("locked.txt"), 0o644).unwrap();
+    fs::write(s.folder().join("locked.txt"), b"changed").unwrap();
+    platform::set_file_mode(&s.folder().join("open.txt"), 0o444).unwrap();
+    let done = restore(&store, &first.id, Pick::All, false);
+    assert_eq!(done.restored, 2);
+    assert_eq!(disk(s.folder()), before);
+}
+
+#[test]
+fn one_file_or_one_folder_restores_alone() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let first = take(&store);
+    write(s.folder(), "README.md", b"changed");
+    write(s.folder(), "src/main.rs", b"changed");
+    write(s.folder(), "src/lib/util.rs", b"changed");
+    write(s.folder(), "src/lib/new.rs", b"new");
+
+    restore(
+        &store,
+        &first.id,
+        Pick::Paths(vec!["src/main.rs".into()]),
+        true,
+    );
+    assert_eq!(
+        fs::read(s.folder().join("src/main.rs")).unwrap(),
+        b"fn main() {}\n"
+    );
+    assert_eq!(fs::read(s.folder().join("README.md")).unwrap(), b"changed");
+    assert_eq!(
+        fs::read(s.folder().join("src/lib/util.rs")).unwrap(),
+        b"changed"
+    );
+
+    // A folder takes everything under it, and nothing beside it with a
+    // name that starts the same.
+    write(s.folder(), "src/libx.rs", b"beside");
+    let done = restore(&store, &first.id, Pick::Paths(vec!["src/lib".into()]), true);
+    assert_eq!((done.restored, done.removed), (1, 1));
+    assert!(!s.folder().join("src/lib/new.rs").exists());
+    assert_eq!(fs::read(s.folder().join("src/libx.rs")).unwrap(), b"beside");
+    assert_eq!(fs::read(s.folder().join("README.md")).unwrap(), b"changed");
+}
+
+#[test]
+fn a_file_where_a_folder_was_is_moved_aside_and_kept() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let first = take(&store);
+    fs::remove_dir_all(s.folder().join("src")).unwrap();
+    write(s.folder(), "src", b"a file now");
+    let plan = store
+        .plan(&first.id, &Pick::All, false, &Options::default())
+        .unwrap();
+    assert!(plan.changes.contains(&Change {
+        path: "src".into(),
+        kind: ChangeKind::Clear,
+        now: None
+    }));
+    let done = restore(&store, &first.id, Pick::All, false);
+    assert_eq!(
+        fs::read(s.folder().join("src/main.rs")).unwrap(),
+        b"fn main() {}\n"
+    );
+    // The files under it weren't there to keep, which the snapshot taken
+    // first doesn't call unreadable.
+    assert!(store.get(&done.before).unwrap().skipped.is_empty());
+    // The file that was in the way is in the snapshot before, and undo
+    // brings it back.
+    undo(&store, &done);
+    assert_eq!(fs::read(s.folder().join("src")).unwrap(), b"a file now");
+}
+
+#[test]
+fn a_folder_in_the_way_goes_only_when_removal_is_asked_and_nothing_ignored_is_in_it() {
+    let s = Setup::new();
+    write(s.folder(), ".gitignore", b"*.log\n");
+    write(s.folder(), "thing", b"a file");
+    let store = s.store();
+    let first = take(&store);
+    fs::remove_file(s.folder().join("thing")).unwrap();
+    write(s.folder(), "thing/inside.txt", b"precious");
+    let options = Options::default();
+    // Without removal it stays, and nothing under it is touched.
+    let plan = store.plan(&first.id, &Pick::All, false, &options).unwrap();
+    assert_eq!(plan.blocked.len(), 1);
+    assert!(plan.changes.is_empty());
+    // With it, what is inside goes, kept in the snapshot taken first.
+    let plan = store.plan(&first.id, &Pick::All, true, &options).unwrap();
+    assert!(plan.blocked.is_empty());
+    let done = store.restore(&plan, label(Why::Other), &options).unwrap();
+    assert_eq!(fs::read(s.folder().join("thing")).unwrap(), b"a file");
+    undo(&store, &done);
+    assert_eq!(
+        fs::read(s.folder().join("thing/inside.txt")).unwrap(),
+        b"precious"
+    );
+    // A file kennel doesn't keep (an ignored one) is never removed for it.
+    write(s.folder(), "thing/debug.log", b"ignored");
+    let plan = store.plan(&first.id, &Pick::All, true, &options).unwrap();
+    assert_eq!(plan.blocked.len(), 1);
+    assert!(plan.changes.iter().all(|c| !c.path.starts_with("thing/")));
+    store.restore(&plan, label(Why::Other), &options).unwrap();
+    assert_eq!(
+        fs::read(s.folder().join("thing/inside.txt")).unwrap(),
+        b"precious"
+    );
+    assert_eq!(
+        fs::read(s.folder().join("thing/debug.log")).unwrap(),
+        b"ignored"
+    );
+}
+
+#[test]
+fn a_name_that_changed_case_comes_back_beside_it_where_case_counts() {
+    // On Linux the two names are two files: the snapshot's comes back and
+    // the new one stays unless removal was asked for. Disks that ignore
+    // case rename it instead (restore.rs); only a Mac or a PC can test that.
+    let s = Setup::new();
+    write(s.folder(), "Readme.md", b"old");
+    let store = s.store();
+    let first = take(&store);
+    fs::rename(s.folder().join("Readme.md"), s.folder().join("README.md")).unwrap();
+    let plan = store
+        .plan(&first.id, &Pick::All, false, &Options::default())
+        .unwrap();
+    if s.folder().join("readme.md").exists() {
+        // This disk ignores case.
+        assert_eq!(plan.changes[0].now.as_deref(), Some("README.md"));
+        restore(&store, &first.id, Pick::All, false);
+        assert_eq!(disk(s.folder()).keys().collect::<Vec<_>>(), ["Readme.md"]);
+        return;
+    }
+    assert_eq!(plan.count(ChangeKind::Recreate), 1);
+    // The timeline says so too: one gone, one new.
+    let (moments, _) = store.timeline(&Options::default()).unwrap();
+    assert_eq!(moments[0].since.deleted, ["Readme.md"]);
+    assert_eq!(moments[0].since.added, ["README.md"]);
+    restore(&store, &first.id, Pick::All, false);
+    assert_eq!(
+        disk(s.folder()).keys().collect::<Vec<_>>(),
+        ["README.md", "Readme.md"]
+    );
+}
+
+#[test]
+fn files_changed_after_the_preview_are_kept_and_only_previewed_paths_change() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let first = take(&store);
+    write(s.folder(), "README.md", b"agent wrote this");
+    let options = Options::default();
+    let plan = store.plan(&first.id, &Pick::All, true, &options).unwrap();
+    assert_eq!(plan.changes.len(), 1);
+    // The agent goes on after the preview showed.
+    write(s.folder(), "README.md", b"agent wrote more");
+    write(s.folder(), "src/main.rs", b"and this");
+    write(s.folder(), "late.txt", b"late");
+    let done = store.restore(&plan, label(Why::Other), &options).unwrap();
+    assert_eq!(fs::read(s.folder().join("README.md")).unwrap(), b"# api\n");
+    assert_eq!(
+        fs::read(s.folder().join("src/main.rs")).unwrap(),
+        b"and this"
+    );
+    assert!(s.folder().join("late.txt").exists());
+    let kept = store.get(&done.before).unwrap();
+    let files = store.files(&kept).unwrap();
+    assert_eq!(
+        store.contents(&files["README.md"]).unwrap(),
+        b"agent wrote more"
+    );
+}
+
+#[test]
+fn a_damaged_copy_fails_the_restore_and_touches_nothing() {
+    let s = Setup::new();
+    write(s.folder(), "a.txt", b"original");
+    write(s.folder(), "b.txt", b"other");
+    let store = s.store();
+    let first = take(&store);
+    let files = store.files(&first).unwrap();
+    let blob = store.objects.path(&files["a.txt"].hash);
+    fs::write(&blob, b"rgarbage").unwrap();
+    write(s.folder(), "a.txt", b"changed");
+    write(s.folder(), "b.txt", b"changed too");
+    let before = disk(s.folder());
+    let options = Options::default();
+    let plan = store.plan(&first.id, &Pick::All, false, &options).unwrap();
+    let err = store
+        .restore(&plan, label(Why::Other), &options)
+        .unwrap_err();
+    assert!(err.to_string().contains("damaged"), "{err}");
+    assert_eq!(disk(s.folder()), before);
+    assert!(store.pending().is_none());
+}
+
+#[test]
+fn a_store_left_by_a_stopped_kennel_opens_and_cleans_up() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let first = take(&store);
+    // Half a write: a temporary file, an object no record names, and a
+    // record that was never renamed into place.
+    fs::write(store.root.join("tmp/123-0-abc"), b"half").unwrap();
+    let orphan = objects::hash(b"orphan");
+    fs::create_dir_all(store.objects.path(&orphan).parent().unwrap()).unwrap();
+    fs::write(store.objects.path(&orphan), b"rorphan").unwrap();
+    fs::write(store.root.join("snaps/broken.json"), b"{\"version\":").unwrap();
+    drop(store);
+    let store = s.store();
+    assert_eq!(store.list().len(), 1);
+    write(s.folder(), "README.md", b"later");
+    take(&store);
+    assert_eq!(fs::read_dir(store.root.join("tmp")).unwrap().count(), 0);
+    store.prune(&Options::default()).unwrap();
+    // Nothing old enough to thin out, so the orphan stays until something
+    // goes; a sweep after dropping one removes it.
+    assert_eq!(store.list().len(), 2);
+    store.sweep(&store.list()).unwrap();
+    assert!(!store.objects.has(&orphan));
+    check_store(&store);
+    restore(&store, &first.id, Pick::All, false);
+    assert_eq!(fs::read(s.folder().join("README.md")).unwrap(), b"# api\n");
+}
+
+#[test]
+fn a_restore_cut_short_is_finished_next_time() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let first = take(&store);
+    let wanted = disk(s.folder());
+    fs::remove_dir_all(s.folder().join("src")).unwrap();
+    write(s.folder(), "README.md", b"damage");
+    let damaged = disk(s.folder());
+    // What restore does up to the note, then stops: as if kennel died.
+    let options = Options::default();
+    let plan = store.plan(&first.id, &Pick::All, false, &options).unwrap();
+    let paths: Vec<String> = plan.changes.iter().map(|c| c.path.clone()).collect();
+    let kept = store
+        .take_locked(label(Why::BeforeRestore), &options, &paths)
+        .unwrap();
+    let journal = restore::Journal {
+        snapshot: first.id.clone(),
+        pick: Pick::All,
+        remove: false,
+        before: kept.snapshot().id.clone(),
+        paths,
+    };
+    super::write_atomic(
+        &store.root.join("restore.json"),
+        &serde_json::to_vec(&journal).unwrap(),
+        &store.root.join("tmp"),
+    )
+    .unwrap();
+    // A temporary file it had written.
+    let temp = restore::temp_path(s.folder(), "README.md");
+    fs::write(&temp, b"half").unwrap();
+    assert_eq!(store.pending().as_deref(), Some(first.id.as_str()));
+
+    // Copies taken before it is finished (the tabs starting again) prune,
+    // and pruning a week on, past every rule that keeps them, still keeps
+    // what the cut-short restore needs.
+    write(s.folder(), "late.txt", b"a copy taken at start");
+    take(&store);
+    store.prune_locked(&options, now_ms() + 2 * WEEK).unwrap();
+    assert!(store.get(&first.id).is_ok());
+    assert!(store.get(&kept.snapshot().id).is_ok());
+    fs::remove_file(s.folder().join("late.txt")).unwrap();
+
+    let done = store.finish(label(Why::Other), &options).unwrap().unwrap();
+    assert_eq!(disk(s.folder()), wanted);
+    assert!(store.pending().is_none());
+    // Its undo goes back to before it began.
+    assert_eq!(done.before, kept.snapshot().id);
+    undo(&store, &done);
+    assert_eq!(disk(s.folder()), damaged);
+}
+
+fn snapshot_at(id: &str, at: u64, why: Why) -> Snapshot {
+    Snapshot {
+        version: VERSION,
+        id: id.into(),
+        at,
+        label: Label {
+            why,
+            ..Label::default()
+        },
+        root: String::new(),
+        content: String::new(),
+        files: 0,
+        bytes: 0,
+        skipped: Vec::new(),
+    }
+}
+
+#[test]
+fn old_snapshots_thin_out_and_recent_ones_stay() {
+    let now = 100 * WEEK;
+    let mut list = Vec::new();
+    // One every 10 minutes for three weeks, newest first, as an agent that
+    // never stopped working would leave them.
+    let mut at = now;
+    let mut n = 0;
+    while at > now - 3 * WEEK {
+        list.push(snapshot_at(&format!("{n:06}"), at, Why::StillWorking));
+        at -= 10 * MINUTE;
+        n += 1;
+    }
+    let gone = doomed(&list, now);
+    let kept: Vec<&Snapshot> = list.iter().filter(|s| !gone.contains(&s.id)).collect();
+    let age = |s: &Snapshot| now - s.at;
+    // All of the last two hours.
+    assert_eq!(kept.iter().filter(|s| age(s) < DENSE).count(), 12);
+    // One an hour to a day, one a day to a week, one a week after.
+    let hourly = kept
+        .iter()
+        .filter(|s| (DENSE..DAY).contains(&age(s)))
+        .count();
+    assert!((21..=23).contains(&hourly), "{hourly}");
+    let daily = kept
+        .iter()
+        .filter(|s| (DAY..WEEK).contains(&age(s)))
+        .count();
+    assert!((6..=7).contains(&daily), "{daily}");
+    let weekly = kept.iter().filter(|s| age(s) >= WEEK).count();
+    assert!((2..=3).contains(&weekly), "{weekly}");
+    // A restore's own snapshot stays a day, whatever else is near it.
+    let mut list = vec![snapshot_at("new", now, Why::Working)];
+    list.push(snapshot_at("a", now - 5 * HOUR, Why::BeforeRestore));
+    list.push(snapshot_at(
+        "b",
+        now - 5 * HOUR - MINUTE,
+        Why::BeforeRestore,
+    ));
+    assert!(doomed(&list, now).is_empty());
+}
+
+#[test]
+fn a_restore_keeps_a_restore_point_even_when_the_newest_copy_has_the_same_files() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let first = take(&store);
+    write(s.folder(), "README.md", b"the agent's work");
+    // A copy taken while the agent worked has the files as they are now.
+    let working = store
+        .take(label(Why::StillWorking), &Options::default())
+        .unwrap()
+        .snapshot()
+        .clone();
+    let done = restore(&store, &first.id, Pick::All, false);
+    // The undo goes to a restore point of its own, which thinning keeps a
+    // day, not to the working copy, which goes within hours.
+    assert_ne!(done.before, working.id);
+    let before = store.get(&done.before).unwrap();
+    assert_eq!(before.label.why, Why::BeforeRestore);
+    assert_eq!(before.root, working.root);
+    let later: Vec<Snapshot> = (1..=3)
+        .map(|i| {
+            snapshot_at(
+                &format!("later{i}"),
+                before.at + i * MINUTE,
+                Why::StillWorking,
+            )
+        })
+        .rev()
+        .chain(store.list())
+        .collect();
+    let gone = doomed(&later, before.at + 3 * HOUR);
+    assert!(!gone.contains(&done.before), "{gone:?}");
+    undo(&store, &done);
+    assert_eq!(
+        fs::read(s.folder().join("README.md")).unwrap(),
+        b"the agent's work"
+    );
+}
+
+#[test]
+fn the_folder_as_each_turn_found_it_outlives_the_copies_taken_while_the_agent_worked() {
+    // An overnight run: the agent goes to work at midnight, does its damage,
+    // and a copy is taken every few minutes. Hours later the copy from
+    // before it went to work must still be there, though copies taken later
+    // in that hour thin out.
+    let now = 100 * WEEK;
+    let start = now - 8 * HOUR;
+    let mut list = vec![snapshot_at("start", start, Why::Working)];
+    for i in 1..=90 {
+        let id = format!("w{i:03}");
+        list.insert(
+            0,
+            snapshot_at(&id, start + i * 5 * MINUTE, Why::StillWorking),
+        );
+    }
+    // One asked for as the agent went to work but taken late, behind
+    // another copy, is no turn's start.
+    let mut late = snapshot_at("late", start + 2 * MINUTE, Why::Working);
+    late.label.late = true;
+    let at = list.len() - 1;
+    list.insert(at, late);
+    let gone = doomed(&list, now);
+    assert!(!gone.contains(&"start".to_string()));
+    assert!(gone.contains(&"late".to_string()));
+    // Copies taken while it worked still thin out to one an hour.
+    assert!(gone.len() > 60, "{}", gone.len());
+
+    // And when nothing changed since the last copy taken while an agent
+    // worked, a new turn still marks the folder as it found it.
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    store.take(label(Why::StillWorking), &options).unwrap();
+    let turn = store.take(label(Why::Working), &options).unwrap();
+    assert!(matches!(turn, Taken::New(_)));
+    assert_eq!(turn.snapshot().label.why, Why::Working);
+    // Waking a tab over a turn's copy adds nothing.
+    let woke = store.take(label(Why::Started), &options).unwrap();
+    assert!(matches!(woke, Taken::Unchanged(ref s) if s.id == turn.snapshot().id));
+}
+
+#[test]
+fn the_cap_drops_the_oldest_and_keeps_the_newest() {
+    let s = Setup::new();
+    let store = s.store();
+    let options = Options {
+        cap: 40_000,
+        ..Options::default()
+    };
+    let mut ids = Vec::new();
+    for i in 0..8u8 {
+        // Noise that doesn't compress: 10 KB of new data each time.
+        let mut bytes = vec![0u8; 10_000];
+        let mut x = u64::from(i) * 7919 + 1;
+        for b in &mut bytes {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            *b = x as u8;
+        }
+        if i > 0 {
+            fs::remove_file(s.folder().join(format!("f{}.bin", i - 1))).unwrap();
+        }
+        write(s.folder(), &format!("f{i}.bin"), &bytes);
+        ids.push(
+            store
+                .take(label(Why::Working), &options)
+                .unwrap()
+                .snapshot()
+                .id
+                .clone(),
+        );
+    }
+    let left: Vec<String> = store.list().into_iter().map(|s| s.id).collect();
+    assert!(left.len() < ids.len());
+    assert_eq!(left[0], *ids.last().unwrap());
+    assert!(
+        store.usage() <= options.cap || left.len() == 1,
+        "{}",
+        store.usage()
+    );
+    check_store(&store);
+    // What was swept is really gone from disk, and the newest restores.
+    let total: u64 = store.objects.all().unwrap().iter().map(|o| o.1).sum();
+    assert!(total <= options.cap);
+    fs::remove_dir_all(s.folder()).unwrap();
+    fs::create_dir(s.folder()).unwrap();
+    restore(&store, &left[0], Pick::All, false);
+    assert_eq!(disk(s.folder()).len(), 1);
+}
+
+#[test]
+fn the_home_folder_and_a_disk_are_not_covered() {
+    let home = tempfile::tempdir().unwrap();
+    let project = home.path().join("Coding/api");
+    fs::create_dir_all(&project).unwrap();
+    assert!(covers(&project, home.path()));
+    assert!(!covers(home.path(), home.path()));
+    // A folder holding the home folder (/home, /Users) holds all of it.
+    assert!(!covers(home.path().parent().unwrap(), home.path()));
+    assert!(!covers(Path::new("/"), home.path()));
+}
+
+#[test]
+fn too_many_files_fails_the_snapshot_and_keeps_nothing() {
+    let s = Setup::new();
+    for i in 0..20 {
+        write(s.folder(), &format!("f{i}"), b"x");
+    }
+    let store = s.store();
+    let options = Options {
+        max_files: 10,
+        ..Options::default()
+    };
+    let err = store.take(label(Why::Started), &options).err().unwrap();
+    assert!(matches!(err, Error::TooMany(10)));
+    assert!(store.list().is_empty());
+}
+
+#[test]
+fn no_copy_is_kept_while_the_disk_is_nearly_full_but_a_restore_still_keeps_its_own() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let first = take(&store);
+    write(s.folder(), "README.md", b"damage");
+    // More free room asked for than any disk has.
+    let low = Options {
+        min_free: u64::MAX,
+        ..Options::default()
+    };
+    let err = store.take(label(Why::Working), &low).err().unwrap();
+    assert!(matches!(err, Error::LowDisk(_)), "{err}");
+    assert!(err.to_string().contains("free"), "{err}");
+    assert_eq!(store.list().len(), 1);
+    // What a restore replaces is kept whatever the disk has left: a
+    // restore never runs without its own copy.
+    let plan = store.plan(&first.id, &Pick::All, false, &low).unwrap();
+    let done = store.restore(&plan, label(Why::Other), &low).unwrap();
+    assert_eq!(fs::read(s.folder().join("README.md")).unwrap(), b"# api\n");
+    let kept = store.files(&store.get(&done.before).unwrap()).unwrap();
+    assert_eq!(store.contents(&kept["README.md"]).unwrap(), b"damage");
+    assert!(platform::free_space(s.state.path()).is_some_and(|n| n > 0));
+}
+
+#[test]
+fn a_full_disk_is_said_plainly() {
+    let full = io::Error::from(io::ErrorKind::StorageFull);
+    assert!(matches!(failed("x")(full), Error::Full));
+    assert_eq!(Error::Full.to_string(), "the disk is full");
+}
+
+// The damage the test bar names, done for real with git and the shell where
+// they are installed, in a throwaway repo.
+#[test]
+fn real_damage_is_undone() {
+    let Some(git) = platform::find_program("git") else {
+        return;
+    };
+    let s = Setup::new();
+    let f = s.folder();
+    let run = |program: &Path, args: &[&str]| {
+        let out = Command::new(program)
+            .args(args)
+            .current_dir(f)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("HOME", f)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    };
+    run(&git, &["init", "-q", "-b", "main"]);
+    run(&git, &["config", "user.email", "t@t"]);
+    run(&git, &["config", "user.name", "t"]);
+    write(f, ".gitignore", b"target/\n");
+    project(&s);
+    run(&git, &["add", "-A"]);
+    run(&git, &["commit", "-qm", "first"]);
+    // Work nobody committed yet: an edit and a new file.
+    write(f, "src/main.rs", b"fn main() { work(); }\n");
+    write(f, "src/work.rs", b"pub fn work() {}\n");
+    write(f, "target/debug/app", b"build output");
+    // A named pipe, which reading would wait on forever, is passed by.
+    if let Some(mkfifo) = platform::find_program("mkfifo") {
+        run(&mkfifo, &["target/pipe"]);
+        run(&mkfifo, &["pipe"]);
+    }
+    let store = s.store();
+    let snapshot = take(&store);
+    assert!(!store.files(&snapshot).unwrap().contains_key("pipe"));
+    let _ = fs::remove_file(f.join("pipe"));
+    let _ = fs::remove_file(f.join("target/pipe"));
+    let wanted = disk(f);
+    let shell = platform::find_program("sh");
+    let damage: Vec<Box<dyn Fn()>> = vec![
+        Box::new(|| run(&git, &["reset", "-q", "--hard"])),
+        Box::new(|| run(&git, &["checkout", "-q", "."])),
+        Box::new(|| run(&git, &["clean", "-qfdx"])),
+        Box::new(|| match &shell {
+            Some(sh) => run(sh, &["-c", "rm -rf src notes"]),
+            None => {
+                fs::remove_dir_all(f.join("src")).unwrap();
+                fs::remove_dir_all(f.join("notes")).unwrap();
+            }
+        }),
+        Box::new(|| match &shell {
+            Some(sh) => run(sh, &["-c", "> src/main.rs"]),
+            None => fs::write(f.join("src/main.rs"), b"").unwrap(),
+        }),
+        Box::new(|| write(f, "data/blob.bin", b"overwritten")),
+        Box::new(|| fs::rename(f.join("src/work.rs"), f.join("src/renamed.rs")).unwrap()),
+        Box::new(|| platform::set_file_mode(&f.join("README.md"), 0o444).unwrap()),
+        Box::new(|| {
+            fs::remove_file(f.join("README.md")).unwrap();
+            platform::make_link(Path::new("/etc/hostname"), &f.join("README.md")).unwrap();
+        }),
+    ];
+    for (i, damage) in damage.iter().enumerate() {
+        damage();
+        assert_ne!(disk(f), wanted, "damage {i} did nothing");
+        restore(&store, &snapshot.id, Pick::All, true);
+        let mut now = disk(f);
+        // git clean took the ignored build output, which kennel never kept.
+        if !now.contains_key("target/debug/app") {
+            now.insert(
+                "target/debug/app".into(),
+                wanted["target/debug/app"].clone(),
+            );
+        }
+        assert_eq!(now, wanted, "after damage {i}");
+        write(f, "target/debug/app", b"build output");
+    }
+    check_store(&store);
+}
+
+#[test]
+fn nested_repos_worktrees_and_plain_folders_are_covered() {
+    let s = Setup::new();
+    let f = s.folder();
+    write(f, "top.txt", b"top");
+    write(f, "vendor/lib/.git/HEAD", b"ref");
+    write(f, "vendor/lib/.gitignore", b"*.tmp\n");
+    write(f, "vendor/lib/code.c", b"int x;");
+    write(
+        f,
+        "vendor/lib/scratch.tmp",
+        b"ignored inside the nested repo",
+    );
+    // A worktree's .git is a file naming its main checkout; it is kept.
+    write(f, "wt/.git", b"gitdir: /elsewhere/.git/worktrees/wt\n");
+    write(f, "wt/file.txt", b"wt");
+    let store = s.store();
+    let snapshot = take(&store);
+    let names: Vec<String> = store.files(&snapshot).unwrap().into_keys().collect();
+    assert_eq!(
+        names,
+        [
+            "top.txt",
+            "vendor/lib/.gitignore",
+            "vendor/lib/code.c",
+            "wt/.git",
+            "wt/file.txt"
+        ]
+    );
+}
+
+#[test]
+fn a_repo_around_the_folder_ignoring_everything_stops_at_the_folders_own_repo() {
+    // A home folder kept in git with "*" in its .gitignore, as dotfile
+    // setups do, around a project that is a repo of its own.
+    let s = Setup::new();
+    let home = s.folder();
+    write(home, ".gitignore", b"*\n");
+    fs::create_dir_all(home.join(".git")).unwrap();
+    let project = home.join("Coding/api");
+    write(&project, ".git/HEAD", b"ref");
+    write(&project, "main.rs", b"fn main() {}");
+    let store = Store::open(s.state.path(), &project).unwrap();
+    let snapshot = take(&store);
+    let names: Vec<String> = store.files(&snapshot).unwrap().into_keys().collect();
+    assert_eq!(names, ["main.rs"]);
+    // The clear button empties the store under an open one, which then
+    // starts again.
+    clear_all(s.state.path()).unwrap();
+    assert!(store.list().is_empty());
+    write(&project, "main.rs", b"fn main() { again(); }");
+    assert!(matches!(
+        store
+            .take(label(Why::Working), &Options::default())
+            .unwrap(),
+        Taken::New(_)
+    ));
+    assert_eq!(store.list().len(), 1);
+}
+
+#[test]
+fn clearing_the_copies_waits_for_a_restore_running_now() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    take(&store);
+    // A restore (or a snapshot) holds the lock: its own copy is what it
+    // needs to finish, roll back or be undone.
+    let running = store.lock().unwrap();
+    let state = s.state.path().to_path_buf();
+    let clearing = std::thread::spawn(move || clear_all(&state));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(store.list().len(), 1);
+    check_store(&store);
+    drop(running);
+    clearing.join().unwrap().unwrap();
+    assert!(store.list().is_empty());
+    assert_eq!(total_size(s.state.path()), 0);
+    // And the store starts again under the same lock.
+    take(&store);
+    assert_eq!(store.list().len(), 1);
+    check_store(&store);
+}
+
+#[test]
+fn a_folder_inside_a_repo_follows_its_rules_and_a_nested_repo_its_own() {
+    let s = Setup::new();
+    let top = s.folder();
+    write(top, ".git/HEAD", b"ref");
+    write(top, ".git/info/exclude", b"*.secret\n");
+    write(top, ".gitignore", b"target/\n*.c\n");
+    let desktop = top.join("desktop");
+    write(&desktop, "src/main.rs", b"fn main() {}");
+    write(&desktop, "target/debug/app", b"build output");
+    write(&desktop, "key.secret", b"excluded");
+    let store = Store::open(s.state.path(), &desktop).unwrap();
+    let snapshot = take(&store);
+    let names: Vec<String> = store.files(&snapshot).unwrap().into_keys().collect();
+    assert_eq!(names, ["src/main.rs"]);
+    // A repository of its own inside: git keeps its files by its own rules,
+    // and so does kennel, from the top.
+    write(top, "vendor/lib/.git/HEAD", b"ref");
+    write(top, "vendor/lib/code.c", b"int x;");
+    let store = Store::open(s.state.path(), top).unwrap();
+    let snapshot = take(&store);
+    let names: Vec<String> = store.files(&snapshot).unwrap().into_keys().collect();
+    assert!(
+        names.contains(&"desktop/src/main.rs".to_string()),
+        "{names:?}"
+    );
+    assert!(!names.iter().any(|n| n.contains("target")), "{names:?}");
+    assert!(
+        names.contains(&"vendor/lib/code.c".to_string()),
+        "{names:?}"
+    );
+    // And the top's own .c files stay out.
+    write(top, "old.c", b"int y;");
+    let snapshot = take(&store);
+    let names: Vec<String> = store.files(&snapshot).unwrap().into_keys().collect();
+    assert!(!names.contains(&"old.c".to_string()), "{names:?}");
+}
+
+// A small random number generator, so the property test replays the same
+// steps from the same seed.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+
+    fn bytes(&mut self) -> Vec<u8> {
+        let len = self.below(40);
+        (0..len).map(|_| self.next() as u8).collect()
+    }
+}
+
+const NAMES: [&str; 9] = [
+    "a", "b.txt", "d/e", "d/f", "g/h/i", "spa ce", "ünï", "d/deep/x", "bin.dat",
+];
+
+// Random edits, deletes, permission changes, links, snapshots, restores and
+// undos, checking after every restore that it did what its plan said and
+// that every file that was on disk just before it can still be had: on
+// disk, or from the snapshot the restore took first.
+#[test]
+fn no_content_is_ever_lost() {
+    for seed in 1..=12u64 {
+        replay(
+            seed.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+            120,
+            &Setup::new(),
+            &NAMES,
+        );
+    }
+}
+
+fn replay(seed: u64, steps: usize, s: &Setup, names: &[&str]) {
+    let f = s.folder();
+    let store = s.store();
+    let options = Options::default();
+    let mut rng = Rng(seed);
+    let mut snapshots: Vec<(String, BTreeMap<String, Thing>)> = Vec::new();
+    let mut undos: Vec<Restored> = Vec::new();
+    // What a snapshot would keep now, by the rules as they are: only those
+    // a restore may remove.
+    let listed = |store: &Store| {
+        walk::walk(f, &options, None, &mut Keep::List, &store.root)
+            .unwrap()
+            .files
+    };
+    for step in 0..steps {
+        let name = names[rng.below(names.len())];
+        let full = walk::join(f, name);
+        match rng.below(11) {
+            // The agent has git ignore a file or a folder, or nothing.
+            10 => {
+                let line = match rng.below(3) {
+                    0 => String::new(),
+                    1 => format!("{}\n", name.split('/').next().unwrap()),
+                    _ => format!("{name}\n"),
+                };
+                write(f, ".gitignore", line.as_bytes());
+            }
+            0..=2 => {
+                let parent = full.parent().unwrap();
+                if fs::symlink_metadata(parent).is_ok_and(|m| !m.is_dir()) {
+                    continue;
+                }
+                if fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_symlink()) {
+                    fs::remove_file(&full).unwrap();
+                }
+                write(f, name, &rng.bytes());
+            }
+            3 => {
+                let _ = fs::remove_file(&full);
+            }
+            4 => {
+                let _ = fs::remove_dir_all(f.join("d"));
+            }
+            5 => {
+                if full.is_file() {
+                    platform::set_file_mode(&full, 0o444).unwrap();
+                }
+            }
+            6 => {
+                if fs::symlink_metadata(&full).is_err() && full.parent().unwrap().is_dir() {
+                    platform::make_link(Path::new("b.txt"), &full).unwrap();
+                }
+            }
+            7 => {
+                let taken = store.take(label(Why::Working), &options).unwrap();
+                let id = taken.snapshot().id.clone();
+                // What it kept, which leaves out what git ignores.
+                let state = disk_of(&store, &id);
+                snapshots.retain(|(i, _)| *i != id);
+                snapshots.push((id, state));
+                check_timeline(&store, step);
+            }
+            8 if !snapshots.is_empty() => {
+                let (id, then) = snapshots[rng.below(snapshots.len())].clone();
+                let pick = if rng.below(2) == 0 {
+                    Pick::All
+                } else {
+                    let names: Vec<String> = (0..1 + rng.below(3))
+                        .map(|_| {
+                            let n = names[rng.below(names.len())];
+                            if rng.below(3) == 0 {
+                                n.split('/').next().unwrap().to_string()
+                            } else {
+                                n.to_string()
+                            }
+                        })
+                        .collect();
+                    Pick::Paths(names)
+                };
+                let remove = rng.below(2) == 0;
+                let before = disk(f);
+                let removable = listed(&store);
+                let plan = store.plan(&id, &pick, remove, &options).unwrap();
+                let done = store.restore(&plan, label(Why::Other), &options).unwrap();
+                let then = Then {
+                    files: &then,
+                    removable: &removable,
+                };
+                check_restore(&store, f, &before, then, &pick, remove, &plan, &done, step);
+                if !done.touched.is_empty() {
+                    undos.push(done);
+                }
+            }
+            _ => {
+                if let Some(done) = undos.pop() {
+                    let before = disk(f);
+                    let removable = listed(&store);
+                    let (id, pick, remove) = done.undo();
+                    let plan = store.plan(&id, &pick, remove, &options).unwrap();
+                    let back = store.restore(&plan, label(Why::Other), &options).unwrap();
+                    let then = Then {
+                        files: &disk_of(&store, &id),
+                        removable: &removable,
+                    };
+                    check_restore(&store, f, &before, then, &pick, remove, &plan, &back, step);
+                }
+            }
+        }
+    }
+    check_store(&store);
+}
+
+// The timeline reads only the listings that differ from the folder; it
+// says what comparing every file of every snapshot would.
+fn check_timeline(store: &Store, step: usize) {
+    let (moments, now) = store.timeline(&Options::default()).unwrap();
+    for moment in &moments {
+        let files = store.files(&moment.snapshot).unwrap();
+        let mut every = diff(&files, &now);
+        store.still_there(&mut every, &files, &now, &mut HashMap::new());
+        let left_out = restore::Picked::left_out(&moment.snapshot);
+        every.added.retain(|path| !left_out.has(path));
+        assert_eq!(moment.since, every, "step {step}");
+    }
+}
+
+// A snapshot's files as the tests compare them.
+fn disk_of(store: &Store, id: &str) -> BTreeMap<String, Thing> {
+    let snapshot = store.get(id).unwrap();
+    store
+        .files(&snapshot)
+        .unwrap()
+        .into_iter()
+        .map(|(path, e)| {
+            let thing = match e.kind {
+                Kind::File => Thing::File(store.contents(&e).unwrap(), e.mode & 0o200 == 0),
+                Kind::Link => Thing::Link(e.target.clone()),
+            };
+            (path, thing)
+        })
+        .collect()
+}
+
+// What a restore went back to: the files the snapshot kept, and the files
+// there were just before that a snapshot would have kept, the only ones a
+// restore may remove.
+struct Then<'a> {
+    files: &'a BTreeMap<String, Thing>,
+    removable: &'a Files,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_restore(
+    store: &Store,
+    f: &Path,
+    before: &BTreeMap<String, Thing>,
+    then: Then,
+    pick: &Pick,
+    remove: bool,
+    plan: &Plan,
+    done: &Restored,
+    step: usize,
+) {
+    let after = disk(f);
+    let blocked: Vec<&String> = plan.blocked.iter().map(|b| &b.0).collect();
+    let blocked_under = |p: &str| {
+        blocked
+            .iter()
+            .any(|b| p == *b || p.starts_with(&format!("{b}/")))
+    };
+    // Picked paths are as the snapshot had them; the rest is as it was.
+    for (path, thing) in then.files.iter().filter(|(p, _)| pick.has(p)) {
+        if blocked_under(path) {
+            continue;
+        }
+        assert_eq!(
+            after.get(path),
+            Some(thing),
+            "step {step}: {path} not restored: {pick:?} {remove} {:?} before {:?} after {:?}",
+            plan.changes,
+            before.keys().collect::<Vec<_>>(),
+            after.keys().collect::<Vec<_>>()
+        );
+    }
+    for (path, thing) in &after {
+        if pick.has(path) && !blocked_under(path) {
+            if !then.files.contains_key(path) {
+                let gone = remove && then.removable.contains_key(path);
+                assert!(!gone, "step {step}: {path} should have gone");
+                assert_eq!(before.get(path), Some(thing), "step {step}: {path} changed");
+            }
+        } else if !plan
+            .changes
+            .iter()
+            .any(|c| c.kind == ChangeKind::Clear && c.path == *path)
+        {
+            assert_eq!(
+                before.get(path),
+                Some(thing),
+                "step {step}: {path} outside the pick"
+            );
+        }
+    }
+    // Nothing that was there before is lost.
+    if done.touched.is_empty() {
+        assert_eq!(
+            &after, before,
+            "step {step}: an empty restore changed something"
+        );
+        return;
+    }
+    let kept = disk_of(store, &done.before);
+    for (path, thing) in before {
+        let safe = after.get(path) == Some(thing) || kept.get(path) == Some(thing);
+        assert!(safe, "step {step}: lost {path}");
+    }
+}
+
+// Kill tests: a child process snapshots or restores in a loop and is killed
+// at a random moment, many times; the store must open and read whole every
+// time, and the project must be untouched or, once `finish` ran, fully
+// restored.
+const CHILD: &str = "KENNEL_SNAPSHOT_CHILD";
+
+#[test]
+fn child_at_work() {
+    let Ok(work) = std::env::var(CHILD) else {
+        return;
+    };
+    let mut parts = work.splitn(4, '\n');
+    let (what, state, folder) = (
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+    );
+    let store = Store::open(Path::new(state), Path::new(folder)).unwrap();
+    let options = Options::default();
+    match what {
+        "snapshot" => loop {
+            let _ = store.take(label(Why::Working), &options);
+            // Something new to keep each time.
+            let n = std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let _ = fs::write(Path::new(folder).join("tick"), n.to_string());
+        },
+        _ => {
+            let id = parts.next().unwrap();
+            let plan = store.plan(id, &Pick::All, true, &options).unwrap();
+            store.restore(&plan, label(Why::Other), &options).unwrap();
+            std::thread::sleep(Duration::from_secs(60));
+        }
+    }
+}
+
+fn spawn_child(work: &str) -> std::process::Child {
+    Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "snapshots::tests::child_at_work",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CHILD, work)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+fn big_project(f: &Path) {
+    for i in 0..300 {
+        let body: Vec<u8> = format!("file {i}\n").repeat(200 + i).into_bytes();
+        write(f, &format!("src/m{}/f{i}.txt", i % 17), &body);
+    }
+}
+
+#[test]
+fn killed_in_the_middle_of_a_snapshot() {
+    let s = Setup::new();
+    big_project(s.folder());
+    let mut rng = Rng(0x5eed);
+    for _ in 0..12 {
+        let work = format!(
+            "snapshot\n{}\n{}",
+            s.state.path().display(),
+            s.folder().display()
+        );
+        let mut child = spawn_child(&work);
+        std::thread::sleep(Duration::from_millis(20 + rng.below(400) as u64));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let store = s.store();
+        check_store(&store);
+        // And it goes on working.
+        store
+            .take(label(Why::Working), &Options::default())
+            .unwrap();
+    }
+    let store = s.store();
+    assert!(!store.list().is_empty());
+}
+
+#[test]
+fn killed_in_the_middle_of_a_restore() {
+    let mut rng = Rng(0xdead_beef);
+    let mut finished = 0;
+    let mut untouched = 0;
+    let mut cut = 0;
+    for _ in 0..12 {
+        let s = Setup::new();
+        big_project(s.folder());
+        let store = s.store();
+        let snapshot = take(&store);
+        let wanted = disk(s.folder());
+        fs::remove_dir_all(s.folder().join("src/m3")).unwrap();
+        for i in 0..300 {
+            let path = format!("src/m{}/f{i}.txt", i % 17);
+            if i % 2 == 0 && s.folder().join(&path).exists() {
+                write(s.folder(), &path, b"damage");
+            }
+        }
+        write(s.folder(), "extra.txt", b"made by the agent");
+        let damaged = disk(s.folder());
+        let work = format!(
+            "restore\n{}\n{}\n{}",
+            s.state.path().display(),
+            s.folder().display(),
+            snapshot.id
+        );
+        let mut child = spawn_child(&work);
+        std::thread::sleep(Duration::from_millis(5 + rng.below(150) as u64));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let store = s.store();
+        check_store(&store);
+        let pending = store.pending().is_some();
+        cut += usize::from(pending);
+        store
+            .finish(label(Why::Other), &Options::default())
+            .unwrap();
+        let now = disk(s.folder());
+        if now == wanted {
+            finished += 1;
+        } else {
+            assert!(!pending, "a finished restore left the project half done");
+            assert_eq!(now, damaged, "the project is half restored");
+            untouched += 1;
+        }
+        assert!(
+            !now.keys().any(|p| p.contains(".kennel-restore-")),
+            "a temporary file was left"
+        );
+    }
+    // Both ends were hit, or the timing never cut one short.
+    assert!(finished > 0, "{finished} {untouched} {cut}");
+}
+
+// Not a test: how long a snapshot of a real folder takes and what it
+// stores. KENNEL_SNAPSHOT_BENCH=/some/project cargo test --release -p kennel
+// snapshot_bench -- --ignored --nocapture. Only reads the folder; the store
+// goes to KENNEL_SNAPSHOT_BENCH_STORE or a temporary folder.
+#[test]
+#[ignore]
+fn snapshot_bench() {
+    let folder = std::env::var("KENNEL_SNAPSHOT_BENCH").unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let state = std::env::var("KENNEL_SNAPSHOT_BENCH_STORE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| temp.path().to_path_buf());
+    let store = Store::open(&state, Path::new(&folder)).unwrap();
+    let options = Options::default();
+    let started = Instant::now();
+    let first = store.take(label(Why::Started), &options).unwrap();
+    let first_time = started.elapsed();
+    let snapshot = first.snapshot().clone();
+    let size = store.usage();
+    let started = Instant::now();
+    let again = store.take(label(Why::Working), &options).unwrap();
+    let again_time = started.elapsed();
+    let started = Instant::now();
+    let current = store.current(&options).unwrap();
+    let current_time = started.elapsed();
+    let started = Instant::now();
+    let plan = store
+        .plan(&snapshot.id, &Pick::All, true, &options)
+        .unwrap();
+    let plan_time = started.elapsed();
+    println!(
+        "files {} bytes {} skipped {} | first {:?} store {} | again {:?} ({}) | current {:?} ({} files) | plan {:?} ({} changes)",
+        snapshot.files,
+        snapshot.bytes,
+        snapshot.skipped.len(),
+        first_time,
+        size,
+        again_time,
+        if matches!(again, Taken::New(_)) {
+            "new"
+        } else {
+            "unchanged"
+        },
+        current_time,
+        current.files.len(),
+        plan_time,
+        plan.changes.len(),
+    );
+    for skipped in snapshot.skipped.iter().take(10) {
+        println!(
+            "skipped {:?} {} {}",
+            skipped.why, skipped.path, skipped.size
+        );
+    }
+}
+
+// A full disk, for real: KENNEL_FULL_DISK names a folder on a tiny file
+// system of its own (a 1 MB tmpfs mounted for the run, see TESTING.md). The
+// snapshot fails with "the disk is full", the store still opens, the
+// project is never touched, and a restore that can't keep its copy first
+// changes nothing.
+#[test]
+#[ignore]
+fn timeline_bench() {
+    // Not a test: how long the timeline takes with many copies of a big
+    // folder. KENNEL_TIMELINE_BENCH names a throwaway folder, which it
+    // changes; the store goes to KENNEL_SNAPSHOT_BENCH_STORE.
+    let folder = std::path::PathBuf::from(std::env::var("KENNEL_TIMELINE_BENCH").unwrap());
+    let state = std::env::var("KENNEL_SNAPSHOT_BENCH_STORE").unwrap();
+    let copies: usize =
+        std::env::var("KENNEL_TIMELINE_BENCH_COPIES").map_or(60, |n| n.parse().unwrap());
+    let store = Store::open(Path::new(&state), &folder).unwrap();
+    let options = Options::default();
+    let started = Instant::now();
+    take(&store);
+    let first = started.elapsed();
+    let files: Vec<String> = store.current(&options).unwrap().files.into_keys().collect();
+    let started = Instant::now();
+    for i in 0..copies {
+        for j in 0..10 {
+            let path = &files[(i * 10 + j) * 7919 % files.len()];
+            write(&folder, path, format!("edit {i} {j}\n").as_bytes());
+        }
+        store.take(label(Why::StillWorking), &options).unwrap();
+    }
+    let each = started.elapsed() / copies.max(1) as u32;
+    let started = Instant::now();
+    let (moments, now) = store.timeline(&options).unwrap();
+    let timeline = started.elapsed();
+    let peak = fs::read_to_string("/proc/self/status").ok().and_then(|s| {
+        let line = s.lines().find(|l| l.starts_with("VmHWM:"))?;
+        Some(line.split_whitespace().nth(1)?.parse::<u64>().ok()? / 1024)
+    });
+    println!(
+        "{} files | first copy {first:?} | {} copies, {each:?} each | timeline of {} {timeline:?} | store {} MB | peak memory {peak:?} MB",
+        now.len(),
+        copies,
+        moments.len(),
+        store.usage() / 1_048_576
+    );
+}
+
+#[test]
+#[ignore]
+fn case_blind_disk() {
+    let blind = std::path::PathBuf::from(std::env::var("KENNEL_CASE_BLIND").unwrap());
+    let s = Setup::on(&blind);
+    let f = s.folder();
+    write(f, "Probe", b"");
+    assert!(f.join("probe").exists(), "this disk tells case apart");
+    fs::remove_file(f.join("Probe")).unwrap();
+    let options = Options::default();
+    write(f, "Readme.md", b"old");
+    write(f, "src/Main.rs", b"fn main() {}");
+    let store = s.store();
+    let first = take(&store);
+    let names = |f: &Path| disk(f).into_keys().collect::<Vec<_>>();
+    // Linux takes a rename to the same name in another case for no change
+    // at all, where macOS and Windows rename it: by way of another name.
+    let recase = |from: &str, to: &str| {
+        fs::rename(f.join(from), f.join("recasing")).unwrap();
+        fs::rename(f.join("recasing"), f.join(to)).unwrap();
+    };
+
+    // Renamed only in case, and changed: one file comes back under its old
+    // name, nothing is removed as new, and undo puts the new name back.
+    recase("Readme.md", "README.md");
+    write(f, "README.md", b"new");
+    let since = |store: &Store| store.timeline(&options).unwrap().0.pop().unwrap().since;
+    assert_eq!(
+        since(&store),
+        Diff {
+            changed: vec!["Readme.md".into()],
+            ..Diff::default()
+        }
+    );
+    let plan = store.plan(&first.id, &Pick::All, true, &options).unwrap();
+    assert_eq!(
+        plan.changes,
+        [Change {
+            path: "Readme.md".into(),
+            kind: ChangeKind::Restore,
+            now: Some("README.md".into())
+        }]
+    );
+    let done = restore(&store, &first.id, Pick::All, true);
+    assert_eq!(names(f), ["Readme.md", "src/Main.rs"]);
+    assert_eq!(fs::read(f.join("Readme.md")).unwrap(), b"old");
+    undo(&store, &done);
+    assert_eq!(names(f), ["README.md", "src/Main.rs"]);
+    assert_eq!(fs::read(f.join("README.md")).unwrap(), b"new");
+
+    // Only renamed in case: the same.
+    write(f, "README.md", b"old");
+    let done = restore(&store, &first.id, Pick::All, true);
+    assert_eq!(names(f), ["Readme.md", "src/Main.rs"]);
+    undo(&store, &done);
+    assert_eq!(names(f), ["README.md", "src/Main.rs"]);
+
+    // A folder renamed in case is no change the timeline shows, and a
+    // restore leaves nothing it would do again.
+    restore(&store, &first.id, Pick::All, true);
+    assert!(since(&store).is_empty(), "{:?}", since(&store));
+    recase("src", "SRC");
+    assert!(since(&store).is_empty(), "{:?}", since(&store));
+    restore(&store, &first.id, Pick::All, true);
+    let again = store.plan(&first.id, &Pick::All, true, &options).unwrap();
+    assert!(again.changes.is_empty(), "{:?}", again.changes);
+    assert_eq!(fs::read(f.join("src/Main.rs")).unwrap(), b"fn main() {}");
+    check_store(&store);
+
+    // And the random edits, restores and undos, with names that differ only
+    // in case.
+    const CASES: [&str; 10] = [
+        "a", "A", "b.txt", "B.TXT", "d/e", "d/E", "g/h/i", "g/h/I", "spa ce", "Spa Ce",
+    ];
+    for seed in 1..=16u64 {
+        replay(
+            seed.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+            120,
+            &Setup::on(&blind),
+            &CASES,
+        );
+    }
+}
+
+#[test]
+#[ignore]
+fn full_disk() {
+    let tiny = std::path::PathBuf::from(std::env::var("KENNEL_FULL_DISK").unwrap());
+    let project = tempfile::tempdir().unwrap();
+    let f = project.path();
+    let mut rng = Rng(42);
+    for i in 0..30 {
+        let bytes: Vec<u8> = (0..100_000).map(|_| rng.next() as u8).collect();
+        write(f, &format!("data/{i}.bin"), &bytes);
+    }
+    let before = disk(f);
+    let store = Store::open(&tiny, f).unwrap();
+    // A disk this small is under the free room the copies leave, which
+    // stops them before they start; here they start and the disk fills.
+    let filling = Options {
+        min_free: 0,
+        ..Options::default()
+    };
+    let low = store.take(label(Why::Started), &Options::default());
+    assert!(matches!(low, Err(Error::LowDisk(_))));
+    let err = store.take(label(Why::Started), &filling).err().unwrap();
+    assert!(matches!(err, Error::Full), "{err}");
+    assert_eq!(disk(f), before);
+    let store = Store::open(&tiny, f).unwrap();
+    assert!(store.list().is_empty());
+    // Room for a small project's copy, then the disk fills up.
+    let small = tempfile::tempdir().unwrap();
+    write(small.path(), "a.txt", b"precious");
+    let store = Store::open(&tiny, small.path()).unwrap();
+    store.prune(&Options::default()).unwrap();
+    let kept = store
+        .take(label(Why::Working), &filling)
+        .unwrap()
+        .snapshot()
+        .clone();
+    let filler = tiny.join("filler");
+    let mut file = fs::File::create(&filler).unwrap();
+    while std::io::Write::write_all(&mut file, &[0u8; 4096]).is_ok() {}
+    drop(file);
+    write(
+        small.path(),
+        "a.txt",
+        b"damaged by an agent, with more bytes than fit",
+    );
+    let damaged = disk(small.path());
+    let options = Options::default();
+    let plan = store.plan(&kept.id, &Pick::All, false, &options).unwrap();
+    let err = store
+        .restore(&plan, label(Why::Other), &options)
+        .err()
+        .unwrap();
+    assert!(matches!(err, Error::Full), "{err}");
+    assert_eq!(disk(small.path()), damaged);
+    fs::remove_file(&filler).unwrap();
+    restore(&store, &kept.id, Pick::All, false);
+    assert_eq!(fs::read(small.path().join("a.txt")).unwrap(), b"precious");
+    check_store(&store);
+}
+
+// Not a test either: restores the oldest snapshot of a folder the bench
+// above kept, with removal, and says how long the preview and the restore
+// took. Only for a throwaway folder: it writes to it.
+#[test]
+#[ignore]
+fn restore_bench() {
+    let folder = std::env::var("KENNEL_RESTORE_BENCH").unwrap();
+    let state = std::env::var("KENNEL_SNAPSHOT_BENCH_STORE").unwrap();
+    let store = Store::open(Path::new(&state), Path::new(&folder)).unwrap();
+    let options = Options::default();
+    let oldest = store.list().pop().unwrap();
+    let started = Instant::now();
+    let plan = store.plan(&oldest.id, &Pick::All, true, &options).unwrap();
+    let plan_time = started.elapsed();
+    let started = Instant::now();
+    let done = store.restore(&plan, label(Why::Other), &options).unwrap();
+    let restore_time = started.elapsed();
+    println!(
+        "plan {plan_time:?} ({} changes) | restore {restore_time:?} | restored {} recreated {} removed {} | store {}",
+        plan.changes.len(),
+        done.restored,
+        done.recreated,
+        done.removed,
+        store.usage()
+    );
+    if std::env::var("KENNEL_RESTORE_BENCH_UNDO").is_ok() {
+        let started = Instant::now();
+        let undone = undo(&store, &done);
+        println!(
+            "undo {:?} | restored {} recreated {} removed {}",
+            started.elapsed(),
+            undone.restored,
+            undone.recreated,
+            undone.removed
+        );
+    }
+}

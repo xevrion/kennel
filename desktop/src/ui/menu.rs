@@ -33,6 +33,8 @@ enum Item {
     // "move to", which opens the folders as a submenu.
     MoveMenu,
     TakeOut,
+    // The tab's timeline, to undo what an agent did.
+    Timeline,
     OpenFolder,
     CopyPath,
     CopyResume,
@@ -81,6 +83,7 @@ impl Item {
             Item::MoveToNew => "Move to a new folder…".into(),
             Item::MoveMenu => "Move to".into(),
             Item::TakeOut => "Take out of the folder".into(),
+            Item::Timeline => "Undo changes…".into(),
             Item::OpenFolder => "Open folder".into(),
             Item::CopyPath => "Copy folder path".into(),
             Item::CopyResume => "Copy resume command".into(),
@@ -112,6 +115,7 @@ impl Item {
             Item::MoveDown => "move-tab-down",
             Item::Close | Item::CloseTabs(_) => "close-tab",
             Item::AddNote | Item::EditNote => "note-tab",
+            Item::Timeline => "timeline",
             _ => return String::new(),
         };
         keys::key(id)
@@ -128,6 +132,7 @@ impl Item {
             Item::MoveTo(_) | Item::MoveMenu => "icons/folder.svg",
             Item::MoveToNew => assets::FOLDER_PLUS,
             Item::TakeOut => assets::FOLDER_OUTPUT,
+            Item::Timeline => super::timeline::ICON,
             Item::OpenFolder => "icons/folder-open.svg",
             Item::CopyPath => "icons/copy.svg",
             Item::CopyResume => "icons/square-terminal.svg",
@@ -216,6 +221,7 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     }
     entries.extend([
         None,
+        Some((Item::Timeline, true)),
         Some((Item::OpenFolder, tab.spec.cwd.is_dir())),
         Some((Item::CopyPath, true)),
     ]);
@@ -661,6 +667,7 @@ impl Workspace {
             }
             Item::MoveToNew => self.make_folder(&[id], window, cx),
             Item::TakeOut if self.kennel.place(id, None, None) => self.save(cx),
+            Item::Timeline => self.open_timeline(id, window, cx),
             Item::OpenFolder => cx.open_with_system(&cwd),
             Item::CopyPath => {
                 cx.write_to_clipboard(ClipboardItem::new_string(cwd.display().to_string()));

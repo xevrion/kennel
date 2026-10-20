@@ -110,3 +110,16 @@ fresh.
     The sidebar's text is kennel's own font (Funnel Sans): does it look sharp, with bold names
     for the open tab?
 19. Anything else that looks off, feels slow, or surprised you.
+
+**Undo** (only in a throwaway folder, never in real work)
+20. Make a folder with a few files and a subfolder, and start a claude tab there. In another
+    terminal, delete the subfolder and empty one of the files. Open the tab's timeline
+    (Windows `ctrl+shift+j`, Mac `cmd+y`, or "Undo changes…" in the tab's menu): the copy at
+    the top lists the deleted and changed files. Press enter twice: everything is back. Click
+    Undo on the toast: it is gone again.
+21. Rename a file only in its case (`notes.md` to `NOTES.md`), and a folder (`src` to `Src`),
+    then open the timeline: neither is listed as deleted. Restore everything: the file
+    should come back as `notes.md`, with no second file next to it.
+22. Make a file read-only and restore: it should be writable again, as it was. On Windows,
+    also try a file that was replaced by a shortcut-like symbolic link, if you have developer
+    mode on.

@@ -29,6 +29,7 @@ src/                 core library shared by both apps, plus the older TUI
   sessions.rs        finds Claude and Codex sessions on disk
   search.rs          full-text search inside transcripts, in memory only
   edits.rs           the edits sessions made, and which one wrote each line of a file
+  snapshots/         undo: copies of project folders, the timeline's diffs, restores
   state.rs           tabs.json: load, save, folders, lock
   term.rs            alacritty_terminal wrapper and the OSC status reports
   git.rs             branches and worktrees
@@ -39,6 +40,7 @@ desktop/             the desktop app (GPUI), where new features go
   src/app.rs         Kennel: tabs, folders, wake, sleep, close
   src/prefs.rs       desktop.json, the settings page's preferences
   src/why.rs         `kennel-desktop why FILE:LINE`, printed or as JSON, and --open
+  src/undo.rs        the thread that keeps undo's copies; ui/timeline.rs shows and restores them
   src/keys.rs        every key you can change: ids, defaults per system, labels
   src/keymap_file.rs keys.json: read, checked, laid over the defaults, and written by settings
   src/terminal/      the terminal view: layout, drawing, input, mouse, find
@@ -280,6 +282,35 @@ Debug builds read `KENNEL_DEMO`, a comma-separated list of steps from
 a headless compositor (weston with `--backend=headless`) and a fake state
 folder, that gives repeatable screenshots of any surface. `KENNEL_SLOW=10`
 plays motion ten times slower so a screenshot can catch it halfway.
+
+## Undo's tests
+
+Undo (`src/snapshots/`, `desktop/src/undo.rs`, `ui/timeline.rs`) is a
+headline feature, so a change to it runs all of these, not only the unit
+tests:
+
+- `cargo test -p kennel snapshots` from `desktop/`: the damage done for real
+  with git and the shell in throwaway repos, the property test that replays
+  random edits, deletes and restores and checks nothing is lost, and the
+  tests that kill a child process in the middle of a snapshot and of a
+  restore.
+- The full disk, on a 1 MB tmpfs in a private namespace, no root needed:
+  `unshare -rm sh -c 'mount -t tmpfs -o size=1m tmpfs DIR && KENNEL_FULL_DISK=DIR
+  TEST-BINARY --exact snapshots::tests::full_disk --ignored'`.
+- A disk that ignores case, as macOS and Windows have, from a tmpfs with
+  casefolding in a private namespace (Linux 6.13 or later, no root needed):
+  `unshare -rm sh -c 'mount -t tmpfs -o casefold,size=256m tmpfs DIR && mkdir DIR/p &&
+  chattr +F DIR/p && KENNEL_CASE_BLIND=DIR/p TEST-BINARY --exact
+  snapshots::tests::case_blind_disk --ignored'`. It runs the property test there too.
+- Speed and size on a real project, read only, into a store of its own:
+  `KENNEL_SNAPSHOT_BENCH=FOLDER KENNEL_SNAPSHOT_BENCH_STORE=DIR cargo test --release
+  -p kennel snapshot_bench -- --ignored --nocapture`. `restore_bench` restores and,
+  with `KENNEL_RESTORE_BENCH_UNDO=1`, undoes, and `timeline_bench`
+  (`KENNEL_TIMELINE_BENCH=FOLDER`) edits files and takes 60 copies to time the
+  timeline; only ever on a throwaway copy.
+- The KENNEL_DEMO steps `keep-copy`, `timeline`, `timeline-down`,
+  `timeline-pick=PATH`, `timeline-remove` and `timeline-enter` drive the
+  timeline for screenshots, with a stand-in agent that does the damage.
 
 ## Things that bite
 

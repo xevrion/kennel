@@ -6,6 +6,7 @@ use gpui_kit::*;
 use kennel::agents::Program;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
+use kennel::snapshots::Why;
 use kennel::state::TabSpec;
 use kennel::text::fit;
 
@@ -58,6 +59,8 @@ impl Workspace {
                     this.on_terminal(id, event, cx);
                 });
                 tab.launched(Run::new(view, events), Instant::now());
+                // The folder as it was before the agent could touch it.
+                self.keep_copy(id, Why::Started);
             }
             Err(err) => {
                 tab.status = Status::Failed(err);
@@ -94,6 +97,7 @@ impl Workspace {
                 if let Some(before) = before {
                     self.prompts_heard(id, before, *activity);
                     self.resume_heard(id, before, *activity, cx);
+                    self.copies_heard(id, before, *activity, cx);
                 }
             }
             // Every key typed lands here, so it redraws nothing unless a

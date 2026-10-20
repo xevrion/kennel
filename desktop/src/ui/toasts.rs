@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::snapshots::Restored;
 
 use super::controls::{TOOLTIP_DELAY, icon, tooltip};
 use super::forms::{PATH_CHARS, prose};
@@ -59,12 +60,15 @@ pub enum Act {
     Inbox,
     // Takes back the sleeping tabs the pick-up offer just brought back.
     Unpick(Vec<u64>),
+    // Undoes a restore of a folder (timeline.rs): the folder, its name as
+    // the toast says it, and what the restore did.
+    Unrestore(Box<(PathBuf, String, Restored)>),
 }
 
 impl Act {
     fn label(&self) -> &'static str {
         match self {
-            Act::Reopen(_) | Act::Unpick(_) => "Undo",
+            Act::Reopen(_) | Act::Unpick(_) | Act::Unrestore(_) => "Undo",
             Act::Wake(_) => "Wake them",
             Act::Inbox => "Open",
         }
@@ -243,6 +247,10 @@ impl Workspace {
                 }
             }
             Some(Act::Unpick(ids)) => self.unpick(ids, window, cx),
+            Some(Act::Unrestore(undo)) => {
+                let (folder, name, done) = *undo;
+                self.undo_restore(folder, name, done, cx);
+            }
             // A click always answers: whatever else is open gives way.
             Some(Act::Inbox)
                 if !matches!(self.overlay, Some(super::workspace::Overlay::Inbox(_))) =>

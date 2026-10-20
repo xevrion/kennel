@@ -25,6 +25,7 @@ mod statusline;
 mod terminal;
 mod tray;
 mod ui;
+mod undo;
 mod usage;
 mod why;
 

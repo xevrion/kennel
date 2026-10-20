@@ -1,0 +1,180 @@
+// When kennel keeps a copy of an agent tab's folder, for undo (undo.rs):
+// as the tab starts or wakes, as its agent goes to work (the status the CLI
+// reports itself), and every few minutes while it keeps working. A copy
+// that fails says so once in a toast and never touches the tab.
+
+use std::time::Instant;
+
+use gpui_kit::*;
+use kennel::snapshots::{self, Label, Store, Taken, Why};
+use kennel::term::Activity;
+
+use super::toasts::{Act, Note};
+use super::undo_setting::CopiesSize;
+use super::workspace::Workspace;
+use crate::undo::{self, EVERY, Job, Kept};
+
+impl Workspace {
+    pub(super) fn listen_for_copies(
+        kept: async_channel::Receiver<Kept>,
+        cx: &mut Context<Workspace>,
+    ) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            while let Ok(kept) = kept.recv().await {
+                if this.update(cx, |this, cx| this.copied(kept, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+    }
+
+    // Asks for a copy of the tab's folder, if it is an agent's and undo is
+    // on. The keeper takes it on its own thread.
+    pub(super) fn keep_copy(&mut self, id: u64, why: Why) {
+        if !self.prefs.undo {
+            return;
+        }
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        if !undo::covers(tab, &self.kennel.home) {
+            return;
+        }
+        let job = Job {
+            tab: id,
+            folder: tab.spec.cwd.clone(),
+            label: undo::label(tab, why),
+            options: self.prefs.undo_options(),
+            asked: Instant::now(),
+        };
+        self.keeper.keep(job);
+    }
+
+    // A tab's status changed: going to work is worth a copy, and while any
+    // agent works the timer below asks for more.
+    pub(super) fn copies_heard(
+        &mut self,
+        id: u64,
+        before: Activity,
+        now: Activity,
+        cx: &mut Context<Workspace>,
+    ) {
+        if now == Activity::Working && before != Activity::Working {
+            self.keep_copy(id, Why::Working);
+        }
+        self.sync_keeping(cx);
+    }
+
+    // The timer runs only while some agent works, so an idle kennel never
+    // wakes for it.
+    pub(super) fn sync_keeping(&mut self, cx: &mut Context<Workspace>) {
+        let working = self.prefs.undo
+            && self
+                .kennel
+                .tabs
+                .iter()
+                .any(|t| t.running() && t.activity == Activity::Working);
+        if working == self.keeping.is_some() {
+            return;
+        }
+        self.keeping = working.then(|| {
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(EVERY).await;
+                    if this.update(cx, |this, cx| this.keep_working(cx)).is_err() {
+                        break;
+                    }
+                }
+            })
+        });
+    }
+
+    fn keep_working(&mut self, cx: &mut Context<Workspace>) {
+        let now = Instant::now();
+        let due: Vec<u64> = self
+            .kennel
+            .tabs
+            .iter()
+            .filter(|t| t.running() && t.activity == Activity::Working)
+            .filter(|t| {
+                self.keeper
+                    .last
+                    .get(&t.id)
+                    .is_none_or(|at| now.duration_since(*at) >= EVERY)
+            })
+            .map(|t| t.id)
+            .collect();
+        for id in due {
+            self.keep_copy(id, Why::StillWorking);
+        }
+        self.sync_keeping(cx);
+    }
+
+    fn copied(&mut self, kept: Kept, cx: &mut Context<Workspace>) {
+        match kept.result {
+            Ok(taken) => {
+                self.keeper.failing.remove(&kept.folder);
+                if matches!(taken, Taken::New(_)) {
+                    self.undo_size = CopiesSize::Unknown;
+                    self.timeline_heard(&kept.folder, cx);
+                }
+            }
+            Err(err) => {
+                let text = undo::failure(&kept.folder, &self.kennel.home, &err);
+                if self.keeper.failing.get(&kept.folder) != Some(&text) {
+                    self.keeper.failing.insert(kept.folder, text.clone());
+                    self.toast(text, true, cx);
+                }
+            }
+        }
+    }
+
+    // A restore kennel was in the middle of when it stopped is finished,
+    // so no project is left half restored. Its undo still goes back to
+    // before it began.
+    pub(super) fn finish_restores(&mut self, cx: &mut Context<Workspace>) {
+        let state = self.kennel.state_dir().to_path_buf();
+        let options = self.prefs.undo_options();
+        let home = self.kennel.home.clone();
+        cx.spawn(async move |this, cx| {
+            let finished = cx
+                .background_spawn(async move {
+                    let mut finished = Vec::new();
+                    for (folder, _) in snapshots::stores(&state) {
+                        let Ok(store) = Store::open(&state, &folder) else {
+                            continue;
+                        };
+                        if store.pending().is_none() {
+                            continue;
+                        }
+                        let label = Label {
+                            why: Why::BeforeRestore,
+                            ..Label::default()
+                        };
+                        finished.push((folder, store.finish(label, &options)));
+                    }
+                    finished
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                for (folder, done) in finished {
+                    let name = kennel::paths::tilde(&folder, &home);
+                    match done {
+                        Ok(Some(done)) => {
+                            let text = format!("Finished the restore of {name} that was cut short");
+                            let act = Act::Unrestore(Box::new((folder, name, done)));
+                            this.notice(Note::Done, text, Some(act), cx);
+                        }
+                        Ok(None) => {}
+                        Err(err) => this.toast(
+                            format!("Couldn't finish the restore of {name}: {err}"),
+                            true,
+                            cx,
+                        ),
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+}

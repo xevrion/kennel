@@ -21,6 +21,7 @@
 //! | a program | on PATH with an exec bit | the same | on PATH with an extension from PATHEXT |
 //! | comparing paths | as they are | without case | without case, either slash, no `\\?\` |
 //! | the TUI | runs | runs | does not; kennel-desktop does |
+//! | undo's copies: permissions, links, syncing | mode bits, symlinks, one syncfs for many files | mode bits, symlinks, fsync each | the read-only flag, file or folder links (developer mode), FlushFileBuffers |
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -111,6 +112,39 @@ pub use imp::{NO_TUI, stdin_ready};
 // `private` sets up a folder and a file to be made that way. On Windows a
 // user's own folders are private already.
 pub use imp::private;
+
+// A file's permissions as the snapshots keep them (snapshots.rs): its mode
+// bits on Linux and macOS, and on Windows 0o444 for a read-only file and
+// 0o644 for any other. `set_file_mode` puts them back. `let_write` clears
+// what would stop kennel replacing or removing a file: Windows' read-only
+// flag; elsewhere the folder's permissions decide, so nothing.
+pub use imp::{file_mode, let_write, set_file_mode};
+
+// A symbolic link at `link` that names `target` as it is written. Windows
+// asks whether it names a folder, and needs developer mode or an
+// administrator to make one.
+pub use imp::make_link;
+
+// A number that changes whenever anything about a file at `path` does, even
+// when its size and modified time were put back as they were: the inode
+// change time on Linux and macOS (from `meta`), NTFS's change time on
+// Windows, which std doesn't read, so it opens the file for it. 0 when there
+// is none, and the snapshots then read the file instead of trusting it.
+pub use imp::change_stamp;
+
+// What a file takes on the disk, which for a small one is a whole block, not
+// its length: the blocks Linux and macOS report, and on Windows its length
+// rounded up to NTFS's usual 4 KB cluster.
+pub use imp::disk_size;
+
+// The room left on the disk `path` is on, for this user: statvfs on Linux
+// and macOS, GetDiskFreeSpaceExW on Windows. None when it can't be read.
+pub use imp::free_space;
+
+// Makes files kennel just wrote, and their renames into place, survive a
+// power cut: one sync of the whole disk on Linux when there are many, else
+// each file and the folders holding them. Windows can't sync a folder.
+pub use imp::sync_written;
 
 // For tests: whether a file was made private, and a link to a folder.
 #[cfg(test)]

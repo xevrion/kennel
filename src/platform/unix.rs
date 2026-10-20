@@ -5,7 +5,9 @@
 use std::env;
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, OpenOptions};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::io;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -63,6 +65,75 @@ pub fn stdin_ready(timeout: Duration) -> bool {
 pub fn private(folder: &mut DirBuilder, file: &mut OpenOptions) {
     folder.mode(0o700);
     file.mode(0o600);
+}
+
+pub fn file_mode(meta: &fs::Metadata) -> u32 {
+    meta.permissions().mode() & 0o7777
+}
+
+pub fn set_file_mode(path: &Path, mode: u32) -> io::Result<()> {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode & 0o7777))
+}
+
+// Replacing or removing a file is up to its folder here, read-only or not.
+pub fn let_write(_: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+pub fn make_link(target: &Path, link: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+pub fn disk_size(meta: &fs::Metadata) -> u64 {
+    meta.blocks().saturating_mul(512)
+}
+
+// statvfs's counts are 64-bit on Linux and 32-bit on macOS, hence the casts.
+#[allow(clippy::unnecessary_cast)]
+pub fn free_space(path: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: statvfs is plain numbers, so all zeros is a valid one.
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: the path is NUL-terminated and stat is a statvfs to fill.
+    if unsafe { libc::statvfs(path.as_ptr(), &mut stat) } != 0 {
+        return None;
+    }
+    Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+}
+
+pub fn change_stamp(_: &Path, meta: &fs::Metadata) -> i64 {
+    meta.ctime()
+        .saturating_mul(1_000_000_000)
+        .saturating_add(meta.ctime_nsec())
+}
+
+// Each file, then each folder they were renamed into. fsync, not std's
+// sync_all: on macOS that is F_FULLFSYNC, which waits on the drive's own
+// cache and costs ten times more for each of thousands of files.
+pub fn sync_each(files: &[PathBuf]) -> io::Result<()> {
+    let mut folders: Vec<&Path> = Vec::new();
+    for file in files {
+        fsync(file)?;
+        if let Some(parent) = file.parent()
+            && !folders.contains(&parent)
+        {
+            folders.push(parent);
+        }
+    }
+    for folder in folders {
+        fsync(folder)?;
+    }
+    Ok(())
+}
+
+fn fsync(path: &Path) -> io::Result<()> {
+    let file = fs::File::open(path)?;
+    // SAFETY: the descriptor is open for as long as `file` lives.
+    if unsafe { libc::fsync(file.as_raw_fd()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

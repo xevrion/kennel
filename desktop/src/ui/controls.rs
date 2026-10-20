@@ -703,6 +703,22 @@ pub fn switch(id: impl Into<ElementId>, on: bool, knob: f32, t: &Tokens) -> Stat
         )
 }
 
+// A box to tick, filled with the accent once ticked. The row it sits in
+// takes the click, so its label can be clicked too.
+pub fn checkbox(on: bool, t: &Tokens) -> Div {
+    let check = icon("icons/check.svg", 10., t.accent_fg);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(14.))
+        .rounded(px(R_XS))
+        .border_1()
+        .when(on, |el| el.bg(t.accent).border_color(t.accent).child(check))
+        .when(!on, |el| el.bg(t.bg_inset).border_color(t.border_strong))
+}
+
 pub fn tooltip(
     text: impl Into<SharedString>,
     keys: Option<&'static str>,

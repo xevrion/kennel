@@ -583,6 +583,7 @@ impl Workspace {
             Some(Overlay::Picker(picker)) => picker.step(step),
             Some(Overlay::Switcher(switcher)) => switcher.step(step),
             Some(Overlay::Library(library)) => library.step(step),
+            Some(Overlay::Timeline(timeline)) => timeline.step(step),
             Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel, &self.branches),
             Some(Overlay::Inbox(inbox)) => {
                 let listed = self.attention.listed();
@@ -643,6 +644,10 @@ impl Workspace {
                 self.overlay = Some(Overlay::PickUp(offer));
                 self.pick_up_all(window, cx);
             }
+            Some(Overlay::Timeline(timeline)) => {
+                self.overlay = Some(Overlay::Timeline(timeline));
+                self.submit_timeline(cx);
+            }
             None => {}
         }
     }
@@ -676,10 +681,15 @@ impl Workspace {
         if self.settings_escape(window, cx) || self.library_escape(window, cx) {
             return;
         }
-        // A folder list or a submenu closes before what holds it.
+        // A folder list, a submenu or a restore's preview closes before
+        // what holds it.
         let inner = match &mut self.overlay {
             Some(Overlay::NewTab(dialog)) => dialog.close_list(cx),
             Some(Overlay::Menu(menu)) => menu.close_sub(),
+            Some(Overlay::Timeline(timeline)) if timeline.in_preview() => {
+                timeline.back();
+                true
+            }
             _ => false,
         };
         if inner {
@@ -766,6 +776,7 @@ impl Workspace {
                 self.locate_active();
             }
             Confirm::RemoveWorktree { top, main } => self.remove_worktree(top, main, cx),
+            Confirm::ClearCopies => self.clear_copies(cx),
         }
     }
 }

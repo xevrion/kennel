@@ -35,9 +35,16 @@ The three headlines, one per big pain:
 1. **Undo anything an agent did** (L): `rm -rf`, `git reset --hard`, a file
    overwritten or emptied, by any agent or command, not only the agent's own
    edits. When an agent tab starts working, kennel takes a private snapshot of
-   that tab's folder (a shadow git store in kennel's state folder: tracked and
-   untracked files, .gitignore respected, big files skipped, deduplicated,
-   old snapshots pruned, a size cap). A timeline per tab says what changed
+   that tab's folder (kennel's own content-addressed store in its state
+   folder, `src/snapshots/`, not a git repository: tracked and untracked
+   files, .gitignore respected, big files skipped, deduplicated, old
+   snapshots pruned, a size cap). Built 2026-10-20 and tested on Linux
+   against the test bar below (`src/snapshots/tests.rs`, "Undo's tests" in
+   AGENTS.md), case-only renames on a Linux folder that ignores case too;
+   the separate review that tried to break it ran the same day and its
+   fixes are in. Left: a tester on Windows and macOS (TESTING.md, case-only
+   renames there above all).
+   A timeline per tab says what changed
    since each snapshot; restore one file, a folder or everything, and the
    restore can be undone too. Precise "take back only this agent's edits"
    uses the engine below. Other recovery tools need a wrapper installed first

@@ -13,6 +13,7 @@ use super::library;
 use super::style::px;
 use super::style::{H_SEARCH, INSET_X, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
+use super::timeline;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY, PICK_UP};
 
@@ -54,6 +55,7 @@ enum Kind {
     Inbox,
     Library,
     PickUp,
+    Timeline,
 }
 
 // How an overlay comes and goes.
@@ -93,14 +95,18 @@ impl Kind {
             Overlay::Inbox(_) => Kind::Inbox,
             Overlay::Library(_) => Kind::Library,
             Overlay::PickUp(_) => Kind::PickUp,
+            Overlay::Timeline(_) => Kind::Timeline,
         }
     }
 
     fn pace(self) -> Pace {
         match self {
-            Kind::Picker | Kind::Switcher | Kind::Help | Kind::Inbox | Kind::Library => {
-                Pace::Instant
-            }
+            Kind::Picker
+            | Kind::Switcher
+            | Kind::Help
+            | Kind::Inbox
+            | Kind::Library
+            | Kind::Timeline => Pace::Instant,
             Kind::NewTab
             | Kind::Confirm
             | Kind::Settings
@@ -122,6 +128,7 @@ impl Kind {
             Kind::Settings | Kind::Menu | Kind::Usage => (880., 0.07),
             Kind::Library => (library::WIDTH, library::TOP),
             Kind::PickUp => (480., 0.18),
+            Kind::Timeline => (timeline::WIDTH, timeline::TOP),
         };
         Frame {
             width,
@@ -244,6 +251,7 @@ impl Workspace {
             Kind::Inbox => self.render_inbox(cx),
             Kind::Library => self.render_library(window, cx),
             Kind::PickUp => self.render_pick_up(cx),
+            Kind::Timeline => self.render_timeline(cx),
             Kind::Menu | Kind::Usage => Empty.into_any_element(),
         }
     }
@@ -271,7 +279,12 @@ impl Workspace {
         };
         let own_focus = matches!(
             kind,
-            Kind::Confirm | Kind::Help | Kind::Settings | Kind::Inbox | Kind::PickUp
+            Kind::Confirm
+                | Kind::Help
+                | Kind::Settings
+                | Kind::Inbox
+                | Kind::PickUp
+                | Kind::Timeline
         );
         let top = size.height * frame.top;
         let room = size.height - top - px(BOTTOM);

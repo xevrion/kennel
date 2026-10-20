@@ -26,12 +26,19 @@ tui = ["dep:ratatui"]
 [dependencies]
 alacritty_terminal = "0.26"
 crossterm = "0.29"
+# The snapshots (snapshots.rs): their objects compressed, the folder walked
+# the way git sees it, and contents named by their SHA-256. All three are
+# already in the tree through GPUI. flate2's zlib-rs backend measured no
+# faster on a first snapshot than its default one, so it stays off.
+flate2 = "1"
+ignore = "0.4"
 # Already in the tree through serde_json and alacritty_terminal.
 memchr = "2"
 portable-pty = "0.9"
 ratatui = { version = "0.30", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 # Line diffs, for which agent wrote each line (edits.rs). Already in the tree
 # through GPUI.
 similar = { version = "2", default-features = false }
@@ -44,6 +51,9 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 # Canonical paths without the \\?\ prefix. Already in the tree through GPUI.
 dunce = "1"
+# A file's change time, which std doesn't read (snapshots' change stamp).
+# Already in the tree through kennel-desktop.
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tempfile = "3"
