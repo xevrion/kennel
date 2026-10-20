@@ -22,7 +22,7 @@
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
-//! | power: staying awake while agents work, hearing the machine wake | logind | an IOKit power assertion, IOKit's system power notifications | `SetThreadExecutionState`, suspend and resume notifications |
+//! | power: staying awake while agents work, hearing the machine wake, whether the screen is locked | logind, its LockedHint | an IOKit power assertion, IOKit's system power notifications, not read | `SetThreadExecutionState`, suspend and resume notifications, not read |
 //! | time: the local wall clock | the C library | the C library | the C runtime |
 //! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` | `System::Mac` | `System::Windows` |
 //!

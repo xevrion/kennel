@@ -8,6 +8,7 @@ mod app;
 mod assets;
 mod attention;
 mod awake;
+mod brake;
 mod clock;
 mod doorbell;
 mod images;

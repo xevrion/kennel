@@ -103,6 +103,26 @@ pub async fn wakes() -> Option<Boxed<()>> {
     Some(woke.map(|_| ()).boxed())
 }
 
+// Whether the screen is locked, as logind's LockedHint for this session
+// says. Screen lockers that tell logind set it (GNOME's and KDE's do); one
+// that doesn't leaves it false. None when logind can't be asked.
+pub async fn locked() -> Option<bool> {
+    let bus = system_bus().await.ok()?;
+    let reply = bus
+        .call_method(
+            Some(LOGIND),
+            // The caller's own session, or the user's display session.
+            "/org/freedesktop/login1/session/auto",
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &("org.freedesktop.login1.Session", "LockedHint"),
+        )
+        .await
+        .ok()?;
+    let value: zbus::zvariant::OwnedValue = reply.body().deserialize().ok()?;
+    bool::try_from(value).ok()
+}
+
 // PrepareForSleep carries true on the way down and false once back up.
 fn woke(message: &Message) -> bool {
     matches!(message.body().deserialize::<bool>(), Ok(false))

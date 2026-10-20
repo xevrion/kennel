@@ -76,6 +76,12 @@ pub fn hopeless(err: &Error) -> bool {
     err.kind() == io::ErrorKind::Unsupported
 }
 
+// Whether the screen is locked. Not read on macOS yet, so being away is
+// only the time without a key or a click in kennel.
+pub async fn locked() -> Option<bool> {
+    None
+}
+
 fn cf_string(text: &CStr) -> io::Result<CFStringRef> {
     // SAFETY: the text is NUL-terminated UTF-8; null means it failed.
     let string = unsafe { CFStringCreateWithCString(ptr::null(), text.as_ptr(), UTF8) };

@@ -522,7 +522,7 @@ fn footer(tally: Div, hints: impl IntoIterator<Item = AnyElement>, t: &Tokens) -
 }
 
 // The same vocabulary as the sidebar: the waiting ring, the exit crosses,
-// the asleep ring; a finish gets a check.
+// the asleep ring; a finish gets a check, a brake a pause.
 fn glyph(what: What, t: &Tokens) -> AnyElement {
     match what {
         What::Finished => icon("icons/check.svg", 12., t.ok).into_any_element(),
@@ -531,6 +531,7 @@ fn glyph(what: What, t: &Tokens) -> AnyElement {
         What::Exited(0) => marks::status(Shape::Ended, t),
         What::Exited(_) => marks::status(Shape::Exited, t),
         What::Slept(_) => marks::status(Shape::Sleeping, t),
+        What::Braked { .. } => icon("icons/pause.svg", 12., t.warn).into_any_element(),
     }
 }
 

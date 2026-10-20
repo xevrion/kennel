@@ -7,6 +7,7 @@ use gpui_kit::*;
 use kennel::sessions::Session;
 
 use super::attend::Minute;
+use super::brake::Watch;
 use super::branches::Branches;
 use super::cards::Welcome;
 use super::composer::Prompts;
@@ -133,6 +134,8 @@ pub struct Workspace {
     pub(super) meter: Meter,
     pub(super) branches: Branches,
     pub(super) usage: UsageState,
+    // Each tab's share of its account's windows, and the brakes (brake.rs).
+    pub(super) watch: Watch,
     // The key sheet's filter, and the line its arrow keys are on with the
     // filter text that was showing then; see help.rs.
     pub(super) help_filter: Entity<InputState>,
@@ -243,6 +246,7 @@ impl Workspace {
             meter: Meter::default(),
             branches: Branches::default(),
             usage: UsageState::default(),
+            watch: Watch::default(),
             help_filter: cx.new(|cx| InputState::new(window, cx).placeholder("Filter")),
             help_cursor: None,
             next_task: None,
@@ -813,12 +817,13 @@ impl Render for Workspace {
             crate::assets::EMOJI_FAMILY.to_string(),
         ]));
         // Toasts sit at the bottom left over everything but dialogs: above
-        // the sidebar's footer while it shows, else near the window's edge.
+        // the sidebar's footer and usage meter while it shows, else near the
+        // window's edge.
         // Over the docked sidebar they keep inside it, clear of the pane.
         let toast = self.render_toasts(&t, window, cx).map(|stack| {
             let bottom = match drawn {
                 SidebarMode::Hidden => px(12.),
-                _ => px(FOOTER + 8.) + self.corner_height(),
+                _ => px(FOOTER + 8. + self.meter_height()) + self.corner_height(),
             };
             let width = match drawn {
                 SidebarMode::Docked => px(TOASTS_WIDTH.min(self.sidebar.width - 16.)),
@@ -1025,10 +1030,14 @@ impl Workspace {
             }))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 this.typed = true;
+                this.saw_input();
                 this.end_peek(cx);
                 this.pick_up_early_key(e, window, cx);
             }))
-            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.end_peek(cx)))
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                this.saw_input();
+                this.end_peek(cx);
+            }))
             .on_mouse_move(cx.listener(|this, _, _, cx| this.end_peek(cx)))
             .on_scroll_wheel(cx.listener(|this, _, _, cx| this.end_peek(cx)))
     }

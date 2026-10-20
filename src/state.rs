@@ -43,8 +43,24 @@ pub struct TabSpec {
     pub screen: Option<String>,
     // The tab's brake: the desktop app stops its agent once it has used
     // about this many percent of the account's 5-hour window.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_percent"
+    )]
     pub brake: Option<u8>,
+}
+
+// A percent from 1 to 100, or None for anything else, so a hand-edited
+// brake of 0, 250 or "20" turns the brake off instead of costing the file.
+pub fn lenient_percent<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u8>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value
+        .and_then(|v| v.as_u64())
+        .filter(|p| (1..=100).contains(p))
+        .map(|p| p as u8))
 }
 
 impl TabSpec {
@@ -339,6 +355,13 @@ mod tests {
         fs::write(tmp.path().join(FILE), old).unwrap();
         let (loaded, warning) = load(tmp.path());
         assert_eq!((loaded.tabs[0].brake, warning), (None, None));
+        // A brake no kennel writes turns off, and the file still loads.
+        for odd in ["0", "250", "\"20\"", "-5", "null", "12.5"] {
+            let text = old.replace(r#""session":null"#, &format!(r#""session":null,"brake":{odd}"#));
+            fs::write(tmp.path().join(FILE), text).unwrap();
+            let (loaded, warning) = load(tmp.path());
+            assert_eq!((loaded.tabs.len(), loaded.tabs[0].brake, warning), (1, None, None), "{odd}");
+        }
     }
 
     #[test]

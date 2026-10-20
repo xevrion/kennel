@@ -26,9 +26,10 @@ use super::swatch::mini_window;
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::assets;
+use crate::brake;
 use crate::keys;
 use crate::platform::{self, System};
-use crate::prefs::{
+use crate::prefs::{self,
     AccentChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, OptionAsMeta, Prefs, SleepAfter, THEME_DARK,
     THEME_LIGHT, ThemeChoice,
 };
@@ -139,6 +140,8 @@ enum Setting {
     Notify,
     ClaudeUsage,
     AutoContinue,
+    AwayBrake,
+    AwayAfter,
     Agents,
     GettingStarted,
     Tips,
@@ -333,6 +336,20 @@ const ENTRIES: &[Entry] = &[
         label: "Continue tabs when the limit resets",
         description: "kennel types continue into a tab the usage limit stopped, once it resets. Off, the tab's header offers it",
         keywords: "usage limit reset resume continue rate plan",
+    },
+    Entry {
+        setting: Setting::AwayBrake,
+        section: Section::Background,
+        label: "While you're away, stop any tab past",
+        description: "Its share of the 5-hour window, about. kennel presses esc, then puts it to sleep if it goes on. Its session is kept",
+        keywords: "brake limit usage plan window overnight stop runaway tokens share",
+    },
+    Entry {
+        setting: Setting::AwayAfter,
+        section: Section::Background,
+        label: "You're away after",
+        description: "No key or click in kennel for this long, or a locked screen where kennel can tell",
+        keywords: "away idle brake overnight lock screen",
     },
     Entry {
         setting: Setting::Agents,
@@ -1480,6 +1497,49 @@ impl Workspace {
                 t,
             )
             .into_any_element(),
+            Setting::AwayBrake => segmented(
+                std::iter::once(None)
+                    .chain(brake::AWAY_CHOICES.map(Some))
+                    .enumerate()
+                    .map(|(i, at)| {
+                        let label = match at {
+                            Some(at) => format!("{at}%"),
+                            None => "Off".into(),
+                        };
+                        segment(("away-brake", i), label, None, at == self.prefs.away_brake, t)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.prefs.away_brake = at;
+                                this.save_prefs();
+                                this.check_brakes(cx);
+                                cx.notify();
+                            }))
+                    }),
+                t,
+            )
+            .into_any_element(),
+            Setting::AwayAfter => segmented(
+                prefs::AWAY_AFTER.map(|minutes| {
+                    let label = match minutes {
+                        60 => "1 hour".to_string(),
+                        m if m % 60 == 0 => format!("{} hours", m / 60),
+                        m => format!("{m} min"),
+                    };
+                    segment(
+                        ("away-after", minutes as usize),
+                        label,
+                        None,
+                        minutes == self.prefs.away_after,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.prefs.away_after = minutes;
+                        this.save_prefs();
+                        cx.notify();
+                    }))
+                }),
+                t,
+            )
+            .into_any_element(),
             Setting::GettingStarted => self.getting_started_control(t, cx),
             Setting::Tips => {
                 let on = self.prefs.onboarding.tips;
@@ -2253,7 +2313,8 @@ mod tests {
                 Setting::HideAsleep,
                 Setting::SleepIdle,
                 Setting::KeepScreens,
-                Setting::KeepAwake
+                Setting::KeepAwake,
+                Setting::AwayBrake
             ]
         );
     }

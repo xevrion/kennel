@@ -43,6 +43,9 @@ impl Workspace {
         };
         self.add_usage_bridge(index, &mut launch);
         self.take_task(index, fresh, &mut launch);
+        // Woken by you after its brake put it to sleep: it goes on.
+        let woken = self.kennel.tabs[index].id;
+        self.brake_let_go(woken);
         let colors = theme::tokens(cx).terminal.query;
         let font = self.font_size();
         let spawned = TerminalView::spawn(&launch, self.kennel.grid, colors, font, cx);
@@ -84,7 +87,9 @@ impl Workspace {
             }
             TerminalEvent::Activity(activity) => {
                 let before = self.kennel.by_id(id).map(|t| t.activity);
-                let follows = before.is_some_and(|b| self.prompt_follows(id, b, *activity));
+                // The turn the brake's esc ends is told by the brake.
+                let follows = before.is_some_and(|b| self.prompt_follows(id, b, *activity))
+                    || self.braking(id);
                 if let Some(news) = self.kennel.set_activity(id, *activity)
                     && !follows
                 {
@@ -95,11 +100,13 @@ impl Workspace {
                     self.prompts_heard(id, before, *activity);
                     self.resume_heard(id, before, *activity, cx);
                 }
+                self.watch_usage(cx);
             }
             // Every key typed lands here, so it redraws nothing unless a
             // queued message went back to being a draft or a limit stop
             // was cleared.
             TerminalEvent::Typed { edits } => {
+                self.brake_let_go(id);
                 let drafted = self.prompts_typed(id, *edits, cx);
                 let cleared = self.resume_typed(id, cx);
                 if !(drafted || cleared) {
@@ -145,6 +152,21 @@ impl Workspace {
     // Tells the desktop when an agent finishes or needs you in a tab you are
     // not looking at: another tab, or any tab while the window is not focused.
     pub(super) fn announce(&mut self, id: u64, news: News, cx: &mut Context<Workspace>) {
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        let body = news.text(tab.spec.label());
+        self.announce_with(id, news, body, cx);
+    }
+
+    // The same, saying `body` under the tab's name.
+    pub(super) fn announce_with(
+        &mut self,
+        id: u64,
+        news: News,
+        body: String,
+        cx: &mut Context<Workspace>,
+    ) {
         let active = self.kennel.tab().map(|t| t.id);
         let focused = self.window_active(cx);
         if !notify::wanted(self.prefs.notify, id, active, focused) {
@@ -153,7 +175,7 @@ impl Workspace {
         let (Some(bus), Some(tab)) = (self.bus.clone(), self.kennel.by_id(id)) else {
             return;
         };
-        let (title, body) = (tab.name(), news.text(tab.spec.label()));
+        let title = tab.name();
         let Some(replaces) = self.shown.claim(id, news, Instant::now()) else {
             return;
         };
@@ -307,6 +329,7 @@ impl Workspace {
             };
             self.prompts_stopped(id, true, cx);
             self.resume_stopped(id, cx);
+            self.brake_forget(id);
             self.attention.forget_tab(id);
             self.discard_screen(&tab, cx);
             match self.kennel.remember_closed(&tab) {

@@ -234,6 +234,10 @@ impl Workspace {
         if tab.activity != Activity::Idle || self.prompts.queue.queued(id).is_none() {
             return;
         }
+        // Its brake stopped it: the message waits for you, still queued.
+        if self.brake_holds(id) {
+            return;
+        }
         if self.resume.stalls.get(id).is_some() {
             self.arm_continue(id, true, cx);
             self.announce(id, News::Finished, cx);

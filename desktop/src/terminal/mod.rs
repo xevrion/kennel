@@ -561,6 +561,13 @@ impl TerminalView {
         .detach();
     }
 
+    // Keys kennel presses for you, like the brake's esc (brake.rs). They
+    // reach the program as typed, but count as nobody's typing: no Typed
+    // event follows.
+    pub fn press(&mut self, bytes: &[u8]) {
+        self.pty.send(bytes.to_vec());
+    }
+
     // The bottom of the screen as text, for what an agent said last.
     pub fn last_lines(&self, n: usize) -> Vec<String> {
         self.screen.last_lines(n)
