@@ -353,7 +353,18 @@ pub struct Prefs {
     pub away_brake: Option<u8>,
     // How long without a key or a click in kennel counts as away, in
     // minutes.
+    #[serde(deserialize_with = "lenient_minutes")]
     pub away_after: u32,
+}
+
+// Minutes from 1 to a day, or the default for anything else, so a
+// hand-edited time away costs no other setting.
+fn lenient_minutes<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_u64()
+        .filter(|m| (1..=1440).contains(m))
+        .map_or(Prefs::default().away_after, |m| m as u32))
 }
 
 // What the settings offer for how long counts as away, in minutes.
@@ -520,6 +531,13 @@ mod tests {
         .unwrap();
         assert_eq!(load(tmp.path()).away_brake, None);
         assert_eq!(load(tmp.path()).font_size, 16.);
+        // Nor does a time away no kennel writes.
+        for odd in ["-5", "\"30\"", "0", "null", "1e12"] {
+            let text = format!(r#"{{"away_after": {odd}, "font_size": 16}}"#);
+            fs::write(tmp.path().join(FILE), text).unwrap();
+            let loaded = load(tmp.path());
+            assert_eq!((loaded.away_after, loaded.font_size), (30, 16.), "{odd}");
+        }
         fs::write(tmp.path().join(FILE), "{ broken").unwrap();
         assert_eq!(load(tmp.path()), Prefs::default());
     }
