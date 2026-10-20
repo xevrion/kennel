@@ -283,6 +283,7 @@ impl NewTab {
     }
 
     // The filter of "More agents", while it is open, for the demo steps.
+    #[cfg(debug_assertions)]
     pub fn more_query(&self) -> Option<Entity<InputState>> {
         self.more.as_ref().map(|more| more.query.clone())
     }
