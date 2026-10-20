@@ -142,16 +142,13 @@ pub fn parse_iso_ms(text: &str) -> Option<i64> {
     Some(secs * 1000 + fraction)
 }
 
-// What is printed from a prompt you typed, with anything that looks like a
-// key, a token or a password replaced, since prompts get pasted secrets
-// too. Whitespace is collapsed to single spaces.
 // A block you pasted into Claude's prompt is logged inside it between
-// `<pasted_content id="...">` and `</pasted_content>`; a prompt shown on a
-// line or two says "[pasted text]" for it. One cut off before its end tag
-// goes to the end.
+// `<pasted_content id="...">` and `</pasted_content id="...">` (or a bare
+// `</pasted_content>`); a prompt shown on a line or two says "[pasted text]"
+// for it. One cut off before its end tag goes to the end.
 pub fn unpasted(text: &str) -> Cow<'_, str> {
     const OPEN: &str = "<pasted_content";
-    const CLOSE: &str = "</pasted_content>";
+    const CLOSE: &str = "</pasted_content";
     if !text.contains(OPEN) {
         return Cow::Borrowed(text);
     }
@@ -160,8 +157,12 @@ pub fn unpasted(text: &str) -> Cow<'_, str> {
     while let Some(at) = rest.find(OPEN) {
         out.push_str(&rest[..at]);
         out.push_str(" [pasted text] ");
-        rest = match rest[at..].find(CLOSE) {
-            Some(end) => &rest[at + end + CLOSE.len()..],
+        let after = &rest[at..];
+        rest = match after
+            .find(CLOSE)
+            .and_then(|end| Some(end + after[end..].find('>')? + 1))
+        {
+            Some(end) => &after[end..],
             None => "",
         };
     }
@@ -169,6 +170,9 @@ pub fn unpasted(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+// What is printed from a prompt you typed, with anything that looks like a
+// key, a token or a password replaced, since prompts get pasted secrets
+// too. Whitespace is collapsed to single spaces.
 pub fn mask_secrets(text: &str) -> String {
     const MASK: &str = "[secret]";
     let mut out: Vec<String> = Vec::new();
@@ -324,6 +328,14 @@ mod tests {
         let cut = "look <pasted_content id=\"9\">\nlong output that never ends";
         assert_eq!(unpasted(cut), "look  [pasted text] ");
         assert!(matches!(unpasted("no tags here"), Cow::Borrowed(_)));
+
+        // As Claude Code logs it: the end tag carries the id too, and the
+        // words after the block are yours.
+        let logged = "fix this\n<pasted_content id=\"32d8\">\nerror\n</pasted_content id=\"32d8\">\n\n\n<pasted_content id=\"32d8\">\nmore\n</pasted_content id=\"32d8\">\nplease";
+        assert_eq!(
+            unpasted(logged),
+            "fix this\n [pasted text] \n\n\n [pasted text] \nplease"
+        );
     }
 
     #[test]
