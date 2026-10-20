@@ -23,6 +23,11 @@ const MARGIN: f32 = 64.;
 const MIN_WIDTH: f32 = 400.;
 // Room left under a modal that grows to fill the window.
 const BOTTOM: f32 = 32.;
+// In a short window (a laptop at a big interface size) a modal moves up,
+// never past TOP_MIN, to keep this much room for itself, so the new tab
+// dialog's buttons stay in the window.
+const ROOM: f32 = 480.;
+const TOP_MIN: f32 = S16;
 
 // The palettes (the session picker and the quick switcher) share one
 // anatomy: a search row, a padded list, a footer that teaches the keys.
@@ -282,7 +287,9 @@ impl Workspace {
             kind,
             Kind::Confirm | Kind::Help | Kind::Settings | Kind::Inbox | Kind::PickUp
         ) || matches!(&self.overlay, Some(Overlay::Who(view)) if view.look.is_some());
-        let top = size.height * frame.top;
+        let top = (size.height * frame.top)
+            .min(size.height - px(BOTTOM + ROOM))
+            .max(px(TOP_MIN));
         let room = size.height - top - px(BOTTOM);
         let presence = &self.fx.overlay;
         let dialog = modal_surface(&t)
