@@ -15,8 +15,9 @@ agents in its tabs talk to their own servers, as they do in any terminal.
 
 ## Windows
 
-**Get it:** unzip `kennel-w3-full.zip` anywhere and double-click **`run.bat`**, not the
-`.exe`: run.bat puts the shaders where the app looks for them.
+**Get it:** unzip `kennel-w4.zip` anywhere and double-click **`run.bat`**, not the
+`.exe`: run.bat puts the shaders where the app looks for them. If you tried the first round
+(`kennel-w3-full.zip`), quit that kennel first; your tabs and settings carry over.
 
 Windows may say "Windows protected your PC", because this test build isn't signed. Click
 **More info**, then **Run anyway**.
@@ -24,10 +25,13 @@ Windows may say "Windows protected your PC", because this test build isn't signe
 You need `claude` (Claude Code) installed for the claude checks, and `codex` for the codex
 one. Shell tabs work without either.
 
-**Keys:** the same as on Linux. `alt+n` new tab, `alt+g` open a session, `alt+shift+g`
-session library, `alt+u` the tab waiting on you, `alt+shift+z` sleep idle tabs, `alt+l` plan
-limits, `ctrl+,` settings, `alt+/` every key. Copy and paste in a terminal are
-`ctrl+shift+c` and `ctrl+shift+v`.
+**Keys:** new in this round, kennel's keys on Windows stay off `alt`, which graphics
+overlays and assistant apps take for the whole system. They are `ctrl+shift` and a letter
+instead: `ctrl+shift+n` new tab, `ctrl+shift+p` open a session, `ctrl+shift+a` session
+library, `ctrl+shift+y` the tab waiting on you, `ctrl+shift+x` sleep idle tabs,
+`ctrl+shift+u` plan usage, `ctrl+shift+j` who wrote a line, `f2` rename a tab, `ctrl+,`
+settings, `f1` every key, `ctrl+shift+q` quit. Copy and paste in a terminal are
+`ctrl+shift+c` and `ctrl+shift+v`. `f1` shows the rest.
 
 Then go through the checks below. kennel's own files are in `%LOCALAPPDATA%\kennel`; delete
 that folder to start fresh.
@@ -55,8 +59,8 @@ You need `claude` for the claude checks and `codex` for the codex one. kennel fi
 the `PATH` your login shell sets up, even when opened from Finder or the Dock.
 
 **Keys:** `cmd+t` new tab, `cmd+o` open a session, `shift+cmd+o` session library, `cmd+u`
-the tab waiting on you, `alt+shift+cmd+s` (option) sleep idle tabs, `cmd+l` plan limits,
-`cmd+,` settings, `cmd+/` every key, `cmd+q` quit.
+the tab waiting on you, `alt+shift+cmd+s` (option) sleep idle tabs, `cmd+l` plan usage,
+`cmd+y` who wrote a line, `cmd+,` settings, `cmd+/` every key, `cmd+q` quit.
 
 kennel's own files are in `~/Library/Application Support/kennel`; delete that folder to start
 fresh.
@@ -109,4 +113,40 @@ fresh.
     The first theme, "kennel", is the default: graphite with amber for the tab waiting on you.
     The sidebar's text is kennel's own font (Funnel Sans): does it look sharp, with bold names
     for the open tab?
-19. Anything else that looks off, feels slow, or surprised you.
+
+**New since the first round**
+19. The words: menus, settings, dialogs and notifications are in sentence case ("New tab…",
+    "Keep agents running when the window is closed"), and "kennel" is always lowercase. Note
+    anything that still has a Capital On Every Word.
+20. Change a key: Settings › Keys. Pick an action, press a new key: it works at once. Give it
+    a key another action has: kennel says so and offers to swap. Reset one, then all. Quit and
+    reopen: your keys are still there.
+21. Several tabs at once: `ctrl+click` two tabs in the sidebar, then `shift+click` a third
+    further down. Right-click one of them: the menu sleeps, wakes, closes or moves all of them
+    to a folder. Drag them together to another place.
+22. Interface size: Settings, or `ctrl+shift+.` and `ctrl+shift+,` on Windows (`ctrl+cmd+=`
+    and `ctrl+cmd+-` on a Mac). Everything gets bigger or smaller, from 80% to 150%. At 150%,
+    open the new tab dialog: can you still see its Open button?
+23. The new tab dialog: one row of claude, codex, shell and one more agent. If you have other
+    agent CLIs, "More agents (N)" (`ctrl+m`, or `shift+cmd+m` on a Mac) opens a list you can
+    type into to filter. Pick one: it takes the fourth place, and is still there the next time.
+24. Plan usage at the foot of the sidebar: "5h" and "Week" with thin bars, for the open
+    tab's account, once a claude tab has answered once. Hover it for when each resets; click
+    it for the full list, where each tab shows its share of the 5-hour window. Do the numbers
+    match what claude itself shows for your plan?
+25. The brake (only if you don't mind spending a little of your plan): in a claude tab's menu
+    (right-click it in the sidebar), "Set a brake", then the lowest share. Give that tab a long
+    task. When its share of the 5-hour window reaches the brake, kennel presses esc in it, then
+    puts it to sleep, and the inbox says so. Press enter on it: it wakes into the same
+    conversation. If nothing happens, say what the meter showed.
+26. Who wrote this? (`ctrl+shift+j`, `cmd+y` on a Mac, or right-click a file path a claude tab
+    printed): pick a file claude edited in a session. Its lines are grouped by the session that
+    wrote them, with what you had asked. Pick one and press enter: that session opens in a tab
+    with "Why did you write …?" typed in, not sent.
+27. kennel black: Settings › Appearance, the second theme. The window, sidebar and terminal are
+    true black.
+28. Copy from a claude tab (select, then `ctrl+shift+c`) and paste into Notepad or TextEdit: no
+    spaces at the ends of lines, and none of the indentation claude adds on the left.
+29. Scroll up in a claude tab while it is writing a long answer: the view stays where you
+    scrolled, and doesn't jump to the top or the bottom.
+30. Anything else that looks off, feels slow, or surprised you.
