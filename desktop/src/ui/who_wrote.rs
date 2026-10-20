@@ -562,6 +562,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        // A path a tab printed may climb out with `..` or go through a link;
+        // the transcripts and git name the folder it is really in.
+        let file = platform::canonical(&file);
         if !matches!(self.overlay, Some(Overlay::Who(_))) {
             let root = file.parent().map(project_of);
             self.open_who(root, window, cx);
