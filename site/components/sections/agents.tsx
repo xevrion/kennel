@@ -32,7 +32,7 @@ const CLIS: { name: string; mark: Mark }[] = [
   { name: "crush", mark: "bot" },
   { name: "fish", mark: "shell" },
   { name: "qwen", mark: "bot" },
-  { name: "goose", mark: "terminal" },
+  { name: "goose", mark: "bot" },
   { name: "kilo", mark: "bot" },
 ];
 

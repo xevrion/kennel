@@ -60,7 +60,7 @@ The first release. Everything below is new.
   sleep, wake, close or move them to a folder together.
 - Every key can be changed in Settings › Keys: pick an action, press its new key, and a key
   another action has offers to swap. Or write `keys.json` by hand; settings keeps what you
-  wrote. Default keys for Linux, macOS and Windows, where none holds `alt`, since graphics
+  wrote. Default keys for Linux, macOS and Windows; on Windows none holds `alt`, since graphics
   overlays and assistant apps take `alt` keys for the whole system there.
 - An interface size from 80% to 150% (`alt+=` / `alt+-` / `alt+0`, or Settings › Appearance)
   makes the sidebar, dialogs, settings, text and terminal bigger or smaller together.
@@ -87,7 +87,7 @@ The first release. Everything below is new.
   scrollback and prints the same lines again, the view goes back to them instead of to the end.
 - Clean copy: text copied from a tab has no spaces at the ends of its lines, and from a claude tab
   none of the indentation claude's layout adds, while a code block keeps its own.
-- Packages for any distro (`.tar.xz`), Debian and Ubuntu (`.deb`), Fedora and openSUSE
-  (`.rpm`), and Arch (AUR).
-- On Windows (in testing), tabs run on kennel's own copy of Microsoft's ConPTY, beside the
-  app, instead of the one Windows ships.
+- Packages for any distro (`.tar.xz`), Debian and Ubuntu (`.deb`), and Fedora and openSUSE
+  (`.rpm`), and a one-line install: `curl -fsSL https://getkennel.dev/install.sh | sh`.
+- On Windows (in testing), tabs run on kennel's own copy of ConPTY, beside the app, instead of
+  the older one Windows ships.

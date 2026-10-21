@@ -66,11 +66,13 @@ export const FAQ: { q: string; a: React.ReactNode; text?: string }[] = [
       <>
         Claude Code and Codex record every edit in their own session files. kennel reads those, replays the edits
         against the file as it is now, and names the session that wrote each line, with when and what you had asked.{" "}
-        <Keys keys="alt+shift+y" /> or <span className="t-code text-chalk/90">kennel-desktop why file:line</span> opens
-        that session with the question typed in. When it isn&rsquo;t sure, it says unknown.
+        <Keys keys="alt+shift+y" /> opens that session with the question typed in;{" "}
+        <span className="t-code text-chalk/90">kennel-desktop why file:line</span> prints the answer, and{" "}
+        <span className="t-code text-chalk/90">--open</span> opens the session. When it isn&rsquo;t sure, it says
+        unknown.
       </>
     ),
-    text: "Claude Code and Codex record every edit in their own session files. kennel reads those, replays the edits against the file as it is now, and names the session that wrote each line, with when and what you had asked. alt+shift+y or kennel-desktop why file:line opens that session with the question typed in. When it isn't sure, it says unknown.",
+    text: "Claude Code and Codex record every edit in their own session files. kennel reads those, replays the edits against the file as it is now, and names the session that wrote each line, with when and what you had asked. alt+shift+y opens that session with the question typed in; kennel-desktop why file:line prints the answer, and --open opens the session. When it isn't sure, it says unknown.",
   },
   {
     q: "Can kennel stop an agent before it uses up my Claude limit?",
@@ -86,7 +88,7 @@ export const FAQ: { q: string; a: React.ReactNode; text?: string }[] = [
   },
   {
     q: "Do I need an account?",
-    a: "No. There is no account, no telemetry and no server. kennel's own code opens no network connections. Your agents talk to their servers as they would in any terminal.",
+    a: "No. There is no account, no telemetry and no server. kennel's own code opens no network connections. Your agents talk to their servers as they would in any terminal, and so does codex app-server when the usage popover asks it for your Codex limits.",
   },
   {
     q: "Which agents does it work with?",

@@ -18,7 +18,7 @@ const DOES = [
   ["Resume each tab by its exact session id", "Close it, reboot or crash. Every tab comes back to its own session, not just the folder."],
   ["Put idle tabs to sleep and give the memory back", "A tab you aren't using stops its process, and wakes into the same session when you need it."],
   // The memory figure lives in 09 Numbers, measured; not said twice.
-  ["Run native and offline", "Rust, drawn on the GPU, no browser inside."],
+  ["Run native", "Rust, drawn on the GPU, no browser inside."],
 ] as const;
 
 const DOESNT = [
@@ -30,7 +30,7 @@ const DOESNT = [
     "Your settings files stay yours. Usage limits come from what the CLIs show, never your credentials.",
   ],
   ["Need an account", "No sign-up, no telemetry, no server to talk to."],
-  ["Open network connections of its own", "Your agents talk to their servers as they would in any terminal. kennel stays offline."],
+  ["Open network connections of its own", "Your agents talk to their servers as they would in any terminal, codex too when kennel asks it for your limits."],
   ["Add a chat window, task board or agent of its own", "kennel keeps your sessions in order. What the agents do is up to you."],
 ] as const;
 

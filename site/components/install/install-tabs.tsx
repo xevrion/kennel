@@ -19,9 +19,14 @@ const SYSTEMS = [
 ] as const;
 type System = (typeof SYSTEMS)[number]["id"];
 
+const HEAD: Record<Exclude<System, "linux">, string> = {
+  macos: "In testing. No build yet.",
+  windows: "In testing. A test build is out.",
+};
+
 const NOTE: Record<Exclude<System, "linux">, string> = {
-  macos: "The code for the Mac is written and is being tested next.",
-  windows: "A test build is on the releases page, for people happy to try it on a real PC and say what breaks.",
+  macos: "Written and type-checked, but it hasn't run on a Mac yet. It needs a tester.",
+  windows: "It's on the releases page, for people happy to try it on a real PC and say what breaks.",
 };
 
 // The visitor's system, so a Mac visitor lands on the Mac tab and reads the
@@ -146,7 +151,7 @@ export function InstallTabs() {
                 <span className="flex h-[23px] items-center">
                   <StatusMark status="asleep" size="md" label={false} />
                 </span>
-                <p className="text-[15px] font-medium text-chalk">In testing. Not released yet.</p>
+                <p className="text-[15px] font-medium text-chalk">{HEAD[s.id]}</p>
                 <p className="t-small col-start-2 mt-0.5 text-smoke">{NOTE[s.id]}</p>
                 <a
                   href={REPO}

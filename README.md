@@ -57,12 +57,14 @@ did. Three things stand on that, with no hooks and nothing installed into your a
   tab's timeline shows what changed since each copy and exactly what a restore will do, then
   brings the files back, and the restore can itself be undone. It covers what a shell command
   did too, not only the agent's own edits. Limits: the files under the tab's folder that git
-  doesn't ignore, up to 50 MB each; not databases, and nothing outside the folder.
+  doesn't ignore, up to 50 MB each, minus what Settings › Undo leaves out (`node_modules` and
+  the like); not databases, and nothing outside the folder.
 - **Ask who wrote a line** (`alt+shift+y`, or `kennel-desktop why src/app.rs:42`). kennel
   replays the edits recorded in your sessions against the file as it is now, and names the
   session that wrote each line, when, and what you had asked it. Pick it and that exact session
-  opens in a tab with "Why did you write src/app.rs:42?" typed in. It works on code written
-  before kennel was installed, and says unknown rather than guess. `--json` is for editors.
+  opens in a tab with "Why did you write src/app.rs:42?" typed in (from the command line, add
+  `--open`). It works on code written before kennel was installed, and says unknown rather than
+  guess. `--json` is for editors.
 - **Brake the tab eating your limit** (the tab menu). Every tab shows its share of your 5-hour
   and weekly use, worked out from the token counts in its own session file. Set a brake on a tab
   ("stop at 20% of my window"), or one for while you're away, and kennel stops that tab at its
@@ -92,8 +94,8 @@ app built around your sessions instead:
   CLIs already report.
 - **Tabs sleep.** A tab you aren't using can stop its process, use no memory, and wake into the
   same session when you press enter. Keeping fifteen tabs costs only what the awake ones use.
-- **It is native and stays offline.** No browser engine, about 160 MB for kennel and five tabs,
-  and no network connection of its own.
+- **It is native and opens no connections of its own.** No browser engine, about 160 MB for
+  kennel and five tabs, and no telemetry.
 - **It doesn't run your work for you.** No task board and no agent of its own. kennel keeps
   your sessions in order and tells you which one needs you; what the agents do is up to you.
 
@@ -163,7 +165,7 @@ kennel/desktop/packaging/install.sh
 
 **Never lose a session**
 - Every tab comes back after a restart, asleep, and wakes into the exact session when you
-  press enter. Fifteen tabs cost nothing until you use them.
+  press enter. A tab asleep runs no process and holds no memory of its own.
 - If you ran `/clear`, kennel follows Claude's own pointer to the newest session.
 - Closing a tab never deletes anything. Transcripts belong to Claude and Codex.
 - Closing the window keeps agents running. kennel tells you when one finishes or needs you.
@@ -217,9 +219,10 @@ Every key is in the app (`alt+/`) and in the [full guide](desktop/README.md).
   the CLIs already report, so your settings files stay yours.
 - **No login token.** kennel never reads or sends your Claude or Codex credentials. Usage limits
   come from Claude's status line and `codex app-server`, the same way the CLIs show them.
-- **No network.** kennel's own code opens no network connections and sends no telemetry. The
-  agents in your tabs talk to their servers, as they do anywhere. [PRIVACY.md](PRIVACY.md)
-  lists everything kennel keeps and reads.
+- **No network of its own.** kennel's own code opens no network connections and sends no
+  telemetry. The agents in your tabs talk to their servers, as they do anywhere, and so does
+  `codex app-server` when the usage popover asks it for your Codex limits.
+  [PRIVACY.md](PRIVACY.md) lists everything kennel keeps and reads.
 - **No custom chat UI.** It runs the real CLI and passes the bytes through, so every Claude Code
   and Codex feature works on day one.
 

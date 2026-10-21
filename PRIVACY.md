@@ -6,6 +6,10 @@ your sessions or how you use kennel leaves your computer because of kennel.
 
 The agents in your tabs are another matter: `claude`, `codex` and any other CLI you run talk
 to their own servers exactly as they do in any terminal. Their privacy policies cover that.
+One of those is started by kennel itself: when the usage popover (`alt+l`) opens, at most every
+5 minutes, kennel runs `codex app-server` to ask for your Codex limits, the way Codex's own app
+does, and codex asks OpenAI with its own login. No prompt is sent and nothing goes to a model.
+Without a `~/.codex` folder it is never started.
 
 ## What kennel keeps
 
