@@ -2,21 +2,27 @@
 # Builds kennel on a Mac and wraps it as kennel.app, for testing. Run it on
 # the Mac itself, from a clone of the repository:
 #
-#   desktop/packaging/macos/build.sh          build dist/macos/kennel.app
-#   desktop/packaging/macos/build.sh --open   build it, then open it
+#   desktop/packaging/macos/build.sh            build dist/macos/kennel.app
+#   desktop/packaging/macos/build.sh --open     build it, then open it
+#   desktop/packaging/macos/build.sh --release  one app for Apple silicon and
+#       Intel, zipped as dist/macos/kennel-VERSION-macos-universal.zip
 #
 # Needs Apple's command line tools (xcode-select --install) and Rust
 # (rustup; desktop/rust-toolchain.toml picks the version). Full Xcode is not
-# needed: the `mac-test` feature has GPUI compile its Metal shaders when the
-# app starts instead of with Xcode's Metal compiler. The app is signed for
-# this Mac only (ad hoc), which is all a build made here needs to open; a
-# release for other Macs needs a Developer ID and notarizing, later.
+# needed for a test build: the `mac-test` feature has GPUI compile its Metal
+# shaders when the app starts instead of with Xcode's Metal compiler. A
+# release build compiles them with Xcode's, so it needs full Xcode (the
+# release workflow's Mac has it). The app is signed ad hoc, which opens
+# without a warning when it arrives without the quarantine mark (the
+# one-line install); signing with a Developer ID and notarizing come later.
 set -eu
 
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 desktop=$repo/desktop
 out=$repo/dist/macos
 app=$out/kennel.app
+release=
+[ "${1:-}" = --release ] && release=1
 
 if [ "$(uname -s)" != Darwin ]; then
     echo "build.sh: this builds kennel on a Mac; on Linux use scripts/check-macos.sh" >&2
@@ -38,9 +44,22 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 
 echo "building kennel (the first build takes a few minutes)..."
-(cd "$desktop" && cargo build --profile desktop -p kennel-desktop --features mac-test)
 target=${CARGO_TARGET_DIR:-$repo/target}
-bin=$target/desktop/kennel-desktop
+if [ -n "$release" ]; then
+    # Both kinds of Mac, joined into one binary.
+    (cd "$desktop" && rustup target add aarch64-apple-darwin x86_64-apple-darwin)
+    for arch in aarch64 x86_64; do
+        (cd "$desktop" && cargo build --locked --profile desktop -p kennel-desktop --target "$arch-apple-darwin")
+    done
+    mkdir -p "$out"
+    bin=$out/kennel-desktop-universal
+    lipo -create -output "$bin" \
+        "$target/aarch64-apple-darwin/desktop/kennel-desktop" \
+        "$target/x86_64-apple-darwin/desktop/kennel-desktop"
+else
+    (cd "$desktop" && cargo build --profile desktop -p kennel-desktop --features mac-test)
+    bin=$target/desktop/kennel-desktop
+fi
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$desktop/Cargo.toml" | head -n 1)
 
 rm -rf "$app"
@@ -84,6 +103,15 @@ cat >"$app/Contents/Info.plist" <<EOF
 EOF
 
 codesign --force --deep --sign - "$app"
+
+if [ -n "$release" ]; then
+    zip=$out/kennel-$version-macos-universal.zip
+    rm -f "$zip"
+    # ditto keeps the bundle's signature and modes the way Finder expects.
+    ditto -c -k --keepParent "$app" "$zip"
+    echo "packed $zip"
+    exit 0
+fi
 
 echo
 echo "built $app (kennel $version)"
