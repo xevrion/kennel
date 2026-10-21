@@ -21,7 +21,7 @@ type System = (typeof SYSTEMS)[number]["id"];
 
 const NOTE: Record<Exclude<System, "linux">, string> = {
   macos: "The code for the Mac is written and is being tested next.",
-  windows: "The first test builds are being tried on real PCs now.",
+  windows: "A test build is on the releases page, for people happy to try it on a real PC and say what breaks.",
 };
 
 // The visitor's system, so a Mac visitor lands on the Mac tab and reads the
@@ -130,13 +130,13 @@ export function InstallTabs() {
                   className="gap-2.5! rounded-(--radius-control) bg-night pl-3.5! shadow-[inset_0_0_0_1px_var(--rule)] max-sm:text-[12px]"
                 />
                 <p className="t-small mt-4 max-w-[60ch] text-smoke">
-                  Builds kennel and installs it for your user, with an icon and a menu entry. No sudo. Needs Rust and a
-                  few system libraries, listed in the{" "}
+                  Downloads the newest release, checks its SHA-256 and installs it for your user, with an icon and a
+                  menu entry. No sudo. The .deb, .rpm and .tar.xz are on the{" "}
                   <a
                     className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"
-                    href={`${REPO}/blob/main/CONTRIBUTING.md#building`}
+                    href={`${REPO}/releases/latest`}
                   >
-                    guide
+                    releases page
                   </a>
                   .
                 </p>

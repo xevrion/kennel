@@ -20,4 +20,4 @@ export const SECTIONS = {
 export type SectionId = keyof typeof SECTIONS;
 
 export const REPO = "https://github.com/xevrion/kennel";
-export const INSTALL = `git clone ${REPO} && kennel/desktop/packaging/install.sh`;
+export const INSTALL = "curl -fsSL https://getkennel.dev/install.sh | sh";

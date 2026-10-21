@@ -78,7 +78,7 @@ export const FAQ: { q: string; a: React.ReactNode; text?: string }[] = [
   },
   {
     q: "Is there a kennel app for Windows and macOS?",
-    a: "Linux today. The Windows version is being tested on a real PC now. The macOS version is written and type-checked, and needs a tester with a Mac before it is called ready.",
+    a: "Linux today. The Windows version is being tested on real PCs, and a test build is on the releases page. The macOS version is written and type-checked, and needs a tester with a Mac before it is called ready.",
   },
   {
     q: "Is kennel free?",

@@ -82,9 +82,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
-    <release version="0.1.0" date="2026-10-18">
+    <release version="0.1.0" date="2026-10-21">
       <description>
-        <p>The first public release of the kennel desktop app.</p>
+        <p>The first public release of the kennel desktop app: every coding agent in one window,
+          sessions resumed by their exact id, and undo, ask who wrote a line, and a brake on the tab
+          eating your limit.</p>
       </description>
     </release>
   </releases>

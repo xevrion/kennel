@@ -7,3 +7,8 @@
 
 /llms.txt
   Content-Type: text/plain; charset=utf-8
+
+# Piped into sh, so it is text, and a fix to it reaches people within minutes.
+/install.sh
+  Content-Type: text/x-shellscript; charset=utf-8
+  Cache-Control: public, max-age=300

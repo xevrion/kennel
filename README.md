@@ -112,22 +112,20 @@ kennel is built inside kennel. It is what I use all day.
 
 ## Install
 
-Linux only for now (X11 and Wayland). You need Rust (`rustup` picks the right version) and
-GPUI's system libraries, listed for Ubuntu and Fedora in
-[CONTRIBUTING.md](CONTRIBUTING.md#building). Then:
+Linux (x86_64, X11 and Wayland), in one line:
 
 ```sh
-git clone https://github.com/xevrion/kennel
-kennel/desktop/packaging/install.sh
+curl -fsSL https://getkennel.dev/install.sh | sh
 ```
 
-That builds the app and installs it for your user, with an icon and an app menu entry, no
-sudo. `uninstall.sh` next to it takes it out again and leaves your tabs alone. kennel needs
-`claude` and/or `codex` on your `PATH` for agent tabs; shell tabs work without them.
+That downloads the newest release, checks it against the release's `SHA256SUMS`, and installs
+it for your user, with an icon and an app menu entry. No sudo, nothing outside your home
+folder. The script is [`site/public/install.sh`](site/public/install.sh) if you want to read it
+first. kennel needs `claude` and/or `codex` on your `PATH` for agent tabs; shell tabs work
+without them.
 
-**Packages.** There is no release yet. Each release on the
-[releases page](https://github.com/xevrion/kennel/releases) will carry prebuilt packages, so
-you won't need Rust:
+**Packages.** Every release on the
+[releases page](https://github.com/xevrion/kennel/releases) carries these:
 
 | system | package |
 |---|---|
@@ -135,12 +133,23 @@ you won't need Rust:
 | Debian, Ubuntu | `kennel_<version>_amd64.deb`: `sudo apt install ./kennel_<version>_amd64.deb` |
 | Fedora | `kennel-<version>-1.x86_64.rpm`: `sudo dnf install ./kennel-<version>-1.x86_64.rpm` |
 | openSUSE | the same `.rpm`: `sudo zypper install --allow-unsigned-rpm ./kennel-<version>-1.x86_64.rpm` |
-| Arch | `kennel-bin` (the release build) and `kennel-git` (built from `main`) will be on the AUR |
+| Windows (in testing) | `kennel-<version>-windows-x86_64-testing.zip`: unzip it and read `TESTING.txt` |
 
-The prebuilt ones need glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13 and later) and
-a Vulkan driver. `SHA256SUMS` on each release lists their checksums. If you used `install.sh`
-before, run `uninstall.sh` first so the package's copy is the one that starts. Your tabs live
-in `~/.local/state/kennel` either way.
+The Linux builds need glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13 and later) and
+a Vulkan driver. On Arch, use the `.tar.xz` until the AUR packages are up. macOS is in
+testing, with no build yet.
+
+To take kennel out again, `curl -fsSL https://getkennel.dev/uninstall.sh | bash` (or
+`./uninstall.sh` from the `.tar.xz`). Your tabs and settings stay in `~/.local/state/kennel`,
+and no Claude or Codex session is touched.
+
+**From source.** You need Rust (`rustup` picks the right version) and GPUI's system
+libraries, listed for Ubuntu and Fedora in [CONTRIBUTING.md](CONTRIBUTING.md#building):
+
+```sh
+git clone https://github.com/xevrion/kennel
+kennel/desktop/packaging/install.sh
+```
 
 ## What you get
 
