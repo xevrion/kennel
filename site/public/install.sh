@@ -9,7 +9,8 @@
 set -eu
 
 repo=https://github.com/xevrion/kennel
-base=$repo/releases/latest/download
+# KENNEL_RELEASE_URL points at another folder of release files, for testing.
+base=${KENNEL_RELEASE_URL:-$repo/releases/latest/download}
 
 say() { printf 'kennel: %s\n' "$*"; }
 die() {
