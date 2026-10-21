@@ -30,13 +30,16 @@
 </p>
 
 <div align="center">
-  <img src="docs/hero.png" alt="kennel with two folders of agent tabs in the sidebar: one working, one waiting on you, the rest asleep" width="100%" />
+  <img src="docs/undo.gif" alt="An agent in a kennel tab runs rm -rf src and the folder is gone; alt+shift+u shows what changed and restores all 22 files" width="100%" />
   <p align="center">
-    <sub>Folders of named tabs. A spinner means the agent is working, yellow means it is waiting
-    on you, and a hollow dot means asleep: stopped, using no memory, and one keypress from
-    resuming the same session.</sub>
+    <sub>An agent ran <code>rm -rf src</code>. <code>alt+shift+u</code> shows what changed since kennel's
+    last copy, previews the restore, and brings every file back.</sub>
   </p>
 </div>
+
+```sh
+curl -fsSL https://getkennel.dev/install.sh | sh    # Linux; Windows and macOS are in testing
+```
 
 kennel is a desktop app that keeps every coding agent you run in one window, as a sidebar of
 named tabs. Each tab runs the real `claude`, `codex`, your shell or any other agent CLI, exactly
@@ -154,6 +157,15 @@ kennel/desktop/packaging/install.sh
 ```
 
 ## What you get
+
+<div align="center">
+  <img src="docs/hero.png" alt="kennel with two folders of agent tabs in the sidebar: one working, one waiting on you, the rest asleep" width="100%" />
+  <p align="center">
+    <sub>Folders of named tabs. A spinner means the agent is working, yellow means it is waiting
+    on you, and a hollow dot means asleep: stopped, using no memory, and one keypress from
+    resuming the same session.</sub>
+  </p>
+</div>
 
 **Your sessions, all of them**
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
