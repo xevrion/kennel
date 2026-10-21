@@ -1,5 +1,6 @@
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
@@ -523,12 +524,13 @@ impl Workspace {
         // Two columns fit a laptop screen; stacked, or in a window too short,
         // the list scrolls.
         let body = if found {
-            div()
+            let list = div()
                 .id("keys")
                 .flex()
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
+                .track_scroll(&self.help_scroll)
                 .pb(px(FADE))
                 .map(|el| {
                     if wide {
@@ -538,7 +540,16 @@ impl Workspace {
                     }
                 })
                 .child(first)
-                .when(wide || !filtered, |el| el.child(second))
+                .when(wide || !filtered, |el| el.child(second));
+            // The fade alone hid that there is more below.
+            div()
+                .relative()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(list)
+                .vertical_scrollbar(&self.help_scroll)
+                .into_any_element()
         } else {
             div()
                 .id("keys")
@@ -553,6 +564,7 @@ impl Workspace {
                     "Try a word like sleep or folder",
                     &t,
                 ))
+                .into_any_element()
         };
         let surface = t.bg_elevated;
         // Side by side the sheet keeps 20 px under it, the fade's 16 and

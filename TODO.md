@@ -292,9 +292,9 @@ checked 2026-10-20)
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.
-- [ ] Leftovers from the revamp review: gruvbox light's accent reads weak,
-      help has no scrollbar (only a fade), the picker footer count is not in
-      mono.
+- [ ] Leftovers from the revamp review: gruvbox light's accent reads weak.
+      (Done: the key sheet has a scrollbar; the picker footer's count was
+      already in mono.)
 
 - [ ] Check on the real screen: a notification click and a second launch
       bring the window up. On niri this relies on
@@ -329,8 +329,9 @@ checked 2026-10-20)
       manager onto a tab (only X11 drops were tested), click the awake count
       twice (the popover should close, not reopen), and run
       `scripts/bench.sh --other <process>` against a real app.
-- [ ] The tab menu has the same outside-click catcher as the usage popover
-      had: clicking its own button while it is open may reopen it.
+- [x] The tab menu has the same outside-click catcher as the usage popover
+      had: clicking its own button while it is open may reopen it. (It now stops
+      the click, as the popover's does.)
 - [ ] **Ghostty-like terminal fidelity** (decide the approach first, see
       "Terminal engine" below).
   - [ ] Images: kitty graphics protocol (fastfetch logos, image previews).
@@ -338,8 +339,9 @@ checked 2026-10-20)
         flags. Needs grapheme clustering, mode 2027.
   - [ ] Look: background opacity and blur, padding, font weight like the
         Ghostty config (JetBrains Mono ExtraBold).
-- [ ] **Launching kennel again focuses the running window** instead of the
-      "already running" screen.
+- [x] **Launching kennel again focuses the running window** instead of the
+      "already running" screen (a24d60d: the doorbell asks the running one to show
+      its window; the screen is only the fallback when it can't be reached).
 - [ ] Pressing ctrl alone over a link should underline it without moving the
       mouse.
 

@@ -151,6 +151,7 @@ pub struct Workspace {
     // filter text that was showing then; see help.rs.
     pub(super) help_filter: Entity<InputState>,
     pub(super) help_cursor: Option<(String, usize)>,
+    pub(super) help_scroll: ScrollHandle,
     // The task the new tab dialog hands the tab it starts (task.rs).
     pub(super) next_task: Option<String>,
     // Messages queued for when an agent is free (composer.rs).
@@ -277,6 +278,7 @@ impl Workspace {
             watch: Watch::default(),
             help_filter: cx.new(|cx| InputState::new(window, cx).placeholder("Filter")),
             help_cursor: None,
+            help_scroll: ScrollHandle::new(),
             next_task: None,
             prompts: Prompts::default(),
             resume: Resume::default(),

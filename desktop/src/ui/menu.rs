@@ -1017,7 +1017,12 @@ impl Workspace {
             .id("menu-catcher")
             .absolute()
             .inset_0()
-            .on_any_mouse_down(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))
+            // A click outside only closes it, as for the usage popover: the
+            // button that opened it would otherwise open it again.
+            .on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                this.close_overlay(window, cx);
+                cx.stop_propagation();
+            }))
             .child(deferred(
                 anchored()
                     .position(look.position)
