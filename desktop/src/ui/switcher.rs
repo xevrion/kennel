@@ -7,6 +7,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
+use kennel::term::Activity;
 
 use super::controls::{
     Tone, accent_bar, action_hint, badge, empty_state, hint, icon, keycap, start,
@@ -72,29 +73,68 @@ impl Switcher {
 
 impl Workspace {
     pub(super) fn refilter_switcher(&mut self, cx: &App) {
-        let candidates = self.candidates();
-        let Some(Overlay::Switcher(switcher)) = &mut self.overlay else {
+        let up = self.up_front();
+        let previous = self.previous_tab();
+        let Some(Overlay::Switcher(switcher)) = &self.overlay else {
             return;
         };
         let query = switcher.query.read(cx).value().to_string();
-        switcher.matches = ranked(&candidates, &query);
-        // With nothing typed the list opens on a folder's header; enter is
-        // more likely meant for the first tab under it.
-        switcher.selected = match query.trim().is_empty() {
-            true => switcher
-                .matches
-                .iter()
-                .position(|row| matches!(row, Row::Tab(_)))
+        // With nothing typed, the awake tabs come first, wherever they are
+        // in the sidebar, and the rest follow in its order. Typing searches
+        // everything, the awake tabs first among equals.
+        let matches = match query.trim().is_empty() {
+            true => {
+                let mut rows: Vec<Row> = up.iter().map(|&i| Row::Tab(i)).collect();
+                rows.extend(ranked(&self.candidates(&up), "", &[]));
+                rows
+            }
+            false => ranked(&self.candidates(&[]), &query, &up),
+        };
+        // With nothing typed, enter goes back to the tab you were on before,
+        // so ctrl+shift+k then enter flips between two tabs. Failing that,
+        // the first tab: the list may open on a folder's header.
+        let selected = match query.trim().is_empty() {
+            true => previous
+                .and_then(|p| matches.iter().position(|row| *row == Row::Tab(p)))
+                .or_else(|| matches.iter().position(|row| matches!(row, Row::Tab(_))))
                 .unwrap_or(0),
             false => 0,
         };
-        switcher.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        let Some(Overlay::Switcher(switcher)) = &mut self.overlay else {
+            return;
+        };
+        switcher.matches = matches;
+        switcher.selected = selected;
+        switcher
+            .scroll
+            .scroll_to_item(selected, ScrollStrategy::Nearest);
+    }
+
+    // The awake tabs other than the one you're on, in the order the
+    // switcher lists them first.
+    fn up_front(&self) -> Vec<usize> {
+        let tabs = &self.kennel.tabs;
+        let awake: Vec<(usize, Activity, Option<Instant>)> = (0..tabs.len())
+            .filter(|&i| i != self.kennel.active && tabs[i].running())
+            .map(|i| (i, tabs[i].activity, tabs[i].left))
+            .collect();
+        up_order(&awake)
+    }
+
+    // The tab you were on before this one, asleep or awake.
+    fn previous_tab(&self) -> Option<usize> {
+        let tabs = &self.kennel.tabs;
+        (0..tabs.len())
+            .filter(|&i| i != self.kennel.active)
+            .filter(|&i| tabs[i].left.is_some())
+            .max_by_key(|&i| tabs[i].left)
     }
 
     // Every folder that holds a tab, each followed by its tabs, then the tabs
-    // in no folder: the sidebar's order. Each comes with the texts a query
-    // can match: its name, then its folder's name and its path.
-    fn candidates(&self) -> Vec<(Row, Vec<String>)> {
+    // in no folder: the sidebar's order, without the tabs in `skip` (and a
+    // folder left with none). Each comes with the texts a query can match:
+    // its name, then its folder's name and its path.
+    fn candidates(&self, skip: &[usize]) -> Vec<(Row, Vec<String>)> {
         let home = &self.kennel.home;
         let tab = |i: usize, folder: &str| {
             let t = &self.kennel.tabs[i];
@@ -105,6 +145,7 @@ impl Workspace {
         for (f, folder) in self.kennel.folders.iter().enumerate() {
             let inside: Vec<usize> = (0..self.kennel.tabs.len())
                 .filter(|&i| self.kennel.tabs[i].spec.folder.as_deref() == Some(folder.id.as_str()))
+                .filter(|i| !skip.contains(i))
                 .collect();
             if inside.is_empty() {
                 continue;
@@ -112,8 +153,9 @@ impl Workspace {
             out.push((Row::Folder(f), vec![folder.name.clone()]));
             out.extend(inside.into_iter().map(|i| tab(i, &folder.name)));
         }
-        let loose =
-            (0..self.kennel.tabs.len()).filter(|&i| self.kennel.tabs[i].spec.folder.is_none());
+        let loose = (0..self.kennel.tabs.len())
+            .filter(|&i| self.kennel.tabs[i].spec.folder.is_none())
+            .filter(|i| !skip.contains(i));
         out.extend(loose.map(|i| tab(i, "")));
         out
     }
@@ -421,10 +463,26 @@ fn counted(n: usize, what: &str) -> String {
     }
 }
 
-// The candidates every word of the query matches, best first; ties keep the
-// sidebar's order. Each word has to be found in one of a candidate's texts,
-// and the first text is its own name.
-fn ranked(candidates: &[(Row, Vec<String>)], query: &str) -> Vec<Row> {
+// Awake tabs, as (tab, what it's doing, when you last left it): those
+// waiting on you, then those working, then the rest, each kind with the one
+// you were on last first.
+fn up_order(awake: &[(usize, Activity, Option<Instant>)]) -> Vec<usize> {
+    let mut sorted = awake.to_vec();
+    sorted.sort_by_key(|&(_, activity, left)| {
+        let rank = match activity {
+            Activity::Blocked => 0,
+            Activity::Working => 1,
+            Activity::Idle => 2,
+        };
+        (rank, std::cmp::Reverse(left))
+    });
+    sorted.into_iter().map(|(i, _, _)| i).collect()
+}
+
+// The candidates every word of the query matches, best first; ties go to
+// the tabs in `up`, then keep the sidebar's order. Each word has to be found
+// in one of a candidate's texts, and the first text is its own name.
+fn ranked(candidates: &[(Row, Vec<String>)], query: &str, up: &[usize]) -> Vec<Row> {
     let words: Vec<&str> = query.split_whitespace().collect();
     let mut scored: Vec<(i32, Row)> = candidates
         .iter()
@@ -443,7 +501,10 @@ fn ranked(candidates: &[(Row, Vec<String>)], query: &str) -> Vec<Row> {
             Some((total, *row))
         })
         .collect();
-    scored.sort_by_key(|&(score, _)| std::cmp::Reverse(score));
+    scored.sort_by_key(|&(score, row)| {
+        let awake = matches!(row, Row::Tab(i) if up.contains(&i));
+        (std::cmp::Reverse(score), !awake)
+    });
     scored.into_iter().map(|(_, row)| row).collect()
 }
 
@@ -486,7 +547,11 @@ pub(super) fn fuzzy_marks(word: &str, text: &str) -> Option<Vec<Range<usize>>> {
 mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
-    use super::{Row, fuzzy, fuzzy_marks, ranked};
+    use std::time::{Duration, Instant};
+
+    use kennel::term::Activity;
+
+    use super::{Row, fuzzy, fuzzy_marks, ranked, up_order};
 
     #[test]
     fn marks_follow_the_fuzzy_letters() {
@@ -531,25 +596,49 @@ mod tests {
     #[test]
     fn empty_query_lists_everything_in_sidebar_order() {
         let all: Vec<Row> = candidates().into_iter().map(|(row, _)| row).collect();
-        assert_eq!(ranked(&candidates(), ""), all);
-        assert_eq!(ranked(&candidates(), "   "), all);
+        assert_eq!(ranked(&candidates(), "", &[]), all);
+        assert_eq!(ranked(&candidates(), "   ", &[]), all);
     }
 
     #[test]
     fn names_beat_folders_and_paths() {
         // Tied on their names, so in sidebar order.
         assert_eq!(
-            ranked(&candidates(), "launch"),
+            ranked(&candidates(), "launch", &[]),
             [Row::Folder(1), Row::Tab(2)]
         );
-        assert_eq!(ranked(&candidates(), "dapp"), [Row::Tab(1)]);
-        assert_eq!(ranked(&candidates(), "scr"), [Row::Tab(3)]);
+        assert_eq!(ranked(&candidates(), "dapp", &[]), [Row::Tab(1)]);
+        assert_eq!(ranked(&candidates(), "scr", &[]), [Row::Tab(3)]);
     }
 
     #[test]
     fn every_word_has_to_match_somewhere() {
         // "kennel" is the folder, "logs" the name.
-        assert_eq!(ranked(&candidates(), "kennel logs"), [Row::Tab(0)]);
-        assert!(ranked(&candidates(), "kennel zebra").is_empty());
+        assert_eq!(ranked(&candidates(), "kennel logs", &[]), [Row::Tab(0)]);
+        assert!(ranked(&candidates(), "kennel zebra", &[]).is_empty());
+    }
+
+    #[test]
+    fn awake_tabs_win_a_tie() {
+        // "build logs" and "desktop app" both match "kennel" by their folder.
+        assert_eq!(
+            ranked(&candidates(), "kennel", &[1]),
+            [Row::Folder(0), Row::Tab(1), Row::Tab(0)]
+        );
+    }
+
+    #[test]
+    fn waiting_then_working_then_the_rest_each_by_when_you_left_them() {
+        let now = Instant::now();
+        let ago = |secs| Some(now - Duration::from_secs(secs));
+        let awake = [
+            (0, Activity::Idle, ago(10)),
+            (1, Activity::Working, ago(300)),
+            (2, Activity::Blocked, None),
+            (3, Activity::Working, ago(20)),
+            (4, Activity::Idle, None),
+            (5, Activity::Blocked, ago(5)),
+        ];
+        assert_eq!(up_order(&awake), [5, 2, 3, 1, 0, 4]);
     }
 }

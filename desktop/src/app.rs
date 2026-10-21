@@ -123,6 +123,9 @@ pub struct Tab {
     // When the tab last showed a sign of life other than output, which its
     // terminal keeps: launched, a status change, or you leaving it.
     pub quiet_since: Instant,
+    // When you last moved off it, for listing the tabs you were just on
+    // first (ui/switcher.rs). Only for this run.
+    pub left: Option<Instant>,
     pub slept: Option<Slept>,
     // Where unpinning puts a tab pinned in this run: before this tab, when
     // that one is still in the tab's folder.
@@ -142,6 +145,7 @@ impl Tab {
             unseen: false,
             changed: Instant::now(),
             quiet_since: Instant::now(),
+            left: None,
             slept: None,
             unpin_before: None,
             discovery: None,
@@ -881,6 +885,7 @@ impl Kennel {
     fn left_active(&mut self) {
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.quiet_since = Instant::now();
+            tab.left = Some(tab.quiet_since);
         }
     }
 

@@ -24,6 +24,9 @@ The first release. Everything below is new.
 - A status dot on every tab (working, waiting on you, finished, asleep), read from what the
   CLIs report themselves. `alt+u` jumps to the tab that has waited longest, and the inbox
   (`alt+i`) lists what finished or asked while you were elsewhere.
+- The quick switcher (`ctrl+shift+k`) lists your awake tabs first, wherever they are in the
+  sidebar (waiting on you, then working), and opens on the tab you were on before, so
+  `ctrl+shift+k` then `enter` flips between two tabs.
 - Tabs sleep: an idle tab can stop its process and wake into the same session when you press
   enter. `alt+shift+z` sleeps every idle tab now.
 - Desktop notifications, a tray icon with the tabs that need you, and quit from anywhere.
