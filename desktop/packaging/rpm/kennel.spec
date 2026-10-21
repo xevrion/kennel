@@ -13,6 +13,9 @@
 # No /usr/lib/.build-id links: there is no debuginfo package to pair with.
 %global _build_id_links none
 %global tarball kennel-desktop-%{kennel_version}-linux-%{_arch}
+# Fedora's rpm defines this; the rpmbuild Ubuntu ships, which the release
+# workflow builds with, doesn't.
+%{!?_metainfodir:%global _metainfodir %{_datadir}/metainfo}
 
 Name:           kennel
 Version:        %{kennel_version}

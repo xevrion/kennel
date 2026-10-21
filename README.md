@@ -137,7 +137,7 @@ without them.
 | openSUSE | the same `.rpm`: `sudo zypper install --allow-unsigned-rpm ./kennel-<version>-1.x86_64.rpm` |
 | Windows (in testing) | `kennel-<version>-windows-x86_64-testing.zip`: unzip it and read `TESTING.txt` |
 
-The Linux builds need glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13 and later) and
+The Linux builds need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) and
 a Vulkan driver. On Arch, use the `.tar.xz` until the AUR packages are up. macOS is in
 testing, with no build yet.
 
