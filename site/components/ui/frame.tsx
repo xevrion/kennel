@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import { getActiveSection, setActiveSection, useActiveSection } from "@/lib/active-section";
-import { Keys } from "./keys";
 
 // The page frame (DESIGN.md, "Frame"): two hairline rails run the length of
 // the page at the edges of the content column, and every section opens with
@@ -61,9 +60,7 @@ export function LitMark({ lit, waiting = false, size = 9 }: { lit: boolean; wait
 
 export function Section({
   id,
-  index,
   name,
-  keys,
   waiting = false,
   className = "",
   children,
@@ -112,18 +109,10 @@ export function Section({
           <LitMark lit={active} waiting={waiting} />
         </span>
       </div>
-      <Wrap className="flex h-12 items-center gap-3">
-        <p id={`${id}-label`} className="t-label flex items-center gap-2.5">
-          <span className="text-smoke tabular-nums">{index}</span>
-          <span className={`transition-colors duration-(--dur-wake) ${active ? "text-chalk" : "text-ash"}`}>{name}</span>
-        </p>
-        {/* The section's key, for keyboards only: a touch screen has none. */}
-        {keys && (
-          <span className="ml-auto pointer-coarse:hidden">
-            <Keys keys={keys} />
-          </span>
-        )}
-      </Wrap>
+      {/* The section's name, for screen readers only: no badge on the page. */}
+      <p id={`${id}-label`} className="sr-only">
+        {name}
+      </p>
       {children}
     </section>
   );
