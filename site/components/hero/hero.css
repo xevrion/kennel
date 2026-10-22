@@ -14,18 +14,6 @@
   }
 }
 
-/* The legend's marks come on one by one, like tabs waking. */
-.kh-legend li {
-  animation: kh-legend-in 520ms var(--ease-wake) both;
-  animation-delay: calc(620ms + var(--i, 0) * 70ms);
-}
-@keyframes kh-legend-in {
-  from {
-    opacity: 0;
-    transform: translateX(-6px);
-  }
-}
-
 /* The quiet install link's arrow drops 2 px on hover. */
 .kh-down {
   display: inline-flex;
@@ -38,8 +26,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .kh-in,
-  .kh-legend li {
+  .kh-in {
     animation-name: kh-fade;
     animation-duration: 400ms;
   }
