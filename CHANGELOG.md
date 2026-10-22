@@ -6,7 +6,7 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 ## Unreleased
 
-## 0.1.0 - 2026-10-21
+## 0.1.0 - 2026-10-23
 
 The first release. Everything below is new.
 
