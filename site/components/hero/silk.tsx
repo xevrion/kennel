@@ -5,14 +5,17 @@ import { useEffect, useRef } from "react";
 // The hero's background: a ribbon of light, generated from the seed
 // "kennel" (an iterated fold with a Lorentzian glow at every layer). The
 // seed's parameters are baked in below, so it is the same picture on every
-// visit. It is greyscale only and draws over the page's black, so its unlit
-// pixels are exactly the page. It runs only while on screen, and stands
+// visit, in the seed's own colours. It draws over the page's black, so its
+// unlit pixels are exactly the page. It runs only while on screen, and stands
 // still for reduced motion.
 
 // paramsFor("kennel") from the god-shaders kit, which picked it for 61%
 // coverage, a 0.27 mean and 5% blown highlights.
 const P = {
+  hue: 0.6616,
+  hueSpread: 0.4625,
   hueTravel: 1.4627,
+  chroma: 0.1691,
   lightness: 0.5858,
   colourCycle: 0.1974,
   theta: 2.1461,
@@ -57,6 +60,18 @@ uniform vec2 uResolution;
 uniform float uTime;
 uniform float uGain;
 out vec4 fragColor;
+const float TAU = 6.28318530718;
+
+vec3 oklchToLinear(float L, float C, float h) {
+  float a = C * cos(h), b = C * sin(h);
+  vec3 lms = vec3(L + 0.3963377774 * a + 0.2158037573 * b,
+                  L - 0.1055613458 * a - 0.0638541728 * b,
+                  L - 0.0894841775 * a - 1.2914855480 * b);
+  lms = lms * lms * lms;
+  return mat3(4.0767416621, -1.2684380046, -0.0041960863,
+              -3.3077115913, 2.6097574011, -0.7034186147,
+              0.2309699292, -0.3413193965, 1.7076147010) * lms;
+}
 
 void main() {
   vec2 R = uResolution;
@@ -67,7 +82,8 @@ void main() {
   float ct = cos(${f(P.tilt)}), st = sin(${f(P.tilt)});
   u = mat2(ct, st, -st, ct) * u;
   mat2 fold = mat2(cos(${f(P.theta)}), sin(${f(P.theta)}), ${f(-P.shear)}, cos(${f(P.theta)}));
-  float light = 0.0;
+  float hue0 = ${f(P.hue)} * TAU, hue1 = hue0 + ${f(P.hueSpread)} * TAU;
+  vec3 color = vec3(0.0);
   for (float i = 1.0; i <= ${P.layers.toFixed(1)}; i += 1.0) {
     u.x += -sin(u.y * ${f(P.warpFreqX)} + t + i * 0.007) * ${f(P.warpAmpX)};
     u.y += -sin(u.x * ${f(P.warpFreqY)} - t + i * 0.02) * ${f(P.warpAmpY)};
@@ -78,20 +94,20 @@ void main() {
     glow *= 0.25 + breath * 0.4;
     float r = length(u);
     float k = sin(i * ${f(P.colourCycle)} + t * 1.2 + r * ${f(P.hueTravel)}) * 0.5 + 0.5;
-    // OKLCH with no chroma is grey: linear light is L cubed.
-    float L = ${f(P.lightness)} + ${f(P.lightSwing)} * k;
-    light += glow * L * L * L * exp2(-r * ${f(P.falloff)});
+    vec3 tint = clamp(oklchToLinear(${f(P.lightness)} + ${f(P.lightSwing)} * k, ${f(P.chroma)} * (0.75 + 0.35 * k), mix(hue0, hue1, k)), 0.0, 1.0);
+    color += glow * tint * exp2(-r * ${f(P.falloff)});
   }
-  float x = max(light * uGain, 0.0);
-  float c = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
-  c = clamp(c, 0.0, 1.0) * (1.0 - smoothstep(0.5, 1.6, length(pos)) * ${f(P.vignette)});
+  vec3 x = max(color * uGain, 0.0);
+  vec3 c = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);   // ACES fit
+  c = pow(clamp(c, 0.0, 1.0), vec3(0.85, 0.92, 0.98));                  // coloured shadows
+  c *= 1.0 - smoothstep(0.5, 1.6, length(pos)) * ${f(P.vignette)};
   // Half a step of noise, so the long dark falloff doesn't band; none on
   // black, so unlit pixels stay exactly the page.
   float frame = floor(uTime * 24.0);
   vec2 p = gl_FragCoord.xy + 5.588238 * mod(frame, 64.0);
   float n = fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y));
-  c = max(c + (n - 0.5) / 255.0 * step(1.0 / 255.0, c), 0.0);
-  fragColor = vec4(vec3(c), 1.0);
+  c = max(c + (n - 0.5) / 255.0 * step(1.0 / 255.0, max(c.r, max(c.g, c.b))), 0.0);
+  fragColor = vec4(c, 1.0);
 }`;
 
 // The field is soft, so it is drawn at a fraction of the screen's pixels
