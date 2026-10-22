@@ -3,7 +3,7 @@ import { Keys } from "@/components/ui/keys";
 import { SectionHead } from "@/components/ui/section-head";
 import { REPO, SECTIONS } from "@/lib/sections";
 
-// 11 Questions: the heading stays put on wide screens while the list
+// 10 Questions: the heading stays put on wide screens while the list
 // scrolls. Each answer opens with the height animation from globals.css
 // (::details-content) and fades in under it; the plus turns into a cross.
 // `text` is the same answer as plain words, for the page's FAQ structured

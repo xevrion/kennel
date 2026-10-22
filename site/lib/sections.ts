@@ -10,11 +10,10 @@ export const SECTIONS = {
   restart: { id: "restart", index: "04", name: "restarts" },
   sleep: { id: "sleep", index: "05", name: "sleep", keys: "alt+shift+z" },
   needs: { id: "needs", index: "06", name: "needs you", keys: "alt+u" },
-  why: { id: "why", index: "07", name: "why kennel" },
-  details: { id: "details", index: "08", name: "small things" },
-  numbers: { id: "numbers", index: "09", name: "numbers" },
-  install: { id: "install", index: "10", name: "install" },
-  faq: { id: "faq", index: "11", name: "questions" },
+  details: { id: "details", index: "07", name: "small things" },
+  numbers: { id: "numbers", index: "08", name: "numbers" },
+  install: { id: "install", index: "09", name: "install" },
+  faq: { id: "faq", index: "10", name: "questions" },
 } as const;
 
 export type SectionId = keyof typeof SECTIONS;
