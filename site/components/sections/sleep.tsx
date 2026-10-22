@@ -13,18 +13,7 @@ export function Sleep() {
         <div className="lg:order-2">
           <SectionHead
             title={["Sixteen tabs.", "Three lights on."]}
-            lede={
-              <>
-                <p>
-                  <b>Keep a tab for every project.</b> One you aren&rsquo;t using can stop its process
-                  and give its memory back, then wake into the same session when you press enter.
-                </p>
-                <p>
-                  Idle tabs can go to sleep on their own after 15 minutes, an hour or four. kennel
-                  never puts one to sleep while its agent works, waits on you or runs a build.
-                </p>
-              </>
-            }
+            lede={<>Idle tabs give their memory back, and wake into the same session.</>}
           />
         </div>
         <Reveal className="min-w-0 lg:order-1">

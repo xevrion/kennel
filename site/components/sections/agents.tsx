@@ -55,8 +55,7 @@ export function Agents() {
     <Section {...SECTIONS.agents} className="pb-[clamp(3rem,6vw,4.5rem)]">
       <Wrap className="pt-3">
         <p className="t-body max-w-[58ch]">
-          <b>Each tab runs the real CLI, exactly as it ships.</b> Claude Code and Codex resume by their exact
-          session id; the others continue their latest session in the folder, or start fresh.
+          <b>Each tab runs the real CLI, exactly as it ships.</b>
         </p>
       </Wrap>
       <Marquee className="mt-8" speed={26} gap={10} fade={64}>

@@ -14,14 +14,8 @@ export function NeedsYou() {
           title={["Know which one", "needs you."]}
           lede={
             <>
-              <p>
-                <b>Claude and Codex report when they start, finish or need an answer</b>, and kennel
-                shows it on every tab. No guessing from the screen, no hooks.
-              </p>
-              <p>
-                <Keys keys="alt+u" /> jumps to the tab that has waited on you longest. A notification
-                and the tray tell you when one needs you, and the inbox keeps what you missed.
-              </p>
+              Every tab shows when its agent is working, done or waiting. <Keys keys="alt+u" /> jumps to
+              the one that has waited longest.
             </>
           }
         />

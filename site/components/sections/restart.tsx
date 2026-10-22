@@ -13,14 +13,8 @@ export function Restart() {
           title={["Pull the plug.", "Lose nothing."]}
           lede={
             <>
-              <p>
-                <b>kennel writes each tab&rsquo;s session id to disk the moment it changes</b>, so even
-                a <code className="t-code text-chalk">kill -9</code> loses nothing.
-              </p>
-              <p>
-                When it opens again every tab is there, asleep, and the one you were on picks up its
-                exact session with <code className="t-code text-chalk">claude --resume</code>.
-              </p>
+              Close it, reboot or <code className="t-code text-chalk">kill -9</code> it. Every tab comes
+              back, and Claude and Codex resume their exact session.
             </>
           }
         />

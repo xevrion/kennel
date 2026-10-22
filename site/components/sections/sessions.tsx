@@ -13,9 +13,8 @@ export function Sessions() {
       <Wrap className="grid grid-cols-1 gap-6 pt-[clamp(2.5rem,5vw,4.5rem)] lg:grid-cols-2 lg:items-end lg:gap-8">
         <SectionHead title={["Every session", "you ever ran."]} />
         <p className="t-lede max-w-[46ch] lg:justify-self-end">
-          <b>One key lists every Claude and Codex session on your disk</b>, started in any terminal on
-          any date. Search what you said and what the agent answered, and it opens in a tab, in the
-          right folder, resumed by its exact id.
+          One key searches every Claude and Codex session on your disk, and opens it right where it
+          left off.
         </p>
       </Wrap>
       <div className="mt-10 lg:mt-14">

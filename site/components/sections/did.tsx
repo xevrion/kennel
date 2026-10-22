@@ -4,10 +4,8 @@ import { SectionHead } from "@/components/ui/section-head";
 import { SECTIONS } from "@/lib/sections";
 
 // 01 Take it back: the three things kennel is built around, side by side.
-// Each panel is a sketch of the app's own surface for it (drawn in the
-// app's terminal font, as the window demo is), what it does, and what it
-// doesn't cover, said plainly under a hairline. Nothing here moves: the
-// sketches are still frames, so the words carry the section.
+// Each panel is a still sketch of the app's own surface for it, a title and
+// one line. The limits of each live in the FAQ.
 
 function Sketch({ children }: { children: React.ReactNode }) {
   return (
@@ -98,22 +96,19 @@ const THREE = [
     keys: "alt+shift+u",
     title: "Undo what an agent did",
     sketch: <UndoSketch />,
-    text: "An rm -rf, a git reset --hard, a file emptied. Before an agent tab works, kennel keeps a copy of its folder, so you can see what changed since, preview exactly what a restore will do, and bring the files back. The restore can be undone too.",
-    limits: "Covers the files under the tab's folder that git doesn't ignore, up to 50 MB each. Not databases, and nothing outside the folder.",
+    text: "An rm -rf or a git reset --hard? Preview what changed and bring the files back.",
   },
   {
     keys: "alt+shift+y",
     title: "Ask who wrote a line",
     sketch: <AskSketch />,
-    text: "Point at a line and kennel finds the Claude Code or Codex session that wrote it, when, and what you had asked, from the transcripts already on your disk. One click opens that exact session with the question typed in.",
-    limits: "Works on code written before kennel was installed. When it isn't sure, it says unknown instead of guessing.",
+    text: "Point at a line and open the session that wrote it, with the question typed in.",
   },
   {
     keys: null,
     title: "Brake the tab eating your limit",
     sketch: <BrakeSketch />,
-    text: "Every tab shows its share of your 5-hour and weekly use, so the one burning it is plain. Set a brake on a tab, or one for while you're away, and kennel stops that tab at its share: esc first, then sleep. Waking it resumes the same session.",
-    limits: "Shares come from each session's own token counts. Sessions from before kennel last started aren't counted.",
+    text: "See each tab's share of your usage, and stop it when it hits the cap you set.",
   },
 ] as const;
 
@@ -123,12 +118,6 @@ export function Did() {
       <Wrap className="pt-[clamp(2.5rem,5vw,4.5rem)]">
         <SectionHead
           title={["Undo, ask,", "brake."]}
-          lede={
-            <>
-              <b>kennel reads every Claude Code and Codex session on your machine, so it knows what each agent did.</b>{" "}
-              These three stand on that, with no hooks and nothing installed into your agents.
-            </>
-          }
         />
         <ul className="mt-14 grid grid-cols-1 gap-5 lg:grid-cols-3">
           {THREE.map((f) => (
@@ -142,8 +131,7 @@ export function Did() {
                   <span className="t-small text-smoke">tab menu</span>
                 )}
               </div>
-              <p className="t-small mt-2.5 mb-5">{f.text}</p>
-              <p className="t-small mt-auto border-t border-rule pt-4 text-smoke">{f.limits}</p>
+              <p className="t-small mt-2">{f.text}</p>
             </li>
           ))}
         </ul>
