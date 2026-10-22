@@ -254,15 +254,15 @@ body {
   .t-hero {
     font-family: var(--font-display);
     font-weight: 500;
-    font-size: clamp(3rem, min(1.1rem + 6.6vw, 15svh), 7.25rem);
-    line-height: 0.92;
-    letter-spacing: -0.045em;
+    font-size: clamp(2.375rem, min(1.4rem + 3.4vw, 10svh), 4.25rem);
+    line-height: 1.02;
+    letter-spacing: -0.04em;
   }
   .t-h2 {
     font-family: var(--font-display);
     font-weight: 500;
-    font-size: clamp(2.25rem, min(1.2rem + 3.6vw, 10svh), 4.25rem);
-    line-height: 0.98;
+    font-size: clamp(1.875rem, min(1.2rem + 2vw, 8svh), 3rem);
+    line-height: 1.05;
     letter-spacing: -0.035em;
   }
   .t-h3 {
@@ -281,7 +281,7 @@ body {
   }
   /* Text: Geist. */
   .t-lede {
-    font-size: clamp(1.0625rem, 0.95rem + 0.4vw, 1.1875rem);
+    font-size: clamp(1rem, 0.94rem + 0.25vw, 1.0625rem);
     line-height: 1.55;
     letter-spacing: -0.006em;
     color: var(--ash);

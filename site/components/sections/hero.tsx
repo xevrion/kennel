@@ -13,14 +13,14 @@ import { INSTALL } from "@/lib/sections";
 // you can use, centred over the "kennel" silk shader.
 export function Hero() {
   return (
-    <section id="top" className="relative overflow-x-clip pt-[clamp(5rem,11vw,9rem)] pb-[clamp(4rem,8vw,7rem)]">
+    <section id="top" className="relative overflow-x-clip pt-[clamp(4rem,8vw,6.5rem)] pb-[clamp(3rem,6vw,5rem)]">
       {/* The shader fills the top of the page and fades out before the
           window, so the demo sits on plain black. */}
       {/* It starts under the nav (-4rem), and a soft dark pool sits behind
           the words so they read wherever the light is. */}
       <div
         aria-hidden
-        className="absolute inset-x-0 -top-16 -z-10 h-[min(1040px,115svh)] opacity-75"
+        className="absolute inset-x-0 -top-16 -z-10 h-[min(900px,105svh)] opacity-75"
         style={{ maskImage: "linear-gradient(to bottom, black 50%, transparent)" }}
       >
         <Silk />
@@ -33,31 +33,30 @@ export function Hero() {
           delay={80}
           className="t-hero text-chalk"
           lines={[
-            "Know what",
-            "every agent did,",
-            <Fragment key="3">
+            "Know what every agent did,",
+            <Fragment key="2">
               and take it back
-              <PorchDot delay={1100} />
+              <PorchDot halo={false} delay={1100} />
             </Fragment>,
           ]}
         />
 
-        <p className="kh-in t-lede mt-8 max-w-[40ch]" style={{ "--d": "380ms" } as React.CSSProperties}>
+        <p className="kh-in t-lede mt-5 max-w-[42ch]" style={{ "--d": "380ms" } as React.CSSProperties}>
           Every coding agent you run, in one native window. Undo what they break, and pick up any session
           where it left off.
         </p>
 
         {/* A phone can't install a desktop app, so it gets a way to send
             itself the link instead of a command it can't run. */}
-        <div className="kh-in mt-10 hidden w-full max-w-[520px] pointer-coarse:block" style={{ "--d": "460ms" } as React.CSSProperties}>
+        <div className="kh-in mt-8 hidden w-full max-w-[520px] pointer-coarse:block" style={{ "--d": "460ms" } as React.CSSProperties}>
           <Handoff />
         </div>
-        <div className="kh-in mt-10 w-full max-w-[520px] pointer-coarse:hidden" style={{ "--d": "460ms" } as React.CSSProperties}>
+        <div className="kh-in mt-8 w-full max-w-[520px] pointer-coarse:hidden" style={{ "--d": "460ms" } as React.CSSProperties}>
           <CopyCommand command={INSTALL} wrap label="copy the install command" className="text-left max-sm:text-[12px]" />
-          <p className="t-small mt-3 text-smoke">Linux. macOS and Windows in testing.</p>
+          <p className="t-small mt-2.5 text-[13px] text-smoke">Linux. macOS and Windows in testing.</p>
         </div>
 
-        <Reveal className="mt-16 w-full text-left lg:mt-20" delay={200}>
+        <Reveal className="mt-14 w-full text-left" delay={200}>
           <WindowDemo />
         </Reveal>
       </Wrap>
