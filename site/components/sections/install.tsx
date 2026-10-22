@@ -26,7 +26,7 @@ export function Install() {
             ]}
           />
           <p className="t-lede mx-auto mt-5 max-w-[46ch] text-balance">
-            Free and MIT licensed. You need claude or codex on your PATH for agent tabs.
+            Free and MIT licensed. Needs claude or codex on your PATH.
           </p>
         </div>
         {/* On a phone the first thing here is sending the link to a
