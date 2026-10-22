@@ -76,8 +76,8 @@
   }
   .house-win[data-light="asleep"]:hover {
     box-shadow:
-      inset 0 0 0 1.5px rgb(237 236 231 / 0.26),
-      0 0 14px rgb(246 241 228 / 0.08);
+      inset 0 0 0 1.5px rgb(250 250 250 / 0.26),
+      0 0 14px rgb(250 250 250 / 0.08);
   }
 }
 
@@ -114,7 +114,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(rgb(246 241 228 / 0.92), rgb(246 241 228 / 0.8));
+  background: linear-gradient(rgb(250 250 250 / 0.92), rgb(250 250 250 / 0.8));
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.55),
     inset 0 -1px 0 rgb(12 12 13 / 0.1);
@@ -128,7 +128,7 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  box-shadow: 0 0 24px rgb(246 241 228 / 0.25);
+  box-shadow: 0 0 24px rgb(250 250 250 / 0.25);
   opacity: 0;
   transition: opacity 1400ms var(--ease-sleep);
 }
@@ -174,8 +174,8 @@
   pointer-events: none;
   background: radial-gradient(
     closest-side,
-    rgb(255 162 26 / 0.1),
-    rgb(255 162 26 / 0.03) 55%,
+    rgb(255 255 255 / 0.03),
+    rgb(255 255 255 / 0.01) 55%,
     transparent 100%
   );
 }

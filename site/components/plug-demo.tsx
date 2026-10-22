@@ -14,11 +14,10 @@ import { useActiveSection } from "@/lib/active-section";
 import { lookedAt, useFirstLook } from "@/lib/use-first-look";
 import { useHotkey } from "@/lib/use-hotkey";
 import { usePrefersReducedMotion } from "@/lib/use-visible";
-import { centerOf, wall } from "@/lib/wall";
 
 // 03 Restarts: pull the plug on kennel and plug it back in. The screen
-// folds to a line of light and goes out when the plug leaves the wall (and
-// the page's wall goes dark with it); plugged back in, it opens out again,
+// folds to a line of light and goes out when the plug leaves the wall;
+// plugged back in, it opens out again,
 // every tab comes back asleep and the one you were on resumes its exact
 // session.
 //
@@ -358,7 +357,6 @@ export function PlugDemo() {
     setSay("off");
     if (ledEl.current) ledEl.current.style.opacity = "";
     if (dim.current) dim.current.style.opacity = "0";
-    wall({ type: "sleep" });
   }, [tl]);
 
   const plugIn = useCallback(
@@ -376,7 +374,6 @@ export function PlugDemo() {
         setTabs(ASLEEP);
         setPane({ status: "asleep", word: "asleep", typed: -1, lines: 0 });
         setSay("boot");
-        if (win.current) wall({ type: "burst", ...centerOf(win.current), count: 10 });
         if (reduce) {
           tl.at(700, settle);
           return;
@@ -693,18 +690,18 @@ export function PlugDemo() {
           </p>
 
           <svg aria-hidden className={s.cord}>
-            <path ref={cordOuter} fill="none" stroke="rgb(237 236 231 / 0.17)" strokeWidth={6.5} strokeLinecap="round" />
+            <path ref={cordOuter} fill="none" stroke="rgb(250 250 250 / 0.17)" strokeWidth={6.5} strokeLinecap="round" />
             <path ref={cordCore} fill="none" stroke="#1d1d20" strokeWidth={4.5} strokeLinecap="round" />
             <path
               ref={cordSheen}
               fill="none"
-              stroke="rgb(237 236 231 / 0.2)"
+              stroke="rgb(250 250 250 / 0.2)"
               strokeWidth={1}
               strokeLinecap="round"
               transform="translate(0 -1)"
             />
             {/* where the cord leaves the window */}
-            <rect ref={grommet} width={16} height={8} rx={3} fill="#1f1f22" stroke="rgb(237 236 231 / 0.16)" strokeWidth={1} />
+            <rect ref={grommet} width={16} height={8} rx={3} fill="#1f1f22" stroke="rgb(250 250 250 / 0.16)" strokeWidth={1} />
           </svg>
 
           <button

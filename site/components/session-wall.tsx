@@ -6,7 +6,6 @@ import { Chevron } from "@/components/ui/arrow";
 import { Key, Keys } from "@/components/ui/keys";
 import { Live } from "@/components/ui/live";
 import { AgentGlyph, StatusMark } from "@/components/ui/marks";
-import { wall } from "@/lib/wall";
 import { DriftRow, type Avoid } from "./sessions/drift-row";
 import { deal, resumeCommand, SESSIONS, type WallSession } from "./sessions/data";
 import "./sessions/wall.css";
@@ -174,15 +173,6 @@ export function SessionWall() {
   const open = (s: WallSession) => {
     setOpened(s);
     setOpens((n) => n + 1);
-    // The lights come on where the session opened.
-    const items = document.querySelectorAll<HTMLElement>(`.ks-wall [data-sid="${s.i}"]`);
-    for (const el of items) {
-      const r = el.getBoundingClientRect();
-      if (r.width && r.left >= 0 && r.right <= window.innerWidth) {
-        wall({ type: "burst", x: r.left + r.width / 2, y: r.top + r.height / 2, count: 6 });
-        break;
-      }
-    }
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {

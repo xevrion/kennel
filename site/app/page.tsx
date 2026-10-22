@@ -1,4 +1,3 @@
-import { NightWall } from "@/components/background/night-wall";
 import { PageKeys } from "@/components/page-keys";
 import { SiteNav } from "@/components/site-nav";
 import { Agents } from "@/components/sections/agents";
@@ -21,7 +20,6 @@ import { Rails } from "@/components/ui/frame";
 export default function Home() {
   return (
     <>
-      <NightWall />
       <SiteNav />
       <main className="relative isolate">
         <Rails />

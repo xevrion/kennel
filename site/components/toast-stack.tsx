@@ -9,14 +9,12 @@ import { AppWindow } from "@/components/ui/app-window";
 import { Callout } from "@/components/ui/callout";
 import { AgentGlyph, StatusMark, type Agent, type Status } from "@/components/ui/marks";
 import { lookedAt, useFirstLook } from "@/lib/use-first-look";
-import { centerOf, wall } from "@/lib/wall";
 
 // 05 Needs you: kennel's notifications, as they arrive. Each card says which
 // tab finished or is waiting on you; the strip of the sidebar beside them
 // shows the same marks. alt+u (here and in the app) jumps to the tab that has
-// waited longest: its card comes to the front, its row lights, and the page's
-// wall sends a ring out from it. A moment later you have answered it, and it
-// goes back to work.
+// waited longest: its card comes to the front and its row lights. A moment
+// later you have answered it, and it goes back to work.
 //
 // The stream only runs while a tab is working, so it comes to rest on its
 // own: once every tab has finished or is waiting, nothing ticks until you
@@ -96,7 +94,6 @@ export function ToastStack() {
   const [ping, setPing] = useState<{ tab: number; n: number } | null>(null);
 
   const box = useRef<HTMLDivElement>(null);
-  const rowEls = useRef<(HTMLLIElement | null)[]>([]);
   const said = useRef(ROWS.map(() => 0));
   const nextId = useRef(4);
   const turn = useRef(3);
@@ -232,8 +229,6 @@ export function ToastStack() {
       setNotes((ns) => [note, ...ns.filter((n) => n.id !== note.id)]);
       setLifted(note.id);
     }
-    const row = rowEls.current[tab];
-    if (row) wall({ type: "wake", ...centerOf(row) });
     // A moment later you have answered it, and it goes back to work.
     jumpTl.clear();
     jumpTl.at(1700, () => {
@@ -346,9 +341,6 @@ export function ToastStack() {
               {rows.map((r, i) => (
                 <li
                   key={r.name}
-                  ref={(el) => {
-                    rowEls.current[i] = el;
-                  }}
                   className="needs-row"
                   data-active={active === i}
                   data-waiting={r.status === "waiting"}

@@ -10,7 +10,6 @@ import { Callout } from "@/components/ui/callout";
 import { StatusMark } from "@/components/ui/marks";
 import { lookedAt, useFirstLook } from "@/lib/use-first-look";
 import { usePrefersReducedMotion } from "@/lib/use-visible";
-import { centerOf, wall } from "@/lib/wall";
 
 // 04 Sleep: the kennel at night, the brand's one picture. Sixteen tabs, one
 // window each. Lamplight where a tab is awake, a porch light where one waits
@@ -135,8 +134,6 @@ export function NightDemo() {
     );
     const moving = order.filter((i) => now[i].light !== next[i].light);
     setSaid(sleeping ? "why" : "hint");
-    if (sleeping) wall({ type: "sleep" });
-    else if (house.current) wall({ type: "burst", ...centerOf(house.current), count: 12 });
     if (reduce) {
       setWins(next);
       return;
@@ -230,14 +227,14 @@ export function NightDemo() {
         <svg viewBox="0 0 400 384" className="house-frame" fill="none" strokeLinecap="round" aria-hidden>
           <path
             d="M24 96 L200 14 L376 96"
-            stroke="rgb(237 236 231 / 0.25)"
+            stroke="rgb(250 250 250 / 0.25)"
             strokeWidth={1.5}
             strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
           />
           <path
             d="M34 91.3 V380 M366 91.3 V380 M10 380 H390"
-            stroke="rgb(237 236 231 / 0.14)"
+            stroke="rgb(250 250 250 / 0.14)"
             strokeWidth={1.5}
             vectorEffect="non-scaling-stroke"
           />

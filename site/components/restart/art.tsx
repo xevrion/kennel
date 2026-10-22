@@ -10,7 +10,7 @@ import { useId } from "react";
 // Plug coordinates have the body's centre at 0,0. Its face (where it meets
 // the socket) is at x = 24.5, the prong tips at 39, the cord at -36.5.
 
-const RING = "rgb(237 236 231 / 0.16)";
+const RING = "rgb(250 250 250 / 0.16)";
 
 function useIds(...names: string[]) {
   const base = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -43,8 +43,8 @@ export function PlugArt({
           <stop offset="1" stopColor="#6f6d68" />
         </linearGradient>
         <radialGradient id={id.glow}>
-          <stop offset="0" stopColor="#f6f1e4" stopOpacity="0.55" />
-          <stop offset="1" stopColor="#f6f1e4" stopOpacity="0" />
+          <stop offset="0" stopColor="#fafafa" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#fafafa" stopOpacity="0" />
         </radialGradient>
       </defs>
       <g ref={artRef}>
@@ -68,10 +68,10 @@ export function PlugArt({
         <path d="M-16 -7.5v15M-12 -7.5v15M-8 -7.5v15" stroke="rgb(0 0 0 / 0.5)" strokeWidth={1.5} strokeLinecap="round" />
         <path d="M-15 -7v14M-11 -7v14M-7 -7v14" stroke="rgb(255 255 255 / 0.06)" strokeWidth={1} strokeLinecap="round" />
         {/* power light */}
-        <rect x={6.5} y={-11.5} width={9} height={3} rx={1.5} fill="#0d0d0e" stroke="rgb(237 236 231 / 0.1)" strokeWidth={1} />
+        <rect x={6.5} y={-11.5} width={9} height={3} rx={1.5} fill="#0d0d0e" stroke="rgb(250 250 250 / 0.1)" strokeWidth={1} />
         <g ref={ledRef} className="plug-led-on">
           <circle cx={11} cy={-10} r={9} fill={`url(#${id.glow})`} />
-          <rect x={6.5} y={-11.5} width={9} height={3} rx={1.5} fill="#f6f1e4" />
+          <rect x={6.5} y={-11.5} width={9} height={3} rx={1.5} fill="#fafafa" />
         </g>
         {/* under the pointer it catches a little more light */}
         <rect x={-22.5} y={-16.5} width={44} height={33} rx={8.5} fill="rgb(255 255 255 / 0.04)" className="plug-sheen" />
@@ -96,9 +96,9 @@ export function SocketArt({ flashRef }: { flashRef: React.Ref<SVGRectElement> })
           <stop offset="1" stopColor="#161618" />
         </linearGradient>
         <linearGradient id={id.wall} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#edece7" stopOpacity="0" />
-          <stop offset="0.5" stopColor="#edece7" stopOpacity="0.12" />
-          <stop offset="1" stopColor="#edece7" stopOpacity="0" />
+          <stop offset="0" stopColor="#fafafa" stopOpacity="0" />
+          <stop offset="0.5" stopColor="#fafafa" stopOpacity="0.12" />
+          <stop offset="1" stopColor="#fafafa" stopOpacity="0" />
         </linearGradient>
       </defs>
       {/* the wall it is fixed to */}
@@ -118,7 +118,7 @@ export function SocketArt({ flashRef }: { flashRef: React.Ref<SVGRectElement> })
       <path d="M7 19.5 H17" stroke="rgb(255 255 255 / 0.08)" strokeWidth={1} strokeLinecap="round" />
       <rect x={0} y={30.5} width={4.5} height={4.5} rx={1} fill="#060607" />
       <rect x={0} y={45} width={4.5} height={4.5} rx={1} fill="#060607" />
-      <rect ref={flashRef} x={-1} y={26} width={2} height={28} rx={1} fill="#f6f1e4" className="plug-flash" />
+      <rect ref={flashRef} x={-1} y={26} width={2} height={28} rx={1} fill="#fafafa" className="plug-flash" />
     </svg>
   );
 }

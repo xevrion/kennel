@@ -142,7 +142,7 @@
   border-radius: 1px;
   pointer-events: none;
   background: var(--lamp);
-  box-shadow: 0 0 10px rgb(246 241 228 / 0.55);
+  box-shadow: 0 0 10px rgb(250 250 250 / 0.55);
   opacity: 0;
 }
 
@@ -321,7 +321,7 @@
      and catches a little of the room's lamplight. */
   .plug-plug:not([data-held="true"]):hover > svg {
     translate: 0 -1px;
-    filter: drop-shadow(0 4px 4px rgb(0 0 0 / 0.5)) drop-shadow(0 0 10px rgb(246 241 228 / 0.08));
+    filter: drop-shadow(0 4px 4px rgb(0 0 0 / 0.5)) drop-shadow(0 0 10px rgb(250 250 250 / 0.08));
   }
 }
 
