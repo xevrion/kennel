@@ -14,17 +14,6 @@
   }
 }
 
-/* The quiet install link's arrow drops 2 px on hover. */
-.kh-down {
-  display: inline-flex;
-  transition: transform var(--dur-hover) var(--ease-ui);
-}
-@media (hover: hover) and (pointer: fine) {
-  a:hover .kh-down {
-    transform: translateY(2px);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .kh-in {
     animation-name: kh-fade;

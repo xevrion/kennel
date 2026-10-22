@@ -1,0 +1,246 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
+// The hero's background: a ribbon of light, generated from the seed
+// "kennel" (an iterated fold with a Lorentzian glow at every layer). The
+// seed's parameters are baked in below, so it is the same picture on every
+// visit. It is greyscale only and draws over the page's black, so its unlit
+// pixels are exactly the page. It runs only while on screen, and stands
+// still for reduced motion.
+
+// paramsFor("kennel") from the god-shaders kit, which picked it for 61%
+// coverage, a 0.27 mean and 5% blown highlights.
+const P = {
+  hueTravel: 1.4627,
+  lightness: 0.5858,
+  colourCycle: 0.1974,
+  theta: 2.1461,
+  shear: 0.956,
+  shrink: 0.9503,
+  layers: 77,
+  warpFreqX: 0.312,
+  warpFreqY: 2.0154,
+  warpAmpX: 0.1224,
+  warpAmpY: 0.0258,
+  aspectX: 2.0215,
+  aspectY: 0.1528,
+  offsetX: 0.313,
+  offsetY: 0.0184,
+  tilt: -2.6783,
+  zoom: 1.077,
+  centreX: -0.2166,
+  centreY: -0.6141,
+  glowSize: 0.002303,
+  falloff: 0.3735,
+  vignette: 0.0334,
+  flowSpeed: 0.6196,
+  flowDirection: -1,
+  breathRate: 0.3856,
+  breathAmount: 0.0953,
+  phase: 13.127,
+  softness: 0.001984,
+  lightSwing: 0.1352,
+};
+
+const f = (n: number) => n.toFixed(6);
+
+const VERTEX = `#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const FRAGMENT = `#version 300 es
+precision highp float;
+uniform vec2 uResolution;
+uniform float uTime;
+uniform float uGain;
+out vec4 fragColor;
+
+void main() {
+  vec2 R = uResolution;
+  vec2 pos = (gl_FragCoord.xy - 0.5 * R) / R.y;
+  float t = uTime * ${f(P.flowSpeed * P.flowDirection)} + ${f(P.phase)};
+  float breath = (-sin(uTime * ${f(P.breathRate * 1.5)}) + sin(uTime * ${f(P.breathRate)} + 1.0)) * 0.25 + 0.5;
+  vec2 u = (pos - vec2(${f(P.centreX)}, ${f(P.centreY)})) * (${f(P.zoom)} - breath * ${f(P.breathAmount)});
+  float ct = cos(${f(P.tilt)}), st = sin(${f(P.tilt)});
+  u = mat2(ct, st, -st, ct) * u;
+  mat2 fold = mat2(cos(${f(P.theta)}), sin(${f(P.theta)}), ${f(-P.shear)}, cos(${f(P.theta)}));
+  float light = 0.0;
+  for (float i = 1.0; i <= ${P.layers.toFixed(1)}; i += 1.0) {
+    u.x += -sin(u.y * ${f(P.warpFreqX)} + t + i * 0.007) * ${f(P.warpAmpX)};
+    u.y += -sin(u.x * ${f(P.warpFreqY)} - t + i * 0.02) * ${f(P.warpAmpY)};
+    u = fold * u * ${f(P.shrink)};
+    vec2 q = u - vec2(${f(P.offsetX)} + breath * 0.1, ${f(P.offsetY)});
+    vec2 s = vec2(q.x * ${f(P.aspectX)}, q.y * ${f(P.aspectY)});
+    float glow = ${f(P.glowSize)} / (dot(s, s) + ${f(P.softness)});
+    glow *= 0.25 + breath * 0.4;
+    float r = length(u);
+    float k = sin(i * ${f(P.colourCycle)} + t * 1.2 + r * ${f(P.hueTravel)}) * 0.5 + 0.5;
+    // OKLCH with no chroma is grey: linear light is L cubed.
+    float L = ${f(P.lightness)} + ${f(P.lightSwing)} * k;
+    light += glow * L * L * L * exp2(-r * ${f(P.falloff)});
+  }
+  float x = max(light * uGain, 0.0);
+  float c = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  c = clamp(c, 0.0, 1.0) * (1.0 - smoothstep(0.5, 1.6, length(pos)) * ${f(P.vignette)});
+  // Half a step of noise, so the long dark falloff doesn't band; none on
+  // black, so unlit pixels stay exactly the page.
+  float frame = floor(uTime * 24.0);
+  vec2 p = gl_FragCoord.xy + 5.588238 * mod(frame, 64.0);
+  float n = fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y));
+  c = max(c + (n - 0.5) / 255.0 * step(1.0 / 255.0, c), 0.0);
+  fragColor = vec4(vec3(c), 1.0);
+}`;
+
+// The field is soft, so it is drawn at a fraction of the screen's pixels
+// and the browser scales it up; this keeps it far under a frame's budget.
+const RES = 0.5;
+const MAX_PIXELS = 1_200_000;
+const FRAME_MS = 1000 / 60;
+// Where a still frame (reduced motion, or before the first tick) sits.
+const STILL = 7;
+
+function compile(gl: WebGL2RenderingContext, type: number, source: string) {
+  const s = gl.createShader(type)!;
+  gl.shaderSource(s, source);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
+  return s;
+}
+
+export function Silk({ className = "", gain = 1 }: { className?: string; gain?: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false });
+    if (!gl) return;
+
+    let program: WebGLProgram | null = null;
+    let loc: { res: WebGLUniformLocation | null; time: WebGLUniformLocation | null; gain: WebGLUniformLocation | null };
+    const setup = () => {
+      try {
+        const vs = compile(gl, gl.VERTEX_SHADER, VERTEX);
+        const fs = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
+        program = gl.createProgram()!;
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "link");
+        gl.useProgram(program);
+        gl.bindVertexArray(gl.createVertexArray());
+        loc = {
+          res: gl.getUniformLocation(program, "uResolution"),
+          time: gl.getUniformLocation(program, "uTime"),
+          gain: gl.getUniformLocation(program, "uGain"),
+        };
+      } catch (e) {
+        console.error("hero shader:", e);
+        program = null;
+      }
+    };
+    setup();
+
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let width = 0;
+    let height = 0;
+    const size = () => {
+      const r = canvas.getBoundingClientRect();
+      let scale = Math.min(window.devicePixelRatio || 1, 2) * RES;
+      const px = r.width * r.height * scale * scale;
+      if (px > MAX_PIXELS) scale *= Math.sqrt(MAX_PIXELS / px);
+      width = Math.max(1, Math.round(r.width * scale));
+      height = Math.max(1, Math.round(r.height * scale));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+    };
+
+    let time = STILL;
+    const draw = () => {
+      if (!program) return;
+      gl.viewport(0, 0, width, height);
+      gl.uniform2f(loc.res, width, height);
+      gl.uniform1f(loc.time, time);
+      gl.uniform1f(loc.gain, gain);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+
+    let raf = 0;
+    let last = 0;
+    let onScreen = false;
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (now - last < FRAME_MS - 1) return;
+      // A long gap (a background tab) moves time on by a frame, not a jump.
+      const dt = last ? Math.min((now - last) / 1000, 0.1) : 0;
+      last = now;
+      time += dt;
+      draw();
+    };
+    const run = () => {
+      const go = onScreen && !document.hidden && !reduce.matches && program;
+      if (go && !raf) {
+        last = 0;
+        raf = requestAnimationFrame(tick);
+      } else if (!go && raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    };
+
+    size();
+    draw();
+    const resize = new ResizeObserver(() => {
+      size();
+      draw();
+    });
+    resize.observe(canvas);
+    const seen = new IntersectionObserver(([e]) => {
+      onScreen = e.isIntersecting;
+      run();
+    });
+    seen.observe(canvas);
+    const onMotion = () => {
+      time = STILL;
+      draw();
+      run();
+    };
+    reduce.addEventListener("change", onMotion);
+    document.addEventListener("visibilitychange", run);
+    const lost = (e: Event) => {
+      e.preventDefault();
+      program = null;
+      run();
+    };
+    const restored = () => {
+      setup();
+      size();
+      draw();
+      run();
+    };
+    canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextrestored", restored);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      resize.disconnect();
+      seen.disconnect();
+      reduce.removeEventListener("change", onMotion);
+      document.removeEventListener("visibilitychange", run);
+      canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", restored);
+      // Only the program goes: losing the context here would hand a dead
+      // one to the next mount of the same canvas.
+      if (program) gl.deleteProgram(program);
+    };
+  }, [gain]);
+
+  return <canvas ref={ref} aria-hidden className={`pointer-events-none block size-full ${className}`} />;
+}
