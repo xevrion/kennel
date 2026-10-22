@@ -4,11 +4,11 @@ import { Reveal } from "@/components/ui/rise";
 import { SectionHead } from "@/components/ui/section-head";
 import { SECTIONS } from "@/lib/sections";
 
-// 04 Restarts (DESIGN.md): copy on the left, the plug on the right.
+// 04 Restarts (DESIGN.md): the copy, then the plug under it.
 export function Restart() {
   return (
     <Section {...SECTIONS.restart} className="pb-[clamp(5rem,9vw,8.5rem)]">
-      <Wrap className="grid grid-cols-1 items-center gap-14 pt-[clamp(2.5rem,5vw,4.5rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-16">
+      <Wrap className="flex flex-col items-center gap-14 pt-[clamp(2.5rem,5vw,4.5rem)]">
         <SectionHead
           title={["Pull the plug.", "Lose nothing."]}
           lede={
@@ -18,7 +18,7 @@ export function Restart() {
             </>
           }
         />
-        <Reveal className="min-w-0">
+        <Reveal className="w-full max-w-[720px] min-w-0">
           <PlugDemo />
         </Reveal>
       </Wrap>

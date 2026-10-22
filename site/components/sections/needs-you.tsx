@@ -5,11 +5,11 @@ import { Reveal } from "@/components/ui/rise";
 import { SectionHead } from "@/components/ui/section-head";
 import { SECTIONS } from "@/lib/sections";
 
-// 06 Needs you (DESIGN.md): copy on the left, the notifications on the right.
+// 06 Needs you (DESIGN.md): the copy, then the notifications under it.
 export function NeedsYou() {
   return (
     <Section {...SECTIONS.needs} className="pb-[clamp(5rem,9vw,8.5rem)]">
-      <Wrap className="grid grid-cols-1 items-center gap-14 pt-[clamp(2.5rem,5vw,4.5rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-16">
+      <Wrap className="flex flex-col items-center gap-14 pt-[clamp(2.5rem,5vw,4.5rem)]">
         <SectionHead
           title={["Know which one", "needs you."]}
           lede={
@@ -19,7 +19,7 @@ export function NeedsYou() {
             </>
           }
         />
-        <Reveal className="min-w-0">
+        <Reveal className="w-full max-w-[880px] min-w-0">
           <ToastStack />
         </Reveal>
       </Wrap>

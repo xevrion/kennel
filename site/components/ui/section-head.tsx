@@ -1,7 +1,7 @@
 import { RiseLines } from "./rise";
 
-// A section's heading: Funnel Display lines that rise in once, and a lede
-// that opens with its point in chalk (a <b>) and goes on in ash.
+// A section's heading, centred: lines that rise in once, and a one-line
+// lede under them.
 //
 //   <SectionHead
 //     title={["Pull the plug.", "Lose nothing."]}
@@ -20,9 +20,9 @@ export function SectionHead({
   ledeClassName?: string;
 }) {
   return (
-    <div className={className}>
+    <div className={`flex flex-col items-center text-center ${className}`}>
       <RiseLines as="h2" lines={title} className="t-h2 text-chalk" />
-      {lede && <div className={`t-lede mt-6 max-w-[44ch] space-y-4 ${ledeClassName}`}>{lede}</div>}
+      {lede && <div className={`t-lede mt-6 max-w-[44ch] ${ledeClassName}`}>{lede}</div>}
     </div>
   );
 }

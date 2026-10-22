@@ -2,8 +2,7 @@ import { Section, Wrap } from "@/components/ui/frame";
 import { SectionHead } from "@/components/ui/section-head";
 import { REPO, SECTIONS } from "@/lib/sections";
 
-// 10 Questions: the heading stays put on wide screens while the list
-// scrolls. Each answer opens with the height animation from globals.css
+// 10 Questions: the heading centred over the list. Each answer opens with the height animation from globals.css
 // (::details-content) and fades in under it; the plus turns into a cross.
 // The answers are plain words, so the page's FAQ structured data
 // (app/structured-data.tsx) reads them as they are.
@@ -45,8 +44,8 @@ export const FAQ: { q: string; a: string }[] = [
 export function Faq() {
   return (
     <Section {...SECTIONS.faq} className="pb-[clamp(5rem,9vw,8.5rem)]">
-      <Wrap className="grid grid-cols-1 gap-10 pt-[clamp(2.5rem,5vw,4.5rem)] lg:grid-cols-[1fr_1.5fr] lg:gap-12">
-        <div className="lg:sticky lg:top-28 lg:self-start">
+      <Wrap className="flex flex-col items-center gap-10 pt-[clamp(2.5rem,5vw,4.5rem)]">
+        <div className="text-center">
           <SectionHead title={["Fair questions."]} />
           <p className="t-small mt-5 text-smoke">
             Something else?{" "}
@@ -59,7 +58,7 @@ export function Faq() {
             .
           </p>
         </div>
-        <div className="border-b border-rule">
+        <div className="w-full max-w-[720px] border-b border-rule">
           {FAQ.map((f) => (
             <details key={f.q} className="group border-t border-rule">
               {/* The row lights a little under the pointer and a touch more

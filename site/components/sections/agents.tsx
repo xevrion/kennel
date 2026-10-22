@@ -54,7 +54,7 @@ export function Agents() {
   return (
     <Section {...SECTIONS.agents} className="pb-[clamp(3rem,6vw,4.5rem)]">
       <Wrap className="pt-3">
-        <p className="t-body max-w-[58ch]">
+        <p className="t-body text-center">
           <b>Each tab runs the real CLI, exactly as it ships.</b>
         </p>
       </Wrap>
