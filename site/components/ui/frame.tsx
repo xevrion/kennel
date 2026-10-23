@@ -30,15 +30,18 @@ export function Rails() {
 // evenly spaced at any length.
 export function Dashes({
   vertical = false,
+  color = "text-rule",
   className = "",
   style,
 }: {
   vertical?: boolean;
+  /** The dashes' color class; "" takes the parent's. */
+  color?: string;
   className?: string;
   style?: React.CSSProperties;
 }) {
   return (
-    <svg aria-hidden className={`pointer-events-none block text-rule ${vertical ? "h-full w-px" : "h-px w-full"} ${className}`} style={style}>
+    <svg aria-hidden className={`pointer-events-none block ${color} ${vertical ? "h-full w-px" : "h-px w-full"} ${className}`} style={style}>
       <line
         x1={vertical ? "0.5" : "0"}
         y1={vertical ? "0" : "0.5"}
