@@ -8,11 +8,11 @@ import { RiseLines } from "@/components/ui/rise";
 import { PorchDot } from "@/components/ui/wordmark";
 import { REPO, SECTIONS } from "@/lib/sections";
 
-// 09 Install: the one section waiting on you, so the one with the
-// porchlight mark, and the page's last porch dot.
+// 09 Install: the one section waiting on you, with the page's last porch
+// dot.
 export function Install() {
   return (
-    <Section {...SECTIONS.install} waiting className="pb-[clamp(5rem,9vw,8.5rem)]">
+    <Section {...SECTIONS.install} className="pb-[clamp(5rem,9vw,8.5rem)]">
       <Wrap className="pt-[clamp(3rem,6vw,5.5rem)]">
         <div className="mx-auto max-w-[760px] text-center">
           <RiseLines

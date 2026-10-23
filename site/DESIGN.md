@@ -36,8 +36,9 @@ stops.
 | Component | Use |
 | --- | --- |
 | `Wrap` | the content column: max 1232 px, 20 px side gutter on phones, 32 px from `sm` |
-| `Rails` | the two page rails (already in `page.tsx`) |
-| `Section` | a section: full-width rule, lit marks on the rails, the tab label (`index name ... keys`). Spread `{...SECTIONS.x}` into it. `waiting` gives it the porchlight mark (install only). |
+| `Rails` | the two dashed page rails (already in `page.tsx`) |
+| `Dashes` | a dashed hairline (`vertical` for upright), the rails' and rules' 10/6 dash |
+| `Section` | a section: a full-width dashed rule, and its name for screen readers. Spread `{...SECTIONS.x}` into it. |
 | `LitMark` | hollow ring that lights into a lamplight dot |
 | `SectionHead` | rising H2 lines + lede (`<b>` opens the lede in chalk) |
 | `RiseLines`, `Reveal` | the two entrances (see Motion). Elements inside `lines` need a `key`. |

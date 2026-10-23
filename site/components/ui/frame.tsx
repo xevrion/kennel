@@ -1,14 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { getActiveSection, setActiveSection, useActiveSection } from "@/lib/active-section";
+import { getActiveSection, setActiveSection } from "@/lib/active-section";
 
-// The page frame (DESIGN.md, "Frame"): two hairline rails run the length of
+// The page frame (DESIGN.md, "Frame"): two dashed rails run the length of
 // the page at the edges of the content column, and every section opens with
-// a full-width rule. Where a rule crosses a rail sits a small mark: a hollow
-// ring (asleep) that lights up while that section is the one you're reading.
-// Under the rule, the section is labelled the way the app labels a tab:
-// mark, number, name, and its key on the right.
+// a full-width dashed rule.
 
 export const RAIL = "max(10px, calc(50% - 616px))";
 
@@ -23,18 +20,33 @@ export function Rails() {
       className="pointer-events-none absolute inset-0 -z-[1]"
       style={{ maskImage: "linear-gradient(to bottom, transparent 0, black 240px)" }}
     >
-      <DashedRail style={{ left: RAIL }} />
-      <DashedRail style={{ right: RAIL }} />
+      <Dashes vertical className="absolute inset-y-0" style={{ left: RAIL }} />
+      <Dashes vertical className="absolute inset-y-0" style={{ right: RAIL }} />
     </div>
   );
 }
 
-// A rail drawn as long dashes, so the dashes stay crisp and evenly spaced
-// at any page height.
-function DashedRail({ style }: { style: React.CSSProperties }) {
+// A hairline drawn as long dashes in SVG, so the dashes stay crisp and
+// evenly spaced at any length.
+export function Dashes({
+  vertical = false,
+  className = "",
+  style,
+}: {
+  vertical?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
   return (
-    <svg className="absolute inset-y-0 h-full w-px text-rule" style={style}>
-      <line x1="0.5" y1="0" x2="0.5" y2="100%" stroke="currentColor" strokeDasharray="10 6" />
+    <svg aria-hidden className={`pointer-events-none block text-rule ${vertical ? "h-full w-px" : "h-px w-full"} ${className}`} style={style}>
+      <line
+        x1={vertical ? "0.5" : "0"}
+        y1={vertical ? "0" : "0.5"}
+        x2={vertical ? "0.5" : "100%"}
+        y2={vertical ? "100%" : "0.5"}
+        stroke="currentColor"
+        strokeDasharray="10 6"
+      />
     </svg>
   );
 }
@@ -71,7 +83,6 @@ export function LitMark({ lit, waiting = false, size = 9 }: { lit: boolean; wait
 export function Section({
   id,
   name,
-  waiting = false,
   className = "",
   children,
 }: {
@@ -82,13 +93,10 @@ export function Section({
   name: string;
   /** The app key this section is about ("alt+g"), shown on the right of the label. */
   keys?: string;
-  /** Porchlight mark instead of a lamp: only the install section. */
-  waiting?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const active = useActiveSection() === id;
 
   useEffect(() => {
     const el = ref.current;
@@ -109,16 +117,7 @@ export function Section({
 
   return (
     <section ref={ref} id={id} aria-labelledby={`${id}-label`} className={`relative scroll-mt-16 ${className}`}>
-      {/* clip-x: on a phone the rail sits 10 px from the edge, and a
-          waiting mark's halo would widen the page. */}
-      <div aria-hidden className="relative h-px overflow-x-clip bg-rule">
-        <span className="absolute top-0 -translate-x-1/2 -translate-y-1/2" style={{ left: RAIL }}>
-          <LitMark lit={active} waiting={waiting} />
-        </span>
-        <span className="absolute top-0 translate-x-1/2 -translate-y-1/2" style={{ right: RAIL }}>
-          <LitMark lit={active} waiting={waiting} />
-        </span>
-      </div>
+      <Dashes />
       {/* The section's name, for screen readers only: no badge on the page. */}
       <p id={`${id}-label`} className="sr-only">
         {name}
