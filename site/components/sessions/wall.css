@@ -1,10 +1,7 @@
 /* The session wall (components/session-wall.tsx). Global, so every class
    is prefixed ks-. */
 
-/* The wall's top and bottom fade into night. */
-.ks-wall {
-  mask-image: linear-gradient(to bottom, transparent, black 64px, black calc(100% - 64px), transparent);
-}
+/* The wall: lanes between dashed lines, framed by the band's own. */
 
 /* ---------- a session on the wall ---------- */
 
@@ -14,7 +11,7 @@
   gap: 10px;
   height: 32px;
   padding: 0 10px;
-  border-radius: var(--radius-chip);
+  border-radius: 999px;
   font-family: var(--font-term);
   font-size: 14px;
   line-height: 1;
@@ -37,8 +34,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .ks-item[data-state="hit"]:not([data-hi="true"]):hover {
-    background-color: rgb(255 255 255 / 0.04);
-    box-shadow: inset 0 0 0 1px var(--rule);
+    background-color: color-mix(in oklab, var(--foreground) 5%, transparent);
   }
 }
 .ks-item[data-state="dim"] {
@@ -46,10 +42,7 @@
 }
 /* The one up and down have picked: a pane behind it, like a picker row. */
 .ks-item[data-hi="true"] {
-  background-color: var(--pane);
-  box-shadow:
-    inset 0 0 0 1px var(--rule-hi),
-    inset 0 1px 0 rgb(255 255 255 / 0.04);
+  background-color: color-mix(in oklab, var(--foreground) 9%, var(--background));
 }
 
 .ks-glyph {
@@ -105,9 +98,9 @@
   height: 240px;
   background: radial-gradient(
     closest-side,
-    rgb(12 12 13 / 0.94),
-    rgb(12 12 13 / 0.86) 62%,
-    rgb(12 12 13 / 0.4) 82%,
+    color-mix(in oklab, var(--background) 94%, transparent),
+    color-mix(in oklab, var(--background) 86%, transparent) 62%,
+    color-mix(in oklab, var(--background) 40%, transparent) 82%,
     transparent
   );
 }
@@ -117,27 +110,23 @@
   height: 52px;
   align-items: center;
   gap: 12px;
-  padding: 0 12px 0 16px;
-  border-radius: var(--radius-card);
-  background: var(--pane);
+  padding: 0 10px 0 20px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 7%, var(--background));
   cursor: text;
-  box-shadow:
-    0 0 0 1px var(--rule-hi),
-    inset 0 1px 0 rgb(255 255 255 / 0.05),
-    0 24px 60px -24px rgb(0 0 0 / 0.9),
-    0 8px 24px -12px rgb(0 0 0 / 0.6);
-  transition: box-shadow var(--dur-hover) ease;
+  transition: background-color var(--dur-hover) ease;
 }
 @media (hover: hover) and (pointer: fine) {
   .ks-field:hover {
-    box-shadow:
-      0 0 0 1px rgb(250 250 250 / 0.2),
-      inset 0 1px 0 rgb(255 255 255 / 0.05),
-      0 24px 60px -24px rgb(0 0 0 / 0.9),
-      0 8px 24px -12px rgb(0 0 0 / 0.6);
+    background: color-mix(in oklab, var(--foreground) 10%, var(--background));
   }
 }
 
+/* Typing in it always shows focus, so the ring is a hairline, not a bar. */
+.ks-field.field:has(:focus-visible) {
+  outline: 1px solid color-mix(in oklab, var(--foreground) 35%, transparent);
+  outline-offset: 3px;
+}
 .ks-icon {
   color: var(--smoke);
   transition: color var(--dur-hover) ease;
@@ -171,21 +160,16 @@
   transition-duration: 200ms, var(--dur-press), 200ms;
 }
 
-/* The phone's try-a-search chips: panes, lit while theirs is the search. */
+/* The phone's try-a-search chips: tonal pills, lit while theirs is the search. */
 .ks-try {
-  background: var(--pane);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 6%, var(--background));
   color: var(--ash);
-  box-shadow:
-    inset 0 0 0 1px var(--rule),
-    inset 0 1px 0 rgb(255 255 255 / 0.04);
   -webkit-tap-highlight-color: transparent;
 }
 .ks-try[data-on="true"] {
-  background: var(--pane-hi);
-  color: var(--chalk);
-  box-shadow:
-    inset 0 0 0 1px var(--rule-hi),
-    inset 0 1px 0 rgb(255 255 255 / 0.05);
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 
 /* The clear key is small; its hit area is not. */
@@ -199,12 +183,8 @@
 
 /* The row that says what opened: arrives in 220 ms, leaves in 140. */
 .ks-opened {
-  border-radius: var(--radius-control);
-  background: var(--graphite);
-  box-shadow:
-    0 0 0 1px var(--rule),
-    inset 0 1px 0 rgb(255 255 255 / 0.035),
-    0 12px 28px -16px rgb(0 0 0 / 0.7);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 7%, var(--background));
   transition:
     opacity var(--dur-wake) var(--ease-wake),
     transform var(--dur-wake) var(--ease-wake);

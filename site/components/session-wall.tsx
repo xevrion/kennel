@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { Chevron } from "@/components/ui/arrow";
+import { Dashes } from "@/components/ui/frame";
 import { Key, Keys } from "@/components/ui/keys";
 import { Live } from "@/components/ui/live";
 import { AgentGlyph, StatusMark } from "@/components/ui/marks";
@@ -11,7 +12,7 @@ import { deal, resumeCommand, SESSIONS, type WallSession } from "./sessions/data
 import "./sessions/wall.css";
 
 // The session wall (DESIGN.md, "02 Sessions"): every session on disk
-// drifting past in rows, and a field to search them. Typing stills the
+// drifting past in lanes split by dashed lines, and a field to search them. Typing stills the
 // wall; matches light up, get a lamplight underline and glide into view
 // clear of the field, the rest go dim. Up and down pick one, enter "opens"
 // it as kennel would.
@@ -107,26 +108,28 @@ function Rows({
         // The picked match pulls its own row; other rows show their nearest.
         const seek = hits.some((s) => s.i === pickId) ? [pickId!] : hits.map((s) => s.i);
         return (
-          <DriftRow
-            key={r}
-            held={held}
-            seek={seek}
-            avoid={avoid}
-            speed={SPEEDS[r % SPEEDS.length]}
-            reverse={r % 2 === 1}
-            gap={12}
-            fade={fade}
-          >
-            {row.map((s) => (
-              <Item
-                key={s.i}
-                s={s}
-                hi={s.i === pickId}
-                state={!q ? "rest" : s.hay.includes(q) ? "hit" : "dim"}
-                onOpen={onOpen}
-              />
-            ))}
-          </DriftRow>
+          <div key={r} className="relative py-2">
+            {r > 0 && <Dashes className="absolute inset-x-0 top-0" />}
+            <DriftRow
+              held={held}
+              seek={seek}
+              avoid={avoid}
+              speed={SPEEDS[r % SPEEDS.length]}
+              reverse={r % 2 === 1}
+              gap={12}
+              fade={fade}
+            >
+              {row.map((s) => (
+                <Item
+                  key={s.i}
+                  s={s}
+                  hi={s.i === pickId}
+                  state={!q ? "rest" : s.hay.includes(q) ? "hit" : "dim"}
+                  onOpen={onOpen}
+                />
+              ))}
+            </DriftRow>
+          </div>
         );
       })}
     </div>
@@ -377,7 +380,7 @@ export function SessionWall() {
         </div>
       </div>
 
-      <div aria-hidden className="ks-wall py-4 sm:py-8">
+      <div aria-hidden className="ks-wall">
         <Rows
           rows={desktop}
           q={q}
@@ -386,7 +389,7 @@ export function SessionWall() {
           avoid={avoid}
           fade={72}
           onOpen={tapOpen}
-          className="hidden space-y-3 sm:block"
+          className="hidden sm:block"
         />
         <Rows
           rows={phone}
@@ -396,7 +399,7 @@ export function SessionWall() {
           avoid={avoid}
           fade={40}
           onOpen={tapOpen}
-          className="space-y-3 sm:hidden"
+          className="sm:hidden"
         />
       </div>
     </div>
