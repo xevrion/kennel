@@ -1,13 +1,12 @@
 import { Fragment } from "react";
 import { Handoff } from "@/components/install/handoff";
+import { HeroCta } from "@/components/hero/cta";
 import "@/components/hero/hero.css";
 import { Silk } from "@/components/hero/silk";
 import { WindowDemo } from "@/components/window-demo";
-import { CopyCommand } from "@/components/ui/copy-command";
 import { Wrap } from "@/components/ui/frame";
 import { Reveal, RiseLines } from "@/components/ui/rise";
 import { PorchDot } from "@/components/ui/wordmark";
-import { INSTALL } from "@/lib/sections";
 
 // The hero: what kennel does, how to get it, and a live window of the app
 // you can use, centred over the "kennel" silk shader.
@@ -51,9 +50,8 @@ export function Hero() {
         <div className="kh-in mt-8 hidden w-full max-w-[520px] pointer-coarse:block" style={{ "--d": "460ms" } as React.CSSProperties}>
           <Handoff />
         </div>
-        <div className="kh-in mt-8 w-full max-w-[520px] pointer-coarse:hidden" style={{ "--d": "460ms" } as React.CSSProperties}>
-          <CopyCommand command={INSTALL} wrap label="copy the install command" className="text-left max-sm:text-[12px]" />
-          <p className="t-small mt-2.5 text-[13px] text-smoke">Linux. macOS and Windows in testing.</p>
+        <div className="kh-in mt-9 w-full pointer-coarse:hidden" style={{ "--d": "460ms" } as React.CSSProperties}>
+          <HeroCta />
         </div>
 
         <Reveal className="mt-14 w-full text-left" delay={200}>
