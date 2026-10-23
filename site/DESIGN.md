@@ -536,8 +536,9 @@ marked "may improve"; keep it true.
   (linux ready, macos and windows in testing) on the left; three link
   columns (on this page, project, legal) and the trademark line on the
   right.
-- Under it, "kennel" as wide as the rails, in outline, with the footer's
-  seeded light running inside the letters (a background-coloured layer
+- Under it, "kennel" as wide as the rails, filled with a faint floor and
+  the footer's seeded light running inside the letters (no outline: a
+  stroke traces the font's overlapping contours) (a background-coloured layer
   with the word in the foreground colour, multiplied in the dark and
   screened in the light, so outside the letters is exactly the page). It
   stands on the bottom edge with its feet cut.
