@@ -1,5 +1,5 @@
 import { DidBand } from "@/components/did/band";
-import { Section, Wrap } from "@/components/ui/frame";
+import { Section } from "@/components/ui/frame";
 import { SECTIONS } from "@/lib/sections";
 
 // 01 Take it back: the three things kennel is built around, in one band that
@@ -10,9 +10,7 @@ import { SECTIONS } from "@/lib/sections";
 export function Did() {
   return (
     <Section {...SECTIONS.did}>
-      <Wrap className="pt-9 sm:pt-11">
-        <DidBand />
-      </Wrap>
+      <DidBand />
     </Section>
   );
 }

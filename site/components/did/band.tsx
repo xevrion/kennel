@@ -3,7 +3,8 @@
 import { motion } from "motion/react";
 import { useState } from "react";
 import { AskScene, BrakeScene, SCENE_MS, UndoScene } from "@/components/did/scenes";
-import { Dashes } from "@/components/ui/frame";
+import { Dashes, Wrap } from "@/components/ui/frame";
+import { RAILS_WIDE } from "@/lib/rails";
 import { Keys } from "@/components/ui/keys";
 import { Reveal } from "@/components/ui/rise";
 import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
@@ -46,45 +47,46 @@ export function DidBand() {
   const next = () => setActive((a) => (a + 1) % THREE.length);
 
   return (
-    <div ref={ref}>
-      <Reveal>
-        <h2 className="t-h2 text-center text-chalk">
-          {THREE.map((f, i) => {
-            const lit = reduce || i === active;
-            return (
-              <span key={f.word}>
-                {i > 0 && " "}
-                <button
-                  type="button"
-                  onClick={() => setActive(i)}
-                  aria-pressed={!reduce && i === active}
-                  aria-label={`show ${f.title.toLowerCase()}`}
-                  className={`relative cursor-pointer tracking-[inherit] transition-colors duration-500 ease-(--ease-ui) ${
-                    lit ? "text-chalk" : "text-soot hover:text-smoke"
-                  }`}
-                >
-                  {f.word}
-                  {/* The turn's progress, under the word without its comma. */}
-                  {playing && i === active && (
-                    <span aria-hidden className="absolute inset-x-[0.04em] -bottom-[0.1em] h-[3px] overflow-hidden rounded-full bg-foreground/10">
-                      <motion.span
-                        key={active}
-                        className="block size-full origin-left rounded-full bg-chalk"
-                        initial={{ scaleX: 0 }}
-                        animate={{ scaleX: 1 }}
-                        transition={{ duration: SCENE_MS[i] / 1000, ease: "linear" }}
-                      />
-                    </span>
-                  )}
-                </button>
-              </span>
-            );
-          })}
-        </h2>
-      </Reveal>
+    <div ref={ref} className="pt-9 sm:pt-11">
+      <Wrap>
+        <Reveal>
+          <h2 className="t-h2 text-center text-chalk">
+            {THREE.map((f, i) => {
+              const lit = reduce || i === active;
+              return (
+                <span key={f.word}>
+                  {i > 0 && " "}
+                  <button
+                    type="button"
+                    onClick={() => setActive(i)}
+                    aria-pressed={!reduce && i === active}
+                    aria-label={`show ${f.title.toLowerCase()}`}
+                    className={`relative cursor-pointer tracking-[inherit] transition-colors duration-500 ease-(--ease-ui) ${
+                      lit ? "text-chalk" : "text-soot hover:text-smoke"
+                    }`}
+                  >
+                    {f.word}
+                    {/* The turn's progress, under the word without its comma. */}
+                    {playing && i === active && (
+                      <span aria-hidden className="absolute inset-x-[0.04em] -bottom-[0.1em] h-[3px] overflow-hidden rounded-full bg-foreground/10">
+                        <motion.span
+                          key={active}
+                          className="block size-full origin-left rounded-full bg-chalk"
+                          initial={{ scaleX: 0 }}
+                          animate={{ scaleX: 1 }}
+                          transition={{ duration: SCENE_MS[i] / 1000, ease: "linear" }}
+                        />
+                      </span>
+                    )}
+                  </button>
+                </span>
+              );
+            })}
+          </h2>
+        </Reveal>
+      </Wrap>
 
-      {/* The band reaches the rails: the Wrap's padding, taken back. */}
-      <div className="relative -mx-5 mt-9 sm:mt-11 sm:-mx-8">
+      <div className={`relative mt-9 sm:mt-11 ${RAILS_WIDE}`}>
         <Dashes />
         <ul className="grid grid-cols-1 lg:grid-cols-3">
           {THREE.map((f, i) => {

@@ -149,9 +149,38 @@ export function Plugged({ className = "" }: { className?: string }) {
             >
               {empty ? "any cli" : CLIS[i]}
             </text>
+            {/* Its mark, lying on the block's top, as kennel draws it. */}
+            <g
+              transform={onTop(cx - MARK / S / 2, 12 + 1.7 - MARK / S / 2, 2.4)}
+              className={empty ? "text-smoke" : "text-chalk"}
+              stroke="none"
+            >
+              <Mark name={empty ? "any" : CLIS[i]} />
+            </g>
           </g>
         );
       })}
     </Iso>
+  );
+}
+
+// A CLI's mark, MARK px square in the plane it is laid in: the glyphs the
+// app draws for claude, codex and the shells (ui/marks.tsx), a star for
+// gemini (the mark kennel gives its preset), and a plus for the open slot.
+// Drawn here as paths, since a nested <svg> would take the page's width.
+const MARK = 20;
+const S = 15;
+const MARKS: Record<string, string> = {
+  claude: "M7 1.5v11M2.24 4.25l9.52 5.5M2.24 9.75l9.52-5.5",
+  codex: "M7 1.75 12.25 7 7 12.25 1.75 7z",
+  gemini: "M7 1.6l1.6 3.4 3.7.5-2.7 2.6.7 3.7L7 10l-3.3 1.8.7-3.7-2.7-2.6 3.7-.5z",
+  bash: "M7 1.25v11.5M9.75 4.1C9.5 3.2 8.4 2.75 7 2.75c-1.6 0-2.75.75-2.75 2S5.4 6.5 7 7s2.75 1 2.75 2.25S8.6 11.25 7 11.25c-1.45 0-2.55-.5-2.8-1.4",
+  any: "M7 2.5v9M2.5 7h9",
+};
+function Mark({ name }: { name: string }) {
+  return (
+    <g transform={`scale(${MARK / 14})`} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round">
+      <path d={MARKS[name]} />
+    </g>
   );
 }

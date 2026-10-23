@@ -1,6 +1,6 @@
 import { Library } from "@/components/sessions/library";
 import { Band, BandHead, BandNote } from "@/components/ui/band";
-import { Section, Wrap } from "@/components/ui/frame";
+import { Section } from "@/components/ui/frame";
 import { SECTIONS } from "@/lib/sections";
 
 // 03 Sessions (DESIGN.md): every session on disk, one key away. One band
@@ -17,19 +17,17 @@ const NOTES = [
 export function Sessions() {
   return (
     <Section {...SECTIONS.sessions}>
-      <Wrap>
-        <Band
-          side={
-            <>
-              <BandHead title={["Every session", "you ever ran."]} lede="One key finds any of them, and opens it right where it left off." />
-              {NOTES.map((n) => (
-                <BandNote key={n.title} {...n} />
-              ))}
-            </>
-          }
-          art={<Library className="h-auto w-full max-w-[560px]" />}
-        />
-      </Wrap>
+      <Band
+        side={
+          <>
+            <BandHead title={["Every session", "you ever ran."]} lede="One key finds any of them, and opens it right where it left off." />
+            {NOTES.map((n) => (
+              <BandNote key={n.title} {...n} />
+            ))}
+          </>
+        }
+        art={<Library className="h-auto w-full max-w-[560px]" />}
+      />
     </Section>
   );
 }

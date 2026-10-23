@@ -1,3 +1,4 @@
+import { RAILS_WIDE } from "@/lib/rails";
 import { Dashes } from "./frame";
 import { Keys } from "./keys";
 import { Reveal } from "./rise";
@@ -9,8 +10,7 @@ import { Reveal } from "./rise";
 
 export function Band({ side, art }: { side: React.ReactNode; art: React.ReactNode }) {
   return (
-    // The Wrap's padding, taken back, so the band reaches the rails.
-    <div className="-mx-5 grid sm:-mx-8 lg:grid-cols-[360px_1fr]">
+    <div className={`${RAILS_WIDE} grid lg:grid-cols-[360px_1fr]`}>
       <div className="relative flex flex-col">
         <Dashes vertical className="absolute inset-y-0 right-0 max-lg:hidden" />
         {side}

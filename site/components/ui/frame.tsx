@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { getActiveSection, setActiveSection } from "@/lib/active-section";
+import { RAILS_WIDE } from "@/lib/rails";
 
 // The page frame (DESIGN.md, "Frame"): two dashed rails run the length of
 // the page at the edges of the content column, and every section opens with
@@ -27,11 +28,13 @@ export function Rails() {
 }
 
 // The gap between sections: a band of hairline stripes at 45 degrees
-// between two dashed lines. The stripes are fixed to the viewport, so every
+// between two dashed lines, as wide as the content. The stripes are fixed to the viewport, so every
 // band's stripes line up as you scroll.
 export function Stripes() {
   return (
-    <div aria-hidden>
+    // Rail to rail, like the content (RAIL: 10 px from the edge, or the
+    // 1232 px column's edge).
+    <div aria-hidden className={RAILS_WIDE}>
       <Dashes />
       <div
         className="h-8 sm:h-10"

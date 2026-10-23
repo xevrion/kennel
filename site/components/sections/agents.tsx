@@ -1,6 +1,6 @@
 import { Plugged } from "@/components/agents/plugged";
 import { Band, BandHead, BandNote } from "@/components/ui/band";
-import { Section, Wrap } from "@/components/ui/frame";
+import { Section } from "@/components/ui/frame";
 import { SECTIONS } from "@/lib/sections";
 
 // 02 Any agent CLI: one band between the section's rules: the heading and
@@ -19,19 +19,17 @@ const NOTES = [
 export function Agents() {
   return (
     <Section {...SECTIONS.agents}>
-      <Wrap>
-        <Band
-          side={
-            <>
-              <BandHead title={["Any agent CLI."]} lede="Each tab runs the real one, exactly as it ships." />
-              {NOTES.map((n) => (
-                <BandNote key={n.title} {...n} />
-              ))}
-            </>
-          }
-          art={<Plugged className="h-auto w-full max-w-[640px]" />}
-        />
-      </Wrap>
+      <Band
+        side={
+          <>
+            <BandHead title={["Any agent CLI."]} lede="Each tab runs the real one, exactly as it ships." />
+            {NOTES.map((n) => (
+              <BandNote key={n.title} {...n} />
+            ))}
+          </>
+        }
+        art={<Plugged className="h-auto w-full max-w-[640px]" />}
+      />
     </Section>
   );
 }
