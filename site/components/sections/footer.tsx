@@ -7,8 +7,8 @@ import { REPO } from "@/lib/sections";
 
 // The footer: one more band, rail to rail. The logo, what kennel is and
 // where it runs on the left; the links on the right. Under it, "kennel"
-// as large as the rails allow, drawn in outline, with the footer's own
-// light running inside its letters (screen-blended in the light, multiplied
+// as large as the rails allow, with the footer's own light running
+// inside its letters (screen-blended in the light, multiplied
 // in the dark, so outside them is exactly the page). It stands on the
 // page's bottom edge, its feet cut by it.
 
@@ -121,15 +121,15 @@ export function Footer() {
             <div className="absolute inset-0">
               <Glow seed="footer" span={2.6} />
             </div>
+            {/* A faint floor, so the letters still read where the light is
+                dark. */}
+            <div className="absolute inset-0 bg-foreground/[0.09]" />
             {/* White letters on the page's black, multiplied (or black on
-                white, screened) keep the light inside the letters only. */}
+                white, screened) keep the light inside the letters only. No
+                outline: a stroke would trace the font's overlapping
+                contours, seams where the n's arch meets its stem. */}
             <div
               className={`absolute inset-0 flex justify-center bg-background font-sans text-foreground mix-blend-screen dark:mix-blend-multiply ${WORD}`}
-            >
-              kennel
-            </div>
-            <div
-              className={`absolute inset-0 flex justify-center font-sans text-transparent [-webkit-text-stroke:1px_color-mix(in_oklab,var(--foreground)_28%,transparent)] ${WORD}`}
             >
               kennel
             </div>
