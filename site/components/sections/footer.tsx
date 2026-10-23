@@ -37,8 +37,8 @@ export function Footer() {
             <Wordmark size={22} />
           </a>
           <p className="t-small mt-4 max-w-[52ch] text-smoke">
-            kennel is an independent project, not affiliated with Anthropic or OpenAI. Claude Code and Codex are their
-            trademarks.
+            kennel is an independent project, not affiliated with Anthropic, OpenAI or Google. Claude Code, Codex,
+            Gemini and their logos are their trademarks.
           </p>
         </div>
         <nav aria-label="links" className="md:pt-0.5">
