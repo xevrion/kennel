@@ -429,16 +429,14 @@ textarea:focus-visible {
 /* In the components layer, so a utility on the same element (a radius, a
    background) can still change one thing about it. */
 @layer components {
-  /* A window of the app sitting on the page: lit top edge, deep soft drop. */
+  /* A window of the app sitting on the page: a lit top edge. */
   .window {
     border-radius: var(--radius-window);
     background: var(--app-bg);
+    /* A hairline edge and no drop shadow: the window sits flat on the page. */
     box-shadow:
-      0 0 0 1px rgb(255 255 255 / 0.09),
-      inset 0 1px 0 rgb(255 255 255 / 0.06),
-      0 1px 1px rgb(0 0 0 / 0.4),
-      0 32px 80px -24px rgb(0 0 0 / 0.8),
-      0 12px 28px -16px rgb(0 0 0 / 0.5);
+      0 0 0 1px var(--rule),
+      inset 0 1px 0 rgb(255 255 255 / 0.06);
   }
   /* A panel of the page itself (cards, install box). */
   .panel {
