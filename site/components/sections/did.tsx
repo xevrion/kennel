@@ -34,9 +34,7 @@ export function Did() {
   return (
     <Section {...SECTIONS.did} className="pb-[clamp(3rem,6vw,5rem)]">
       <Wrap className="pt-[clamp(2.5rem,5vw,4.5rem)]">
-        <SectionHead
-          title={["Undo, ask,", "brake."]}
-        />
+        <SectionHead title={["Undo, ask, brake."]} />
         {/* The band reaches the rails: the Wrap's padding, taken back. */}
         <div className="relative -mx-5 mt-14 sm:-mx-8">
           <Dashes />
