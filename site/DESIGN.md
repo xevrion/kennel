@@ -269,8 +269,7 @@ marked "may improve"; keep it true.
 - Every section has a colour of its own: the hero's silk field, rolled
   from a random seed with the god-shaders kit and kept when its critic
   passed it. The seeds walk round the colour wheel down the page.
-- It pools behind the band's drawing (`Band glow`; install pools it
-  behind the doghouse itself), faded out well before the edges, and
+- It pools behind the band's drawing (`Band glow`), faded out well before the edges, and
   shows through the hatch lines of the section's stripes (screen-blended
   in the dark, multiplied in the light, so the grey hatch stays).
 - Cost: one shared WebGL context draws them into their own 2D canvases,
@@ -524,8 +523,15 @@ marked "may improve"; keep it true.
 - Beside it (`install/homecoming.tsx`): the kennel as a doghouse with its
   door open, and Claude, Codex, Gemini and a shell queued up the dashed
   path, hopping one slot nearer every 1.5 s until the front one goes in
-  (on screen only; still in line with reduced motion). Next to it on xl,
-  under it below, the install box (`install-tabs.tsx`): a terminal window in kennel's own colours, the systems as tabs in its title bar and copy at its right end; on linux the command types itself once, then three checked comments (SHA-256, your user and no sudo, packages on the releases page).
+  (on screen only; still in line with reduced motion), the band's light
+  pooled behind it.
+- Under the drawing (`Band foot`, `install-tabs.tsx`), no box: dashed
+  rows edge to edge like the numbers. The systems as three cells (lit
+  mark where ready, asleep ring in testing), the command on its own line
+  with a tonal copy pill, then three cells of what the installer
+  promises (SHA-256, your user and no sudo, packages on the releases
+  page). macOS and Windows say where they are instead; the panels share
+  one grid cell so switching never changes the height.
 
 ### 10 Questions (`sections/faq.tsx`)
 
