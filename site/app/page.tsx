@@ -1,4 +1,3 @@
-import { NightWall } from "@/components/background/night-wall";
 import { PageKeys } from "@/components/page-keys";
 import { SiteNav } from "@/components/site-nav";
 import { Agents } from "@/components/sections/agents";
@@ -13,7 +12,6 @@ import { Numbers } from "@/components/sections/numbers";
 import { Restart } from "@/components/sections/restart";
 import { Sessions } from "@/components/sections/sessions";
 import { Sleep } from "@/components/sections/sleep";
-import { Why } from "@/components/sections/why";
 import { Rails } from "@/components/ui/frame";
 
 // The page, in order (lib/sections.ts numbers them). DESIGN.md has the plan
@@ -21,7 +19,6 @@ import { Rails } from "@/components/ui/frame";
 export default function Home() {
   return (
     <>
-      <NightWall />
       <SiteNav />
       <main className="relative isolate">
         <Rails />
@@ -32,7 +29,6 @@ export default function Home() {
         <Restart />
         <Sleep />
         <NeedsYou />
-        <Why />
         <Details />
         <Numbers />
         <Install />

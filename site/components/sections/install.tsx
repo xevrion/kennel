@@ -1,46 +1,59 @@
-import { Fragment } from "react";
 import { Handoff } from "@/components/install/handoff";
+import { Homecoming } from "@/components/install/homecoming";
 import { InstallTabs } from "@/components/install/install-tabs";
-import { Arrow } from "@/components/ui/arrow";
-import { ButtonLink } from "@/components/ui/button";
-import { Section, Wrap } from "@/components/ui/frame";
-import { RiseLines } from "@/components/ui/rise";
-import { PorchDot } from "@/components/ui/wordmark";
+import { Band, BandHead, BandNote } from "@/components/ui/band";
+import { Section } from "@/components/ui/frame";
+import { Glow } from "@/components/ui/glow";
 import { REPO, SECTIONS } from "@/lib/sections";
 
-// 10 Install: the one section waiting on you, so the one with the
-// porchlight mark, and the page's last porch dot.
+// 09 Install: the band that waits on you. The doghouse with the agents
+// going in, and the install box under it.
 export function Install() {
   return (
-    <Section {...SECTIONS.install} waiting className="pb-[clamp(5rem,9vw,8.5rem)]">
-      <Wrap className="pt-[clamp(3rem,6vw,5.5rem)]">
-        <div className="mx-auto max-w-[760px] text-center">
-          <RiseLines
-            as="h2"
-            className="t-h2 text-chalk"
-            lines={[
-              <Fragment key="1">
-                Bring your agents home
-                <PorchDot delay={700} />
-              </Fragment>,
-            ]}
-          />
-          <p className="t-lede mx-auto mt-5 max-w-[46ch] text-balance">
-            Free and MIT licensed. You need claude or codex on your PATH for agent tabs.
-          </p>
-        </div>
-        {/* On a phone the first thing here is sending the link to a
-            computer; the install box under it says what that computer needs. */}
-        <Handoff className="mx-auto mt-10 max-w-[640px]" />
-        <div className="mt-12 pointer-coarse:mt-8">
-          <InstallTabs />
-        </div>
-        <div className="mt-8 flex justify-center">
-          <ButtonLink href={`${REPO}/blob/main/desktop/README.md`} trail={<Arrow dir="up-right" className="size-3.5" />}>
-            read the guide
-          </ButtonLink>
-        </div>
-      </Wrap>
+    <Section {...SECTIONS.install}>
+      <Band
+        side={
+          <>
+            <BandHead title={["Bring your", "agents home."]} lede="Free and MIT licensed. Needs claude or codex on your PATH." />
+            {/* On a phone the first thing here is sending the link to a
+                computer; the install box says what that computer needs. */}
+            <Handoff className="px-6 pb-6 sm:px-10" />
+            <BandNote
+              title="The guide"
+              text={
+                <>
+                  Every key and setting, in{" "}
+                  <a
+                    className="text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash"
+                    href={`${REPO}/blob/main/desktop/README.md`}
+                  >
+                    the README
+                  </a>
+                  .
+                </>
+              }
+            />
+          </>
+        }
+        art={
+          <div className="flex w-full flex-col items-center gap-6 xl:flex-row xl:gap-6">
+            {/* The section's light, pooled behind the kennel itself. */}
+            <div className="relative isolate w-full max-w-[340px] shrink-0 xl:w-[260px]">
+              <div
+                aria-hidden
+                className="absolute -inset-10 -z-10 opacity-60 dark:opacity-70"
+                style={{ maskImage: "radial-gradient(closest-side, black 35%, transparent)" }}
+              >
+                <Glow seed="install" liveIn="install" />
+              </div>
+              <Homecoming className="h-auto w-full select-none" />
+            </div>
+            <div className="w-full min-w-0">
+              <InstallTabs />
+            </div>
+          </div>
+        }
+      />
     </Section>
   );
 }

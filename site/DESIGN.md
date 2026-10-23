@@ -36,8 +36,9 @@ stops.
 | Component | Use |
 | --- | --- |
 | `Wrap` | the content column: max 1232 px, 20 px side gutter on phones, 32 px from `sm` |
-| `Rails` | the two page rails (already in `page.tsx`) |
-| `Section` | a section: full-width rule, lit marks on the rails, the tab label (`index name ... keys`). Spread `{...SECTIONS.x}` into it. `waiting` gives it the porchlight mark (install only). |
+| `Rails` | the two dashed page rails (already in `page.tsx`) |
+| `Dashes` | a dashed hairline (`vertical` for upright), the rails' and rules' 10/6 dash |
+| `Section` | a section: a full-width dashed rule, and its name for screen readers. Spread `{...SECTIONS.x}` into it. |
 | `LitMark` | hollow ring that lights into a lamplight dot |
 | `SectionHead` | rising H2 lines + lede (`<b>` opens the lede in chalk) |
 | `RiseLines`, `Reveal` | the two entrances (see Motion). Elements inside `lines` need a `key`. |
@@ -263,6 +264,27 @@ everything else is pane or quiet.
 Order and numbers live in `lib/sections.ts`. Copy below is final unless
 marked "may improve"; keep it true.
 
+### Section light (`components/ui/glow.tsx`, `lib/glows.ts`)
+
+- Every section has a colour of its own: the hero's silk field, rolled
+  from a random seed with the god-shaders kit and kept when its critic
+  passed it. The seeds walk round the colour wheel down the page.
+- It pools behind the band's drawing (`Band glow`; install pools it
+  behind the doghouse itself), faded out well before the edges, and
+  shows through the hatch lines of the section's stripes (screen-blended
+  in the dark, multiplied in the light, so the grey hatch stays).
+- Cost: one shared WebGL context draws them into their own 2D canvases,
+  at 0.4 resolution. Every glow is a still frame, drawn once, except the
+  one in the section being read (`liveIn`), which moves at 24 fps; the
+  stripes never move. Reduced motion holds every frame still.
+
+### Contrast
+
+- Every text passes 4.5:1 (3:1 at 24 px and up) in both themes, over the
+  glows too: smoke is oklch 0.5 light / 0.63 dark, ash (muted-foreground)
+  0.48 light. Dimmed things (an idle scene, a sleeping row) dim to 0.9
+  with grayscale, not to a third.
+
 ### Hero (`sections/hero.tsx`, package A)
 
 - **Layout (lg+)**: eyebrow, then the H1 over 3 lines across the left
@@ -409,32 +431,21 @@ marked "may improve"; keep it true.
   enter." / "Idle tabs can go to sleep on their own after 15 minutes, an
   hour or four. kennel never puts one to sleep while its agent works,
   waits on you or runs a build."
-- **Drawing** (rebuild of `night-demo.tsx`): **the kennel at night**, the
-  brand's house: a pitched roof (1.5 px, chalk 25%) and two walls standing
-  on the ground (1.5 px, chalk 14%) around a 4 x
-  4 grid of pane windows (4 : 3, radius 1/6 h), each a tab with its name
-  in `t-label` under it on hover/focus. Lit windows: lamplight fill 85%
-  with a soft lamplight bloom (box-shadow 0 0 24px lamp/25%); one waiting
-  window: porchlight ring-around-dot drawn in the pane, plus the drawing's
-  `porch-glow`; asleep: night fill with a soot outline. No amber-brown
-  fills: brightness is lamplight, amber only means waiting.
-  - Readout under the house in `t-data` 32 px: `3 awake` and memory in
-    MB that counts down (tabular). Memory numbers in the drawing are
-    illustrative per-tab figures; don't present a total as measured. A
-    smoke footnote under it says so: "example figures, not a measurement".
-  - "click a window" / "tap a window" (`Callout`) from above the eaves
-    to the top right window until the house is touched; on first view
-    that dark window flickers on and goes out (1.5 s, once).
-  - Porch button with keycaps `alt shift z`: "put idle tabs to sleep".
-    Idle windows go out one by one (70 ms stagger, 900 ms sleep curve),
-    the working and waiting ones stay lit (a smoke note says why:
-    "never while its agent works or waits on you"), and
-    `wall({ type: "sleep" })` darkens the page's wall too. Pressing it
-    again wakes them (wake curve, 40 ms stagger).
-  - Clicking a dark window wakes just that tab (220 ms) and shows
-    "resumed · same session" under it for 1.6 s.
-  - `alt+shift+z` on the page (page-keys) triggers the same thing via
-    the `kennel:sleep` window event the old demo listens for; keep it.
+- **Drawing** (`sleep/lights.tsx`, a band like the others): the kennel at
+  night as an isometric line drawing, a house on a slab under a moon with
+  sixteen windows on its gable front, one per tab. Lit: white, with a
+  soft glow in dark mode, and the tab's mark (prompt, spinner, the
+  waiting ring with a pulsing frame). Asleep: dark, with the window's
+  cross. A meter on the side wall counts the MB still in use; the status
+  row says `11 awake · 2,676 MB`, or the tab under the pointer. "example
+  figures, not a measurement" under the drawing.
+  - alt+shift+z (here and via `kennel:sleep` from page-keys) puts every
+    idle tab to sleep, one light after another (140 ms apart, 900 ms
+    sleep curve), a z drifting up from each; again wakes them (50 ms).
+    Working and waiting tabs stay lit.
+  - Clicking a window wakes or sleeps that tab; one working or waiting
+    says it stays up. Arrow keys move between windows.
+  - Plays by itself (out, then on again) while on screen until touched.
 - **Reduced motion**: lights crossfade, no stagger travel.
 
 ### 05 Needs you (`sections/needs-you.tsx`, package B)
@@ -444,25 +455,18 @@ marked "may improve"; keep it true.
   on every tab. No guessing from the screen, no hooks." / "`alt+u` jumps
   to the tab that has waited on you longest. A notification and the tray
   tell you when one needs you, and the inbox keeps what you missed."
-- **Drawing** (rebuild of `toast-stack.tsx`): a stack of kennel
-  notifications (graphite pane cards, radius 12, ring `--rule`: status
-  mark, tab name in Funnel Sans 500 14 px, one line of what the agent
-  said in ash, time in `t-label` smoke). New ones drop in from above
-  every 2.4 s while on screen (`@starting-style`, 420 ms ease-ui,
-  max 4 visible, the rest compress behind at scale 0.95/0.9 and 14 px
-  steps). Hover the stack: it fans out (y = i x 82 px, 300 ms ease-ui).
-  Next to it, a slim sidebar strip of 5 tab rows (`AppWindow` without a
-  header) whose marks match the cards.
-  - With a mouse, "hover me" (`Callout`) above the stack until it is first
-    fanned; on first view the folded cards part from 14 to 24 px and
-    close again (620 ms). Without a hover the stack is an open list.
-  - Porch button "jump to the one waiting longest" with keycaps `alt u`:
-    the oldest waiting card lifts and gets the porch ring halo, its row in
-    the strip lights (2 px porchlight bar grows from h-0 to 40% over
-    200 ms), and `wall({type:"wake", ...centerOf(row)})` sends a ring.
-  - An inbox count chip ("inbox 3") in the strip's footer.
-- **Reduced motion**: no drop-in travel, fades only; no fan-out movement,
-  a crossfade to the open layout.
+- **Drawing** (`needs/mailboxes.tsx`, a band): every tab a round-topped
+  mailbox on a post, in a row on a slab, its name on top and its mark on
+  the door (spinner, done dot, waiting ring). Waiting tabs have their
+  flag up (spring). While on screen, working tabs finish one at a time
+  (every 2.6 s, from a script of what each says).
+  - alt+u (here and via `kennel:needs` from page-keys) opens the one that
+    has waited longest, else the oldest finished: the door drops, a
+    letter rises over the box, the status row names it and its question
+    takes the hint's place; 2.6 s later it's answered and goes back to
+    work. Clicking a mailbox opens that one.
+  - Until touched it answers by itself when three need you.
+- **Reduced motion**: no travel; flags and doors jump, the letter fades.
 
 ### 06 Why kennel (`sections/why.tsx`, package C)
 
@@ -483,83 +487,62 @@ marked "may improve"; keep it true.
 - Phone: the two columns stack.
 - No competitor names, no "vs" table with other products.
 
-### 07 Small things (`sections/details.tsx`, package C)
+### 07 Small things (`sections/details.tsx`, `details/small-things.tsx`)
 
-- **Heading**: `The small things, / done for you.`
-- 8 tiles in a 4 x 2 grid from xl (2 x 4 from md to lg, where a quarter
-  of the column is too narrow for the crops; 1 column on phone). Each tile:
-  a 120 px tall crop of a tiny live UI built in HTML (inside a graphite
-  pane with the app's colors), then `t-title` 16 px and one `t-small`
-  line. The crops: a limits bar ("5h · 42% · resets 14:00", static); a
-  "continue" being typed at 02:00 (types once on view); a queued message
-  chip under a working row; a branch chip `main` and a worktree row; two
-  folders with different env badges ("work", "personal"); a panel tray
-  with kennel's icon and its real tray menu ("Close the window, not the
-  work"); a terminal line with `src/main.rs:42` underlined on
-  hover; a strip of 6 theme swatches (app themes, shown as small panes,
-  inside the crop only).
-- Keycaps (`alt l`, `alt a`) top-right of their tiles.
-- Hover a tile: its crop's ring goes `--rule-hi` and its one live bit
-  plays (150 ms). Nothing loops at rest.
-- Copy: the old MORE list, with "31 themes: Every one checked for
-  contrast, light and dark."
+- A 3 x 3 grid across the rails, dashed rules between cells: the heading
+  `The small things, / done for you.` and its lede in the first cell,
+  then the eight features (titles and texts as before), each with a small
+  isometric line drawing (`details/drawings.tsx`) beside its words
+  (stacked under xl; two columns on phones, heading across both).
+- Each drawing plays its one live bit once on first view (staggered) and
+  again on hover; at rest it shows the thing done. Keycaps `alt l` and
+  `alt a` sit top right of their cells.
 
-### 08 Numbers (`sections/numbers.tsx`, package C)
+### 08 Numbers (`sections/numbers.tsx`)
 
-- Four stats in a ruled row (2 x 2 on phone): `~1 s` "to the first
-  window", `160 MB` "for kennel and five tabs", `0` "hooks in your
-  agents", `~1 %` "of one core when idle" (the two "~1" never touch).
-  `t-data` at 44 → 76 px, unit at 0.36em smoke.
-- On first view the digits roll in like an odometer (each digit its own
-  column, translateY from 100% to its place, 600 ms wake, 60 ms stagger),
-  once. Reduced motion: fade.
-- Footnote: "Measured on one laptop with five shell tabs. How, and how to
-  check it yourself." linking to the README numbers section.
+- Four stats in dashed cells across the rails (2 x 2 on phones): `~1 s`
+  "to the first window", `160 MB` "for kennel and five tabs", `0` "hooks
+  in your agents", `~1 %` "of one core when idle" (the two "~1" never
+  touch). Each cell has a small isometric drawing over its number: the
+  window off its footprint, a memory stick, an agent's block with a
+  dashed hook that isn't there, a processor with one core barely lit.
+- The digits roll in once like an odometer. Footnote in its own dashed
+  row: "Measured on one laptop with five shell tabs. How, and how to
+  check it yourself."
 
-### 09 Install (`sections/install.tsx`, package C)
+### 09 Install (`sections/install.tsx`)
 
-- The only section with the porchlight mark (`waiting`), because this is
-  the one waiting on you.
-- **Heading** (centred): `Bring your agents home` + `PorchDot`. Lede:
-  "Free and MIT licensed. You need claude or codex on your PATH for agent
-  tabs."
-- **Install box** (rebuild of `install-tabs.tsx` + delete the old
-  `copy-command.tsx`): a `.panel` 640 px wide; a tab row "linux ·
-  macos · windows" with a 2 px porchlight underline that slides between
-  tabs (transform, 220 ms ease-ui); Linux shows `CopyCommand` with the
-  install line and "Builds .deb, .rpm and a tarball are on the releases
-  page" only if true (check `desktop/packaging` and the README; otherwise
-  leave it out). macOS and Windows show an asleep mark and "In testing.
-  Not released yet." plus a quiet link to follow progress on GitHub.
-- Under it: a pane `ButtonLink` "read the guide" with `Arrow up-right`
-  (not porch: the copy button's check is this screen's porchlight).
+- A band: `Bring your / agents home.`, the lede "Free and MIT licensed.
+  Needs claude or codex on your PATH.", `Handoff` under a finger, and a
+  note linking the README.
+- Beside it (`install/homecoming.tsx`): the kennel as a doghouse with its
+  door open, and Claude, Codex, Gemini and a shell queued up the dashed
+  path, hopping one slot nearer every 1.5 s until the front one goes in
+  (on screen only; still in line with reduced motion). Next to it on xl,
+  under it below, the install box (`install-tabs.tsx`, unchanged).
 
-### 10 Questions (`sections/faq.tsx`, package C)
+### 10 Questions (`sections/faq.tsx`)
 
-- **Heading**: `Fair questions.` (sticky on lg while the list scrolls).
-- `<details>` list (animates height via `::details-content`), plus icon
-  that turns into a cross (`rotate` 45°, 220 ms open, 160 ms close, 0.9
-  while pressed; a color change under reduced motion); summary 17 px
-  Funnel Sans 500 chalk with a faint fill on hover and press; answer
-  `t-small` 15 px, fading up 4 px 75 ms after the open.
-- Copy: the stub's five answers (the GPUI answer no longer names any
-  other product; keep it that way).
+- A band: `Fair questions.` and "Something else? Ask on GitHub." on the
+  left, the `<details>` list on the right between dashed rules (the rule
+  sits outside each details, which hides everything but its summary while
+  closed). Plus turns into a cross; the answer fades up 4 px.
 
-### Footer (`sections/footer.tsx`, package C)
+### Footer (`sections/footer.tsx`)
 
-- Top row: `Wordmark` 22 + trademark line ("kennel is an independent
-  project, not affiliated with Anthropic or OpenAI. Claude Code and Codex
-  are their trademarks."), links (GitHub, Guide, Changelog, Privacy, MIT
-  license) in `t-small`.
-- **Status line** like a tab list, true today: `linux · ready` with a lit
-  mark, `macos · in testing` and `windows · in testing` with asleep rings.
-- **The carved wordmark**: "kennel" built from panes, full width at the
-  bottom: each letter drawn on a pane grid (the wall's 12 x 9 panes at
-  2x), outlines in soot, a handful of panes lit in lamplight, and the
-  final porch dot as one porchlight pane. Hovering lights the panes under
-  the pointer (CSS or a tiny canvas, transform/opacity only; idle at
-  rest). It stands whole on the page's bottom edge (a half-hidden porch
-  dot read as a mistake).
+- One more band between the rails, which run on to the page's bottom:
+  logo, "Every coding agent you run, in one window. Free and MIT
+  licensed, with no account and no telemetry." and where kennel runs
+  (linux ready, macos and windows in testing) on the left; three link
+  columns (on this page, project, legal) and the trademark line on the
+  right.
+- Under it, "kennel" as wide as the rails, filled with a faint floor and
+  the footer's seeded light running inside the letters: a
+  background-coloured layer with the word in the foreground colour,
+  multiplied in the dark and screened in the light, so outside the
+  letters is exactly the page. No outline, since a stroke traces the
+  font's overlapping contours. It stands on the bottom edge with its feet
+  cut.
 
 ### Page keys (`components/page-keys.tsx`, package A)
 

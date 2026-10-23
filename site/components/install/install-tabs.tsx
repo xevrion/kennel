@@ -135,8 +135,7 @@ export function InstallTabs() {
                   className="gap-2.5! rounded-(--radius-control) bg-night pl-3.5! shadow-[inset_0_0_0_1px_var(--rule)] max-sm:text-[12px]"
                 />
                 <p className="t-small mt-4 max-w-[60ch] text-smoke">
-                  Downloads the newest release, checks its SHA-256 and installs it for your user, with an icon and a
-                  menu entry. No sudo. The .deb, .rpm and .tar.xz are on the{" "}
+                  Checked against its SHA-256, installed for your user, no sudo. Packages are on the{" "}
                   <a
                     className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"
                     href={`${REPO}/releases/latest`}

@@ -1,15 +1,14 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { getActiveSection, setActiveSection, useActiveSection } from "@/lib/active-section";
-import { Keys } from "./keys";
+import { getActiveSection, setActiveSection } from "@/lib/active-section";
+import { RAILS_WIDE } from "@/lib/rails";
+import { GLOWS } from "@/lib/glows";
+import { Glow } from "./glow";
 
-// The page frame (DESIGN.md, "Frame"): two hairline rails run the length of
+// The page frame (DESIGN.md, "Frame"): two dashed rails run the length of
 // the page at the edges of the content column, and every section opens with
-// a full-width rule. Where a rule crosses a rail sits a small mark: a hollow
-// ring (asleep) that lights up while that section is the one you're reading.
-// Under the rule, the section is labelled the way the app labels a tab:
-// mark, number, name, and its key on the right.
+// a full-width band of stripes between dashed lines.
 
 export const RAIL = "max(10px, calc(50% - 616px))";
 
@@ -24,9 +23,67 @@ export function Rails() {
       className="pointer-events-none absolute inset-0 -z-[1]"
       style={{ maskImage: "linear-gradient(to bottom, transparent 0, black 240px)" }}
     >
-      <div className="absolute inset-y-0 w-px bg-rule" style={{ left: RAIL }} />
-      <div className="absolute inset-y-0 w-px bg-rule" style={{ right: RAIL }} />
+      <Dashes vertical className="absolute inset-y-0" style={{ left: RAIL }} />
+      <Dashes vertical className="absolute inset-y-0" style={{ right: RAIL }} />
     </div>
+  );
+}
+
+// The gap between sections: a band of hairline stripes at 45 degrees
+// between two dashed lines, as wide as the content. The stripes are fixed to the viewport, so every
+// band's stripes line up as you scroll.
+const HATCH = (c: string) => `repeating-linear-gradient(315deg, ${c} 0, ${c} 1px, transparent 0, transparent 50%)`;
+
+export function Stripes({ seed }: { seed?: string }) {
+  return (
+    // Rail to rail, like the content (RAIL: 10 px from the edge, or the
+    // 1232 px column's edge).
+    <div aria-hidden className={RAILS_WIDE}>
+      <Dashes />
+      <div
+        className="relative h-8 sm:h-10"
+        style={{ backgroundImage: HATCH("color-mix(in oklab, var(--foreground) 11%, transparent)"), backgroundSize: "10px 10px" }}
+      >
+        {/* The section's light, held still, seen only through the hatch's lines. */}
+        {seed && GLOWS[seed] && (
+          <div
+            className="absolute inset-0 mix-blend-multiply dark:mix-blend-screen"
+            style={{ maskImage: HATCH("black"), maskSize: "10px 10px", WebkitMaskImage: HATCH("black"), WebkitMaskSize: "10px 10px" }}
+          >
+            <Glow seed={seed} span={3} still />
+          </div>
+        )}
+      </div>
+      <Dashes />
+    </div>
+  );
+}
+
+// A hairline drawn as long dashes in SVG, so the dashes stay crisp and
+// evenly spaced at any length.
+export function Dashes({
+  vertical = false,
+  color = "text-rule",
+  className = "",
+  style,
+}: {
+  vertical?: boolean;
+  /** The dashes' color class; "" takes the parent's. */
+  color?: string;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
+  return (
+    <svg aria-hidden className={`pointer-events-none block ${color} ${vertical ? "h-full w-px" : "h-px w-full"} ${className}`} style={style}>
+      <line
+        x1={vertical ? "0.5" : "0"}
+        y1={vertical ? "0" : "0.5"}
+        x2={vertical ? "0.5" : "100%"}
+        y2={vertical ? "100%" : "0.5"}
+        stroke="currentColor"
+        strokeDasharray="10 6"
+      />
+    </svg>
   );
 }
 
@@ -61,10 +118,7 @@ export function LitMark({ lit, waiting = false, size = 9 }: { lit: boolean; wait
 
 export function Section({
   id,
-  index,
   name,
-  keys,
-  waiting = false,
   className = "",
   children,
 }: {
@@ -75,13 +129,10 @@ export function Section({
   name: string;
   /** The app key this section is about ("alt+g"), shown on the right of the label. */
   keys?: string;
-  /** Porchlight mark instead of a lamp: only the install section. */
-  waiting?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const active = useActiveSection() === id;
 
   useEffect(() => {
     const el = ref.current;
@@ -102,28 +153,11 @@ export function Section({
 
   return (
     <section ref={ref} id={id} aria-labelledby={`${id}-label`} className={`relative scroll-mt-16 ${className}`}>
-      {/* clip-x: on a phone the rail sits 10 px from the edge, and a
-          waiting mark's halo would widen the page. */}
-      <div aria-hidden className="relative h-px overflow-x-clip bg-rule">
-        <span className="absolute top-0 -translate-x-1/2 -translate-y-1/2" style={{ left: RAIL }}>
-          <LitMark lit={active} waiting={waiting} />
-        </span>
-        <span className="absolute top-0 translate-x-1/2 -translate-y-1/2" style={{ right: RAIL }}>
-          <LitMark lit={active} waiting={waiting} />
-        </span>
-      </div>
-      <Wrap className="flex h-12 items-center gap-3">
-        <p id={`${id}-label`} className="t-label flex items-center gap-2.5">
-          <span className="text-smoke tabular-nums">{index}</span>
-          <span className={`transition-colors duration-(--dur-wake) ${active ? "text-chalk" : "text-ash"}`}>{name}</span>
-        </p>
-        {/* The section's key, for keyboards only: a touch screen has none. */}
-        {keys && (
-          <span className="ml-auto pointer-coarse:hidden">
-            <Keys keys={keys} />
-          </span>
-        )}
-      </Wrap>
+      <Stripes seed={id} />
+      {/* The section's name, for screen readers only: no badge on the page. */}
+      <p id={`${id}-label`} className="sr-only">
+        {name}
+      </p>
       {children}
     </section>
   );

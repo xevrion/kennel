@@ -1,36 +1,45 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-/* kennel's brand tokens. BRAND.md names and explains each one; DESIGN.md
-   says where it goes. The page is always "night": kennel is the light left
-   on in a dark house. Porchlight is the only saturated color and it always
-   means the same thing: this one is waiting on you. */
+@custom-variant dark (&:is(.dark *));
+
+/* shadcn's neutral theme, light and dark (next-themes puts `dark` on
+   <html>; the page opens dark): black or white ground, grays between, and
+   no other color. */
 :root {
-  --night: #0c0c0d;
-  --graphite: #141415;
-  --pane: #1c1c1e;
-  --pane-hi: #252528;
-  --rule: rgb(237 236 231 / 0.08);
-  --rule-hi: rgb(237 236 231 / 0.14);
-
-  --chalk: #edece7;
-  --ash: #a4a39d;
-  --smoke: #7f7e78;
-  --soot: #3a3a37;
-
-  --porch: #ffa21a;
-  --porch-hi: #ffb648;
-  --ember: #c26a00;
-  --lamp: #f6f1e4;
-  --pilot: #7ed9a0;
-  --flare: #ff6b5b;
-
-  /* The app's own surfaces (its "kennel" theme), for windows drawn on the
-     page. A mock may swap these for another app theme; the page never does. */
-  --app-bg: #16161a;
-  --app-side: #121215;
-  --app-fg: #ececef;
-  --app-muted: #a9a9b3;
-  --app-line: rgb(236 236 239 / 0.08);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.48 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.53 0.23 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
 
   /* Motion. Wake fast, sleep slow. */
   --ease-wake: cubic-bezier(0.22, 1, 0.36, 1);
@@ -42,6 +51,90 @@
   --dur-wake: 220ms;
   --dur-reveal: 700ms;
   --dur-sleep: 1600ms;
+}
+
+.dark {
+  --background: oklch(0 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.145 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.145 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.985 0 0);
+  --primary-foreground: oklch(0 0 0);
+  --secondary: oklch(0.205 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.205 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.145 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.985 0 0);
+  --sidebar-primary-foreground: oklch(0 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* The page's older token names, kept so every section and drawing still
+   resolves, now pointing at the neutral theme. What used to be amber
+   (porch) and warm white (lamp) is the type color; status shows by shape.
+   The windows of the app drawn on the page follow the theme too, as the
+   app's own light and dark themes do. */
+:root {
+  --night: var(--background);
+  --graphite: var(--card);
+  --pane: var(--muted);
+  --pane-hi: var(--accent);
+  --rule: var(--border);
+  --rule-hi: oklch(0 0 0 / 14%);
+
+  --chalk: var(--foreground);
+  --ash: var(--muted-foreground);
+  --smoke: oklch(0.5 0 0);
+  --soot: oklch(0.8 0 0);
+
+  --porch: var(--foreground);
+  --porch-hi: oklch(0 0 0);
+  --ember: oklch(0.439 0 0);
+  --lamp: var(--foreground);
+  --pilot: oklch(0.371 0 0);
+  --flare: var(--destructive);
+
+  --app-bg: oklch(0.985 0 0);
+  --app-side: oklch(0.96 0 0);
+  --app-fg: oklch(0.145 0 0);
+  --app-muted: oklch(0.46 0 0);
+  --app-line: oklch(0 0 0 / 9%);
+  color-scheme: light;
+}
+
+.dark {
+  --rule-hi: oklch(1 0 0 / 16%);
+  /* 4.5:1 or better on the page, the panes and the drawings' faces. */
+  --smoke: oklch(0.63 0 0);
+  --soot: oklch(0.32 0 0);
+  --porch-hi: oklch(1 0 0);
+  --ember: oklch(0.708 0 0);
+  --pilot: oklch(0.87 0 0);
+
+  --app-bg: oklch(0.145 0 0);
+  --app-side: oklch(0.115 0 0);
+  --app-fg: oklch(0.985 0 0);
+  --app-muted: oklch(0.708 0 0);
+  --app-line: oklch(1 0 0 / 10%);
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -67,10 +160,12 @@
   --color-app-muted: var(--app-muted);
   --color-app-line: var(--app-line);
 
-  --font-display: var(--font-funnel-display), var(--font-funnel-sans), ui-sans-serif, sans-serif;
-  --font-sans: var(--font-funnel-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-martian), ui-monospace, monospace;
-  --font-term: var(--font-jetbrains), ui-monospace, monospace;
+  /* Geist everywhere, Geist Mono for anything a machine would say. */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-display: var(--font-sans);
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-term: var(--font-mono);
 
   --ease-wake: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-ui: cubic-bezier(0.23, 1, 0.32, 1);
@@ -84,21 +179,53 @@
   --radius-control: 8px;
   --radius-card: 12px;
   --radius-window: 14px;
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
 }
 
 html {
-  background: var(--night);
-  color-scheme: dark;
   scroll-behavior: smooth;
   interpolate-size: allow-keywords;
 }
 
-/* The page color lives on html only. A body background would paint over the
-   night wall, which sits at z-index -10 in the root stacking context.  */
 body {
-  background: transparent;
-  color: var(--chalk);
-  font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
@@ -110,12 +237,21 @@ body {
 }
 
 ::selection {
-  background: var(--porch);
-  color: var(--night);
+  background: var(--foreground);
+  color: var(--background);
 }
 
 /* In the base layer, so `text-balance` and friends on an element still win. */
 @layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply bg-background font-sans;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
   h1,
   h2,
   h3 {
@@ -131,22 +267,22 @@ body {
 /* In the components layer, so a utility on the same element (a color, a
    size) changes that one property: `t-label text-smoke` is smoke. */
 @layer components {
-  /* Display: Funnel Display. Big, tight, weight 500; never bold. The
+  /* Display: Geist. Big, tight, weight 500; never bold. The
      headings scale with the width, and also stop at a share of the height,
      so a phone held sideways (844 x 390) doesn't fill its screen with the
      headline. On a desktop the height cap is far above the width size. */
   .t-hero {
     font-family: var(--font-display);
     font-weight: 500;
-    font-size: clamp(3rem, min(1.1rem + 6.6vw, 15svh), 7.25rem);
-    line-height: 0.92;
-    letter-spacing: -0.045em;
+    font-size: clamp(2.375rem, min(1.4rem + 3.4vw, 10svh), 4.25rem);
+    line-height: 1.02;
+    letter-spacing: -0.04em;
   }
   .t-h2 {
     font-family: var(--font-display);
     font-weight: 500;
-    font-size: clamp(2.25rem, min(1.2rem + 3.6vw, 10svh), 4.25rem);
-    line-height: 0.98;
+    font-size: clamp(1.875rem, min(1.2rem + 2vw, 8svh), 3rem);
+    line-height: 1.05;
     letter-spacing: -0.035em;
   }
   .t-h3 {
@@ -163,9 +299,9 @@ body {
     line-height: 1.3;
     letter-spacing: -0.012em;
   }
-  /* Text: Funnel Sans. */
+  /* Text: Geist. */
   .t-lede {
-    font-size: clamp(1.0625rem, 0.95rem + 0.4vw, 1.1875rem);
+    font-size: clamp(1rem, 0.94rem + 0.25vw, 1.0625rem);
     line-height: 1.55;
     letter-spacing: -0.006em;
     color: var(--ash);
@@ -185,10 +321,9 @@ body {
     line-height: 1.55;
     color: var(--ash);
   }
-  /* Mono: Martian Mono, a touch narrow. Labels are lowercase, like the app. */
+  /* Mono: Geist Mono. Labels are lowercase, like the app. */
   .t-label {
     font-family: var(--font-mono);
-    font-variation-settings: "wdth" 87.5;
     font-size: 11.5px;
     line-height: 1.4;
     letter-spacing: 0.01em;
@@ -196,7 +331,6 @@ body {
   }
   .t-data {
     font-family: var(--font-mono);
-    font-variation-settings: "wdth" 87.5;
     font-weight: 300;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.045em;
@@ -204,7 +338,6 @@ body {
   }
   .t-code {
     font-family: var(--font-mono);
-    font-variation-settings: "wdth" 87.5;
     font-size: 0.875em;
     letter-spacing: 0;
   }
@@ -275,39 +408,19 @@ textarea:focus-visible {
   }
 }
 
-/* A note pencilled beside a drawing ("drag me", components/ui/callout.tsx).
-   It is there from the start and goes, slowly, once you have touched the
-   drawing. */
-.callout {
-  opacity: 0;
-  translate: 0 2px;
-  transition:
-    opacity 600ms var(--ease-sleep),
-    translate 600ms var(--ease-sleep);
-}
-.callout[data-shown="true"] {
-  opacity: 1;
-  translate: 0 0;
-  transition:
-    opacity var(--dur-wake) var(--ease-wake),
-    translate var(--dur-wake) var(--ease-wake);
-}
-
 /* ---------- surfaces ---------- */
 
 /* In the components layer, so a utility on the same element (a radius, a
    background) can still change one thing about it. */
 @layer components {
-  /* A window of the app sitting on the page: lit top edge, deep soft drop. */
+  /* A window of the app sitting on the page: a lit top edge. */
   .window {
     border-radius: var(--radius-window);
     background: var(--app-bg);
+    /* A hairline edge and no drop shadow: the window sits flat on the page. */
     box-shadow:
-      0 0 0 1px rgb(255 255 255 / 0.09),
-      inset 0 1px 0 rgb(255 255 255 / 0.06),
-      0 1px 1px rgb(0 0 0 / 0.4),
-      0 32px 80px -24px rgb(0 0 0 / 0.8),
-      0 12px 28px -16px rgb(0 0 0 / 0.5);
+      0 0 0 1px var(--rule),
+      inset 0 1px 0 rgb(255 255 255 / 0.06);
   }
   /* A panel of the page itself (cards, install box). */
   .panel {
@@ -319,7 +432,7 @@ textarea:focus-visible {
   }
 }
 
-/* Porchlight falling on the page under something that waits on you. Place
+/* A faint light on the page under something that waits on you. Place
    with --glow-x / --glow-y; it is light, not decoration, so keep it rare. */
 .porch-glow {
   position: absolute;
@@ -327,43 +440,10 @@ textarea:focus-visible {
   pointer-events: none;
   background: radial-gradient(
     ellipse 40% 36% at var(--glow-x, 50%) var(--glow-y, 40%),
-    rgb(255 162 26 / 0.075),
-    rgb(255 162 26 / 0.025) 55%,
+    rgb(255 255 255 / 0.035),
+    rgb(255 255 255 / 0.012) 55%,
     transparent 78%
   );
-}
-
-/* The night wall's sleeping panes show in the side gutters and only
-   faintly behind the text column (components/background/night-wall.tsx). */
-.night-wall-gutters {
-  mask-image: linear-gradient(
-    to right,
-    black calc(50% - 620px),
-    rgb(0 0 0 / 0.14) calc(50% - 470px),
-    rgb(0 0 0 / 0.14) calc(50% + 470px),
-    black calc(50% + 620px)
-  );
-}
-/* No gutters on a phone: the wall sits behind the text, so it stays faint
-   enough to read over. */
-@media (max-width: 899px) {
-  .night-wall-gutters {
-    mask-image: none;
-    opacity: 0.26;
-  }
-}
-
-/* The nav's path changes like a pane title: the new one fades up 3px. */
-.nav-path {
-  transition:
-    opacity var(--dur-wake) var(--ease-wake),
-    transform var(--dur-wake) var(--ease-wake);
-}
-@starting-style {
-  .nav-path {
-    opacity: 0;
-    transform: translateY(3px);
-  }
 }
 
 /* ---------- loops (all paused while off screen, see <Live>) ---------- */
@@ -506,10 +586,6 @@ details[open]::details-content {
   }
   .press:active {
     transform: none;
-  }
-  .callout,
-  .callout[data-shown="true"] {
-    translate: none;
   }
   /* An answer opens at its full height at once; its fade carries the
      change (sections/faq.tsx). */

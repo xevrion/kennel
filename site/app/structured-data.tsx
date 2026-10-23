@@ -45,7 +45,7 @@ const graph = {
       mainEntity: FAQ.map((f) => ({
         "@type": "Question",
         name: f.q,
-        acceptedAnswer: { "@type": "Answer", text: f.text ?? String(f.a) },
+        acceptedAnswer: { "@type": "Answer", text: f.a },
       })),
     },
   ],

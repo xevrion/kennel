@@ -1,33 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { Funnel_Display, Funnel_Sans, JetBrains_Mono, Martian_Mono } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import { DESCRIPTION, HEADLINE, NAME, SITE_URL, TITLE } from "@/lib/site";
+import { ThemeProvider } from "@/components/theme";
 import { StructuredData } from "./structured-data";
 import "./globals.css";
 
-// kennel's type (BRAND.md, "Type"): Funnel Display for headlines, Funnel
-// Sans for reading, Martian Mono for labels, keys and numbers, and
-// JetBrains Mono only inside drawings of the app, because the app's
-// terminal uses it.
-const display = Funnel_Display({
-  variable: "--font-funnel-display",
+// Geist for everything you read, Geist Mono for labels, keys, numbers and
+// the terminal inside drawings of the app.
+const sans = Geist({
+  variable: "--font-geist-sans",
   subsets: ["latin"],
 });
 
-const sans = Funnel_Sans({
-  variable: "--font-funnel-sans",
+const mono = Geist_Mono({
+  variable: "--font-geist-mono",
   subsets: ["latin"],
-});
-
-const mono = Martian_Mono({
-  variable: "--font-martian",
-  subsets: ["latin"],
-  axes: ["wdth"],
-});
-
-const term = JetBrains_Mono({
-  variable: "--font-jetbrains",
-  subsets: ["latin"],
-  preload: false,
 });
 
 // The address and words come from lib/site.ts; the preview image is
@@ -54,21 +41,22 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0c0c0d",
-  colorScheme: "dark",
+  themeColor: "#000000",
+  colorScheme: "dark light",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${display.variable} ${sans.variable} ${mono.variable} ${term.variable}`}
+      className={`${sans.variable} ${mono.variable}`}
+      suppressHydrationWarning
     >
       <body className="min-h-dvh overflow-x-clip">
         <noscript>
           <style>{`.reveal,.rise-line>span{opacity:1!important;transform:none!important}`}</style>
         </noscript>
-        {children}
+        <ThemeProvider>{children}</ThemeProvider>
         <StructuredData />
       </body>
     </html>

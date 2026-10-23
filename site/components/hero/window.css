@@ -27,7 +27,7 @@
   transition: opacity 900ms var(--ease-sleep);
 }
 .kw-row-body[data-asleep="true"] {
-  opacity: 0.6;
+  opacity: 0.9;
 }
 .kw-row-body[data-asleep="false"] {
   transition-duration: var(--dur-wake);
@@ -204,8 +204,8 @@
   pointer-events: none;
   background: radial-gradient(
     closest-side,
-    rgb(255 162 26 / 0.085),
-    rgb(255 162 26 / 0.03) 55%,
+    rgb(255 255 255 / 0.03),
+    rgb(255 255 255 / 0.01) 55%,
     transparent 100%
   );
   transition:
@@ -248,8 +248,8 @@
   position: absolute;
   inset: 0;
   border-radius: 999px;
-  border: 1.5px solid rgb(237 236 231 / 0.4);
-  background: rgb(237 236 231 / 0.08);
+  border: 1.5px solid rgb(250 250 250 / 0.4);
+  background: rgb(250 250 250 / 0.08);
   animation: kw-breathe 2.8s ease-in-out infinite;
 }
 @keyframes kw-breathe {
@@ -273,7 +273,7 @@
   position: absolute;
   inset: -6px;
   border-radius: 999px;
-  border: 1.5px solid rgb(237 236 231 / 0.5);
+  border: 1.5px solid rgb(250 250 250 / 0.5);
   opacity: 0;
   animation: kw-ripple 460ms var(--ease-wake) both;
 }

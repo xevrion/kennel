@@ -1,10 +1,11 @@
 import { Odometer } from "@/components/numbers/odometer";
-import { Section, Wrap } from "@/components/ui/frame";
+import { Dashes, Section } from "@/components/ui/frame";
+import { RAILS_WIDE } from "@/lib/rails";
 import { REPO, SECTIONS } from "@/lib/sections";
 
-// 09 Numbers: four measured facts in a ruled row (2 x 2 on phones). The
-// digits roll in once, like an odometer. Every number is from the README's
-// "Numbers" table, measured by scripts/bench.sh.
+// 08 Numbers: four measured facts in a row of dashed cells (2 x 2 on
+// phones). The digits roll in once, like an odometer. Every number is from
+// the README's "Numbers" table, measured by scripts/bench.sh.
 // The two "~1" sit first and last, so they never touch: not in the row of
 // four, and corner to corner in the 2 x 2.
 const NUMBERS = [
@@ -17,33 +18,36 @@ const NUMBERS = [
 
 export function Numbers() {
   return (
-    // A band, like 01: shorter than a full section, no heading.
-    <Section {...SECTIONS.numbers} className="pb-[clamp(3rem,6vw,4.5rem)]">
-      <Wrap>
-        <dl className="grid grid-cols-2 border-y border-rule lg:grid-cols-4">
+    <Section {...SECTIONS.numbers}>
+      <div className={RAILS_WIDE}>
+        <dl className="grid grid-cols-2 lg:grid-cols-4">
           {NUMBERS.map((n, i) => (
-            <div
-              key={n.label}
-              className={`flex flex-col-reverse justify-end pt-10 pb-9 sm:pt-14 sm:pb-12 ${i % 2 ? "border-l border-rule pl-5 sm:pl-10" : "pr-5"} ${i > 0 ? "lg:border-l lg:border-rule lg:pl-10" : ""} ${i > 1 ? "border-t border-rule lg:border-t-0" : ""}`}
-            >
-              <dt className="t-small mt-4 max-w-[28ch] text-smoke">{n.label}</dt>
-              <dd className="t-data text-[clamp(2.75rem,1.9rem+3.1vw,4.75rem)] text-chalk">
+            <div key={n.label} className="relative flex flex-col px-6 pt-8 pb-8 sm:px-10 sm:pt-10">
+              {i % 2 === 0 && <Dashes vertical className="absolute inset-y-0 right-0" />}
+              {i === 1 && <Dashes vertical className="absolute inset-y-0 right-0 max-lg:hidden" />}
+              {i > 1 && <Dashes className="absolute inset-x-0 top-0 lg:hidden" />}
+              {/* The label comes first for a dl, and shows last. */}
+              <dt className="t-small order-last mt-2 max-w-[28ch] text-smoke">{n.label}</dt>
+              <dd className="t-data text-[clamp(2.75rem,1.9rem+3.1vw,4.25rem)] text-chalk">
                 <Odometer value={n.value} unit={n.unit} delay={i * 80} />
               </dd>
             </div>
           ))}
         </dl>
-        <p className="t-small py-5 text-smoke">
-          Measured on one laptop with five shell tabs.{" "}
-          <a
-            className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"
-            href={`${REPO}/blob/main/desktop/README.md#numbers`}
-          >
-            How, and how to check it yourself
-          </a>
-          .
-        </p>
-      </Wrap>
+        <div className="relative px-6 py-4 sm:px-10">
+          <Dashes className="absolute inset-x-0 top-0" />
+          <p className="t-small text-smoke">
+            Measured on one laptop with five shell tabs.{" "}
+            <a
+              className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"
+              href={`${REPO}/blob/main/desktop/README.md#numbers`}
+            >
+              How, and how to check it yourself
+            </a>
+            .
+          </p>
+        </div>
+      </div>
     </Section>
   );
 }

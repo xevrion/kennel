@@ -1,10 +1,14 @@
 "use client";
 
 import { Folder, GitBranch } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useState } from "react";
+import { Band, BandHead } from "@/components/ui/band";
+import { Dashes } from "@/components/ui/frame";
 import { Keys } from "@/components/ui/keys";
 import { AgentGlyph } from "@/components/ui/marks";
-import { useSeen } from "@/lib/use-visible";
+import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
+import { Themes } from "./themes";
 import "./tiles.css";
 
 const s = {
@@ -26,10 +30,10 @@ const s = {
   trayHalo: "kt-tray-halo",
   path: "kt-path",
   pointer: "kt-pointer",
-  swatch: "kt-swatch",
 };
 
-// 07 Small things: eight tiles, each a crop of the app with one live bit.
+// 07 Small things: eight crops of the app, each with one live bit, shown
+// one at a time beside the list of them.
 // The crops are drawn in the app's own colors and terminal font (--app-*,
 // font-term), like every drawing of the app on the page. Nothing moves at
 // rest: hovering a tile plays its bit, and "continue" types once on view.
@@ -71,7 +75,7 @@ function Limits() {
           />
         ))}
       </div>
-      <p className="mt-2 text-app-muted/70">codex · week · 18%</p>
+      <p className="mt-2 text-app-muted">codex · week · 18%</p>
     </div>
   );
 }
@@ -179,7 +183,7 @@ function Accounts() {
       </p>
       {pop && (
         <div
-          className={`absolute top-[22px] right-1.5 z-10 rounded-[6px] bg-app-side px-2 py-1 text-[10.5px] text-app-fg shadow-[0_0_0_1px_rgb(236_236_239/0.14),0_8px_20px_-6px_rgb(0_0_0/0.7)] ${s.pop}`}
+          className={`absolute top-[22px] right-1.5 z-10 rounded-[6px] bg-app-side px-2 py-1 text-[10.5px] text-app-fg shadow-[0_0_0_1px_var(--app-line),0_8px_20px_-6px_rgb(0_0_0/0.35)] ${s.pop}`}
         >
           CLAUDE_CONFIG_DIR=~/.claude-work
         </div>
@@ -203,8 +207,8 @@ function Tray() {
     <div className="px-3">
       <div className="flex h-5 items-center justify-end gap-3 rounded-[6px] bg-app-side px-2.5 text-app-muted shadow-[inset_0_0_0_1px_var(--app-line)]">
         {/* Other apps' tray icons, as dim panes. */}
-        <span className="size-2.5 rounded-[3px] shadow-[inset_0_0_0_1.25px_rgb(236_236_239/0.18)]" />
-        <span className="size-2.5 rounded-full shadow-[inset_0_0_0_1.25px_rgb(236_236_239/0.18)]" />
+        <span className="size-2.5 rounded-[3px] shadow-[inset_0_0_0_1.25px_color-mix(in_oklab,var(--app-fg)_22%,transparent)]" />
+        <span className="size-2.5 rounded-full shadow-[inset_0_0_0_1.25px_color-mix(in_oklab,var(--app-fg)_22%,transparent)]" />
         {/* kennel's tray icon: its three panes, in one color like every
             tray icon, with the dot that means "one needs you". */}
         <span className="relative flex size-3.5 items-center justify-center text-app-fg">
@@ -220,7 +224,7 @@ function Tray() {
         <span className="tabular-nums">14:02</span>
       </div>
       <div
-        className={`${s.menu} mt-[5px] mr-1 ml-auto w-[158px] rounded-[7px] bg-app-side py-[3px] leading-[16px] text-app-fg shadow-[0_0_0_1px_rgb(236_236_239/0.12),0_8px_20px_-6px_rgb(0_0_0/0.7)]`}
+        className={`${s.menu} mt-[5px] mr-1 ml-auto w-[158px] rounded-[7px] bg-app-side py-[3px] leading-[16px] text-app-fg shadow-[0_0_0_1px_var(--app-line),0_8px_20px_-6px_rgb(0_0_0/0.35)]`}
       >
         <p className="px-2.5">show kennel</p>
         <p className="px-2.5 text-[10px] text-app-muted">waiting on you</p>
@@ -265,46 +269,16 @@ function Code() {
   );
 }
 
-// A few of the app's 33 themes, as tiny windows: sidebar, accent dot,
-// text lines. These colors stay inside the crop.
-const SWATCHES = [
-  { bg: "#16161a", side: "#121215", fg: "#ececef", accent: "#ffa21a" },
-  { bg: "#282828", side: "#1d2021", fg: "#ebdbb2", accent: "#fe8019" },
-  { bg: "#2e3440", side: "#3b4252", fg: "#d8dee9", accent: "#88c0d0" },
-  { bg: "#2d353b", side: "#232a2e", fg: "#d3c6aa", accent: "#a7c080" },
-  { bg: "#fdf6e3", side: "#eee8d5", fg: "#586e75", accent: "#268bd2" },
-  { bg: "#ffffff", side: "#f6f8fa", fg: "#1f2328", accent: "#0969da" },
-];
-
-function Themes() {
-  return (
-    <div className="grid grid-cols-3 gap-2 px-4" aria-hidden>
-      {SWATCHES.map((t, i) => (
-        <div
-          key={i}
-          className={`${s.swatch} flex h-[40px] overflow-hidden rounded-[5px] shadow-[0_0_0_1px_rgb(255_255_255/0.08),0_4px_10px_-4px_rgb(0_0_0/0.6)]`}
-          style={{ background: t.bg, "--i": i } as React.CSSProperties}
-        >
-          <span className="flex w-[34%] flex-col gap-[3px] px-[5px] pt-[6px]" style={{ background: t.side }}>
-            <span className="size-[5px] rounded-full" style={{ background: t.accent }} />
-            <span className="h-[2px] w-full rounded-full opacity-40" style={{ background: t.fg }} />
-            <span className="h-[2px] w-3/4 rounded-full opacity-25" style={{ background: t.fg }} />
-          </span>
-          <span className="flex flex-1 flex-col gap-[4px] px-[6px] pt-[7px]">
-            <span className="h-[2px] w-4/5 rounded-full opacity-70" style={{ background: t.fg }} />
-            <span className="h-[2px] w-3/5 rounded-full opacity-40" style={{ background: t.fg }} />
-            <span className="h-[2px] w-2/3 rounded-full opacity-40" style={{ background: t.fg }} />
-            <span className="h-[2px] w-1/3 rounded-full" style={{ background: t.accent }} />
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 // ---------- the grid ----------
 
-type Item = { title: string; text: React.ReactNode; keys?: string; crop: (run: number) => React.ReactNode };
+type Item = {
+  title: string;
+  text: React.ReactNode;
+  keys?: string;
+  crop: (run: number) => React.ReactNode;
+  /** A drawing of its own, shown large and without the app pane around it. */
+  bare?: boolean;
+};
 
 const ITEMS: Item[] = [
   { title: "Plan limits in view", text: "Your Claude and Codex limits, and when they reset.", keys: "alt+l", crop: () => <Limits /> },
@@ -339,59 +313,109 @@ const ITEMS: Item[] = [
     ),
     crop: () => <Code />,
   },
-  { title: "33 themes", text: "Every one checked for contrast, light and dark.", crop: () => <Themes /> },
+  { title: "33 themes", text: "Every one checked for contrast, light and dark.", crop: () => <Themes />, bare: true },
 ];
 
-// A screen you touch can't hover, so there each tile plays its bit once as
-// it comes into view instead (data-play), and then rests.
-const NO_HOVER = "(hover: none)";
-function subscribeHover(on: () => void) {
-  const mq = window.matchMedia(NO_HOVER);
-  mq.addEventListener("change", on);
-  return () => mq.removeEventListener("change", on);
-}
-const useNoHover = () =>
-  useSyncExternalStore(
-    subscribeHover,
-    () => window.matchMedia(NO_HOVER).matches,
-    () => false,
-  );
+// How long each one shows when they take turns.
+const TURN = 4200;
 
-function Tile({ item, index }: { item: Item; index: number }) {
-  // Only the "continue" crop needs to know: it types once on view, and
-  // again each time the pointer comes onto the tile.
-  const types = index === 1;
-  const [ref, seen] = useSeen<HTMLDivElement>("0px 0px -15% 0px");
-  const [hovers, setHovers] = useState(0);
-  const touch = useNoHover();
-  const run = types && seen ? 1 + hovers : 0;
-  return (
-    <div
-      ref={ref}
-      className={s.tile}
-      data-play={touch && seen ? "" : undefined}
-      onPointerEnter={types ? (e) => e.pointerType === "mouse" && seen && setHovers((n) => n + 1) : undefined}
-    >
-      <div className={s.crop} aria-hidden>
-        {item.crop(run)}
-      </div>
-      <h3 className="t-title mt-4 flex items-center gap-2 text-[16px] text-chalk">{item.title}</h3>
-      <p className="t-small mt-1 max-w-[40ch] text-ash">
-        {item.text}
-        {item.keys && <span className="sr-only"> Key: {item.keys}.</span>}
-      </p>
-    </div>
-  );
-}
-
+// The heading and the eight as a list on the left; the one picked, as a
+// large crop of the app, on the right. They take turns while the band is on
+// screen, a bar filling under the one showing; hovering a name shows it,
+// and once you click one they stop taking turns. Each crop plays its live
+// bit as it comes up ([data-play]).
 export function Tiles() {
+  const [ref, on] = useVisible<HTMLDivElement>();
+  const reduce = usePrefersReducedMotion();
+  const [active, setActive] = useState(0);
+  const [held, setHeld] = useState(false);
+  const [picked, setPicked] = useState(false);
+  const playing = on && !reduce && !held && !picked;
+
+  useEffect(() => {
+    if (!playing) return;
+    const t = setTimeout(() => setActive((a) => (a + 1) % ITEMS.length), TURN);
+    return () => clearTimeout(t);
+  }, [playing, active]);
+
+  const item = ITEMS[active];
   return (
-    // Four across only from xl: at 1024 a quarter of the column is too
-    // narrow for the crops' lines, which wrapped mid-phrase.
-    <div className="mt-14 grid grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-2 xl:grid-cols-4 xl:gap-y-12">
-      {ITEMS.map((item, i) => (
-        <Tile key={item.title} item={item} index={i} />
-      ))}
+    <div ref={ref} onPointerEnter={(e) => e.pointerType === "mouse" && setHeld(true)} onPointerLeave={() => setHeld(false)}>
+      <Band
+        glow="details"
+        side={
+          <>
+            <BandHead title={["The small things,", "done for you."]} lede="The chores between your prompts, handled." />
+            <ul className="pb-4">
+              {ITEMS.map((it, i) => {
+                const on = i === active;
+                return (
+                  <li key={it.title} className="relative">
+                    <Dashes className="absolute inset-x-0 top-0" />
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => {
+                        setActive(i);
+                        setPicked(true);
+                      }}
+                      onPointerEnter={(e) => e.pointerType === "mouse" && setActive(i)}
+                      className={`t-title relative flex w-full cursor-pointer items-center px-6 py-2.5 text-left text-[15px] transition-colors duration-200 sm:px-10 ${
+                        on ? "text-chalk" : "text-smoke hover:text-ash"
+                      }`}
+                    >
+                      {it.title}
+                      {/* The turn's progress, along the row's foot. */}
+                      {playing && on && (
+                        <span aria-hidden className="absolute inset-x-6 bottom-0 h-px overflow-hidden sm:inset-x-10">
+                          <motion.span
+                            key={active}
+                            className="block size-full origin-left bg-chalk"
+                            initial={{ scaleX: 0 }}
+                            animate={{ scaleX: 1 }}
+                            transition={{ duration: TURN / 1000, ease: "linear" }}
+                          />
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        }
+        art={
+          <div className="grid w-full max-w-[540px]">
+            <AnimatePresence initial={false} mode="popLayout">
+              <motion.div
+                key={active}
+                className="[grid-area:1/1]"
+                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(3px)" }}
+                animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6, filter: "blur(3px)" }}
+                transition={{ type: "spring", bounce: 0, duration: 0.35 }}
+              >
+                {/* Drawn at the app's size, shown half again as large. */}
+                {item.bare ? (
+                  <div className="flex h-[220px] justify-center sm:h-[330px]" aria-hidden>
+                    {item.crop(1)}
+                  </div>
+                ) : (
+                  <div className={s.tile} data-play={reduce ? undefined : ""}>
+                    <div className={`${s.crop} [zoom:1.1] sm:[zoom:1.5]`} aria-hidden>
+                      {item.crop(1)}
+                    </div>
+                  </div>
+                )}
+                <p className="t-small mt-5 min-h-[3lh] max-w-[46ch] text-chalk/85">
+                  {item.text}
+                  {item.keys && <span className="sr-only"> Key: {item.keys}.</span>}
+                </p>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        }
+      />
     </div>
   );
 }
