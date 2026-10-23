@@ -26,7 +26,7 @@ export function Band({ side, art, glow }: { side: React.ReactNode; art: React.Re
             className="absolute inset-0 -z-10 opacity-60 dark:opacity-70"
             style={{ maskImage: "radial-gradient(ellipse 60% 62% at 50% 50%, black 30%, transparent 100%)" }}
           >
-            <Glow seed={glow} />
+            <Glow seed={glow} liveIn={glow} />
           </div>
         )}
         {art}

@@ -3,6 +3,7 @@ import { Homecoming } from "@/components/install/homecoming";
 import { InstallTabs } from "@/components/install/install-tabs";
 import { Band, BandHead, BandNote } from "@/components/ui/band";
 import { Section } from "@/components/ui/frame";
+import { Glow } from "@/components/ui/glow";
 import { REPO, SECTIONS } from "@/lib/sections";
 
 // 09 Install: the band that waits on you. The doghouse with the agents
@@ -11,7 +12,6 @@ export function Install() {
   return (
     <Section {...SECTIONS.install}>
       <Band
-        glow="install"
         side={
           <>
             <BandHead title={["Bring your", "agents home."]} lede="Free and MIT licensed. Needs claude or codex on your PATH." />
@@ -37,7 +37,17 @@ export function Install() {
         }
         art={
           <div className="flex w-full flex-col items-center gap-6 xl:flex-row xl:gap-6">
-            <Homecoming className="h-auto w-full max-w-[340px] shrink-0 select-none xl:w-[240px]" />
+            {/* The section's light, pooled behind the kennel itself. */}
+            <div className="relative isolate w-full max-w-[340px] shrink-0 xl:w-[260px]">
+              <div
+                aria-hidden
+                className="absolute -inset-10 -z-10 opacity-60 dark:opacity-70"
+                style={{ maskImage: "radial-gradient(closest-side, black 35%, transparent)" }}
+              >
+                <Glow seed="install" liveIn="install" />
+              </div>
+              <Homecoming className="h-auto w-full select-none" />
+            </div>
             <div className="w-full min-w-0">
               <InstallTabs />
             </div>

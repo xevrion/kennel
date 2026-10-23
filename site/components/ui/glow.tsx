@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useActiveSection } from "@/lib/active-section";
 import { GLOWS } from "@/lib/glows";
 
 // A section's own light: the hero's silk field, in the colours of the seed
 // lib/glows.ts gives the section. Every <Glow> on the page shares one WebGL
 // context: each frame it draws the ones on screen, one after another, and
 // copies each into its own canvas, so ten of them cost one context and only
-// what you can see is drawn. In the dark it is light on black; in the light
+// what you can see is drawn. Most are still frames, drawn once; only the
+// section being read moves. In the dark it is light on black; in the light
 // it is ink on white; unlit pixels are exactly the page. Reduced motion
 // holds a still frame.
 
@@ -275,15 +277,30 @@ function schedule() {
 export function Glow({
   seed,
   span = 0,
-  still = false,
+  still: alwaysStill = false,
+  liveIn,
   className = "",
 }: {
   seed: string;
   span?: number;
+  /** Drawn once, never animated. */
   still?: boolean;
+  /** Animated only while this section is the one being read; a still frame otherwise. */
+  liveIn?: string;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const fieldRef = useRef<Field | null>(null);
+  const active = useActiveSection();
+  const still = alwaysStill || (liveIn !== undefined && active !== liveIn);
+
+  // Waking or settling only changes how it's drawn, not what it is.
+  useEffect(() => {
+    const f = fieldRef.current;
+    if (!f || f.still === still) return;
+    f.still = still;
+    schedule();
+  }, [still]);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -292,6 +309,7 @@ export function Glow({
     if (!canvas || !params || !ctx) return;
     if (!fields.size) setup();
     const field: Field = { canvas, ctx, p: new Float32Array(params), span, still, on: false, dirty: true };
+    fieldRef.current = field;
     fields.add(field);
     const seen = new IntersectionObserver(([e]) => {
       field.on = e.isIntersecting;
@@ -307,10 +325,13 @@ export function Glow({
       seen.disconnect();
       resize.disconnect();
       fields.delete(field);
+      fieldRef.current = null;
       if (!fields.size) teardown();
       else schedule();
     };
-  }, [seed, span, still]);
+    // `still` is followed by the effect above without remaking the field.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed, span]);
 
   return <canvas ref={ref} aria-hidden className={`pointer-events-none block size-full ${className}`} />;
 }

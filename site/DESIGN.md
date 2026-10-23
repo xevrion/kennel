@@ -266,17 +266,17 @@ marked "may improve"; keep it true.
 
 ### Section light (`components/ui/glow.tsx`, `lib/glows.ts`)
 
-- Four sections carry a colour of their own (any agent CLI, sleep, small
-  things, install), spaced down the page so colour comes back now and
-  then: the hero's silk field, rolled from a random seed with the
-  god-shaders kit and kept when its critic passed it.
-- It pools behind the band's drawing (`Band glow`), faded out well
-  before the cell's edges, and shows, held still, through the hatch lines
-  of that section's stripes (screen-blended in the dark, multiplied in
-  the light, so the grey hatch stays).
-- All glows share one WebGL context, drawing only the ones on screen
-  into their own 2D canvases, at 0.4 resolution and 24 fps; the stripes
-  are drawn once. Reduced motion holds a still frame.
+- Every section has a colour of its own: the hero's silk field, rolled
+  from a random seed with the god-shaders kit and kept when its critic
+  passed it. The seeds walk round the colour wheel down the page.
+- It pools behind the band's drawing (`Band glow`; install pools it
+  behind the doghouse itself), faded out well before the edges, and
+  shows through the hatch lines of the section's stripes (screen-blended
+  in the dark, multiplied in the light, so the grey hatch stays).
+- Cost: one shared WebGL context draws them into their own 2D canvases,
+  at 0.4 resolution. Every glow is a still frame, drawn once, except the
+  one in the section being read (`liveIn`), which moves at 24 fps; the
+  stripes never move. Reduced motion holds every frame still.
 
 ### Contrast
 

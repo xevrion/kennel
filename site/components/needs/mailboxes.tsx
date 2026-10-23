@@ -221,6 +221,7 @@ export function Mailboxes({ head }: { head: React.ReactNode }) {
 
   return (
     <Band
+      glow="needs"
       side={
         <>
           {head}

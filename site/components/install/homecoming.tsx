@@ -24,13 +24,13 @@ const EAVE = 0.5;
 const EAVE_Z = H - (EAVE * (RIDGE - H)) / (W / 2);
 const FASCIA = 0.35;
 const DOOR = { x0: 2.2, x1: 4.8, side: 1 };
-const PLATE = { x0: -1.4, x1: W + 1.6, y0: -1.2, y1: D + 9.4, h: 0.4 };
 
 // The queue: where each slot stands on the path, front first.
-const BLOCK = 1.6;
-const SLOT = 2.3;
-const slotY = (k: number) => D + 1 + k * SLOT;
-const SLOTS = 4;
+const BLOCK = 1.4;
+const SLOT = 2.7;
+const slotY = (k: number) => D + 1.5 + k * SLOT;
+const SLOTS = 3;
+const PLATE = { x0: -1.4, x1: W + 1.6, y0: -1.2, y1: D + 1.5 + 2 * SLOT + BLOCK + 1, h: 0.4 };
 const shift = (dy: number, dz = 0) => ({ x: -dy * 0.866 * S, y: dy * 0.5 * S - dz * S });
 
 // A round-topped outline in the front's plane, as (x, z) points.
@@ -64,7 +64,7 @@ export function Homecoming({ className = "" }: { className?: string }) {
   return (
     <Iso
       svgRef={ref}
-      viewBox="-212 -84 336 268"
+      viewBox="-222 -92 356 282"
       label="kennel's doghouse with its door open, and Claude, Codex, Gemini and a shell queued up the path, going in one by one."
       className={className}
     >
@@ -134,8 +134,8 @@ export function Homecoming({ className = "" }: { className?: string }) {
               transition={{ duration: 0.45, ease: "easeOut", opacity: { duration: 0.3 } }}
             >
               <Box from={[cx0, slotY(0), 0]} to={[cx0 + BLOCK, slotY(0) + BLOCK, BLOCK]} />
-              <g transform={onTop(xc - 17 / S / 2, slotY(0) + BLOCK / 2 - 17 / S / 2, BLOCK)} className="text-chalk">
-                <Mark name={name} size={17} />
+              <g transform={onTop(xc - 15 / S / 2, slotY(0) + BLOCK / 2 - 15 / S / 2, BLOCK)} className="text-chalk">
+                <Mark name={name} size={15} />
               </g>
             </motion.g>
           );

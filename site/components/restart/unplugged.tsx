@@ -232,6 +232,7 @@ export function Unplugged({ head }: { head: React.ReactNode }) {
 
   return (
     <Band
+      glow="restart"
       side={
         <>
           {head}
