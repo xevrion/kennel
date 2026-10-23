@@ -38,7 +38,7 @@ export function Install() {
         art={
           <div className="flex w-full flex-col items-center gap-6 xl:flex-row xl:gap-6">
             {/* The section's light, pooled behind the kennel itself. */}
-            <div className="relative isolate w-full max-w-[340px] shrink-0 xl:w-[260px]">
+            <div className="relative isolate w-full max-w-[340px] shrink-0 xl:w-[190px]">
               <div
                 aria-hidden
                 className="absolute -inset-10 -z-10 opacity-60 dark:opacity-70"
