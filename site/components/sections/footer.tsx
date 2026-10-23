@@ -76,7 +76,10 @@ export function Footer() {
             <ul aria-label="where kennel runs" className="t-label flex flex-col gap-1.5">
               {SYSTEMS.map((s) => (
                 <li key={s.name} className="flex h-6 items-center gap-2">
-                  {s.ready ? <LitMark lit size={8} /> : <StatusMark status="asleep" label={false} />}
+                  {/* One box for both marks, so the names after them line up. */}
+                  <span className="flex w-2.5 flex-none justify-center">
+                    {s.ready ? <LitMark lit size={8} /> : <StatusMark status="asleep" label={false} />}
+                  </span>
                   <span className={s.ready ? "text-chalk" : "text-ash"}>
                     {s.name} <span className="text-smoke">·</span> {s.state}
                   </span>

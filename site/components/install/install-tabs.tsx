@@ -102,7 +102,10 @@ export function InstallTabs() {
                 onClick={() => select(i)}
                 className={`press focus-inset t-label relative flex h-8 items-center gap-2 rounded-(--radius-control) px-3 pointer-coarse:h-11 ${on ? "text-chalk" : "text-smoke hover:text-ash"}`}
               >
-                {s.ready ? <LitMark lit size={8} /> : <StatusMark status="asleep" label={false} size="sm" />}
+                {/* One box for both marks, so the names after them line up. */}
+                <span className="flex w-2.5 flex-none justify-center">
+                  {s.ready ? <LitMark lit size={8} /> : <StatusMark status="asleep" label={false} size="sm" />}
+                </span>
                 {s.id}
               </button>
             );
