@@ -181,17 +181,20 @@ function Accounts() {
           <AgentGlyph agent={agent} className="size-3" />
         </span>
       </p>
+      {/* The folder's environment, on a line of its own under its tab. */}
       {pop && (
-        <div
-          className={`absolute top-[22px] right-1.5 z-10 rounded-[6px] bg-app-side px-2 py-1 text-[10.5px] text-app-fg shadow-[0_0_0_1px_var(--app-line),0_8px_20px_-6px_rgb(0_0_0/0.35)] ${s.pop}`}
-        >
-          CLAUDE_CONFIG_DIR=~/.claude-work
-        </div>
+        <p className="py-0.5 pr-2.5 pl-[46px]">
+          <span
+            className={`inline-block rounded-[4px] bg-app-side px-1.5 text-[10.5px] text-app-fg shadow-[inset_0_0_0_1px_var(--app-line)] ${s.pop}`}
+          >
+            CLAUDE_CONFIG_DIR=~/.claude-work
+          </span>
+        </p>
       )}
     </div>
   );
   return (
-    <div className="space-y-1.5 px-2">
+    <div className="space-y-1 px-2">
       {folder("acme", "work", "billing api", "claude", true)}
       {folder("side", "personal", "blog", "codex")}
     </div>
