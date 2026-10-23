@@ -84,7 +84,7 @@ export function DidBand() {
       </Reveal>
 
       {/* The band reaches the rails: the Wrap's padding, taken back. */}
-      <div className="relative -mx-5 mt-14 sm:-mx-8">
+      <div className="relative -mx-5 mt-9 sm:mt-11 sm:-mx-8">
         <Dashes />
         <ul className="grid grid-cols-1 lg:grid-cols-3">
           {THREE.map((f, i) => {
@@ -93,7 +93,7 @@ export function DidBand() {
               <li
                 key={f.title}
                 onClick={() => setActive(i)}
-                className={`relative flex flex-col px-6 pt-4 pb-8 sm:px-10 ${lit ? "" : "cursor-pointer"}`}
+                className={`relative flex flex-col px-6 pt-2 pb-7 sm:px-10 ${lit ? "" : "cursor-pointer"}`}
               >
                 {i > 0 && <Dashes className="absolute inset-x-0 top-0 lg:hidden" />}
                 {i > 0 && <Dashes vertical className="absolute inset-y-0 left-0 max-lg:hidden" />}
@@ -109,7 +109,6 @@ export function DidBand() {
             );
           })}
         </ul>
-        <Dashes />
       </div>
     </div>
   );

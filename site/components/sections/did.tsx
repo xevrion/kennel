@@ -9,8 +9,8 @@ import { SECTIONS } from "@/lib/sections";
 
 export function Did() {
   return (
-    <Section {...SECTIONS.did} className="pb-[clamp(3rem,6vw,5rem)]">
-      <Wrap className="pt-[clamp(2.5rem,5vw,4.5rem)]">
+    <Section {...SECTIONS.did}>
+      <Wrap className="pt-9 sm:pt-11">
         <DidBand />
       </Wrap>
     </Section>

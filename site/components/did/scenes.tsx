@@ -51,7 +51,7 @@ function useTyped(text: string, on: boolean, every = 38) {
 
 function Stage({ children }: { children: React.ReactNode }) {
   return (
-    <div aria-hidden className="relative flex h-[252px] flex-col pt-8 font-term text-[12px] leading-[1.7]">
+    <div aria-hidden className="relative flex h-[222px] flex-col pt-6 font-term text-[12px] leading-[1.7]">
       <MotionConfig transition={SPRING} reducedMotion="user">
         {children}
       </MotionConfig>
