@@ -1,47 +1,57 @@
 "use client";
 
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Keys } from "@/components/ui/keys";
 import { StatusMark } from "@/components/ui/marks";
-import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
 
-// The three scenes of "Undo, ask, brake": each plays its feature in a few
-// beats, round and round, only while on screen. With reduced motion each
-// stands still on the beat that says the most.
+// The three scenes of "Undo, ask, brake": each plays its feature once in a
+// few beats when the band (band.tsx) gives it the turn, then calls `onDone`.
+// Resting, or with reduced motion, each stands still on the beat that says
+// the most.
 
 const SPRING = { type: "spring", bounce: 0.25, duration: 0.5 } as const;
 
-// Steps through the beats, ms[i] each, while `on`.
-function useBeats(ms: readonly number[], on: boolean, still: number) {
-  const reduce = usePrefersReducedMotion();
+// Steps through the beats, ms[i] each, from the first, while `play`; after
+// the last it calls `onDone`. Not playing, it rests on `still`.
+function useBeats(ms: readonly number[], play: boolean, still: number, onDone: () => void) {
   const [beat, setBeat] = useState(0);
+  const [wasPlaying, setWasPlaying] = useState(play);
+  if (play !== wasPlaying) {
+    setWasPlaying(play);
+    if (play) setBeat(0);
+  }
+  const done = useRef(onDone);
   useEffect(() => {
-    if (!on || reduce) return;
-    const t = setTimeout(() => setBeat((b) => (b + 1) % ms.length), ms[beat]);
+    done.current = onDone;
+  });
+  useEffect(() => {
+    if (!play) return;
+    const t = setTimeout(() => (beat + 1 < ms.length ? setBeat(beat + 1) : done.current()), ms[beat]);
     return () => clearTimeout(t);
-  }, [beat, on, reduce, ms]);
-  return reduce ? still : beat;
+  }, [beat, play, ms]);
+  return play ? beat : still;
 }
+
+export type SceneProps = { play: boolean; onDone: () => void };
 
 // `text`, typed out a character every `every` ms while `on`.
 function useTyped(text: string, on: boolean, every = 38) {
-  const reduce = usePrefersReducedMotion();
   const [n, setN] = useState(0);
   useEffect(() => {
-    if (!on || reduce) return;
+    if (!on) return;
     const t = setInterval(() => setN((n) => Math.min(n + 1, text.length)), every);
     return () => {
       clearInterval(t);
       setN(0);
     };
-  }, [on, reduce, text, every]);
-  return reduce ? text : text.slice(0, n);
+  }, [on, text, every]);
+  return on ? text.slice(0, n) : text;
 }
 
-function Stage({ children, stageRef }: { children: React.ReactNode; stageRef: React.Ref<HTMLDivElement> }) {
+function Stage({ children }: { children: React.ReactNode }) {
   return (
-    <div ref={stageRef} aria-hidden className="relative flex h-[252px] flex-col pt-8 font-term text-[12px] leading-[1.7]">
+    <div aria-hidden className="relative flex h-[252px] flex-col pt-8 font-term text-[12px] leading-[1.7]">
       <MotionConfig transition={SPRING} reducedMotion="user">
         {children}
       </MotionConfig>
@@ -53,7 +63,7 @@ const SURFACE = "rounded-[10px] bg-foreground/[0.045]";
 
 // ---------- undo: an rm -rf, then the timeline brings src/ back ----------
 
-const UNDO_BEATS = [1300, 1500, 1900, 2600] as const;
+const UNDO_BEATS = [1300, 1500, 1900, 2400] as const;
 const FILES = [
   { name: "auth.rs", gone: true },
   { name: "upload.rs", gone: true },
@@ -61,12 +71,11 @@ const FILES = [
   { name: "main.rs", gone: false },
 ];
 
-export function UndoScene() {
-  const [ref, on] = useVisible<HTMLDivElement>();
-  const beat = useBeats(UNDO_BEATS, on, 3);
+export function UndoScene({ play, onDone }: SceneProps) {
+  const beat = useBeats(UNDO_BEATS, play, 3, onDone);
   const deleted = beat === 1 || beat === 2;
   return (
-    <Stage stageRef={ref}>
+    <Stage>
       <div className="mb-2.5 flex items-center gap-2 text-ash">
         <span className="text-smoke">claude</span>
         <span>Bash(rm -rf src/)</span>
@@ -158,12 +167,11 @@ const CODE = [
 ] as const;
 const QUESTION = "Why did you write src/upload.rs:42?";
 
-export function AskScene() {
-  const [ref, on] = useVisible<HTMLDivElement>();
-  const beat = useBeats(ASK_BEATS, on, 3);
-  const typed = useTyped(QUESTION, on && beat >= 2);
+export function AskScene({ play, onDone }: SceneProps) {
+  const beat = useBeats(ASK_BEATS, play, 3, onDone);
+  const typed = useTyped(QUESTION, play && beat >= 2);
   return (
-    <Stage stageRef={ref}>
+    <Stage>
       <div className={`${SURFACE} py-2`}>
         {CODE.map(([n, line]) => {
           const picked = n === 42 && beat >= 1;
@@ -214,19 +222,17 @@ export function AskScene() {
 
 // ---------- brake: a tab's share climbs to its brake, and stops ----------
 
-const BRAKE_BEATS = [2600, 900, 2400, 700] as const;
+const BRAKE_BEATS = [2600, 900, 2600] as const;
 // The bar is full at 25% of the window, so the 20% brake sits at 80%.
 const FULL = 25;
 const pct = (share: number) => `${(share / FULL) * 100}%`;
 
-export function BrakeScene() {
-  const [ref, on] = useVisible<HTMLDivElement>();
-  const beat = useBeats(BRAKE_BEATS, on, 2);
+export function BrakeScene({ play, onDone }: SceneProps) {
+  const beat = useBeats(BRAKE_BEATS, play, 2, onDone);
   const climbing = beat === 0;
-  const braked = beat === 1 || beat === 2;
-  const share = beat === 3 ? 6 : 20;
+  const braked = beat > 0;
   return (
-    <Stage stageRef={ref}>
+    <Stage>
       <div className="mb-2.5 flex justify-between text-smoke">
         <span>5-hour window</span>
         <span className="text-ash">42%</span>
@@ -237,9 +243,9 @@ export function BrakeScene() {
         <Row name="api-fix" status={beat === 2 ? "asleep" : "working"} note={braked ? "Braked" : null}>
           <motion.span
             className={`absolute inset-y-0 left-0 rounded-full transition-colors duration-500 ${braked ? "bg-ash/50" : "bg-chalk"}`}
-            initial={{ width: pct(6) }}
-            animate={{ width: pct(share) }}
-            transition={climbing ? { duration: 2.4, ease: [0.4, 0, 0.6, 1] } : { duration: 0.4 }}
+            initial={false}
+            animate={{ width: climbing ? [pct(6), pct(20)] : pct(20) }}
+            transition={climbing ? { type: "tween", duration: 2.4, ease: [0.4, 0, 0.6, 1] } : { duration: 0 }}
           />
           <span className="absolute -inset-y-1.5 w-px bg-flare" style={{ left: pct(20) }} />
         </Row>
@@ -315,3 +321,7 @@ function Row({
     </div>
   );
 }
+
+const sum = (ms: readonly number[]) => ms.reduce((a, b) => a + b, 0);
+// How long each scene plays, for the heading's progress bar.
+export const SCENE_MS = [sum(UNDO_BEATS), sum(ASK_BEATS), sum(BRAKE_BEATS)] as const;

@@ -1,0 +1,116 @@
+"use client";
+
+import { motion } from "motion/react";
+import { useState } from "react";
+import { AskScene, BrakeScene, SCENE_MS, UndoScene } from "@/components/did/scenes";
+import { Dashes } from "@/components/ui/frame";
+import { Keys } from "@/components/ui/keys";
+import { Reveal } from "@/components/ui/rise";
+import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
+
+// "Undo, ask, brake.": the heading's three words are the band's controls.
+// The scenes take turns, one at a time, while the band is on screen: the
+// word for the one playing is lit with a bar filling under it, and the other
+// two cells dim. A word or a cell, clicked, takes the turn. With reduced
+// motion nothing plays and nothing dims; every scene rests on its last beat.
+
+const THREE = [
+  {
+    word: "Undo,",
+    keys: "alt+shift+u",
+    title: "Undo what an agent did",
+    Scene: UndoScene,
+    text: "An rm -rf or a git reset --hard? Preview what changed and bring the files back.",
+  },
+  {
+    word: "ask,",
+    keys: "alt+shift+y",
+    title: "Ask who wrote a line",
+    Scene: AskScene,
+    text: "Point at a line and open the session that wrote it, with the question typed in.",
+  },
+  {
+    word: "brake.",
+    keys: null,
+    title: "Brake the tab eating your limit",
+    Scene: BrakeScene,
+    text: "See each tab's share of your usage, and stop it when it hits the cap you set.",
+  },
+] as const;
+
+export function DidBand() {
+  const [ref, on] = useVisible<HTMLDivElement>();
+  const reduce = usePrefersReducedMotion();
+  const [active, setActive] = useState(0);
+  const playing = on && !reduce;
+  const next = () => setActive((a) => (a + 1) % THREE.length);
+
+  return (
+    <div ref={ref}>
+      <Reveal>
+        <h2 className="t-h2 text-center text-chalk">
+          {THREE.map((f, i) => {
+            const lit = reduce || i === active;
+            return (
+              <span key={f.word}>
+                {i > 0 && " "}
+                <button
+                  type="button"
+                  onClick={() => setActive(i)}
+                  aria-pressed={!reduce && i === active}
+                  aria-label={`show ${f.title.toLowerCase()}`}
+                  className={`relative cursor-pointer tracking-[inherit] transition-colors duration-500 ease-(--ease-ui) ${
+                    lit ? "text-chalk" : "text-soot hover:text-smoke"
+                  }`}
+                >
+                  {f.word}
+                  {/* The turn's progress, under the word without its comma. */}
+                  {playing && i === active && (
+                    <span aria-hidden className="absolute inset-x-[0.04em] -bottom-[0.1em] h-[3px] overflow-hidden rounded-full bg-foreground/10">
+                      <motion.span
+                        key={active}
+                        className="block size-full origin-left rounded-full bg-chalk"
+                        initial={{ scaleX: 0 }}
+                        animate={{ scaleX: 1 }}
+                        transition={{ duration: SCENE_MS[i] / 1000, ease: "linear" }}
+                      />
+                    </span>
+                  )}
+                </button>
+              </span>
+            );
+          })}
+        </h2>
+      </Reveal>
+
+      {/* The band reaches the rails: the Wrap's padding, taken back. */}
+      <div className="relative -mx-5 mt-14 sm:-mx-8">
+        <Dashes />
+        <ul className="grid grid-cols-1 lg:grid-cols-3">
+          {THREE.map((f, i) => {
+            const lit = reduce || i === active;
+            return (
+              <li
+                key={f.title}
+                onClick={() => setActive(i)}
+                className={`relative flex flex-col px-6 pt-4 pb-8 sm:px-10 ${lit ? "" : "cursor-pointer"}`}
+              >
+                {i > 0 && <Dashes className="absolute inset-x-0 top-0 lg:hidden" />}
+                {i > 0 && <Dashes vertical className="absolute inset-y-0 left-0 max-lg:hidden" />}
+                <div className={`transition-[opacity,filter] duration-700 ease-(--ease-ui) ${lit ? "" : "opacity-35 grayscale"}`}>
+                  <f.Scene play={playing && i === active} onDone={next} />
+                </div>
+                <div className="mt-4 flex items-center justify-between gap-3">
+                  <h3 className={`t-title text-[17px] transition-colors duration-500 ${lit ? "text-chalk" : "text-ash"}`}>{f.title}</h3>
+                  {f.keys ? <Keys keys={f.keys} /> : <span className="t-small text-smoke">tab menu</span>}
+                </div>
+                <p className="t-small mt-2">{f.text}</p>
+              </li>
+            );
+          })}
+        </ul>
+        <Dashes />
+      </div>
+    </div>
+  );
+}
