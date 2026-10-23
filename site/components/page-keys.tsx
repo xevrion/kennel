@@ -12,7 +12,7 @@ import "./page-keys.css";
 type Act = "picker" | "needs" | "sleep" | "sheet";
 
 const PAGE: { keys: string; what: string; here: string; act: Act }[] = [
-  { keys: "alt+g", what: "open any session", here: "searches them here", act: "picker" },
+  { keys: "alt+g", what: "open any session", here: "finds one here", act: "picker" },
   { keys: "alt+u", what: "jump to the tab waiting longest", here: "goes to it", act: "needs" },
   { keys: "alt+shift+z", what: "sleep every idle tab", here: "puts the kennel to bed", act: "sleep" },
   { keys: "alt+/", what: "every key", here: "this sheet", act: "sheet" },
@@ -86,14 +86,14 @@ function jump(el: Element | null, block: ScrollLogicalPosition = "start") {
 }
 
 // alt+g: the hero's window opens its picker if it is on screen (it cancels
-// the event); otherwise go to the session wall and focus its search.
+// the event); otherwise go to the sessions section and play its drawing
+// from the key press.
 function openSessions() {
   const ev = new Event("kennel:picker", { cancelable: true });
   window.dispatchEvent(ev);
   if (ev.defaultPrevented) return;
-  const field = document.getElementById("session-search");
-  jump(field, "center");
-  field?.focus({ preventScroll: true });
+  jump(document.getElementById("sessions"));
+  window.dispatchEvent(new Event("kennel:sessions"));
 }
 
 export function PageKeys() {
