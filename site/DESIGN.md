@@ -466,67 +466,46 @@ marked "may improve"; keep it true.
 - Phone: the two columns stack.
 - No competitor names, no "vs" table with other products.
 
-### 07 Small things (`sections/details.tsx`, package C)
+### 07 Small things (`sections/details.tsx`, `details/small-things.tsx`)
 
-- **Heading**: `The small things, / done for you.`
-- 8 tiles in a 4 x 2 grid from xl (2 x 4 from md to lg, where a quarter
-  of the column is too narrow for the crops; 1 column on phone). Each tile:
-  a 120 px tall crop of a tiny live UI built in HTML (inside a graphite
-  pane with the app's colors), then `t-title` 16 px and one `t-small`
-  line. The crops: a limits bar ("5h · 42% · resets 14:00", static); a
-  "continue" being typed at 02:00 (types once on view); a queued message
-  chip under a working row; a branch chip `main` and a worktree row; two
-  folders with different env badges ("work", "personal"); a panel tray
-  with kennel's icon and its real tray menu ("Close the window, not the
-  work"); a terminal line with `src/main.rs:42` underlined on
-  hover; a strip of 6 theme swatches (app themes, shown as small panes,
-  inside the crop only).
-- Keycaps (`alt l`, `alt a`) top-right of their tiles.
-- Hover a tile: its crop's ring goes `--rule-hi` and its one live bit
-  plays (150 ms). Nothing loops at rest.
-- Copy: the old MORE list, with "31 themes: Every one checked for
-  contrast, light and dark."
+- A 3 x 3 grid across the rails, dashed rules between cells: the heading
+  `The small things, / done for you.` and its lede in the first cell,
+  then the eight features (titles and texts as before), each with a small
+  isometric line drawing (`details/drawings.tsx`) beside its words
+  (stacked under xl; two columns on phones, heading across both).
+- Each drawing plays its one live bit once on first view (staggered) and
+  again on hover; at rest it shows the thing done. Keycaps `alt l` and
+  `alt a` sit top right of their cells.
 
-### 08 Numbers (`sections/numbers.tsx`, package C)
+### 08 Numbers (`sections/numbers.tsx`)
 
-- Four stats in a ruled row (2 x 2 on phone): `~1 s` "to the first
-  window", `160 MB` "for kennel and five tabs", `0` "hooks in your
-  agents", `~1 %` "of one core when idle" (the two "~1" never touch).
-  `t-data` at 44 → 76 px, unit at 0.36em smoke.
-- On first view the digits roll in like an odometer (each digit its own
-  column, translateY from 100% to its place, 600 ms wake, 60 ms stagger),
-  once. Reduced motion: fade.
-- Footnote: "Measured on one laptop with five shell tabs. How, and how to
-  check it yourself." linking to the README numbers section.
+- Four stats in dashed cells across the rails (2 x 2 on phones): `~1 s`
+  "to the first window", `160 MB` "for kennel and five tabs", `0` "hooks
+  in your agents", `~1 %` "of one core when idle" (the two "~1" never
+  touch). Each cell has a small isometric drawing over its number: the
+  window off its footprint, a memory stick, an agent's block with a
+  dashed hook that isn't there, a processor with one core barely lit.
+- The digits roll in once like an odometer. Footnote in its own dashed
+  row: "Measured on one laptop with five shell tabs. How, and how to
+  check it yourself."
 
-### 09 Install (`sections/install.tsx`, package C)
+### 09 Install (`sections/install.tsx`)
 
-- The only section with the porchlight mark (`waiting`), because this is
-  the one waiting on you.
-- **Heading** (centred): `Bring your agents home` + `PorchDot`. Lede:
-  "Free and MIT licensed. You need claude or codex on your PATH for agent
-  tabs."
-- **Install box** (rebuild of `install-tabs.tsx` + delete the old
-  `copy-command.tsx`): a `.panel` 640 px wide; a tab row "linux ·
-  macos · windows" with a 2 px porchlight underline that slides between
-  tabs (transform, 220 ms ease-ui); Linux shows `CopyCommand` with the
-  install line and "Builds .deb, .rpm and a tarball are on the releases
-  page" only if true (check `desktop/packaging` and the README; otherwise
-  leave it out). macOS and Windows show an asleep mark and "In testing.
-  Not released yet." plus a quiet link to follow progress on GitHub.
-- Under it: a pane `ButtonLink` "read the guide" with `Arrow up-right`
-  (not porch: the copy button's check is this screen's porchlight).
+- A band: `Bring your / agents home.`, the lede "Free and MIT licensed.
+  Needs claude or codex on your PATH.", `Handoff` under a finger, and a
+  note linking the README.
+- Beside it (`install/homecoming.tsx`): the kennel as a doghouse with its
+  door open, and Claude, Codex, Gemini and a shell queued up the dashed
+  path, hopping one slot nearer every 1.5 s until the front one goes in
+  (on screen only; still in line with reduced motion). Next to it on xl,
+  under it below, the install box (`install-tabs.tsx`, unchanged).
 
-### 10 Questions (`sections/faq.tsx`, package C)
+### 10 Questions (`sections/faq.tsx`)
 
-- **Heading**: `Fair questions.` (sticky on lg while the list scrolls).
-- `<details>` list (animates height via `::details-content`), plus icon
-  that turns into a cross (`rotate` 45°, 220 ms open, 160 ms close, 0.9
-  while pressed; a color change under reduced motion); summary 17 px
-  Funnel Sans 500 chalk with a faint fill on hover and press; answer
-  `t-small` 15 px, fading up 4 px 75 ms after the open.
-- Copy: the stub's five answers (the GPUI answer no longer names any
-  other product; keep it that way).
+- A band: `Fair questions.` and "Something else? Ask on GitHub." on the
+  left, the `<details>` list on the right between dashed rules (the rule
+  sits outside each details, which hides everything but its summary while
+  closed). Plus turns into a cross; the answer fades up 4 px.
 
 ### Footer (`sections/footer.tsx`, package C)
 
