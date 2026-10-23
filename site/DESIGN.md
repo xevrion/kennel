@@ -410,32 +410,21 @@ marked "may improve"; keep it true.
   enter." / "Idle tabs can go to sleep on their own after 15 minutes, an
   hour or four. kennel never puts one to sleep while its agent works,
   waits on you or runs a build."
-- **Drawing** (rebuild of `night-demo.tsx`): **the kennel at night**, the
-  brand's house: a pitched roof (1.5 px, chalk 25%) and two walls standing
-  on the ground (1.5 px, chalk 14%) around a 4 x
-  4 grid of pane windows (4 : 3, radius 1/6 h), each a tab with its name
-  in `t-label` under it on hover/focus. Lit windows: lamplight fill 85%
-  with a soft lamplight bloom (box-shadow 0 0 24px lamp/25%); one waiting
-  window: porchlight ring-around-dot drawn in the pane, plus the drawing's
-  `porch-glow`; asleep: night fill with a soot outline. No amber-brown
-  fills: brightness is lamplight, amber only means waiting.
-  - Readout under the house in `t-data` 32 px: `3 awake` and memory in
-    MB that counts down (tabular). Memory numbers in the drawing are
-    illustrative per-tab figures; don't present a total as measured. A
-    smoke footnote under it says so: "example figures, not a measurement".
-  - "click a window" / "tap a window" (`Callout`) from above the eaves
-    to the top right window until the house is touched; on first view
-    that dark window flickers on and goes out (1.5 s, once).
-  - Porch button with keycaps `alt shift z`: "put idle tabs to sleep".
-    Idle windows go out one by one (70 ms stagger, 900 ms sleep curve),
-    the working and waiting ones stay lit (a smoke note says why:
-    "never while its agent works or waits on you"), and
-    `wall({ type: "sleep" })` darkens the page's wall too. Pressing it
-    again wakes them (wake curve, 40 ms stagger).
-  - Clicking a dark window wakes just that tab (220 ms) and shows
-    "resumed · same session" under it for 1.6 s.
-  - `alt+shift+z` on the page (page-keys) triggers the same thing via
-    the `kennel:sleep` window event the old demo listens for; keep it.
+- **Drawing** (`sleep/lights.tsx`, a band like the others): the kennel at
+  night as an isometric line drawing, a house on a slab under a moon with
+  sixteen windows on its gable front, one per tab. Lit: white, with a
+  soft glow in dark mode, and the tab's mark (prompt, spinner, the
+  waiting ring with a pulsing frame). Asleep: dark, with the window's
+  cross. A meter on the side wall counts the MB still in use; the status
+  row says `11 awake · 2,676 MB`, or the tab under the pointer. "example
+  figures, not a measurement" under the drawing.
+  - alt+shift+z (here and via `kennel:sleep` from page-keys) puts every
+    idle tab to sleep, one light after another (140 ms apart, 900 ms
+    sleep curve), a z drifting up from each; again wakes them (50 ms).
+    Working and waiting tabs stay lit.
+  - Clicking a window wakes or sleeps that tab; one working or waiting
+    says it stays up. Arrow keys move between windows.
+  - Plays by itself (out, then on again) while on screen until touched.
 - **Reduced motion**: lights crossfade, no stagger travel.
 
 ### 05 Needs you (`sections/needs-you.tsx`, package B)
