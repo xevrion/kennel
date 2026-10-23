@@ -406,24 +406,6 @@ textarea:focus-visible {
   }
 }
 
-/* A note pencilled beside a drawing ("drag me", components/ui/callout.tsx).
-   It is there from the start and goes, slowly, once you have touched the
-   drawing. */
-.callout {
-  opacity: 0;
-  translate: 0 2px;
-  transition:
-    opacity 600ms var(--ease-sleep),
-    translate 600ms var(--ease-sleep);
-}
-.callout[data-shown="true"] {
-  opacity: 1;
-  translate: 0 0;
-  transition:
-    opacity var(--dur-wake) var(--ease-wake),
-    translate var(--dur-wake) var(--ease-wake);
-}
-
 /* ---------- surfaces ---------- */
 
 /* In the components layer, so a utility on the same element (a radius, a
@@ -602,10 +584,6 @@ details[open]::details-content {
   }
   .press:active {
     transform: none;
-  }
-  .callout,
-  .callout[data-shown="true"] {
-    translate: none;
   }
   /* An answer opens at its full height at once; its fade carries the
      change (sections/faq.tsx). */

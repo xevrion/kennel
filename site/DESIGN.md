@@ -434,25 +434,18 @@ marked "may improve"; keep it true.
   on every tab. No guessing from the screen, no hooks." / "`alt+u` jumps
   to the tab that has waited on you longest. A notification and the tray
   tell you when one needs you, and the inbox keeps what you missed."
-- **Drawing** (rebuild of `toast-stack.tsx`): a stack of kennel
-  notifications (graphite pane cards, radius 12, ring `--rule`: status
-  mark, tab name in Funnel Sans 500 14 px, one line of what the agent
-  said in ash, time in `t-label` smoke). New ones drop in from above
-  every 2.4 s while on screen (`@starting-style`, 420 ms ease-ui,
-  max 4 visible, the rest compress behind at scale 0.95/0.9 and 14 px
-  steps). Hover the stack: it fans out (y = i x 82 px, 300 ms ease-ui).
-  Next to it, a slim sidebar strip of 5 tab rows (`AppWindow` without a
-  header) whose marks match the cards.
-  - With a mouse, "hover me" (`Callout`) above the stack until it is first
-    fanned; on first view the folded cards part from 14 to 24 px and
-    close again (620 ms). Without a hover the stack is an open list.
-  - Porch button "jump to the one waiting longest" with keycaps `alt u`:
-    the oldest waiting card lifts and gets the porch ring halo, its row in
-    the strip lights (2 px porchlight bar grows from h-0 to 40% over
-    200 ms), and `wall({type:"wake", ...centerOf(row)})` sends a ring.
-  - An inbox count chip ("inbox 3") in the strip's footer.
-- **Reduced motion**: no drop-in travel, fades only; no fan-out movement,
-  a crossfade to the open layout.
+- **Drawing** (`needs/mailboxes.tsx`, a band): every tab a round-topped
+  mailbox on a post, in a row on a slab, its name on top and its mark on
+  the door (spinner, done dot, waiting ring). Waiting tabs have their
+  flag up (spring). While on screen, working tabs finish one at a time
+  (every 2.6 s, from a script of what each says).
+  - alt+u (here and via `kennel:needs` from page-keys) opens the one that
+    has waited longest, else the oldest finished: the door drops, a
+    letter rises over the box, the status row names it and its question
+    takes the hint's place; 2.6 s later it's answered and goes back to
+    work. Clicking a mailbox opens that one.
+  - Until touched it answers by itself when three need you.
+- **Reduced motion**: no travel; flags and doors jump, the letter fades.
 
 ### 06 Why kennel (`sections/why.tsx`, package C)
 
