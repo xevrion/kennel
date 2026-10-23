@@ -1,0 +1,370 @@
+/* The small things: eight tiles, each a 120px crop of a live bit of the app.
+   At rest every crop is still. Hovering a tile plays its one live bit; the
+   "continue" crop also types once when it first scrolls into view. Only
+   transform and opacity move (plus color on hover). Plain CSS with kt-
+   names.
+
+   Hover only counts where there is a real pointer: after a tap a phone
+   keeps :hover stuck on the tile, which would leave the arc turning
+   forever. So every :hover rule sits in the (hover: hover) and
+   (pointer: fine) query, and a touch screen plays each bit once as the
+   tile comes into view instead ([data-play], set in tiles.tsx). */
+
+.kt-tile {
+  position: relative;
+}
+
+.kt-crop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 120px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--app-bg);
+  color: var(--app-fg);
+  font-family: var(--font-term);
+  font-size: 11.5px;
+  line-height: 1.5;
+  box-shadow:
+    0 0 0 1px var(--rule),
+    inset 0 1px 0 rgb(255 255 255 / 0.035);
+  transition: box-shadow var(--dur-hover) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .kt-tile:hover .kt-crop {
+    box-shadow:
+      0 0 0 1px var(--rule-hi),
+      inset 0 1px 0 rgb(255 255 255 / 0.05);
+  }
+}
+
+/* ---------- a working arc that only turns while you look at it ---------- */
+
+.kt-arc {
+  display: block;
+}
+@media (hover: hover) and (pointer: fine) {
+  .kt-tile:hover .kt-arc {
+    animation: kt-turn 0.9s linear infinite;
+  }
+}
+/* On a touch screen: three turns, ending where it started. */
+.kt-tile[data-play] .kt-arc {
+  animation: kt-turn 0.9s linear 3;
+}
+@keyframes kt-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- limits: the bar refills left to right ---------- */
+
+.kt-cell {
+  height: 7px;
+  flex: 1 1 0;
+  border-radius: 1.5px;
+  background: color-mix(in oklab, var(--app-fg) 8%, transparent);
+}
+.kt-cell-on {
+  background: var(--lamp);
+}
+.kt-cell-part {
+  background: var(--lamp);
+  opacity: 0.35;
+}
+.kt-tile[data-play] .kt-cell-on {
+  animation: kt-refill 420ms var(--ease-wake) both;
+  animation-delay: calc(var(--i) * 32ms);
+}
+@media (hover: hover) and (pointer: fine) {
+  .kt-tile:hover .kt-cell-on {
+    animation: kt-refill 420ms var(--ease-wake) both;
+    animation-delay: calc(var(--i) * 32ms);
+  }
+}
+@keyframes kt-refill {
+  from {
+    opacity: 0.12;
+  }
+}
+
+/* ---------- continue: typed once on view, again on each hover (the
+   line remounts, see tiles.tsx) ---------- */
+
+.kt-ch {
+  opacity: 0;
+}
+.kt-typed .kt-ch {
+  animation: kt-type 1ms steps(1) both;
+  animation-delay: calc(300ms + var(--i) * 90ms);
+}
+@keyframes kt-type {
+  to {
+    opacity: 1;
+  }
+}
+
+.kt-caret {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 1ch;
+  background: color-mix(in oklab, var(--app-fg) 70%, transparent);
+}
+.kt-typed .kt-caret {
+  animation: kt-caret 720ms steps(8, jump-start) both;
+  animation-delay: 300ms;
+}
+@keyframes kt-caret {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(800%);
+  }
+}
+
+.kt-after {
+  opacity: 0;
+}
+.kt-typed .kt-after {
+  animation: kt-after 260ms var(--ease-wake) both;
+  animation-delay: 1150ms;
+}
+@keyframes kt-after {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- queue and worktree: a row arriving ---------- */
+
+.kt-tile[data-play] .kt-arrive {
+  animation: kt-arrive 360ms var(--ease-wake) both;
+}
+.kt-tile[data-play] .kt-slide {
+  animation: kt-slide 380ms var(--ease-wake) both;
+}
+@media (hover: hover) and (pointer: fine) {
+  .kt-tile:hover .kt-arrive {
+    animation: kt-arrive 360ms var(--ease-wake) both;
+  }
+  .kt-tile:hover .kt-slide {
+    animation: kt-slide 380ms var(--ease-wake) both;
+  }
+}
+@keyframes kt-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes kt-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+/* ---------- accounts: the folder's environment pops from its badge ---------- */
+
+.kt-pop {
+  opacity: 0;
+  transform: scale(0.96) translateY(-2px);
+  transform-origin: top right;
+  transition:
+    opacity 140ms var(--ease-ui),
+    transform 140ms var(--ease-ui);
+}
+.kt-tile[data-play] .kt-pop {
+  opacity: 1;
+  transform: none;
+  transition-duration: 200ms;
+  transition-delay: 60ms;
+}
+@media (hover: hover) and (pointer: fine) {
+  .kt-tile:hover .kt-pop {
+    opacity: 1;
+    transform: none;
+    transition-duration: 200ms;
+    transition-delay: 60ms;
+  }
+}
+
+/* ---------- tray: the menu drops open, the dot sends one ring ---------- */
+
+.kt-menu {
+  transform-origin: top right;
+}
+.kt-tile[data-play] .kt-menu {
+  animation: kt-drop 200ms var(--ease-wake) both;
+  animation-delay: 120ms;
+}
+.kt-tray-halo {
+  opacity: 0;
+}
+.kt-tile[data-play] .kt-tray-halo {
+  animation: kt-ring 900ms var(--ease-wake) both;
+  animation-delay: 320ms;
+}
+@media (hover: hover) and (pointer: fine) {
+  .kt-tile:hover .kt-menu {
+    animation: kt-drop 200ms var(--ease-wake) both;
+  }
+  .kt-tile:hover .kt-tray-halo {
+    animation: kt-ring 900ms var(--ease-wake) both;
+    animation-delay: 160ms;
+  }
+}
+@keyframes kt-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes kt-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+/* ---------- terminal: the path becomes a link ---------- */
+
+.kt-path {
+  position: relative;
+  transition: color var(--dur-hover) ease;
+}
+.kt-path::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-wake) var(--ease-ui);
+}
+.kt-tile[data-play] .kt-path {
+  color: var(--app-fg);
+}
+.kt-tile[data-play] .kt-path::after {
+  transform: none;
+  transition-delay: 120ms;
+}
+.kt-pointer {
+  opacity: 0;
+  transform: translate(10px, 8px);
+  transition:
+    opacity 160ms var(--ease-ui),
+    transform 160ms var(--ease-ui);
+}
+@media (hover: hover) and (pointer: fine) {
+  .kt-tile:hover .kt-path {
+    color: var(--app-fg);
+  }
+  .kt-tile:hover .kt-path::after {
+    transform: none;
+    transition-delay: 120ms;
+  }
+  .kt-tile:hover .kt-pointer {
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity 200ms var(--ease-ui),
+      transform 420ms var(--ease-move);
+  }
+}
+
+/* ---------- themes: the panes lift one after another ---------- */
+
+.kt-swatch {
+  transition: transform var(--dur-wake) var(--ease-ui);
+}
+@media (hover: hover) and (pointer: fine) {
+  .kt-tile:hover .kt-swatch {
+    transform: translateY(-3px);
+    transition-delay: calc(var(--i) * 40ms);
+  }
+}
+/* On a touch screen each pane lifts and settles back, one after another. */
+.kt-tile[data-play] .kt-swatch {
+  animation: kt-lift 900ms both;
+  animation-delay: calc(200ms + var(--i) * 60ms);
+}
+@keyframes kt-lift {
+  0% {
+    transform: none;
+    animation-timing-function: var(--ease-wake);
+  }
+  30% {
+    transform: translateY(-3px);
+    animation-timing-function: var(--ease-sleep);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* ---------- reduced motion: the same states, faded instead of moved ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .kt-tile:hover .kt-arc,
+  .kt-tile[data-play] .kt-arc {
+    animation-duration: 2.4s;
+  }
+  .kt-tile[data-play] .kt-swatch {
+    animation: none;
+  }
+  .kt-typed .kt-ch {
+    animation: none;
+    opacity: 1;
+  }
+  .kt-typed .kt-word {
+    animation: kt-fade 400ms ease 300ms both;
+  }
+  .kt-typed .kt-caret {
+    animation: none;
+    transform: translateX(800%);
+  }
+  .kt-typed .kt-after {
+    animation: kt-fade 400ms ease 700ms both;
+  }
+  .kt-tile:is(:hover, [data-play]) :is(.kt-arrive, .kt-slide, .kt-menu) {
+    animation: kt-fade 240ms ease both;
+  }
+  /* The ring stays home: the amber dot already says "waiting". */
+  .kt-tile:is(:hover, [data-play]) .kt-tray-halo {
+    animation: none;
+  }
+  .kt-pop,
+  .kt-tile:is(:hover, [data-play]) .kt-pop,
+  .kt-pointer,
+  .kt-tile:hover .kt-pointer,
+  .kt-tile:hover .kt-swatch {
+    transform: none;
+  }
+}
+@keyframes kt-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

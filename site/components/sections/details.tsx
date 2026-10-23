@@ -1,13 +1,13 @@
-import { SmallThings } from "@/components/details/small-things";
+import { Tiles } from "@/components/details/tiles";
 import { Section } from "@/components/ui/frame";
 import { SECTIONS } from "@/lib/sections";
 
-// 07 Small things: the heading beside eight small drawings
-// (components/details/small-things.tsx).
+// 07 Small things: the heading and eight crops of the app
+// (components/details/tiles.tsx).
 export function Details() {
   return (
     <Section {...SECTIONS.details}>
-      <SmallThings />
+      <Tiles />
     </Section>
   );
 }
