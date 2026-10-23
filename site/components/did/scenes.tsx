@@ -111,7 +111,7 @@ export function UndoScene({ play, onDone }: SceneProps) {
         })}
       </div>
       <div className="relative mt-2.5 h-11">
-        <AnimatePresence initial={false} mode="popLayout">
+        <AnimatePresence initial={false}>
           {beat === 2 && (
             <motion.div
               key="row"
@@ -179,7 +179,6 @@ export function AskScene({ play, onDone }: SceneProps) {
             <div key={n} className="relative flex gap-3 px-3.5 whitespace-pre">
               {picked && (
                 <motion.span
-                  layoutId="ask-line"
                   className="absolute inset-0 bg-foreground/[0.07]"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
@@ -256,8 +255,8 @@ export function BrakeScene({ play, onDone }: SceneProps) {
           <span className="absolute inset-y-0 left-0 rounded-full bg-ash/50" style={{ width: pct(4) }} />
         </Row>
       </div>
-      <div className="relative mt-2.5 flex h-7 items-center justify-center">
-        <AnimatePresence initial={false} mode="popLayout">
+      <div className="mt-2.5 grid h-7 place-items-center *:col-start-1 *:row-start-1">
+        <AnimatePresence initial={false}>
           {beat === 1 && (
             <motion.div
               key="esc"
@@ -305,17 +304,20 @@ function Row({
         <span className={status === "working" ? "text-chalk" : "text-ash"}>{name}</span>
       </span>
       <span className="relative h-1 flex-1 rounded-full bg-foreground/[0.06]">{children}</span>
-      <span className="w-12 flex-none text-right">
-        <AnimatePresence initial={false} mode="popLayout">
-          <motion.span
-            key={note ?? "none"}
-            initial={{ opacity: 0, filter: "blur(3px)" }}
-            animate={{ opacity: 1, filter: "blur(0px)" }}
-            exit={{ opacity: 0, filter: "blur(3px)" }}
-            className={note ? "text-flare" : "text-transparent"}
-          >
-            {note ?? "-"}
-          </motion.span>
+      {/* The note and its blank share one cell, so a swap never adds a line. */}
+      <span className="grid w-12 flex-none justify-items-end">
+        <AnimatePresence initial={false}>
+          {note && (
+            <motion.span
+              key={note}
+              initial={{ opacity: 0, filter: "blur(3px)" }}
+              animate={{ opacity: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, filter: "blur(3px)" }}
+              className="col-start-1 row-start-1 text-flare"
+            >
+              {note}
+            </motion.span>
+          )}
         </AnimatePresence>
       </span>
     </div>
