@@ -528,21 +528,19 @@ marked "may improve"; keep it true.
   sits outside each details, which hides everything but its summary while
   closed). Plus turns into a cross; the answer fades up 4 px.
 
-### Footer (`sections/footer.tsx`, package C)
+### Footer (`sections/footer.tsx`)
 
-- Top row: `Wordmark` 22 + trademark line ("kennel is an independent
-  project, not affiliated with Anthropic or OpenAI. Claude Code and Codex
-  are their trademarks."), links (GitHub, Guide, Changelog, Privacy, MIT
-  license) in `t-small`.
-- **Status line** like a tab list, true today: `linux · ready` with a lit
-  mark, `macos · in testing` and `windows · in testing` with asleep rings.
-- **The carved wordmark**: "kennel" built from panes, full width at the
-  bottom: each letter drawn on a pane grid (the wall's 12 x 9 panes at
-  2x), outlines in soot, a handful of panes lit in lamplight, and the
-  final porch dot as one porchlight pane. Hovering lights the panes under
-  the pointer (CSS or a tiny canvas, transform/opacity only; idle at
-  rest). It stands whole on the page's bottom edge (a half-hidden porch
-  dot read as a mistake).
+- One more band between the rails, which run on to the page's bottom:
+  logo, "Every coding agent you run, in one window. Free and MIT
+  licensed, with no account and no telemetry." and where kennel runs
+  (linux ready, macos and windows in testing) on the left; three link
+  columns (on this page, project, legal) and the trademark line on the
+  right.
+- Under it, "kennel" as wide as the rails, in outline, with the footer's
+  seeded light running inside the letters (a background-coloured layer
+  with the word in the foreground colour, multiplied in the dark and
+  screened in the light, so outside the letters is exactly the page). It
+  stands on the bottom edge with its feet cut.
 
 ### Page keys (`components/page-keys.tsx`, package A)
 
