@@ -5,7 +5,7 @@ import { getActiveSection, setActiveSection } from "@/lib/active-section";
 
 // The page frame (DESIGN.md, "Frame"): two dashed rails run the length of
 // the page at the edges of the content column, and every section opens with
-// a full-width dashed rule.
+// a full-width band of stripes between dashed lines.
 
 export const RAIL = "max(10px, calc(50% - 616px))";
 
@@ -22,6 +22,27 @@ export function Rails() {
     >
       <Dashes vertical className="absolute inset-y-0" style={{ left: RAIL }} />
       <Dashes vertical className="absolute inset-y-0" style={{ right: RAIL }} />
+    </div>
+  );
+}
+
+// The gap between sections: a band of hairline stripes at 45 degrees
+// between two dashed lines. The stripes are fixed to the viewport, so every
+// band's stripes line up as you scroll.
+export function Stripes() {
+  return (
+    <div aria-hidden>
+      <Dashes />
+      <div
+        className="h-8 sm:h-10"
+        style={{
+          backgroundImage:
+            "repeating-linear-gradient(315deg, color-mix(in oklab, var(--foreground) 11%, transparent) 0, color-mix(in oklab, var(--foreground) 11%, transparent) 1px, transparent 0, transparent 50%)",
+          backgroundSize: "10px 10px",
+          backgroundAttachment: "fixed",
+        }}
+      />
+      <Dashes />
     </div>
   );
 }
@@ -120,7 +141,7 @@ export function Section({
 
   return (
     <section ref={ref} id={id} aria-labelledby={`${id}-label`} className={`relative scroll-mt-16 ${className}`}>
-      <Dashes />
+      <Stripes />
       {/* The section's name, for screen readers only: no badge on the page. */}
       <p id={`${id}-label`} className="sr-only">
         {name}
