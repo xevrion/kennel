@@ -52,7 +52,7 @@ const TABS = [
   { status: "asleep" },
   { status: "asleep" },
 ] as const;
-const tabY = (k: number) => WIN.y0 + 1.7 + k * 1.0;
+const tabY = (k: number) => WIN.y0 + 1.95 + k * 1.0;
 // How high each tab floats once the window comes apart: fanned, so each
 // one hangs clear of the next.
 const RISE = (k: number) => 1.5 + (TABS.length - 1 - k) * 0.5;
@@ -79,7 +79,7 @@ const ANCHOR = { x: 10, y: WIN.y1 };
 const REACH = 8.5;
 const AREA = { x0: -1.5, x1: 18, y0: 10.2, y1: 18 };
 // Where it rests when it pulls itself out.
-const REST = { x: 3.4, y: 16.4 };
+const REST = { x: 5.4, y: 16.6 };
 
 const LIT = "color-mix(in oklab, var(--foreground) 12%, transparent)";
 const pt = (x: number, y: number, z: number) => p(x, y, z).replace(",", " ");
@@ -232,6 +232,7 @@ export function Unplugged({ head }: { head: React.ReactNode }) {
 
   return (
     <Band
+      glow="restart"
       side={
         <>
           {head}

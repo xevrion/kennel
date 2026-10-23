@@ -25,7 +25,7 @@ const SYSTEMS = [
 export function Footer() {
   return (
     <footer className="relative overflow-hidden">
-      <Stripes />
+      <Stripes seed="footer" />
       <Wrap className="grid gap-x-10 gap-y-8 pt-12 sm:pt-14 md:grid-cols-[1fr_auto]">
         <div>
           {/* The logo is 22px tall; its hit area reaches 44 without moving it. */}

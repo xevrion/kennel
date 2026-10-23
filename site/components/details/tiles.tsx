@@ -372,6 +372,7 @@ export function Tiles() {
   return (
     <div ref={ref} onPointerEnter={(e) => e.pointerType === "mouse" && setHeld(true)} onPointerLeave={() => setHeld(false)}>
       <Band
+        glow="details"
         side={
           <>
             <BandHead title={["The small things,", "done for you."]} lede="The chores between your prompts, handled." />

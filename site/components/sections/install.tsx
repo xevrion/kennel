@@ -11,6 +11,7 @@ export function Install() {
   return (
     <Section {...SECTIONS.install}>
       <Band
+        glow="install"
         side={
           <>
             <BandHead title={["Bring your", "agents home."]} lede="Free and MIT licensed. Needs claude or codex on your PATH." />

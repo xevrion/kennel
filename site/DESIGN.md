@@ -264,6 +264,20 @@ everything else is pane or quiet.
 Order and numbers live in `lib/sections.ts`. Copy below is final unless
 marked "may improve"; keep it true.
 
+### Section light (`components/ui/glow.tsx`, `lib/glows.ts`)
+
+- Every section has a colour of its own: the hero's silk field, rolled
+  from a random seed with the god-shaders kit and kept when its critic
+  passed it. The seeds walk round the colour wheel down the page.
+- It shows in two places only: through the hatch lines of the section's
+  stripes (screen-blended in the dark, multiplied in the light, so the
+  grey hatch stays), and pooled behind the band's drawing (`Band glow`),
+  faded out well before the cell's edges.
+- All glows share one WebGL context: each frame it draws the ones on
+  screen into their own 2D canvases, at half resolution and 30 fps.
+  Hidden tabs and off-screen glows cost nothing; reduced motion holds a
+  still frame.
+
 ### Hero (`sections/hero.tsx`, package A)
 
 - **Layout (lg+)**: eyebrow, then the H1 over 3 lines across the left

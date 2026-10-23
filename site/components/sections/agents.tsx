@@ -20,6 +20,7 @@ export function Agents() {
   return (
     <Section {...SECTIONS.agents}>
       <Band
+        glow="agents"
         side={
           <>
             <BandHead title={["Any agent CLI."]} lede="Each tab runs the real one, exactly as it ships." />

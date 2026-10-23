@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { getActiveSection, setActiveSection } from "@/lib/active-section";
 import { RAILS_WIDE } from "@/lib/rails";
+import { Glow } from "./glow";
 
 // The page frame (DESIGN.md, "Frame"): two dashed rails run the length of
 // the page at the edges of the content column, and every section opens with
@@ -30,21 +31,28 @@ export function Rails() {
 // The gap between sections: a band of hairline stripes at 45 degrees
 // between two dashed lines, as wide as the content. The stripes are fixed to the viewport, so every
 // band's stripes line up as you scroll.
-export function Stripes() {
+const HATCH = (c: string) => `repeating-linear-gradient(315deg, ${c} 0, ${c} 1px, transparent 0, transparent 50%)`;
+
+export function Stripes({ seed }: { seed?: string }) {
   return (
     // Rail to rail, like the content (RAIL: 10 px from the edge, or the
     // 1232 px column's edge).
     <div aria-hidden className={RAILS_WIDE}>
       <Dashes />
       <div
-        className="h-8 sm:h-10"
-        style={{
-          backgroundImage:
-            "repeating-linear-gradient(315deg, color-mix(in oklab, var(--foreground) 11%, transparent) 0, color-mix(in oklab, var(--foreground) 11%, transparent) 1px, transparent 0, transparent 50%)",
-          backgroundSize: "10px 10px",
-          backgroundAttachment: "fixed",
-        }}
-      />
+        className="relative h-8 sm:h-10"
+        style={{ backgroundImage: HATCH("color-mix(in oklab, var(--foreground) 11%, transparent)"), backgroundSize: "10px 10px" }}
+      >
+        {/* The section's light, seen only through the hatch's lines. */}
+        {seed && (
+          <div
+            className="absolute inset-0 mix-blend-multiply dark:mix-blend-screen"
+            style={{ maskImage: HATCH("black"), maskSize: "10px 10px", WebkitMaskImage: HATCH("black"), WebkitMaskSize: "10px 10px" }}
+          >
+            <Glow seed={seed} span={3} />
+          </div>
+        )}
+      </div>
       <Dashes />
     </div>
   );
@@ -144,7 +152,7 @@ export function Section({
 
   return (
     <section ref={ref} id={id} aria-labelledby={`${id}-label`} className={`relative scroll-mt-16 ${className}`}>
-      <Stripes />
+      <Stripes seed={id} />
       {/* The section's name, for screen readers only: no badge on the page. */}
       <p id={`${id}-label`} className="sr-only">
         {name}

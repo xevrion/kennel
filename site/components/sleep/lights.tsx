@@ -254,6 +254,7 @@ export function Lights({ head }: { head: React.ReactNode }) {
 
   return (
     <Band
+      glow="sleep"
       side={
         <>
           {head}

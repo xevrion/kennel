@@ -1,5 +1,6 @@
 import { RAILS_WIDE } from "@/lib/rails";
 import { Dashes } from "./frame";
+import { Glow } from "./glow";
 import { Keys } from "./keys";
 import { Reveal } from "./rise";
 
@@ -8,15 +9,26 @@ import { Reveal } from "./rise";
 // beside it. No heading block above it, so the page doesn't spend a
 // screen on words before it shows anything.
 
-export function Band({ side, art }: { side: React.ReactNode; art: React.ReactNode }) {
+export function Band({ side, art, glow }: { side: React.ReactNode; art: React.ReactNode; glow?: string }) {
   return (
     <div className={`${RAILS_WIDE} grid lg:grid-cols-[360px_1fr]`}>
       <div className="relative flex flex-col">
         <Dashes vertical className="absolute inset-y-0 right-0 max-lg:hidden" />
         {side}
       </div>
-      <div className="relative flex items-center justify-center px-3 py-8 sm:px-8">
+      <div className="relative isolate flex items-center justify-center overflow-hidden px-3 py-8 sm:px-8">
         <Dashes className="absolute inset-x-0 top-0 lg:hidden" />
+        {/* The section's light, pooled behind the drawing and gone well
+            before the cell's edges. */}
+        {glow && (
+          <div
+            aria-hidden
+            className="absolute inset-0 -z-10 opacity-60 dark:opacity-70"
+            style={{ maskImage: "radial-gradient(ellipse 60% 62% at 50% 50%, black 30%, transparent 100%)" }}
+          >
+            <Glow seed={glow} />
+          </div>
+        )}
         {art}
       </div>
     </div>
