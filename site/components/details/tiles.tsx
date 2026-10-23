@@ -1,13 +1,13 @@
 "use client";
 
 import { Folder, GitBranch } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
-import { BandHead } from "@/components/ui/band";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useState } from "react";
+import { Band, BandHead } from "@/components/ui/band";
 import { Dashes } from "@/components/ui/frame";
 import { Keys } from "@/components/ui/keys";
 import { AgentGlyph } from "@/components/ui/marks";
-import { RAILS_WIDE } from "@/lib/rails";
-import { useSeen } from "@/lib/use-visible";
+import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
 import "./tiles.css";
 
 const s = {
@@ -32,8 +32,8 @@ const s = {
   swatch: "kt-swatch",
 };
 
-// 07 Small things: the heading and eight tiles, each a crop of the app
-// with one live bit.
+// 07 Small things: eight crops of the app, each with one live bit, shown
+// one at a time beside the list of them.
 // The crops are drawn in the app's own colors and terminal font (--app-*,
 // font-term), like every drawing of the app on the page. Nothing moves at
 // rest: hovering a tile plays its bit, and "continue" types once on view.
@@ -346,67 +346,99 @@ const ITEMS: Item[] = [
   { title: "33 themes", text: "Every one checked for contrast, light and dark.", crop: () => <Themes /> },
 ];
 
-// A screen you touch can't hover, so there each tile plays its bit once as
-// it comes into view instead (data-play), and then rests.
-const NO_HOVER = "(hover: none)";
-function subscribeHover(on: () => void) {
-  const mq = window.matchMedia(NO_HOVER);
-  mq.addEventListener("change", on);
-  return () => mq.removeEventListener("change", on);
-}
-const useNoHover = () =>
-  useSyncExternalStore(
-    subscribeHover,
-    () => window.matchMedia(NO_HOVER).matches,
-    () => false,
-  );
+// How long each one shows when they take turns.
+const TURN = 4200;
 
-function Tile({ item, index }: { item: Item; index: number }) {
-  // Only the "continue" crop needs to know: it types once on view, and
-  // again each time the pointer comes onto the tile.
-  const types = index === 1;
-  const [ref, seen] = useSeen<HTMLDivElement>("0px 0px -15% 0px");
-  const [hovers, setHovers] = useState(0);
-  const touch = useNoHover();
-  const run = types && seen ? 1 + hovers : 0;
-  return (
-    <div
-      ref={ref}
-      className={`${s.tile} relative px-5 pt-5 pb-6 sm:px-8 sm:pt-7`}
-      data-play={touch && seen ? "" : undefined}
-      onPointerEnter={types ? (e) => e.pointerType === "mouse" && seen && setHovers((n) => n + 1) : undefined}
-    >
-      {/* Every cell rules its top and left; the grid sits a pixel up and
-          left of its clip, so the outer ones fall on the band's own lines. */}
-      <Dashes className="absolute inset-x-0 top-0" />
-      <Dashes vertical className="absolute inset-y-0 left-0" />
-      <div className={s.crop} aria-hidden>
-        {item.crop(run)}
-      </div>
-      <h3 className="t-title mt-4 flex items-center gap-2 text-[15px] text-chalk">{item.title}</h3>
-      <p className="t-small mt-1 max-w-[40ch] text-ash">
-        {item.text}
-        {item.keys && <span className="sr-only"> Key: {item.keys}.</span>}
-      </p>
-    </div>
-  );
-}
-
-// The heading in the first cell, the eight tiles after it, in dashed cells
-// across the rails.
+// The heading and the eight as a list on the left; the one picked, as a
+// large crop of the app, on the right. They take turns while the band is on
+// screen, a bar filling under the one showing; hovering a name shows it,
+// and once you click one they stop taking turns. Each crop plays its live
+// bit as it comes up ([data-play]).
 export function Tiles() {
+  const [ref, on] = useVisible<HTMLDivElement>();
+  const reduce = usePrefersReducedMotion();
+  const [active, setActive] = useState(0);
+  const [held, setHeld] = useState(false);
+  const [picked, setPicked] = useState(false);
+  const playing = on && !reduce && !held && !picked;
+
+  useEffect(() => {
+    if (!playing) return;
+    const t = setTimeout(() => setActive((a) => (a + 1) % ITEMS.length), TURN);
+    return () => clearTimeout(t);
+  }, [playing, active]);
+
+  const item = ITEMS[active];
   return (
-    <div className={`${RAILS_WIDE} overflow-hidden`}>
-      <div className="-mt-px -ml-px grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
-        <div className="relative md:col-span-2 lg:col-span-1">
-          <Dashes className="absolute inset-x-0 top-0" />
-          <Dashes vertical className="absolute inset-y-0 left-0" />
-          <BandHead title={["The small things,", "done for you."]} lede="The chores between your prompts, handled." />
-        </div>
-        {ITEMS.map((item, i) => (
-          <Tile key={item.title} item={item} index={i} />
-        ))}
-      </div>
+    <div ref={ref} onPointerEnter={(e) => e.pointerType === "mouse" && setHeld(true)} onPointerLeave={() => setHeld(false)}>
+      <Band
+        side={
+          <>
+            <BandHead title={["The small things,", "done for you."]} lede="The chores between your prompts, handled." />
+            <ul className="pb-4">
+              {ITEMS.map((it, i) => {
+                const on = i === active;
+                return (
+                  <li key={it.title} className="relative">
+                    <Dashes className="absolute inset-x-0 top-0" />
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => {
+                        setActive(i);
+                        setPicked(true);
+                      }}
+                      onPointerEnter={(e) => e.pointerType === "mouse" && setActive(i)}
+                      className={`t-title relative flex w-full cursor-pointer items-center px-6 py-2.5 text-left text-[15px] transition-colors duration-200 sm:px-10 ${
+                        on ? "text-chalk" : "text-smoke hover:text-ash"
+                      }`}
+                    >
+                      {it.title}
+                      {/* The turn's progress, along the row's foot. */}
+                      {playing && on && (
+                        <span aria-hidden className="absolute inset-x-6 bottom-0 h-px overflow-hidden sm:inset-x-10">
+                          <motion.span
+                            key={active}
+                            className="block size-full origin-left bg-chalk"
+                            initial={{ scaleX: 0 }}
+                            animate={{ scaleX: 1 }}
+                            transition={{ duration: TURN / 1000, ease: "linear" }}
+                          />
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        }
+        art={
+          <div className="grid w-full max-w-[540px]">
+            <AnimatePresence initial={false} mode="popLayout">
+              <motion.div
+                key={active}
+                className="[grid-area:1/1]"
+                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(3px)" }}
+                animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6, filter: "blur(3px)" }}
+                transition={{ type: "spring", bounce: 0, duration: 0.35 }}
+              >
+                {/* Drawn at the app's size, shown half again as large. */}
+                <div className={s.tile} data-play={reduce ? undefined : ""}>
+                  <div className={`${s.crop} [zoom:1.1] sm:[zoom:1.5]`} aria-hidden>
+                    {item.crop(1)}
+                  </div>
+                </div>
+                <p className="t-small mt-5 min-h-[3lh] max-w-[46ch] text-ash">
+                  {item.text}
+                  {item.keys && <span className="sr-only"> Key: {item.keys}.</span>}
+                </p>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        }
+      />
     </div>
   );
 }
