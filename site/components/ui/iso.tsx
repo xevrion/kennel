@@ -21,7 +21,7 @@ export function onFront(x: number, y: number, z: number) {
 }
 
 export const LINE = "var(--iso-line)";
-const FACES = [
+export const FACES = [
   "color-mix(in oklab, var(--foreground) 7%, var(--background))",
   "var(--background)",
   "color-mix(in oklab, var(--foreground) 3.5%, var(--background))",
@@ -74,5 +74,27 @@ export function Iso({
     >
       {children}
     </svg>
+  );
+}
+
+// A box narrower at the top than at the bottom (a plug's body, a strain
+// relief), drawn with the three faces you can see. Centred on x and y.
+export function Frustum({
+  base: [w0, d0],
+  top: [w1, d1],
+  z: [z0, z1],
+}: {
+  base: [number, number];
+  top: [number, number];
+  z: [number, number];
+}) {
+  const [a, b] = [w0 / 2, d0 / 2];
+  const [c, d] = [w1 / 2, d1 / 2];
+  return (
+    <g stroke={LINE} strokeLinejoin="round">
+      <polygon fill={FACES[0]} points={poly([-c, -d, z1], [c, -d, z1], [c, d, z1], [-c, d, z1])} />
+      <polygon fill={FACES[1]} points={poly([c, -d, z1], [c, d, z1], [a, b, z0], [a, -b, z0])} />
+      <polygon fill={FACES[2]} points={poly([-c, d, z1], [c, d, z1], [a, b, z0], [-a, b, z0])} />
+    </g>
   );
 }
