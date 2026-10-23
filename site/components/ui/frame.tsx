@@ -23,9 +23,19 @@ export function Rails() {
       className="pointer-events-none absolute inset-0 -z-[1]"
       style={{ maskImage: "linear-gradient(to bottom, transparent 0, black 240px)" }}
     >
-      <div className="absolute inset-y-0 w-px bg-rule" style={{ left: RAIL }} />
-      <div className="absolute inset-y-0 w-px bg-rule" style={{ right: RAIL }} />
+      <DashedRail style={{ left: RAIL }} />
+      <DashedRail style={{ right: RAIL }} />
     </div>
+  );
+}
+
+// A rail drawn as long dashes, so the dashes stay crisp and evenly spaced
+// at any page height.
+function DashedRail({ style }: { style: React.CSSProperties }) {
+  return (
+    <svg className="absolute inset-y-0 h-full w-px text-rule" style={style}>
+      <line x1="0.5" y1="0" x2="0.5" y2="100%" stroke="currentColor" strokeDasharray="10 6" />
+    </svg>
   );
 }
 
