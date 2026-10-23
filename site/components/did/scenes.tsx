@@ -184,7 +184,7 @@ export function AskScene({ play, onDone }: SceneProps) {
                   animate={{ opacity: 1 }}
                 />
               )}
-              <span className="relative w-5 text-right text-smoke">{n}</span>
+              <span className="relative w-5 text-right text-ash">{n}</span>
               <span className={`relative ${picked ? "text-chalk" : "text-ash"}`}>{line}</span>
             </div>
           );

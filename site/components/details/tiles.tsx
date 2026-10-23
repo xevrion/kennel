@@ -75,7 +75,7 @@ function Limits() {
           />
         ))}
       </div>
-      <p className="mt-2 text-app-muted/70">codex · week · 18%</p>
+      <p className="mt-2 text-app-muted">codex · week · 18%</p>
     </div>
   );
 }
@@ -407,7 +407,7 @@ export function Tiles() {
                     </div>
                   </div>
                 )}
-                <p className="t-small mt-5 min-h-[3lh] max-w-[46ch] text-ash">
+                <p className="t-small mt-5 min-h-[3lh] max-w-[46ch] text-chalk/85">
                   {item.text}
                   {item.keys && <span className="sr-only"> Key: {item.keys}.</span>}
                 </p>

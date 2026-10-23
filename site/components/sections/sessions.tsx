@@ -18,7 +18,6 @@ export function Sessions() {
   return (
     <Section {...SECTIONS.sessions}>
       <Band
-        glow="sessions"
         side={
           <>
             <BandHead title={["Every session", "you ever ran."]} lede="One key finds any of them, and opens it right where it left off." />

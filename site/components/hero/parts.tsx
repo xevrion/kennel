@@ -26,7 +26,7 @@ export function FolderHead({ name, count }: { name: string; count: number }) {
       <ChevronDown className="size-3 opacity-70" strokeWidth={1.75} aria-hidden />
       <Folder className="size-3.5 opacity-80" strokeWidth={1.5} aria-hidden />
       <span>{name}</span>
-      <span className="ml-auto pr-1.5 font-term text-[11px] tabular-nums opacity-70">{count}</span>
+      <span className="ml-auto pr-1.5 font-term text-[11px] tabular-nums">{count}</span>
     </div>
   );
 }

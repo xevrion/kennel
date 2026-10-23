@@ -27,7 +27,7 @@
   transition: opacity 900ms var(--ease-sleep);
 }
 .kw-row-body[data-asleep="true"] {
-  opacity: 0.6;
+  opacity: 0.9;
 }
 .kw-row-body[data-asleep="false"] {
   transition-duration: var(--dur-wake);

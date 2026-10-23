@@ -232,7 +232,6 @@ export function Unplugged({ head }: { head: React.ReactNode }) {
 
   return (
     <Band
-      glow="restart"
       side={
         <>
           {head}
@@ -452,7 +451,7 @@ export function Unplugged({ head }: { head: React.ReactNode }) {
             </g>
           </motion.g>
           {!touched && !reduce && (
-            <g pointerEvents="none" className="motion-safe:animate-pulse">
+            <g pointerEvents="none">
               <text transform={onTop(SOCKETS[0].x - 1.6, STRIP.y1 + 1.3, 0)} className="fill-ash font-mono" fontSize={10} stroke="none">
                 pick me up
               </text>

@@ -36,7 +36,7 @@ export function HeroCta() {
         </a>
       </div>
       <InstallLine />
-      <p className="mt-3 text-[13px] text-smoke">Linux. macOS and Windows in testing.</p>
+      <p className="mt-3 text-[13px] text-chalk/80">Linux. macOS and Windows in testing.</p>
     </div>
   );
 }
@@ -52,9 +52,9 @@ function InstallLine() {
         whileTap={{ scale: 0.98 }}
         aria-label="copy the install command"
         style={{ borderRadius: 999 }}
-        className="group mt-6 flex h-10 max-w-full items-center gap-3 bg-foreground/[0.045] pr-1.5 pl-4 text-[13px] backdrop-blur-md transition-colors duration-(--dur-hover) hover:bg-foreground/[0.08] max-sm:text-[11.5px]"
+        className="group mt-6 flex h-10 max-w-full items-center gap-3 bg-background/55 pr-1.5 pl-4 text-[13px] shadow-[inset_0_0_0_1px_var(--rule)] backdrop-blur-md transition-colors duration-(--dur-hover) hover:bg-background/75 max-sm:text-[11.5px]"
       >
-        <motion.span layout="position" aria-hidden className="font-mono text-smoke select-none">
+        <motion.span layout="position" aria-hidden className="font-mono text-ash select-none">
           $
         </motion.span>
         <motion.code

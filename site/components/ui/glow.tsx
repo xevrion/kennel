@@ -112,10 +112,10 @@ void main() {
 }`;
 
 // Soft fields, so each is drawn at a fraction of its pixels and scaled up.
-const RES = 0.5;
+const RES = 0.4;
 const MAX_PIXELS = 600_000;
 // Ambient light needn't run at the screen's rate.
-const FRAME_MS = 1000 / 30;
+const FRAME_MS = 1000 / 24;
 const STILL = 7;
 
 type Field = {
@@ -124,6 +124,8 @@ type Field = {
   p: Float32Array;
   /** How wide a slice of the field to show across, or 0 for as it falls. */
   span: number;
+  /** Drawn once (and again on a resize or a theme change), never animated. */
+  still: boolean;
   on: boolean;
   dirty: boolean;
 };
@@ -255,12 +257,12 @@ function tick(now: number) {
   // A long gap (a background tab) moves time on by a frame, not a jump.
   if (moving) time += last ? Math.min((now - last) / 1000, 0.1) : 0;
   last = now;
-  for (const f of fields) if (f.on && (moving || f.dirty)) draw(f);
+  for (const f of fields) if (f.on && ((moving && !f.still) || f.dirty)) draw(f);
   schedule();
 }
 
 function schedule() {
-  const any = [...fields].some((f) => f.on && (f.dirty || !reduce?.matches));
+  const any = [...fields].some((f) => f.on && (f.dirty || (!reduce?.matches && !f.still)));
   if (any && !document.hidden && program && !raf) {
     raf = requestAnimationFrame(tick);
   } else if ((!any || document.hidden) && raf) {
@@ -270,7 +272,17 @@ function schedule() {
   }
 }
 
-export function Glow({ seed, span = 0, className = "" }: { seed: string; span?: number; className?: string }) {
+export function Glow({
+  seed,
+  span = 0,
+  still = false,
+  className = "",
+}: {
+  seed: string;
+  span?: number;
+  still?: boolean;
+  className?: string;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -279,7 +291,7 @@ export function Glow({ seed, span = 0, className = "" }: { seed: string; span?: 
     const ctx = canvas?.getContext("2d");
     if (!canvas || !params || !ctx) return;
     if (!fields.size) setup();
-    const field: Field = { canvas, ctx, p: new Float32Array(params), span, on: false, dirty: true };
+    const field: Field = { canvas, ctx, p: new Float32Array(params), span, still, on: false, dirty: true };
     fields.add(field);
     const seen = new IntersectionObserver(([e]) => {
       field.on = e.isIntersecting;
@@ -298,7 +310,7 @@ export function Glow({ seed, span = 0, className = "" }: { seed: string; span?: 
       if (!fields.size) teardown();
       else schedule();
     };
-  }, [seed, span]);
+  }, [seed, span, still]);
 
   return <canvas ref={ref} aria-hidden className={`pointer-events-none block size-full ${className}`} />;
 }

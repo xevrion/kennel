@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { getActiveSection, setActiveSection } from "@/lib/active-section";
 import { RAILS_WIDE } from "@/lib/rails";
+import { GLOWS } from "@/lib/glows";
 import { Glow } from "./glow";
 
 // The page frame (DESIGN.md, "Frame"): two dashed rails run the length of
@@ -43,13 +44,13 @@ export function Stripes({ seed }: { seed?: string }) {
         className="relative h-8 sm:h-10"
         style={{ backgroundImage: HATCH("color-mix(in oklab, var(--foreground) 11%, transparent)"), backgroundSize: "10px 10px" }}
       >
-        {/* The section's light, seen only through the hatch's lines. */}
-        {seed && (
+        {/* The section's light, held still, seen only through the hatch's lines. */}
+        {seed && GLOWS[seed] && (
           <div
             className="absolute inset-0 mix-blend-multiply dark:mix-blend-screen"
             style={{ maskImage: HATCH("black"), maskSize: "10px 10px", WebkitMaskImage: HATCH("black"), WebkitMaskSize: "10px 10px" }}
           >
-            <Glow seed={seed} span={3} />
+            <Glow seed={seed} span={3} still />
           </div>
         )}
       </div>

@@ -266,17 +266,24 @@ marked "may improve"; keep it true.
 
 ### Section light (`components/ui/glow.tsx`, `lib/glows.ts`)
 
-- Every section has a colour of its own: the hero's silk field, rolled
-  from a random seed with the god-shaders kit and kept when its critic
-  passed it. The seeds walk round the colour wheel down the page.
-- It shows in two places only: through the hatch lines of the section's
-  stripes (screen-blended in the dark, multiplied in the light, so the
-  grey hatch stays), and pooled behind the band's drawing (`Band glow`),
-  faded out well before the cell's edges.
-- All glows share one WebGL context: each frame it draws the ones on
-  screen into their own 2D canvases, at half resolution and 30 fps.
-  Hidden tabs and off-screen glows cost nothing; reduced motion holds a
-  still frame.
+- Four sections carry a colour of their own (any agent CLI, sleep, small
+  things, install), spaced down the page so colour comes back now and
+  then: the hero's silk field, rolled from a random seed with the
+  god-shaders kit and kept when its critic passed it.
+- It pools behind the band's drawing (`Band glow`), faded out well
+  before the cell's edges, and shows, held still, through the hatch lines
+  of that section's stripes (screen-blended in the dark, multiplied in
+  the light, so the grey hatch stays).
+- All glows share one WebGL context, drawing only the ones on screen
+  into their own 2D canvases, at 0.4 resolution and 24 fps; the stripes
+  are drawn once. Reduced motion holds a still frame.
+
+### Contrast
+
+- Every text passes 4.5:1 (3:1 at 24 px and up) in both themes, over the
+  glows too: smoke is oklch 0.5 light / 0.63 dark, ash (muted-foreground)
+  0.48 light. Dimmed things (an idle scene, a sleeping row) dim to 0.9
+  with grayscale, not to a third.
 
 ### Hero (`sections/hero.tsx`, package A)
 

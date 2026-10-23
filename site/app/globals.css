@@ -19,10 +19,10 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.48 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: oklch(0.53 0.23 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -102,7 +102,7 @@
 
   --chalk: var(--foreground);
   --ash: var(--muted-foreground);
-  --smoke: oklch(0.556 0 0);
+  --smoke: oklch(0.5 0 0);
   --soot: oklch(0.8 0 0);
 
   --porch: var(--foreground);
@@ -115,13 +115,15 @@
   --app-bg: oklch(0.985 0 0);
   --app-side: oklch(0.96 0 0);
   --app-fg: oklch(0.145 0 0);
-  --app-muted: oklch(0.556 0 0);
+  --app-muted: oklch(0.46 0 0);
   --app-line: oklch(0 0 0 / 9%);
   color-scheme: light;
 }
 
 .dark {
   --rule-hi: oklch(1 0 0 / 16%);
+  /* 4.5:1 or better on the page, the panes and the drawings' faces. */
+  --smoke: oklch(0.63 0 0);
   --soot: oklch(0.32 0 0);
   --porch-hi: oklch(1 0 0);
   --ember: oklch(0.708 0 0);

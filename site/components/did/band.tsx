@@ -62,7 +62,7 @@ export function DidBand() {
                     aria-pressed={!reduce && i === active}
                     aria-label={`show ${f.title.toLowerCase()}`}
                     className={`relative cursor-pointer tracking-[inherit] transition-colors duration-500 ease-(--ease-ui) ${
-                      lit ? "text-chalk" : "text-soot hover:text-smoke"
+                      lit ? "text-chalk" : "text-smoke hover:text-ash"
                     }`}
                   >
                     {f.word}
@@ -99,7 +99,7 @@ export function DidBand() {
               >
                 {i > 0 && <Dashes className="absolute inset-x-0 top-0 lg:hidden" />}
                 {i > 0 && <Dashes vertical className="absolute inset-y-0 left-0 max-lg:hidden" />}
-                <div className={`transition-[opacity,filter] duration-700 ease-(--ease-ui) ${lit ? "" : "opacity-35 grayscale"}`}>
+                <div className={`transition-[opacity,filter] duration-700 ease-(--ease-ui) ${lit ? "" : "opacity-90 grayscale"}`}>
                   <f.Scene play={playing && i === active} onDone={next} />
                 </div>
                 <div className="mt-4 flex items-center justify-between gap-3">
