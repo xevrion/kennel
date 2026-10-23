@@ -2,58 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 
-// A command you can copy: a prompt, the command in mono, and a copy button
-// whose icon crossfades to a check (scale .25 to 1, blur 4px to 0) and back
-// after 1.6 s.
-//
-// `wrap` shows the whole command on as many lines as it needs instead of
-// one line that scrolls: it breaks at spaces, keeps `&&` with the word
-// before it, and indents the lines after the first like a shell would.
-export function CopyCommand({
-  command,
-  label = "copy the command",
-  wrap = false,
-  className = "",
-}: {
-  command: string;
-  label?: string;
-  wrap?: boolean;
-  className?: string;
-}) {
-  const [copied, copy] = useCopy(command);
-  // On a phone a wrapped command drops the prompt and the indent: the
-  // longest piece (the repo URL) only just fits the width as it is.
-  const line = wrap ? "py-[7px] leading-[1.65]" : "";
-  return (
-    <div className={`panel flex gap-3 pr-1.5 pl-4 ${wrap ? "min-h-12 items-start py-1.5" : "h-12 items-center"} ${className}`}>
-      <span aria-hidden className={`t-code text-smoke select-none ${wrap ? `${line} max-sm:hidden` : ""}`}>
-        $
-      </span>
-      <code
-        className={`t-code min-w-0 flex-1 text-chalk ${
-          wrap
-            ? `${line} whitespace-normal [overflow-wrap:anywhere] sm:-indent-[2ch] sm:pl-[2ch]`
-            : "overflow-x-auto whitespace-nowrap [scrollbar-width:none]"
-        }`}
-      >
-        {wrap ? command.replaceAll(" && ", " && ") : command}
-      </code>
-      <button
-        type="button"
-        onClick={copy}
-        aria-label={copied ? "copied" : label}
-        // The ::before grows the hit area to 44px without moving anything.
-        className="press relative size-9 flex-none rounded-(--radius-control) text-ash before:absolute before:-inset-1 before:content-[''] hover:bg-pane hover:text-chalk"
-      >
-        <CopyIcon copied={copied} />
-      </button>
-      <span className="sr-only" aria-live="polite">
-        {copied ? "copied to the clipboard" : ""}
-      </span>
-    </div>
-  );
-}
-
 // Copies `text`, and says so for 1.6 s.
 export function useCopy(text: string) {
   const [copied, setCopied] = useState(false);

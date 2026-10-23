@@ -49,7 +49,7 @@ stops.
 | `AgentGlyph` | claude / codex / shell glyphs |
 | `AppWindow` | the frame every app drawing lives in; `glow={{x,y}}` puts porchlight under it |
 | `Marquee` | eases to a stop on hover/focus, back up on leave, runs only on screen, parks on a whole device pixel so its items' 1 px edges stay sharp; `held` stops it from outside with the same glide |
-| `CopyCommand` | `$ command` + copy button with icon crossfade; `wrap` shows a long command whole, on as many lines as it needs |
+| `useCopy`, `CopyIcon` | copy text and say so for 1.6 s; the copy icon crossfades to a check |
 | `Wordmark`, `PorchDot` | logo; the porch full stop (hero H1 and install H2 only) |
 | `Arrow`, `Chevron`, `GitHubMark` | drawn icons; never type arrow glyphs |
 | `Live` | pauses CSS loops inside while off screen; render prop gives the flag for JS loops |
@@ -525,7 +525,7 @@ marked "may improve"; keep it true.
   door open, and Claude, Codex, Gemini and a shell queued up the dashed
   path, hopping one slot nearer every 1.5 s until the front one goes in
   (on screen only; still in line with reduced motion). Next to it on xl,
-  under it below, the install box (`install-tabs.tsx`, unchanged).
+  under it below, the install box (`install-tabs.tsx`): a terminal window in kennel's own colours, the systems as tabs in its title bar and copy at its right end; on linux the command types itself once, then three checked comments (SHA-256, your user and no sudo, packages on the releases page).
 
 ### 10 Questions (`sections/faq.tsx`)
 
