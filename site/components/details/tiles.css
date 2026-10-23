@@ -291,45 +291,12 @@
   }
 }
 
-/* ---------- themes: the panes lift one after another ---------- */
-
-.kt-swatch {
-  transition: transform var(--dur-wake) var(--ease-ui);
-}
-@media (hover: hover) and (pointer: fine) {
-  .kt-tile:hover .kt-swatch {
-    transform: translateY(-3px);
-    transition-delay: calc(var(--i) * 40ms);
-  }
-}
-/* On a touch screen each pane lifts and settles back, one after another. */
-.kt-tile[data-play] .kt-swatch {
-  animation: kt-lift 900ms both;
-  animation-delay: calc(200ms + var(--i) * 60ms);
-}
-@keyframes kt-lift {
-  0% {
-    transform: none;
-    animation-timing-function: var(--ease-wake);
-  }
-  30% {
-    transform: translateY(-3px);
-    animation-timing-function: var(--ease-sleep);
-  }
-  100% {
-    transform: none;
-  }
-}
-
 /* ---------- reduced motion: the same states, faded instead of moved ---------- */
 
 @media (prefers-reduced-motion: reduce) {
   .kt-tile:hover .kt-arc,
   .kt-tile[data-play] .kt-arc {
     animation-duration: 2.4s;
-  }
-  .kt-tile[data-play] .kt-swatch {
-    animation: none;
   }
   .kt-typed .kt-ch {
     animation: none;
@@ -355,8 +322,7 @@
   .kt-pop,
   .kt-tile:is(:hover, [data-play]) .kt-pop,
   .kt-pointer,
-  .kt-tile:hover .kt-pointer,
-  .kt-tile:hover .kt-swatch {
+  .kt-tile:hover .kt-pointer {
     transform: none;
   }
 }

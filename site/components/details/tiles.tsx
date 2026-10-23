@@ -8,6 +8,7 @@ import { Dashes } from "@/components/ui/frame";
 import { Keys } from "@/components/ui/keys";
 import { AgentGlyph } from "@/components/ui/marks";
 import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
+import { Themes } from "./themes";
 import "./tiles.css";
 
 const s = {
@@ -29,7 +30,6 @@ const s = {
   trayHalo: "kt-tray-halo",
   path: "kt-path",
   pointer: "kt-pointer",
-  swatch: "kt-swatch",
 };
 
 // 07 Small things: eight crops of the app, each with one live bit, shown
@@ -269,46 +269,16 @@ function Code() {
   );
 }
 
-// A few of the app's 33 themes, as tiny windows: sidebar, accent dot,
-// text lines. These colors stay inside the crop.
-const SWATCHES = [
-  { bg: "#16161a", side: "#121215", fg: "#ececef", accent: "#ffa21a" },
-  { bg: "#282828", side: "#1d2021", fg: "#ebdbb2", accent: "#fe8019" },
-  { bg: "#2e3440", side: "#3b4252", fg: "#d8dee9", accent: "#88c0d0" },
-  { bg: "#2d353b", side: "#232a2e", fg: "#d3c6aa", accent: "#a7c080" },
-  { bg: "#fdf6e3", side: "#eee8d5", fg: "#586e75", accent: "#268bd2" },
-  { bg: "#ffffff", side: "#f6f8fa", fg: "#1f2328", accent: "#0969da" },
-];
-
-function Themes() {
-  return (
-    <div className="grid grid-cols-3 gap-2 px-4" aria-hidden>
-      {SWATCHES.map((t, i) => (
-        <div
-          key={i}
-          className={`${s.swatch} flex h-[40px] overflow-hidden rounded-[5px] shadow-[0_0_0_1px_rgb(255_255_255/0.08),0_4px_10px_-4px_rgb(0_0_0/0.6)]`}
-          style={{ background: t.bg, "--i": i } as React.CSSProperties}
-        >
-          <span className="flex w-[34%] flex-col gap-[3px] px-[5px] pt-[6px]" style={{ background: t.side }}>
-            <span className="size-[5px] rounded-full" style={{ background: t.accent }} />
-            <span className="h-[2px] w-full rounded-full opacity-40" style={{ background: t.fg }} />
-            <span className="h-[2px] w-3/4 rounded-full opacity-25" style={{ background: t.fg }} />
-          </span>
-          <span className="flex flex-1 flex-col gap-[4px] px-[6px] pt-[7px]">
-            <span className="h-[2px] w-4/5 rounded-full opacity-70" style={{ background: t.fg }} />
-            <span className="h-[2px] w-3/5 rounded-full opacity-40" style={{ background: t.fg }} />
-            <span className="h-[2px] w-2/3 rounded-full opacity-40" style={{ background: t.fg }} />
-            <span className="h-[2px] w-1/3 rounded-full" style={{ background: t.accent }} />
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 // ---------- the grid ----------
 
-type Item = { title: string; text: React.ReactNode; keys?: string; crop: (run: number) => React.ReactNode };
+type Item = {
+  title: string;
+  text: React.ReactNode;
+  keys?: string;
+  crop: (run: number) => React.ReactNode;
+  /** A drawing of its own, shown large and without the app pane around it. */
+  bare?: boolean;
+};
 
 const ITEMS: Item[] = [
   { title: "Plan limits in view", text: "Your Claude and Codex limits, and when they reset.", keys: "alt+l", crop: () => <Limits /> },
@@ -343,7 +313,7 @@ const ITEMS: Item[] = [
     ),
     crop: () => <Code />,
   },
-  { title: "33 themes", text: "Every one checked for contrast, light and dark.", crop: () => <Themes /> },
+  { title: "33 themes", text: "Every one checked for contrast, light and dark.", crop: () => <Themes />, bare: true },
 ];
 
 // How long each one shows when they take turns.
@@ -426,11 +396,17 @@ export function Tiles() {
                 transition={{ type: "spring", bounce: 0, duration: 0.35 }}
               >
                 {/* Drawn at the app's size, shown half again as large. */}
-                <div className={s.tile} data-play={reduce ? undefined : ""}>
-                  <div className={`${s.crop} [zoom:1.1] sm:[zoom:1.5]`} aria-hidden>
+                {item.bare ? (
+                  <div className="flex h-[220px] justify-center sm:h-[330px]" aria-hidden>
                     {item.crop(1)}
                   </div>
-                </div>
+                ) : (
+                  <div className={s.tile} data-play={reduce ? undefined : ""}>
+                    <div className={`${s.crop} [zoom:1.1] sm:[zoom:1.5]`} aria-hidden>
+                      {item.crop(1)}
+                    </div>
+                  </div>
+                )}
                 <p className="t-small mt-5 min-h-[3lh] max-w-[46ch] text-ash">
                   {item.text}
                   {item.keys && <span className="sr-only"> Key: {item.keys}.</span>}
