@@ -542,12 +542,13 @@ marked "may improve"; keep it true.
 
 ### Footer (`sections/footer.tsx`)
 
-- One more band between the rails, which run on to the page's bottom:
-  logo, "Every coding agent you run, in one window. Free and MIT
-  licensed, with no account and no telemetry." and where kennel runs
-  (linux ready, macos and windows in testing) on the left; three link
-  columns (on this page, project, legal) and the trademark line on the
-  right.
+- Between the rails, which run on to the page's bottom, in the numbers'
+  language: four dashed link cells (GitHub, Guide, Changelog, Issues),
+  each a big name with an up-right arrow that nudges on hover and what
+  it is under it, 2 x 2 on phones. Then one quiet row (logo and "Every
+  coding agent you run, in one window." on the left, Privacy and MIT
+  license on the right) and the trademark line. No list of the page's
+  sections (the nav is one) and no systems list (install says it).
 - Under it, "kennel" as wide as the rails, filled with a faint floor and
   the footer's seeded light running inside the letters: a
   background-coloured layer with the word in the foreground colour,

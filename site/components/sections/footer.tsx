@@ -1,51 +1,30 @@
-import { Dashes, LitMark, Stripes } from "@/components/ui/frame";
+import { Arrow } from "@/components/ui/arrow";
+import { Dashes, Stripes } from "@/components/ui/frame";
 import { Glow } from "@/components/ui/glow";
-import { StatusMark } from "@/components/ui/marks";
 import { Wordmark } from "@/components/ui/wordmark";
 import { RAILS_WIDE } from "@/lib/rails";
 import { REPO } from "@/lib/sections";
 
-// The footer: one more band, rail to rail. The logo, what kennel is and
-// where it runs on the left; the links on the right. Under it, "kennel"
-// as large as the rails allow, with the footer's own light running
-// inside its letters (screen-blended in the light, multiplied
-// in the dark, so outside them is exactly the page). It stands on the
-// page's bottom edge, its feet cut by it.
+// The footer: one more band, rail to rail, in the numbers' language. Four
+// dashed cells, one per place to go next, each a big name with what it
+// is under it; a quiet row with the logo and the legal links; the
+// trademark line. Under it, "kennel" as large as the rails allow, with the
+// footer's own light running inside its letters (screen-blended in the
+// light, multiplied in the dark, so outside them is exactly the page). It
+// stands on the page's bottom edge, its feet cut by it. No list of this
+// page's sections: the nav already is one.
 
-const COLUMNS = [
-  {
-    title: "On this page",
-    links: [
-      ["Sessions", "#sessions"],
-      ["Restarts", "#restart"],
-      ["Sleep", "#sleep"],
-      ["Install", "#install"],
-      ["Questions", "#faq"],
-    ],
-  },
-  {
-    title: "Project",
-    links: [
-      ["GitHub", REPO],
-      ["Guide", `${REPO}/blob/main/desktop/README.md`],
-      ["Changelog", `${REPO}/blob/main/CHANGELOG.md`],
-      ["Issues", `${REPO}/issues`],
-    ],
-  },
-  {
-    title: "Legal",
-    links: [
-      ["Privacy", `${REPO}/blob/main/PRIVACY.md`],
-      ["MIT license", `${REPO}/blob/main/LICENSE`],
-    ],
-  },
-] as const;
-
-const SYSTEMS = [
-  { name: "linux", state: "ready", ready: true },
-  { name: "macos", state: "in testing", ready: false },
-  { name: "windows", state: "in testing", ready: false },
+const PLACES = [
+  { name: "GitHub", what: "The source, MIT licensed", href: REPO },
+  { name: "Guide", what: "Every key and setting", href: `${REPO}/blob/main/desktop/README.md` },
+  { name: "Changelog", what: "What changed, release by release", href: `${REPO}/blob/main/CHANGELOG.md` },
+  { name: "Issues", what: "Say what breaks", href: `${REPO}/issues` },
 ];
+
+const LEGAL = [
+  ["Privacy", `${REPO}/blob/main/PRIVACY.md`],
+  ["MIT license", `${REPO}/blob/main/LICENSE`],
+] as const;
 
 // The giant word: one size for the fill, the light and the outline.
 const WORD = "text-[min(29vw,372px)] leading-[0.76] font-semibold tracking-[-0.055em]";
@@ -59,62 +38,61 @@ export function Footer() {
         <Dashes vertical className="absolute inset-y-0 left-0 z-10" />
         <Dashes vertical className="absolute inset-y-0 right-0 z-10" />
 
-        <div className="grid lg:grid-cols-[360px_1fr]">
-          <div className="relative flex flex-col gap-5 px-6 pt-9 pb-8 sm:px-10">
-            <Dashes vertical className="absolute inset-y-0 right-0 max-lg:hidden" />
+        <nav aria-label="kennel elsewhere" className="grid grid-cols-2 lg:grid-cols-4">
+          {PLACES.map((place, i) => (
+            <a
+              key={place.name}
+              href={place.href}
+              className="group/place focus-inset relative flex flex-col px-6 pt-8 pb-7 transition-colors duration-(--dur-hover) hover:bg-foreground/[0.03] sm:px-10 sm:pt-10"
+            >
+              {i % 2 === 0 && <Dashes vertical className="absolute inset-y-0 right-0" />}
+              {i === 1 && <Dashes vertical className="absolute inset-y-0 right-0 max-lg:hidden" />}
+              {i > 1 && <Dashes className="absolute inset-x-0 top-0 lg:hidden" />}
+              <span className="flex items-center gap-2 font-sans text-[clamp(1.375rem,1.1rem+0.9vw,1.75rem)] leading-none font-medium tracking-[-0.03em] text-chalk">
+                {place.name}
+                {/* It leaves the page, so it nudges the way it points. */}
+                <span className="text-smoke transition-[translate,color] duration-150 ease-(--ease-ui) group-hover/place:translate-x-[2px] group-hover/place:-translate-y-[2px] group-hover/place:text-chalk">
+                  <Arrow dir="up-right" className="size-4" />
+                </span>
+              </span>
+              <span className="t-small mt-2.5 max-w-[24ch] text-smoke">{place.what}</span>
+            </a>
+          ))}
+        </nav>
+
+        <div className="relative flex flex-wrap items-center justify-between gap-x-8 gap-y-4 px-6 py-5 sm:px-10">
+          <Dashes className="absolute inset-x-0 top-0" />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {/* The logo is 22px tall; its hit area reaches 44 without moving it. */}
             <a
               href="#top"
               aria-label="kennel, back to the top"
-              className="press relative inline-flex self-start rounded-(--radius-control) before:absolute before:-inset-x-2 before:-inset-y-[11px] before:content-['']"
+              className="press relative inline-flex rounded-(--radius-control) before:absolute before:-inset-x-2 before:-inset-y-[11px] before:content-['']"
             >
-              <Wordmark size={22} />
+              <Wordmark size={20} />
             </a>
-            <p className="max-w-[30ch] text-[15px] leading-[1.55] text-pretty text-ash">
-              Every coding agent you run, in one window. Free and MIT licensed, with no account and no telemetry.
-            </p>
-            <ul aria-label="where kennel runs" className="t-label flex flex-col gap-1.5">
-              {SYSTEMS.map((s) => (
-                <li key={s.name} className="flex h-6 items-center gap-2">
-                  {/* One box for both marks, so the names after them line up. */}
-                  <span className="flex w-2.5 flex-none justify-center">
-                    {s.ready ? <LitMark lit size={8} /> : <StatusMark status="asleep" label={false} />}
-                  </span>
-                  <span className={s.ready ? "text-chalk" : "text-ash"}>
-                    {s.name} <span className="text-smoke">·</span> {s.state}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <p className="t-small text-ash">Every coding agent you run, in one window.</p>
           </div>
+          <ul className="flex items-center gap-6">
+            {LEGAL.map(([label, href]) => (
+              <li key={label}>
+                <a
+                  className="press inline-flex rounded-(--radius-key) text-[14px] text-ash transition-colors duration-(--dur-hover) hover:text-chalk pointer-coarse:h-11 pointer-coarse:items-center"
+                  href={href}
+                >
+                  {label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
 
-          <div className="relative flex flex-col justify-between gap-8 px-6 pt-9 pb-8 sm:px-10">
-            <Dashes className="absolute inset-x-0 top-0 lg:hidden" />
-            <nav aria-label="links" className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3">
-              {COLUMNS.map((c) => (
-                <div key={c.title}>
-                  <h2 className="t-label text-smoke">{c.title}</h2>
-                  {/* Under a finger each link is a 44px row. */}
-                  <ul className="mt-3 flex flex-col gap-2 pointer-coarse:gap-0">
-                    {c.links.map(([label, href]) => (
-                      <li key={label}>
-                        <a
-                          className="press inline-block rounded-(--radius-key) text-[15px] text-ash transition-colors duration-(--dur-hover) hover:text-chalk pointer-coarse:inline-flex pointer-coarse:h-11 pointer-coarse:items-center"
-                          href={href}
-                        >
-                          {label}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </nav>
-            <p className="t-small max-w-[60ch] text-smoke">
-              kennel is an independent project, not affiliated with Anthropic, OpenAI or Google. Claude Code, Codex, Gemini
-              and their logos are their trademarks.
-            </p>
-          </div>
+        <div className="relative px-6 py-4 sm:px-10">
+          <Dashes className="absolute inset-x-0 top-0" />
+          <p className="text-[12.5px] leading-[1.55] text-smoke">
+            kennel is an independent project, not affiliated with Anthropic, OpenAI or Google. Claude Code, Codex, Gemini and
+            their logos are their trademarks.
+          </p>
         </div>
 
         {/* The word, its light inside it, standing on the page's edge. */}
