@@ -7,7 +7,7 @@ import "./page-keys.css";
 
 // The page answers to kennel's own keys, as the app would, and alt+/ shows
 // them all. Keys act at once (no smooth scroll): a key never waits on an
-// animation. `d` (get kennel) belongs to the nav's button.
+// animation. `d` (light or dark) belongs to the nav's theme toggle.
 
 type Act = "picker" | "needs" | "sleep" | "sheet";
 

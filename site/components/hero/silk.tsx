@@ -1,12 +1,14 @@
 "use client";
 
+import { useTheme } from "next-themes";
 import { useEffect, useRef } from "react";
 
 // The hero's background: a ribbon of light, generated from the seed
 // "kennel" (an iterated fold with a Lorentzian glow at every layer). The
 // seed's parameters are baked in below, so it is the same picture on every
-// visit, in the seed's own colours. It draws over the page's black, so its
-// unlit pixels are exactly the page. It runs only while on screen, and stands
+// visit, in the seed's own colours. In the dark it is light on black; in
+// the light it is ink on white paper. Either way its unlit pixels are
+// exactly the page. It runs only while on screen, and stands
 // still for reduced motion.
 
 // paramsFor("kennel") from the god-shaders kit, which picked it for 61%
@@ -59,6 +61,7 @@ precision highp float;
 uniform vec2 uResolution;
 uniform float uTime;
 uniform float uGain;
+uniform float uLight;
 out vec4 fragColor;
 const float TAU = 6.28318530718;
 
@@ -107,7 +110,9 @@ void main() {
   vec2 p = gl_FragCoord.xy + 5.588238 * mod(frame, 64.0);
   float n = fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y));
   c = max(c + (n - 0.5) / 255.0 * step(1.0 / 255.0, max(c.r, max(c.g, c.b))), 0.0);
-  fragColor = vec4(c, 1.0);
+  float strength = max(c.r, max(c.g, c.b));
+  vec3 paper = vec3(1.0) * (1.0 - strength) + c * 0.96;
+  fragColor = vec4(mix(c, paper, uLight), 1.0);
 }`;
 
 // The field is soft, so it is drawn at a fraction of the screen's pixels
@@ -128,6 +133,7 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string) {
 
 export function Silk({ className = "", gain = 1 }: { className?: string; gain?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const light = useTheme().resolvedTheme === "light" ? 1 : 0;
 
   useEffect(() => {
     const canvas = ref.current;
@@ -136,7 +142,7 @@ export function Silk({ className = "", gain = 1 }: { className?: string; gain?: 
     if (!gl) return;
 
     let program: WebGLProgram | null = null;
-    let loc: { res: WebGLUniformLocation | null; time: WebGLUniformLocation | null; gain: WebGLUniformLocation | null };
+    let loc: Record<"res" | "time" | "gain" | "light", WebGLUniformLocation | null>;
     const setup = () => {
       try {
         const vs = compile(gl, gl.VERTEX_SHADER, VERTEX);
@@ -154,6 +160,7 @@ export function Silk({ className = "", gain = 1 }: { className?: string; gain?: 
           res: gl.getUniformLocation(program, "uResolution"),
           time: gl.getUniformLocation(program, "uTime"),
           gain: gl.getUniformLocation(program, "uGain"),
+          light: gl.getUniformLocation(program, "uLight"),
         };
       } catch (e) {
         console.error("hero shader:", e);
@@ -185,6 +192,7 @@ export function Silk({ className = "", gain = 1 }: { className?: string; gain?: 
       gl.uniform2f(loc.res, width, height);
       gl.uniform1f(loc.time, time);
       gl.uniform1f(loc.gain, gain);
+      gl.uniform1f(loc.light, light);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
@@ -256,7 +264,7 @@ export function Silk({ className = "", gain = 1 }: { className?: string; gain?: 
       // one to the next mount of the same canvas.
       if (program) gl.deleteProgram(program);
     };
-  }, [gain]);
+  }, [gain, light]);
 
   return <canvas ref={ref} aria-hidden className={`pointer-events-none block size-full ${className}`} />;
 }

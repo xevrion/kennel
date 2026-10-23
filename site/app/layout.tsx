@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { DESCRIPTION, HEADLINE, NAME, SITE_URL, TITLE } from "@/lib/site";
+import { ThemeProvider } from "@/components/theme";
 import { StructuredData } from "./structured-data";
 import "./globals.css";
 
@@ -41,20 +42,21 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#000000",
-  colorScheme: "dark",
+  colorScheme: "dark light",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`dark ${sans.variable} ${mono.variable}`}
+      className={`${sans.variable} ${mono.variable}`}
+      suppressHydrationWarning
     >
       <body className="min-h-dvh overflow-x-clip">
         <noscript>
           <style>{`.reveal,.rise-line>span{opacity:1!important;transform:none!important}`}</style>
         </noscript>
-        {children}
+        <ThemeProvider>{children}</ThemeProvider>
         <StructuredData />
       </body>
     </html>

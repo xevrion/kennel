@@ -16,15 +16,15 @@ export function Hero() {
     <section id="top" className="relative overflow-x-clip pt-[clamp(4rem,8vw,6.5rem)] pb-[clamp(3rem,6vw,5rem)]">
       {/* The shader fills the top of the page and fades out before the
           window, so the demo sits on plain black. */}
-      {/* It starts under the nav (-4rem), and a soft dark pool sits behind
+      {/* It starts under the nav (-3.5rem), and a soft dark pool sits behind
           the words so they read wherever the light is. */}
       <div
         aria-hidden
-        className="absolute inset-x-0 -top-16 -z-10 h-[min(900px,105svh)] opacity-75"
+        className="absolute inset-x-0 -top-14 -z-10 h-[min(900px,105svh)] opacity-75"
         style={{ maskImage: "linear-gradient(to bottom, black 50%, transparent)" }}
       >
         <Silk />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_45%_42%_at_50%_52%,rgb(0_0_0/0.6),transparent)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_45%_42%_at_50%_52%,color-mix(in_oklab,var(--background)_60%,transparent),transparent)]" />
       </div>
       <Wrap className="relative flex flex-col items-center text-center">
         <RiseLines

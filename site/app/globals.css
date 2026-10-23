@@ -4,8 +4,9 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* shadcn's neutral theme. The page is dark only (`dark` on <html>): black
-   ground, white type, grays between, and no other color. */
+/* shadcn's neutral theme, light and dark (next-themes puts `dark` on
+   <html>; the page opens dark): black or white ground, grays between, and
+   no other color. */
 :root {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
@@ -88,33 +89,50 @@
 
 /* The page's older token names, kept so every section and drawing still
    resolves, now pointing at the neutral theme. What used to be amber
-   (porch) and warm white (lamp) is plain white; status shows by shape. */
+   (porch) and warm white (lamp) is the type color; status shows by shape.
+   The windows of the app drawn on the page follow the theme too, as the
+   app's own light and dark themes do. */
 :root {
   --night: var(--background);
   --graphite: var(--card);
   --pane: var(--muted);
   --pane-hi: var(--accent);
   --rule: var(--border);
-  --rule-hi: oklch(1 0 0 / 16%);
+  --rule-hi: oklch(0 0 0 / 14%);
 
   --chalk: var(--foreground);
   --ash: var(--muted-foreground);
   --smoke: oklch(0.556 0 0);
-  --soot: oklch(0.32 0 0);
+  --soot: oklch(0.8 0 0);
 
   --porch: var(--foreground);
-  --porch-hi: oklch(1 0 0);
-  --ember: oklch(0.708 0 0);
+  --porch-hi: oklch(0 0 0);
+  --ember: oklch(0.439 0 0);
   --lamp: var(--foreground);
-  --pilot: oklch(0.87 0 0);
+  --pilot: oklch(0.371 0 0);
   --flare: var(--destructive);
 
-  /* Windows of the app drawn on the page. */
+  --app-bg: oklch(0.985 0 0);
+  --app-side: oklch(0.96 0 0);
+  --app-fg: oklch(0.145 0 0);
+  --app-muted: oklch(0.556 0 0);
+  --app-line: oklch(0 0 0 / 9%);
+  color-scheme: light;
+}
+
+.dark {
+  --rule-hi: oklch(1 0 0 / 16%);
+  --soot: oklch(0.32 0 0);
+  --porch-hi: oklch(1 0 0);
+  --ember: oklch(0.708 0 0);
+  --pilot: oklch(0.87 0 0);
+
   --app-bg: oklch(0.145 0 0);
   --app-side: oklch(0.115 0 0);
   --app-fg: oklch(0.985 0 0);
   --app-muted: oklch(0.708 0 0);
   --app-line: oklch(1 0 0 / 10%);
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -444,19 +462,6 @@ textarea:focus-visible {
     rgb(255 255 255 / 0.012) 55%,
     transparent 78%
   );
-}
-
-/* The nav's path changes like a pane title: the new one fades up 3px. */
-.nav-path {
-  transition:
-    opacity var(--dur-wake) var(--ease-wake),
-    transform var(--dur-wake) var(--ease-wake);
-}
-@starting-style {
-  .nav-path {
-    opacity: 0;
-    transform: translateY(3px);
-  }
 }
 
 /* ---------- loops (all paused while off screen, see <Live>) ---------- */
