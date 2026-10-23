@@ -1,98 +1,113 @@
-import { Section, Wrap } from "@/components/ui/frame";
-import { SectionHead } from "@/components/ui/section-head";
+import { Band, BandHead } from "@/components/ui/band";
+import { Dashes, Section } from "@/components/ui/frame";
 import { REPO, SECTIONS } from "@/lib/sections";
 
-// 10 Questions: the heading centred over the list. Each answer opens with the height animation from globals.css
+// 10 Questions: a band, the heading beside the list. Each answer opens with the height animation from globals.css
 // (::details-content) and fades in under it; the plus turns into a cross.
 // The answers are plain words, so the page's FAQ structured data
 // (app/structured-data.tsx) reads them as they are.
 export const FAQ: { q: string; a: string }[] = [
-  {
-    q: "How does kennel resume a Claude Code session after a restart?",
-    a: "It saves each tab's session id the moment it changes, then resumes it with claude --resume or codex resume, in the folder it started in.",
-  },
-  {
-    q: "Does kennel change my Claude or Codex settings?",
-    a: "No. It never writes to ~/.claude or ~/.codex, installs no hooks and never reads your login.",
-  },
-  {
-    q: "What can undo bring back?",
-    a: "Files in the tab's folder that git doesn't ignore, up to 50 MB each. Not databases, and nothing outside the folder.",
-  },
-  {
-    q: "How does kennel know which agent wrote a line?",
-    a: "It replays the edits Claude Code and Codex record in their own session files. When it isn't sure, it says unknown.",
-  },
-  {
-    q: "How does the brake count my usage?",
-    a: "From each session's own token counts. Sessions from before kennel last started aren't counted.",
-  },
-  {
-    q: "Which agents does it work with?",
-    a: "Claude Code and Codex resume by their exact session id. 30 other agent CLIs, any CLI you add and plain shells work too.",
-  },
-  {
-    q: "Is there a kennel app for Windows and macOS?",
-    a: "Linux today. A Windows test build is on the releases page, and macOS needs a tester with a Mac.",
-  },
-  {
-    q: "Is it free? Do I need an account?",
-    a: "Free and MIT licensed, with no account and no telemetry. kennel's own code opens no network connections; the usage popover asks codex app-server, which talks to OpenAI.",
-  },
+    {
+        q: "How does kennel resume a Claude Code session after a restart?",
+        a: "It saves each tab's session id the moment it changes, then resumes it with claude --resume or codex resume, in the folder it started in.",
+    },
+    {
+        q: "Does kennel change my Claude or Codex settings?",
+        a: "No. It never writes to ~/.claude or ~/.codex, installs no hooks and never reads your login.",
+    },
+    {
+        q: "What can undo bring back?",
+        a: "Files in the tab's folder that git doesn't ignore, up to 50 MB each. Not databases, and nothing outside the folder.",
+    },
+    {
+        q: "How does kennel know which agent wrote a line?",
+        a: "It replays the edits Claude Code and Codex record in their own session files. When it isn't sure, it says unknown.",
+    },
+    {
+        q: "How does the brake count my usage?",
+        a: "From each session's own token counts. Sessions from before kennel last started aren't counted.",
+    },
+    {
+        q: "Which agents does it work with?",
+        a: "Claude Code and Codex resume by their exact session id. 30 other agent CLIs, any CLI you add and plain shells work too.",
+    },
+    {
+        q: "Is there a kennel app for Windows and macOS?",
+        a: "Linux today. A Windows test build is on the releases page, and macOS needs a tester with a Mac.",
+    },
+    {
+        q: "Is it free? Do I need an account?",
+        a: "Free and MIT licensed, with no account and no telemetry. kennel's own code opens no network connections; the usage popover asks codex app-server, which talks to OpenAI.",
+    },
 ];
 
 export function Faq() {
-  return (
-    <Section {...SECTIONS.faq} className="pb-[clamp(5rem,9vw,8.5rem)]">
-      <Wrap className="flex flex-col items-center gap-10 pt-[clamp(2.5rem,5vw,4.5rem)]">
-        <div className="text-center">
-          <SectionHead title={["Fair questions."]} />
-          <p className="t-small mt-5 text-smoke">
-            Something else?{" "}
-            <a
-              className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"
-              href={`${REPO}/issues`}
-            >
-              Ask on GitHub
-            </a>
-            .
-          </p>
-        </div>
-        <div className="w-full max-w-[720px] border-b border-rule">
-          {FAQ.map((f) => (
-            <details key={f.q} className="group border-t border-rule">
-              {/* The row lights a little under the pointer and a touch more
-                  while pressed; it doesn't scale (a full-width row that
-                  shrinks wobbles), the plus does. */}
-              <summary className="group/q -mx-3 flex cursor-pointer list-none items-center gap-4 rounded-(--radius-control) px-3 py-5 text-[17px] leading-[1.4] font-medium tracking-[-0.006em] text-chalk transition-colors duration-(--dur-hover) select-none hover:bg-white/[0.025] active:bg-white/[0.04] [&::-webkit-details-marker]:hidden">
-                <span className="text-pretty">{f.q}</span>
-                {/* Tailwind's rotate-45 sets `rotate`, not `transform`, so
-                    that is the property that transitions. Opening turns it
-                    in 220ms, closing turns it back faster (160ms); reduced
-                    motion lands the cross at once and keeps the color. */}
-                <svg
-                  viewBox="0 0 16 16"
-                  className="ml-auto size-4 flex-none text-smoke [transition:rotate_220ms_var(--ease-ui),scale_120ms_var(--ease-ui),color_150ms_ease] group-open:rotate-45 group-hover:text-chalk group-active/q:scale-90 motion-reduce:[transition:color_150ms_ease] [details:not([open])_&]:[transition-duration:160ms,120ms,150ms]"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.5}
-                  strokeLinecap="round"
-                  aria-hidden
-                >
-                  <path d="M8 3v10M3 8h10" />
-                </svg>
-              </summary>
-              {/* The answer lifts 4px and fades in just after the row opens;
-                  on close it fades out faster, with no wait. A closed answer
-                  is skipped by content-visibility, so it has no style to
-                  transition from: @starting-style gives it one. */}
-              <p className="t-small max-w-[58ch] -translate-y-1 pr-8 pb-6 text-[15px] opacity-0 transition-[opacity,translate] duration-120 ease-(--ease-ui) group-open:translate-y-0 group-open:opacity-100 group-open:delay-75 group-open:duration-200 group-open:starting:-translate-y-1 group-open:starting:opacity-0 motion-reduce:translate-y-0 motion-reduce:group-open:starting:translate-y-0">
-                {f.a}
-              </p>
-            </details>
-          ))}
-        </div>
-      </Wrap>
-    </Section>
-  );
+    return (
+        <Section {...SECTIONS.faq}>
+            <Band
+                side={
+                    <BandHead
+                        title={["Fair questions."]}
+                        lede={
+                            <>
+                                Something else?{" "}
+                                <a
+                                    className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"
+                                    href={`${REPO}/issues`}
+                                >
+                                    Ask on GitHub
+                                </a>
+                                .
+                            </>
+                        }
+                    />
+                }
+                art={
+                    <div className="w-full self-start max-sm:px-3">
+                        {FAQ.map((f, i) => (
+                            // The rule sits outside the details, which shows nothing but
+                            // its summary while closed.
+                            <div key={f.q} className="relative">
+                                {i > 0 && (
+                                    <Dashes className="absolute inset-x-0 top-0" />
+                                )}
+                                <details className="group">
+                                    {/* The row lights a little under the pointer and a touch more
+                    while pressed; it doesn't scale (a full-width row that
+                    shrinks wobbles), the plus does. */}
+                                    <summary className="group/q -mx-3 flex cursor-pointer list-none items-center gap-4 rounded-(--radius-control) px-3 py-4 text-[16px] leading-[1.4] font-medium tracking-[-0.006em] text-chalk transition-colors duration-(--dur-hover) select-none hover:bg-foreground/[0.025] active:bg-foreground/[0.04] [&::-webkit-details-marker]:hidden">
+                                        <span className="text-pretty">
+                                            {f.q}
+                                        </span>
+                                        {/* Tailwind's rotate-45 sets `rotate`, not `transform`, so
+                      that is the property that transitions. Opening turns it
+                      in 220ms, closing turns it back faster (160ms); reduced
+                      motion lands the cross at once and keeps the color. */}
+                                        <svg
+                                            viewBox="0 0 16 16"
+                                            className="ml-auto size-4 flex-none text-smoke [transition:rotate_220ms_var(--ease-ui),scale_120ms_var(--ease-ui),color_150ms_ease] group-open:rotate-45 group-hover:text-chalk group-active/q:scale-90 motion-reduce:[transition:color_150ms_ease] [details:not([open])_&]:[transition-duration:160ms,120ms,150ms]"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth={1.5}
+                                            strokeLinecap="round"
+                                            aria-hidden
+                                        >
+                                            <path d="M8 3v10M3 8h10" />
+                                        </svg>
+                                    </summary>
+                                    {/* The answer lifts 4px and fades in just after the row opens;
+                    on close it fades out faster, with no wait. A closed answer
+                    is skipped by content-visibility, so it has no style to
+                    transition from: @starting-style gives it one. */}
+                                    <p className="t-small max-w-[64ch] -translate-y-1 pr-8 pb-5 text-[15px] opacity-0 transition-[opacity,translate] duration-120 ease-(--ease-ui) group-open:translate-y-0 group-open:opacity-100 group-open:delay-75 group-open:duration-200 group-open:starting:-translate-y-1 group-open:starting:opacity-0 motion-reduce:translate-y-0 motion-reduce:group-open:starting:translate-y-0">
+                                        {f.a}
+                                    </p>
+                                </details>
+                            </div>
+                        ))}
+                    </div>
+                }
+            />
+        </Section>
+    );
 }
