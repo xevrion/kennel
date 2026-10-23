@@ -2,6 +2,7 @@
 
 import { animate, AnimatePresence, motion, useMotionValue, useTransform, type MotionValue } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { Band, BandNote } from "@/components/ui/band";
 import { Dashes } from "@/components/ui/frame";
 import { Box, Frustum, Iso, LINE, onTop, p, poly } from "@/components/ui/iso";
 import { Keys } from "@/components/ui/keys";
@@ -100,7 +101,7 @@ function cord(x: number, y: number, z: number) {
   return `M ${pt(x, y, top)} C ${pt(x, y, top + 1.3)} ${pt(ANCHOR.x, ANCHOR.y + 1.8, 4.3 - sag)} ${pt(ANCHOR.x, ANCHOR.y, 4.3)}`;
 }
 
-export function Unplugged({ className = "" }: { className?: string }) {
+export function Unplugged({ head }: { head: React.ReactNode }) {
   const [ref, on] = useVisible<SVGSVGElement>();
   const svg = useRef<SVGSVGElement | null>(null);
   const reduce = usePrefersReducedMotion();
@@ -230,28 +231,25 @@ export function Unplugged({ className = "" }: { className?: string }) {
   const apart = power === "off";
 
   return (
-    <div className={`grid lg:grid-cols-[340px_1fr] ${className}`}>
-      {/* What happened, how to do it, and what comes back. */}
-      <div className="relative flex flex-col max-lg:order-2">
-        <Dashes vertical className="absolute inset-y-0 right-0 max-lg:hidden" />
-        <div className="relative flex flex-col gap-2 px-6 py-6 sm:px-10">
-          <Dashes className="absolute inset-x-0 top-0 lg:hidden" />
-          <p className="font-term text-[13px] text-chalk" aria-live="polite">
-            {SAY[power]}
-          </p>
-          <p className="t-small">
-            Carry the plug, or press <Keys keys="p" />.
-          </p>
-        </div>
-        {NOTES.map((n) => (
-          <div key={n.title} className="relative flex flex-1 flex-col justify-center px-6 py-4 sm:px-10">
+    <Band
+      side={
+        <>
+          {head}
+          <div className="relative flex flex-col gap-1.5 px-6 py-5 sm:px-10">
             <Dashes className="absolute inset-x-0 top-0" />
-            <h3 className="t-title text-[16px] text-chalk">{n.title}</h3>
-            <p className="t-small mt-1.5">{n.text}</p>
+            <p className="font-term text-[13px] text-chalk" aria-live="polite">
+              {SAY[power]}
+            </p>
+            <p className="t-small">
+              Carry the plug, or press <Keys keys="p" />.
+            </p>
           </div>
-        ))}
-      </div>
-      <div className="flex items-center justify-center px-3 py-8 sm:px-8">
+          {NOTES.map((n) => (
+            <BandNote key={n.title} {...n} />
+          ))}
+        </>
+      }
+      art={
         <Iso
           svgRef={(el) => {
             svg.current = el;
@@ -460,8 +458,8 @@ export function Unplugged({ className = "" }: { className?: string }) {
             </g>
           )}
         </Iso>
-      </div>
-    </div>
+      }
+    />
   );
 }
 
