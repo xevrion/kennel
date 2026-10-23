@@ -487,16 +487,22 @@ marked "may improve"; keep it true.
 - Phone: the two columns stack.
 - No competitor names, no "vs" table with other products.
 
-### 07 Small things (`sections/details.tsx`, `details/small-things.tsx`)
+### 07 Small things (`sections/details.tsx`, `details/tiles.tsx`)
 
-- A 3 x 3 grid across the rails, dashed rules between cells: the heading
-  `The small things, / done for you.` and its lede in the first cell,
-  then the eight features (titles and texts as before), each with a small
-  isometric line drawing (`details/drawings.tsx`) beside its words
-  (stacked under xl; two columns on phones, heading across both).
-- Each drawing plays its one live bit once on first view (staggered) and
-  again on hover; at rest it shows the thing done. Keycaps `alt l` and
-  `alt a` sit top right of their cells.
+- A band: the heading `The small things, / done for you.`, its lede and
+  the eight as a list on the left; the one picked, drawn large, on the
+  right. They take turns (6.5 s, a bar filling under the name) while on
+  screen; hovering a name shows it, clicking one stops the turns.
+- Each is a drawing of its own in kennel's real palette (kennel dark /
+  kennel light, following the page's theme), with real thickness and one
+  live moment (`details/art/*`, `details/themes.tsx`): the limits panel's
+  cells rising to 42% and 18%; a tab at night turning 02:00 as continue
+  types itself; a queued message dropping in when the turn ends; a
+  worktree rising off main with its own branch; two folders with their
+  own badges, the work one's environment lifting out; the window fading
+  while its agents work on and the tray pings; a click on
+  src/main.rs:42 arcing to the editor; and the 33 themes stood on edge
+  with a swell that follows the pointer.
 
 ### 08 Numbers (`sections/numbers.tsx`)
 
