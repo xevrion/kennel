@@ -27,3 +27,10 @@ pub fn app_menus(_: &mut App) {}
 
 // The compositor draws the frame, in the desktop's own theme.
 pub fn match_theme(_: &mut Window, _: bool, _: Hsla, _: Hsla) {}
+
+// No glass here: kennel draws its own surfaces.
+pub fn glass_available() -> bool {
+    false
+}
+
+pub fn sync_glass(_: &mut Window, _: &[crate::platform::GlassShape]) {}

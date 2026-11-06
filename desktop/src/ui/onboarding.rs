@@ -26,6 +26,7 @@ use super::controls::{
     Kind, Size, TOOLTIP_DELAY, button_sized, icon, icon_button, keycap, keycap_disabled, tooltip,
 };
 use super::fx::{Presence, TabId};
+use super::glass;
 use super::marks::{self, Shape};
 use super::spring::Spring;
 use super::style::px;
@@ -1154,17 +1155,18 @@ impl Workspace {
                 el.h(px(self.list_height() * share)).overflow_hidden()
             })
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .p(px(PAD))
-                    .rounded(px(R_MD))
-                    .bg(t.bg_elevated)
-                    .border_1()
-                    .border_color(t.border)
-                    .shadow(t.shadow(Elevation::Raised))
-                    .child(header)
-                    .child(rows),
+                card(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .p(px(PAD))
+                        .rounded(px(R_MD))
+                        .border_1()
+                        .border_color(t.border),
+                    t,
+                )
+                .child(header)
+                .child(rows),
             )
     }
 
@@ -1243,75 +1245,75 @@ impl Workspace {
             .top(px(shown.presence.offset()))
             .opacity(shown.presence.opacity())
             .child(
-                div()
-                    .id("tip")
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .gap(px(S4))
-                    .py(px(TIP_PAD_Y))
-                    .px(px(TIP_PAD_X))
-                    .rounded(px(R_MD))
-                    .bg(t.bg_elevated)
-                    .border_1()
-                    .border_color(t.border)
-                    .shadow(t.shadow(Elevation::Raised))
-                    .child(
+                card(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(S4))
+                        .py(px(TIP_PAD_Y))
+                        .px(px(TIP_PAD_X))
+                        .rounded(px(R_MD))
+                        .border_1()
+                        .border_color(t.border),
+                    t,
+                )
+                .id("tip")
+                .child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(S8))
+                        .pr(px(TIP_X))
+                        // The glyph centers on the first line.
+                        .child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(px(14.))
+                                .mt(px(S2))
+                                .child(glyph),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .typ(Type::Body)
+                                .text_color(t.text_primary)
+                                .child(text),
+                        ),
+                )
+                // A key and what it does, like controls::hint, with
+                // room for the words to wrap in a narrow sidebar. With
+                // no key for it, the tip is its first line alone.
+                .when(!key.is_empty(), |el| {
+                    el.child(
                         div()
                             .flex()
                             .items_start()
-                            .gap(px(S8))
-                            .pr(px(TIP_X))
-                            // The glyph centers on the first line.
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_none()
-                                    .items_center()
-                                    .justify_center()
-                                    .size(px(14.))
-                                    .mt(px(S2))
-                                    .child(glyph),
-                            )
+                            .gap(px(S6))
+                            .pl(px(indent))
+                            .child(keycap(&key, t))
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .typ(Type::Body)
-                                    .text_color(t.text_primary)
-                                    .child(text),
+                                    .mt(px(1.))
+                                    .typ(Type::Small)
+                                    .text_color(t.text_muted)
+                                    .child(words),
                             ),
                     )
-                    // A key and what it does, like controls::hint, with
-                    // room for the words to wrap in a narrow sidebar. With
-                    // no key for it, the tip is its first line alone.
-                    .when(!key.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .flex()
-                                .items_start()
-                                .gap(px(S6))
-                                .pl(px(indent))
-                                .child(keycap(&key, t))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .mt(px(1.))
-                                        .typ(Type::Small)
-                                        .text_color(t.text_muted)
-                                        .child(words),
-                                ),
-                        )
-                    })
-                    .child(
-                        div().absolute().top(px(S4)).right(px(S4)).child(
-                            icon_button("tip-close", IconName::Close.path(), t)
-                                .tooltip(tooltip("Got it", None))
-                                .tooltip_show_delay(TOOLTIP_DELAY)
-                                .on_click(cx.listener(|this, _, _, cx| this.dismiss_tip(cx))),
-                        ),
+                })
+                .child(
+                    div().absolute().top(px(S4)).right(px(S4)).child(
+                        icon_button("tip-close", IconName::Close.path(), t)
+                            .tooltip(tooltip("Got it", None))
+                            .tooltip_show_delay(TOOLTIP_DELAY)
+                            .on_click(cx.listener(|this, _, _, cx| this.dismiss_tip(cx))),
                     ),
+                ),
             )
     }
 
@@ -1460,6 +1462,17 @@ fn squeeze(squeezed: bool, content: f32, room: f32) -> bool {
         content + Lesson::ALL.len() as f32 * ROW > room
     } else {
         content > room + 0.5
+    }
+}
+
+// The list's and the tip's card, raised over the sidebar: glass where the
+// system has it, which shades itself, else a filled card with a shadow.
+fn card(el: Div, t: &Tokens) -> Div {
+    let el = glass::surface(el, R_MD, glass::card_tint(t), Some(t.bg_elevated));
+    if glass::on() {
+        el
+    } else {
+        el.shadow(t.shadow(Elevation::Raised))
     }
 }
 

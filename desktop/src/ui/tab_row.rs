@@ -13,6 +13,7 @@ use super::controls::{
     TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, action_tooltip, badge, bare_input,
     focus_glow, icon, icon_button, keycap, tooltip,
 };
+use super::glass;
 use super::marks::{self, Shape};
 use super::menu::Menu;
 use super::pins::{PIN_MARK, pin_mark};
@@ -329,21 +330,23 @@ impl Workspace {
         let picked = !lifted && self.selection.contains(id);
         // A press answers at once: the pressed fill, or on the active row
         // its hover fill, which is already the strongest it has.
-        let (fill, hover, pressed) = if active {
-            let hover = t.bg_chrome.blend(t.selected_hover);
-            (t.bg_chrome.blend(t.selected), hover, hover)
+        let over = |wash| glass::over_chrome(&t, wash);
+        // On glass the lenses are the open row and the hover (lens_on below),
+        // so the row draws only the press itself.
+        let lensed = glass::on() && !lifted && !picked && shape != Shape::Waiting;
+        let (fill, hover, pressed) = if lensed {
+            (transparent_black(), transparent_black(), t.pressed)
+        } else if active {
+            let hover = over(t.selected_hover);
+            (over(t.selected), hover, hover)
         } else if picked {
-            let hover = t.bg_chrome.blend(t.picked_hover);
-            (t.bg_chrome.blend(t.picked), hover, hover)
+            let hover = over(t.picked_hover);
+            (over(t.picked), hover, hover)
         } else if shape == Shape::Waiting {
-            let fill = t.bg_chrome.blend(wash);
+            let fill = over(wash);
             (fill, fill.blend(t.hover), fill.blend(t.pressed))
         } else {
-            (
-                t.bg_chrome,
-                t.bg_chrome.blend(t.hover),
-                t.bg_chrome.blend(t.pressed),
-            )
+            (glass::chrome(&t), over(t.hover), over(t.pressed))
         };
         let (text, muted) = if asleep {
             (t.asleep_text, t.asleep_muted)
@@ -507,6 +510,11 @@ impl Workspace {
             .when(!lifted, |el| {
                 el.hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(pressed))
+            })
+            .when(!lifted, |el| {
+                let el =
+                    glass::lens_on(el, glass::OPEN, active, glass::R_LENS, glass::open_tint(&t));
+                glass::hover_lens(el, glass::R_LENS, glass::hover_tint(&t))
             })
             .when(active, |el| el.child(accent_bar(H_TAB_ROW, &t)))
             .child(
@@ -752,11 +760,16 @@ impl Workspace {
             .flatten();
         // Opaque, so tabs unfolding from under the header stay hidden.
         let fill = if highlight {
-            t.bg_chrome.blend(t.accent_soft)
+            glass::over_chrome(&t, t.accent_soft)
         } else {
-            t.bg_chrome
+            glass::chrome(&t)
         };
-        let (hover, pressed) = (fill.blend(t.hover), fill.blend(t.pressed));
+        // On glass the hover lens is the hover (lens_on below).
+        let (hover, pressed) = if glass::on() {
+            (fill, t.pressed)
+        } else {
+            (fill.blend(t.hover), fill.blend(t.pressed))
+        };
         // Inset like the rows' actions, so it lines up with their close.
         // Not while a tab is dragged in: the count has news then.
         let add = icon_button(("folder-add", index), IconName::Plus.path(), &t)
@@ -826,8 +839,10 @@ impl Workspace {
             .bg(fill)
             // The lifted copy sets its own hover, and only one is allowed.
             .when(!lifted, |el| {
-                el.hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
+                let el = el
+                    .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(pressed));
+                glass::hover_lens(el, glass::R_LENS, glass::hover_tint(&t))
             })
             .child(chevron)
             .child(name)

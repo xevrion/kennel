@@ -9,6 +9,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::glass;
 use super::style::px;
 use super::style::{
     H_BUTTON, H_BUTTON_MD, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SECTION, H_SEGMENT, R_LG, R_MD,
@@ -426,7 +427,31 @@ pub fn icon_button(
     path: impl Into<SharedString>,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
+    icon_button_on(id, path, false, t)
+}
+
+// An icon button on the sidebar's glass, where the hover lens slides under
+// it instead of its face filling in.
+pub fn glass_icon_button(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let button = icon_button_on(id, path, glass::on(), t);
+    glass::hover_lens(button, (H_ICON_BUTTON + 4.) / 2., glass::hover_tint(t))
+}
+
+fn icon_button_on(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    lensed: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, pressed, lit) = if lensed {
+        (transparent_black(), t.pressed, t.text_primary)
+    } else {
+        (t.hover, t.pressed, t.text_primary)
+    };
     div()
         .id(id)
         .group(ICON_BUTTON)

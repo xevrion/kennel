@@ -86,6 +86,10 @@ The first release. Everything below is new.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.
+- On macOS 26 and later (in testing), the sidebar is the system's own glass, with its buttons
+  and the getting started card in glass of their own, and a lens of clear glass slides to the
+  button or row under the pointer and to the open tab. Linux, Windows and older Macs keep the
+  sidebar as it was.
 - Reading back while claude redraws its whole screen keeps your place: when a program clears the
   scrollback and prints the same lines again, the view goes back to them instead of to the end.
 - Clean copy: text copied from a tab has no spaces at the ends of its lines, and from a claude tab
