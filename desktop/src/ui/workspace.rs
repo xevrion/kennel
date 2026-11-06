@@ -414,6 +414,8 @@ impl Workspace {
                 this.pick_up_on_return(window, cx);
             }
             this.focus_changed(window.is_window_active(), cx);
+            // The spinners stop or start again (sync_spin).
+            cx.notify();
         });
         self.watching_window = vec![appearance, visibility, bounds, activation, tint];
         // The observer only hears changes: a window that opens already
@@ -942,9 +944,13 @@ impl Workspace {
                 self.overlay,
                 Some(Overlay::Switcher(_) | Overlay::Picker(_) | Overlay::Library(_))
             );
-        let visible = picker_busy
-            || self.kennel.tab().is_some_and(spins)
-            || (listed && self.kennel.tabs.iter().any(spins));
+        // While another app is in front the spinners hold still: each step
+        // redraws the whole window, which a window you aren't using doesn't
+        // need many times a second.
+        let visible = self.window_active(cx)
+            && (picker_busy
+                || self.kennel.tab().is_some_and(spins)
+                || (listed && self.kennel.tabs.iter().any(spins)));
         if visible == self.spin.is_some() {
             return;
         }

@@ -90,6 +90,9 @@ The first release. Everything below is new.
   and the getting started card in glass of their own, and a lens of clear glass slides to the
   button or row under the pointer and to the open tab. Linux, Windows and older Macs keep the
   sidebar as it was.
+- While another app is in front, the sidebar's spinners hold still and the open tab draws its
+  output four times a second, so a window you aren't using costs little battery; it catches
+  up the moment you come back.
 - Reading back while claude redraws its whole screen keeps your place: when a program clears the
   scrollback and prints the same lines again, the view goes back to them instead of to the end.
 - Clean copy: text copied from a tab has no spaces at the ends of its lines, and from a claude tab

@@ -44,6 +44,9 @@ use palette::Palette;
 // get through.
 const BATCH_BYTES: usize = 512 * 1024;
 const FLOOD_PAUSE: Duration = Duration::from_millis(4);
+// How often a terminal draws new output while kennel is not the app in
+// front: four frames a second keeps it live without the battery cost.
+const BACKGROUND_FRAME: Duration = Duration::from_millis(250);
 // Between a message kennel pastes in and the enter that sends it.
 const SEND_AFTER: Duration = Duration::from_millis(150);
 
@@ -173,6 +176,10 @@ pub struct TerminalView {
     // a new one on the same tabs, and then it is watched again there.
     watching_focus: Option<(WindowId, [Subscription; 3])>,
     flush: Option<Task<()>>,
+    // While another app is in front, output is drawn a few times a second
+    // instead of on every chunk (`redraw`): the redraw waiting, if any.
+    background: bool,
+    slow_redraw: Option<Task<()>>,
     // How dropped files' paths are typed in, for the program in the tab.
     quoting: Quoting,
     // Whether the program in the tab sets what it prints in by a few
@@ -262,6 +269,8 @@ impl TerminalView {
             bar: element::Bar::default(),
             watching_focus: None,
             flush: None,
+            background: false,
+            slow_redraw: None,
             quoting: Quoting::Posix,
             indents: false,
             _pump: pump,
@@ -455,6 +464,9 @@ impl TerminalView {
         }
         let changed = |this: &mut TerminalView, window: &mut Window, cx: &mut Context<_>| {
             this.report_focus(this.focused(window));
+            // Back in front, what came in meanwhile shows at once.
+            this.background = !window.is_window_active();
+            this.slow_redraw = None;
             // A dialog or another window took the keys: the card would
             // float over it.
             this.card = None;
@@ -487,8 +499,28 @@ impl TerminalView {
         self.schedule_flush(cx);
         // A synchronized update shows nothing new until it ends.
         if self.screen.sync_deadline().is_none() {
-            cx.notify();
+            self.redraw(cx);
         }
+    }
+
+    // Draws new output: at once while kennel is the app in front, else at
+    // most every BACKGROUND_FRAME, so an agent's spinner in a window you
+    // aren't using doesn't cost a frame per character.
+    fn redraw(&mut self, cx: &mut Context<TerminalView>) {
+        if !self.background {
+            cx.notify();
+            return;
+        }
+        if self.slow_redraw.is_some() {
+            return;
+        }
+        self.slow_redraw = Some(cx.spawn(async |this, cx| {
+            cx.background_executor().timer(BACKGROUND_FRAME).await;
+            let _ = this.update(cx, |this, cx| {
+                this.slow_redraw = None;
+                cx.notify();
+            });
+        }));
     }
 
     fn output(&mut self, bytes: &[u8], cx: &mut Context<TerminalView>) {
