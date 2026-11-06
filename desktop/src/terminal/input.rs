@@ -39,7 +39,7 @@ pub fn read(
         return Press::Text;
     }
     let m = keystroke.modifiers;
-    if prefers_text && keystroke.key_char.is_some() && !m.platform {
+    if prefers_text && types(keystroke) && !m.platform {
         return Press::Text;
     }
     let option_key = system == System::Mac
@@ -100,7 +100,17 @@ pub fn link_click(system: System) -> &'static str {
 // input path, which delivers it through the input handler; that keeps
 // compose and dead keys working. Handling it here as well would type it twice.
 pub fn is_text(keystroke: &Keystroke) -> bool {
-    keystroke.modifiers.is_subset_of(&Modifiers::shift()) && keystroke.key_char.is_some()
+    keystroke.modifiers.is_subset_of(&Modifiers::shift()) && types(keystroke)
+}
+
+// Whether the key types a printable character. A Mac reports enter as "\n"
+// and tab as "\t"; those are keys the terminal encodes (enter is CR), since
+// the input handler would send a bare LF or nothing at all.
+fn types(keystroke: &Keystroke) -> bool {
+    keystroke
+        .key_char
+        .as_ref()
+        .is_some_and(|typed| !typed.chars().any(char::is_control))
 }
 
 // Shift+PageUp and Shift+PageDown scroll kennel's own scrollback: the
@@ -236,6 +246,28 @@ mod tests {
         assert!(!is_text(&stroke("ctrl", "a", None)));
         assert!(!is_text(&stroke("shift", "enter", None)));
         assert!(!is_text(&stroke("", "escape", None)));
+    }
+
+    // A Mac reports enter and tab with a control character as key_char;
+    // they still have to reach the program as keys, enter as CR.
+    #[test]
+    fn enter_and_tab_are_keys_on_a_mac() {
+        let mac =
+            |prefers, k: &Keystroke| read_on(System::Mac, OptionAsMeta::Off, None, prefers, k);
+        for prefers in [false, true] {
+            let cases: [(&str, &str, &str, &[u8]); 4] = [
+                ("", "enter", "\n", b"\r"),
+                ("shift", "enter", "\n", b"\x1b\r"),
+                ("", "tab", "\t", b"\t"),
+                ("shift", "tab", "\t", b"\x1b[Z"),
+            ];
+            for (mods, key, typed, want) in cases {
+                let k = stroke(mods, key, Some(typed));
+                assert!(!is_text(&k), "{k:?}");
+                assert_eq!(sent(mac(prefers, &k)), Some(want.to_vec()), "{k:?}");
+            }
+        }
+        assert_eq!(mac(false, &stroke("", "space", Some(" "))), Press::Text);
     }
 
     #[test]
