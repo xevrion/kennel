@@ -15,6 +15,7 @@
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use gpui_kit::*;
@@ -143,9 +144,22 @@ struct Lenses {
 
 impl Global for Lenses {}
 
+// The setting (Settings › Appearance, off unless turned on), set at start
+// and whenever it changes.
+static ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, Ordering::Relaxed);
+}
+
+// Whether this system draws glass, so the setting is offered at all.
+pub fn available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(platform::window::glass_available)
+}
+
 pub fn on() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(platform::window::glass_available)
+    available() && ENABLED.load(Ordering::Relaxed)
 }
 
 // The sidebar's fill: none on glass.
@@ -270,9 +284,11 @@ pub fn flush() -> impl IntoElement {
     canvas(
         |_, _, _| {},
         |_, _, window, cx| {
-            if !on() {
+            if !available() {
                 return;
             }
+            // Turned off, no shapes: the platform takes its glass away and
+            // the window is opaque again.
             let frame = std::mem::take(cx.default_global::<Frame>());
             let calm = motion::calm(window, cx);
             let lenses = cx.default_global::<Lenses>();

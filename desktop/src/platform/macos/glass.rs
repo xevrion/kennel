@@ -41,19 +41,26 @@ pub fn sync_glass(window: &mut Window, shapes: &[GlassShape]) {
         return;
     };
     let height = f64::from(window.viewport_size().height);
-    let blur = WINDOWS.with_borrow_mut(|windows| {
+    // The window is see-through, and blurs the desktop behind it, only while
+    // it has glass to show: an opaque window costs the compositor less.
+    let want_blur = !shapes.is_empty();
+    let changed = WINDOWS.with_borrow_mut(|windows| {
         let panes = windows.entry(view as usize).or_default();
-        let blur = !panes.blurred;
-        panes.blurred = true;
         if panes.shapes != shapes || panes.height != height {
             // SAFETY: `view` is GPUI's live view for this window, and paint
             // runs on the main thread.
             unsafe { panes.show(view, shapes, height) };
         }
-        blur
+        let changed = panes.blurred != want_blur;
+        panes.blurred = want_blur;
+        changed
     });
-    if blur {
-        window.set_background_appearance(WindowBackgroundAppearance::Blurred);
+    if changed {
+        window.set_background_appearance(if want_blur {
+            WindowBackgroundAppearance::Blurred
+        } else {
+            WindowBackgroundAppearance::Opaque
+        });
     }
 }
 

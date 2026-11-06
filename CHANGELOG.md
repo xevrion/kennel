@@ -86,10 +86,11 @@ The first release. Everything below is new.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.
-- On macOS 26 and later, the sidebar is the system's own glass, with its buttons
-  and the getting started card in glass of their own, and a lens of clear glass slides to the
-  button or row under the pointer and to the open tab. Linux, Windows and older Macs keep the
-  sidebar as it was.
+- On macOS 26 and later, Settings › Appearance › Glass sidebar (off unless you turn it on)
+  makes the sidebar the system's own glass, with its buttons and the getting started card in
+  glass of their own, and a lens of clear glass that slides to the button or row under the
+  pointer and to the open tab. It costs more battery than the plain sidebar. Linux, Windows
+  and older Macs don't offer it.
 - While another app is in front, the sidebar's spinners hold still and the open tab draws its
   output four times a second, so a window you aren't using costs little battery; it catches
   up the moment you come back.
