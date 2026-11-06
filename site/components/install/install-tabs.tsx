@@ -2,35 +2,44 @@
 
 import { motion } from "motion/react";
 import { useRef, useState, useSyncExternalStore } from "react";
-import { Arrow, GitHubMark } from "@/components/ui/arrow";
 import { CopyIcon, useCopy } from "@/components/ui/copy-command";
 import { Dashes, LitMark } from "@/components/ui/frame";
 import { StatusMark } from "@/components/ui/marks";
-import { INSTALL, REPO } from "@/lib/sections";
+import { INSTALL, INSTALL_WINDOWS, REPO } from "@/lib/sections";
 
 // The install rows under the doghouse, in the page's own language: dashed
 // cells edge to edge, no box. A row of systems (lit where it is ready, an
-// asleep ring where it is in testing), the command on its own line with a
-// tonal copy pill, and what the installer promises as three cells. macOS
-// and Windows say where they are instead. Every panel stacks in one grid
-// cell, so switching never changes the height. Arrow keys move between the
-// systems (WAI-ARIA tabs, automatic activation).
+// asleep ring where it is in testing), the system's command on its own line
+// with a tonal copy pill, and what the installer promises as three cells.
+// Every panel stacks in one grid cell, so switching never changes the
+// height. Arrow keys move between the systems (WAI-ARIA tabs, automatic
+// activation).
 
 const SYSTEMS = [
   { id: "linux", state: "ready", ready: true },
-  { id: "macos", state: "in testing", ready: false },
-  { id: "windows", state: "in testing", ready: false },
+  { id: "macos", state: "ready", ready: true },
+  { id: "windows", state: "ready", ready: true },
 ] as const;
 type System = (typeof SYSTEMS)[number]["id"];
 
-const HEAD: Record<Exclude<System, "linux">, string> = {
-  macos: "In testing. No build yet.",
-  windows: "In testing. A test build is out.",
-};
-
-const NOTE: Record<Exclude<System, "linux">, string> = {
-  macos: "Written and type-checked, but it hasn't run on a Mac yet. It needs a tester.",
-  windows: "It's on the releases page, for people happy to try it on a real PC and say what breaks.",
+// The line each system pastes, the prompt it shows before it, and what its
+// installer promises.
+const COMMANDS: Record<System, { command: string; prompt: string; promises: string[] }> = {
+  linux: {
+    command: INSTALL,
+    prompt: "$",
+    promises: ["Checked against its SHA-256", "Installs for your user, no sudo"],
+  },
+  macos: {
+    command: INSTALL,
+    prompt: "$",
+    promises: ["Checked against its SHA-256", "kennel.app in your Applications, no sudo"],
+  },
+  windows: {
+    command: INSTALL_WINDOWS,
+    prompt: ">",
+    promises: ["Checked against its SHA-256", "Installs for your user, no admin"],
+  },
 };
 
 const PAD = "px-6 sm:px-10";
@@ -140,7 +149,7 @@ export function InstallTabs() {
               inert={!on}
               className={`[grid-area:1/1] transition-opacity duration-200 ${on ? "" : "invisible opacity-0"}`}
             >
-              {s.id === "linux" ? <Linux /> : <Testing system={s.id} />}
+              <Command system={s.id} />
             </div>
           );
         })}
@@ -149,20 +158,19 @@ export function InstallTabs() {
   );
 }
 
-const PROMISES = ["Checked against its SHA-256", "Installs for your user, no sudo"];
-
 // The command, and what it promises.
-function Linux() {
-  const [copied, copy] = useCopy(INSTALL);
+function Command({ system }: { system: System }) {
+  const { command, prompt, promises } = COMMANDS[system];
+  const [copied, copy] = useCopy(command);
   return (
     <>
       <div className={`relative flex min-h-[84px] items-center gap-4 py-4 ${PAD}`}>
         <Dashes className="absolute inset-x-0 top-0" />
         <code className="min-w-0 flex-1 font-term text-[13px] leading-[1.6] text-chalk sm:text-[15.5px]">
           <span aria-hidden className="mr-3 text-smoke select-none">
-            $
+            {prompt}
           </span>
-          {INSTALL}
+          {command}
         </code>
         <button
           type="button"
@@ -188,7 +196,7 @@ function Linux() {
 
       <ul className="relative grid sm:grid-cols-3">
         <Dashes className="absolute inset-x-0 top-0" />
-        {PROMISES.map((line, i) => (
+        {promises.map((line, i) => (
           <Pledge key={line} first={i === 0}>
             {line}
           </Pledge>
@@ -226,27 +234,5 @@ function Pledge({ first = false, children }: { first?: boolean; children: React.
       </svg>
       {children}
     </li>
-  );
-}
-
-// macos and windows: where they are, and where to follow them.
-function Testing({ system }: { system: Exclude<System, "linux"> }) {
-  return (
-    <div className={`relative flex h-full flex-col justify-center gap-1 py-6 ${PAD}`}>
-      <Dashes className="absolute inset-x-0 top-0" />
-      <p className="t-title text-[15px] text-chalk">{HEAD[system]}</p>
-      <p className="t-small max-w-[56ch] text-ash">{NOTE[system]}</p>
-      <a
-        href={REPO}
-        className="press group/gh mt-2 -ml-1 inline-flex h-8 w-fit items-center gap-2 rounded-(--radius-control) px-1 text-[14px] text-chalk pointer-coarse:h-11"
-      >
-        <GitHubMark className="size-3.5" />
-        Follow along on GitHub
-        {/* It leaves the page, so it nudges the way it points. */}
-        <span className="transition-transform duration-150 ease-(--ease-ui) group-hover/gh:translate-x-[1.5px] group-hover/gh:-translate-y-[1.5px]">
-          <Arrow dir="up-right" className="size-3.5" />
-        </span>
-      </a>
-    </div>
   );
 }

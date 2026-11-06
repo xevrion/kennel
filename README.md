@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/xevrion/kennel/stargazers"><img src="https://img.shields.io/github/stars/xevrion/kennel?style=flat&color=blue" alt="Stars" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT licensed" /></a>
-  <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20Windows%20and%20macOS%20in%20testing-blue" alt="Linux; Windows and macOS in testing" />
+  <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-blue" alt="Linux, macOS and Windows" />
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-orange" alt="Built with Rust and GPUI" />
   <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome" /></a>
 </p>
@@ -38,7 +38,8 @@
 </div>
 
 ```sh
-curl -fsSL https://getkennel.dev/install.sh | sh    # Linux; Windows and macOS are in testing
+curl -fsSL https://getkennel.dev/install.sh | sh    # Linux and macOS
+irm https://getkennel.dev/install.ps1 | iex         # Windows, in PowerShell
 ```
 
 kennel is a desktop app that keeps every coding agent you run in one window, as a sidebar of
@@ -138,15 +139,20 @@ without them.
 | Debian, Ubuntu | `kennel_<version>_amd64.deb`: `sudo apt install ./kennel_<version>_amd64.deb` |
 | Fedora | `kennel-<version>-1.x86_64.rpm`: `sudo dnf install ./kennel-<version>-1.x86_64.rpm` |
 | openSUSE | the same `.rpm`: `sudo zypper install --allow-unsigned-rpm ./kennel-<version>-1.x86_64.rpm` |
-| Windows (in testing) | `kennel-<version>-windows-x86_64-testing.zip`: unzip it and read `TESTING.txt` |
+| macOS | `kennel-<version>-macos-universal.zip`, for Apple silicon and Intel: unzip it and move `kennel.app` to Applications |
+| Windows | `kennel-<version>-windows-x86_64.zip`: unzip it anywhere and run `kennel-desktop.exe` |
 
 The Linux builds need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) and
-a Vulkan driver. On Arch, use the `.tar.xz` until the AUR packages are up. macOS is in
-testing, with no build yet.
+a Vulkan driver. On Arch, use the `.tar.xz` until the AUR packages are up. The one-line
+install on macOS puts `kennel.app` in `~/Applications` and `kennel-desktop` on your PATH; on
+Windows it installs for your user in `%LOCALAPPDATA%\Programs\kennel`, with a Start menu
+entry, and needs no admin rights.
 
-To take kennel out again, `curl -fsSL https://getkennel.dev/uninstall.sh | bash` (or
-`./uninstall.sh` from the `.tar.xz`). Your tabs and settings stay in `~/.local/state/kennel`,
-and no Claude or Codex session is touched.
+To take kennel out again, `curl -fsSL https://getkennel.dev/uninstall.sh | bash` on Linux
+and macOS (or `./uninstall.sh` from the `.tar.xz`), or `irm https://getkennel.dev/uninstall.ps1 |
+iex` on Windows. Your tabs and settings stay where they are (`~/.local/state/kennel` on Linux,
+`~/Library/Application Support/kennel` on macOS, `%LOCALAPPDATA%\kennel` on Windows), and no
+Claude or Codex session is touched.
 
 **From source.** You need Rust (`rustup` picks the right version) and GPUI's system
 libraries, listed for Ubuntu and Fedora in [CONTRIBUTING.md](CONTRIBUTING.md#building):

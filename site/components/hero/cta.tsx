@@ -36,7 +36,7 @@ export function HeroCta() {
         </a>
       </div>
       <InstallLine />
-      <p className="mt-3 text-[13px] text-chalk/80">Linux. macOS and Windows in testing.</p>
+      <p className="mt-3 text-[13px] text-chalk/80">Linux, macOS and Windows.</p>
     </div>
   );
 }

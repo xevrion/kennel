@@ -25,7 +25,7 @@ kennel knows what every agent did, and can take it back: it reads every Claude C
 - Never writes to ~/.claude or ~/.codex, installs no hooks or plugins, and never reads your Claude or Codex login.
 - Claude Code keeps its sessions in ~/.claude/projects (one folder per project path); Codex keeps them in ~/.codex/sessions (by date).
 - About 160 MB of memory for kennel and five tabs; about 1 second to the first window (measured on one laptop).
-- Platforms: Linux today. macOS and Windows versions are in testing.
+- Platforms: Linux, macOS (Apple silicon and Intel) and Windows. Install: `curl -fsSL https://getkennel.dev/install.sh | sh` on Linux and macOS, `irm https://getkennel.dev/install.ps1 | iex` in PowerShell on Windows.
 - Works with Claude Code and Codex (exact resume by session id) and 30 more agent CLIs, offered automatically when installed: opencode, gemini, grok, agy (Google Antigravity), cursor, copilot, kimi, amp, droid, kilo, crush, qwen, pi, omp, devin, hermes, goose, cline, openhands, kiro, codewhale, openclaude, qoder, vibe, auggie, command-code, maki, fx, rovodev and aider. Those continue their latest session in the folder where their CLI supports it, or start fresh. Any other CLI can be added.
 
 ## Links

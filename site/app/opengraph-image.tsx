@@ -76,7 +76,7 @@ export default async function Image() {
             </div>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontFamily: "Geist Mono", fontSize: 22 }}>
-            <span style={{ color: SMOKE }}>free and open source · linux · macos and windows in testing</span>
+            <span style={{ color: SMOKE }}>free and open source · linux · macos · windows</span>
             <span style={{ color: CHALK }}>{host}</span>
           </div>
         </div>

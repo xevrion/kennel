@@ -86,7 +86,7 @@ The first release. Everything below is new.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.
-- On macOS 26 and later (in testing), the sidebar is the system's own glass, with its buttons
+- On macOS 26 and later, the sidebar is the system's own glass, with its buttons
   and the getting started card in glass of their own, and a lens of clear glass slides to the
   button or row under the pointer and to the open tab. Linux, Windows and older Macs keep the
   sidebar as it was.
@@ -96,5 +96,5 @@ The first release. Everything below is new.
   none of the indentation claude's layout adds, while a code block keeps its own.
 - Packages for any distro (`.tar.xz`), Debian and Ubuntu (`.deb`), and Fedora and openSUSE
   (`.rpm`), and a one-line install: `curl -fsSL https://getkennel.dev/install.sh | sh`.
-- On Windows (in testing), tabs run on kennel's own copy of ConPTY, beside the app, instead of
+- On Windows, tabs run on kennel's own copy of ConPTY, beside the app, instead of
   the older one Windows ships.

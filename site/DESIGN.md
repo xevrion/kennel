@@ -302,8 +302,8 @@ marked "may improve"; keep it true.
   native window.** Close it, reboot or crash, and every tab comes back to
   its exact session. Nothing to import, nothing installed into your
   agents."
-- **Install**: `CopyCommand` with the install line, then "Linux today.
-  macOS and Windows are in testing." and a quiet `ButtonLink` "other ways
+- **Install**: `CopyCommand` with the install line, then "Linux, macOS
+  and Windows." and a quiet `ButtonLink` "other ways
   to install" with `Arrow down` to `#install`.
 - **The window** (rebuild of `window-demo.tsx` into the brand): an
   `AppWindow` styled like `docs/hero.png` (sidebar with folders api/site,
@@ -527,7 +527,8 @@ marked "may improve"; keep it true.
   pooled behind it.
 - Under the drawing (`Band foot`, `install-tabs.tsx`), no box: dashed
   rows edge to edge like the numbers. The systems as three cells (lit
-  mark where ready, asleep ring in testing), the command on its own line
+  mark where ready, asleep ring in testing), the system's command (curl
+  on Linux and macOS, irm in PowerShell on Windows) on its own line
   with a tonal copy pill, then three cells of what the installer
   promises (SHA-256, your user and no sudo, packages on the releases
   page). macOS and Windows say where they are instead; the panels share

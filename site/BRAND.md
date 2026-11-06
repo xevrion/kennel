@@ -288,8 +288,8 @@ Plain, short, true. Outcome first. Words a twelve-year-old knows.
 - **Concrete over clever**: real ids, real keys, real numbers.
   `claude --resume 0f4f834e`, `alt+g`, `about 160 MB with five tabs`.
 - **Every claim is true and checkable.** Numbers say how they were
-  measured. macOS and Windows are "in testing", never "available" or
-  "coming soon".
+  measured. A system is named only once kennel has run on it; one that
+  hasn't is "in testing", never "available" or "coming soon".
 - **UI labels are lowercase** ("3 awake", "open a session"); headlines are
   sentence case; keys are written `alt+g`, `ctrl+shift+t`.
 - **Compare by category, never by name.** "web dashboards", "editors with

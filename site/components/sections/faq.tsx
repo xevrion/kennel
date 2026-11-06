@@ -33,7 +33,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Is there a kennel app for Windows and macOS?",
-        a: "Linux today. A Windows test build is on the releases page, and macOS needs a tester with a Mac.",
+        a: "Linux, macOS and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell.",
     },
     {
         q: "Is it free? Do I need an account?",

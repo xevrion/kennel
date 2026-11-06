@@ -57,7 +57,7 @@ export function Handoff({ className = "" }: { className?: string }) {
     <div className={`hidden pointer-coarse:block ${className}`}>
       <p className="t-title text-chalk">kennel runs on your computer.</p>
       <p className="t-small mt-1.5 max-w-[44ch] text-ash">
-        It&rsquo;s a desktop app: Linux today, macOS and Windows in testing. Send yourself the link and open it there.
+        It&rsquo;s a desktop app for Linux, macOS and Windows. Send yourself the link and open it there.
       </p>
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button

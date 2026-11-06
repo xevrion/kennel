@@ -107,9 +107,10 @@ scripts/check-macos.sh clippy              # clippy for macOS, -D warnings
 ```
 
 All four pass, and all four have to keep passing. Every row of the table in
-`desktop/src/platform/mod.rs` has real code on all three systems now, but
-none of it has run on a Mac yet and little of it on Windows, so treat it
-as untested until someone has. Notifications there
+`desktop/src/platform/mod.rs` has real code on all three systems now, and
+kennel has run on a Mac and a Windows PC, but this checkout can't build
+for either: a change to their files needs someone to try it on one.
+Notifications there
 go through gpui (`platform/gpui_notify.rs`) and the tray through tray-icon
 (`tray/tray_icon.rs`). The doorbell works everywhere (a named pipe on
 Windows), so closing the window with agents running leaves them running;

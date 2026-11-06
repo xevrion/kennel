@@ -20,3 +20,4 @@ export type SectionId = keyof typeof SECTIONS;
 
 export const REPO = "https://github.com/xevrion/kennel";
 export const INSTALL = "curl -fsSL https://getkennel.dev/install.sh | sh";
+export const INSTALL_WINDOWS = "irm https://getkennel.dev/install.ps1 | iex";
