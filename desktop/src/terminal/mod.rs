@@ -522,6 +522,13 @@ impl TerminalView {
             return false;
         }
         self.drag = None;
+        // A hidden tab is resized with the open one, and what it knew of
+        // the pointer and its cells is from the old grid until it paints.
+        self.geometry = None;
+        self.pointer = None;
+        self.hover_link = None;
+        self.card = None;
+        *self.hover_memo.borrow_mut() = None;
         self.find_after_resize();
         true
     }

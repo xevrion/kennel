@@ -482,8 +482,12 @@ impl Screen {
     }
 
     // The visible row and the rows it wraps from and onto, cell by cell,
-    // without the spacer cells after wide chars.
+    // without the spacer cells after wide chars. None past the last row: a
+    // pointer kept from before a resize may be there.
     fn logical_line(&self, row: u16) -> Vec<LineCell> {
+        if row >= self.rows {
+            return Vec::new();
+        }
         let grid = self.term.grid();
         let offset = grid.display_offset() as i32;
         let cols = grid.columns();
@@ -1141,6 +1145,23 @@ mod tests {
         assert_eq!(s.take_bells(), 2);
         s.feed(b" in two\x07", &COLORS);
         assert_eq!(s.take_bells(), 0);
+    }
+
+    #[test]
+    fn cells_past_a_shrunk_grid_hold_no_link() {
+        // A hidden tab keeps the pointer it had; a resize may then leave it
+        // below the last row or past the last column.
+        for scrollback in [0, 30, 3000] {
+            let mut s = Screen::new(80, 40);
+            let text = "see https://kennel.dev src/main.rs:42\r\n".repeat(scrollback + 40);
+            s.feed(text.as_bytes(), &COLORS);
+            s.resize(60, 20);
+            for (col, row) in [(5, 20), (5, 39), (70, 3), (60, 19), (u16::MAX, u16::MAX)] {
+                assert_eq!(s.link_at(col, row), None, "{scrollback} {col},{row}");
+                let any = |text: &[char]| vec![(0, text.len(), ())];
+                assert!(s.find_at(col, row, any).is_none(), "{scrollback} {col},{row}");
+            }
+        }
     }
 
     #[test]
