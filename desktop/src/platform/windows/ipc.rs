@@ -2,9 +2,9 @@
 //! folder>` (see platform::pipe_name). Other machines can't reach it
 //! (PIPE_REJECT_REMOTE_CLIENTS), and other users can't open it at all: its
 //! ACL lets in only this user and SYSTEM (Security). Should Windows not say
-//! who the user is, it gets the default ACL instead, under which only its
-//! maker, SYSTEM and administrators can write, but anyone can connect and
-//! read. The first kennel makes it with
+//! who the user is, so that ACL can't be written, kennel runs without a
+//! doorbell rather than make the pipe with the default ACL, which lets
+//! anyone connect and read. The first kennel makes it with
 //! FILE_FLAG_FIRST_PIPE_INSTANCE, so a pipe someone else made first is never
 //! shared, and a caller checks the pipe it reached belongs to its own user
 //! before saying anything. A pipe goes with the process that made it, so a
@@ -328,7 +328,7 @@ static LISTENING: Mutex<Vec<(PathBuf, Shared)>> = Mutex::new(Vec::new());
 pub struct Listener {
     name: Vec<u16>,
     // Every instance is made with it, so it lives as long as this.
-    security: Option<Security>,
+    security: Security,
     shared: Shared,
 }
 
@@ -410,7 +410,7 @@ impl Listener {
     }
 
     fn create(&self) -> io::Result<Handle> {
-        create(&self.name, false, self.security.as_ref())
+        create(&self.name, false, &self.security)
     }
 
     // Makes the instance to wait on when there was none, trying a few times
@@ -447,19 +447,19 @@ impl Iterator for Incoming<'_> {
     }
 }
 
-fn create(name: &[u16], first: bool, security: Option<&Security>) -> io::Result<Handle> {
+fn create(name: &[u16], first: bool, security: &Security) -> io::Result<Handle> {
     let mut open = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
     if first {
         open |= FILE_FLAG_FIRST_PIPE_INSTANCE;
     }
     let mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
-    let attributes = security.map(|security| SECURITY_ATTRIBUTES {
+    let attributes = SECURITY_ATTRIBUTES {
         nLength: mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: security.0,
         bInheritHandle: 0,
-    });
+    };
     // SAFETY: `name` ends in a NUL, and the descriptor lives as long as the
-    // listener; without one Windows uses the default ACL (see the top).
+    // listener.
     let pipe = unsafe {
         CreateNamedPipeW(
             name.as_ptr(),
@@ -469,7 +469,7 @@ fn create(name: &[u16], first: bool, security: Option<&Security>) -> io::Result<
             BUFFER,
             BUFFER,
             0,
-            attributes.as_ref().map_or(ptr::null(), ptr::from_ref),
+            &attributes,
         )
     };
     if pipe == INVALID_HANDLE_VALUE {
@@ -480,7 +480,7 @@ fn create(name: &[u16], first: bool, security: Option<&Security>) -> io::Result<
 
 // Who may open the pipe: this user and SYSTEM, and nobody else, not even to
 // read. The default ACL lets everyone read, so another user could connect
-// and keep the one listener waiting on a line that never comes.
+// and keep the doorbell's places waiting on lines that never come.
 struct Security(PSECURITY_DESCRIPTOR);
 
 // SAFETY: the descriptor is memory only this value frees, and Windows only
@@ -496,8 +496,7 @@ impl Drop for Security {
 }
 
 impl Security {
-    // None when Windows won't say who this is, and the pipe gets the
-    // default ACL.
+    // None when Windows won't say who this is, and kennel doesn't listen.
     fn for_user() -> Option<Security> {
         let user = Sid::of_token(TokenUser)?.text()?;
         // A protected DACL (P: nothing inherited) granting all access (GA)
@@ -632,10 +631,12 @@ pub fn address(dir: &Path) -> PathBuf {
 // kennel runs without a doorbell.
 pub fn listen(address: &Path) -> Option<Listener> {
     let name = wide(address);
-    let security = Security::for_user();
+    // Without the user-only ACL anyone could connect (same_user says why
+    // that matters), so then there is no doorbell at all.
+    let security = Security::for_user()?;
     let mut tries = 0;
     let pipe = loop {
-        match create(&name, true, security.as_ref()) {
+        match create(&name, true, &security) {
             Ok(pipe) => break pipe,
             Err(e)
                 if tries < HANDOVER_TRIES
@@ -680,16 +681,17 @@ pub fn close(address: &Path) {
     });
 }
 
-// The caller isn't looked up, because the pipe already keeps everyone else
-// from asking anything. The ACL kennel makes it with (Security) lets in
-// only this user and SYSTEM; nobody else can open it, even to read. Should
-// Windows not name the user, the pipe gets the default ACL, which lets
-// everyone else open it to read but not to write. Such a caller can't send
-// a request line, so the doorbell hears an empty one after its WAIT and
-// says only `no` and that it doesn't know the request: it never hears the
-// tabs, and no quit, no tab and no usage report reaches the window side. The others who can write under
-// the default ACL, besides its maker, are SYSTEM and administrators, who
-// can already read and change everything this user has.
+// The caller's SID isn't looked up, because the pipe already lets in only
+// this user. listen makes every instance with the ACL from Security, a
+// protected DACL granting access to this user's SID and SYSTEM and to
+// nobody else, not even to read, and doesn't listen at all when it can't
+// make one. Windows checks that ACL when a caller opens the pipe, so any
+// caller kennel hears opened it as this user or as SYSTEM, which can
+// already read and change everything this user has. The default ACL
+// would not do: under it anyone can open the pipe to read, and while such
+// a caller can't send a request, it takes one of the doorbell's places
+// for WAIT each time it connects, enough to keep this user's own rings
+// answered "busy".
 pub fn same_user(_: &Stream) -> bool {
     true
 }
