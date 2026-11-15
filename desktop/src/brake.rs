@@ -290,6 +290,13 @@ impl Brakes {
         self.trips.get(&tab)
     }
 
+    // Whether a tab given esc stays up once STOP_WAIT is over: you took
+    // it over, which lets its trip go or, for a loop, removes it, or the
+    // brake was turned off in the settings, which removes it too.
+    pub fn goes_on(&self, tab: u64) -> bool {
+        self.trips.get(&tab).is_none_or(|t| t.let_go)
+    }
+
     // You typed into the tab or woke it: you took it over, so the brake lets
     // it go on until the window resets. A loop is let go of for good, so the
     // tab's other brakes hold again; only that same run is not stopped
@@ -774,6 +781,40 @@ mod tests {
             brakes.check(3, own, true, 900),
             Some(Stop::Trip(t)) if t.why == Why::Tab
         ));
+    }
+
+    #[test]
+    fn a_tab_typed_into_while_the_loop_stop_stops_it_is_not_put_to_sleep() {
+        let mut brakes = Brakes::default();
+        brakes
+            .check(1, over_loop(Some((3, LOOP_CALLS))), true, 900)
+            .unwrap();
+        assert!(!brakes.goes_on(1));
+        brakes.let_go(1);
+        assert!(brakes.goes_on(1));
+        // As for any other brake.
+        brakes
+            .check(2, tab_brake(Some(25.), 20), true, 900)
+            .unwrap();
+        assert!(!brakes.goes_on(2));
+        brakes.let_go(2);
+        assert!(brakes.goes_on(2));
+    }
+
+    #[test]
+    fn a_tab_whose_brake_is_turned_off_while_it_stops_is_not_put_to_sleep() {
+        let mut brakes = Brakes::default();
+        brakes
+            .check(1, over_reserve(Some(85.), Some(20)), true, 900)
+            .unwrap();
+        brakes
+            .check(2, over_loop(Some((3, LOOP_CALLS))), true, 900)
+            .unwrap();
+        brakes.release(Why::Reserve);
+        assert!(brakes.goes_on(1));
+        assert!(!brakes.goes_on(2));
+        brakes.release(Why::Loop);
+        assert!(brakes.goes_on(2));
     }
 
     #[test]

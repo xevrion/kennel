@@ -789,7 +789,7 @@ impl Workspace {
             return;
         };
         // Typed into while it stopped: you took it over, and it stays up.
-        let taken = self.watch.brakes.get(id).is_some_and(|t| t.let_go);
+        let taken = self.watch.brakes.goes_on(id);
         let slept = !taken && tab.running() && tab.activity == Activity::Working;
         if slept {
             self.brake_sleep(id, cx);
