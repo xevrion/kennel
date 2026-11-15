@@ -1,6 +1,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -43,12 +44,20 @@ use crate::usage::{self, Report};
 // JSON per change until either side goes. Neither reaches the window side.
 //
 // Whoever rings, kennel first checks they are its own user
-// (ipc::same_user), and answers anyone else `no` and nothing more.
+// (ipc::same_user), and answers anyone else `no` and nothing more. Each
+// caller is then heard on a thread of its own; while MOST_CALLERS are, the
+// next is answered `no` at once.
 const FOCUS: &[u8] = b"focus";
 const TABS: &[u8] = b"tabs\n";
 const EVENTS: &[u8] = b"events\n";
 // Every tab's line, however many tabs and however long their names.
 const LONGEST_TABS: u64 = 16 << 20;
+// Each caller is heard on a thread of its own, at most this many at once,
+// so one slow to ask or to take the answer holds up nobody else, and a
+// script asking for the tabs over and over can't pile up their copies.
+// `events` callers count only until they listen (api::MOST_LISTENERS).
+const MOST_CALLERS: usize = 16;
+const BUSY: &str = "kennel is busy answering others";
 // An events caller too slow to take a line for this long is let go.
 const EVENT_WAIT: Duration = Duration::from_secs(5);
 const OPEN: &[u8] = b"open";
@@ -272,7 +281,12 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
     let board = Board::default();
     let shown = board.clone();
     thread::spawn(move || {
+        let answering = Arc::new(AtomicUsize::new(0));
         for stream in listener.incoming() {
+            // The window side went: nobody is left to hear a ring.
+            if ring.is_closed() {
+                break;
+            }
             let Ok(mut stream) = stream else {
                 continue;
             };
@@ -280,45 +294,16 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
                 let _ = stream.write_all(&[REFUSED, NOT_YOURS.as_bytes(), b"\n"].concat());
                 continue;
             }
-            let line = read_line(&stream);
-            if line == TABS {
-                answer_tabs(stream, &shown);
+            let Some(turn) = Turn::take(&answering) else {
+                let _ = stream.write_all(&[REFUSED, BUSY.as_bytes(), b"\n"].concat());
                 continue;
-            }
-            if line == EVENTS {
-                send_events(stream, &shown);
-                continue;
-            }
-            // Checked here too: anything this user runs can write to the
-            // socket, and only this side knows the answer in time to say it.
-            let heard = parse(&line)
-                .and_then(|r| r.ok_or_else(|| UNKNOWN.into()))
-                .and_then(|r| match &r {
-                    Ring::Open(open) => open.check().map(|_| r),
-                    Ring::Session(resume) => resume.check().map(|_| r),
-                    Ring::Focus | Ring::Usage(_) | Ring::Quit(_) => Ok(r),
-                });
-            match heard {
-                // Answered by the window side, which takes the caller along.
-                Ok(Ring::Quit(quit)) => {
-                    let caller = Some(Arc::new(Mutex::new(Some(stream))));
-                    if ring
-                        .send_blocking(Ring::Quit(Quit { caller, ..quit }))
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-                Ok(heard) => {
-                    if ring.send_blocking(heard).is_err() {
-                        break;
-                    }
-                    let _ = stream.write_all(ANSWER);
-                }
-                Err(why) => {
-                    let _ = stream.write_all(&[REFUSED, why.as_bytes(), b"\n"].concat());
-                }
-            }
+            };
+            let ring = ring.clone();
+            let shown = shown.clone();
+            thread::spawn(move || {
+                hear(stream, &ring, &shown);
+                drop(turn);
+            });
         }
     });
     Some(Doorbell {
@@ -328,10 +313,65 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
     })
 }
 
+// One of the MOST_CALLERS places, given back when dropped.
+struct Turn(Arc<AtomicUsize>);
+
+impl Turn {
+    fn take(answering: &Arc<AtomicUsize>) -> Option<Turn> {
+        // Counted first; when that was one too many, dropping the turn
+        // gives the count back.
+        let turn = Turn(answering.clone());
+        (answering.fetch_add(1, Ordering::SeqCst) < MOST_CALLERS).then_some(turn)
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+// One caller's request, and the answer to it.
+fn hear(mut stream: Stream, ring: &async_channel::Sender<Ring>, shown: &Board) {
+    let line = read_line(&stream);
+    if line == TABS {
+        answer_tabs(stream, shown);
+        return;
+    }
+    if line == EVENTS {
+        send_events(stream, shown);
+        return;
+    }
+    // Checked here too: anything this user runs can write to the socket,
+    // and only this side knows the answer in time to say it.
+    let heard = parse(&line)
+        .and_then(|r| r.ok_or_else(|| UNKNOWN.into()))
+        .and_then(|r| match &r {
+            Ring::Open(open) => open.check().map(|_| r),
+            Ring::Session(resume) => resume.check().map(|_| r),
+            Ring::Focus | Ring::Usage(_) | Ring::Quit(_) => Ok(r),
+        });
+    match heard {
+        // Answered by the window side, which takes the caller along.
+        Ok(Ring::Quit(quit)) => {
+            let caller = Some(Arc::new(Mutex::new(Some(stream))));
+            let _ = ring.send_blocking(Ring::Quit(Quit { caller, ..quit }));
+        }
+        Ok(heard) => {
+            if ring.send_blocking(heard).is_ok() {
+                let _ = stream.write_all(ANSWER);
+            }
+        }
+        Err(why) => {
+            let _ = stream.write_all(&[REFUSED, why.as_bytes(), b"\n"].concat());
+        }
+    }
+}
+
 // Every tab, on one line. Said from here, so a window side busy drawing
-// never holds up a script, and written on a thread of its own, since the
-// line can be megabytes and a caller slow to take it would otherwise keep
-// everyone else from ringing.
+// never holds up a script. The line can be megabytes, written on the
+// caller's own thread (hear), so one slow to take it keeps nobody else
+// from ringing.
 fn answer_tabs(stream: Stream, board: &Board) {
     let line = match board.tabs() {
         Some(tabs) => [
@@ -342,11 +382,9 @@ fn answer_tabs(stream: Stream, board: &Board) {
         .concat(),
         None => [REFUSED, STARTING.as_bytes(), b"\n"].concat(),
     };
-    thread::spawn(move || {
-        let mut stream = stream;
-        let _ = stream.set_write_timeout(Some(WAIT));
-        let _ = stream.write_all(&line);
-    });
+    let mut stream = stream;
+    let _ = stream.set_write_timeout(Some(WAIT));
+    let _ = stream.write_all(&line);
 }
 
 // Each change as it comes, on a thread of its own that waits on the next
@@ -984,6 +1022,39 @@ mod tests {
         assert_eq!(tabs(tmp.path()), Ok(all));
         assert!(asked.elapsed() < WAIT / 2, "waited on the slow caller");
         drop(slow);
+    }
+
+    #[test]
+    fn a_caller_that_says_nothing_holds_up_nobody_else() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        let silent = ipc::connect(&socket(tmp.path())).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        let asked = std::time::Instant::now();
+        assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Done);
+        assert!(asked.elapsed() < WAIT / 2, "waited on the silent caller");
+        assert_eq!(bell.rings.try_recv(), Ok(Ring::Focus));
+        drop(silent);
+    }
+
+    #[test]
+    fn only_so_many_callers_are_answered_at_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        // Far more than the socket holds, so each answer waits on its reader.
+        let all = vec![shown(1, &"x".repeat(1 << 20), api::State::Awake)];
+        bell.board.publish(all.clone(), 0);
+        let slow: Vec<_> = (0..MOST_CALLERS)
+            .map(|_| {
+                let mut slow = ipc::connect(&socket(tmp.path())).unwrap();
+                slow.write_all(TABS).unwrap();
+                slow
+            })
+            .collect();
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Refused(BUSY.into()));
+        drop(slow);
+        assert!(until(|| tabs(tmp.path()) == Ok(all.clone())));
     }
 
     // send_events counts on this: a watcher between two reads when the
