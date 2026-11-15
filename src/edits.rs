@@ -1970,6 +1970,8 @@ struct CodexArgs {
     input: Option<String>,
     cmd: Option<String>,
     command: Option<Value>,
+    // The folder a shell command ran in, which its patch's paths are in.
+    workdir: Option<String>,
 }
 
 // A patch_apply_end event: what a patch changed, file by file, with line
@@ -2065,25 +2067,41 @@ fn codex_call(
         ),
         _ => None,
     };
-    let patch = match p.kind.as_deref() {
+    let (patch, workdir) = match p.kind.as_deref() {
         // Another tool's input that holds a patch is not one applied.
-        Some("custom_tool_call") if name.is_none_or(|n| n == "apply_patch") => p.input?,
+        Some("custom_tool_call") if name.is_none_or(|n| n == "apply_patch") => (p.input?, None),
         Some("function_call") => {
             let args = serde_json::from_str::<CodexArgs>(p.arguments.as_deref()?).ok()?;
-            match (name, args.input, args.cmd, args.command) {
+            let patch = match (name, args.input, args.cmd, args.command) {
                 (Some("apply_patch"), Some(input), _, _) => input,
                 (Some(shell), _, cmd, command) if SHELLS.contains(&shell) => {
                     cmd.or_else(|| command.and_then(words))?
                 }
                 _ => return None,
-            }
+            };
+            (patch, args.workdir)
         }
-        Some("local_shell_call") => words(p.action?.get("command")?.clone())?,
+        Some("local_shell_call") => {
+            let action = p.action?;
+            let dir = action.get("working_directory").and_then(Value::as_str);
+            (
+                words(action.get("command")?.clone())?,
+                dir.map(String::from),
+            )
+        }
         _ => return None,
     };
     let call = p.call_id?;
     let at = r.timestamp.as_deref().and_then(parse_iso_ms).or(at)?;
-    let edits = codex_edits(&call, parse_patch(&patch), cwd, scope, at);
+    // Codex runs the command in its folder, so the patch's paths are there.
+    let dir = workdir.and_then(|d| absolute(&d, Some(cwd)));
+    let edits = codex_edits(
+        &call,
+        parse_patch(&patch),
+        dir.as_deref().unwrap_or(cwd),
+        scope,
+        at,
+    );
     Some((call, edits))
 }
 
@@ -3678,6 +3696,107 @@ mod tests {
         assert_eq!(
             authors(&index, &file),
             [row("start it", E), row("fix two", E), row("start it", E)]
+        );
+    }
+
+    fn codex_meta(f: &mut Fixture, id: &str, cwd: &Path) -> Value {
+        json!({"timestamp": f.tick(), "type": "session_meta", "payload": {"id": id, "cwd": cwd}})
+    }
+
+    fn codex_user(f: &mut Fixture, text: &str) -> Value {
+        json!({"timestamp": f.tick(), "type": "event_msg", "payload": {"type": "user_message", "message": text}})
+    }
+
+    fn codex_function(f: &mut Fixture, id: &str, name: &str, args: Value) -> Value {
+        json!({"timestamp": f.tick(), "type": "response_item", "payload": {
+            "type": "function_call", "name": name, "call_id": id, "arguments": args.to_string(),
+        }})
+    }
+
+    fn codex_output(f: &mut Fixture, id: &str, text: &str) -> Value {
+        json!({"timestamp": f.tick(), "type": "response_item", "payload": {
+            "type": "function_call_output", "call_id": id, "output": text,
+        }})
+    }
+
+    const WORKED: &str = "Success. Updated the following files:\nA a.py\n";
+
+    #[test]
+    fn a_codex_patch_run_in_another_folder_is_on_the_file_there() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let sub = f.dir("app/sub");
+        let r = f.codex("019a-eeee");
+        let add = |name: &str, line: &str| {
+            format!("*** Begin Patch\n*** Add File: {name}\n+{line}\n*** End Patch\n")
+        };
+        let lines = [
+            codex_meta(&mut f, "019a-eeee", &app),
+            codex_user(&mut f, "add a"),
+            codex_function(
+                &mut f,
+                "c1",
+                "shell",
+                json!({"command": ["apply_patch", add("a.py", "hello")], "workdir": sub}),
+            ),
+            codex_output(&mut f, "c1", WORKED),
+            codex_user(&mut f, "add b"),
+            codex_function(
+                &mut f,
+                "c2",
+                "exec_command",
+                json!({"cmd": format!("apply_patch <<'EOF'\n{}EOF", add("b.py", "world")), "workdir": "sub"}),
+            ),
+            codex_output(&mut f, "c2", WORKED),
+            codex_user(&mut f, "add c"),
+            json!({"timestamp": f.tick(), "type": "response_item", "payload": {
+                "type": "local_shell_call", "call_id": "c3", "status": "completed",
+                "action": {"type": "exec", "command": ["apply_patch", add("c.py", "again")], "working_directory": sub},
+            }}),
+            codex_output(&mut f, "c3", WORKED),
+        ];
+        append(&r, &lines);
+        for (name, line) in [("a.py", "hello"), ("b.py", "world"), ("c.py", "again")] {
+            fs::write(sub.join(name), format!("{line}\n")).unwrap();
+            fs::write(app.join(name), format!("{line}\n")).unwrap();
+        }
+        let cache = Cache::default();
+        for (name, asked) in [("a.py", "add a"), ("b.py", "add b"), ("c.py", "add c")] {
+            let there = sub.join(name);
+            let index = f.build(&there, &cache);
+            assert_eq!(authors(&index, &there), [row(asked, E)], "{name}");
+            // Not the file of that name in the session's own folder.
+            let here = app.join(name);
+            let index = f.build(&here, &cache);
+            assert_eq!(authors(&index, &here), [row("-", U)], "{name}");
+        }
+    }
+
+    #[test]
+    fn a_prompt_that_holds_a_patch_is_still_a_prompt() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let other = f.dir("app/other");
+        let file = other.join("x.txt");
+        let r = f.codex("019a-ffff");
+        let patch = "*** Begin Patch\n*** Add File: x.txt\n+one\n*** End Patch";
+        let lines = [
+            codex_meta(&mut f, "019a-ffff", &app),
+            codex_user(&mut f, "first"),
+            codex_user(&mut f, &format!("apply this:\n{patch}")),
+            // Its instructions name the format too; its folder still counts.
+            json!({"timestamp": f.tick(), "type": "turn_context", "payload": {
+                "cwd": other, "user_instructions": format!("Patches look like {patch}"),
+            }}),
+            codex_function(&mut f, "c1", "apply_patch", json!({"input": patch})),
+            codex_output(&mut f, "c1", WORKED),
+        ];
+        append(&r, &lines);
+        fs::write(&file, "one\n").unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(
+            authors(&index, &file),
+            [row(&format!("apply this: {patch}").replace('\n', " "), E)]
         );
     }
 
