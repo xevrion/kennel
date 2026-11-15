@@ -89,6 +89,10 @@ const floorAt = (x: number, y: number) => (onStrip(x, y) ? STRIP.h : 0) + PRONG 
 const NOTES = [
   { title: "Every tab comes back", text: "Asleep, with its name and its folder." },
   { title: "The one you were on wakes", text: "Claude and Codex tabs into their exact session, by id." },
+  {
+    title: "Cut off mid-turn",
+    text: "A claude tab says what it was doing, and “Continue them” types continue into it once it's free.",
+  },
 ];
 
 // The cord: from the top of the plug's neck, rising a little, then over to
