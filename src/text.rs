@@ -185,8 +185,9 @@ pub fn mask_secrets(text: &str) -> String {
 }
 
 // A command an agent ran, with only what is plainly a secret replaced: a
-// key by its known prefix, a signed token, `TOKEN=...`, what follows
-// `Bearer` and a pasted private key. Unlike a prompt it keeps its
+// key by its known prefix, a signed token, `TOKEN=...`, `--token ...`, a
+// URL's password and secret query values, what follows `Bearer` and a
+// pasted private key. Unlike a prompt it keeps its
 // whitespace and its lines, and a long mixed-case word stays, since in a
 // command that is far more often a path (`rm -rf src/ThemeGallery2...`)
 // than a key, and hiding what a command removed would be worse. For the
@@ -226,11 +227,13 @@ struct Masker {
     tokenish: bool,
     // Leave a word that looks like a path as it is, in a command.
     keep_paths: bool,
-    // Inside a pasted private key, from its BEGIN line to the end of its
-    // END line.
-    in_key: bool,
-    in_end: bool,
+    // Inside a pasted private key: how much of the text is left, counted
+    // from its end, where the key's END line ends.
+    key_ends: Option<usize>,
     after_key_name: bool,
+    // The name was a flag (`--password hunter2`), which may be followed by
+    // another flag instead of a value.
+    after_flag: bool,
     after_bearer: bool,
 }
 
@@ -239,37 +242,54 @@ impl Masker {
         Masker {
             tokenish,
             keep_paths: !tokenish,
-            in_key: false,
-            in_end: false,
+            key_ends: None,
             after_key_name: false,
+            after_flag: false,
             after_bearer: false,
         }
     }
 
     fn in_key(&self) -> bool {
-        self.in_key || self.in_end
+        self.key_ends.is_some()
     }
 
     // The word as it is shown, or None for one inside a private key.
-    // `after` is the text that follows it, which tells a pasted key from a
-    // word that only names one (`grep -l -----BEGIN *.pem && rm ...`).
+    // `after` is the rest of the text after it, which tells a pasted key
+    // from a word that only names one (`grep -l -----BEGIN *.pem && rm ...`).
     fn word(&mut self, word: &str, after: &str) -> Option<String> {
-        if self.in_end {
-            self.in_end = !word.ends_with("-----");
-            return None;
-        }
-        if self.in_key {
-            if word.starts_with("-----END") {
-                self.in_key = false;
-                self.in_end = !(word.len() > 8 && word.ends_with("-----"));
+        if let Some(end) = self.key_ends {
+            if after.len() >= end {
+                if after.len() == end {
+                    self.key_ends = None;
+                }
+                return None;
             }
-            return None;
+            // The key ends inside this word (`KEY-----';`), and what follows
+            // it is shown.
+            self.key_ends = None;
+            let cut = word.len().saturating_sub(end - after.len());
+            return self.word(&word[cut..], after);
         }
-        if word.starts_with("-----BEGIN") {
+        // A key may start inside a word, after a quote (`echo '-----BEGIN`)
+        // or a name (`KEY="-----BEGIN`), which stay.
+        if let Some(at) = word.find("-----BEGIN") {
+            let shown = format!("{}{MASK}", &word[..at]);
             // Without the rest of a key and its END line after it, the rest
             // of the text would go with it, so then only this word is masked.
-            self.in_key = key_follows(after);
-            return Some(MASK.into());
+            let from = format!("{}{after}", &word[at..]);
+            let Some(len) = key_len(&from) else {
+                return Some(shown);
+            };
+            let end = from.len() - len;
+            if end < after.len() {
+                self.key_ends = Some(end);
+                return Some(shown);
+            }
+            let tail = &word[word.len() - (end - after.len())..];
+            return match tail {
+                "" => Some(shown),
+                tail => Some(shown + &self.word(tail, after).unwrap_or_default()),
+            };
         }
         let core = word.trim_matches(|c: char| "\"'`()[]{}<>,;".contains(c));
         // The token comes after it.
@@ -282,22 +302,28 @@ impl Masker {
         // (`s/token: old/`), not a name.
         let path_key = |w: &str| self.keep_paths && w.contains(['/', '\\']);
         let path = |w: &str, loose| self.keep_paths && looks_like_path(w, loose);
-        let masked = if self.after_key_name && !core.is_empty() {
+        // After a flag, another flag or `&&` is not its value.
+        let a_value =
+            !self.after_flag || !(core.starts_with('-') || !core.contains(char::is_alphanumeric));
+        let masked = if self.after_key_name && !core.is_empty() && a_value {
             (!path(core, self.after_bearer)).then(|| MASK.to_string())
-        } else if let Some((key, value)) = core
-            .split_once(['=', ':'])
-            .filter(|(_, v)| !v.starts_with("//"))
-        {
+        } else if is_url(core) {
+            mask_url(core).or_else(|| looks_like_secret(core, self.tokenish).then(|| MASK.into()))
+        } else if let Some((key, value)) = core.split_once(['=', ':']) {
             (names_a_secret(key) && !value.is_empty() && !path_key(key) && !path(value, false))
                 .then(|| format!("{key}{}{MASK}", &core[key.len()..key.len() + 1]))
         } else {
             looks_like_secret(core, self.tokenish).then(|| MASK.to_string())
         };
         self.after_bearer = false;
-        self.after_key_name = masked.is_none()
-            && word.ends_with([':', '='])
-            && names_a_secret(word.trim_end_matches([':', '=']))
-            && !path_key(core.trim_end_matches([':', '=']));
+        let name = core.trim_end_matches([':', '=']);
+        let named = word.ends_with([':', '=']) && names_a_secret(name);
+        // `--client-secret hunter2`, with the value in the next word.
+        self.after_flag = name == core
+            && name.starts_with('-')
+            && !name.contains(['=', ':'])
+            && names_a_secret(name.trim_start_matches('-'));
+        self.after_key_name = masked.is_none() && (named || self.after_flag) && !path_key(name);
         Some(match masked {
             Some(masked) => word.replace(core, &masked),
             None => word.to_string(),
@@ -330,23 +356,37 @@ pub fn visible(text: &str) -> Cow<'_, str> {
 }
 
 fn names_a_secret(key: &str) -> bool {
+    // The name's last part: `FILE` in `TOKEN_FILE`, `dir` in `--auth-dir`,
+    // `File` in `tokenFile`.
+    let last = key
+        .rsplit(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or(key);
+    let mut part = last;
+    let mut lower_before = false;
+    for (i, c) in last.char_indices() {
+        if c.is_uppercase() && lower_before {
+            part = &last[i..];
+        }
+        lower_before = c.is_lowercase();
+    }
+    let part = part.to_ascii_lowercase();
     let key = key.to_ascii_lowercase();
     let author = key.ends_with("author") || key.ends_with("authors");
     // What names where a secret is (`TOKEN_FILE`, `--auth-dir`), and the
-    // keys of a table, are not secrets themselves.
-    let not_secret = [
-        "file",
-        "dir",
-        "path",
-        "folder",
-        "primary_key",
-        "foreign_key",
-        "sort_key",
-        "partition_key",
-        "unique_key",
-    ]
-    .iter()
-    .any(|end| key.ends_with(end));
+    // keys of a table, are not secrets themselves. `AUTH_PROFILE` is.
+    let where_it_is =
+        ["file", "files", "dir", "dirs", "path", "paths", "folder"].contains(&part.as_str());
+    let not_secret = where_it_is
+        || [
+            "primary_key",
+            "foreign_key",
+            "sort_key",
+            "partition_key",
+            "unique_key",
+        ]
+        .iter()
+        .any(|end| key.ends_with(end));
     [
         "pass",
         "secret",
@@ -366,45 +406,109 @@ fn names_a_secret(key: &str) -> bool {
 }
 
 // A word in a command, after a secret's name or `Bearer`, that is more
-// likely a path than a secret. A known key shape never is, and nor is a
-// long word that mixes cases and digits (a base64 secret has slashes). A
-// word that starts like a relative or home path is one: `~` and `.` are
-// not base64. One that only starts with `/` is one when it isn't
-// tokenish. `loose`, after `Bearer`, also takes any word with a slash that
-// has nothing but the letters of a path in it (`grep Bearer src/`), while
-// the value of a secret's name has to start like a path, since
-// `--password=hunter2/x` is not one.
+// likely a path than a secret. A known key shape never is, nor a long word
+// that mixes cases and digits (a base64 secret has slashes), nor one with
+// anything but letters, digits and `._-/\~` in it (`+` and `=` are
+// base64's). Then one that starts like a path (`/`, `./`, `../`, `~/`) is
+// one: `~` and `.` are not base64. `loose`, after `Bearer`, also takes a
+// folder (`grep Bearer src/`) or a file with an extension (`src/auth.rs`),
+// while the value of a secret's name has to start like a path, since
+// `--password=hunter2/x` is not one. A token such as `1/fFAGRNJru1FT` is
+// neither.
 fn looks_like_path(word: &str, loose: bool) -> bool {
-    if looks_like_secret(word, false) {
+    if looks_like_secret(word, false)
+        || looks_like_secret(word, true)
+        || !word
+            .chars()
+            .all(|c| c.is_alphanumeric() || "._-/\\~".contains(c))
+    {
         return false;
     }
-    let tokenish = looks_like_secret(word, true);
-    if ["./", "../", "~/", ".\\", "..\\", "~\\"]
+    if ["/", "./", "../", "~/", "\\", ".\\", "..\\", "~\\"]
         .iter()
         .any(|p| word.starts_with(p))
     {
         return true;
     }
-    if word.starts_with('/') {
-        return !tokenish;
-    }
+    let file = |name: &str| name.contains('.') && !name.ends_with('.');
     loose
-        && !tokenish
         && word.contains(['/', '\\'])
-        && word
-            .chars()
-            .all(|c| c.is_alphanumeric() || "._-/\\~".contains(c))
+        && (word.ends_with(['/', '\\']) || word.rsplit(['/', '\\']).next().is_some_and(file))
 }
 
-// Whether what follows a `-----BEGIN` word is the rest of a pasted key: the
-// letters a key's lines and headers are made of, up to an END line. A
+// How long the pasted private key at the start of `text` is, from its
+// `-----BEGIN` to the end of its END line, or None when what follows is not
+// the rest of a key: the letters a key's lines and headers are made of (and
+// `\n` written out, as `echo` and `printf` take it), up to an END line. A
 // `-----END` after a `;`, a `|` or a quote is another word in the command.
-fn key_follows(after: &str) -> bool {
-    after.find("-----END").is_some_and(|end| {
-        after[..end]
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c.is_whitespace() || "+/=-:,\\".contains(c))
+fn key_len(text: &str) -> Option<usize> {
+    const BEGIN: &str = "-----BEGIN";
+    const END: &str = "-----END";
+    let body = &text[BEGIN.len()..];
+    let end = body.find(END)?;
+    let key_letters =
+        |c: char| c.is_ascii_alphanumeric() || c.is_whitespace() || "+/=-:,\\".contains(c);
+    if !body[..end].chars().all(key_letters) {
+        return None;
+    }
+    // ` RSA PRIVATE KEY-----`, and what follows it (a closing quote) is not
+    // the key's.
+    let line = &body[end + END.len()..];
+    let name = line
+        .find(|c: char| !(c.is_ascii_uppercase() || c == ' '))
+        .unwrap_or(line.len());
+    let close = match line[name..].starts_with("-----") {
+        true => name + 5,
+        false => line[..name].trim_end().len(),
+    };
+    Some(BEGIN.len() + end + END.len() + close)
+}
+
+// A word that starts with a URL's scheme, unlike `TOKEN=https://...`.
+fn is_url(word: &str) -> bool {
+    word.find("://").is_some_and(|at| {
+        at > 0
+            && word[..at]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
     })
+}
+
+// A URL with its password (`postgres://root:hunter2@db/app`) and the values
+// of query parameters named like a secret (`?api_key=...`) masked, or None
+// when it has neither.
+fn mask_url(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_at(url.find("://")? + 3);
+    let (authority, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let mut changed = false;
+    let mut shown = scheme.to_string();
+    match authority
+        .rsplit_once('@')
+        .and_then(|(user, host)| Some((user.split_once(':')?, host)))
+    {
+        Some(((name, password), host)) if !password.is_empty() => {
+            shown += &format!("{name}:{MASK}@{host}");
+            changed = true;
+        }
+        _ => shown += authority,
+    }
+    match path.split_once('?') {
+        Some((before, query)) => {
+            let params: Vec<String> = query
+                .split('&')
+                .map(|param| match param.split_once('=') {
+                    Some((name, value)) if names_a_secret(name) && !value.is_empty() => {
+                        changed = true;
+                        format!("{name}={MASK}")
+                    }
+                    _ => param.to_string(),
+                })
+                .collect();
+            shown += &format!("{before}?{}", params.join("&"));
+        }
+        None => shown += path,
+    }
+    changed.then_some(shown)
 }
 
 // Known key shapes by their prefix, and long strings that mix upper and
@@ -786,6 +890,109 @@ mod tests {
             mask_command("printf '%s' -----BEGIN && echo hi; cat x | grep -----END"),
             "printf '%s' [secret] && echo hi; cat x | grep -----END"
         );
+    }
+
+    #[test]
+    fn a_quoted_private_key_in_a_command_is_masked_whole() {
+        let body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC";
+        for (command, masked) in [
+            (
+                format!(
+                    "echo '-----BEGIN PRIVATE KEY-----\\n{body}\\n-----END PRIVATE KEY-----'; rm -rf build"
+                ),
+                "echo '[secret]'; rm -rf build",
+            ),
+            (
+                format!(
+                    "echo \"-----BEGIN PRIVATE KEY-----\n{body}\n-----END PRIVATE KEY-----\" > k"
+                ),
+                "echo \"[secret]\" > k",
+            ),
+            (
+                format!(
+                    "printf '%s' '-----BEGIN RSA PRIVATE KEY-----\\n{body}\\n-----END RSA PRIVATE KEY-----' > k"
+                ),
+                "printf '%s' '[secret]' > k",
+            ),
+            (
+                format!(
+                    "KEY='-----BEGIN EC PRIVATE KEY-----{body}-----END EC PRIVATE KEY-----' run"
+                ),
+                "KEY='[secret]' run",
+            ),
+        ] {
+            assert_eq!(mask_command(&command), masked);
+            assert!(!mask_secrets(&command).contains(body));
+        }
+    }
+
+    #[test]
+    fn a_token_after_bearer_is_masked_unless_it_is_plainly_a_path() {
+        for (command, masked) in [
+            (
+                "curl -H 'Authorization: Bearer 1/fFAGRNJru1FTz70BzhT3Zg' x",
+                "curl -H 'Authorization: Bearer [secret]' x",
+            ),
+            ("PASSWORD=/q3xZk9Ab+Fh2== run", "PASSWORD=[secret] run"),
+            ("TOKEN=/a=b run", "TOKEN=[secret] run"),
+        ] {
+            assert_eq!(mask_command(command), masked);
+        }
+        for kept in [
+            "grep -rn Bearer src/",
+            "grep -rn Bearer src/auth.rs",
+            "TOKEN=/var/lib/t run",
+        ] {
+            assert_eq!(mask_command(kept), kept);
+        }
+    }
+
+    #[test]
+    fn passwords_in_urls_query_strings_and_after_flags_are_masked() {
+        for (command, masked) in [
+            (
+                "psql postgres://root:hunter2@db/app",
+                "psql postgres://root:[secret]@db/app",
+            ),
+            (
+                "curl 'https://api.example.com/v1?api_key=abc&page=2'",
+                "curl 'https://api.example.com/v1?api_key=[secret]&page=2'",
+            ),
+            ("TOKEN=https://x.example.com/t run", "TOKEN=[secret] run"),
+            (
+                "app --client-secret hunter2 run",
+                "app --client-secret [secret] run",
+            ),
+            (
+                "mysql --password hunter2/x db",
+                "mysql --password [secret] db",
+            ),
+            (
+                "mysql --password --verbose db",
+                "mysql --password --verbose db",
+            ),
+            ("tool --auth-token ./t.txt", "tool --auth-token ./t.txt"),
+        ] {
+            assert_eq!(mask_command(command), masked);
+        }
+        for kept in [
+            "git clone https://user@github.com/a/b",
+            "curl 'https://example.com/a?b=c'",
+            "cat --token-file x",
+        ] {
+            assert_eq!(mask_command(kept), kept);
+        }
+    }
+
+    #[test]
+    fn a_name_is_only_where_a_secret_is_when_its_last_part_says_so() {
+        assert_eq!(
+            mask_command("AUTH_PROFILE=hunter2 run"),
+            "AUTH_PROFILE=[secret] run"
+        );
+        for kept in ["AUTH_FILE=x run", "tokenFile=x run", "--auth-dir=x"] {
+            assert_eq!(mask_command(kept), kept);
+        }
     }
 
     #[test]
