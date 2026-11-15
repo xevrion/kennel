@@ -193,3 +193,5 @@ The first release. Everything below is new.
 - A codex tab that never learned its session wakes into a new session and says so, instead of
   the folder's latest, which could be another tab's. It goes on looking for its session each
   time codex starts working, not only for its first 30 seconds.
+- A new codex tab takes a session as its own only when nothing else could have started it, so
+  two codex tabs in one folder, or a codex in a terminal there, no longer swap or share one.

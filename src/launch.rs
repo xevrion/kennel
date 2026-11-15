@@ -330,15 +330,22 @@ pub fn claude_latest(roots: &Roots, id: &str) -> String {
     current
 }
 
+// The session a codex tab started in `cwd` at `since` writes, once there is
+// no doubt which it is. Nothing but the folder and the time ties a rollout
+// to a tab, so it finds none while two rollouts in the folder could be the
+// tab's (one from another terminal, say), or while the one there began
+// after another codex tab in the folder that is still looking started
+// (`others`, their start times). A wrong id would resume someone else's
+// conversation in this tab; none starts a new one and says so.
 pub fn discover_codex(
     roots: &Roots,
     cwd: &Path,
     since: SystemTime,
     taken: &[String],
+    others: &[SystemTime],
 ) -> Option<String> {
-    let cutoff = since
-        .checked_sub(Duration::from_secs(2))
-        .unwrap_or(UNIX_EPOCH);
+    let before = |t: SystemTime| t.checked_sub(Duration::from_secs(2)).unwrap_or(UNIX_EPOCH);
+    let cutoff = before(since);
     // Day dirs use the local date; starting two UTC days back covers any offset.
     let first = since
         .checked_sub(Duration::from_secs(2 * 86_400))
@@ -347,7 +354,7 @@ pub fn discover_codex(
     // terminal is recent by mtime too, so the start time in its first line is
     // what proves it began after this tab did.
     let started = iso_utc(cutoff);
-    day_dirs(&roots.codex.join("sessions"), utc_date(first))
+    let found: Vec<Meta> = day_dirs(&roots.codex.join("sessions"), utc_date(first))
         .iter()
         .filter_map(|dir| fs::read_dir(dir).ok())
         .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
@@ -355,8 +362,12 @@ pub fn discover_codex(
         .filter_map(|path| session_meta(&path))
         .filter(|meta| meta.timestamp >= started)
         .filter(|meta| !taken.contains(&meta.id) && platform::same_path(&meta.cwd, cwd))
-        .min_by(|a, b| (&a.timestamp, &a.id).cmp(&(&b.timestamp, &b.id)))
-        .map(|meta| meta.id)
+        .collect();
+    let [meta] = found.as_slice() else {
+        return None;
+    };
+    let theirs = others.iter().any(|&t| meta.timestamp >= iso_utc(before(t)));
+    (!theirs).then(|| meta.id.clone())
 }
 
 fn launch(program: &str, args: &[&str], cwd: &Path) -> Launch {
@@ -537,7 +548,7 @@ mod tests {
     }
 
     fn discover_codex(home: &Path, cwd: &Path, t: SystemTime, taken: &[String]) -> Option<String> {
-        super::discover_codex(&Roots::home(home), cwd, t, taken)
+        super::discover_codex(&Roots::home(home), cwd, t, taken, &[])
     }
 
     fn spec(cwd: &Path, agent: Option<&str>) -> TabSpec {
@@ -1026,11 +1037,7 @@ mod tests {
         let late = "eeeeeeee-0000-4000-8000-000000000005";
         write_rollout(home.path(), today, late, work.path(), &at(9));
 
-        assert_eq!(
-            discover_codex(home.path(), work.path(), since, &[]).as_deref(),
-            Some(C)
-        );
-        let taken = [C.to_string()];
+        let taken = [C.to_string(), late.to_string()];
         assert_eq!(
             discover_codex(home.path(), work.path(), since, &taken).as_deref(),
             Some(D)
@@ -1040,6 +1047,36 @@ mod tests {
             discover_codex(home.path(), work.path(), since, &taken),
             None
         );
+    }
+
+    #[test]
+    fn discover_codex_takes_no_rollout_that_could_be_another_ones() {
+        let home = TempDir::new().unwrap();
+        let work = TempDir::new().unwrap();
+        let now = SystemTime::now();
+        let since = now - Duration::from_secs(60);
+        let at = |secs| format!("{}.000Z", iso_utc(since + Duration::from_secs(secs)));
+        let find = |taken: &[&str], others: &[SystemTime]| {
+            let taken: Vec<String> = taken.iter().map(|s| s.to_string()).collect();
+            super::discover_codex(
+                &Roots::home(home.path()),
+                work.path(),
+                since,
+                &taken,
+                others,
+            )
+        };
+        // Started in this folder after the tab did, in another terminal or
+        // another tab: either could be this tab's.
+        write_rollout(home.path(), utc_date(now), C, work.path(), &at(2));
+        write_rollout(home.path(), utc_date(now), D, work.path(), &at(9));
+        assert_eq!(find(&[], &[]), None);
+        assert_eq!(find(&[D], &[]).as_deref(), Some(C));
+        // Another codex tab in the folder, still looking, started before
+        // the one left began: it could be that tab's.
+        let other = since + Duration::from_secs(5);
+        assert_eq!(find(&[C], &[other]), None);
+        assert_eq!(find(&[D], &[other]).as_deref(), Some(C));
     }
 
     #[test]

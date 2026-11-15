@@ -1235,6 +1235,11 @@ impl Kennel {
             .iter()
             .filter_map(|t| t.spec.session.clone())
             .collect();
+        let looking = self
+            .tabs
+            .iter()
+            .filter_map(|t| Some((t.id, t.spec.cwd.clone(), t.discovery.as_ref()?.since)))
+            .collect();
         let roots: Vec<Roots> = self
             .tabs
             .iter()
@@ -1268,7 +1273,11 @@ impl Kennel {
                 });
             }
         }
-        Lookups { taken, jobs }
+        Lookups {
+            taken,
+            looking,
+            jobs,
+        }
     }
 
     // Returns whether a session id changed, which needs a save. A tab whose
@@ -1364,6 +1373,9 @@ pub struct Lookups {
     // Every session id kennel already has, so two codex tabs never claim
     // the same rollout.
     taken: Vec<String>,
+    // The codex tabs still looking for theirs: each one's folder and when
+    // it started. A rollout one of them could own is no other's to claim.
+    looking: Vec<(u64, PathBuf, SystemTime)>,
     jobs: Vec<Job>,
 }
 
@@ -1401,12 +1413,23 @@ impl Lookups {
             let roots = &job.roots;
             let mut session = None;
             let mut discovered = false;
-            if let Some(since) = job.codex
-                && let Some(id) = launch::discover_codex(roots, &job.cwd, since, &self.taken)
-            {
-                self.taken.push(id.clone());
-                session = Some(id);
-                discovered = true;
+            if let Some(since) = job.codex {
+                let others: Vec<SystemTime> = self
+                    .looking
+                    .iter()
+                    .filter(|(tab, cwd, _)| {
+                        *tab != job.tab && kennel::platform::same_path(cwd, &job.cwd)
+                    })
+                    .map(|(_, _, since)| *since)
+                    .collect();
+                if let Some(id) =
+                    launch::discover_codex(roots, &job.cwd, since, &self.taken, &others)
+                {
+                    self.taken.push(id.clone());
+                    self.looking.retain(|(tab, _, _)| *tab != job.tab);
+                    session = Some(id);
+                    discovered = true;
+                }
             }
             if job.follow
                 && let Some(id) = &job.session
@@ -2297,6 +2320,63 @@ mod tests {
         assert!(!k.tabs[0].resumable());
         k.tabs[0].spec.session = Some("019a".into());
         assert!(k.tabs[0].resumable());
+    }
+
+    // A rollout codex started at `at`, in `cwd`, under `home`'s ~/.codex.
+    fn rollout(home: &Path, id: &str, cwd: &Path, at: SystemTime) {
+        let secs = at.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+        let (y, m, d) = kennel::text::civil_from_days((secs / 86_400) as i64);
+        let s = secs % 86_400;
+        let stamp = format!(
+            "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z",
+            s / 3600,
+            s / 60 % 60,
+            s % 60
+        );
+        let dir = home.join(format!(".codex/sessions/{y:04}/{m:02}/{d:02}"));
+        fs::create_dir_all(&dir).unwrap();
+        let meta = serde_json::json!({
+            "type": "session_meta",
+            "payload": { "id": id, "timestamp": stamp, "cwd": cwd },
+        });
+        fs::write(
+            dir.join(format!("rollout-x-{id}.jsonl")),
+            format!("{meta}\n"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn two_new_codex_tabs_in_one_folder_never_take_each_others_session() {
+        let home = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let mut k = kennel(&["a", "b"]);
+        k.home = home.path().into();
+        let start = Instant::now();
+        let since = SystemTime::now() - Duration::from_secs(60);
+        for (i, tab) in k.tabs.iter_mut().enumerate() {
+            tab.spec.provider = Provider::Codex;
+            tab.spec.cwd = work.path().into();
+            tab.discovery = Some(Discovery {
+                since: since + Duration::from_secs(10 * i as u64),
+                until: start + DISCOVER_FOR,
+                next: start,
+            });
+        }
+        // Written after both started: it could be either one's.
+        let id = "019a0000-0000-7000-8000-000000000001";
+        rollout(
+            home.path(),
+            id,
+            work.path(),
+            since + Duration::from_secs(20),
+        );
+        let found = k.due(start).look_up();
+        assert_eq!(found.iter().filter(|f| f.discovered).count(), 0);
+        // With the second tab gone, the first one knows it is its own.
+        k.tabs[1].discovery = None;
+        let found = k.due(start + DISCOVER_EVERY).look_up();
+        assert_eq!(found[0].session.as_deref(), Some(id));
     }
 
     #[test]
