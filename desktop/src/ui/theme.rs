@@ -24,7 +24,11 @@ pub struct Tokens {
     pub bg_elevated: Hsla,
     // Input wells and the palette's search row.
     pub bg_inset: Hsla,
+    // Under a dialog that asks for a decision (confirm, settings, new tab).
     pub bg_scrim: Hsla,
+    // Under what a key opens a hundred times a day (the palettes, help, the
+    // inbox, the timeline): a lighter dim, so the window stays in view.
+    pub bg_scrim_quick: Hsla,
     // Hairlines inside a surface and between regions.
     pub divider: Hsla,
     // The old name for divider, until every view uses that.
@@ -139,6 +143,13 @@ impl Tokens {
         };
         let dark = self.dark;
         let pick = |dk: f32, lt: f32| if dark { dk } else { lt };
+        // In the dark a floating surface is told apart by its lighter fill
+        // and rim, so its shadow stays short and soft, as it is in the light;
+        // a long dark one reads as a hole around it.
+        let layer = |dk: (f32, f32, f32), lt: (f32, f32, f32)| {
+            let (alpha, y, blur) = if dark { dk } else { lt };
+            shadow(ink(alpha), y, blur)
+        };
         match level {
             Elevation::Raised => vec![
                 shadow(ink(pick(0.30, 0.06)), 1., 2.),
@@ -146,8 +157,8 @@ impl Tokens {
             ],
             Elevation::Popover => {
                 let mut layers = vec![
-                    shadow(ink(pick(0.40, 0.12)), 8., 24.),
-                    shadow(ink(pick(0.25, 0.08)), 2., 6.),
+                    layer((0.24, 4., 16.), (0.12, 8., 24.)),
+                    layer((0.16, 1., 3.), (0.08, 2., 6.)),
                 ];
                 if dark {
                     layers.push(rim(0.05));
@@ -156,8 +167,8 @@ impl Tokens {
             }
             Elevation::Modal => {
                 let mut layers = vec![
-                    shadow(ink(pick(0.50, 0.16)), 24., 64.),
-                    shadow(ink(pick(0.30, 0.08)), 4., 12.),
+                    layer((0.32, 12., 40.), (0.16, 24., 64.)),
+                    layer((0.18, 2., 8.), (0.08, 4., 12.)),
                 ];
                 if dark {
                     layers.push(rim(0.06));
@@ -484,9 +495,14 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         bg_elevated: elevated,
         bg_inset: inset,
         bg_scrim: if dark {
-            black().opacity(0.5)
+            black().opacity(0.32)
         } else {
             mix(fg, black(), 0.5).opacity(0.25)
+        },
+        bg_scrim_quick: if dark {
+            black().opacity(0.18)
+        } else {
+            mix(fg, black(), 0.5).opacity(0.08)
         },
         divider: a(0.08, 0.10),
         border_subtle: a(0.08, 0.10),
@@ -647,6 +663,23 @@ mod tests {
                 let ratio = contrast(over(t.picked_edge, under), under);
                 assert!(ratio > 1.5, "{id}: picked_edge on {what} {ratio:.2}");
             }
+        }
+    }
+
+    // The sidebar is one quiet step from the pane in every theme, so the
+    // window reads as two regions without a heavy border; only a pane that
+    // is already black (kennel black) has no step left and leans on the
+    // divider. The quick scrim dims less than a dialog's, in dark and light.
+    #[test]
+    fn the_sidebar_is_one_quiet_step_from_the_pane() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            assert!(t.bg_scrim_quick.a < t.bg_scrim.a, "{}", p.id);
+            let step = (oklab(t.bg_chrome)[0] - oklab(t.bg_pane)[0]).abs();
+            if rgb_of(t.bg_pane) == [0, 0, 0] {
+                continue;
+            }
+            assert!((0.012..=0.06).contains(&step), "{}: {step:.3}", p.id);
         }
     }
 

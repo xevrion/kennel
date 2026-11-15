@@ -347,7 +347,11 @@ impl Workspace {
             .flex_col()
             .items_center()
             .pt(top + px(presence.offset()))
-            .bg(t.bg_scrim)
+            .bg(if kind.pace() == Pace::Quick {
+                t.bg_scrim_quick
+            } else {
+                t.bg_scrim
+            })
             .when(presence.moving(), |el| el.opacity(presence.opacity()))
             .when(live, |el| {
                 el.occlude().on_mouse_down(
