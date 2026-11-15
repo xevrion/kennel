@@ -1173,6 +1173,11 @@ impl ClaudeReader {
                 let edits = &mut Arc::make_mut(&mut self.read).edits;
                 bash_results(line, scope, &mut self.commands, edits);
             }
+            // A command whose result came without a diff is done. Kept, it
+            // would push out one still running, whose diff then could not
+            // be told from git's.
+            self.commands
+                .retain(|c| memmem::find(line, c.call.as_bytes()).is_none());
             if find.text.find(line).is_none() {
                 return;
             }
@@ -1186,8 +1191,19 @@ impl ClaudeReader {
 #[derive(Deserialize)]
 struct ClaudeCall {
     cwd: Option<String>,
-    timestamp: Option<String>,
+    // Only a fallback for a result with no time, so read in any shape: one
+    // kennel can't read must not lose the call.
+    timestamp: Option<Value>,
     message: Option<CallMessage>,
+}
+
+impl ClaudeCall {
+    fn at(&self) -> Option<i64> {
+        self.timestamp
+            .as_ref()
+            .and_then(Value::as_str)
+            .and_then(parse_iso_ms)
+    }
 }
 
 #[derive(Deserialize)]
@@ -1230,8 +1246,8 @@ fn claude_calls(line: &[u8], scope: &Scope, pending: &mut HashMap<String, Pendin
     let Ok(call) = serde_json::from_slice::<ClaudeCall>(line) else {
         return;
     };
+    let at = call.at();
     let cwd = call.cwd.map(PathBuf::from);
-    let at = call.timestamp.as_deref().and_then(parse_iso_ms);
     let Some(Blocks(parts)) = call.message.and_then(|m| m.content) else {
         return;
     };
@@ -1666,7 +1682,7 @@ fn bash_calls(line: &[u8], commands: &mut VecDeque<Ran>) {
     let Ok(call) = serde_json::from_slice::<ClaudeCall>(line) else {
         return;
     };
-    let at = call.timestamp.as_deref().and_then(parse_iso_ms);
+    let at = call.at();
     let Some(Blocks(parts)) = call.message.and_then(|m| m.content) else {
         return;
     };
@@ -4574,6 +4590,138 @@ mod tests {
             authors(&index, &file),
             [row("fix this [pasted text] please", E)]
         );
+    }
+
+    #[test]
+    fn an_edit_takes_whichever_time_it_can_read() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let (a, b) = (app.join("a.txt"), app.join("b.txt"));
+        let s = f.claude(&app, "abab-0001");
+        // A call whose time is not text, and a result with no time at all.
+        let mut lines = vec![prompt(&mut f, &app, "write a")];
+        let mut first = call(
+            &mut f,
+            &app,
+            "w1",
+            "Write",
+            json!({"file_path": a, "content": "one\n"}),
+        );
+        first["timestamp"] = json!(1_790_000_000);
+        lines.push(first);
+        lines.push(result(&mut f, "w1", created(&a, "one\n"), false));
+        lines.push(prompt(&mut f, &app, "write b"));
+        lines.push(call(
+            &mut f,
+            &app,
+            "w2",
+            "Write",
+            json!({"file_path": b, "content": "two\n"}),
+        ));
+        let mut done = result(&mut f, "w2", created(&b, "two\n"), false);
+        done.as_object_mut().unwrap().remove("timestamp");
+        lines.push(done);
+        append(&s, &lines);
+        fs::write(&a, "one\n").unwrap();
+        fs::write(&b, "two\n").unwrap();
+        let cache = Cache::default();
+        assert_eq!(authors(&f.build(&a, &cache), &a), [row("write a", E)]);
+        assert_eq!(authors(&f.build(&b, &cache), &b), [row("write b", E)]);
+    }
+
+    #[test]
+    fn a_shell_diff_counts_for_its_command_however_long_it_ran() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let (out, other) = (app.join("out.txt"), app.join("other.txt"));
+        let s = f.claude(&app, "acac-0001");
+        let bash =
+            |f: &mut Fixture, id: &str| call(f, &app, id, "Bash", json!({"command": "make"}));
+        let ran = |f: &mut Fixture, id: &str, outcome: Value| {
+            json!({
+                "type": "user",
+                "timestamp": f.tick(),
+                "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": id, "content": "ok", "is_error": false},
+                ]},
+                "toolUseResult": outcome,
+            })
+        };
+        let made = |file: &Path, line: &str| {
+            json!({"stdout": "", "bashEditDiff": {"files": [{
+                "filePath": file, "created": true,
+                "hunks": [{"oldStart": 0, "oldLines": 0, "newStart": 1, "newLines": 1, "lines": [format!("+{line}")]}],
+            }]}})
+        };
+        let mut lines = vec![prompt(&mut f, &app, "build it"), bash(&mut f, "long")];
+        // More commands than are kept, each done before the long one.
+        for n in 0..COMMANDS + 8 {
+            let id = format!("b{n}");
+            lines.push(bash(&mut f, &id));
+            lines.push(ran(&mut f, &id, json!({"stdout": "ok"})));
+        }
+        lines.push(ran(&mut f, "long", made(&out, "built")));
+        // A command kennel never saw may have been git's.
+        lines.push(ran(&mut f, "unseen", made(&other, "brought in")));
+        append(&s, &lines);
+        fs::write(&out, "built\n").unwrap();
+        fs::write(&other, "brought in\n").unwrap();
+        let cache = Cache::default();
+        assert_eq!(authors(&f.build(&out, &cache), &out), [row("build it", E)]);
+        assert_eq!(authors(&f.build(&other, &cache), &other), [row("-", U)]);
+    }
+
+    #[test]
+    fn a_codex_patch_event_that_says_no_outcome_leaves_the_calls_patch() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("x.txt");
+        let r = f.codex("019a-0005");
+        let patch = "*** Begin Patch\n*** Add File: x.txt\n+one\n*** End Patch";
+        let lines = [
+            codex_meta(&mut f, "019a-0005", &app),
+            codex_user(&mut f, "add it"),
+            codex_function(&mut f, "c1", "apply_patch", json!({"input": patch})),
+            json!({"timestamp": f.tick(), "type": "event_msg", "payload": {
+                "type": "patch_apply_end", "call_id": "c1", "changes": {},
+            }}),
+            codex_output(&mut f, "c1", WORKED),
+        ];
+        append(&r, &lines);
+        fs::write(&file, "one\n").unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(authors(&index, &file), [row("add it", E)]);
+    }
+
+    #[test]
+    fn only_a_codex_calls_own_output_says_its_patch_worked() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("x.txt");
+        let r = f.codex("019a-0006");
+        let patch = "*** Begin Patch\n*** Add File: x.txt\n+one\n*** End Patch";
+        let lines = [
+            codex_meta(&mut f, "019a-0006", &app),
+            codex_user(&mut f, "add it"),
+            codex_function(&mut f, "c1", "apply_patch", json!({"input": patch})),
+            // Shaped like an output, but not a response item.
+            json!({"timestamp": f.tick(), "type": "event_msg", "payload": {
+                "type": "function_call_output", "call_id": "c1", "output": WORKED,
+            }}),
+            codex_output(&mut f, "c1", "apply_patch verification failed"),
+        ];
+        append(&r, &lines);
+        fs::write(&file, "one\n").unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(authors(&index, &file), [row("-", U)]);
+    }
+
+    #[test]
+    fn a_patch_hunk_that_miscounts_its_old_lines_is_no_patch() {
+        let hunk = |old: usize| json!([{"oldStart": 1, "oldLines": old, "newStart": 1, "newLines": 2, "lines": [" a", "-b", "+B"]}]);
+        assert!(patch_of(&hunk(2)).is_some());
+        assert!(patch_of(&hunk(0)).is_none());
+        assert!(patch_of(&hunk(3)).is_none());
     }
 
     #[test]
