@@ -682,6 +682,23 @@ mod tests {
     }
 
     #[test]
+    fn claudes_probe_is_not_its_first_report() {
+        let t0 = Instant::now();
+        let probe = b"\x1b]7501;?\x1b\\";
+        let mut reader = Reader::new(Listen::Reports);
+        assert_eq!(reader.output(probe, 0, t0), None);
+        assert!(!reader.reported());
+        assert_eq!(reader.take_first_report(), None);
+        // A program that only probes still has its bells heard.
+        let mut reader = Reader::new(Listen::All);
+        reader.output(probe, 0, t0);
+        assert_eq!(
+            reader.output(b"\x07", 1, t0 + ms(1000)),
+            Some((Activity::Blocked, Some(Source::Bell)))
+        );
+    }
+
+    #[test]
     fn what_kennel_sent_makes_the_next_output_an_answer() {
         let t0 = Instant::now();
         let mut reader = Reader::new(Listen::Calls);

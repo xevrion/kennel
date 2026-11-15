@@ -808,6 +808,7 @@ impl ActivityScan {
         let found = reports(&data);
         self.notices += notices(&data);
         self.carry = unfinished(&data).to_vec();
+        let mut heard = false;
         for (state, id) in &found {
             let activity = match state.as_str() {
                 "working" => Activity::Working,
@@ -815,17 +816,22 @@ impl ActivityScan {
                 "idle" => Activity::Idle,
                 "clear" if id.is_empty() => {
                     self.states.clear();
+                    heard = true;
                     continue;
                 }
                 "clear" => {
                     self.states.remove(id);
+                    heard = true;
                     continue;
                 }
+                // claude's "?" probe, sent before it reports anything, says
+                // nothing about what it does.
                 _ => continue,
             };
             self.states.insert(id.clone(), activity);
+            heard = true;
         }
-        (!found.is_empty()).then(|| self.overall())
+        heard.then(|| self.overall())
     }
 
     pub fn take_notices(&mut self) -> usize {
@@ -961,6 +967,17 @@ mod tests {
         );
         scan.feed(&report("state=working:id=agent-3"));
         assert_eq!(scan.feed(&report("state=clear")), Some(Activity::Idle));
+    }
+
+    #[test]
+    fn claudes_probe_is_no_report() {
+        let mut scan = ActivityScan::default();
+        assert_eq!(scan.feed(b"\x1b]7501;?\x1b\\"), None);
+        assert_eq!(scan.feed(b"\x1b]7501;app=claude-code\x07"), None);
+        assert_eq!(
+            scan.feed(b"\x1b]7501;?\x1b\\\x1b]7501;state=working\x07"),
+            Some(Activity::Working)
+        );
     }
 
     #[test]
