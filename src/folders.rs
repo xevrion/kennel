@@ -402,11 +402,14 @@ pub fn parse_env(text: &str) -> Result<BTreeMap<String, String>, String> {
         };
         let (key, value) = (key.trim(), unquote(value.trim()));
         // claude and codex would read a relative account from each tab's
-        // folder, and kennel couldn't list its sessions in one place.
+        // folder, and kennel couldn't list its sessions in one place. Only
+        // `~` and `~/` are expanded (expand_home), so `~other/x` is relative.
         let account = key == "CLAUDE_CONFIG_DIR" || key == "CODEX_HOME";
-        if account && !value.is_empty() && !value.starts_with('~') && !Path::new(value).has_root() {
+        let full = expand_home(value, Path::new("/")).has_root();
+        if account && !value.is_empty() && !full {
+            let rest = value.strip_prefix('~').unwrap_or(value);
             return Err(format!(
-                "Line {}: {key} needs a full path, like ~/{value}",
+                "Line {}: {key} needs a full path, like ~/{rest}",
                 i + 1
             ));
         }
@@ -619,7 +622,12 @@ mod tests {
             parse_env("A=b\nCODEX_HOME=.codex-local").unwrap_err(),
             "Line 2: CODEX_HOME needs a full path, like ~/.codex-local"
         );
+        assert_eq!(
+            parse_env("CODEX_HOME=~other/.codex").unwrap_err(),
+            "Line 1: CODEX_HOME needs a full path, like ~/other/.codex"
+        );
         assert!(parse_env("CLAUDE_CONFIG_DIR=/srv/claude\nOTHER=rel").is_ok());
+        assert!(parse_env("CODEX_HOME=~").is_ok());
 
         let mut work = folder("work");
         work.env = env;
