@@ -261,6 +261,8 @@ The first release. Everything below is new.
 - The pane header's more menu hangs from its button, right edges lined up and just below it,
   wherever on the button you click. Menus from a right click still open at the pointer.
 - While another app is in front, the open tab's name in the pane header turns gray too.
+- The window's title names the open tab first and kennel after it, so where the taskbar,
+  alt+tab or the overview cut a long title short, they cut off kennel's name, not the tab's.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.

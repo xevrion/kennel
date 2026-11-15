@@ -900,14 +900,21 @@ impl Workspace {
     }
 
     fn update_title(&mut self, window: &mut Window) {
-        let title = match self.kennel.tab() {
-            Some(tab) => format!("kennel · {}", tab.name()),
-            None => "kennel".to_string(),
-        };
+        let title = window_title(self.kennel.tab().map(|tab| tab.name()).as_deref());
         if title != self.title {
             window.set_window_title(&title);
             self.title = title;
         }
+    }
+}
+
+// The tab's name first, as a document app names its document: where the
+// taskbar, alt+tab or the overview cut a long title short, they cut off
+// the app's name, not the tab's.
+fn window_title(tab: Option<&str>) -> String {
+    match tab {
+        Some(name) => format!("{name} — kennel"),
+        None => "kennel".to_string(),
     }
 }
 
@@ -1207,5 +1214,16 @@ impl Workspace {
             }))
             .on_mouse_move(cx.listener(|this, _, _, cx| this.end_peek(cx)))
             .on_scroll_wheel(cx.listener(|this, _, _, cx| this.end_peek(cx)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_title;
+
+    #[test]
+    fn the_window_title_names_the_tab_before_kennel() {
+        assert_eq!(window_title(Some("api server")), "api server — kennel");
+        assert_eq!(window_title(None), "kennel");
     }
 }
