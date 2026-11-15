@@ -171,7 +171,7 @@ pub fn write(
     }
     let (written, other) = match file {
         Some(file) => (
-            once_each(file.keys.map(|k| k.0).unwrap_or_default()),
+            once_each(file.keys.map(|k| k.0).unwrap_or_default(), system),
             file.other,
         ),
         None => (Vec::new(), serde_json::Map::new()),
@@ -190,12 +190,18 @@ pub fn write(
 }
 
 // The file's entries with each id once, where it first is and as it last
-// says, the one that counts.
-fn once_each(entries: Vec<(String, Value)>) -> Vec<(String, Value)> {
+// says, the one that counts. A copy that doesn't read counts for nothing
+// (merge skips it), so it gives way to an earlier one that does.
+fn once_each(entries: Vec<(String, Value)>, system: System) -> Vec<(String, Value)> {
+    let reads = |id: &str, value: &Value| {
+        crate::keys::index(id)
+            .is_none_or(|i| keys_of(id, value, system, &ENTRIES[i], &mut Vec::new()).is_some())
+    };
     let mut once: Vec<(String, Value)> = Vec::new();
     for (id, value) in entries {
         match once.iter_mut().find(|(seen, _)| *seen == id) {
-            Some(slot) => slot.1 = value,
+            Some(slot) if reads(&id, &value) || !reads(&slot.0, &slot.1) => slot.1 = value,
+            Some(_) => {}
             None => once.push((id, value)),
         }
     }
@@ -948,6 +954,18 @@ mod tests {
         let text = write(&text, &after, &fixed, linux).unwrap();
         assert!(text.contains("\"sleep-tab\": \"ctrl+shift+z\""), "{text}");
         assert_eq!(read(&text, linux).0, fixed, "{text}");
+    }
+
+    #[test]
+    fn an_action_there_twice_whose_last_copy_does_not_read_keeps_the_one_that_does() {
+        let linux = System::Linux;
+        let old = r#"{"keys": {"new-tab": "ctrl+shift+y", "new-tab": "ctrl+typo"}}"#;
+        let (before, _) = read(old, linux);
+        assert_eq!(keys_of(&before, "new-tab", linux), ["ctrl+shift+y"]);
+        let after = with(&before, "sleep-tab", &["ctrl+shift+u"]);
+        let text = write(old, &before, &after, linux).unwrap();
+        assert!(text.contains("\"new-tab\": \"ctrl+shift+y\""), "{text}");
+        assert_eq!(read(&text, linux).0, after, "{text}");
     }
 
     #[test]
