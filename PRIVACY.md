@@ -32,8 +32,8 @@ Everything kennel stores is in one folder on your machine:
 - `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
   when kennel last ran, the day it last offered to pick up your sessions, the name of the
   agent you last opened a tab with (for the new tab dialog's row), the brake for while
-  you're away, the share of the 5-hour window you keep for yourself, and whether the loop
-  stop is on.
+  you're away, the share of the 5-hour window you keep for yourself, whether the loop
+  stop is on, and how far you got in getting started and which tips you've seen.
 - `agents.json`: agent CLIs you added yourself.
 - `statusline/`, on Windows: the `--settings` file claude tabs start with, which names kennel's
   status line bridge and keeps your status line's padding, refresh interval and whether it

@@ -182,4 +182,10 @@ fresh.
 33. Make a file read-only and restore: it should be writable again, as it was. On Windows,
     also try a file that was replaced by a shortcut-like symbolic link, if you have developer
     mode on.
-34. Anything else that looks off, feels slow, or surprised you.
+34. First run: start with kennel's folder deleted (see above; that forgets your tabs and
+    settings in kennel, not your sessions). The welcome says how many
+    Claude and Codex sessions it found. "Getting started" at the bottom of the sidebar ticks
+    off its five items as you use their keys, says "All set", then shows "Safety nets" with
+    undo, who wrote a line and the brake. The first time an agent in a project folder starts
+    working, a tip says kennel kept a copy of that folder. Does anything get in your way?
+35. Anything else that looks off, feels slow, or surprised you.

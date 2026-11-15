@@ -333,7 +333,12 @@ checked 2026-10-20)
 - [x] **Onboarding and interaction polish** (landed 2026-10-18): a first-run welcome
       that reopens your newest session, a "getting started" list that ticks
       itself off, one-time tips, keys that light up when you use the mouse,
-      press states and small confirmations everywhere.
+      press states and small confirmations everywhere. Extended 2026-11-16: the
+      welcome counts the sessions kennel found, the list goes on to a second part
+      (undo, who wrote a line, the brake), three more tips (first copy, a fifth of
+      the 5-hour window, three agents running), and empty lists name their key.
+      Still to do: screenshots of each in a dark and a light theme, and a try on
+      a real screen on each system.
 - [x] **Tray icon on every OS** (Linux landed 2026-10-18; the Windows notification
       area and the macOS menu bar landed the same day, c47e88b; the menu bar is still
       to be tried in depth on a Mac): show kennel, the tabs waiting on you, new tab,
