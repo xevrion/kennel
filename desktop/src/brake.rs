@@ -153,9 +153,16 @@ pub fn first_hit(
 }
 
 // A tab the reserve stopped that you then went to is not put to sleep
-// under your eyes.
-pub fn left_alone(yours: bool, trip: Option<&Trip>) -> bool {
-    yours && trip.is_some_and(|t| t.why == Why::Reserve)
+// under your eyes, unless its own brake is reached.
+pub fn left_alone(yours: bool, trip: Option<&Trip>, hit: Option<Hit>) -> bool {
+    yours && trip.is_some_and(|t| t.why == Why::Reserve && !gives_way(t, hit))
+}
+
+// The reserve never stands in for the tab's own brake or the away one:
+// past either, that one stops the tab, even one you took back from the
+// reserve.
+fn gives_way(trip: &Trip, hit: Option<Hit>) -> bool {
+    trip.why == Why::Reserve && hit.is_some_and(|h| matches!(h.why, Why::Tab | Why::Away))
 }
 
 // A run of the same failing call, once it is long enough to be a loop.
@@ -217,7 +224,8 @@ impl Brakes {
         if !working {
             return None;
         }
-        if let Some(trip) = self.trips.get(&tab).copied() {
+        let trip = self.trips.get(&tab).copied();
+        if let Some(trip) = trip.filter(|t| !gives_way(t, hit)) {
             if trip.let_go {
                 return None;
             }
@@ -261,7 +269,7 @@ impl Brakes {
     pub fn holds(&self, tab: u64, hit: Option<Hit>, now: i64, yours: bool) -> bool {
         let trip = self.trips.get(&tab).filter(|t| t.resets_at > now);
         let trip = trip.filter(|t| !yours || matches!(t.why, Why::Tab | Why::Away));
-        match trip {
+        match trip.filter(|t| !gives_way(t, hit)) {
             Some(trip) => !trip.let_go,
             None => self
                 .unless_taken(tab, hit)
@@ -719,11 +727,11 @@ mod tests {
         // other brake stopped is not.
         let mut brakes = Brakes::default();
         brakes.check(1, reserve, true, 900).unwrap();
-        assert!(left_alone(true, brakes.get(1)));
-        assert!(!left_alone(false, brakes.get(1)));
+        assert!(left_alone(true, brakes.get(1), None));
+        assert!(!left_alone(false, brakes.get(1), None));
         brakes.check(2, own, true, 900).unwrap();
-        assert!(!left_alone(true, brakes.get(2)));
-        assert!(!left_alone(true, None));
+        assert!(!left_alone(true, brakes.get(2), None));
+        assert!(!left_alone(true, None, None));
         // Nor is it kept from what kennel types for you once you're in it,
         // while a tab its own brake stopped still is.
         assert!(brakes.holds(1, None, 0, false));
@@ -734,6 +742,38 @@ mod tests {
         assert!(brakes.holds(2, None, 0, true));
         // Its own brake reached by what it knows now holds it too.
         assert!(brakes.holds(1, own, 0, true));
+    }
+
+    #[test]
+    fn a_tab_taken_back_from_the_reserve_still_stops_at_its_own_brake_and_the_away_one() {
+        let mut brakes = Brakes::default();
+        let reserve = over_reserve(Some(85.), Some(20));
+        let own = tab_brake(Some(60.), 30);
+        let away = over_share(Some(30.), Some((25, Why::Away)));
+        for tab in [1, 2] {
+            brakes.check(tab, reserve, true, 900).unwrap();
+            assert!(brakes.let_go(tab));
+        }
+        // The reserve itself stays let go.
+        assert_eq!(brakes.check(1, reserve, true, 900), None);
+        assert!(brakes.holds(1, own, 0, false));
+        assert!(matches!(
+            brakes.check(1, own, true, 900),
+            Some(Stop::Trip(t)) if t.why == Why::Tab
+        ));
+        assert!(brakes.holds(2, away, 0, false));
+        assert!(matches!(
+            brakes.check(2, away, true, 900),
+            Some(Stop::Trip(t)) if t.why == Why::Away
+        ));
+        // In the tab you are in, it is left alone only until its own brake.
+        brakes.check(3, reserve, true, 900).unwrap();
+        assert!(left_alone(true, brakes.get(3), None));
+        assert!(!left_alone(true, brakes.get(3), own));
+        assert!(matches!(
+            brakes.check(3, own, true, 900),
+            Some(Stop::Trip(t)) if t.why == Why::Tab
+        ));
     }
 
     #[test]

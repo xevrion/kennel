@@ -743,10 +743,10 @@ impl Workspace {
             // The reserve is kept for the tab you are in: one it stopped
             // that you went to is not put to sleep under your eyes.
             let mine = yours == Some(tab.id);
-            if brake::left_alone(mine, self.watch.brakes.get(tab.id)) {
+            let hit = self.brake_hit(tab, mine, now);
+            if brake::left_alone(mine, self.watch.brakes.get(tab.id), hit) {
                 continue;
             }
-            let hit = self.brake_hit(tab, mine, now);
             let limits = self.account_limits(provider, &root);
             let resets_at = window(limits, FIVE, FIVE_HOURS, now)
                 .2
