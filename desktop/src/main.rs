@@ -43,7 +43,6 @@ use kennel::state::{self, Lock};
 use kennel::{launch, paths};
 
 use crate::app::Kennel;
-use kennel::sessions::Session;
 
 use crate::doorbell::{Answer, Doorbell, Open, Quit, Quitting, Resume, Ring};
 use crate::platform::console;
@@ -311,14 +310,13 @@ fn main() -> ExitCode {
             None
         }
     };
-    let session = resume.as_ref().map(Resume::session);
     run(
         lock,
         doorbell,
         loaded,
         prefs,
         args.open.then_some(open),
-        session,
+        resume,
     );
     ExitCode::SUCCESS
 }
@@ -420,7 +418,7 @@ fn run(
     prefs: Prefs,
     open: Option<Open>,
     // From `why --open`: opened once the window is up.
-    session: Option<Session>,
+    resume: Option<Resume>,
 ) {
     let rings = doorbell.as_ref().map(|bell| bell.rings.clone());
     let listens = doorbell.is_some();
@@ -491,10 +489,19 @@ fn run(
         if let Some(workspace) = &workspace {
             *reopens.borrow_mut() = Some(workspace.downgrade());
             when_windowless(workspace, cx);
-            if let Some(session) = session {
-                Workspace::reveal(workspace, cx, move |this, window, cx| {
-                    this.open_asked(session, window, cx)
-                });
+            // Finding its transcript can walk all of ~/.codex/sessions, so
+            // off this thread and after the window is up, as for a ring.
+            if let Some(resume) = resume {
+                let workspace = workspace.clone();
+                cx.spawn(async move |cx| {
+                    let session = cx.background_spawn(async move { resume.session() }).await;
+                    cx.update(|cx| {
+                        Workspace::reveal(&workspace, cx, move |this, window, cx| {
+                            this.open_asked(session, window, cx)
+                        })
+                    })
+                })
+                .detach();
             }
         }
         if let (Some(workspace), Some(rings)) = (workspace.clone(), rings) {
