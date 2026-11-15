@@ -196,7 +196,9 @@ The repo goes public when every box here is ticked.
       (suspects: screens.rs and images.rs caches, find hits, the search index,
       scrollback, sleep freeing its grid). Only the self-test and the dry run have run
       (macOS, 2026-11-15); the script's Linux side has never run. The chart and the
-      numbers go in the README once both pass.
+      numbers go in the README once both pass. On the Mac, check that the kennel it
+      starts from a terminal keeps the stand-ins first on its `PATH` (it is given the
+      terminal so it skips the login shell's), and that the warning shows without one.
 - [ ] Settings › About › Footprint on a real screen on each system: the figures fill in,
       CPU shows after 5 seconds (and "Measuring…", never "Unknown", when the window
       comes back), a tab opened since the last reading says "Reading…", "Copy as

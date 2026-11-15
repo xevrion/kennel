@@ -349,7 +349,8 @@ write_state() {
 		>"$dir/state/desktop.json"
 	printf '{"version":1,"active":0,"tabs":[{"name":"soak 1","cwd":"%s","provider":"shell","session":null,"agent":"soak"}]}\n' \
 		"$dir/work/1" >"$dir/state/tabs.json"
-	# Stand-ins named claude and codex, first on kennel's PATH. A kennel that
+	# Stand-ins named claude and codex, first on kennel's PATH (on a Mac only
+	# when kennel is given a terminal, see where it starts). A kennel that
 	# could not read desktop.json opens claude tabs (prefs::load falls back
 	# to its defaults); such a tab runs this instead of the real claude, and
 	# the mark it leaves stops the run (see agents_ok).
@@ -572,9 +573,24 @@ if [ "$mode" = dry ]; then
 fi
 
 echo "kennel: starting with $tabs tabs running the stand-in agent..." >&2
-kennel_env "$bin" "$tmp/work/1" >"$out/kennel.log" 2>&1 &
+# A command put in the background gets /dev/null for its input, and a kennel
+# on a Mac whose input is not a terminal takes the login shell's PATH
+# (platform/macos/env.rs), where the system's folders come before the
+# stand-ins. So kennel gets this terminal when there is one; without one, a
+# claude on the system's PATH could start, and only the tabs.json check
+# below stands in its way.
+if [ -t 0 ]; then
+	kennel_env "$bin" "$tmp/work/1" >"$out/kennel.log" 2>&1 </dev/tty &
+else
+	[ "$(uname -s)" != Darwin ] ||
+		echo "soak.sh: not run from a terminal, so on a Mac the stand-in claude and codex may not come first on kennel's PATH" >&2
+	kennel_env "$bin" "$tmp/work/1" >"$out/kennel.log" 2>&1 &
+fi
 kpid=$!
 sleep 3
+# The tabs.json read here is still the one write_state wrote, until kennel
+# saves its own, so this only catches a stand-in claude or codex that ran.
+# The checks after each open below need tabs kennel saved itself.
 wait_agents_ok 1 || { echo "soak.sh: kennel in $tmp started a real agent; stopping it" >&2; exit 1; }
 for i in $(seq 2 "$tabs"); do
 	kennel_env "$bin" open "$tmp/work/$i" --name "soak $i" >>"$out/kennel.log" 2>&1
