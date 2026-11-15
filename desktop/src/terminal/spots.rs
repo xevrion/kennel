@@ -107,9 +107,12 @@ enum Under {
     Unknown(Job),
 }
 
-// How long a click waits for the disk. A path that answers later opens
-// nothing, so a share that comes back after a minute doesn't open an
-// editor nobody is waiting for any more; clicking again looks again.
+// How long a click waits for the disk, and how long a lookup keeps its
+// place. A path that answers later opens nothing, so a share that comes
+// back after a minute doesn't open an editor nobody is waiting for any
+// more. The lookup is then given up (see start_lookup) and the path counts
+// as not there until the pointer comes back to it or it is clicked again,
+// which looks again.
 const CLICK_WAIT: Duration = Duration::from_secs(5);
 
 // The paths under the pointer that kennel looks up on disk, away from the
@@ -125,7 +128,10 @@ pub(super) struct Lookups {
     // One lookup at a time, and the path to look up after it. Dropping a
     // lookup's task doesn't stop a stat that has started, so if every path
     // hovered on a dead share started its own, they would hold gpui's
-    // background threads until none were left for anything else.
+    // background threads until none were left for anything else. One that
+    // hangs is given up after CLICK_WAIT, so a dead share holds at most one
+    // more thread every five seconds, and only while you keep pointing at
+    // or clicking its paths.
     running: Option<Job>,
     next: Option<Job>,
     // A click on a path still being looked up, and when it came.
@@ -147,14 +153,24 @@ impl Lookups {
     pub(super) fn left(&mut self) {
         self.on = None;
         self.kept = None;
-        self.next = None;
+        self.drop_next();
     }
 
     // What the tab knew of its paths no longer holds (set_links). A lookup
     // still on the disk keeps its place, since its thread is still busy.
     fn forget(&mut self) {
         self.left();
+        self.next = None;
         self.click = None;
+    }
+
+    // The path waiting its turn is dropped, unless it was clicked: the
+    // pointer moving on after a click still wants that path opened.
+    fn drop_next(&mut self) {
+        let clicked = |j: &Job| self.click.as_ref().is_some_and(|(c, ..)| c == j);
+        if !self.next.as_ref().is_some_and(clicked) {
+            self.next = None;
+        }
     }
 
     // Asks for `job` to be looked up: Some when it should start now. A
@@ -167,7 +183,7 @@ impl Lookups {
                 Some(job)
             }
             Some(running) if *running == job => {
-                self.next = None;
+                self.drop_next();
                 None
             }
             Some(_) if self.next.as_ref().is_some_and(clicked) => None,
@@ -185,8 +201,9 @@ impl Lookups {
         self.want(job)
     }
 
-    // The disk answered `job`: the lookup to start next, and what a click
-    // waiting on it asked for, if it waited less than CLICK_WAIT.
+    // The disk answered `job`, or it was given up and counts as not there:
+    // the lookup to start next, and what a click waiting on it asked for,
+    // if it waited less than CLICK_WAIT.
     fn answered(
         &mut self,
         job: Job,
@@ -390,13 +407,20 @@ impl TerminalView {
         let folders = self.folders(job.1.clone());
         let home = self.links.home.clone();
         let spot = job.0.clone();
-        // This may replace the task that is calling it from disk_answered, which
-        // is done by then.
+        // This may replace the task that is calling it from disk_answered,
+        // which is done by then. A lookup with no answer after CLICK_WAIT
+        // counts as nothing there, so one stat that never returns can't keep
+        // every path in the tab from being looked up (see Lookups::running).
         self.lookup = Some(cx.spawn(async move |this, cx| {
-            let target = cx
+            let disk = cx
                 .background_executor()
-                .spawn(async move { resolve_file(spot, &folders, &home) })
-                .await;
+                .spawn(async move { resolve_file(spot, &folders, &home) });
+            let timer = cx.background_executor().timer(CLICK_WAIT);
+            let target = futures_lite::future::or(disk, async move {
+                timer.await;
+                None
+            })
+            .await;
             let _ = this.update(cx, |this, cx| this.disk_answered(job, target, cx));
         }));
     }
@@ -497,13 +521,8 @@ impl TerminalView {
         };
         card.shown = true;
         card._wait = None;
-        card.says = says;
-        // A hyperlink's text may say anything; the card names the file.
-        if let Target::File(place) = &card.target
-            && self.hover_link.as_ref().is_some_and(|l| !l.url.is_empty())
-        {
-            card.says = format!("{}: {}", card.says, place.path.display());
-        }
+        let from_link = self.hover_link.as_ref().is_some_and(|l| !l.url.is_empty());
+        card.says = card_text(says, &card.target, from_link);
         if let Some(source) = self.links.source(&card.target) {
             // A pasted image that wasn't saved before may be by now.
             images::forget_failures(cx);
@@ -757,6 +776,16 @@ fn card_says(setting: &str, target: &Target) -> String {
     }
 }
 
+// The card's words for `target`, from what card_says worked out. A
+// hyperlink's text may say anything, so for a file:// link (`from_link`)
+// the card also names the file.
+fn card_text(says: String, target: &Target, from_link: bool) -> String {
+    match target {
+        Target::File(place) if from_link => format!("{says}: {}", place.path.display()),
+        _ => says,
+    }
+}
+
 // Inverted like a tooltip: it says what a click does.
 fn file_chip(text: String, t: &theme::Tokens) -> AnyElement {
     let shadow = t
@@ -880,8 +909,8 @@ fn thumb_card(
 mod tests {
     // Not super::*: gpui's own test attribute would come with it.
     use super::{
-        CLICK_WAIT, Click, Job, Lookups, Path, Place, Spot, Target, card_says, link_spot,
-        resolve_file,
+        CLICK_WAIT, Click, Job, Lookups, Path, Place, Spot, Target, card_says, card_text,
+        link_spot, resolve_file,
     };
     use crate::platform::System;
     use std::time::{Duration, Instant};
@@ -990,6 +1019,74 @@ mod tests {
         let (next, click) = lookups.answered(b.clone(), disk(&b), now);
         assert_eq!(next, None);
         assert_eq!(click.map(|(c, _)| c), Some(Click::Open));
+    }
+
+    #[test]
+    fn a_clicked_path_waiting_its_turn_keeps_it_when_the_pointer_moves_on() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("b.rs"), "").unwrap();
+        let [a, b, c] = ["a.rs", "b.rs", "c.rs"].map(|p| job(dir.path(), p));
+        let now = Instant::now();
+        // Onto plain text, off the pane, or the grid resized.
+        let mut lookups = Lookups::default();
+        assert_eq!(lookups.want(a.clone()), Some(a.clone()));
+        assert_eq!(lookups.clicked(b.clone(), Click::Open, now), None);
+        lookups.left();
+        assert_eq!(lookups.answered(a.clone(), None, now).0, Some(b.clone()));
+        assert!(lookups.answered(b.clone(), disk(&b), now).1.is_some());
+        // Back over the path still on the disk.
+        assert_eq!(lookups.want(a.clone()), Some(a.clone()));
+        assert_eq!(lookups.clicked(b.clone(), Click::Open, now), None);
+        assert_eq!(lookups.want(a.clone()), None);
+        assert_eq!(lookups.answered(a.clone(), None, now).0, Some(b.clone()));
+        assert!(lookups.answered(b.clone(), disk(&b), now).1.is_some());
+        // A path only hovered still goes when the pointer leaves it.
+        assert_eq!(lookups.want(a.clone()), Some(a.clone()));
+        assert_eq!(lookups.want(c.clone()), None);
+        lookups.left();
+        assert_eq!(lookups.answered(a.clone(), None, now).0, None);
+        // set_links drops a clicked one too: the click is forgotten with it.
+        assert_eq!(lookups.want(a.clone()), Some(a.clone()));
+        assert_eq!(lookups.clicked(b.clone(), Click::Open, now), None);
+        lookups.forget();
+        assert_eq!(lookups.answered(a.clone(), None, now).0, None);
+    }
+
+    #[test]
+    fn a_lookup_given_up_counts_as_nothing_there_and_frees_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("b.rs"), "").unwrap();
+        let [a, b] = ["a.rs", "b.rs"].map(|p| job(dir.path(), p));
+        let at = Instant::now();
+        let mut lookups = Lookups::default();
+        assert_eq!(lookups.known(&a), None);
+        assert_eq!(lookups.clicked(a.clone(), Click::Open, at), Some(a.clone()));
+        // start_lookup's timer answers None for a stat that never returns.
+        let given_up = lookups.answered(a.clone(), None, at + CLICK_WAIT);
+        assert_eq!(given_up, (None, None));
+        // Resting on it doesn't look again; clicking it, or another path, does.
+        assert_eq!(lookups.known(&a), Some(None));
+        assert_eq!(lookups.clicked(b.clone(), Click::Open, at), Some(b.clone()));
+        assert!(lookups.answered(b.clone(), disk(&b), at).1.is_some());
+        assert_eq!(lookups.clicked(a.clone(), Click::Open, at), Some(a.clone()));
+    }
+
+    #[test]
+    fn a_file_link_card_names_the_file_and_a_path_card_does_not() {
+        let place = Place {
+            path: "/tmp/run.command".into(),
+            line: None,
+            col: None,
+        };
+        let file = Target::File(place);
+        let says = || "open in zed".to_string();
+        assert_eq!(
+            card_text(says(), &file, true),
+            "open in zed: /tmp/run.command"
+        );
+        assert_eq!(card_text(says(), &file, false), "open in zed");
+        let image = Target::Image("/tmp/a.png".into());
+        assert_eq!(card_text(String::new(), &image, true), "");
     }
 
     #[test]

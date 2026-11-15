@@ -113,7 +113,11 @@ impl TerminalView {
         // With the link key held a click opens what is under it, once the
         // disk says what that is (press_under). A plain click only opens
         // what hovering already found, on release, so a click to focus the
-        // pane or start a selection never waits on the disk.
+        // pane or start a selection never waits on the disk. A held press
+        // on text that only looks like a path (foo.rs:3 with no such file)
+        // is kennel's all the same: it starts no selection and a program
+        // using the mouse never gets it, since by the time the disk says
+        // no the press is long over.
         let held = input::link_held(event.modifiers, platform::SYSTEM);
         if event.button == MouseButton::Left && held {
             match self.press_under(event.position, event.modifiers, Click::Open, cx) {
