@@ -7,19 +7,25 @@
 // settings page turns it off, which deletes them all.
 //
 // Waking keeps the screen in memory a little longer: it stands in for the
-// live terminal, at full strength, until the program has drawn its own
-// first screen (TerminalEvent::Drawn), then the live one fades in over it
-// (fx.live). So the pane never goes blank while claude starts.
+// live terminal, a little dimmed and with a "Starting" badge, until the
+// terminal says the program has drawn about as much (TerminalEvent::
+// HoldEnded, see hold_left in terminal/mod.rs), or 2.5 s at most; then the
+// live one fades in over it. Each waking tab has its own hold and fade.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::still;
 use kennel::term::Screen;
 
+use super::controls::popover_surface;
 use super::fx::Presence;
+use super::marks;
+use super::style::px;
+use super::style::{H_BUTTON_MD, S6, S10, S12, S20, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::app::{Status, Tab};
@@ -29,6 +35,9 @@ use crate::terminal;
 const CACHED: usize = 8;
 // How much of the screen shows through behind a sleeping tab's card.
 const DIM: f32 = 0.38;
+// A waking tab's last screen is dimmed a little, enough to tell it from the
+// live one at a glance.
+const HELD_DIM: f32 = 0.7;
 // How long quitting waits for screens still being written. Each is a few
 // hundred KB at most, so this is only for a disk that hangs.
 const QUIT_WAIT: Duration = Duration::from_secs(2);
@@ -44,8 +53,23 @@ pub struct Screens {
     // a sleep and a quick wake must land in that order. Quitting waits for
     // all of them. One per tab at most, so they are never cleared.
     writes: HashMap<String, Task<()>>,
-    // The tab waking over its last screen, and that screen.
-    held: Option<(u64, Rc<Screen>)>,
+    // Tabs waking over their last screen, by id.
+    held: HashMap<u64, Held>,
+    // Tabs that woke while their screen was still being read: they hold
+    // it once it arrives, if their program has printed nothing yet.
+    pending: Vec<(u64, String)>,
+}
+
+// A waking tab's last screen, and the live terminal fading in over it.
+struct Held {
+    screen: Rc<Screen>,
+    live: Presence,
+}
+
+impl Held {
+    fn over(&self) -> bool {
+        self.live.shown() && !self.live.moving()
+    }
 }
 
 impl Screens {
@@ -68,6 +92,19 @@ impl Screens {
     fn forget(&mut self, name: &str) {
         self.kept.retain(|(n, _)| n != name);
         self.missing.retain(|n| n != name);
+    }
+
+    // Moves each fade on, and drops the screens the live terminal has
+    // fully covered, so nothing is kept or drawn once they are gone.
+    pub fn step(&mut self, dt: f32) {
+        for held in self.held.values_mut() {
+            held.live.step(dt);
+        }
+        self.held.retain(|_, held| !held.over());
+    }
+
+    pub fn moving(&self) -> bool {
+        self.held.values().any(|held| held.live.moving())
     }
 }
 
@@ -194,7 +231,11 @@ impl Workspace {
         self.save_prefs();
         if !on {
             self.screens.kept.clear();
-            self.screens.held = None;
+            let held: Vec<u64> = self.screens.held.keys().copied().collect();
+            for id in held {
+                self.drop_held_screen(id, cx);
+            }
+            self.screens.pending.clear();
             self.prune_screens(cx);
         }
         cx.notify();
@@ -242,81 +283,134 @@ impl Workspace {
     }
 
     // The screen to hold over a tab about to wake: the one it went to sleep
-    // on, when screens are kept and the tab is the one in view. Just after
-    // kennel opens it has not been read yet, so it is read now, a few
-    // hundred KB at most, for the first frame to show it.
+    // on, when screens are kept. Once its card has shown it is in memory;
+    // one still being read is held when it arrives (read_screen). Just
+    // after kennel opens, the tab in view has not been read at all, so it
+    // is read now, a few hundred KB at most, for the first frame to show it.
     pub(super) fn screen_to_hold(&mut self, index: usize) -> Option<Rc<Screen>> {
         let tab = self.kennel.tabs.get(index)?;
-        if !self.prefs.keep_screens
-            || index != self.kennel.active
-            || !matches!(tab.status, Status::Sleeping)
-        {
+        if !self.prefs.keep_screens || !matches!(tab.status, Status::Sleeping) {
             return None;
         }
-        let name = tab.spec.screen.clone()?;
+        let (id, name) = (tab.id, tab.spec.screen.clone()?);
         if let Some(screen) = self.screens.get(&name) {
             return Some(screen);
         }
-        if self.screens.missing.contains(&name) {
+        if self.screens.reading.contains(&name) {
+            self.screens.pending.push((id, name));
+            return None;
+        }
+        if index != self.kennel.active || self.screens.missing.contains(&name) {
             return None;
         }
         still::load(self.kennel.state_dir(), &name).map(Rc::new)
     }
 
-    // The tab just woke: its last screen stands in for the terminal.
-    pub(super) fn hold_screen(&mut self, id: u64, screen: Rc<Screen>) {
-        self.screens.held = Some((id, screen));
-        self.fx.live = Presence::new(0., 0.);
+    // The tab just woke: its last screen stands in for the terminal, which
+    // says when to let go (TerminalEvent::HoldEnded).
+    pub(super) fn hold_screen(&mut self, id: u64, screen: Rc<Screen>, cx: &mut Context<Workspace>) {
+        let Some(view) = self.kennel.by_id(id).and_then(Tab::view).cloned() else {
+            return;
+        };
+        let enough = terminal::filled_rows(&screen);
+        view.update(cx, |view, cx| view.hold(enough, cx));
+        let live = Presence::new(0., 0.);
+        self.screens.held.insert(id, Held { screen, live });
+        cx.notify();
     }
 
-    // The program has drawn, or you typed: the live terminal fades in.
+    // The program has drawn, a key or a click brought the live screen in,
+    // or the tab is asking you something: the live terminal fades in. Out
+    // of view there is nothing to fade.
     pub(super) fn release_screen(&mut self, id: u64, cx: &mut Context<Workspace>) {
-        if self.held_screen(id).is_some() {
-            let calm = self.calm(cx);
-            self.fx.live.show(calm);
-            cx.notify();
+        let active = self.kennel.tab().is_some_and(|tab| tab.id == id);
+        let calm = self.calm(cx);
+        let Some(held) = self.screens.held.get_mut(&id) else {
+            return;
+        };
+        if held.live.shown() {
+            return;
         }
+        if active {
+            held.live.show(calm);
+        } else {
+            self.screens.held.remove(&id);
+        }
+        if let Some(view) = self.kennel.by_id(id).and_then(Tab::view).cloned() {
+            view.update(cx, |view, _| view.let_go());
+        }
+        cx.notify();
     }
 
-    // The tab stopped, exited or closed: whatever it shows now is the truth.
-    pub(super) fn drop_held_screen(&mut self, id: u64) {
-        if self
-            .screens
-            .held
-            .as_ref()
-            .is_some_and(|(held, _)| *held == id)
+    // The tab stopped, exited or closed, or screens are no longer kept:
+    // whatever it shows now is the truth.
+    pub(super) fn drop_held_screen(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        self.screens.pending.retain(|(pending, _)| *pending != id);
+        if self.screens.held.remove(&id).is_some()
+            && let Some(view) = self.kennel.by_id(id).and_then(Tab::view).cloned()
         {
-            self.screens.held = None;
+            view.update(cx, |view, _| view.let_go());
         }
     }
 
     // The last screen a waking tab shows while its program has not drawn.
     pub(super) fn held_screen(&self, id: u64) -> Option<&Rc<Screen>> {
-        let (held, screen) = self.screens.held.as_ref()?;
-        (*held == id && !self.fx.live.shown()).then_some(screen)
+        let held = self.screens.held.get(&id)?;
+        (!held.live.shown()).then_some(&held.screen)
     }
 
-    // The waking tab's last screen over its terminal, on the pane's own
-    // background so nothing shows through, fading out as the live one
-    // comes in. A screen kept at another size sits at the top left as it
-    // was, cut off at the pane's edges or with room to spare.
-    pub(super) fn render_held(&mut self, t: &Tokens) -> Option<AnyElement> {
-        let (id, screen) = self.screens.held.clone()?;
-        if self.fx.live.shown() && !self.fx.live.moving() {
-            self.screens.held = None;
-            return None;
-        }
-        if self.kennel.tab().map(|tab| tab.id) != Some(id) {
-            return None;
-        }
+    // The tab in view's last screen over its terminal while it wakes: on
+    // the pane's own background so nothing shows through, a little dimmed
+    // and with a "Starting" badge so it does not pass for live, and fading
+    // out as the live one comes in. It takes the pointer, so a drag can't
+    // select text you can't see; a click lets the live screen in. A screen
+    // kept at another size sits at the top left as it was, cut off at the
+    // pane's edges or with room to spare.
+    pub(super) fn render_held(
+        &self,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Option<AnyElement> {
+        let tab = self.kennel.tab()?;
+        let held = self.screens.held.get(&tab.id)?;
+        let id = tab.id;
+        let badge = popover_surface(t)
+            .absolute()
+            .top(px(S12))
+            .right(px(S20))
+            .flex_row()
+            .items_center()
+            .gap(px(S6))
+            .h(px(H_BUTTON_MD))
+            .px(px(S10))
+            .py_0()
+            .typ(Type::Small)
+            .text_color(t.text_secondary)
+            .child(marks::spinner(t.text_secondary))
+            .child(format!("Starting {}", tab.spec.label()));
         Some(
             div()
                 .absolute()
                 .inset_0()
                 .overflow_hidden()
                 .bg(t.bg_pane)
-                .opacity(1. - self.fx.live.opacity())
-                .child(terminal::still(screen, self.font_size()))
+                .opacity(1. - held.live.opacity())
+                .when(!held.live.shown(), |el| {
+                    el.occlude().on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            this.release_screen(id, cx);
+                            this.focus_active(window, cx);
+                        }),
+                    )
+                })
+                .child(
+                    div()
+                        .size_full()
+                        .opacity(HELD_DIM)
+                        .child(terminal::still(held.screen.clone(), self.font_size())),
+                )
+                .child(badge)
                 .into_any_element(),
         )
     }
@@ -334,12 +428,26 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.screens.reading.retain(|n| *n != name);
-                match bytes.as_deref().and_then(still::restore) {
-                    Some(screen) => {
+                let waking = (this.screens.pending.iter())
+                    .position(|(_, n)| *n == name)
+                    .map(|at| this.screens.pending.remove(at).0);
+                match (bytes.as_deref().and_then(still::restore), waking) {
+                    // A tab that woke while this was read: its file is gone
+                    // already, so the screen is not kept, only held, and
+                    // only while its program has printed nothing.
+                    (Some(screen), Some(id)) => {
+                        let quiet = (this.kennel.by_id(id))
+                            .and_then(Tab::run)
+                            .is_some_and(|run| !run.started);
+                        if quiet {
+                            this.hold_screen(id, Rc::new(screen), cx);
+                        }
+                    }
+                    (Some(screen), None) => {
                         this.screens.put(name, screen);
                         cx.notify();
                     }
-                    None => this.screens.missing.push(name),
+                    (None, _) => this.screens.missing.push(name),
                 }
             });
         })
@@ -349,9 +457,11 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use kennel::term::{Colors, Rgb, Screen};
 
-    use super::{CACHED, Screens};
+    use super::{CACHED, Held, Presence, Screens};
 
     fn screen(text: &str) -> Screen {
         let mut screen = Screen::new(20, 2);
@@ -383,5 +493,31 @@ mod tests {
         screens.forget("gone");
         screens.forget("new");
         assert!(screens.missing.is_empty() && screens.get("new").is_none());
+    }
+
+    #[test]
+    fn each_waking_tab_fades_on_its_own_and_is_dropped_once_covered() {
+        let mut screens = Screens::default();
+        for id in [1, 2] {
+            let live = Presence::new(0., 0.);
+            let screen = Rc::new(screen("old"));
+            screens.held.insert(id, Held { screen, live });
+        }
+        // Holding still costs no frames, and stepping keeps both.
+        assert!(!screens.moving());
+        screens.step(1. / 60.);
+        assert_eq!(screens.held.len(), 2);
+        // Tab 1's live screen comes in; tab 2 still holds.
+        screens.held.get_mut(&1).unwrap().live.show(false);
+        assert!(screens.moving());
+        for _ in 0..120 {
+            screens.step(1. / 60.);
+        }
+        assert!(!screens.moving());
+        assert!(!screens.held.contains_key(&1) && screens.held.contains_key(&2));
+        // Under calm the fade snaps, and the screen goes on the next step.
+        screens.held.get_mut(&2).unwrap().live.show(true);
+        screens.step(0.);
+        assert!(screens.held.is_empty());
     }
 }

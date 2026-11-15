@@ -901,6 +901,7 @@ impl Workspace {
         let shown = mode != SidebarMode::Hidden;
         let dt = self.motion.tick();
         self.fx.step(dt, Instant::now(), calm);
+        self.screens.step(dt);
         self.onboarding.step(dt, Instant::now(), calm);
         self.motion.slide(shown, self.sidebar.pinned, calm);
         if shown {
@@ -916,7 +917,11 @@ impl Workspace {
         } else {
             self.lay_out_rows(calm);
         }
-        if self.motion.moving() || self.fx.moving() || self.onboarding.moving() {
+        if self.motion.moving()
+            || self.fx.moving()
+            || self.screens.moving()
+            || self.onboarding.moving()
+        {
             window.request_animation_frame();
         } else {
             self.motion.rest();
@@ -947,7 +952,7 @@ impl Workspace {
         let visible = self.window_active(cx)
             && (picker_busy
                 || self.kennel.tab().is_some_and(spins)
-                // The pane header's spinner over a waking tab's last screen.
+                // The "Starting" badge over a waking tab's last screen.
                 || self.kennel.tab().is_some_and(|t| self.held_screen(t.id).is_some())
                 || (listed && self.kennel.tabs.iter().any(spins)));
         if visible == self.spin.is_some() {

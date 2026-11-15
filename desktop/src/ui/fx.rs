@@ -75,8 +75,10 @@ impl Presence {
 
     pub fn show(&mut self, calm: bool) {
         if !self.visible() {
-            // From below its place, or straight in when it does not rise.
-            self.away = Spring::new(1., self.travel, 1.);
+            // From below its place, or straight in when it does not rise,
+            // so a fade alone is over when its opacity is.
+            let away = if self.rise != 0. { 1. } else { 0. };
+            self.away = Spring::new(away, self.travel, 1.);
             self.opacity = Spring::new(self.from, self.enter, 1.);
         } else if !self.shown {
             self.measure_from(self.rise);
@@ -257,9 +259,6 @@ pub struct Fx {
     // The "new output" pill over a terminal scrolled back while lines
     // arrive under it.
     pub new_output: Presence,
-    // A waking tab's live terminal, fading in over its last screen once the
-    // program has drawn (ui/screens.rs).
-    pub live: Presence,
 }
 
 impl Fx {
@@ -279,7 +278,6 @@ impl Fx {
             calm: false,
             copied: None,
             new_output: Presence::new(NEW_OUTPUT_RISE, 0.),
-            live: Presence::new(0., 0.),
         }
     }
 
@@ -312,7 +310,6 @@ impl Fx {
             .welcome
             .filter(|at| !calm && now.duration_since(*at) < WELCOME);
         self.new_output.step(dt);
-        self.live.step(dt);
     }
 
     // Whether another frame is needed.
@@ -329,7 +326,6 @@ impl Fx {
             || self.locate.is_some()
             || self.welcome.is_some()
             || self.new_output.moving()
-            || self.live.moving()
     }
 
     fn halo_for(&self) -> Duration {
@@ -446,6 +442,17 @@ mod tests {
         let fade_in = settle(&mut q);
         q.hide(false);
         assert!(settle(&mut q) < fade_in);
+    }
+
+    #[test]
+    fn a_fade_that_does_not_rise_is_over_with_its_opacity() {
+        let mut p = Presence::new(0., 0.);
+        p.show(false);
+        assert_eq!(p.offset(), 0.);
+        while !p.opacity.is_settled() {
+            p.step(FRAME);
+        }
+        assert!(!p.moving());
     }
 
     #[test]

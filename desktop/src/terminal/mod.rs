@@ -49,11 +49,13 @@ const FLOOD_PAUSE: Duration = Duration::from_millis(4);
 const BACKGROUND_FRAME: Duration = Duration::from_millis(250);
 // Between a message kennel pastes in and the enter that sends it.
 const SEND_AFTER: Duration = Duration::from_millis(150);
-// A program that doesn't wrap its first screen in a synchronized update has
-// drawn it once it has been quiet this long, or this long after it first
-// printed, if it never goes quiet (a spinner).
-const DRAWN_QUIET: Duration = Duration::from_millis(300);
-const DRAWN_AT_MOST: Duration = Duration::from_secs(2);
+// A waking tab's last screen stays over its terminal at most this long,
+// whether the program has printed or not (see hold_left).
+const HOLD_AT_MOST: Duration = Duration::from_millis(2500);
+// A live screen that has drawn about as much as the old one is whole once
+// it has been quiet this long. Claude in kennel sends no synchronized
+// updates, and its start has gaps of 400 ms between bursts.
+const HOLD_QUIET: Duration = Duration::from_millis(700);
 // The end of a synchronized update (mode 2026).
 const SYNC_END: &[u8] = b"\x1b[?2026l";
 
@@ -92,10 +94,10 @@ impl Default for GridSize {
 pub enum TerminalEvent {
     // The first output arrived; until then the pane shows "starting".
     Started,
-    // The program has drawn its first whole screen: its first synchronized
-    // update ended, or it went quiet after printing. A waking tab's last
-    // screen holds until then (ui/screens.rs).
-    Drawn,
+    // The hold asked for with `hold` is over (see hold_left), or a key
+    // ended it: the waking tab's last screen gives way to the live one
+    // (ui/screens.rs).
+    HoldEnded,
     Activity(Activity),
     Exited { code: u32, last_lines: Vec<String> },
     // The element measured a new grid for this pane. The shell resizes the
@@ -132,9 +134,60 @@ fn edits_prompt(bytes: &[u8]) -> bool {
 }
 
 // Whether a chunk of output ends a synchronized update. A marker split
-// between two chunks is missed, and the quiet wait in watch_drawn covers it.
+// between two chunks is missed, and the quiet wait in hold_left covers it.
 fn ends_sync(bytes: &[u8]) -> bool {
     bytes.windows(SYNC_END.len()).any(|w| w == SYNC_END)
+}
+
+// The rows of a screen with anything on them.
+pub fn filled_rows(screen: &Screen) -> usize {
+    (screen.last_lines(usize::MAX).iter())
+        .filter(|line| !line.is_empty())
+        .count()
+}
+
+// How much longer a waking tab's last screen stays over the live one, or
+// None for no longer. `held` is how long it has stayed, `quiet` how long the
+// program has printed nothing (None before its first output), `synced`
+// whether a synchronized update just ended, `filled` the live rows with
+// something on them and `enough` how many make it about as full as the old
+// screen. The live screen takes over once a synchronized update ends with
+// something drawn, or once it is full enough and has been quiet for
+// HOLD_QUIET, and in any case after HOLD_AT_MOST: a start stuck before its
+// first output (a keychain prompt, a slow MCP server) shows the live pane
+// and its "Starting" then.
+fn hold_left(
+    held: Duration,
+    quiet: Option<Duration>,
+    synced: bool,
+    filled: usize,
+    enough: usize,
+) -> Option<Duration> {
+    let left = HOLD_AT_MOST
+        .checked_sub(held)
+        .filter(|left| !left.is_zero())?;
+    let Some(quiet) = quiet else {
+        return Some(left);
+    };
+    if synced && filled > 0 {
+        return None;
+    }
+    if filled < enough {
+        return Some(left);
+    }
+    let wait = HOLD_QUIET
+        .checked_sub(quiet)
+        .filter(|wait| !wait.is_zero())?;
+    Some(wait.min(left))
+}
+
+// While a waking tab shows its last screen over this terminal: since when,
+// the rows this one must fill to count as drawn, and the wait before the
+// next look (see check_hold).
+struct Hold {
+    since: Instant,
+    enough: usize,
+    wait: Option<Task<()>>,
 }
 
 pub struct TerminalView {
@@ -144,11 +197,7 @@ pub struct TerminalView {
     size: GridSize,
     focus: FocusHandle,
     started: bool,
-    // When the first output came, whether TerminalEvent::Drawn has been
-    // sent, and the wait for it to be (see watch_drawn).
-    started_at: Instant,
-    drawn: bool,
-    drawn_wait: Option<Task<()>>,
+    hold: Option<Hold>,
     // A line to type once the program has printed something, so a shell
     // has read its rc files and a typeahead flush there can't eat it.
     typeahead: Option<Vec<u8>>,
@@ -263,9 +312,7 @@ impl TerminalView {
             size,
             focus: cx.focus_handle(),
             started: false,
-            started_at: Instant::now(),
-            drawn: false,
-            drawn_wait: None,
+            hold: None,
             typeahead: None,
             activity: Activity::Idle,
             scan: ActivityScan::default(),
@@ -565,41 +612,61 @@ impl TerminalView {
         self.pty.send(reply);
         if !self.started {
             self.started = true;
-            self.started_at = Instant::now();
             if let Some(line) = self.typeahead.take() {
                 self.write(line);
             }
             cx.emit(TerminalEvent::Started);
         }
-        self.watch_drawn(bytes, cx);
+        if self.hold.is_some() {
+            let synced = ends_sync(bytes) && self.screen.sync_deadline().is_none();
+            self.check_hold(synced, cx);
+        }
     }
 
-    // Until the first whole screen is drawn, each chunk either ends it (a
-    // synchronized update that is over, with nothing new held back) or
-    // starts the quiet wait again. Nothing waits once it is said, and
-    // nothing before the first output.
-    fn watch_drawn(&mut self, bytes: &[u8], cx: &mut Context<TerminalView>) {
-        if self.drawn {
-            return;
+    // A waking tab shows its last screen over this one (ui/screens.rs)
+    // until TerminalEvent::HoldEnded. `enough` is how many rows that
+    // screen had drawn on.
+    pub fn hold(&mut self, enough: usize, cx: &mut Context<TerminalView>) {
+        let enough = enough.min(usize::from(self.size.rows) / 2).max(1);
+        self.hold = Some(Hold {
+            since: Instant::now(),
+            enough,
+            wait: None,
+        });
+        self.check_hold(false, cx);
+    }
+
+    // The hold ended on kennel's side (a click, the tab asking you
+    // something, keep screens turned off), which knows already.
+    pub fn let_go(&mut self) {
+        self.hold = None;
+    }
+
+    fn end_hold(&mut self, cx: &mut Context<TerminalView>) {
+        if self.hold.take().is_some() {
+            cx.emit(TerminalEvent::HoldEnded);
         }
-        if ends_sync(bytes) && self.screen.sync_deadline().is_none() {
-            self.set_drawn(cx);
+    }
+
+    // On each chunk while held, and when the last wait is up: over, or
+    // wait again. One wait at a time, and none once the hold is over.
+    fn check_hold(&mut self, synced: bool, cx: &mut Context<TerminalView>) {
+        let Some(hold) = &self.hold else {
             return;
-        }
-        let wait = DRAWN_QUIET.min(DRAWN_AT_MOST.saturating_sub(self.started_at.elapsed()));
-        self.drawn_wait = Some(cx.spawn(async move |this, cx| {
+        };
+        let quiet = self.started.then(|| self.last_output.elapsed());
+        let filled = filled_rows(&self.screen);
+        let Some(wait) = hold_left(hold.since.elapsed(), quiet, synced, filled, hold.enough) else {
+            self.end_hold(cx);
+            return;
+        };
+        let task = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
-            let _ = this.update(cx, |this, cx| this.set_drawn(cx));
-        }));
-    }
-
-    fn set_drawn(&mut self, cx: &mut Context<TerminalView>) {
-        if self.drawn {
-            return;
+            let _ = this.update(cx, |this, cx| this.check_hold(false, cx));
+        });
+        if let Some(hold) = &mut self.hold {
+            hold.wait = Some(task);
         }
-        self.drawn = true;
-        self.drawn_wait = None;
-        cx.emit(TerminalEvent::Drawn);
     }
 
     // Inside a synchronized update the screen holds its frame until the end
@@ -619,17 +686,34 @@ impl TerminalView {
                 this.note_news(mark.0);
                 this.find_after_output(mark);
                 this.bar_after_output(mark);
-                // A first screen whose end marker never came shows now.
-                if this.started {
-                    this.set_drawn(cx);
-                }
+                // A frame whose end marker never came counts as ended.
+                this.check_hold(true, cx);
                 cx.notify();
             });
         }));
     }
 
-    // Anything typed or pasted jumps back to the live screen.
+    // A key you press, or a paste. While a waking tab still shows its last
+    // screen it is not sent: you were answering that old screen (a "1. Yes"
+    // left on it, say), and the new program would take it into its prompt,
+    // where an enter would send it as a paid turn. Forwarding it once the
+    // live screen is in is no safer, since you pressed it without seeing
+    // that screen. So it only brings the live screen in, and the next one
+    // goes through.
+    fn typed(&mut self, bytes: Vec<u8>, edits: bool, cx: &mut Context<TerminalView>) {
+        if self.hold.is_some() {
+            self.end_hold(cx);
+            cx.notify();
+            return;
+        }
+        self.input(bytes, edits, cx);
+    }
+
+    // Anything typed or pasted jumps back to the live screen. Text kennel
+    // types for you (type_text) ends a hold and goes through: you chose it
+    // in a dialog, not on the old screen.
     fn input(&mut self, bytes: Vec<u8>, edits: bool, cx: &mut Context<TerminalView>) {
+        self.end_hold(cx);
         self.screen.clear_selection();
         self.pty.send(bytes);
         self.scroll_to_bottom(cx);
@@ -654,7 +738,7 @@ impl TerminalView {
         };
         if let Some(bytes) = bytes {
             let edits = edits_prompt(&bytes);
-            self.input(bytes, edits, cx);
+            self.typed(bytes, edits, cx);
         }
     }
 
@@ -693,7 +777,7 @@ impl TerminalView {
 
     fn paste_text(&mut self, text: &str, cx: &mut Context<TerminalView>) {
         let bytes = keys::paste(text, self.screen.modes().bracketed_paste);
-        self.input(bytes, true, cx);
+        self.typed(bytes, true, cx);
     }
 
     // Files dropped on the pane arrive as their paths, pasted like
@@ -732,7 +816,7 @@ impl TerminalView {
         if let Some(bytes) = input::key_bytes(&keystroke, modes) {
             cx.stop_propagation();
             let edits = edits_prompt(&bytes);
-            self.input(bytes, edits, cx);
+            self.typed(bytes, edits, cx);
         }
     }
 
@@ -943,7 +1027,77 @@ fn quote_cmd(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     // Not super::*: gpui's own test attribute would come with it.
-    use super::{Path, PathBuf, Quoting, System, dropped, edits_prompt, ends_sync, quote};
+    use super::{
+        Duration, HOLD_AT_MOST, HOLD_QUIET, Path, PathBuf, Quoting, System, dropped, edits_prompt,
+        ends_sync, filled_rows, hold_left, quote,
+    };
+    use kennel::term::{Colors, Rgb, Screen};
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn a_stuck_start_shows_the_live_pane_after_the_cap() {
+        // Nothing printed: wait out the cap, then let go.
+        assert_eq!(hold_left(ms(0), None, false, 0, 10), Some(HOLD_AT_MOST));
+        assert_eq!(hold_left(ms(1000), None, false, 0, 10), Some(ms(1500)));
+        assert_eq!(hold_left(HOLD_AT_MOST, None, false, 0, 10), None);
+        // Still printing and still short of the old screen, the cap holds.
+        assert_eq!(hold_left(ms(3000), Some(ms(0)), false, 2, 10), None);
+    }
+
+    #[test]
+    fn a_half_drawn_screen_keeps_the_old_one_through_a_pause() {
+        // Claude's banner, then 424 ms of nothing: not enough rows yet, so
+        // the old screen stays until more comes or the cap.
+        assert_eq!(
+            hold_left(ms(400), Some(ms(424)), false, 4, 10),
+            Some(ms(2100))
+        );
+        assert_eq!(
+            hold_left(ms(400), Some(ms(5000)), false, 4, 10),
+            Some(ms(2100))
+        );
+    }
+
+    #[test]
+    fn a_full_enough_screen_takes_over_once_quiet() {
+        assert_eq!(
+            hold_left(ms(800), Some(ms(0)), false, 10, 10),
+            Some(HOLD_QUIET)
+        );
+        assert_eq!(
+            hold_left(ms(800), Some(ms(500)), false, 12, 10),
+            Some(ms(200))
+        );
+        assert_eq!(hold_left(ms(800), Some(HOLD_QUIET), false, 10, 10), None);
+        // Never past the cap, even mid-wait.
+        assert_eq!(
+            hold_left(ms(2400), Some(ms(0)), false, 10, 10),
+            Some(ms(100))
+        );
+    }
+
+    #[test]
+    fn a_synchronized_update_ending_with_something_drawn_takes_over_at_once() {
+        assert_eq!(hold_left(ms(300), Some(ms(0)), true, 1, 10), None);
+        // An empty one (a clear) says nothing yet.
+        assert_eq!(hold_left(ms(300), Some(ms(0)), true, 0, 10), Some(ms(2200)));
+    }
+
+    #[test]
+    fn rows_count_as_filled_when_anything_is_on_them() {
+        let mut screen = Screen::new(20, 6);
+        let black = Rgb { r: 0, g: 0, b: 0 };
+        let colors = Colors {
+            fg: black,
+            bg: black,
+        };
+        assert_eq!(filled_rows(&screen), 0);
+        screen.feed(b"one\r\n\r\nthree\r\n   \r\nfive", &colors);
+        assert_eq!(filled_rows(&screen), 3);
+    }
 
     #[test]
     fn a_first_screen_is_whole_once_its_synchronized_update_ends() {

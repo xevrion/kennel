@@ -52,7 +52,7 @@ impl EntityInputHandler for TerminalView {
         cx: &mut Context<TerminalView>,
     ) {
         self.preedit.clear();
-        self.input(text.as_bytes().to_vec(), true, cx);
+        self.typed(text.as_bytes().to_vec(), true, cx);
     }
 
     fn replace_and_mark_text_in_range(

@@ -382,10 +382,14 @@ first.
 - [x] **Last screen of sleeping tabs** (M): A sleeping tab shows where it
       stopped instead of a blank card.
 - [x] **The last screen holds while a tab wakes** (M): Opening kennel or
-      waking a tab shows where you left off at once, and the live terminal
-      fades in once the program has drawn, with no blank "Starting claude"
-      in between. Left: tried with a real claude on a real screen, and
-      screenshots midway with `KENNEL_SLOW=10` and the `wake=N` demo step.
+      waking a tab shows where you left off at once, dimmed a little with a
+      "Starting" badge, and the live terminal fades in once it has drawn
+      about as much and gone quiet, or after 2.5 s. Still needs a try with
+      a real `claude --resume` on the owner's screen: whether the live
+      screen is whole when it comes in, or the 0.7 s quiet wait and the
+      row count need tuning. Also left: a stand-in agent that prints with
+      gaps for the `wake=N` demo step, and screenshots midway with
+      `KENNEL_SLOW=10`.
 - [x] **Images in any session** (M): Preview images an agent reads, writes or
       you pasted, without opening a photo viewer.
 - [x] **Note on a tab** (S): After a restart, a one-line note tells you what

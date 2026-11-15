@@ -30,9 +30,12 @@ The first release. Everything below is new.
 - Tabs sleep: an idle tab can stop its process and wake into the same session when you press
   enter. `alt+shift+z` sleeps every idle tab now.
 - A sleeping tab's card shows its last screen, dimmed. Waking the tab, or opening kennel on it,
-  keeps that screen in the pane, with "Starting" and a spinner in the header, until the
-  program has drawn its own; then the live terminal fades in over it, so the pane never goes
-  blank while claude starts. A program that fails to start shows its error at once.
+  keeps that screen in the pane, a little dimmed and with a "Starting" badge, for at most
+  2.5 s: until the live terminal has filled about as many rows and printed nothing for 0.7 s,
+  or ends a synchronized update with something drawn. Then the live terminal fades in over it.
+  It also comes in at once when the program starts working or asks you something, or when you
+  click the pane or press a key; that first key is not sent, so it can't answer the old screen.
+  A program that exits on start shows its error at once.
 - Desktop notifications, a tray icon with the tabs that need you, and quit from anywhere.
 - Every agent CLI you have, found for you: the new tab dialog offers each of the 30 agent CLIs
   kennel knows that is on your PATH, and says what waking its tab does (claude and codex resume
