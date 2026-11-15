@@ -446,11 +446,12 @@ marked "may improve"; keep it true.
 
 ### 05 Needs you (`sections/needs-you.tsx`, package B)
 
-- **Heading**: `Know which one / needs you.` Lede: "**Claude and Codex
-  report when they start, finish or need an answer**, and kennel shows it
-  on every tab. No guessing from the screen, no hooks." / "`alt+u` jumps
-  to the tab that has waited on you longest. A notification and the tray
-  tell you when one needs you, and the inbox keeps what you missed."
+- **Heading**: `Know which one / needs you.` Lede: "Claude and Codex
+  tabs show when they're working, done or waiting on you." Notes:
+  "Never read off the screen" (Claude and Codex report it themselves;
+  other agents get it from their bell and their output, one that asks
+  without a bell shows as finished, tried with a stand-in agent so far;
+  no hooks), "What it asks" and "Everything that happened" (`alt+i`).
 - **Drawing** (`needs/mailboxes.tsx`, a band): every tab a round-topped
   mailbox on a post, in a row on a slab, its name on top and its mark on
   the door (spinner, done dot, waiting ring). Waiting tabs have their
