@@ -96,16 +96,18 @@ pub enum Section {
     Undo,
     Agents,
     Keys,
+    About,
 }
 
 impl Section {
-    const ALL: [Section; 6] = [
+    const ALL: [Section; 7] = [
         Section::Appearance,
         Section::Tabs,
         Section::Background,
         Section::Undo,
         Section::Agents,
         Section::Keys,
+        Section::About,
     ];
 
     // A section by its label, appearance when there is none such.
@@ -125,6 +127,7 @@ impl Section {
             Section::Undo => "Undo",
             Section::Agents => "Agents",
             Section::Keys => "Keys",
+            Section::About => "About",
         }
     }
 }
@@ -164,6 +167,8 @@ enum Setting {
     UndoExclude,
     UndoCovers,
     Keys,
+    Version,
+    Footprint,
 }
 
 // What a stepper on the page steps.
@@ -424,6 +429,23 @@ const ENTRIES: &[Entry] = &[
         keywords: "keyboard shortcuts shortcut hotkeys keybindings bindings bind rebind change \
                    reset keymap keys.json",
     },
+    Entry {
+        setting: Setting::Version,
+        section: Section::About,
+        label: "Version",
+        description: "",
+        keywords: "about release kennel",
+    },
+    // The figures under it come from footprint.rs, which also writes its
+    // description, since what memory counts differs by system.
+    Entry {
+        setting: Setting::Footprint,
+        section: Section::About,
+        label: "Footprint",
+        description: "What kennel and your running tabs use now",
+        keywords: "memory ram cpu startup start speed footprint performance usage markdown \
+                   copy share benchmark",
+    },
 ];
 
 impl Entry {
@@ -469,6 +491,8 @@ pub struct SettingsPage {
     opened_at: Instant,
     // A font size stepper held down, stepping on a timer until let go.
     repeat: Option<Task<()>>,
+    // While set, the footprint's button says "Copied" (footprint.rs).
+    pub(super) copied: Option<Task<()>>,
     _changes: Subscription,
     _blur: Subscription,
 }
@@ -512,6 +536,7 @@ impl SettingsPage {
                 .collect(),
             opened_at: Instant::now(),
             repeat: None,
+            copied: None,
             _changes: changes,
             _blur: blur,
         }
@@ -552,6 +577,28 @@ impl SettingsPage {
             .min(0.);
         self.scroll.set_offset(point(px(0.), px(y)));
         self.jumped = Some((section, y));
+    }
+
+    // Whether any of a section is in view, by where the pane was last drawn
+    // (see `in_view`).
+    pub(super) fn shows(&self, section: Section) -> bool {
+        let offset = self.scroll.offset().y;
+        let pane = self.scroll.bounds();
+        let top = |at: usize| {
+            self.scroll
+                .bounds_for_item(at)
+                .map(|b| design(b.top() + offset))
+        };
+        let Some(i) = self.starts.iter().position(|(s, _)| *s == section) else {
+            return false;
+        };
+        let next = self.starts.get(i + 1).map(|&(_, at)| top(at));
+        in_view(
+            top(self.starts[i].1),
+            next,
+            design(pane.top()),
+            design(pane.bottom()),
+        )
     }
 
     // The section at the top of the pane: the last one whose heading has
@@ -600,6 +647,22 @@ impl Render for ThemePreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         mini_window(self.0, theme::derived(self.0.id), 0., PREVIEW).size_full()
     }
+}
+
+// Whether a section shows in a pane from `pane_top` to `pane_bottom`: its
+// heading starts above the pane's foot, and the next section's heading, when
+// there is a next section, is below the pane's top. A heading not laid out
+// yet is None: the section's own means nothing shows, and the next one's
+// counts as below.
+fn in_view(
+    heading: Option<f32>,
+    next: Option<Option<f32>>,
+    pane_top: f32,
+    pane_bottom: f32,
+) -> bool {
+    let starts_above_foot = heading.is_some_and(|y| y < pane_bottom);
+    let next_below_top = next.is_none_or(|next| next.is_none_or(|y| y > pane_top));
+    starts_above_foot && next_below_top
 }
 
 // The page as drawn: its rows, where each section starts among them, and
@@ -1384,12 +1447,16 @@ impl Workspace {
                         // while kennel runs.
                         let description = match setting {
                             Setting::KeepRunning => self.how_to_quit(),
+                            Setting::Footprint => self.footprint_description(),
                             _ => entry.description(),
                         };
                         blocks.push(
                             setting_row(entry.label, description, control, first, t)
                                 .into_any_element(),
                         );
+                        if setting == Setting::Footprint {
+                            blocks.extend(self.footprint_rows(t, cx));
+                        }
                         first = false;
                     }
                 }
@@ -1730,6 +1797,12 @@ impl Workspace {
             }
             Setting::UndoExclude => self.exclude_control(window, t, cx),
             Setting::UndoCovers => self.clear_copies_control(t, cx),
+            Setting::Footprint => self.footprint_control(t, cx),
+            Setting::Version => div()
+                .typ(Type::Mono)
+                .text_color(t.text_secondary)
+                .child(env!("CARGO_PKG_VERSION"))
+                .into_any_element(),
             Setting::DarkThemes | Setting::LightThemes | Setting::Agents | Setting::Keys => {
                 div().into_any_element()
             }
@@ -2449,7 +2522,10 @@ fn theme_card(
 #[cfg(test)]
 mod tests {
     use super::Prefs;
-    use super::{ENTRIES, PALETTES, Setting, THEME_DARK, THEME_LIGHT, galleries, moved, picked};
+    use super::{
+        ENTRIES, PALETTES, Section, Setting, THEME_DARK, THEME_LIGHT, galleries, in_view, moved,
+        picked,
+    };
 
     fn ids(n: usize, from: usize) -> Vec<&'static str> {
         PALETTES[from..from + n].iter().map(|p| p.id).collect()
@@ -2476,6 +2552,38 @@ mod tests {
         assert_eq!(go(light[0], "up"), dark[3]);
         assert_eq!(go(light[3], "down"), light[3]);
         assert_eq!(go(light[3], "up"), light[0]);
+    }
+
+    #[test]
+    fn memory_cpu_and_startup_find_the_footprint_under_about() {
+        for word in ["memory", "cpu", "startup", "markdown", "version"] {
+            let found: Vec<_> = ENTRIES.iter().filter(|e| e.matches(word)).collect();
+            assert!(
+                found.iter().any(|e| e.section == Section::About),
+                "{word} finds nothing under About"
+            );
+        }
+        assert_eq!(Section::ALL.last(), Some(&Section::About));
+    }
+
+    #[test]
+    fn a_section_shows_while_any_of_it_is_between_the_panes_top_and_foot() {
+        // A pane from 100 to 700.
+        let shows = |heading, next| in_view(heading, next, 100., 700.);
+        // Its heading on screen, the next one below the foot or not drawn.
+        assert!(shows(Some(300.), Some(Some(900.))));
+        assert!(shows(Some(300.), Some(None)));
+        // Scrolled up past its heading, with its rows still on screen.
+        assert!(shows(Some(-400.), Some(Some(250.))));
+        // Scrolled away above: the next heading has passed the top.
+        assert!(!shows(Some(-400.), Some(Some(50.))));
+        // Still below the foot.
+        assert!(!shows(Some(750.), Some(Some(1200.))));
+        // The last section, once its heading is above the foot.
+        assert!(shows(Some(-2000.), None));
+        assert!(!shows(Some(701.), None));
+        // Before the page has been laid out, nothing shows.
+        assert!(!shows(None, None));
     }
 
     #[test]

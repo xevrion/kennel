@@ -193,6 +193,24 @@ pub fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
     Some(PathBuf::from(OsStr::from_bytes(bytes)))
 }
 
+// The CPU time this process has used, user and system, as the C library
+// counts it.
+
+pub fn cpu_time() -> Option<Duration> {
+    // SAFETY: an all-zero rusage is valid, and getrusage only writes the one
+    // it is given.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } != 0 {
+        return None;
+    }
+    let time = |t: libc::timeval| {
+        let secs = u64::try_from(t.tv_sec).ok()?;
+        let micros = u64::try_from(t.tv_usec).ok()?;
+        Some(Duration::from_secs(secs) + Duration::from_micros(micros))
+    };
+    Some(time(usage.ru_utime)? + time(usage.ru_stime)?)
+}
+
 // The local wall clock, by the C library's time zone rules.
 
 pub fn local(unix: i64) -> Option<LocalTime> {

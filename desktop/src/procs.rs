@@ -4,10 +4,13 @@
 // guess.
 
 use std::path::Path;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use kennel::platform::{find_program, is_program, names_a_path};
 
 use crate::platform::memory;
+pub use crate::platform::memory::METHOD;
 pub use crate::platform::{Reading, Sample};
 
 // Reads every root's process tree. It reads the tabs' processes, which can
@@ -16,18 +19,64 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
     memory::sample(roots)
 }
 
+// How long kennel took to start: from main, which calls `started`, to the
+// first frame of its window on screen, after which `drawn` is called as the
+// next frame starts (main.rs). Set once; a window opened again later never
+// changes it.
+static STARTED: OnceLock<Instant> = OnceLock::new();
+static DRAWN: OnceLock<Duration> = OnceLock::new();
+
+pub fn started() {
+    let _ = STARTED.set(Instant::now());
+}
+
+pub fn drawn() {
+    if let Some(at) = STARTED.get() {
+        let _ = DRAWN.set(at.elapsed());
+    }
+}
+
+pub fn startup() -> Option<Duration> {
+    DRAWN.get().copied()
+}
+
 // "810 MB", "2.4 GB": two digits at most, so the few megabytes an agent's
 // memory moves between readings neither flicker on screen nor redraw it.
 pub fn size(bytes: u64) -> String {
+    match shown(bytes) {
+        Shown::Mb(mb) => format!("{mb} MB"),
+        Shown::GbTenths(tenths) => format!("{}.{} GB", tenths / 10, tenths % 10),
+        Shown::Gb(gb) => format!("{gb} GB"),
+    }
+}
+
+// What `size` shows, in tenths of a megabyte, so a list sorted by it reads
+// in order and two tabs that both show "810 MB" tie however many bytes
+// apart they are.
+pub fn shown_order(bytes: u64) -> u64 {
+    match shown(bytes) {
+        Shown::Mb(mb) => mb * 10,
+        Shown::GbTenths(tenths) => tenths * 1024,
+        Shown::Gb(gb) => gb * 10240,
+    }
+}
+
+enum Shown {
+    Mb(u64),
+    GbTenths(u64),
+    Gb(u64),
+}
+
+fn shown(bytes: u64) -> Shown {
     let mb = bytes as f64 / (1024.0 * 1024.0);
     if mb < 99.5 {
-        format!("{} MB", mb.round().max(1.0))
+        Shown::Mb(mb.round().max(1.0) as u64)
     } else if mb < 995.0 {
-        format!("{} MB", (mb / 10.0).round() * 10.0)
+        Shown::Mb((mb / 10.0).round() as u64 * 10)
     } else if mb < 9.95 * 1024.0 {
-        format!("{:.1} GB", mb / 1024.0)
+        Shown::GbTenths((mb / 1024.0 * 10.0).round() as u64)
     } else {
-        format!("{:.0} GB", mb / 1024.0)
+        Shown::Gb((mb / 1024.0).round() as u64)
     }
 }
 
@@ -65,6 +114,42 @@ mod tests {
     }
 
     #[test]
+    fn kennel_reads_its_own_memory_and_cpu_time_on_every_system() {
+        let before = sample(&[]);
+        assert!(before.own.is_some_and(|bytes| bytes > 0));
+        assert!(before.tabs.is_empty());
+        let cpu = before
+            .cpu
+            .expect("the system says how much CPU kennel used");
+        // Work for a while, so the system's clock for this process moves on
+        // however coarse it is.
+        let until = Instant::now() + Duration::from_millis(150);
+        let mut spin = 0u64;
+        while Instant::now() < until {
+            spin = std::hint::black_box(spin.wrapping_add(1));
+        }
+        let after = sample(&[]).cpu.unwrap();
+        assert!(after > cpu, "{after:?} after {cpu:?}");
+    }
+
+    #[test]
+    fn startup_is_unknown_until_the_first_frame_and_then_never_changes() {
+        // Tests share the process, so this one owns both marks.
+        assert_eq!(startup(), None);
+        drawn();
+        assert_eq!(startup(), None, "a frame before main is not a startup");
+        started();
+        std::thread::sleep(Duration::from_millis(5));
+        drawn();
+        let first = startup().unwrap();
+        assert!(first >= Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(5));
+        drawn();
+        started();
+        assert_eq!(startup(), Some(first));
+    }
+
+    #[test]
     fn sizes_read_like_a_person_would_say_them() {
         const MB: u64 = 1024 * 1024;
         assert_eq!(size(0), "1 MB");
@@ -78,5 +163,30 @@ mod tests {
         assert_eq!(size(999 * MB), "1.0 GB");
         assert_eq!(size(2458 * MB), "2.4 GB");
         assert_eq!(size(12 * 1024 * MB), "12 GB");
+    }
+
+    #[test]
+    fn sizes_that_read_the_same_tie_and_the_rest_sort_as_they_read() {
+        const MB: u64 = 1024 * 1024;
+        assert_eq!(shown_order(812 * MB + 100), shown_order(808 * MB));
+        let ladder = [
+            0,
+            42 * MB,
+            99 * MB,
+            100 * MB,
+            990 * MB,
+            999 * MB,
+            2458 * MB,
+            9 * 1024 * MB + 1000 * MB,
+            12 * 1024 * MB,
+        ];
+        for pair in ladder.windows(2) {
+            assert!(
+                shown_order(pair[0]) < shown_order(pair[1]),
+                "{} before {}",
+                size(pair[0]),
+                size(pair[1])
+            );
+        }
     }
 }

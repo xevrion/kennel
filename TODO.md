@@ -191,6 +191,13 @@ The repo goes public when every box here is ticked.
       there, and an Intel Mac.
 - [ ] Linux: the leftovers below that need the real screen (drag and drop on Wayland,
       a notification click raising the window, the awake-count popover).
+- [ ] Settings › About › Footprint on a real screen on each system: the figures fill in,
+      CPU shows after 5 seconds (and "Measuring…", never "Unknown", when the window
+      comes back), a tab opened since the last reading says "Reading…", "Copy as
+      Markdown" pastes a table, and the card stops redrawing once it is scrolled out
+      of view. Windows's CPU time (`cpu_time` in platform/windows/memory.rs) has not
+      even been compiled: `desktop/packaging/windows/build.sh clippy` on Linux. Once
+      seen, the changelog and both READMEs drop "not tried on a screen yet".
 
 **Ready to install** (how well-run open source desktop and terminal tools ship,
 checked 2026-10-20)
@@ -891,3 +898,5 @@ Kept from the original PRD, so new ideas stay small:
       tabs take the size when shown; the timing tested with a stand-in in a
       real terminal that logs each size it hears. Left: see "Check resizing
       on the real screen" under Next up
+- [x] Settings › About shows kennel's footprint and copies it as Markdown (the
+      card on a real screen is in the launch checklist)

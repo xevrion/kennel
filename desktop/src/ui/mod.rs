@@ -18,6 +18,7 @@ mod copies;
 #[cfg(debug_assertions)]
 pub mod demo;
 mod editor_setting;
+mod footprint;
 mod forms;
 #[allow(dead_code)]
 mod fx;

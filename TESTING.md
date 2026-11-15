@@ -105,7 +105,10 @@ fresh.
 
 **Memory and sleep**
 12. Each awake tab shows its memory in the sidebar. Do the numbers look sane (a claude tab is
-    often several hundred MB)?
+    often several hundred MB)? Settings › About › Footprint lists the same tabs with the same
+    memory, kennel's own memory and CPU (the CPU after about 5 seconds) and how long it took to
+    start. Are they close to what Task Manager or Activity Monitor says? Click "Copy as
+    Markdown" and paste it anywhere: a table, with each tab named by its program.
 13. Sleep idle tabs: it says how much memory it freed, and the tabs show a hollow ring. Press
     enter in a sleeping tab: it wakes into the same session.
 14. Close a tab, or put it to sleep: nothing it started should stay behind (Task Manager or

@@ -317,7 +317,9 @@ release build, five shell tabs:
 | network connections | 0 |
 
 How these were measured, what they leave out, and how to run the same script against another
-app are in the [full guide](desktop/README.md#numbers).
+app are in the [full guide](desktop/README.md#numbers). Settings › About has a card for the
+same kinds of numbers for your own kennel and tabs, which copies them as a Markdown table; it
+passes its tests but has not been tried on a screen yet.
 
 ## Run locally
 

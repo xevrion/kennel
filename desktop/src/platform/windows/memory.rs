@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::mem;
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{FILETIME, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -16,7 +17,7 @@ use windows_sys::Win32::System::ProcessStatus::{
     PROCESS_MEMORY_COUNTERS_EX2,
 };
 use windows_sys::Win32::System::Threading::{
-    GetProcessTimes, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    GetCurrentProcess, GetProcessTimes, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
 };
 
 use super::process::{self, Handle};
@@ -55,8 +56,24 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
         .collect();
     Sample {
         own: memory(std::process::id()),
+        cpu: cpu_time(),
         tabs,
     }
+}
+
+pub const METHOD: &str = "the private working set, what Task Manager shows";
+
+// kennel's own CPU time, kernel and user, which Windows counts in 100 ns
+// steps.
+fn cpu_time() -> Option<Duration> {
+    // SAFETY: all-zero FILETIMEs are valid, and GetCurrentProcess is a
+    // pseudo handle that is always open with every right and needs no
+    // closing.
+    let mut times: [FILETIME; 4] = unsafe { mem::zeroed() };
+    let [start, end, kernel, user] = &mut times;
+    let ok = unsafe { GetProcessTimes(GetCurrentProcess(), start, end, kernel, user) } != 0;
+    let steps = |t: &FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    ok.then(|| Duration::from_nanos((steps(kernel) + steps(user)).saturating_mul(100)))
 }
 
 // Whether a process is still running.

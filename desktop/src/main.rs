@@ -155,6 +155,9 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some(statusline::ARG) {
         return statusline::run();
     }
+    // Startup is timed from here to the window's first frame, for the
+    // footprint card in settings. It reads the clock and starts no thread.
+    procs::started();
     // `why` prints and exits, or with --open goes on as `open` does, with a
     // session for the tab.
     let mut resume: Option<Resume> = None;
@@ -459,6 +462,11 @@ fn run(
         let opened = match loaded {
             Some((kennel, warning)) => cx
                 .open_window(options, |window, cx| {
+                    // gpui runs these as a frame starts, before drawing it.
+                    // The first runs as the first frame starts, so the one
+                    // it sets runs as the second starts, once the first has
+                    // been presented.
+                    window.on_next_frame(|window, _| window.on_next_frame(|_, _| procs::drawn()));
                     cx.new(|cx| Workspace::new(kennel, warning, prefs, open, listens, window, cx))
                 })
                 .and_then(|handle| handle.entity(cx))

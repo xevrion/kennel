@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 
+use super::footprint::{Cpu, Memory, Own};
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::{Idle, Slept, Tab};
@@ -30,6 +31,55 @@ pub struct Meter {
     // Whether the window is open and on screen.
     visible: bool,
     task: Option<Task<()>>,
+    // kennel's CPU share, for the footprint card (footprint.rs).
+    cpu: Cpu,
+    // Whether any reading has come back yet.
+    sampled: bool,
+}
+
+impl Meter {
+    fn reading(&self, tab: u64, pid: u32) -> Option<Reading> {
+        self.tabs
+            .get(&tab)
+            .filter(|(read_from, _)| *read_from == pid)
+            .map(|(_, reading)| *reading)
+    }
+
+    // What the footprint card shows for tab `tab` running `pid`: not read
+    // until a reading of that very process has come back, as for a tab
+    // opened or woken since the last one, and then what that reading gave.
+    pub(super) fn figure(&self, tab: u64, pid: u32) -> Memory {
+        Memory::of(self.reading(tab, pid).map(|reading| reading.bytes))
+    }
+
+    // What the footprint card shows of kennel itself.
+    pub(super) fn footprint(&self) -> Own {
+        Own {
+            memory: Memory::of(self.sampled.then_some(self.own)),
+            cpu: self.cpu,
+        }
+    }
+
+    // Keeps a reading that came back at `now`.
+    fn store(&mut self, sample: Sample, now: Instant) {
+        self.own = sample.own;
+        self.sampled = true;
+        self.cpu.read(now, sample.cpu);
+        self.tabs = sample
+            .tabs
+            .into_iter()
+            .map(|(tab, pid, reading)| (tab, (pid, reading)))
+            .collect();
+    }
+
+    // The window shown again starts the CPU share over, so it is never an
+    // average over the hours it was away.
+    fn show(&mut self, visible: bool) {
+        self.visible = visible;
+        if visible {
+            self.cpu.reset();
+        }
+    }
 }
 
 impl Workspace {
@@ -40,11 +90,7 @@ impl Workspace {
     }
 
     fn reading(&self, tab: u64, pid: u32) -> Option<Reading> {
-        self.meter
-            .tabs
-            .get(&tab)
-            .filter(|(read_from, _)| *read_from == pid)
-            .map(|(_, reading)| *reading)
+        self.meter.reading(tab, pid)
     }
 
     // kennel's own memory, without the tabs, from the last reading.
@@ -78,7 +124,7 @@ impl Workspace {
 
     // Whether the window is on screen; closed counts as hidden.
     pub(super) fn set_meter_visible(&mut self, visible: bool, cx: &mut Context<Workspace>) {
-        self.meter.visible = visible;
+        self.meter.show(visible);
         if visible {
             // Shown again, the memory figures catch up at once.
             self.restart_meter(cx);
@@ -165,12 +211,7 @@ impl Workspace {
     }
 
     fn took(&mut self, sample: Sample, by_hand: bool, cx: &mut Context<Workspace>) {
-        self.meter.own = sample.own;
-        self.meter.tabs = sample
-            .tabs
-            .into_iter()
-            .map(|(tab, pid, reading)| (tab, (pid, reading)))
-            .collect();
+        self.meter.store(sample, Instant::now());
         let limit = if by_hand {
             Some(QUIET_NOW)
         } else {
@@ -254,7 +295,11 @@ impl Workspace {
             let bytes = self.memory(tab, cx);
             format!("{}:{}", tab.id, bytes.map(procs::size).unwrap_or_default())
         });
-        self.memory_summary(cx).into_iter().chain(tabs).collect()
+        self.memory_summary(cx)
+            .into_iter()
+            .chain(tabs)
+            .chain(self.footprint_shown(cx))
+            .collect()
     }
 }
 
@@ -275,11 +320,62 @@ fn slept_toast(freed: &[Option<u64>]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::slept_toast;
+    use super::{Cpu, Memory, Meter, Reading, Sample, slept_toast};
+    use std::time::{Duration, Instant};
+
+    const MB: u64 = 1024 * 1024;
+
+    // A reading of kennel and of tab 1 running pid 7.
+    fn sample(own: Option<u64>, cpu: Duration) -> Sample {
+        let reading = Reading {
+            bytes: Some(400 * MB),
+            busy: Some(false),
+        };
+        Sample {
+            own,
+            cpu: Some(cpu),
+            tabs: vec![(1, 7, reading)],
+        }
+    }
+
+    #[test]
+    fn the_card_says_reading_until_a_reading_of_that_very_process_comes_back() {
+        let mut meter = Meter::default();
+        assert_eq!(meter.footprint().memory, Memory::NotRead);
+        assert_eq!(meter.figure(1, 7), Memory::NotRead);
+        meter.store(
+            sample(Some(92 * MB), Duration::from_secs(1)),
+            Instant::now(),
+        );
+        assert_eq!(meter.footprint().memory, Memory::Bytes(92 * MB));
+        assert_eq!(meter.figure(1, 7), Memory::Bytes(400 * MB));
+        // Woken since, tab 1 runs another process; tab 2 opened since.
+        assert_eq!(meter.figure(1, 8), Memory::NotRead);
+        assert_eq!(meter.figure(2, 9), Memory::NotRead);
+        // Read, but the system gave no figure for kennel itself.
+        meter.store(sample(None, Duration::from_secs(1)), Instant::now());
+        assert_eq!(meter.footprint().memory, Memory::Unknown);
+    }
+
+    #[test]
+    fn the_window_coming_back_starts_the_cpu_over_and_hiding_it_does_not() {
+        let at = Instant::now();
+        let mut meter = Meter::default();
+        meter.store(sample(Some(MB), Duration::from_secs(1)), at);
+        meter.store(
+            sample(Some(MB), Duration::from_secs(2)),
+            at + Duration::from_secs(5),
+        );
+        let measured = meter.footprint().cpu;
+        assert_ne!(measured, Cpu::default());
+        meter.show(false);
+        assert_eq!(meter.footprint().cpu, measured);
+        meter.show(true);
+        assert_eq!(meter.footprint().cpu, Cpu::default());
+    }
 
     #[test]
     fn the_toast_says_what_sleeping_freed() {
-        const MB: u64 = 1024 * 1024;
         assert_eq!(slept_toast(&[]), "No idle tabs to sleep");
         assert_eq!(
             slept_toast(&[Some(812 * MB)]),

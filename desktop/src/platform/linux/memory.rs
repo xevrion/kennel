@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 
 use crate::platform::tree::{self, Stat};
+use crate::platform::unix::cpu_time;
 use crate::platform::{Reading, Sample};
 
 pub fn sample(roots: &[(u64, u32)]) -> Sample {
@@ -22,9 +23,12 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
         .collect();
     Sample {
         own: memory(std::process::id()),
+        cpu: cpu_time(),
         tabs,
     }
 }
+
+pub const METHOD: &str = "PSS, which counts a library shared by several processes once";
 
 // Whether a process is still there and not just waiting to be reaped.
 #[cfg(test)]
