@@ -14,11 +14,10 @@ pub const SEPARATORS: &[char] = &['\\', '/'];
 
 pub const BACKSLASH_ESCAPES: bool = false;
 
-// Windows Terminal names its session and profile, and ConEmu and VS Code's
-// terminal set their own; a shell that sees them in a tab thinks it runs
-// there.
+// Windows Terminal names its session and profile, and ConEmu sets its own;
+// a shell that sees them in a tab thinks it runs there.
 pub const INHERITED_EXTRA: &[&str] = &["WT_SESSION", "WT_PROFILE_ID"];
-pub const INHERITED_PREFIXES_EXTRA: &[&str] = &["ConEmu", "VSCODE_"];
+pub const INHERITED_PREFIXES_EXTRA: &[&str] = &["ConEmu"];
 
 // std reads USERPROFILE, as Windows itself does, since Rust 1.86.
 pub fn home_dir() -> PathBuf {

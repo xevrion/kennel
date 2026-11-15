@@ -293,10 +293,11 @@ pub fn spawn(program: &str, args: &[String], cwd: &Path) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    for (key, _) in std::env::vars_os() {
-        if key.to_str().is_some_and(kennel::launch::inherited) {
-            cmd.env_remove(key);
-        }
+    let keys: Vec<String> = std::env::vars_os()
+        .filter_map(|(key, _)| key.into_string().ok())
+        .collect();
+    for key in kennel::launch::outer(&keys) {
+        cmd.env_remove(key);
     }
     let mut child = cmd.spawn().map_err(|err| match err.kind() {
         std::io::ErrorKind::NotFound => format!("{program} isn't on your PATH"),

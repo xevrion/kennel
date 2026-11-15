@@ -182,3 +182,6 @@ The first release. Everything below is new.
 - An empty `keys.json` says so, and changing a key in settings keeps a line of `keys.json`
   that kennel can't read (a typo, or a key only a newer kennel knows) as you wrote it, so
   it's still there to fix.
+- On every system, a kennel started from an editor's terminal keeps that editor's variables
+  out of its tabs: claude in a tab doesn't send its diffs to the editor, and git doesn't ask
+  the editor for a password it can't give once the editor is closed.

@@ -24,8 +24,11 @@ const META_LIMIT: u64 = 1024 * 1024;
 // not the pane a tab runs in. Claude stops saving its transcript when it sees
 // CLAUDE_CODE_CHILD_SESSION, which would make the tab impossible to resume.
 // KENNEL_TAB and KENNEL_SOCKET name the tab of an outer kennel desktop,
-// which sets them again on the claude tabs it starts itself.
-const INHERITED: [&str; 17] = [
+// which sets them again on the claude tabs it starts itself. An editor's
+// terminal names its window to claude (CLAUDE_CODE_SSE_PORT), which would
+// send every tab's diffs and selections to that window, and names itself
+// to the shell.
+const INHERITED: &[&str] = &[
     "TMUX",
     "TMUX_PANE",
     "TERM_PROGRAM",
@@ -41,21 +44,30 @@ const INHERITED: [&str; 17] = [
     "CLAUDE_CODE_MESSAGING_TOKEN",
     "CLAUDE_CODE_SESSION_ATTENDED",
     "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_SSE_PORT",
+    "ENABLE_IDE_INTEGRATION",
     "KENNEL_TAB",
     "KENNEL_SOCKET",
+    "TERMINAL_EMULATOR",
+    "ZED_TERM",
 ];
 
 // The same for the terminal kennel itself runs in, by prefix. A shell that
 // sees GHOSTTY_RESOURCES_DIR thinks it is in Ghostty: fastfetch then draws its
 // logo with the kitty image protocol, which kennel doesn't show, and prints
-// its info over the lines above where the logo would have been.
-const INHERITED_PREFIXES: [&str; 6] = [
+// its info over the lines above where the logo would have been. Editors'
+// terminals set theirs on every system: VSCODE_GIT_IPC_HANDLE sends git's
+// password prompts to the editor's window, which fail once it closes.
+const INHERITED_PREFIXES: &[&str] = &[
     "GHOSTTY_",
     "KITTY_",
     "WEZTERM_",
     "ALACRITTY_",
     "KONSOLE_",
     "VTE_",
+    "VSCODE_",
+    "_INTELLIJ_",
+    "__INTELLIJ_",
 ];
 
 // The two lists above hold what every system shares. Variables only one
@@ -68,6 +80,16 @@ pub fn inherited(key: &str) -> bool {
             .iter()
             .chain(platform::INHERITED_PREFIXES_EXTRA)
             .any(|p| key.starts_with(p))
+}
+
+// The variables of kennel's own environment, `keys`, that a tab must not
+// get. GIT_ASKPASS can be yours, but next to VSCODE_GIT_ASKPASS_MAIN it is
+// the editor's script, which can't work without the VSCODE_ ones dropped.
+pub fn outer(keys: &[String]) -> Vec<&String> {
+    let editors = keys.iter().any(|k| k.starts_with("VSCODE_GIT_ASKPASS"));
+    keys.iter()
+        .filter(|k| inherited(k) || (editors && k.as_str() == "GIT_ASKPASS"))
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,10 +105,11 @@ impl Launch {
         let mut cmd = CommandBuilder::new(&self.program);
         cmd.args(&self.args);
         cmd.cwd(&self.cwd);
-        for (key, _) in std::env::vars_os() {
-            if key.to_str().is_some_and(inherited) {
-                cmd.env_remove(key);
-            }
+        let keys: Vec<String> = std::env::vars_os()
+            .filter_map(|(key, _)| key.into_string().ok())
+            .collect();
+        for key in outer(&keys) {
+            cmd.env_remove(key);
         }
         for (key, value) in &self.env {
             cmd.env(key, value);
@@ -652,6 +675,25 @@ mod tests {
         for key in ["HOME", "PATH", "TERM", "COLORTERM", "GHOST"] {
             assert!(!inherited(key), "{key}");
         }
+    }
+
+    #[test]
+    fn an_editors_terminal_stays_outside_on_every_system() {
+        let keys = |list: &[&str]| list.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+        let editor = keys(&[
+            "VSCODE_GIT_IPC_HANDLE",
+            "VSCODE_GIT_ASKPASS_MAIN",
+            "GIT_ASKPASS",
+            "CLAUDE_CODE_SSE_PORT",
+            "ENABLE_IDE_INTEGRATION",
+            "TERMINAL_EMULATOR",
+            "__INTELLIJ_COMMAND_HISTFILE__",
+            "PATH",
+        ]);
+        assert_eq!(outer(&editor).len(), editor.len() - 1);
+        // Your own askpass helper, with no editor around, stays.
+        let yours = keys(&["GIT_ASKPASS", "PATH"]);
+        assert!(outer(&yours).is_empty());
     }
 
     fn cost(id: &str) -> String {
