@@ -290,33 +290,32 @@ impl Workspace {
         }
         let column = if listed { WELCOME_WIDE } else { WELCOME };
         let width = px(column).min(self.pane_width(mode, window) - px(2. * S24));
-        let recent = self
-            .render_recent(width, &t, cx)
-            .map(|list| div().w_full().child(list).child(recent_keys(&t)))
-            .or_else(|| self.render_no_sessions(&t));
+        let scanned = self.sessions.as_deref().map(<[Session]>::len);
+        let agent = self.welcome.agents.is_some_and(|f| f[0] || f[1]);
+        let recent = match below(listed, scanned, agent) {
+            Below::Recent => self
+                .render_recent(width, &t, cx)
+                .map(|list| div().w_full().child(list).child(recent_keys(&t))),
+            Below::NoSessions => Some(self.render_no_sessions(&t)),
+            Below::Nothing => None,
+        };
+        // Every session on disk once the check for agents is in, so it
+        // comes with the recent ones, including an agent's not on PATH.
+        let on_disk = self.welcome.agents.and(self.sessions.as_deref());
+        let (claude, codex) = counts(on_disk.unwrap_or_default().iter().map(|s| s.provider));
+        let found_line = found_line(claude, codex);
         // A list the welcome's first frame already has arrives with its
         // chunk; one the scan brings later fades in by itself.
-        if recent.is_some() && !self.fx.recent.shown() {
+        let arrived = recent.is_some() || found_line.is_some();
+        if arrived && !self.fx.recent.shown() {
             let snap = self.calm(cx) || !self.welcome.waited;
             self.fx.recent.show(snap);
             window.request_animation_frame();
-        } else if recent.is_none() {
+        } else if !arrived {
             self.welcome.waited = true;
         }
         let recent = recent.map(|list| list.opacity(self.fx.recent.opacity()));
-        // Counted from the same list, so it comes with the recent sessions.
-        let (claude, codex) = self
-            .reopenable()
-            .fold((0, 0), |(a, b), s| match s.provider {
-                Provider::Claude => (a + 1, b),
-                Provider::Codex => (a, b + 1),
-                _ => (a, b),
-            });
-        let found_line = found_line(claude, codex);
-        let found_opacity = match found_line {
-            Some(_) => self.fx.recent.opacity(),
-            None => 0.,
-        };
+        let found_opacity = found_opacity(found_line.is_some(), self.fx.recent.opacity());
         let now = Instant::now();
         let chunk = |index: u32, el: Div| {
             let (opacity, below) = self.fx.welcome_chunk(index, WELCOME_RISE, now);
@@ -626,34 +625,29 @@ impl Workspace {
         )
     }
 
-    // In the recent sessions' place once the scan found none on disk and an
-    // agent is installed: where they will come from. Without an agent the
-    // note about installing one says enough.
-    fn render_no_sessions(&self, t: &Tokens) -> Option<Div> {
-        let none = self.sessions.as_deref().is_some_and(|s| s.is_empty());
-        let agent = self.welcome.agents.is_some_and(|f| f[0] || f[1]);
-        (none && agent).then(|| {
-            div()
-                .mt(px(S32))
-                .w_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_center()
-                .child(
-                    div()
-                        .typ(Type::Body)
-                        .text_color(t.text_primary)
-                        .child(super::picker::NO_SESSIONS),
-                )
-                .child(
-                    div()
-                        .mt(px(S2))
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child("Once you've worked in one, it shows up here, ready to reopen"),
-                )
-        })
+    // In the recent sessions' place once the scan found none on disk (see
+    // `below`): where they will come from.
+    fn render_no_sessions(&self, t: &Tokens) -> Div {
+        div()
+            .mt(px(S32))
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .text_center()
+            .child(
+                div()
+                    .typ(Type::Body)
+                    .text_color(t.text_primary)
+                    .child(super::picker::NO_SESSIONS),
+            )
+            .child(
+                div()
+                    .mt(px(S2))
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child("Once you've worked in one, it shows up here, ready to reopen"),
+            )
     }
 
     // A recent session from the welcome opens like one from the picker: in
@@ -729,6 +723,40 @@ fn recent_keys(t: &Tokens) -> Div {
                 .child("Choose"),
         )
         .children(action_hint("wake-tab", "Reopen", t))
+}
+
+// What the welcome shows under its title: the recent sessions once there
+// are some, a note that there are none yet once the scan (`scanned`, how
+// many it found) came back empty and an agent is installed, else nothing.
+// Without an agent the note about installing one says enough.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Below {
+    Recent,
+    NoSessions,
+    Nothing,
+}
+
+fn below(listed: bool, scanned: Option<usize>, agent: bool) -> Below {
+    match (listed, scanned, agent) {
+        (true, _, _) => Below::Recent,
+        (false, Some(0), true) => Below::NoSessions,
+        _ => Below::Nothing,
+    }
+}
+
+// How many Claude and Codex sessions there are among these.
+fn counts(providers: impl Iterator<Item = Provider>) -> (usize, usize) {
+    providers.fold((0, 0), |(a, b), p| match p {
+        Provider::Claude => (a + 1, b),
+        Provider::Codex => (a, b + 1),
+        _ => (a, b),
+    })
+}
+
+// The found line fades in with the recent sessions, and keeps its room
+// unseen while there is nothing to say.
+fn found_opacity(found: bool, recent: f32) -> f32 {
+    if found { recent } else { 0. }
 }
 
 // "kennel found 182 Claude and 32 Codex sessions on this computer", naming
@@ -848,7 +876,8 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
 
 #[cfg(test)]
 mod tests {
-    use super::found_line;
+    use super::{Below, below, counts, found_line, found_opacity};
+    use kennel::provider::Provider;
 
     #[test]
     fn the_welcome_says_how_many_sessions_it_found() {
@@ -865,5 +894,28 @@ mod tests {
             Some("kennel found 1 Claude session on this computer")
         );
         assert_eq!(found_line(0, 0), None);
+    }
+
+    #[test]
+    fn the_welcome_says_none_yet_only_once_the_scan_found_none() {
+        assert_eq!(below(true, Some(4), true), Below::Recent);
+        // Scanned, empty, and claude or codex installed: where they'll come
+        // from.
+        assert_eq!(below(false, Some(0), true), Below::NoSessions);
+        // Still scanning, nothing installed, or sessions only of an agent
+        // that isn't on PATH: nothing there.
+        assert_eq!(below(false, None, true), Below::Nothing);
+        assert_eq!(below(false, Some(0), false), Below::Nothing);
+        assert_eq!(below(false, Some(3), true), Below::Nothing);
+    }
+
+    #[test]
+    fn the_found_line_counts_every_session_and_fades_in_with_the_list() {
+        let found = [Provider::Claude, Provider::Codex, Provider::Claude];
+        assert_eq!(counts(found.into_iter()), (2, 1));
+        assert_eq!(found_opacity(true, 0.4), 0.4);
+        assert_eq!(found_opacity(true, 1.), 1.);
+        // Nothing to say keeps its room, unseen.
+        assert_eq!(found_opacity(false, 1.), 0.);
     }
 }
