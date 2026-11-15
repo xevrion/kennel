@@ -39,8 +39,7 @@ use super::theme::{self, Elevation, Tokens};
 use super::timeline::ICON as TIMELINE_ICON;
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{
-    Help, NeedsYou, NewTab, NextTab, OpenSession, PrevTab, SelectTab, ShowTimeline, ShowUsage,
-    WhoWrote,
+    Help, NeedsYou, NewTab, NextTab, OpenSession, PrevTab, SelectTab, ShowTimeline, WhoWrote,
 };
 use crate::assets;
 use crate::keys;
@@ -156,9 +155,10 @@ impl Lesson {
         }
     }
 
-    // The id of the key it teaches.
-    fn key_id(self) -> &'static str {
-        match self {
+    // The id of the key it teaches. A brake is set from the tab menu
+    // alone, so that item has no key.
+    fn key_id(self) -> Option<&'static str> {
+        Some(match self {
             Lesson::NewTab => "new-tab",
             Lesson::Sessions => "open-session",
             Lesson::Next => "next-tab",
@@ -166,13 +166,18 @@ impl Lesson {
             Lesson::Keys => "help",
             Lesson::Undo => "timeline",
             Lesson::WhoWrote => "who-wrote",
-            Lesson::Brake => "show-usage",
-        }
+            Lesson::Brake => return None,
+        })
     }
 
     // The key it teaches, as keys.json may have moved it.
-    fn key(self) -> String {
-        keys::key(self.key_id())
+    fn key(self) -> Option<String> {
+        self.key_id().map(keys::key)
+    }
+
+    // The ones that work on the tab you're on, and so do nothing without one.
+    fn needs_tab(self) -> bool {
+        matches!(self, Lesson::Undo | Lesson::WhoWrote)
     }
 
     fn about(self) -> String {
@@ -195,13 +200,14 @@ impl Lesson {
             Lesson::Keys => "The full list of keys".into(),
             Lesson::Undo => "See what an agent changed and bring files back".into(),
             Lesson::WhoWrote => "Open the session that wrote a line".into(),
-            Lesson::Brake => "Stop a tab at a share of your 5-hour window".into(),
+            Lesson::Brake => "Right-click a Claude or Codex tab and pick Set a brake".into(),
         }
     }
 
-    // What its key does, which a click on its row does too.
-    fn action(self) -> Box<dyn Action> {
-        match self {
+    // What its key does, which a click on its row does too; None for the
+    // brake, which only the tab menu sets.
+    fn action(self) -> Option<Box<dyn Action>> {
+        Some(match self {
             Lesson::NewTab => Box::new(NewTab),
             Lesson::Sessions => Box::new(OpenSession),
             Lesson::Next => Box::new(NextTab),
@@ -209,8 +215,8 @@ impl Lesson {
             Lesson::Keys => Box::new(Help),
             Lesson::Undo => Box::new(ShowTimeline),
             Lesson::WhoWrote => Box::new(WhoWrote),
-            Lesson::Brake => Box::new(ShowUsage),
-        }
+            Lesson::Brake => return None,
+        })
     }
 
     #[cfg(debug_assertions)]
@@ -268,6 +274,73 @@ impl Chapter {
 fn row_fade(value: f32, index: usize) -> f32 {
     let behind = index as f32 * ROW_BEHIND;
     ((value - behind) / (1. - behind)).clamp(0., 1.)
+}
+
+// The dialogs the list and the tips care about, as one opening.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Opened {
+    NewTab,
+    Picker,
+    Help,
+    Switcher,
+    Timeline,
+    Who,
+    Usage,
+    Other,
+}
+
+impl Opened {
+    fn of(overlay: &Overlay) -> Opened {
+        match overlay {
+            Overlay::NewTab(_) => Opened::NewTab,
+            Overlay::Picker(_) => Opened::Picker,
+            Overlay::Help => Opened::Help,
+            Overlay::Switcher(_) => Opened::Switcher,
+            Overlay::Timeline(_) => Opened::Timeline,
+            Overlay::Who(_) => Opened::Who,
+            Overlay::Usage => Opened::Usage,
+            _ => Opened::Other,
+        }
+    }
+}
+
+// What opening a dialog teaches: the item it ticks, the tip it ends if that
+// is up, and the tip it makes needless for good.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+struct Taught {
+    lesson: Option<Lesson>,
+    ends: Option<TipKind>,
+    found: Option<TipKind>,
+}
+
+impl Taught {
+    fn by(opened: Opened) -> Taught {
+        let lesson = |lesson| Taught {
+            lesson: Some(lesson),
+            ..Taught::default()
+        };
+        match opened {
+            Opened::NewTab => lesson(Lesson::NewTab),
+            Opened::Picker => Taught {
+                ends: Some(TipKind::Sessions),
+                ..lesson(Lesson::Sessions)
+            },
+            Opened::Help => lesson(Lesson::Keys),
+            Opened::Switcher => Taught {
+                ends: Some(TipKind::Switcher),
+                ..Taught::default()
+            },
+            // Before any copy is kept the timeline says when one will be.
+            Opened::Timeline => Taught {
+                found: Some(TipKind::Copy),
+                ..lesson(Lesson::Undo)
+            },
+            Opened::Who => lesson(Lesson::WhoWrote),
+            // The usage popover lists shares and brakes but sets none, so
+            // it ticks nothing: only a brake set does.
+            Opened::Usage | Opened::Other => Taught::default(),
+        }
+    }
 }
 
 // The one-time tips, by what they explain.
@@ -328,8 +401,10 @@ impl TipKind {
                 "shows what changed since and brings files back".into(),
             ),
             TipKind::Sleep => (
-                "sleep-tab",
-                keys::fill("frees its memory[, and {wake-tab} wakes it where it was]"),
+                "sleep-idle",
+                keys::fill(
+                    "sleeps every idle tab but this one[, and {wake-tab} wakes one where it was]",
+                ),
             ),
             TipKind::Brake => {
                 let words = "Right-click it and pick Set a brake to stop it at a share you choose";
@@ -341,9 +416,11 @@ impl TipKind {
 }
 
 // The copy tip, for the first copy undo keeps of a folder, while undo is
-// on, named by the folder's last part.
-fn copy_tip(new: bool, undo: bool, folder: &Path) -> Option<Tip> {
-    if !new || !undo {
+// on, named by the folder's last part. Its key opens the timeline of the tab
+// you're on, so it waits for a copy of that tab's folder (`active`).
+fn copy_tip(new: bool, undo: bool, folder: &Path, active: Option<(TabId, &Path)>) -> Option<Tip> {
+    let tab = active.filter(|(_, cwd)| *cwd == folder).map(|(id, _)| id);
+    if !new || !undo || tab.is_none() {
         return None;
     }
     let name = folder.file_name().map_or_else(
@@ -351,6 +428,7 @@ fn copy_tip(new: bool, undo: bool, folder: &Path) -> Option<Tip> {
         |n| n.to_string_lossy().into_owned(),
     );
     Some(Tip {
+        tab,
         name: fit(&name, TIP_NAME),
         ..Tip::new(TipKind::Copy)
     })
@@ -360,10 +438,10 @@ fn copy_tip(new: bool, undo: bool, folder: &Path) -> Option<Tip> {
 // frame before, with no brake of their own, and that share.
 fn crossed(before: &Frame, after: &Frame) -> Vec<(TabId, f64)> {
     after
-        .tabs
+        .order
         .iter()
-        .filter(|(_, now)| !now.braked)
-        .filter_map(|(id, now)| {
+        .filter_map(|id| {
+            let now = after.tabs.get(id).filter(|now| !now.braked)?;
             let five = now.five.filter(|five| *five >= BRAKE_SHARE)?;
             let was = before.tabs.get(id)?.five;
             was.is_none_or(|was| was < BRAKE_SHARE)
@@ -459,9 +537,11 @@ impl Shown {
     }
 }
 
-// What the last frame saw, to tell what changed since.
+// What the last frame saw, to tell what changed since, with the tabs in
+// the sidebar's order.
 struct Frame {
     active: Option<TabId>,
+    order: Vec<TabId>,
     tabs: HashMap<TabId, Seen>,
     new_tab_open: bool,
 }
@@ -487,6 +567,63 @@ fn braked(before: &Frame, after: &Frame) -> Vec<TabId> {
         .filter(|(id, now)| now.braked && before.tabs.get(id).is_some_and(|was| !was.braked))
         .map(|(id, _)| *id)
         .collect()
+}
+
+// What changed between two frames: the tips it is worth, about a tab
+// waiting on you or finished elsewhere before the rest, the items it ticks,
+// the tips it makes needless, and whether a sleeping tab woke.
+#[derive(Default, Debug)]
+struct Changes {
+    offers: Vec<Tip>,
+    learned: Vec<Lesson>,
+    found: Vec<TipKind>,
+    woke: bool,
+}
+
+// Tips about a tab carry its id; the caller names it.
+fn changes(before: &Frame, after: &Frame) -> Changes {
+    let mut c = Changes::default();
+    // A brake set, wherever from, is what the brake item and tip ask for.
+    if !braked(before, after).is_empty() {
+        c.learned.push(Lesson::Brake);
+        c.found.push(TipKind::Brake);
+    }
+    let about = |kind, id| Tip {
+        tab: Some(id),
+        ..Tip::new(kind)
+    };
+    let mut later = Vec::new();
+    for &id in &after.order {
+        let (Some(was), Some(now)) = (before.tabs.get(&id), after.tabs.get(&id)) else {
+            continue;
+        };
+        let elsewhere = after.active != Some(id);
+        if now.shape == Shape::Waiting && was.shape != Shape::Waiting && elsewhere {
+            c.offers.push(about(TipKind::Waiting, id));
+        }
+        if now.unseen && !was.unseen && elsewhere {
+            c.offers.push(about(TipKind::Finished, id));
+        }
+        if now.shape == Shape::Sleeping && was.shape != Shape::Sleeping {
+            later.push(Tip::new(TipKind::Asleep));
+            // Once a tab has slept, sleeping needs no tip.
+            if !c.found.contains(&TipKind::Sleep) {
+                c.found.push(TipKind::Sleep);
+            }
+        }
+        c.woke |= was.shape == Shape::Sleeping && now.shape != Shape::Sleeping;
+    }
+    for (id, share) in crossed(before, after) {
+        later.push(Tip {
+            count: share.round() as usize,
+            ..about(TipKind::Brake, id)
+        });
+    }
+    if crowded(after) {
+        later.push(Tip::new(TipKind::Sleep));
+    }
+    c.offers.extend(later);
+    c
 }
 
 // What onboarding keeps while kennel runs; what it keeps for good is in
@@ -622,6 +759,51 @@ impl Guide {
         (t < 1.).then(|| (1. - t).powi(3))
     }
 
+    // Once the part showing is all ticked, "all set" holds a moment; then
+    // the basics' rows close and the safety nets' open in their place, or,
+    // after the last part, this returns true: the list is done. Calm swaps
+    // the rows at once.
+    fn turn(&mut self, o: &Onboarding, now: Instant, calm: bool) -> bool {
+        let shown = self.chapter.unwrap_or_else(|| Chapter::of(o));
+        let showing = o.list == ListState::Showing;
+        self.chapter = Some(shown);
+        let mut done = false;
+        if showing
+            && shown.done(o)
+            && self.held.is_empty()
+            && self.all_set.is_none()
+            && !self.turning
+        {
+            self.all_set = Some(now);
+        }
+        if showing && self.all_set.is_some_and(|at| now >= at + ALL_SET_HOLD) {
+            if shown.turns(o) {
+                // "all set" stays up while the rows close.
+                self.all_set = None;
+                self.turning = true;
+                self.swap.set_response(CLOSE, 1.);
+                self.swap.set_target(0.);
+            } else {
+                done = true;
+            }
+        }
+        if self.turning {
+            if calm {
+                self.swap.snap();
+            }
+            if self.swap.is_settled() {
+                self.turning = false;
+                self.chapter = Some(Chapter::Safety);
+                self.swap.set_response(OPEN, 1.);
+                self.swap.set_target(1.);
+            }
+        }
+        if calm {
+            self.swap.snap();
+        }
+        done
+    }
+
     // Back to the basics, for the list shown again from the start.
     fn start_over(&mut self) {
         self.entered = true;
@@ -705,22 +887,15 @@ impl Workspace {
     // An overlay is opening: the lessons it teaches tick (once it closes),
     // and the tips about it have done their job.
     pub(super) fn onboarding_saw(&mut self, overlay: &Overlay, _: &mut Context<Workspace>) {
-        match overlay {
-            Overlay::NewTab(_) => self.learn(Lesson::NewTab, true),
-            Overlay::Picker(_) => {
-                self.learn(Lesson::Sessions, true);
-                self.end_tip(TipKind::Sessions);
-            }
-            Overlay::Help => self.learn(Lesson::Keys, true),
-            Overlay::Switcher(_) => self.end_tip(TipKind::Switcher),
-            // Before any copy is kept the timeline says when one will be.
-            Overlay::Timeline(_) => {
-                self.learn(Lesson::Undo, true);
-                self.found_out(TipKind::Copy);
-            }
-            Overlay::Who(_) => self.learn(Lesson::WhoWrote, true),
-            Overlay::Usage => self.learn(Lesson::Brake, true),
-            _ => {}
+        let taught = Taught::by(Opened::of(overlay));
+        if let Some(lesson) = taught.lesson {
+            self.learn(lesson, true);
+        }
+        if let Some(kind) = taught.ends {
+            self.end_tip(kind);
+        }
+        if let Some(kind) = taught.found {
+            self.found_out(kind);
         }
     }
 
@@ -825,6 +1000,7 @@ impl Workspace {
         let now = crate::usage::now();
         Frame {
             active: self.kennel.tab().map(|t| t.id),
+            order: self.kennel.tabs.iter().map(|t| t.id).collect(),
             tabs: self
                 .kennel
                 .tabs
@@ -897,48 +1073,26 @@ impl Workspace {
             self.echo(lesson, now);
             self.onboarding.pointer = None;
         }
-        // A brake set, wherever from, is what the brake tip asks for.
-        if !braked(before, after).is_empty() {
-            let under = self.overlay.is_some();
-            self.learn(Lesson::Brake, under);
-            self.found_out(TipKind::Brake);
+        let changes = changes(before, after);
+        let under = self.overlay.is_some();
+        for lesson in changes.learned {
+            self.learn(lesson, under);
         }
-        let (mut woke, mut slept) = (false, false);
-        let mut offers = Vec::new();
-        for (id, share) in crossed(before, after) {
-            if let Some(tab) = self.kennel.by_id(id) {
-                offers.push(Tip {
-                    count: share.round() as usize,
-                    ..Tip::about(TipKind::Brake, id, tab.name())
-                });
-            }
+        for kind in changes.found {
+            self.found_out(kind);
         }
-        if crowded(after) {
-            offers.push(Tip::new(TipKind::Sleep));
-        }
-        for tab in &self.kennel.tabs {
-            let Some(&Seen {
-                shape: was,
-                unseen: was_unseen,
-                ..
-            }) = before.tabs.get(&tab.id)
-            else {
-                continue;
-            };
-            let Seen { shape, unseen, .. } = after.tabs[&tab.id];
-            let elsewhere = after.active != Some(tab.id);
-            if shape == Shape::Waiting && was != Shape::Waiting && elsewhere {
-                offers.push(Tip::about(TipKind::Waiting, tab.id, tab.name()));
-            }
-            if unseen && !was_unseen && elsewhere {
-                offers.push(Tip::about(TipKind::Finished, tab.id, tab.name()));
-            }
-            if shape == Shape::Sleeping && was != Shape::Sleeping {
-                offers.push(Tip::new(TipKind::Asleep));
-                slept = true;
-            }
-            woke |= was == Shape::Sleeping && shape != Shape::Sleeping;
-        }
+        // Tips about a tab name it as its row does.
+        let mut offers: Vec<Tip> = changes
+            .offers
+            .into_iter()
+            .filter_map(|tip| match tip.tab {
+                Some(id) => self.kennel.by_id(id).map(|tab| Tip {
+                    count: tip.count,
+                    ..Tip::about(tip.kind, id, tab.name())
+                }),
+                None => Some(tip),
+            })
+            .collect();
         if self.kennel.tabs.len() >= FOLDER_TABS && self.kennel.folders.is_empty() {
             offers.push(Tip::new(TipKind::Folders));
         }
@@ -959,11 +1113,7 @@ impl Workspace {
         for tip in offers {
             self.offer(tip);
         }
-        // Once a tab has slept, sleeping needs no tip.
-        if slept {
-            self.found_out(TipKind::Sleep);
-        }
-        woke
+        changes.woke
     }
 
     // What a tip says was found another way: it goes, and never comes.
@@ -974,7 +1124,8 @@ impl Workspace {
 
     // Undo kept a copy (copies.rs): the first one gets a tip.
     pub(super) fn onboarding_kept(&mut self, new: bool, folder: &Path) {
-        if let Some(tip) = copy_tip(new, self.prefs.undo, folder) {
+        let active = self.kennel.tab().map(|t| (t.id, t.spec.cwd.as_path()));
+        if let Some(tip) = copy_tip(new, self.prefs.undo, folder, active) {
             self.offer(tip);
         }
     }
@@ -1025,11 +1176,12 @@ impl Workspace {
                 TipKind::Finished => tab.is_none_or(|t| Some(t.id) == active || !t.unseen),
                 TipKind::Asleep => woke,
                 TipKind::Folders => !self.kennel.folders.is_empty(),
-                // "in this folder" only holds while you are on its tab.
-                TipKind::Sessions => tab.is_none_or(|t| Some(t.id) != active),
+                // "in this folder" only holds while you are on its tab, and
+                // the copy tip's key opens the timeline of the tab you're on.
+                TipKind::Sessions | TipKind::Copy => tab.is_none_or(|t| Some(t.id) != active),
                 TipKind::Brake => tab.is_none(),
                 // These end when what they explain is used (found_out).
-                TipKind::Switcher | TipKind::Copy | TipKind::Sleep => false,
+                TipKind::Switcher | TipKind::Sleep => false,
             }
     }
 
@@ -1066,42 +1218,9 @@ impl Workspace {
     // The list comes in, folds, says "all set", goes on from the basics to
     // the safety nets and leaves, by the state saved in prefs.
     fn sync_list(&mut self, now: Instant, calm: bool) {
-        let shown = self.shown_chapter();
-        let o = &self.prefs.onboarding;
-        let (all_done, turns) = (shown.done(o), shown.turns(o));
-        let showing = o.list == ListState::Showing;
-        let g = &mut self.onboarding;
-        g.chapter = Some(shown);
-        if showing && all_done && g.held.is_empty() && g.all_set.is_none() && !g.turning {
-            g.all_set = Some(now);
-        }
-        if showing && g.all_set.is_some_and(|at| now >= at + ALL_SET_HOLD) {
-            if turns {
-                // The basics' rows close, then the safety nets' open in
-                // their place; "all set" stays up while they close.
-                g.all_set = None;
-                g.turning = true;
-                g.swap.set_response(CLOSE, 1.);
-                g.swap.set_target(0.);
-            } else {
-                self.prefs.onboarding.list = ListState::Finished;
-                self.save_prefs();
-            }
-        }
-        let g = &mut self.onboarding;
-        if g.turning {
-            if calm {
-                g.swap.snap();
-            }
-            if g.swap.is_settled() {
-                g.turning = false;
-                g.chapter = Some(Chapter::Safety);
-                g.swap.set_response(OPEN, 1.);
-                g.swap.set_target(1.);
-            }
-        }
-        if calm {
-            g.swap.snap();
+        if self.onboarding.turn(&self.prefs.onboarding, now, calm) {
+            self.prefs.onboarding.list = ListState::Finished;
+            self.save_prefs();
         }
         let rows = self.shown_chapter().lessons().len();
         if self.may_squeeze()
@@ -1295,6 +1414,21 @@ impl Workspace {
         cx.notify();
     }
 
+    // A click on a row does what its key does. Undo and who wrote a line
+    // work on the tab you're on, so with none open the click says so
+    // instead of doing nothing.
+    fn clicked_lesson(&mut self, lesson: Lesson, window: &mut Window, cx: &mut Context<Workspace>) {
+        if lesson.needs_tab() && self.kennel.tab().is_none() {
+            self.toast(
+                "Start a tab first. This works on its folder".into(),
+                false,
+                cx,
+            );
+        } else if let Some(action) = lesson.action() {
+            window.dispatch_action(action, cx);
+        }
+    }
+
     // A click on the header. Opening a list folded for room keeps it open
     // and saves nothing, since you did not fold it.
     fn fold_getting_started(&mut self, cx: &mut Context<Workspace>) {
@@ -1401,10 +1535,15 @@ impl Workspace {
                     .with_transformation(Transformation::scale(size(scale, scale)))
                     .into_any_element(),
             };
-            let cap = if done {
-                keycap_disabled(&lesson.key(), t)
-            } else {
-                keycap(&lesson.key(), t)
+            // The brake's row names the tab menu where its key would be.
+            let cap = match lesson.key() {
+                Some(key) if done => keycap_disabled(&key, t).into_any_element(),
+                Some(key) => keycap(&key, t).into_any_element(),
+                None => div()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child("Tab menu")
+                    .into_any_element(),
             };
             let ring = g.echo(lesson, now).map(|alpha| {
                 let out = S2 + 1.5;
@@ -1419,6 +1558,7 @@ impl Workspace {
                     .border_color(t.accent.opacity(alpha))
             });
             let (hover, pressed) = (t.hover, t.pressed);
+            let clicks = lesson.action().is_some();
             div()
                 .id(("lesson", lesson as usize))
                 .flex()
@@ -1429,14 +1569,16 @@ impl Workspace {
                 .when(swap < 1., |el| el.opacity(row_fade(swap, i)))
                 .px(px(S8))
                 .rounded(px(R_SM))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
                 .tooltip(tooltip(lesson.about(), None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
-                .on_click(cx.listener(move |_, _, window, cx| {
-                    window.dispatch_action(lesson.action(), cx);
-                }))
+                .when(clicks, |el| {
+                    el.cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .active(move |s| s.bg(pressed))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.clicked_lesson(lesson, window, cx);
+                        }))
+                })
                 .child(
                     div()
                         .flex()
@@ -1769,9 +1911,14 @@ impl Workspace {
                             ..Tip::about(kind, tab.id, tab.name())
                         }
                     }
-                    (TipKind::Copy, Some(tab)) => {
-                        copy_tip(true, true, &tab.spec.cwd).unwrap_or(Tip::new(kind))
-                    }
+                    (TipKind::Copy, _) => self
+                        .kennel
+                        .tab()
+                        .and_then(|tab| {
+                            let cwd = tab.spec.cwd.as_path();
+                            copy_tip(true, true, cwd, Some((tab.id, cwd)))
+                        })
+                        .unwrap_or(Tip::new(kind)),
                     _ => Tip::new(kind),
                 };
                 let calm = self.onboarding.calm;
@@ -1811,14 +1958,14 @@ fn squeeze(squeezed: bool, content: f32, room: f32, rows: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use std::path::Path;
 
     use super::{
-        Chapter, ECHO, Frame, Guide, Lesson, ROW, ROW_BEHIND, Seen, Shape, Spring, TICK,
-        TICK_DAMPING, TIP_NAME, Tip, TipKind, braked, copy_tip, crossed, crowded, row_fade,
-        squeeze,
+        ALL_SET_HOLD, Chapter, ECHO, Frame, Guide, Lesson, Opened, ROW, ROW_BEHIND, Seen, Shape,
+        Spring, TICK, TICK_DAMPING, TIP_NAME, Taught, Tip, TipKind, braked, changes, copy_tip,
+        crossed, crowded, row_fade, squeeze,
     };
     use crate::platform::System;
     use crate::prefs::{ListState, Onboarding, TIPS};
@@ -1849,7 +1996,8 @@ mod tests {
         assert_eq!(finished.line(), ("api tests finished".into(), 0..9));
         let long = Tip::about(TipKind::Finished, 1, "a".repeat(40));
         assert!(long.name.chars().count() <= TIP_NAME);
-        let copy = copy_tip(true, true, Path::new("/home/me/api")).unwrap();
+        let api = Path::new("/home/me/api");
+        let copy = copy_tip(true, true, api, Some((1, api))).unwrap();
         let (line, bold) = copy.line();
         assert_eq!(line, "kennel kept a copy of api");
         assert_eq!(&line[bold], "api");
@@ -1871,8 +2019,8 @@ mod tests {
         assert_eq!(
             TipKind::Sleep.hint(),
             (
-                Some("alt+z".into()),
-                "frees its memory, and enter wakes it where it was".into()
+                Some("alt+shift+z".into()),
+                "sleeps every idle tab but this one, and enter wakes one where it was".into()
             )
         );
         assert_eq!(
@@ -1906,22 +2054,32 @@ mod tests {
         // A tip whose key keys.json took away has "" for it, and its line
         // goes; the sleep tip's second key goes with its clause.
         crate::keys::set_for_test("wake-tab", &[]);
-        assert_eq!(TipKind::Sleep.hint().1, "frees its memory");
-        crate::keys::set_for_test("sleep-tab", &[]);
+        assert_eq!(
+            TipKind::Sleep.hint().1,
+            "sleeps every idle tab but this one"
+        );
+        crate::keys::set_for_test("sleep-idle", &[]);
         assert_eq!(TipKind::Sleep.hint().0, Some(String::new()));
     }
 
     #[test]
     fn the_copy_tip_waits_for_a_real_copy() {
         let folder = Path::new("/home/me/api");
+        let on = Some((4, folder));
         // A copy that matched the last one, or undo turned off: no tip.
-        assert!(copy_tip(false, true, folder).is_none());
-        assert!(copy_tip(true, false, folder).is_none());
-        let tip = copy_tip(true, true, folder).unwrap();
+        assert!(copy_tip(false, true, folder, on).is_none());
+        assert!(copy_tip(true, false, folder, on).is_none());
+        let tip = copy_tip(true, true, folder, on).unwrap();
         assert_eq!((tip.kind, tip.name.as_str()), (TipKind::Copy, "api"));
+        // About the tab you're on, whose timeline its key opens.
+        assert_eq!(tip.tab, Some(4));
+        // A copy of another tab's folder, or with no tab open, waits.
+        assert!(copy_tip(true, true, folder, Some((4, Path::new("/home/me/web")))).is_none());
+        assert!(copy_tip(true, true, folder, None).is_none());
         let long = format!("/home/me/{}", "b".repeat(40));
+        let long = Path::new(&long);
         assert!(
-            copy_tip(true, true, Path::new(&long))
+            copy_tip(true, true, long, Some((1, long)))
                 .unwrap()
                 .name
                 .chars()
@@ -1943,6 +2101,7 @@ mod tests {
     fn frame(tabs: Vec<(u64, Seen)>) -> Frame {
         Frame {
             active: Some(1),
+            order: tabs.iter().map(|(id, _)| *id).collect(),
             tabs: tabs.into_iter().collect(),
             new_tab_open: false,
         }
@@ -2092,7 +2251,11 @@ mod tests {
     #[test]
     fn every_lesson_names_a_key_the_table_knows() {
         for lesson in Lesson::ALL {
-            let id = lesson.key_id();
+            // The brake is set from the tab menu, so its item has no key.
+            let Some(id) = lesson.key_id() else {
+                assert_eq!(lesson, Lesson::Brake);
+                continue;
+            };
             assert!(crate::keys::index(id).is_some(), "{id}");
             for system in [System::Linux, System::Windows, System::Mac] {
                 assert!(!crate::keys::defaults(system, id).is_empty(), "{id}");
@@ -2126,5 +2289,186 @@ mod tests {
         guide.echoes.insert(Lesson::Keys, start);
         guide.step(0., start, true);
         assert!(guide.echoes.is_empty());
+    }
+    #[test]
+    fn set_a_brake_points_at_the_tab_menu_and_ticks_only_on_a_brake() {
+        // No key opens a place to set one, so the row has no key or click,
+        // and its words name the tab menu as the brake tip does.
+        assert_eq!(Lesson::Brake.key(), None);
+        assert!(Lesson::Brake.action().is_none());
+        assert_eq!(
+            Lesson::Brake.about(),
+            "Right-click a Claude or Codex tab and pick Set a brake"
+        );
+        assert!(TipKind::Brake.hint().1.contains("Set a brake"));
+        // Opening usage, which only lists shares and brakes, ticks nothing.
+        assert_eq!(Taught::by(Opened::Usage), Taught::default());
+        // Every other item has a key and does what it does on a click.
+        for lesson in Lesson::ALL.into_iter().filter(|l| *l != Lesson::Brake) {
+            assert!(
+                lesson.key().is_some() && lesson.action().is_some(),
+                "{lesson:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn opening_a_dialog_ticks_what_it_teaches() {
+        let taught = |opened| Taught::by(opened);
+        assert_eq!(taught(Opened::NewTab).lesson, Some(Lesson::NewTab));
+        assert_eq!(taught(Opened::Help).lesson, Some(Lesson::Keys));
+        assert_eq!(taught(Opened::Who).lesson, Some(Lesson::WhoWrote));
+        let picker = taught(Opened::Picker);
+        assert_eq!(
+            (picker.lesson, picker.ends),
+            (Some(Lesson::Sessions), Some(TipKind::Sessions))
+        );
+        // The timeline is undo, and once seen the copy tip has nothing to
+        // add.
+        let timeline = taught(Opened::Timeline);
+        assert_eq!(
+            (timeline.lesson, timeline.found),
+            (Some(Lesson::Undo), Some(TipKind::Copy))
+        );
+        let switcher = taught(Opened::Switcher);
+        assert_eq!(
+            (switcher.lesson, switcher.ends),
+            (None, Some(TipKind::Switcher))
+        );
+        assert_eq!(taught(Opened::Other), Taught::default());
+    }
+
+    #[test]
+    fn only_undo_and_who_wrote_need_a_tab() {
+        let need: Vec<Lesson> = Lesson::ALL.into_iter().filter(|l| l.needs_tab()).collect();
+        assert_eq!(need, [Lesson::Undo, Lesson::WhoWrote]);
+    }
+
+    fn shaped(shape: Shape, agent_running: bool) -> Seen {
+        Seen {
+            shape,
+            ..seen(None, false, agent_running)
+        }
+    }
+
+    fn kinds(tips: &[Tip]) -> Vec<(TipKind, Option<u64>)> {
+        tips.iter().map(|t| (t.kind, t.tab)).collect()
+    }
+
+    #[test]
+    fn a_brake_set_ticks_the_item_and_ends_its_tip() {
+        let before = frame(vec![(1, seen(None, false, true))]);
+        let after = frame(vec![(1, seen(None, true, true))]);
+        let c = changes(&before, &after);
+        assert_eq!(c.learned, [Lesson::Brake]);
+        assert_eq!(c.found, [TipKind::Brake]);
+        // Nothing set, nothing ticked.
+        let c = changes(&before, &before);
+        assert!(c.learned.is_empty() && c.found.is_empty());
+    }
+
+    #[test]
+    fn a_tab_asleep_ends_the_sleep_tip_and_one_waking_is_told() {
+        let before = frame(vec![
+            (1, shaped(Shape::Running, true)),
+            (2, shaped(Shape::Running, true)),
+        ]);
+        let after = frame(vec![
+            (1, shaped(Shape::Running, true)),
+            (2, shaped(Shape::Sleeping, false)),
+        ]);
+        let c = changes(&before, &after);
+        assert_eq!(c.found, [TipKind::Sleep]);
+        assert_eq!(kinds(&c.offers), [(TipKind::Asleep, None)]);
+        assert!(!c.woke);
+        let c = changes(&after, &before);
+        assert!(c.woke && c.found.is_empty());
+    }
+
+    #[test]
+    fn a_tab_waiting_on_you_comes_before_the_sleep_and_brake_tips() {
+        let running = |shape, five| Seen {
+            five,
+            ..shaped(shape, true)
+        };
+        let before = frame(vec![
+            (1, running(Shape::Working, None)),
+            (2, running(Shape::Working, Some(10.))),
+            (3, running(Shape::Working, None)),
+        ]);
+        let after = frame(vec![
+            (1, running(Shape::Working, None)),
+            (2, running(Shape::Working, Some(22.))),
+            (3, running(Shape::Waiting, None)),
+        ]);
+        // Three agents running, one past a fifth of the window, and one
+        // waiting on you in another tab: the waiting one is offered first.
+        assert_eq!(
+            kinds(&changes(&before, &after).offers),
+            [
+                (TipKind::Waiting, Some(3)),
+                (TipKind::Brake, Some(2)),
+                (TipKind::Sleep, None),
+            ]
+        );
+        let brake = &changes(&before, &after).offers[1];
+        assert_eq!(brake.count, 22);
+        // Two running: no sleep tip.
+        let two = frame(vec![
+            (1, running(Shape::Working, None)),
+            (2, running(Shape::Working, None)),
+        ]);
+        assert!(changes(&two, &two).offers.is_empty());
+    }
+
+    #[test]
+    fn the_basics_turn_into_the_safety_nets_once() {
+        let o = ticked(&Lesson::BASICS);
+        let start = Instant::now();
+        let mut guide = Guide::new();
+        guide.chapter = Some(Chapter::Basics);
+        let (mut now, mut closed) = (start, false);
+        while now < start + ALL_SET_HOLD + Duration::from_secs(3) {
+            assert!(!guide.turn(&o, now, false), "the list is not done");
+            if now < start + ALL_SET_HOLD {
+                // "all set" holds before anything moves.
+                assert!(guide.all_set.is_some() && !guide.turning);
+            }
+            closed |= guide.turning && guide.swap.value < 0.5;
+            guide.step(FRAME, now, false);
+            now += Duration::from_secs_f32(FRAME);
+        }
+        assert!(closed, "the basics' rows closed first");
+        assert_eq!(guide.chapter, Some(Chapter::Safety));
+        assert!(guide.all_set.is_none() && !guide.turning && !guide.moving());
+        assert!((guide.swap.value - 1.).abs() < 1e-3);
+    }
+
+    #[test]
+    fn calm_swaps_the_parts_in_one_frame() {
+        let o = ticked(&Lesson::BASICS);
+        let start = Instant::now();
+        let mut guide = Guide::new();
+        guide.chapter = Some(Chapter::Basics);
+        assert!(!guide.turn(&o, start, true));
+        assert!(!guide.turn(&o, start + ALL_SET_HOLD, true));
+        assert_eq!(guide.chapter, Some(Chapter::Safety));
+        assert!(!guide.turning && guide.swap.value == 1. && !guide.moving());
+    }
+
+    #[test]
+    fn the_last_part_done_finishes_the_list() {
+        let o = ticked(&Lesson::ALL);
+        let start = Instant::now();
+        let mut guide = Guide::new();
+        guide.chapter = Some(Chapter::Safety);
+        assert!(!guide.turn(&o, start, false));
+        assert!(guide.turn(&o, start + ALL_SET_HOLD, false));
+        assert!(!guide.turning);
+        // A tick still held under a dialog waits for it to close.
+        let mut held = Guide::new();
+        held.chapter = Some(Chapter::Safety);
+        held.held.push(Lesson::Brake);
+        assert!(!held.turn(&o, start, false) && held.all_set.is_none());
     }
 }
