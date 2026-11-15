@@ -107,6 +107,10 @@ pub struct Ran {
     // Typed into a command that was still running (Codex's write_stdin),
     // rather than started.
     pub typed: bool,
+    // The tool call it came from, which a resumed copy of the session
+    // keeps, so the copy's command can be told from the same command run
+    // again elsewhere.
+    pub call: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -176,6 +180,8 @@ struct Reader {
     first: Option<i64>,
     // The record being read is an agent's (Claude's isSidechain).
     sidechain: bool,
+    // The id of the tool call being read.
+    call: Option<String>,
     find: Finders,
 }
 
@@ -206,6 +212,7 @@ impl Reader {
             now: None,
             first: None,
             sidechain: false,
+            call: None,
             find: Finders {
                 stamp: Finder::new(STAMP),
                 user: Finder::new(br#""type":"user""#),
@@ -346,6 +353,7 @@ impl Reader {
             self.sidechain = r.is_sidechain;
             let mut text = Vec::new();
             for part in parts {
+                self.call = part.id.clone();
                 match part.kind.as_deref() {
                     Some("text") => text.extend(part.text),
                     Some("tool_use") if self.sidechain => {
@@ -360,6 +368,7 @@ impl Reader {
                     _ => {}
                 }
             }
+            self.call = None;
             if self.sidechain {
                 self.sidechain = false;
                 return;
@@ -423,7 +432,8 @@ impl Reader {
         }
     }
 
-    fn codex_call(&mut self, call: CodexPayload) {
+    fn codex_call(&mut self, mut call: CodexPayload) {
+        self.call = call.call_id.take();
         let name = call.name.as_deref().unwrap_or("");
         match call.kind.as_deref() {
             Some("custom_tool_call") if name == "apply_patch" => {
@@ -512,6 +522,7 @@ impl Reader {
                 what: command.trim_end().to_string(),
                 agent: self.sidechain,
                 typed,
+                call: self.call.clone(),
             });
         }
     }
@@ -665,6 +676,7 @@ struct AssistantMessage {
 struct Part {
     #[serde(rename = "type")]
     kind: Option<String>,
+    id: Option<String>,
     text: Option<String>,
     name: Option<String>,
     input: Option<Value>,
@@ -686,6 +698,7 @@ impl<'de> Deserialize<'de> for Parts {
             fn visit_str<E: de::Error>(self, text: &str) -> Result<Parts, E> {
                 Ok(Parts(vec![Part {
                     kind: Some("text".into()),
+                    id: None,
                     text: Some(text.to_string()),
                     name: None,
                     input: None,
@@ -717,6 +730,7 @@ struct CodexPayload {
     kind: Option<String>,
     message: Option<String>,
     name: Option<String>,
+    call_id: Option<String>,
     // A function call's arguments, as a JSON string.
     arguments: Option<String>,
     // A custom tool's input, such as a patch.

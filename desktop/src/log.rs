@@ -21,7 +21,7 @@ use kennel::edits::{Cache, Change, Index};
 use kennel::facts::{self, Commands};
 use kennel::provider::Provider;
 use kennel::sessions;
-use kennel::text::{self, mask_secrets};
+use kennel::text::{self, mask_command, mask_secrets};
 use kennel::{launch, paths, platform as core};
 use serde_json::{Value, json};
 
@@ -467,8 +467,9 @@ fn history(
         .map(|e| ((e.session, e.prompt), !e.files.is_empty()))
         .collect();
     let mut unread = Vec::new();
-    // How many times each (time, command) was listed from an earlier copy.
-    let mut listed: HashMap<(Option<i64>, String), usize> = HashMap::new();
+    // How many times each command was listed from an earlier copy (see
+    // copied).
+    let mut listed: HashMap<Copied, usize> = HashMap::new();
     for (source, read) in sources.iter().zip(read(&sources)) {
         let s = source.session;
         let session = &index.sessions()[s].session;
@@ -488,9 +489,9 @@ fn history(
         // An agent's commands go down to what you asked before the session
         // started it, as its edits do.
         let asked = (!source.own).then_some(read.started).flatten();
-        let mut here: HashMap<(Option<i64>, String), usize> = HashMap::new();
+        let mut here: HashMap<Copied, usize> = HashMap::new();
         for command in read.ran {
-            let key = (command.at, command.what.clone());
+            let key = copied(&command, s);
             if source.own {
                 let n = here.entry(key.clone()).or_default();
                 *n += 1;
@@ -536,7 +537,42 @@ fn history(
     History { entries, unread }
 }
 
+// What a command in a resumed copy of a session has in common with the
+// same command in the transcript it was copied from.
+#[derive(PartialEq, Eq, Hash, Clone)]
+enum Copied {
+    Call(String),
+    At(i64, String),
+    // With neither a call id nor a time, the same words in two sessions
+    // may well be two commands, so only its own session can hold a copy.
+    Bare(usize, String),
+}
+
+fn copied(command: &facts::Ran, session: usize) -> Copied {
+    match (&command.call, command.at) {
+        (Some(call), _) => Copied::Call(call.clone()),
+        (None, Some(at)) => Copied::At(at, command.what.clone()),
+        (None, None) => Copied::Bare(session, command.what.clone()),
+    }
+}
+
+// The history as text for a terminal. Prompts and commands are as the
+// transcripts hold them, so their control characters are shown rather
+// than sent (text::visible).
 fn print(
+    out: &mut impl Write,
+    index: &Index,
+    folder: &Path,
+    filter: &Filter,
+    history: &History,
+    now: SystemTime,
+) -> io::Result<()> {
+    let mut text = Vec::new();
+    lines(&mut text, index, folder, filter, history, now)?;
+    out.write_all(text::visible(&String::from_utf8_lossy(&text)).as_bytes())
+}
+
+fn lines(
     out: &mut impl Write,
     index: &Index,
     folder: &Path,
@@ -614,9 +650,17 @@ fn print(
         if !e.commands.is_empty() {
             writeln!(out)?;
         }
-        // Every one, whole: the terminal wraps a long one.
+        // Every one, whole: the terminal wraps a long one, and the lines
+        // after a command's first (a heredoc's) line up under it.
         for c in &e.commands {
-            writeln!(out, "    {}", command(c))?;
+            let pad = " ".repeat(4 + before(c).chars().count());
+            for (i, line) in command(c).split('\n').enumerate() {
+                match (i, line.is_empty()) {
+                    (0, _) => writeln!(out, "    {line}")?,
+                    (_, true) => writeln!(out)?,
+                    (_, false) => writeln!(out, "{pad}{line}")?,
+                }
+            }
         }
     }
     Ok(())
@@ -625,11 +669,15 @@ fn print(
 // `$ make`, or `agent $ make` for one an agent it started ran, and `typed:`
 // for what it typed into a command still running.
 fn command(c: &Command) -> String {
-    let who = if c.agent { "agent " } else { "" };
-    let what = mask_secrets(&c.what);
-    match c.typed {
-        true => format!("{who}typed: {what}"),
-        false => format!("{who}$ {what}"),
+    format!("{}{}", before(c), mask_command(&c.what))
+}
+
+fn before(c: &Command) -> &'static str {
+    match (c.agent, c.typed) {
+        (false, false) => "$ ",
+        (true, false) => "agent $ ",
+        (false, true) => "typed: ",
+        (true, true) => "agent typed: ",
     }
 }
 
@@ -693,7 +741,7 @@ fn as_json(index: &Index, folder: &Path, filter: &Filter, history: &History) -> 
                 .commands
                 .iter()
                 .map(|c| {
-                    json!({"at": why::iso(c.at), "command": mask_secrets(&c.what),
+                    json!({"at": why::iso(c.at), "command": mask_command(&c.what),
                         "agent": c.agent, "typed": c.typed})
                 })
                 .collect();
@@ -1383,6 +1431,89 @@ mod tests {
         let entries = history(&index, &everything(), read_commands).entries;
         assert_eq!(listed(&index, &entries), [row("build it", &[], &["make"])]);
         assert_eq!(index.sessions()[entries[0].session].session.id, "bbbb-0002");
+    }
+
+    #[test]
+    fn the_same_command_with_no_time_in_two_sessions_is_listed_in_both() {
+        let home = Home::new();
+        let api = home.folder("api");
+        // Two with call ids and, as an older agent may have logged them,
+        // two without.
+        for (id, call) in [
+            ("aaaa-0001", Some("t1")),
+            ("bbbb-0002", Some("t2")),
+            ("cccc-0003", None),
+            ("dddd-0004", None),
+        ] {
+            let mut tool =
+                json!({"type": "tool_use", "name": "Bash", "input": {"command": "cat foo"}});
+            if let Some(call) = call {
+                tool["id"] = json!(call);
+            }
+            let lines = [
+                json!({"type": "user", "cwd": &api, "message": {"role": "user", "content": "look"}}),
+                json!({"type": "assistant", "cwd": &api, "message": {"role": "assistant",
+                    "content": [tool]}}),
+            ];
+            home.save(&api, &format!("{id}.jsonl"), &lines);
+        }
+        let index = Index::build(&home.roots(), &api, &Cache::default());
+        let commands: usize = run(&index, &everything())
+            .iter()
+            .map(|(_, _, commands)| commands.iter().filter(|c| *c == "cat foo").count())
+            .sum();
+        assert_eq!(commands, 4);
+    }
+
+    // `log` as printed, and as JSON, for a session in `api` that ran
+    // `commands`.
+    fn shown_both_ways(commands: &[&str]) -> (String, String) {
+        let mut home = Home::new();
+        let api = home.folder("api");
+        let mut steps = vec![("prompt", "clean up", "")];
+        steps.extend(commands.iter().map(|c| ("bash", *c, "")));
+        home.claude(&api, "aaaa-0001", &steps);
+        let index = Index::build(&home.roots(), &api, &Cache::default());
+        let filter = everything();
+        let history = history(&index, &filter, read_commands);
+        let mut out = Vec::new();
+        print(&mut out, &index, &api, &filter, &history, SystemTime::now()).unwrap();
+        let json = as_json(&index, &api, &filter, &history);
+        let json: Vec<String> = json["entries"][0]["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["command"].as_str().unwrap().to_string())
+            .collect();
+        (String::from_utf8(out).unwrap(), json.join("\n---\n"))
+    }
+
+    #[test]
+    fn every_command_is_shown_whole_with_its_lines_spaces_and_paths() {
+        let heredoc = "cat <<EOF > run.sh\nrm -rf build\n\n  echo  done\nEOF";
+        let path = "rm -rf desktop/src/ui/ThemeGallery2Preview.rs";
+        let (text, json) = shown_both_ways(&[heredoc, path, "printf 'a  b'"]);
+        assert!(
+            text.contains(
+                "\n    $ cat <<EOF > run.sh\n      rm -rf build\n\n        echo  done\n      EOF\n"
+            ),
+            "{text}"
+        );
+        assert!(text.contains(&format!("\n    $ {path}\n")), "{text}");
+        assert!(text.contains("\n    $ printf 'a  b'\n"), "{text}");
+        assert_eq!(json, format!("{heredoc}\n---\n{path}\n---\nprintf 'a  b'"));
+    }
+
+    #[test]
+    fn control_characters_in_a_command_are_shown_not_sent_to_the_terminal() {
+        let (text, json) = shown_both_ways(&["printf '\u{1b}]52;c;aGk=\u{7}'"]);
+        assert!(
+            !text.contains('\u{1b}') && !text.contains('\u{7}'),
+            "{text}"
+        );
+        assert!(text.contains("$ printf '^[]52;c;aGk=^G'"), "{text}");
+        // JSON escapes them itself, and keeps the command as it was.
+        assert_eq!(json, "printf '\u{1b}]52;c;aGk=\u{7}'");
     }
 
     #[test]

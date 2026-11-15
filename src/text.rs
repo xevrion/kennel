@@ -174,37 +174,95 @@ pub fn unpasted(text: &str) -> Cow<'_, str> {
 // key, a token or a password replaced, since prompts get pasted secrets
 // too. Whitespace is collapsed to single spaces.
 pub fn mask_secrets(text: &str) -> String {
-    const MASK: &str = "[secret]";
-    let mut out: Vec<String> = Vec::new();
-    // Inside a pasted private key, from its BEGIN line to the end of its END
-    // line.
-    let (mut in_key, mut in_end) = (false, false);
-    let mut after_key_name = false;
-    for word in text.split_whitespace() {
-        if in_end {
-            in_end = !word.ends_with("-----");
-            continue;
+    let mut masker = Masker::new(true);
+    text.split_whitespace()
+        .filter_map(|word| masker.word(word))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// A command an agent ran, with only what is plainly a secret replaced: a
+// key by its known prefix, a signed token, `TOKEN=...`, what follows
+// `Bearer` and a pasted private key. Unlike a prompt it keeps its
+// whitespace and its lines, and a long mixed-case word stays, since in a
+// command that is far more often a path (`rm -rf src/ThemeGallery2...`)
+// than a key, and hiding what a command removed would be worse.
+pub fn mask_command(text: &str) -> String {
+    let mut masker = Masker::new(false);
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let space = rest
+            .find(|c: char| !c.is_whitespace())
+            .unwrap_or(rest.len());
+        // The lines of a private key go with it.
+        if !masker.in_key() {
+            out.push_str(&rest[..space]);
         }
-        if in_key {
+        rest = &rest[space..];
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        if end > 0
+            && let Some(word) = masker.word(&rest[..end])
+        {
+            out.push_str(&word);
+        }
+        rest = &rest[end..];
+    }
+    out
+}
+
+const MASK: &str = "[secret]";
+
+// Goes through a text word by word, for mask_secrets and mask_command.
+struct Masker {
+    // Also mask long words that mix cases and digits the way generated
+    // tokens do.
+    tokenish: bool,
+    // Inside a pasted private key, from its BEGIN line to the end of its
+    // END line.
+    in_key: bool,
+    in_end: bool,
+    after_key_name: bool,
+}
+
+impl Masker {
+    fn new(tokenish: bool) -> Masker {
+        Masker {
+            tokenish,
+            in_key: false,
+            in_end: false,
+            after_key_name: false,
+        }
+    }
+
+    fn in_key(&self) -> bool {
+        self.in_key || self.in_end
+    }
+
+    // The word as it is shown, or None for one inside a private key.
+    fn word(&mut self, word: &str) -> Option<String> {
+        if self.in_end {
+            self.in_end = !word.ends_with("-----");
+            return None;
+        }
+        if self.in_key {
             if word.starts_with("-----END") {
-                in_key = false;
-                in_end = !(word.len() > 8 && word.ends_with("-----"));
+                self.in_key = false;
+                self.in_end = !(word.len() > 8 && word.ends_with("-----"));
             }
-            continue;
+            return None;
         }
         if word.starts_with("-----BEGIN") {
-            in_key = true;
-            out.push(MASK.into());
-            continue;
+            self.in_key = true;
+            return Some(MASK.into());
         }
         // The token comes after it.
         if word.eq_ignore_ascii_case("bearer") {
-            after_key_name = true;
-            out.push(word.to_string());
-            continue;
+            self.after_key_name = true;
+            return Some(word.to_string());
         }
         let core = word.trim_matches(|c: char| "\"'`()[]{}<>,;".contains(c));
-        let masked = if after_key_name && !core.is_empty() {
+        let masked = if self.after_key_name && !core.is_empty() {
             Some(MASK.to_string())
         } else if let Some((key, value)) = core
             .split_once(['=', ':'])
@@ -213,17 +271,40 @@ pub fn mask_secrets(text: &str) -> String {
             (names_a_secret(key) && !value.is_empty())
                 .then(|| format!("{key}{}{MASK}", &core[key.len()..key.len() + 1]))
         } else {
-            looks_like_secret(core).then(|| MASK.to_string())
+            looks_like_secret(core, self.tokenish).then(|| MASK.to_string())
         };
-        after_key_name = masked.is_none()
+        self.after_key_name = masked.is_none()
             && word.ends_with([':', '='])
             && names_a_secret(word.trim_end_matches([':', '=']));
-        match masked {
-            Some(masked) => out.push(word.replace(core, &masked)),
-            None => out.push(word.to_string()),
+        Some(match masked {
+            Some(masked) => word.replace(core, &masked),
+            None => word.to_string(),
+        })
+    }
+}
+
+// `text` as it is safe to print to a terminal: a control character other
+// than a newline or a tab is shown as `^[` (escape), `^M` and so on, or as
+// `\x9b` for one of the high ones, so a transcript can't move the cursor,
+// retitle the window or write the clipboard through what kennel prints.
+pub fn visible(text: &str) -> Cow<'_, str> {
+    let shown = |c: char| c == '\n' || c == '\t' || !c.is_control();
+    if text.chars().all(shown) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    for c in text.chars() {
+        match c {
+            c if shown(c) => out.push(c),
+            '\u{7f}' => out.push_str("^?"),
+            c if (c as u32) < 0x20 => {
+                out.push('^');
+                out.push(char::from(c as u8 + 0x40));
+            }
+            c => out.push_str(&format!("\\x{:02x}", c as u32)),
         }
     }
-    out.join(" ")
+    Cow::Owned(out)
 }
 
 fn names_a_secret(key: &str) -> bool {
@@ -248,7 +329,7 @@ fn names_a_secret(key: &str) -> bool {
 // Known key shapes by their prefix, and long strings that mix upper and
 // lower case letters with digits the way generated tokens do. A commit hash
 // or a session id is all lower case, so it stays.
-fn looks_like_secret(word: &str) -> bool {
+fn looks_like_secret(word: &str, tokenish: bool) -> bool {
     const PREFIXES: [&str; 20] = [
         "sk-",
         "sk_live_",
@@ -280,10 +361,10 @@ fn looks_like_secret(word: &str) -> bool {
     if word.starts_with("eyJ") && word.matches('.').count() == 2 && word.len() > 30 {
         return true;
     }
-    let tokenish = word
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "+/=_-.".contains(c));
     tokenish
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+/=_-.".contains(c))
         && word.len() >= 32
         && word.chars().any(|c| c.is_ascii_uppercase())
         && word.chars().any(|c| c.is_ascii_lowercase())
@@ -513,6 +594,40 @@ mod tests {
                      session 2cae7f1a-fdfc-4e2d-a0f6-bc30cc306e0d by the author: me";
         assert_eq!(mask_secrets(plain), plain);
         assert_eq!(mask_secrets("  two\n lines "), "two lines");
+    }
+
+    #[test]
+    fn a_command_keeps_its_lines_spaces_and_paths_and_loses_only_its_secrets() {
+        let heredoc = "cat <<EOF > run.sh\nrm -rf build\n  echo  done\nEOF";
+        assert_eq!(mask_command(heredoc), heredoc);
+        assert_eq!(mask_command("printf 'a  b'"), "printf 'a  b'");
+        let path = "rm -rf desktop/src/ui/ThemeGallery2Preview.rs";
+        assert_eq!(mask_command(path), path);
+        let long = format!("rm -rf {}", "aB3".repeat(12));
+        assert_eq!(mask_command(&long), long);
+        let fake_key = format!("sk-{}", "ab12".repeat(8));
+        assert_eq!(
+            mask_command(&format!(
+                "ANTHROPIC_API_KEY={fake_key} make\n  curl -H 'Authorization: Bearer xyz.abc' x"
+            )),
+            "ANTHROPIC_API_KEY=[secret] make\n  curl -H 'Authorization: Bearer [secret]' x"
+        );
+        assert_eq!(mask_command(&format!("use {fake_key}")), "use [secret]");
+        assert_eq!(
+            mask_command(
+                "cat > k <<E\n-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\nE"
+            ),
+            "cat > k <<E\n[secret]\nE"
+        );
+    }
+
+    #[test]
+    fn control_characters_are_shown_not_sent_to_the_terminal() {
+        assert_eq!(visible("plain\n\tline"), "plain\n\tline");
+        assert_eq!(
+            visible("echo \u{1b}]52;c;aGk=\u{7}\r\u{7f}\u{9b}x"),
+            "echo ^[]52;c;aGk=^G^M^?\\x9bx"
+        );
     }
 
     #[test]
