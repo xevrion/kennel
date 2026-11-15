@@ -131,11 +131,20 @@ impl ConfirmDialog {
             }
             Confirm::OpenLive(session) => Wording {
                 title: format!("Open “{}”?", fit(&session.title, 30)),
-                body: format!(
-                    "This session was active in the last {} minutes, probably in another \
-                     terminal. Two copies writing one session can corrupt it.",
-                    LIVE.as_secs() / 60
-                ),
+                // A session asked for by `why --open` whose transcript
+                // kennel couldn't find (doorbell::Resume::session).
+                body: if session.path.as_os_str().is_empty() {
+                    "kennel couldn't find this session's file to see when it was last \
+                     written, so another terminal may still be writing it. Two copies \
+                     writing one session can corrupt it."
+                        .into()
+                } else {
+                    format!(
+                        "This session was active in the last {} minutes, probably in another \
+                         terminal. Two copies writing one session can corrupt it.",
+                        LIVE.as_secs() / 60
+                    )
+                },
                 no: "Cancel",
                 yes: "Open anyway",
             },

@@ -508,11 +508,20 @@ fn run(
                             })
                         }
                         // The tab that has the session, or a new one for it.
+                        // Finding its transcript can walk all of
+                        // ~/.codex/sessions, so not on this thread.
                         Ring::Session(resume) => {
-                            let session = resume.session();
-                            Workspace::reveal(&workspace, cx, move |this, window, cx| {
-                                this.open_asked(session, window, cx)
+                            let workspace = workspace.clone();
+                            cx.spawn(async move |cx| {
+                                let session =
+                                    cx.background_spawn(async move { resume.session() }).await;
+                                cx.update(|cx| {
+                                    Workspace::reveal(&workspace, cx, move |this, window, cx| {
+                                        this.open_asked(session, window, cx)
+                                    })
+                                })
                             })
+                            .detach()
                         }
                         // Heard quietly: a status line never brings the
                         // window up.
