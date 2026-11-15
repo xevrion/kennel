@@ -1159,7 +1159,10 @@ mod tests {
             for (col, row) in [(5, 20), (5, 39), (70, 3), (60, 19), (u16::MAX, u16::MAX)] {
                 assert_eq!(s.link_at(col, row), None, "{scrollback} {col},{row}");
                 let any = |text: &[char]| vec![(0, text.len(), ())];
-                assert!(s.find_at(col, row, any).is_none(), "{scrollback} {col},{row}");
+                assert!(
+                    s.find_at(col, row, any).is_none(),
+                    "{scrollback} {col},{row}"
+                );
             }
         }
     }

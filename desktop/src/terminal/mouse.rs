@@ -110,7 +110,7 @@ impl TerminalView {
         let (col, row, side) = geometry.cell(event.position);
         self.click_link = None;
         if event.button == MouseButton::Left
-            && let Some((target, _)) = self.target_under(event.position, event.modifiers)
+            && let Some((target, _)) = self.target_under(event.position, event.modifiers, true, cx)
         {
             if input::link_held(event.modifiers, platform::SYSTEM) {
                 self.open_target(target, cx);
@@ -126,7 +126,7 @@ impl TerminalView {
         // uses the mouse, unless ctrl (cmd) is held.
         if event.button == MouseButton::Right
             && let Some((Target::File(place), _)) =
-                self.target_under(event.position, event.modifiers)
+                self.target_under(event.position, event.modifiers, true, cx)
         {
             self.card = None;
             cx.emit(TerminalEvent::FileMenu(place, event.position));
@@ -188,9 +188,11 @@ impl TerminalView {
         // move with the button held, but that press was never the program's.
         let hovered = hovered && !cx.has_active_drag();
         self.pointer = hovered.then_some((event.position, event.modifiers));
-        let found = hovered
-            .then(|| self.target_under(event.position, event.modifiers))
-            .flatten();
+        let found = if hovered {
+            self.target_under(event.position, event.modifiers, false, cx)
+        } else {
+            None
+        };
         self.hover(found, cx);
         if !hovered || !self.reports_mouse(event.modifiers) {
             return;

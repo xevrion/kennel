@@ -4,7 +4,7 @@
 // shows a card (a thumbnail, or what a click will do), and a click opens it.
 // Hovering only reads: nothing is started until you click.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::prelude::FluentBuilder;
@@ -76,14 +76,27 @@ struct MemoKey {
 }
 
 // A path as printed, the folder the program was in, and the file it named.
-type Resolved = (Spot, Option<PathBuf>, Option<Target>);
+pub(super) type Resolved = (Spot, Option<PathBuf>, Option<Target>);
 
 pub(super) struct HoverMemo {
     key: MemoKey,
     // False once output has changed the screen since.
     fresh: bool,
     found: Option<(Target, Link)>,
-    resolved: Option<Resolved>,
+}
+
+// A path under the pointer being looked up on disk, away from the UI
+// thread: on a network share that went away a stat can hang for minutes.
+pub(super) struct Lookup {
+    spot: Spot,
+    cwd: Option<PathBuf>,
+    _task: Task<()>,
+}
+
+// What is under a cell: known now, or a path still to look up on disk.
+enum Under {
+    Known(Option<(Target, Link)>),
+    Unknown(Spot, Option<PathBuf>),
 }
 
 // The card for the target under the pointer, once the pointer has rested.
@@ -98,6 +111,8 @@ pub struct Card {
 impl TerminalView {
     pub fn set_links(&mut self, links: LinkContext) {
         self.links = links;
+        self.lookup = None;
+        self.resolved = None;
         self.stale_hover();
     }
 
@@ -114,11 +129,18 @@ impl TerminalView {
     // selects instead.
     //
     // Mouse moves come many times a cell, so the answer for a cell is kept
-    // until the pointer leaves it or output changes the screen.
+    // until the pointer leaves it or output changes the screen. While the
+    // pointer only rests, a path not looked up yet is nothing until its
+    // lookup comes back (see look_up). A click (`asked`) looks it up right
+    // then and waits for the disk, as Quick Look does: there is no key to
+    // press while hovering, so ctrl+click is often the first anyone hears
+    // of the path, and it has to open on that click.
     pub(super) fn target_under(
-        &self,
+        &mut self,
         position: Point<Pixels>,
         mods: Modifiers,
+        asked: bool,
+        cx: &mut Context<TerminalView>,
     ) -> Option<(Target, Link)> {
         use alacritty_terminal::grid::Dimensions;
         let geometry = self.geometry?;
@@ -138,31 +160,38 @@ impl TerminalView {
             size: (grid.columns(), grid.screen_lines()),
             control: held,
         };
-        let mut memo = self.hover_memo.borrow_mut();
-        let same_cell = memo.as_ref().filter(|m| m.key == key);
-        if let Some(m) = same_cell.filter(|m| m.fresh) {
+        // A kept "nothing" may only mean the lookup hasn't come back, so a
+        // click looks again.
+        if let Some(m) = self.hover_memo.borrow().as_ref()
+            && m.key == key
+            && m.fresh
+            && (m.found.is_some() || !asked)
+        {
             return m.found.clone();
         }
-        // Output changed the screen under a resting pointer: the same path
-        // there needn't be looked up on disk again.
-        let mut last = same_cell.and_then(|m| m.resolved.clone());
-        let found = self.find_target(col, row, mods, &mut last);
-        *memo = Some(HoverMemo {
+        let found = match self.find_target(col, row, mods) {
+            Under::Known(found) => found,
+            Under::Unknown(spot, cwd) if asked => {
+                self.look_up_now(spot, cwd);
+                match self.find_target(col, row, mods) {
+                    Under::Known(found) => found,
+                    Under::Unknown(..) => None,
+                }
+            }
+            Under::Unknown(spot, cwd) => {
+                self.look_up(spot, cwd, cx);
+                None
+            }
+        };
+        *self.hover_memo.borrow_mut() = Some(HoverMemo {
             key,
             fresh: true,
             found: found.clone(),
-            resolved: last,
         });
         found
     }
 
-    fn find_target(
-        &self,
-        col: u16,
-        row: u16,
-        mods: Modifiers,
-        last: &mut Option<Resolved>,
-    ) -> Option<(Target, Link)> {
+    fn find_target(&self, col: u16, row: u16, mods: Modifiers) -> Under {
         // A file:// link opens as the path it names, with a card that says
         // which file: a hyperlink's text needn't be its target, and the
         // desktop would run a script or an app it was handed.
@@ -178,33 +207,97 @@ impl TerminalView {
                     };
                     (spot, link.spans)
                 }
-                None => return Some((Target::Url(link.url.clone()), link)),
+                None => return Under::Known(Some((Target::Url(link.url.clone()), link))),
             },
-            None => self.screen.find_at(col, row, |text| {
-                file_links::find(text)
-                    .into_iter()
-                    .map(|f| (f.start, f.end, f.spot))
-                    .collect()
-            })?,
-        };
-        if let Spot::File {
-            path, line: None, ..
-        } = &spot
-            && !input::link_held(mods, platform::SYSTEM)
-            && !file_links::is_image(std::path::Path::new(path))
-        {
-            return None;
-        }
-        let now = self.pty.pid().and_then(process::cwd);
-        let target = match last.as_ref() {
-            Some((s, cwd, target)) if *s == spot && *cwd == now => target.clone(),
-            _ => {
-                let target = self.resolve_in(spot.clone(), now.clone());
-                *last = Some((spot, now, target.clone()));
-                target
+            None => {
+                let found = self.screen.find_at(col, row, |text| {
+                    file_links::find(text)
+                        .into_iter()
+                        .map(|f| (f.start, f.end, f.spot))
+                        .collect()
+                });
+                let Some(found) = found else {
+                    return Under::Known(None);
+                };
+                found
             }
-        }?;
-        Some((target, Link { url, spans }))
+        };
+        let target = match &spot {
+            Spot::File {
+                path, line: None, ..
+            } if !input::link_held(mods, platform::SYSTEM)
+                && !file_links::is_image(std::path::Path::new(path)) =>
+            {
+                return Under::Known(None);
+            }
+            Spot::File { .. } => {
+                // The answer kept from the last lookup serves while the
+                // pointer moves along the same path or output redraws it.
+                let now = self.pty.pid().and_then(process::cwd);
+                match &self.resolved {
+                    Some((s, cwd, target)) if *s == spot && *cwd == now => target.clone(),
+                    _ => return Under::Unknown(spot, now),
+                }
+            }
+            Spot::Pasted(n) => self.links.claude.is_some().then_some(Target::Pasted(*n)),
+        };
+        Under::Known(target.map(|target| (target, Link { url, spans })))
+    }
+
+    // Looks a path up on the background executor; when the answer comes
+    // back, what is under the pointer is looked at again. A newer lookup
+    // replaces one still waiting.
+    fn look_up(&mut self, spot: Spot, cwd: Option<PathBuf>, cx: &mut Context<TerminalView>) {
+        if self
+            .lookup
+            .as_ref()
+            .is_some_and(|l| l.spot == spot && l.cwd == cwd)
+        {
+            return;
+        }
+        let folders = self.folders(cwd.clone());
+        let home = self.links.home.clone();
+        let (job, answer) = (spot.clone(), (spot.clone(), cwd.clone()));
+        let task = cx.spawn(async move |this, cx| {
+            let target = cx
+                .background_executor()
+                .spawn(async move { resolve_file(job, &folders, &home) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let (spot, cwd) = answer;
+                this.lookup = None;
+                this.resolved = Some((spot, cwd, target));
+                this.stale_hover();
+                this.hover_after_output(cx);
+            });
+        });
+        self.lookup = Some(Lookup {
+            spot,
+            cwd,
+            _task: task,
+        });
+    }
+
+    // Looks a path up on this thread, for a click, and drops a lookup of
+    // the same path still waiting in the background.
+    fn look_up_now(&mut self, spot: Spot, cwd: Option<PathBuf>) {
+        if self
+            .lookup
+            .as_ref()
+            .is_some_and(|l| l.spot == spot && l.cwd == cwd)
+        {
+            self.lookup = None;
+        }
+        let target = resolve_file(spot.clone(), &self.folders(cwd.clone()), &self.links.home);
+        self.resolved = Some((spot, cwd, target));
+    }
+
+    // Where a path written in the tab may be relative to: the folder the
+    // program is in now, then the one the tab started in.
+    fn folders(&self, now: Option<PathBuf>) -> Vec<PathBuf> {
+        now.into_iter()
+            .chain(std::iter::once(self.links.cwd.clone()))
+            .collect()
     }
 
     // The screen changed; what is under the pointer is looked at again.
@@ -215,29 +308,15 @@ impl TerminalView {
     }
 
     // A spot as something to open, if it is: a path has to be a file, from
-    // the folder the program is in now or the one the tab started in.
+    // the folder the program is in now or the one the tab started in. This
+    // one waits for the disk, for Quick Look's list, which you asked for.
     fn resolve(&self, spot: Spot) -> Option<Target> {
-        let now = self.pty.pid().and_then(process::cwd);
-        self.resolve_in(spot, now)
-    }
-
-    fn resolve_in(&self, spot: Spot, now: Option<PathBuf>) -> Option<Target> {
         match spot {
-            Spot::File { path, line, col } => {
-                let file = now
-                    .iter()
-                    .chain(std::iter::once(&self.links.cwd))
-                    .find_map(|cwd| file_links::resolve(&path, cwd, &self.links.home))?;
-                if file_links::is_image(&file) && line.is_none() {
-                    return Some(Target::Image(file));
-                }
-                Some(Target::File(Place {
-                    path: file,
-                    line,
-                    col,
-                }))
-            }
             Spot::Pasted(n) => self.links.claude.is_some().then_some(Target::Pasted(n)),
+            file => {
+                let now = self.pty.pid().and_then(process::cwd);
+                resolve_file(file, &self.folders(now), &self.links.home)
+            }
         }
     }
 
@@ -260,32 +339,42 @@ impl TerminalView {
         if self.card.as_ref().is_some_and(|c| c.shown) {
             cx.notify();
         }
+        let setting = open_file::setting(cx);
         self.card = target
             .filter(|t| !matches!(t, Target::Url(_)))
-            .map(|target| Card {
-                target,
-                shown: false,
-                says: String::new(),
-                _wait: Some(cx.spawn(async |this, cx| {
+            .map(|target| {
+                // Which editor a click opens is found by looking through
+                // every PATH folder, so off the UI thread too.
+                let job = target.clone();
+                let wait = cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(CARD_DELAY).await;
-                    let _ = this.update(cx, |this, cx| this.show_card(cx));
-                })),
+                    let says = cx
+                        .background_executor()
+                        .spawn(async move { card_says(&setting, &job) })
+                        .await;
+                    let _ = this.update(cx, |this, cx| this.show_card(says, cx));
+                });
+                Card {
+                    target,
+                    shown: false,
+                    says: String::new(),
+                    _wait: Some(wait),
+                }
             });
     }
 
-    fn show_card(&mut self, cx: &mut Context<TerminalView>) {
+    fn show_card(&mut self, says: String, cx: &mut Context<TerminalView>) {
         let Some(card) = &mut self.card else {
             return;
         };
         card.shown = true;
         card._wait = None;
-        if let Target::File(place) = &card.target {
-            let plan = open_file::plan_here(&open_file::setting(cx), place);
-            card.says = open_file::describe(&plan, place);
-            // A hyperlink's text may say anything; the card names the file.
-            if self.hover_link.as_ref().is_some_and(|l| !l.url.is_empty()) {
-                card.says = format!("{}: {}", card.says, place.path.display());
-            }
+        card.says = says;
+        // A hyperlink's text may say anything; the card names the file.
+        if let Target::File(place) = &card.target
+            && self.hover_link.as_ref().is_some_and(|l| !l.url.is_empty())
+        {
+            card.says = format!("{}: {}", card.says, place.path.display());
         }
         if let Some(source) = self.links.source(&card.target) {
             // A pasted image that wasn't saved before may be by now.
@@ -302,7 +391,7 @@ impl TerminalView {
     // gets the underline (and keeps its card if it is the same thing).
     pub(super) fn hover_after_output(&mut self, cx: &mut Context<TerminalView>) {
         if let Some((position, mods)) = self.pointer {
-            let found = self.target_under(position, mods);
+            let found = self.target_under(position, mods, false, cx);
             self.hover(found, cx);
         }
     }
@@ -361,6 +450,8 @@ impl TerminalView {
         None
     }
 
+    // Debug builds: demo steps look the path up at once, as a click does,
+    // so the step after them sees the answer.
     #[cfg(debug_assertions)]
     pub fn demo_point(&mut self, text: &str, cx: &mut Context<TerminalView>) {
         let (text, mods) = demo_mods(text);
@@ -369,12 +460,15 @@ impl TerminalView {
             return;
         };
         self.pointer = Some((at, mods));
-        let found = self.target_under(at, mods);
+        let found = self.target_under(at, mods, true, cx);
         if found.is_none() {
             eprintln!("kennel-desktop: nothing to open at {text:?}");
         }
         self.hover(found, cx);
-        self.show_card(cx);
+        let says = self.card.as_ref().map_or_else(String::new, |card| {
+            card_says(&open_file::setting(cx), &card.target)
+        });
+        self.show_card(says, cx);
     }
 
     #[cfg(debug_assertions)]
@@ -382,7 +476,7 @@ impl TerminalView {
         let (text, mods) = demo_mods(text);
         let found = self
             .demo_position(text)
-            .and_then(|at| self.target_under(at, mods));
+            .and_then(|at| self.target_under(at, mods, true, cx));
         match found {
             Some((target, _)) => self.open_target(target, cx),
             None => eprintln!("kennel-desktop: nothing to open at {text:?}"),
@@ -467,6 +561,35 @@ fn demo_mods(text: &str) -> (&str, Modifiers) {
             },
         ),
         None => (text, Modifiers::default()),
+    }
+}
+
+// The file a path names, from the first of `folders` that has it, as
+// something to open. It goes to the disk, so it runs off the UI thread
+// (see look_up). A pasted image is never a file.
+fn resolve_file(spot: Spot, folders: &[PathBuf], home: &Path) -> Option<Target> {
+    let Spot::File { path, line, col } = spot else {
+        return None;
+    };
+    let file = folders
+        .iter()
+        .find_map(|cwd| file_links::resolve(&path, cwd, home))?;
+    if file_links::is_image(&file) && line.is_none() {
+        return Some(Target::Image(file));
+    }
+    Some(Target::File(Place {
+        path: file,
+        line,
+        col,
+    }))
+}
+
+// What a click on a file does, for its card; nothing for an image or a
+// pasted one, whose card is the picture.
+fn card_says(setting: &str, target: &Target) -> String {
+    match target {
+        Target::File(place) => open_file::describe(&open_file::plan_here(setting, place), place),
+        _ => String::new(),
     }
 }
 
@@ -587,4 +710,55 @@ fn thumb_card(
             )
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    // Not super::*: gpui's own test attribute would come with it.
+    use super::{Path, Place, Spot, Target, card_says, resolve_file};
+
+    #[test]
+    fn only_a_file_card_says_what_a_click_does() {
+        assert_eq!(card_says("", &Target::Image("/tmp/a.png".into())), "");
+        assert_eq!(card_says("", &Target::Pasted(1)), "");
+        let place = Place {
+            path: "/tmp/a.rs".into(),
+            line: Some(3),
+            col: None,
+        };
+        assert_eq!(
+            card_says("zed", &Target::File(place)),
+            "open in zed at line 3"
+        );
+    }
+
+    #[test]
+    fn a_path_is_found_where_the_program_is_then_where_the_tab_started() {
+        let now = tempfile::tempdir().unwrap();
+        let started = tempfile::tempdir().unwrap();
+        std::fs::write(now.path().join("a.rs"), "").unwrap();
+        std::fs::write(started.path().join("a.rs"), "").unwrap();
+        std::fs::write(started.path().join("shot.png"), "").unwrap();
+        let folders = [now.path().to_path_buf(), started.path().to_path_buf()];
+        let file = |path: &str, line| Spot::File {
+            path: path.into(),
+            line,
+            col: None,
+        };
+        let home = Path::new("/nowhere");
+        assert_eq!(
+            resolve_file(file("a.rs", Some(3)), &folders, home),
+            Some(Target::File(Place {
+                path: now.path().join("a.rs"),
+                line: Some(3),
+                col: None,
+            }))
+        );
+        assert_eq!(
+            resolve_file(file("shot.png", None), &folders, home),
+            Some(Target::Image(started.path().join("shot.png")))
+        );
+        assert_eq!(resolve_file(file("gone.rs", Some(1)), &folders, home), None);
+        assert_eq!(resolve_file(Spot::Pasted(2), &folders, home), None);
+    }
 }
