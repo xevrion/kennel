@@ -51,6 +51,12 @@ Use `KENNEL_STATE_DIR` whenever you try a change, so your own tabs and
 settings stay as they are. For anything that reads sessions, also point
 `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` at a test folder.
 
+To see where startup goes, `KENNEL_PROFILE_START=1` prints how long each
+step before the first frame took, in milliseconds, to stderr, and quits
+before any window opens (on a Mac without a Dock icon either). Use it with
+a release build and a throwaway state folder; it stops before the window,
+so the window and the first tab are not in its total.
+
 ### Linux
 
 GPUI needs a few system libraries. On Ubuntu or Debian:

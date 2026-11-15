@@ -88,6 +88,7 @@ pub fn load_fonts(cx: &mut gpui_kit::App) {
             eprintln!("kennel-desktop: could not load the emoji font: {err}");
         }
     }
+    crate::profile::step("fonts kennel carries");
     terminal::pick_family(|| cx.text_system().all_font_names());
 }
 

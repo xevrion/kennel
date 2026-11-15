@@ -21,6 +21,7 @@ mod open_file;
 mod platform;
 mod prefs;
 mod procs;
+mod profile;
 mod pty;
 mod queue;
 mod resume_at;
@@ -177,6 +178,7 @@ fn main() -> ExitCode {
     // Startup is timed from here to the window's first frame, for the
     // footprint card in settings. It reads the clock and starts no thread.
     procs::started();
+    profile::begin();
     // `why` prints and exits, or with --open goes on as `open` does, with a
     // session for the tab.
     let mut resume: Option<Resume> = None;
@@ -217,7 +219,9 @@ fn main() -> ExitCode {
         }
     };
     // Before anything reads the environment or starts a thread.
+    profile::step("command line");
     platform::env::adopt_login_environment();
+    profile::step("login shell's environment");
     let home = launch::home();
     let default_dir = match &args.dir {
         Some(d) => paths::expand_home(&d.to_string_lossy(), &home),
@@ -247,6 +251,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    profile::step("folder and lock");
     // A kennel that is already running shows its window instead, with a new
     // tab in DIR if one was named.
     let asks_for_tab = args.open || resume.is_some() || (lock.is_none() && args.dir.is_some());
@@ -303,7 +308,9 @@ fn main() -> ExitCode {
             Answer::Nobody | Answer::Silent | Answer::Quit(_) => {}
         }
     }
+    profile::step("doorbell ring");
     let doorbell = lock.as_ref().and_then(|_| doorbell::listen(&state_dir));
+    profile::step("doorbell listen");
     // Only the instance holding the lock loads desktop.json and tabs.json:
     // loading can move a broken file aside, which must not happen under a
     // running kennel.
@@ -311,7 +318,9 @@ fn main() -> ExitCode {
         Some(_) => prefs::load(&state_dir),
         None => (prefs::peek(&state_dir), None),
     };
+    profile::step("desktop.json");
     keys::load(&state_dir);
+    profile::step("keys.json");
     let loaded = match &lock {
         Some(_) => {
             let (mut kennel, warning) = Kennel::load(state_dir, home, default_dir);
@@ -330,6 +339,7 @@ fn main() -> ExitCode {
             None
         }
     };
+    profile::step("tabs.json, agents and closed tabs");
     run(
         lock,
         doorbell,
@@ -444,9 +454,13 @@ fn run(
     let listens = doorbell.is_some();
     // kennel decides when to quit: closing the last window can leave tabs
     // running.
-    let app = gpui_kit::application()
+    let mut app = gpui_kit::application()
         .with_quit_mode(QuitMode::Explicit)
         .with_assets(assets::Assets);
+    // Timing startup opens no window, nor on a Mac a Dock icon (profile.rs).
+    if profile::on() {
+        app = app.with_windowing(WindowingRequest::Headless);
+    }
     // A click on kennel in the Dock while its window is closed opens it
     // again, as `kennel-desktop` from a terminal does. Only the Mac asks.
     let reopens: Rc<RefCell<Option<WeakEntity<Workspace>>>> = Rc::default();
@@ -459,20 +473,32 @@ fn run(
             }
         }
     });
+    profile::step("gpui's application");
     app.run(move |cx| {
+        profile::step("gpui's launch");
         gpui_kit::init(cx);
+        profile::step("gpui-kit init");
         // Before any window, which on Windows takes its taskbar
         // grouping from the identity its toasts go by.
         notify::identify(cx);
         assets::load_fonts(cx);
+        profile::step("terminal font family");
         // Before the theme, which hands gpui-component sizes at it.
         ui::style::set_scale(prefs.interface_scale());
         ui::theme::init(&prefs, cx);
+        profile::step("theme");
         actions::bind(cx);
         terminal::bind(cx);
         ui::quicklook::bind(cx);
+        profile::step("keys bound");
         // After the keys, so the menus show them.
         platform::window::app_menus(cx);
+        profile::step("menus");
+        if profile::on() {
+            profile::report();
+            cx.quit();
+            return;
+        }
         let options = window_options(size(px(prefs.window_width), px(prefs.window_height)));
         let tray = prefs.tray;
         // Not gpui_kit::open_window: its Root binds tab to focus the next
