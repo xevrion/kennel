@@ -1,4 +1,3 @@
-use std::fs;
 use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -76,7 +75,7 @@ pub fn load(dir: &Path) -> (Vec<Closed>, Option<Trouble>) {
 }
 
 pub fn save(dir: &Path, closed: &[Closed]) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
+    state::make_dir(dir)?;
     let disk = Disk {
         closed: closed.to_vec(),
     };
@@ -99,6 +98,7 @@ pub fn remember(list: &mut Vec<Closed>, closed: Closed) {
 mod tests {
     use super::*;
     use crate::provider::Provider;
+    use std::fs;
 
     fn tab(name: &str, session: Option<&str>) -> Closed {
         Closed {

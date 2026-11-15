@@ -1450,7 +1450,7 @@ pub fn save(after: Vec<Vec<Key>>, cx: &mut App) -> Result<(), String> {
 // Whole or not at all: a kennel stopped halfway leaves the old file.
 fn write_file(file: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = file.parent() {
-        fs::create_dir_all(dir)?;
+        kennel::state::make_dir(dir)?;
     }
     kennel::state::write_whole(file, text.as_bytes())
 }

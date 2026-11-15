@@ -664,7 +664,7 @@ fn same(a: &Value, b: &Value) -> bool {
 }
 
 pub fn save(dir: &Path, prefs: &Prefs) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
+    state::make_dir(dir)?;
     let mut value = serde_json::to_value(prefs)?;
     if let Value::Object(fields) = &mut value {
         for (name, written, loaded_as) in &prefs.unread {

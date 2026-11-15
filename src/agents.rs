@@ -8,7 +8,6 @@
 //! { "agents": [ { "name": "opencode", "command": "opencode", "resume": "opencode --continue" } ] }
 //! ```
 
-use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -98,7 +97,7 @@ pub fn load(dir: &Path) -> (Vec<Agent>, Option<Trouble>) {
 }
 
 pub fn save(dir: &Path, agents: &[Agent]) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
+    state::make_dir(dir)?;
     let disk = Disk {
         agents: agents.to_vec(),
     };
@@ -350,6 +349,7 @@ pub fn presets() -> Vec<Agent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn agent(name: &str, command: &str) -> Agent {
         Agent::new(name, command, None, None)

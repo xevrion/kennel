@@ -21,12 +21,17 @@ Everything kennel stores is in one folder on your machine:
 | macOS | `~/Library/Application Support/kennel` |
 | Windows | `%LOCALAPPDATA%\kennel` |
 
-`KENNEL_STATE_DIR` moves it anywhere else. In it:
+`KENNEL_STATE_DIR` moves it anywhere else. On Linux and macOS only your user can open the
+folder (mode 0700) and read kennel's files in it (mode 0600); kennel closes a folder an older
+kennel left readable when it starts. On Windows your own `%LOCALAPPDATA%` is closed to other
+users already. In it:
 
 - `tabs.json`: each tab's name, folder and place in the sidebar, program, session id, note,
   its brake if you set one, the name of the file that holds its last screen, and for a
   forked tab whose fork claude hasn't written yet, the id of the session it was forked from;
-  and your folders, with the folder each one sits in.
+  and your folders, with the folder each one sits in and the environment variables you gave
+  it, values included, as you typed them. Those can be secrets, such as an API key for a
+  second account.
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
   was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.

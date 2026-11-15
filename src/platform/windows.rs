@@ -98,6 +98,10 @@ pub fn hide_console(command: &mut Command) {
 // their ACLs already, and the files made in them inherit that.
 pub fn private(_: &mut DirBuilder, _: &mut OpenOptions) {}
 
+pub fn make_private(_: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 // Windows has a read-only flag and no exec bit.
 pub fn file_mode(meta: &fs::Metadata) -> u32 {
     if meta.permissions().readonly() {

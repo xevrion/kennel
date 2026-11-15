@@ -113,8 +113,10 @@ pub use imp::hide_console;
 
 // Files only their owner may read, such as the screens kept of closed tabs:
 // `private` sets up a folder and a file to be made that way. On Windows a
-// user's own folders are private already.
-pub use imp::private;
+// user's own folders are private already. `make_private` closes a file or
+// folder that is already there to everyone but its owner, for one an older
+// kennel made readable; it leaves a link alone, and on Windows does nothing.
+pub use imp::{make_private, private};
 
 // A file's permissions as the snapshots keep them (snapshots.rs): its mode
 // bits on Linux and macOS, and on Windows 0o444 for a read-only file and

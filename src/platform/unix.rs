@@ -60,6 +60,18 @@ pub fn private(folder: &mut DirBuilder, file: &mut OpenOptions) {
     file.mode(0o600);
 }
 
+// Takes away what the group and everyone else may do, and keeps the
+// owner's own bits. Never through a link: chmod would change what it
+// names.
+pub fn make_private(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    let mode = meta.permissions().mode() & 0o7777;
+    if meta.file_type().is_symlink() || mode & 0o077 == 0 {
+        return Ok(());
+    }
+    fs::set_permissions(path, fs::Permissions::from_mode(mode & !0o077))
+}
+
 pub fn file_mode(meta: &fs::Metadata) -> u32 {
     meta.permissions().mode() & 0o7777
 }

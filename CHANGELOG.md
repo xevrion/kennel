@@ -226,6 +226,9 @@ The first release. Everything below is new.
   (`file://host/`, `file:///`), opens nothing. It is never handed to the system to open,
   which for a script or an app would run it, and on Windows would sign in to another
   computer named in it.
+- On Linux and macOS only you can open kennel's state folder and read its files, the
+  variables your folders give their tabs included, and a folder an older kennel left
+  readable is closed when kennel starts.
 - A file a link names opens in a terminal editor with its name handed to the editor as it
   is, never typed into a shell, so a name made to look like a command can't run one. On
   Windows, where it is typed, and for files dropped on a tab, the name is quoted the way

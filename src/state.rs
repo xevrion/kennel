@@ -1,6 +1,6 @@
 use std::env;
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -260,7 +260,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 pub fn save(dir: &Path, state: &State) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
+    make_dir(dir)?;
     let disk = Disk {
         version: VERSION,
         active: state.active,
@@ -276,10 +276,16 @@ pub fn save(dir: &Path, state: &State) -> io::Result<()> {
 // the text goes to a .tmp beside it, reaches the disk, and only then takes
 // the file's name. A rename alone doesn't wait for the text, so a power cut
 // soon after could leave an empty file under the name on a disk that
-// doesn't order the two.
+// doesn't order the two. Only you may read what it writes (see make_dir):
+// a .tmp a crash left is removed first, since opening it again would keep
+// the permissions it had.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = with_suffix(path, ".tmp");
-    let mut file = File::create(&tmp)?;
+    let _ = fs::remove_file(&tmp);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    platform::private(&mut DirBuilder::new(), &mut options);
+    let mut file = options.open(&tmp)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     fs::rename(&tmp, path)?;
@@ -297,8 +303,20 @@ fn sync_dir(dir: &Path) {
     }
 }
 
+// The state folder, and any folder above it that isn't there yet, made so
+// only you can open it: tabs.json holds the variables folders give their
+// tabs, which can be API keys, and the doorbell's socket is in it too.
+pub fn make_dir(dir: &Path) -> io::Result<()> {
+    let mut folder = DirBuilder::new();
+    folder.recursive(true);
+    platform::private(&mut folder, &mut OpenOptions::new());
+    folder.create(dir)
+}
+
+// Taken once as kennel starts, which is also when a state folder an older
+// kennel left open to others is closed (close_up).
 pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
-    fs::create_dir_all(dir)?;
+    make_dir(dir)?;
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -308,9 +326,32 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     // On Linux and macOS this is flock(2), the same lock older kennels take,
     // so they still keep each other out.
     match file.try_lock() {
-        Ok(()) => Ok(Some(Lock { _file: file })),
+        Ok(()) => {
+            close_up(dir);
+            Ok(Some(Lock { _file: file }))
+        }
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(err)) => Err(err),
+    }
+}
+
+// Older kennels made the state folder and its files with the umask, often
+// readable by everyone. The folder and kennel's own files in it (each .json,
+// and the .bad and .tmp copies beside them) become yours alone; anything
+// else someone put there, and any link, stays as it is. Best effort: a file
+// that can't be changed is no reason not to start.
+fn close_up(dir: &Path) {
+    let _ = platform::make_private(dir);
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let kennels = name.ends_with(".json") || name.contains(".json.");
+        if kennels && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = platform::make_private(&entry.path());
+        }
     }
 }
 
@@ -350,7 +391,7 @@ pub fn save_mid_turn(dir: &Path, sessions: &[MidTurn]) -> io::Result<()> {
             }
         };
     }
-    fs::create_dir_all(dir)?;
+    make_dir(dir)?;
     let disk = MidTurnDisk {
         version: VERSION,
         sessions: sessions.to_vec(),
@@ -379,6 +420,60 @@ pub fn take_mid_turn(dir: &Path) -> Vec<MidTurn> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn folder_with_a_token() -> State {
+        let mut state = State::default();
+        state.folders.push(Folder {
+            id: "f1".into(),
+            name: "work".into(),
+            collapsed: false,
+            env: [("ANTHROPIC_API_KEY".into(), "sk-ant-secret".into())].into(),
+            parent: None,
+        });
+        state
+    }
+
+    #[test]
+    fn only_you_can_read_the_folders_variables() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("state/kennel");
+        save(&dir, &folder_with_a_token()).unwrap();
+        assert!(platform::is_private_folder(&dir));
+        assert!(platform::is_private_folder(dir.parent().unwrap()));
+        assert!(platform::is_private(&dir.join(FILE)));
+        // A .tmp a crash left open to others is not written into as it is.
+        let tmp_file = with_suffix(&dir.join(FILE), ".tmp");
+        fs::write(&tmp_file, "half").unwrap();
+        platform::set_file_mode(&tmp_file, 0o644).unwrap();
+        save(&dir, &folder_with_a_token()).unwrap();
+        assert!(platform::is_private(&dir.join(FILE)));
+    }
+
+    #[test]
+    fn a_state_folder_an_older_kennel_left_open_is_closed_at_start() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let open = |name: &str| {
+            let path = dir.join(name);
+            fs::write(&path, "{}").unwrap();
+            platform::set_file_mode(&path, 0o644).unwrap();
+            path
+        };
+        let kennels = [
+            open(FILE),
+            open("desktop.json"),
+            open("tabs.json.bad.1700000000"),
+            open("keys.json.tmp"),
+        ];
+        let theirs = open("notes.txt");
+        platform::set_file_mode(dir, 0o755).unwrap();
+        let _lock = lock(dir).unwrap().unwrap();
+        assert!(platform::is_private_folder(dir));
+        for path in &kennels {
+            assert!(platform::is_private(path), "{}", path.display());
+        }
+        assert_eq!(platform::file_mode(&fs::metadata(&theirs).unwrap()), 0o644);
+    }
 
     #[test]
     fn the_turns_in_progress_are_kept_until_the_next_start_takes_them() {
