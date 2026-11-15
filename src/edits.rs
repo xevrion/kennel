@@ -161,9 +161,10 @@ pub struct Edit {
     // are not its own.
     shell: bool,
     carried: bool,
-    // You changed it before Claude applied it, so its lines may be yours:
-    // never more than likely.
-    amended: bool,
+    // You changed it before Claude applied it: the text Claude sent, for
+    // telling its lines from yours (`proposed`). Its lines are never more
+    // than likely.
+    amended: Option<Vec<String>>,
     // A file a Codex patch moved: on the old path's deletion, the new
     // path, whose history goes on from this one.
     moved_to: Option<PathBuf>,
@@ -1574,7 +1575,7 @@ fn claude_edit(
         swaps: Vec::new(),
         shell: false,
         carried: false,
-        amended: false,
+        amended: None,
         moved_to: None,
         transcript: 0,
         asked: at,
@@ -1589,7 +1590,19 @@ fn claude_edit(
     let patch = outcome.as_ref().and_then(Outcome::patch);
     let patch = patch.as_ref();
     let created = outcome.as_ref().and_then(|o| o.kind.as_deref()) == Some("create");
-    let amended = outcome.as_ref().and_then(|o| o.user_modified) == Some(true);
+    let amended = (outcome.as_ref().and_then(|o| o.user_modified) == Some(true)).then(|| {
+        let i = &p.input;
+        let each = i.edits.iter().flatten().map(|e| e.new_string.clone());
+        [
+            i.new_string.clone(),
+            i.content.clone(),
+            i.new_source.clone(),
+        ]
+        .into_iter()
+        .chain(each)
+        .flatten()
+        .collect()
+    });
     let edit = match (p.name.as_str(), patch) {
         ("Write", _) if created || patch.is_none_or(Vec::is_empty) => {
             let content = p.input.content.as_deref()?;
@@ -1874,7 +1887,7 @@ fn bash_results(line: &[u8], scope: &Scope, commands: &mut VecDeque<Ran>, out: &
             swaps: Vec::new(),
             shell: true,
             carried,
-            amended: false,
+            amended: None,
             moved_to: None,
             transcript: 0,
             asked: at,
@@ -2216,7 +2229,7 @@ fn codex_edit(
         swaps: Vec::new(),
         shell: false,
         carried: false,
-        amended: false,
+        amended: None,
         moved_to: None,
         transcript: 0,
         asked: at,
@@ -2517,13 +2530,19 @@ fn origins(edits: &[Edit], views: &[View], top: &Path, current: &[Line]) -> Vec<
             // written the line wins.
             let o = &mut result[j];
             if own || o.edit.is_none_or(|old| edits[by].at > edits[old].at) {
-                *o = Origin {
-                    edit: Some(by),
-                    confidence: if exact && !edits[by].amended {
-                        Confidence::Exact
-                    } else {
-                        Confidence::Likely
-                    },
+                let e = &edits[by];
+                *o = if !proposed(e, &current[j].text) {
+                    Origin::NONE
+                } else if exact && e.amended.is_none() {
+                    Origin {
+                        edit: Some(by),
+                        confidence: Confidence::Exact,
+                    }
+                } else {
+                    Origin {
+                        edit: Some(by),
+                        confidence: Confidence::Likely,
+                    }
                 };
                 settled[j] = own;
             }
@@ -2902,7 +2921,7 @@ fn match_inserted(edits: &[Edit], unplaced: &[usize], current: &[Line], result: 
         let kept: HashSet<u64> = e.hunks.iter().flat_map(|h| keys(&h.removed)).collect();
         for h in &e.hunks {
             for (n, text) in h.inserted.iter().enumerate() {
-                if trivial(text) || kept.contains(&key(text)) {
+                if trivial(text) || kept.contains(&key(text)) || !proposed(e, text) {
                     continue;
                 }
                 let edge = n == 0 || n + 1 == h.inserted.len();
@@ -2961,6 +2980,23 @@ fn match_inserted(edits: &[Edit], unplaced: &[usize], current: &[Line], result: 
             result[n] = result[like];
         }
     }
+}
+
+// Whether `e` put `line` in as Claude sent it: always, unless you changed
+// the edit before it was applied. Then only a line of what Claude sent
+// counts, or a line holding the part of one that its text starts or ends
+// with; a line only you wrote is yours, not the session's.
+fn proposed(e: &Edit, line: &str) -> bool {
+    let Some(sent) = &e.amended else {
+        return true;
+    };
+    sent.iter().any(|text| {
+        let lines: Vec<&str> = text.lines().collect();
+        lines.iter().enumerate().any(|(n, part)| {
+            let edge = n == 0 || n + 1 == lines.len();
+            key(part) == key(line) || (edge && part.trim().len() >= 8 && line.contains(part.trim()))
+        })
+    })
 }
 
 // --- Small helpers ---
@@ -3569,6 +3605,41 @@ mod tests {
         assert!(carries("cd x && /usr/bin/git -c a=b checkout -- f"));
         assert!(!carries("git status && git diff"));
         assert!(!carries("cargo fmt"));
+    }
+
+    #[test]
+    fn a_line_you_typed_into_an_edit_is_not_the_agents_even_by_its_text() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("config.toml");
+        let s = f.claude(&app, "cccc-4444");
+        let sent = "name = \"api\"\ntimeout = 30\nretries = 5";
+        let mut applied = outcome(
+            &file,
+            "name = \"api\"\n",
+            "name = \"api\"\ntimeout = 90\nretries = 5\n",
+        );
+        // With no copy of the file to replay on, only the text matches.
+        applied["originalFile"] = Value::Null;
+        applied["userModified"] = json!(true);
+        let lines = [
+            prompt(&mut f, &app, "set the timeout"),
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Edit",
+                json!({"file_path": file, "old_string": "name = \"api\"", "new_string": sent}),
+            ),
+            result(&mut f, "t1", applied, false),
+        ];
+        append(&s, &lines);
+        fs::write(&file, "name = \"api\"\ntimeout = 90\nretries = 5\n").unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(
+            authors(&index, &file),
+            [row("-", U), row("-", U), row("set the timeout", L)]
+        );
     }
 
     #[test]

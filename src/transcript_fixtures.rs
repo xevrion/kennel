@@ -247,10 +247,12 @@ fn an_edit_you_changed_before_it_was_applied_is_never_exact() {
     let h = Home::new();
     h.claude("c1a0-0007", &h.fixture("claude/amended.jsonl"));
     h.write("config.toml", "name = \"api\"\ntimeout = 90\nretries = 5\n");
-    // Its lines may be yours, not the agent's.
+    // The agent sent `timeout = 30` and `retries = 5`; you made it 90. A
+    // line it sent may still have been yours, so it is only likely, and
+    // the one you wrote is not the agent's at all.
     assert_eq!(
         h.authors("config.toml"),
-        rows(&[("-", U), ("set the timeout", L), ("set the timeout", L)])
+        rows(&[("-", U), ("-", U), ("set the timeout", L)])
     );
 }
 

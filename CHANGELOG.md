@@ -149,9 +149,9 @@ The first release. Everything below is new.
   in a tab with "Why did you write src/app.rs:42?" typed in, ready for you to send.
 - `why` and "Who wrote this?" skip what they can't read in a transcript instead of guessing:
   a line in a shape kennel doesn't know, an edit that failed or that you rejected, and a patch
-  that was only text in another tool's input count for nothing, and an edit you changed before
-  accepting it is at most `likely`. A file a Codex patch moved keeps who wrote its lines at its
-  new path. Session titles and the library skip the summary a compacted conversation starts
+  that was only text in another tool's input count for nothing. In an edit you changed before
+  accepting it, a line the agent sent is at most `likely` and a line only you wrote is yours.
+  A file a Codex patch moved keeps who wrote its lines at its new path. Session titles and the library skip the summary a compacted conversation starts
   with, and the usage shares skip token counts they can't read.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
