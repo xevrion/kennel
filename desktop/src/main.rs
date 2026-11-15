@@ -476,16 +476,19 @@ fn run(
     profile::step("gpui's application");
     app.run(move |cx| {
         profile::step("gpui's launch");
+        // First, so the installed fonts are listed while gpui-kit starts.
+        let mut installed = assets::load_fonts(cx);
+        profile::step("fonts kennel carries");
         gpui_kit::init(cx);
         profile::step("gpui-kit init");
         // Before any window, which on Windows takes its taskbar
         // grouping from the identity its toasts go by.
         notify::identify(cx);
-        assets::load_fonts(cx);
+        assets::pick_terminal_family(&mut installed);
         profile::step("terminal font family");
         // Before the theme, which hands gpui-component sizes at it.
         ui::style::set_scale(prefs.interface_scale());
-        ui::theme::init(&prefs, cx);
+        ui::theme::init(&prefs, &mut installed, cx);
         profile::step("theme");
         actions::bind(cx);
         terminal::bind(cx);
@@ -496,6 +499,11 @@ fn run(
         profile::step("menus");
         if profile::on() {
             profile::report();
+            eprintln!(
+                "terminal font {}, interface font {}",
+                terminal::family(),
+                component::theme::Theme::global(cx).font_family
+            );
             cx.quit();
             return;
         }

@@ -1,4 +1,6 @@
 use std::borrow::Cow;
+use std::panic::resume_unwind;
+use std::thread::{self, JoinHandle};
 
 use gpui_kit::{AssetSource, Result, SharedString};
 
@@ -75,9 +77,27 @@ const UI_FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/FunnelSans-Bold.ttf"),
 ];
 
-// The fonts kennel carries, then the terminal's family, picked from what is
-// installed now that they are.
-pub fn load_fonts(cx: &mut gpui_kit::App) {
+// The families installed once kennel's own are in. Listing every font takes
+// about 50 ms on a Mac, so it is done once, on a thread of its own while
+// gpui-kit starts (main.rs), and both the terminal's family and the
+// interface's (theme::init) are picked from that one list.
+pub struct Installed {
+    listing: Option<JoinHandle<Vec<String>>>,
+    names: Vec<String>,
+}
+
+impl Installed {
+    pub fn get(&mut self) -> &[String] {
+        if let Some(listing) = self.listing.take() {
+            self.names = listing.join().unwrap_or_else(|panic| resume_unwind(panic));
+        }
+        &self.names
+    }
+}
+
+// The fonts kennel carries, then a start on listing what is installed now
+// that they are.
+pub fn load_fonts(cx: &mut gpui_kit::App) -> Installed {
     let ui = UI_FONTS.iter().map(|f| Cow::Borrowed(*f)).collect();
     if let Err(err) = cx.text_system().add_fonts(ui) {
         eprintln!("kennel-desktop: could not load the interface font: {err}");
@@ -88,8 +108,25 @@ pub fn load_fonts(cx: &mut gpui_kit::App) {
             eprintln!("kennel-desktop: could not load the emoji font: {err}");
         }
     }
-    crate::profile::step("fonts kennel carries");
-    terminal::pick_family(|| cx.text_system().all_font_names());
+    let text = cx.text_system().clone();
+    let listing = thread::Builder::new()
+        .name("kennel-fonts".into())
+        .spawn(move || text.all_font_names());
+    match listing {
+        Ok(listing) => Installed {
+            listing: Some(listing),
+            names: Vec::new(),
+        },
+        Err(_) => Installed {
+            listing: None,
+            names: cx.text_system().all_font_names(),
+        },
+    }
+}
+
+// The terminal's family, from what is installed.
+pub fn pick_terminal_family(installed: &mut Installed) {
+    terminal::pick_family(|| installed.get().to_vec());
 }
 
 pub struct Assets;

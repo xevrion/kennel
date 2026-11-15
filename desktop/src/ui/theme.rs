@@ -7,6 +7,7 @@ use kennel::term::{Colors, Rgb};
 use super::color::{best_on, black, chroma, contrast, ensure, hex, hue_dist, mix, oklab, white};
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
+use crate::assets::Installed;
 use crate::prefs::{AccentChoice, Prefs, THEME_DARK, THEME_LIGHT, ThemeChoice};
 
 // The color roles from the design spec. Views use these and nothing else;
@@ -188,10 +189,10 @@ struct Accent(Option<AccentChoice>);
 
 impl Global for Accent {}
 
-pub fn init(prefs: &Prefs, cx: &mut App) {
+pub fn init(prefs: &Prefs, installed: &mut Installed, cx: &mut App) {
     let appearance = cx.window_appearance();
     apply(prefs, appearance, cx);
-    let family = ui_font(cx);
+    let family = ui_font(installed.get(), cx);
     super::style::set_sans(family.clone());
     Theme::global_mut(cx).font_family = family;
 }
@@ -201,9 +202,8 @@ pub fn init(prefs: &Prefs, cx: &mut App) {
 // draws one face per weight and cannot vary a variable font, so a family whose
 // semibold resolves to its regular face (Adwaita Sans ships one variable file)
 // would lose the active and unseen cues in the sidebar.
-fn ui_font(cx: &App) -> SharedString {
+fn ui_font(installed: &[String], cx: &App) -> SharedString {
     let system = Theme::global(cx).font_family.clone();
-    let installed = cx.text_system().all_font_names();
     let has_weights = |family: &str| {
         let regular = cx.text_system().resolve_font(&font(family.to_string()));
         let semibold = cx.text_system().resolve_font(&Font {
