@@ -31,6 +31,8 @@ pub const INBOX: &str = "Inbox";
 // The session library (ui/library.rs). Its search field takes typing, so its
 // own keys come with alt; no terminal has focus there.
 pub const LIBRARY: &str = "Library";
+// The session picker (ui/picker.rs), whose search field takes typing too.
+pub const PICKER: &str = "Picker";
 // The offer of yesterday's sessions at start (ui/pick_up.rs), which has no
 // text field, so p is free to pick from them.
 pub const PICK_UP: &str = "PickUp";
@@ -80,6 +82,9 @@ gpui_kit::actions!(
 gpui_kit::actions!(inbox, [MarkAllRead]);
 
 gpui_kit::actions!(library, [ByDay, ThisFolder, NextAgent]);
+
+// On the session the picker's or the library's highlight is on.
+gpui_kit::actions!(session, [CopySessionId, CopyTranscriptPath, ForkSession]);
 
 gpui_kit::actions!(pick_up, [PickSessions]);
 

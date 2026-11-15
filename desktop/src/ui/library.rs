@@ -34,7 +34,8 @@ use super::picker;
 use super::style::TypeExt;
 use super::style::px;
 use super::style::{
-    H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S24, Type,
+    H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S10, S12, S16, S24,
+    Type,
 };
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -429,7 +430,7 @@ impl Library {
         !self.query(cx).is_empty() || self.folder.is_some() || self.agent.is_some()
     }
 
-    fn selected_session(&self) -> Option<usize> {
+    pub(super) fn selected_session(&self) -> Option<usize> {
         self.lines.get(self.selected).and_then(Line::session)
     }
 
@@ -1238,7 +1239,8 @@ impl Workspace {
     }
 
     pub(super) fn library_keys(&self, el: Div, cx: &mut Context<Workspace>) -> Div {
-        el.on_action(cx.listener(|this, _: &ByDay, _, cx| this.library_by_day(cx)))
+        self.session_keys(el, cx)
+            .on_action(cx.listener(|this, _: &ByDay, _, cx| this.library_by_day(cx)))
             .on_action(cx.listener(|this, _: &ThisFolder, _, cx| this.library_folder(cx)))
             .on_action(cx.listener(|this, _: &NextAgent, _, cx| this.library_agent(None, cx)))
     }
@@ -1702,6 +1704,9 @@ impl Workspace {
                 .child(marks::status(Shape::of(tab), t))
                 .child(Shape::describe(tab))
         });
+        // Fork, copy id and copy path, quieter than opening it. A fork needs
+        // the folder too.
+        let more = self.session_buttons(s.provider == Provider::Claude && !gone, "library", t, cx);
         let actions = div()
             .mt(px(S16))
             .flex()
@@ -1711,6 +1716,14 @@ impl Workspace {
             .children(button)
             .children(gone_note)
             .children(state);
+        let more = div()
+            .mt(px(S8))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(S4))
+            .ml(px(-S10))
+            .children(more);
         let known = self.shelf.get(s).cloned();
         let said = match known {
             Some(Known::Read(facts)) => self.facts_blocks(s, &facts, now, t, cx),
@@ -1754,6 +1767,7 @@ impl Workspace {
                     .child(title)
                     .child(meta)
                     .child(actions)
+                    .child(more)
                     .children(said),
             )
             .vertical_scrollbar(&scroll)

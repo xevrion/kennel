@@ -18,12 +18,13 @@ use std::time::SystemTime;
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, Unbind};
 
 use crate::actions::{
-    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, ENV, FocusTask, Help, HideSleeping,
-    InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown,
-    MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab, OpenLibrary,
-    OpenSession, PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab,
-    SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage, SleepIdle, SleepTab, Submit,
-    ThisFolder, ToggleSidebar, ToggleWorktree, WakeTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
+    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, CopySessionId, CopyTranscriptPath, ENV, FocusTask,
+    ForkSession, Help, HideSleeping, InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY,
+    LIST, MoreAgents, MoveTabDown, MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent,
+    NextTab, NoteTab, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit,
+    RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
+    SleepIdle, SleepTab, Submit, ThisFolder, ToggleSidebar, ToggleWorktree, WakeTab, WhoWrote,
+    ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
@@ -56,7 +57,16 @@ impl Entry {
     // the character, so a key without a modifier would eat that letter.
     pub fn takes_typing(&self) -> bool {
         self.binds.iter().any(|&(context, _)| {
-            [CONTEXT, KEY_CONTEXT, NEW_TAB, ENV, FIND_CONTEXT, LIBRARY].contains(&context)
+            [
+                CONTEXT,
+                KEY_CONTEXT,
+                NEW_TAB,
+                ENV,
+                FIND_CONTEXT,
+                LIBRARY,
+                PICKER,
+            ]
+            .contains(&context)
         })
     }
 }
@@ -347,6 +357,25 @@ pub const ENTRIES: &[Entry] = &[
         name: "Library: every agent, Claude, Codex",
         binds: &[(LIBRARY, &NextAgent)],
     },
+    // On the highlighted session, in the picker and the library alike.
+    Entry {
+        id: "session-fork",
+        name: "Picker and library: fork the claude session into a new tab",
+        binds: &[(PICKER, &ForkSession), (LIBRARY, &ForkSession)],
+    },
+    Entry {
+        id: "session-copy-id",
+        name: "Picker and library: copy the session id",
+        binds: &[(PICKER, &CopySessionId), (LIBRARY, &CopySessionId)],
+    },
+    Entry {
+        id: "session-copy-path",
+        name: "Picker and library: copy the transcript's path",
+        binds: &[
+            (PICKER, &CopyTranscriptPath),
+            (LIBRARY, &CopyTranscriptPath),
+        ],
+    },
 ];
 
 type Table = &'static [(&'static str, &'static [&'static str])];
@@ -442,6 +471,11 @@ const LINUX: Table = &[
     ("library-days", &["alt+d"]),
     ("library-folder", &["alt+f"]),
     ("library-agent", &["alt+c"]),
+    // In the picker and the library: b for branching off, c to copy the
+    // id, p for the path. alt+c alone is the library's agent switch.
+    ("session-fork", &["alt+shift+b"]),
+    ("session-copy-id", &["alt+shift+c"]),
+    ("session-copy-path", &["alt+shift+p"]),
 ];
 
 // Windows: no alt at all. Programs running in the background take alt keys
@@ -537,6 +571,12 @@ const WINDOWS: Table = &[
     ("library-days", &["ctrl+d"]),
     ("library-folder", &["ctrl+shift+f"]),
     ("library-agent", &["ctrl+j"]),
+    // The Mac's shift+cmd+c for the id. Every other ctrl+shift letter is
+    // the window's or a recorder's, and ctrl+alt is AltGr, so the path is
+    // ctrl+l, as for an address, and the fork ctrl+k, a letter left free.
+    ("session-fork", &["ctrl+k"]),
+    ("session-copy-id", &["ctrl+shift+c"]),
+    ("session-copy-path", &["ctrl+l"]),
 ];
 
 // The Mac's own way: cmd for the app, which a terminal never sends to the
@@ -614,6 +654,12 @@ const MAC: Table = &[
     ("library-days", &["cmd+d"]),
     ("library-folder", &["shift+cmd+f"]),
     ("library-agent", &["cmd+j"]),
+    // cmd+c copies what is selected in the search field. Finder copies a
+    // file's path with option+cmd+c, and the fork is a duplicate that goes
+    // its own way.
+    ("session-fork", &["shift+cmd+d"]),
+    ("session-copy-id", &["shift+cmd+c"]),
+    ("session-copy-path", &["alt+cmd+c"]),
 ];
 
 // The keys an entry starts with on a system, as written in the tables.
@@ -1582,6 +1628,12 @@ mod tests {
             "Library alt-d library::ByDay",
             "Library alt-f library::ThisFolder",
             "Library alt-c library::NextAgent",
+            "Picker alt-shift-b session::ForkSession",
+            "Library alt-shift-b session::ForkSession",
+            "Picker alt-shift-c session::CopySessionId",
+            "Library alt-shift-c session::CopySessionId",
+            "Picker alt-shift-p session::CopyTranscriptPath",
+            "Library alt-shift-p session::CopyTranscriptPath",
             "Card enter kennel::WakeTab",
             "TabList enter kennel::WakeTab",
             "Card alt-r kennel::RetryTab",

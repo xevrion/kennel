@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::iter;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -11,33 +11,53 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::facts::{self, Preview};
 use kennel::paths::tilde;
+use kennel::provider::Provider;
 use kennel::search::{self, End, Hit, Index};
 use kennel::sessions::{self, Session};
 use kennel::text::age;
 
 use super::controls::{
-    TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge_button, empty_state, hint, section_label,
-    start, tooltip,
+    Kind, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge_button,
+    button_sized, divider, empty_state, hint, section_label, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, emphasized, palette_empty, palette_footer, palette_list,
+    LIST_PAD, MARK, MARK_GAP, ROW_X, emphasized, palette_empty, palette_footer, palette_list,
     picker_width, search_row, word_marks,
 };
 use super::style::px;
-use super::style::{H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S6, S8, Type, TypeExt};
+use super::style::{
+    H_BUTTON_MD, H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S6, S8, Type, TypeExt,
+};
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
+use crate::actions::{CopySessionId, CopyTranscriptPath, ForkSession};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::keys;
 
 const ROW: f32 = H_LIST_ROW;
-const MAX_ROWS: usize = 12;
-// A row searched inside has a second line for the snippet; eight of them
-// stand as tall as twelve plain rows.
+// With the preview under them, nine rows stand about as tall as the twelve
+// the palette had without it.
+const MAX_ROWS: usize = 9;
+// A row searched inside has a second line for the snippet; six of them
+// stand as tall as nine plain rows.
 const HIT_ROW: f32 = H_HIT_ROW;
-const MAX_HIT_ROWS: usize = 8;
+const MAX_HIT_ROWS: usize = 6;
+// The preview: a heading with the session's actions, then the first prompt
+// and the last four messages, a line each.
+const PREVIEW_LINES: usize = 1 + facts::LAST;
+const PREVIEW_LINE: f32 = 18.;
+const PREVIEW: f32 = H_BUTTON_MD
+    + S4
+    + PREVIEW_LINES as f32 * PREVIEW_LINE
+    + (PREVIEW_LINES - 1) as f32 * S2
+    + 2. * S8;
+// The column that says whose line it is: "First", "You", "claude".
+const WHO: f32 = 48.;
+// Previews kept while the picker is open; each is a few kilobytes.
+const PREVIEWS_KEPT: usize = 500;
 // The age column, right-aligned.
 const AGE: f32 = 40.;
 // The share of a row the path takes.
@@ -95,7 +115,36 @@ pub struct Picker {
     // than are listed, or only the newest could be searched.
     end: End,
     search: Option<Task<()>>,
+    previews: Previews,
     _changes: Subscription,
+}
+
+// What the highlighted session said last, for the preview under the list.
+// Each transcript is read once the highlight lands on it (facts::preview),
+// off the UI thread, and kept until the picker closes; one written to
+// since is read again. Nothing is read while the highlight holds still.
+#[derive(Default)]
+struct Previews {
+    // By transcript: when it had been written as it was read, and what it
+    // said, or None when it couldn't be read.
+    read: HashMap<PathBuf, (SystemTime, Option<Preview>)>,
+    // The one being read. Moving on drops it, which stops the read.
+    reading: Option<(PathBuf, Task<()>, Stop)>,
+}
+
+impl Previews {
+    // None while it is still to be read; Some(None) when it couldn't be.
+    fn get(&self, s: &Session) -> Option<Option<&Preview>> {
+        let (at, preview) = self.read.get(&s.path)?;
+        (*at == s.modified).then_some(preview.as_ref())
+    }
+
+    fn put(&mut self, path: PathBuf, at: SystemTime, preview: Option<Preview>) {
+        if self.read.len() >= PREVIEWS_KEPT {
+            self.read.clear();
+        }
+        self.read.insert(path, (at, preview));
+    }
 }
 
 impl Picker {
@@ -119,6 +168,7 @@ impl Picker {
             keep: None,
             end: End::All,
             search: None,
+            previews: Previews::default(),
             _changes: changes,
         }
     }
@@ -509,6 +559,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
+        self.want_preview(cx);
         let Some(Overlay::Picker(picker)) = &self.overlay else {
             return Empty.into_any_element();
         };
@@ -607,13 +658,220 @@ impl Workspace {
             .chain(enter)
             .chain([hint("esc", esc, &t).into_any_element()]);
         let footer = palette_footer(self.picker_count(&query), hints, &t);
-        div()
+        let preview = (count > 0).then(|| self.picker_preview(&t, cx));
+        let content = div()
             .flex()
             .flex_col()
             .min_h_0()
             .child(header)
             .child(body)
-            .child(footer)
+            .children(preview)
+            .child(footer);
+        self.session_keys(content, cx).into_any_element()
+    }
+
+    // The session the picker's or the library's highlight is on, if it has
+    // one: a closed shell tab has none.
+    pub(super) fn highlighted_session(&self) -> Option<Session> {
+        let list = self.sessions.as_deref().unwrap_or_default();
+        match &self.overlay {
+            Some(Overlay::Picker(picker)) => picker
+                .selected()
+                .and_then(|item| session_of(item, list, &self.kennel))
+                .cloned(),
+            Some(Overlay::Library(library)) => library
+                .selected_session()
+                .and_then(|i| list.get(i))
+                .cloned(),
+            _ => None,
+        }
+    }
+
+    // The keys that act on the highlighted session, in the picker and the
+    // library alike. Without one they do nothing.
+    pub(super) fn session_keys(&self, el: Div, cx: &mut Context<Workspace>) -> Div {
+        el.on_action(cx.listener(|this, _: &ForkSession, window, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.ask_fork(session, window, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &CopySessionId, _, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.copy_session_id(&session, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &CopyTranscriptPath, _, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.copy_transcript_path(&session, cx);
+            }
+        }))
+    }
+
+    // Fork, copy id and copy path, as buttons for the mouse, each with its
+    // key in its tooltip. Fork only when `fork`: claude is the one agent
+    // kennel forks.
+    pub(super) fn session_buttons(
+        &self,
+        fork: bool,
+        prefix: &'static str,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Vec<AnyElement> {
+        let ghost = |id: &'static str, label: &str, tip: &'static str, key: &'static str| {
+            button_sized(
+                SharedString::from(format!("{prefix}-{id}")),
+                label,
+                Kind::Ghost,
+                Size::Md,
+                t,
+            )
+            .tooltip(action_tooltip(tip, key))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+        };
+        let fork = fork.then(|| {
+            ghost("fork", "Fork", "Fork into a new tab", "session-fork")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if let Some(session) = this.highlighted_session() {
+                        this.ask_fork(session, window, cx);
+                    }
+                }))
+                .into_any_element()
+        });
+        let id = ghost(
+            "copy-id",
+            "Copy id",
+            "Copy the session id",
+            "session-copy-id",
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.copy_session_id(&session, cx);
+            }
+        }));
+        let path = ghost(
+            "copy-path",
+            "Copy path",
+            "Copy the transcript's path",
+            "session-copy-path",
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.copy_transcript_path(&session, cx);
+            }
+        }));
+        fork.into_iter()
+            .chain([id.into_any_element(), path.into_any_element()])
+            .collect()
+    }
+
+    // Starts reading the highlighted session's preview, unless it is read
+    // or being read already. A read for a row the highlight left stops.
+    fn want_preview(&mut self, cx: &mut Context<Workspace>) {
+        let list = self.sessions.as_deref().unwrap_or_default();
+        let Some(Overlay::Picker(picker)) = &mut self.overlay else {
+            return;
+        };
+        let Some(s) = picker
+            .selected()
+            .and_then(|item| session_of(item, list, &self.kennel))
+        else {
+            picker.previews.reading = None;
+            return;
+        };
+        let reading = picker.previews.reading.as_ref().map(|r| &r.0);
+        if picker.previews.get(s).is_some() || reading == Some(&s.path) {
+            return;
+        }
+        let (provider, path, at) = (s.provider, s.path.clone(), s.modified);
+        let stop = Arc::new(AtomicBool::new(false));
+        let (flag, file) = (stop.clone(), path.clone());
+        let task = cx.spawn(async move |this, cx| {
+            let preview = cx
+                .background_spawn(async move { facts::preview(provider, &file, &flag) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(Overlay::Picker(picker)) = &mut this.overlay {
+                    picker.previews.reading = None;
+                    picker.previews.put(path, at, preview);
+                }
+                cx.notify();
+            });
+        });
+        picker.previews.reading = Some((s.path.clone(), task, Stop(stop)));
+    }
+
+    // Under the list, the highlighted session's first prompt and last
+    // messages as plain lines of text, one each and cut to fit, with what
+    // can be done with it. It stands the same height whatever the row, so
+    // the palette never jumps as the highlight moves; while a transcript is
+    // read, for a moment, its lines are blank.
+    fn picker_preview(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let list = self.sessions.as_deref().unwrap_or_default();
+        let Some(Overlay::Picker(picker)) = &self.overlay else {
+            return Empty.into_any_element();
+        };
+        let session = picker
+            .selected()
+            .and_then(|item| session_of(item, list, &self.kennel));
+        let note = |text: &'static str| {
+            div()
+                .h(px(PREVIEW_LINE))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(text)
+                .into_any_element()
+        };
+        let lines: Vec<AnyElement> = match session.map(|s| (s, picker.previews.get(s))) {
+            None => vec![note("No transcript to show for this tab")],
+            Some((_, None)) => Vec::new(),
+            Some((_, Some(None))) => vec![note(
+                "Couldn't read this session's transcript. It may have moved or been cleaned up",
+            )],
+            Some((s, Some(Some(preview)))) => {
+                let lines = preview_lines(preview);
+                if lines.is_empty() {
+                    vec![note("Nothing said in it yet")]
+                } else {
+                    lines
+                        .into_iter()
+                        .map(|(who, text)| said_line(who, s.provider, text, t))
+                        .collect()
+                }
+            }
+        };
+        let buttons = session
+            .map(|s| self.session_buttons(s.provider == Provider::Claude, "picker", t, cx))
+            .unwrap_or_default();
+        div()
+            .flex_none()
+            .child(divider(false, t))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(S4))
+                    .h(px(PREVIEW))
+                    .px(px(ROW_X))
+                    .py(px(S8))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(S4))
+                            .h(px(H_BUTTON_MD))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .typ(Type::Label)
+                                    .text_color(t.text_muted)
+                                    .child("Where it stopped"),
+                            )
+                            .children(buttons),
+                    )
+                    .child(div().flex().flex_col().gap(px(S2)).children(lines)),
+            )
             .into_any_element()
     }
 
@@ -826,6 +1084,84 @@ impl Workspace {
     }
 }
 
+// The session a row stands for: its own, or for a closed tab the session it
+// ran, once the scan has found it.
+fn session_of<'a>(item: Item, list: &'a [Session], kennel: &Kennel) -> Option<&'a Session> {
+    match item {
+        Item::Session(i) => list.get(i),
+        Item::Closed(at) => {
+            let tab = &kennel.closed.get(at)?.tab;
+            let id = tab.session.as_deref()?;
+            list.iter()
+                .find(|s| s.provider == tab.provider && s.id == id)
+        }
+        Item::Heading(_) => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Who {
+    First,
+    You,
+    Agent,
+}
+
+// The preview's lines, oldest first: the first prompt, unless it is among
+// the last messages already, then those.
+fn preview_lines(preview: &Preview) -> Vec<(Who, &str)> {
+    let mut lines = Vec::new();
+    if let Some(first) = &preview.first {
+        // The last messages are cut shorter than the first prompt is.
+        let same = |text: &str| {
+            text == first
+                || text
+                    .strip_suffix('…')
+                    .is_some_and(|cut| first.starts_with(cut))
+        };
+        if !preview.last.iter().any(|s| s.user && same(&s.text)) {
+            lines.push((Who::First, first.as_str()));
+        }
+    }
+    lines.extend(preview.last.iter().map(|s| {
+        let who = if s.user { Who::You } else { Who::Agent };
+        (who, s.text.as_str())
+    }));
+    lines
+}
+
+// One line of the preview: whose words, then the words in mono, cut at
+// the edge. Yours read in the text color, the agent's a step quieter.
+fn said_line(who: Who, provider: Provider, text: &str, t: &Tokens) -> AnyElement {
+    let (label, color) = match who {
+        Who::First => ("First", t.text_primary),
+        Who::You => ("You", t.text_primary),
+        Who::Agent => (provider.label(), t.text_secondary),
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(S8))
+        .h(px(PREVIEW_LINE))
+        .child(
+            div()
+                .flex_none()
+                .w(px(WHO))
+                .typ(Type::Label)
+                .text_color(t.text_muted)
+                .child(label),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .typ(Type::Mono)
+                .text_color(color)
+                .child(text.to_string()),
+        )
+        .into_any_element()
+}
+
 // A section's name. The list needs every row the same height, so the label
 // sits at the bottom of a row's height, next to the rows it names.
 fn heading(title: &'static str, t: &Tokens) -> Div {
@@ -1023,13 +1359,87 @@ fn filter(list: &[Session], kennel: &Kennel, query: &str) -> Vec<Item> {
 mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
-    use super::{Item, filter, first_selectable, stepped};
+    use super::{Item, Who, filter, first_selectable, preview_lines, session_of, stepped};
     use crate::app::Kennel;
     use kennel::closed::{self, Closed};
+    use kennel::facts::{Preview, Said};
     use kennel::provider::Provider;
     use kennel::sessions::Session;
     use kennel::state::TabSpec;
     use std::time::SystemTime;
+
+    fn said(user: bool, text: &str) -> Said {
+        Said {
+            user,
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn the_preview_says_the_first_prompt_once() {
+        let preview = Preview {
+            first: Some("fix the parser".into()),
+            last: vec![said(true, "now the tests"), said(false, "All green.")],
+        };
+        assert_eq!(
+            preview_lines(&preview),
+            [
+                (Who::First, "fix the parser"),
+                (Who::You, "now the tests"),
+                (Who::Agent, "All green."),
+            ]
+        );
+        // A short session: the first prompt is among the last messages.
+        let short = Preview {
+            first: Some("fix the parser".into()),
+            last: vec![said(true, "fix the parser"), said(false, "Done.")],
+        };
+        assert_eq!(
+            preview_lines(&short),
+            [(Who::You, "fix the parser"), (Who::Agent, "Done.")]
+        );
+        // The last messages are cut shorter than the first prompt.
+        let long = "word ".repeat(200);
+        let cut = format!("{}…", long[..40].trim_end());
+        let cut_short = Preview {
+            first: Some(long.trim_end().into()),
+            last: vec![said(true, &cut)],
+        };
+        assert_eq!(preview_lines(&cut_short), [(Who::You, cut.as_str())]);
+        assert!(preview_lines(&Preview::default()).is_empty());
+    }
+
+    #[test]
+    fn a_closed_tab_previews_the_session_it_ran() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let list = [session("s1", "fix the parser"), session("s2", "write docs")];
+        let mut tab = TabSpec {
+            name: None,
+            cwd: "/home/me/api".into(),
+            provider: Provider::Claude,
+            session: Some("s2".into()),
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+        };
+        closed::remember(&mut k.closed, Closed::new(tab.clone(), None));
+        let found = session_of(Item::Closed(0), &list, &k).map(|s| s.id.as_str());
+        assert_eq!(found, Some("s2"));
+        assert_eq!(
+            session_of(Item::Session(0), &list, &k).map(|s| s.id.as_str()),
+            Some("s1")
+        );
+        // The same id from another agent is not this session.
+        tab.provider = Provider::Codex;
+        closed::remember(&mut k.closed, Closed::new(tab, None));
+        assert!(session_of(Item::Closed(0), &list, &k).is_none());
+        assert!(session_of(Item::Heading("Sessions"), &list, &k).is_none());
+    }
 
     fn session(id: &str, title: &str) -> Session {
         Session {

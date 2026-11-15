@@ -72,6 +72,10 @@ belong to Claude and Codex.
   (`alt+shift+g`) reads them too, for what a session did (its prompts and answers, the files
   it edited and the commands it ran), and keeps that in memory only until kennel quits.
   The welcome counts the sessions it found, in memory only.
+  The picker's preview reads the highlighted session's first prompt and last few messages
+  (the start of its transcript and its last 2 MB) and keeps them in memory only until the
+  picker closes. Copying a session's id or transcript path puts only that on your
+  clipboard, and forking one starts claude on it; kennel writes nothing of either.
 - **The files in your project, and the edits in your transcripts**, for
   `kennel-desktop why` and "Who wrote this?": they read the file you ask about, the edits
   and file reads your sessions made in that project (and the prompts you typed in them), and

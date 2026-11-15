@@ -140,6 +140,31 @@ pub fn commands(provider: Provider, path: &Path, stop: &AtomicBool) -> Option<Co
     })
 }
 
+// What the picker shows of the session its highlight is on: the first
+// prompt and the last few messages, nothing counted. Only the head, up to
+// that first prompt, and the last PREVIEW_TAIL are read, so a session of a
+// gigabyte costs what a short one does. None when `stop` was set first.
+pub fn preview(provider: Provider, path: &Path, stop: &AtomicBool) -> Option<Preview> {
+    preview_capped(provider, path, stop, PREVIEW_TAIL)
+}
+
+const PREVIEW_TAIL: u64 = 2 * 1024 * 1024;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Preview {
+    pub first: Option<String>,
+    // As in Facts: oldest first, the agent's last words in each turn.
+    pub last: Vec<Said>,
+}
+
+fn preview_capped(provider: Provider, path: &Path, stop: &AtomicBool, cap: u64) -> Option<Preview> {
+    let facts = read_capped(provider, path, stop, cap)?;
+    Some(Preview {
+        first: facts.first,
+        last: facts.last,
+    })
+}
+
 fn read_capped(provider: Provider, path: &Path, stop: &AtomicBool, cap: u64) -> Option<Facts> {
     let mut file = File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
@@ -1069,6 +1094,66 @@ mod tests {
         assert_eq!(f.first.as_deref(), Some("message 00"));
         assert_eq!(f.turns, 10);
         assert_eq!(f.last.last().map(|s| s.text.as_str()), Some("message 39"));
+    }
+
+    #[test]
+    fn a_preview_reads_the_first_prompt_and_the_end_of_a_long_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lines: Vec<Value> =
+            vec![json!({"type": "user", "message": {"content": "start here"}})];
+        for i in 0..200 {
+            lines.push(json!({"type": "assistant", "message": {"content": [
+                {"type": "text", "text": format!("answer {i:03}")}
+            ]}}));
+            lines.push(json!({"type": "user", "message": {"content": format!("prompt {i:03}")}}));
+        }
+        lines.push(json!({"type": "assistant", "message": {"content": [
+            {"type": "thinking", "thinking": "secret"},
+            {"type": "text", "text": "done"}
+        ]}}));
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let stop = AtomicBool::new(false);
+        // Only the end fits, as with a transcript far over the tail read.
+        let p = preview_capped(Provider::Claude, &path, &stop, 2048).unwrap();
+        assert_eq!(p.first.as_deref(), Some("start here"));
+        let said: Vec<(bool, &str)> = p.last.iter().map(|s| (s.user, s.text.as_str())).collect();
+        assert_eq!(
+            said,
+            [
+                (true, "prompt 198"),
+                (false, "answer 199"),
+                (true, "prompt 199"),
+                (false, "done"),
+            ]
+        );
+        // Read whole, a short one gives the same.
+        assert_eq!(preview(Provider::Claude, &path, &stop).unwrap(), p);
+        assert!(preview(Provider::Claude, &path, &AtomicBool::new(true)).is_none());
+        assert!(preview(Provider::Claude, &dir.path().join("gone.jsonl"), &stop).is_none());
+    }
+
+    #[test]
+    fn a_codex_preview_takes_each_message_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let event = |kind: &str, message: &str| json!({"type": "event_msg", "payload": {"type": kind, "message": message}});
+        let lines = vec![
+            json!({"type": "session_meta", "payload": {"id": "019a", "cwd": "/w"}}),
+            event("user_message", "rename the flag"),
+            json!({"type": "response_item", "payload": {"type": "message", "role": "user",
+                "content": [{"type": "input_text", "text": "rename the flag"}]}}),
+            event("agent_message", "Renamed it in three files."),
+        ];
+        let path = write(dir.path(), "rollout.jsonl", &lines);
+        let p = preview(Provider::Codex, &path, &AtomicBool::new(false)).unwrap();
+        assert_eq!(p.first.as_deref(), Some("rename the flag"));
+        let said: Vec<(bool, &str)> = p.last.iter().map(|s| (s.user, s.text.as_str())).collect();
+        assert_eq!(
+            said,
+            [
+                (true, "rename the flag"),
+                (false, "Renamed it in three files.")
+            ]
+        );
     }
 
     #[test]

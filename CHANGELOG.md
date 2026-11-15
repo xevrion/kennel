@@ -14,7 +14,13 @@ The first release. Everything below is new.
   agent CLI. Every tab comes back after a restart; claude and codex tabs resume their exact
   session.
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
-  terminal, and `tab` in there searches inside all of them.
+  terminal, and `tab` in there searches inside all of them. Under the list, the highlighted
+  session's first prompt and last four messages show as plain lines, read from the start
+  and the last 2 MB of its transcript.
+- In the picker and the library, `alt+shift+b` forks a claude session into a new tab
+  (`claude --resume <id> --fork-session` under an id kennel picks, so the tab resumes the
+  fork after a restart), asking first when another terminal is probably still writing it;
+  `alt+shift+c` copies a session's id and `alt+shift+p` its transcript's path.
 - The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
   with what the selected one did (its first prompt, where it stopped, the files it changed
   and the commands it ran; a block you pasted into a prompt reads as `[pasted text]`, in

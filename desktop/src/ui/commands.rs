@@ -793,6 +793,10 @@ impl Workspace {
                 self.open(&session, window, cx);
                 self.locate_active();
             }
+            Confirm::ForkLive(session) => {
+                self.fork(&session, window, cx);
+                self.locate_active();
+            }
             Confirm::RemoveWorktree { top, main } => self.remove_worktree(top, main, cx),
             Confirm::ClearCopies => self.clear_copies(cx),
         }

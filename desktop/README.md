@@ -135,7 +135,9 @@ These are the keys on Linux. macOS uses `cmd` keys and Windows stays off `alt` (
 | key | |
 |---|---|
 | `alt+n` | new tab |
-| `alt+g`, `ctrl+shift+p` | open an existing session; tabs you closed lately are listed first, and `tab` in there searches inside the sessions |
+| `alt+g`, `ctrl+shift+p` | open an existing session; tabs you closed lately are listed first, the highlighted session's last turns show under the list, and `tab` in there searches inside the sessions |
+| `alt+shift+b`, in the picker or the library | fork the highlighted claude session into a new tab (see [forking a session](#forking-a-session)) |
+| `alt+shift+c` / `alt+shift+p`, in the picker or the library | copy the highlighted session's id / its transcript's path |
 | `alt+shift+g`, or the clock button at the bottom of the sidebar | the session library: every session, by project or by day, and what the selected one did (see below) |
 | `alt+shift+y` | who wrote a line of a file, and ask that agent why (see [who wrote this line](#who-wrote-this-line)) |
 | `ctrl+shift+k` | go to a tab or folder: type a few letters of its name, folder or path |
@@ -251,6 +253,9 @@ The actions, with their keys:
 | `library-days` | by project or by day, in the library | `alt+d` | `cmd+d` | `ctrl+d` |
 | `library-folder` | only the selected session's project, or every project, in the library | `alt+f` | `shift+cmd+f` | `ctrl+shift+f` |
 | `library-agent` | every agent, claude only, codex only, in the library | `alt+c` | `cmd+j` | `ctrl+j` |
+| `session-fork` | fork the highlighted claude session into a new tab, in the picker and the library | `alt+shift+b` | `shift+cmd+d` | `ctrl+k` |
+| `session-copy-id` | copy the highlighted session's id, in the picker and the library | `alt+shift+c` | `shift+cmd+c` | `ctrl+shift+c` |
+| `session-copy-path` | copy the highlighted session's transcript path, in the picker and the library | `alt+shift+p` | `alt+cmd+c` | `ctrl+l` |
 
 ## While agents work
 
@@ -318,9 +323,19 @@ The first lookup in a project reads every transcript that may have edited it, of
 
 `alt+shift+g` (or the clock button at the bottom of the sidebar, or `alt+shift+g` in the picker, which takes what you typed along) opens every claude and codex session on this machine on one page. They are grouped by project, the one you worked in last first, or with `alt+d` by day: today, yesterday, this week and older. A project is a git repository with its subfolders and worktrees (a row run in one of those names it), or a folder outside git. Until you type or narrow to one project, each project lists its newest 5 and a "12 more in api" line that lists them all. Each row has the session's title, its agent, when it was last written (the time today and yesterday, the weekday this week and the date before that in the day view), how many prompts you typed and about how long it was worked on (the time between its messages, leaving out breaks over 15 minutes), and "Open" when a tab has it. Typing filters by title and folder; `tab` searches inside what was said, as in the picker. `alt+f` keeps only the selected session's project and `alt+c` steps through every agent, claude only and codex only; `esc` clears what you typed, then those, then closes.
 
-Beside the list, the selected session shows what it did: its first prompt (as the title, when the title was cut from it), your last two prompts with the agent's last answer to each (text only: tool output, thinking and what the agent said between tool calls are left out), the files its edits touched with how often, and the commands it ran, the latest first. Codex patches count as edits however they were sent, through its patch tool or its shell. `enter` (or a double-click, or the button) opens it in a tab, goes to the tab that already has it, or wakes that tab; a session never gets a second tab. A session whose folder was deleted says "Folder gone" and doesn't start, since claude and codex resume a session in its own folder.
+Beside the list, the selected session shows what it did: its first prompt (as the title, when the title was cut from it), your last two prompts with the agent's last answer to each (text only: tool output, thinking and what the agent said between tool calls are left out), the files its edits touched with how often, and the commands it ran, the latest first. Codex patches count as edits however they were sent, through its patch tool or its shell. `enter` (or a double-click, or the button) opens it in a tab, goes to the tab that already has it, or wakes that tab; a session never gets a second tab. A session whose folder was deleted says "Folder gone" and doesn't start, since claude and codex resume a session in its own folder. Under the button, "Fork" (claude sessions only), "Copy id" and "Copy path" do what their keys do in the picker (see below).
 
 The list is the one the picker reads, so it shows at once when the picker or the welcome has read it before; the first time after kennel starts, the sessions are read from disk first, as in the picker. What a session did is read from its transcript only for the rows in view and the one selected, off to the side, and kept in memory until kennel quits (for the last 1,000 sessions read); a transcript over 16 MB is read once you select it, a read you move past stops, and of one over 256 MB only the start and the last 256 MB are read. Nothing is written anywhere.
+
+### The picker's preview
+
+Under the picker's list (`alt+g`), the highlighted session shows where it stopped: its first prompt and its last four messages, yours and the agent's last words in each turn, one plain line each, cut at the edge. Tool output and thinking are left out, as in the library. The transcript is read when the highlight lands on it, off to the side: only its start, up to the first prompt, and its last 2 MB, so a huge one costs no more than a short one. What was read stays in memory until the picker closes and is read again if the session was written to since; nothing is written anywhere. A closed tab that ran a session previews that session; a closed shell tab has nothing to show.
+
+`alt+shift+c` copies the highlighted session's id, the one `claude --resume` and `codex resume` take, and `alt+shift+p` the path of its transcript, for a bug report or another terminal. The library has the same keys, and both have the same buttons.
+
+### Forking a session
+
+`alt+shift+b` in the picker or the library (or "Fork") opens a new tab with a copy of a claude session's conversation, to try a second approach from the same point without touching the first: `claude --resume <id> --fork-session --session-id <new id>`. kennel picks the new id itself, so the tab resumes the fork after a restart, never the original. The original is only read; its own tab, if it has one, goes on as it was. The new tab sits where opening the session would put it, so it runs with the same account, and its note says "Forked from" and the session's title. A session another terminal wrote to in the last 2 minutes asks first, as opening it would; the fork starts from what it has written so far. Until the forked claude has written its own transcript, waking the tab forks again. kennel forks claude sessions only, and needs a claude recent enough to take `--session-id` together with `--fork-session`.
 
 ### Pick up where you left off
 

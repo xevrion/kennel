@@ -120,7 +120,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 25] = [
+const TABS: [Line; 27] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -156,6 +156,16 @@ const TABS: [Line; 25] = [
     Line::new(
         "Library: this project, agent, by day",
         Keys::Main(&["library-folder", "library-agent", "library-days"]),
+        TEXT,
+    ),
+    Line::new(
+        "Picker and library: fork a claude session into a tab",
+        Keys::Main(&["session-fork"]),
+        TEXT,
+    ),
+    Line::new(
+        "Picker and library: copy the session id, its file's path",
+        Keys::Main(&["session-copy-id", "session-copy-path"]),
         TEXT,
     ),
     Line::new(
@@ -871,7 +881,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 38);
+        assert_eq!(found("  ").len(), 40);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -883,7 +893,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 38] = [
+        let before: [(&str, &[&str]); 40] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -895,6 +905,14 @@ mod tests {
             (
                 "Library: this project, agent, by day",
                 &["alt+f", "alt+c", "alt+d"],
+            ),
+            (
+                "Picker and library: fork a claude session into a tab",
+                &["alt+shift+b"],
+            ),
+            (
+                "Picker and library: copy the session id, its file's path",
+                &["alt+shift+c", "alt+shift+p"],
             ),
             ("Who wrote a line, and ask that agent why", &["alt+shift+y"]),
             ("Go to a tab or folder by name", &["ctrl+shift+k"]),

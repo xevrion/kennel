@@ -148,6 +148,18 @@ impl ConfirmDialog {
                 no: "Cancel",
                 yes: "Open anyway",
             },
+            // Saying yes risks nothing: the original is only read.
+            Confirm::ForkLive(session) => Wording {
+                title: format!("Fork “{}”?", fit(&session.title, 30)),
+                body: format!(
+                    "This session was active in the last {} minutes, probably in another \
+                     terminal. The fork starts from what it has written so far, which may \
+                     stop in the middle of a turn. The original stays as it is.",
+                    LIVE.as_secs() / 60
+                ),
+                no: "Cancel",
+                yes: "Fork anyway",
+            },
             Confirm::RemoveWorktree { top, .. } => Wording {
                 title: format!("Remove worktree “{}”?", fit(&folder_name(top), 30)),
                 body: format!(

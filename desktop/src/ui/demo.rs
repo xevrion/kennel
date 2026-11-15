@@ -188,6 +188,7 @@ impl Workspace {
             // compositor cannot click.
             "close-window" => window.dispatch_action(Box::new(crate::actions::CloseWindow), cx),
             "live" => self.confirm(Confirm::OpenLive(fake_session()), window, cx),
+            "fork-live" => self.confirm(Confirm::ForkLive(fake_session()), window, cx),
             "rename" => {
                 if let Some(id) = active {
                     self.start_rename(Renaming::Tab(id), window, cx);

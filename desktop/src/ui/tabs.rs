@@ -4,6 +4,8 @@ use std::time::Instant;
 use futures_lite::StreamExt;
 use gpui_kit::*;
 use kennel::agents::Program;
+use kennel::launch;
+use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::signs::Listen;
@@ -16,7 +18,7 @@ use super::menu::Menu;
 use super::theme;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
-use crate::app::{Confirm, Reopened, Run, Status};
+use crate::app::{Confirm, Reopened, Run, Status, tidy_note};
 use crate::attention::What;
 use crate::doorbell::Open;
 use crate::keys;
@@ -619,6 +621,84 @@ impl Workspace {
             return;
         }
         self.open(&session, window, cx);
+    }
+
+    // Fork, asked for in the picker or the library while it is open: a
+    // session that can't be forked says why and leaves it open, and one
+    // another terminal is probably still writing asks first, as opening it
+    // would. The original's own tab, if it has one, goes on untouched.
+    pub(super) fn ask_fork(
+        &mut self,
+        session: Session,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if session.provider != Provider::Claude || !launch::is_session_id(&session.id) {
+            self.toast("Only claude sessions can be forked".into(), false, cx);
+            return;
+        }
+        if !session.cwd.is_dir() {
+            let folder = tilde(&session.cwd, &self.kennel.home);
+            self.toast(format!("{folder} isn't there any more"), false, cx);
+            return;
+        }
+        if self.kennel.tab_for(&session).is_none() && session.is_live() {
+            self.confirm(Confirm::ForkLive(session), window, cx);
+            return;
+        }
+        self.close_overlay(window, cx);
+        self.fork(&session, window, cx);
+        self.locate_active();
+    }
+
+    // A claude session forked into a new tab: a copy of the conversation so
+    // far that goes its own way. Its id is picked here, so the tab resumes
+    // the fork and never the original (launch::fork), and its note says
+    // where it came from. The new tab goes where opening the session would
+    // put it, so it runs with the same account.
+    pub(super) fn fork(
+        &mut self,
+        session: &Session,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.onboarding_reopened();
+        let first = self.kennel.tabs.is_empty();
+        let wanted = self.new_folder_for_tab();
+        let spec = TabSpec {
+            name: None,
+            cwd: session.cwd.clone(),
+            provider: Provider::Claude,
+            session: Some(launch::fork_id()),
+            folder: self.kennel.folder_for(session, wanted),
+            above: None,
+            agent: None,
+            note: tidy_note(&format!("Forked from {}", self.kennel.label(session))),
+            pinned: false,
+            screen: None,
+            brake: None,
+        };
+        self.report_blur(cx);
+        let index = self.kennel.insert(spec, Some(session.title.clone()));
+        self.kennel.tabs[index].fork = Some(session.id.clone());
+        self.start(index, false, window, cx);
+        self.read_branches(cx);
+        if first && let Some(tab) = self.kennel.tab() {
+            self.fx.locate = Some((tab.id, Instant::now()));
+        }
+    }
+
+    // The session's own id: what `claude --resume` and `codex resume` take.
+    pub(super) fn copy_session_id(&mut self, session: &Session, cx: &mut Context<Workspace>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(session.id.clone()));
+        self.done("Copied session id".into(), cx);
+    }
+
+    pub(super) fn copy_transcript_path(&mut self, session: &Session, cx: &mut Context<Workspace>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(
+            session.path.display().to_string(),
+        ));
+        self.done("Copied transcript path".into(), cx);
     }
 
     fn report_blur(&self, cx: &App) {

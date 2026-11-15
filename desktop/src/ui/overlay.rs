@@ -18,7 +18,7 @@ use super::theme::{self, Tokens};
 use super::timeline;
 use super::who_wrote;
 use super::workspace::{Overlay, Workspace};
-use crate::actions::{CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY, PICK_UP};
+use crate::actions::{CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY, PICK_UP, PICKER};
 
 // Every modal keeps this far from the window's sides, and is never narrower
 // than MIN_WIDTH unless the window is.
@@ -305,6 +305,7 @@ impl Workspace {
             Kind::NewTab => format!("{OVERLAY} {NEW_TAB}"),
             Kind::Inbox => format!("{OVERLAY} {INBOX}"),
             Kind::Library => format!("{OVERLAY} {LIBRARY}"),
+            Kind::Picker => format!("{OVERLAY} {PICKER}"),
             Kind::PickUp => format!("{OVERLAY} {PICK_UP}"),
             _ => OVERLAY.to_string(),
         };

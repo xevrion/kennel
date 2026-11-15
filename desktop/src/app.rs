@@ -165,6 +165,10 @@ pub struct Tab {
     // The row's line for a turn cut off when kennel last stopped, until
     // the agent works again.
     pub cut_off: Option<String>,
+    // A fork's original session: until claude has written the fork's own
+    // transcript, the tab starts as a copy of that one (launch::fork). Only
+    // for this run.
+    pub fork: Option<String>,
     discovery: Option<Discovery>,
     title_due: Option<Instant>,
 }
@@ -186,6 +190,7 @@ impl Tab {
             unpin_before: None,
             asked: None,
             cut_off: None,
+            fork: None,
             discovery: None,
             title_due: None,
         }
@@ -266,6 +271,8 @@ pub enum Confirm {
     CloseTabs(Vec<u64>),
     Quit,
     OpenLive(Session),
+    // Forking a session another terminal is probably still writing.
+    ForkLive(Session),
     // A git worktree's folder, and the clone where git runs to remove it.
     RemoveWorktree { top: PathBuf, main: PathBuf },
     // Every copy kept for undo, from the settings.
@@ -1171,6 +1178,9 @@ impl Kennel {
             return None;
         }
         let vars = folders::env_of(&self.folders, tab.spec.folder.as_deref(), &home);
+        if let Some(launch) = fork_launch(tab, &vars, &home, fresh) {
+            return Some(launch);
+        }
         match launch::for_tab(&tab.spec, &self.agents, &vars, &home, fresh) {
             Ok((launch, session)) => {
                 tab.spec.session = session;
@@ -1388,6 +1398,30 @@ pub fn tidy_note(text: &str) -> Option<String> {
     (!line.is_empty()).then(|| line.to_string())
 }
 
+// A forked claude tab's first start: a copy of the original under the id
+// the tab already has. Once claude has written the fork's own transcript,
+// or the tab starts a new session instead, the tab resumes like any other.
+fn fork_launch(
+    tab: &mut Tab,
+    vars: &[(String, String)],
+    home: &Path,
+    fresh: bool,
+) -> Option<Launch> {
+    let from = tab.fork.clone()?;
+    let claude = tab.spec.provider == Provider::Claude && tab.spec.agent.is_none();
+    let id = tab.spec.session.clone().filter(|_| claude && !fresh);
+    let roots = Roots::new(home, vars).at(&tab.spec.cwd);
+    let launch = id
+        .filter(|id| launch::claude_transcript(&roots, id).is_none())
+        .and_then(|id| launch::fork(&from, &id, &tab.spec.cwd));
+    let Some(mut launch) = launch else {
+        tab.fork = None;
+        return None;
+    };
+    launch.env.extend(vars.iter().cloned());
+    Some(launch)
+}
+
 // The tab order after taking the tab out and putting it in `group`: before
 // `before` if that tab is in the same group, else at the group's end.
 fn placed(
@@ -1536,6 +1570,47 @@ mod tests {
             path: "/".into(),
             headless: false,
         }
+    }
+
+    #[test]
+    fn a_fork_starts_as_a_copy_until_its_own_transcript_is_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let claude = tmp.path().join("claude");
+        let vars = [(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            claude.display().to_string(),
+        )];
+        let from = "0b5c8f9e-1111-4222-8333-444455556666";
+        let id = launch::fork_id();
+        let mut spec = spec("fork");
+        spec.provider = Provider::Claude;
+        spec.session = Some(id.clone());
+        let mut tab = Tab::new(1, spec);
+        tab.fork = Some(from.into());
+        let launch = fork_launch(&mut tab, &vars, tmp.path(), false).unwrap();
+        let args = [
+            "--resume",
+            from,
+            "--fork-session",
+            "--session-id",
+            id.as_str(),
+        ];
+        assert_eq!(launch.args, args);
+        assert!(launch.env.contains(&vars[0]), "in its folder's account");
+        // Woken again before claude wrote anything: a copy again.
+        assert!(fork_launch(&mut tab, &vars, tmp.path(), false).is_some());
+
+        // Once the fork has a transcript of its own, it resumes that.
+        let project = claude.join("projects").join("-home-me-fork");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join(format!("{id}.jsonl")), "{}\n").unwrap();
+        assert!(fork_launch(&mut tab, &vars, tmp.path(), false).is_none());
+        assert_eq!(tab.fork, None);
+
+        // A new session in the tab is not a fork either.
+        tab.fork = Some(from.into());
+        assert!(fork_launch(&mut tab, &vars, tmp.path(), true).is_none());
+        assert_eq!(tab.fork, None);
     }
 
     #[test]

@@ -280,6 +280,25 @@ pub fn start(provider: Provider, cwd: &Path) -> (Launch, Option<String>) {
     }
 }
 
+// The id a fork of a claude session will have, picked before it starts so
+// its tab knows the session it runs from the start (see `fork`).
+pub fn fork_id() -> String {
+    Uuid::new_v4().to_string()
+}
+
+// A new claude session that starts as a copy of `from`'s conversation,
+// under the id `id`. The original is only read, never written. claude takes
+// --session-id together with --resume only when --fork-session is there too,
+// which is the one way to name the copy up front; without it the tab would
+// not know which session to resume after a restart.
+pub fn fork(from: &str, id: &str, cwd: &Path) -> Option<Launch> {
+    if !is_session_id(from) || !is_session_id(id) {
+        return None;
+    }
+    let args = ["--resume", from, "--fork-session", "--session-id", id];
+    Some(launch("claude", &args, cwd))
+}
+
 pub fn resume(
     provider: Provider,
     cwd: &Path,
@@ -865,6 +884,22 @@ mod tests {
         let id = id.unwrap();
         assert!(Uuid::parse_str(&id).is_ok());
         assert_eq!(launch.args, ["--session-id", id.as_str()]);
+    }
+
+    #[test]
+    fn a_fork_resumes_the_original_under_a_new_id_it_names() {
+        let id = fork_id();
+        assert!(Uuid::parse_str(&id).is_ok() && id != A);
+        let launch = fork(A, &id, Path::new("/w")).unwrap();
+        assert_eq!(launch.program, "claude");
+        assert_eq!(
+            launch.args,
+            ["--resume", A, "--fork-session", "--session-id", id.as_str()]
+        );
+        assert_eq!(launch.cwd, Path::new("/w"));
+        // Nothing that could pass for an option or a path goes on the line.
+        assert!(fork("--help", &id, Path::new("/w")).is_none());
+        assert!(fork(A, "../x", Path::new("/w")).is_none());
     }
 
     #[test]

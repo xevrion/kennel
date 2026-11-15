@@ -555,16 +555,20 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       you had 4 sessions going" with one key to wake them all.
 - [ ] **One history for every agent**: opencode, gemini and other CLIs that
       keep sessions on disk join the same library and search.
-- [ ] **Preview in the session picker** (M): See a session's first prompt and
-      last few turns before you open it.
+- [x] **Preview in the session picker** (M): See a session's first prompt and
+      last few turns before you open it. Left: a look on the real screen at
+      the picker's new height in a short window.
 - [ ] **Picker filters and sort** (M): Cut hundreds of sessions down to this
       folder, one agent or one account with a single key.
 - [ ] **Search live tabs and old sessions together** (M): One query finds text
       in what your tabs printed and in every past session.
-- [ ] **Copy session id and transcript path** (S): Hand a session to a bug
+- [x] **Copy session id and transcript path** (S): Hand a session to a bug
       report or another terminal without hunting for its file.
-- [ ] **Fork a session into a new tab** (M): Try a second approach from the
-      same point without losing the first.
+- [x] **Fork a session into a new tab** (M): Try a second approach from the
+      same point without losing the first. Claude only. Left: a try with a
+      real claude on the owner's screen (the fork resumes under kennel's id
+      after a restart, and its title catches up). Codex sessions are not
+      forked yet.
 - [ ] **Exact resume for more agents** (L): opencode, gemini and others wake
       into their own session, not just the latest one in the folder.
 - [ ] **Continue in another agent or account** (M): Move a task from claude to
