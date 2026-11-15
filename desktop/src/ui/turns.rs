@@ -247,20 +247,27 @@ impl Workspace {
     // continue once its agent says it is free. A tab you took over since,
     // one at work again, or one that comes back waiting on you, gets none.
     // Nor does one its brake holds: waking it would let the brake go
-    // (tabs.rs), so it is left as it is and the toast says so.
+    // (tabs.rs), so it is left as it is and the toast says so. A tab with
+    // a brake kennel can't check yet, as right after a start, is left
+    // alone too, rather than spend past its brake until the shares are
+    // read.
     pub(super) fn continue_cut_off(
         &mut self,
         ids: Vec<u64>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let mut held = Vec::new();
+        let (mut held, mut unread) = (Vec::new(), Vec::new());
         for id in ids {
             let Some(tab) = self.kennel.by_id(id).filter(|t| t.cut_off.is_some()) else {
                 continue;
             };
             if self.brake_holds(id) {
                 held.push(tab.name());
+                continue;
+            }
+            if self.brake_unread(id) {
+                unread.push(tab.name());
                 continue;
             }
             let running = tab.running();
@@ -281,6 +288,9 @@ impl Workspace {
         }
         if !held.is_empty() {
             self.toast(turns::braked(&held), false, cx);
+        }
+        if !unread.is_empty() {
+            self.toast(turns::unread(&unread), false, cx);
         }
     }
 
@@ -317,10 +327,13 @@ impl Workspace {
     }
 
     // Carries out what turns::Continuing decided. A brake that took hold
-    // while the tab came up keeps continue out, typed or sent.
+    // while the tab came up, or one kennel still can't check, keeps
+    // continue out, typed or sent.
     fn continue_step(&mut self, id: u64, step: Step, cx: &mut Context<Workspace>) {
         match step {
-            Step::Send | Step::Type if self.brake_holds(id) => self.continue_braked(id, cx),
+            Step::Send | Step::Type if self.brake_holds(id) || self.brake_unread(id) => {
+                self.continue_braked(id, cx)
+            }
             Step::Send => self.send_continue(id, cx),
             Step::Type => self.type_continue(id, cx),
             Step::Settle => {
@@ -354,7 +367,12 @@ impl Workspace {
     fn continue_braked(&mut self, id: u64, cx: &mut Context<Workspace>) {
         self.continue_stopped(id);
         if let Some(name) = self.kennel.by_id(id).map(|t| t.name()) {
-            self.toast(turns::braked(&[name]), false, cx);
+            let text = if self.brake_holds(id) {
+                turns::braked(&[name])
+            } else {
+                turns::unread(&[name])
+            };
+            self.toast(text, false, cx);
         }
     }
 
@@ -367,9 +385,16 @@ impl Workspace {
         }
     }
 
-    // You typed into the tab, or it slept, exited or closed: no continue.
+    // It slept, exited or closed: no continue now.
     pub(super) fn continue_stopped(&mut self, id: u64) {
         self.turns.continuing.stop(id);
+        self.turns.settling.remove(&id);
+    }
+
+    // You typed into the tab, whether or not it was being continued: it
+    // is yours, and "Continue them" leaves it alone from now on.
+    pub(super) fn continue_typed(&mut self, id: u64) {
+        self.turns.continuing.typed(id);
         self.turns.settling.remove(&id);
     }
 

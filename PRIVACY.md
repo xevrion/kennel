@@ -56,8 +56,9 @@ Everything kennel stores is in one folder on your machine:
   doesn't track, such as a `.env`.
 - `mid-turn.json`: the program and session id of each claude tab whose agent is working or
   waiting on you right now, and whether it waits, so that after a crash, a power cut or a
-  quit the next start can offer to continue the turns that were cut off. It is rewritten whenever that changes, gone when no
-  agent is mid-turn, and read and removed at the next start. Nothing else is in it.
+  quit the next start can offer to continue the turns that were cut off. It is rewritten
+  whenever that changes, gone when no agent is mid-turn, and read and removed at the next
+  start. Nothing else is in it.
 - A lock file and a socket (a named pipe on Windows) so a second kennel finds the first.
 
 Delete the folder and kennel starts fresh. Closing a tab never deletes a transcript: those
@@ -85,8 +86,8 @@ belong to Claude and Codex.
   pattern, so other private arguments show as written), to show on its row, in the inbox
   and in the notification (which your system may show on the lock screen and keep in its
   notification history, like any notification; turn them off in settings); and as kennel
-  starts, for whether each turn `mid-turn.json` names was really cut off. What it finds is kept in memory only, until the tab stops waiting or
-  works again.
+  starts, for whether each turn `mid-turn.json` names was really cut off. What it finds is
+  kept in memory only, until the tab stops waiting or works again.
 - **The token counts in your transcripts**, for each tab's share of your plan's 5-hour and
   weekly windows and for the brakes: the usage numbers on every Claude assistant message and
   every Codex token count (with the rate limit percentages Codex writes next to them), from

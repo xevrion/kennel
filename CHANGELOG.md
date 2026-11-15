@@ -43,7 +43,8 @@ The first release. Everything below is new.
   cargo test", or "Cut off while asking to run git push" for one that was waiting on you),
   the inbox lists it, and a toast that stays until you take it or close it offers "Continue
   them", which wakes those tabs and types continue into each once it is free. A tab that
-  comes back waiting on you or working, one its brake holds (the toast says so), a turn that
+  comes back waiting on you or working, one you have typed into, one its brake holds or one
+  with a brake kennel hasn't read a recent share for yet (a toast says which), a turn that
   had ended, and codex tabs are left alone.
 - The quick switcher (`ctrl+shift+k`) lists your awake tabs first, wherever they are in the
   sidebar (waiting on you, then working), and opens on the tab you were on before, so

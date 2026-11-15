@@ -358,6 +358,19 @@ impl Workspace {
         self.watch.brakes.release(why);
     }
 
+    // Whether the tab has a brake that kennel can't check yet: no trip,
+    // and no recent share to check it against. Right after a start that is
+    // most tabs, since shares are read only while an agent works.
+    pub(super) fn brake_unread(&self, id: u64) -> bool {
+        let Some(tab) = self.kennel.by_id(id) else {
+            return false;
+        };
+        let share = self.watch.shares.get(&id).filter(|s| s.fresh);
+        self.brake_of(tab).is_some()
+            && self.watch.brakes.get(id).is_none()
+            && share.and_then(|s| s.five).is_none()
+    }
+
     // An esc from the brake is on its way through: the turn it ends is the
     // brake's doing, not news of its own.
     pub(super) fn braking(&self, id: u64) -> bool {

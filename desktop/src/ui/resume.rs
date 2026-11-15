@@ -74,7 +74,7 @@ impl Workspace {
     // key, as up recalls an old prompt. Returns whether a stop was cleared.
     pub(super) fn resume_typed(&mut self, id: u64, cx: &mut Context<Workspace>) -> bool {
         // A cut-off tab you type into is yours too (turns.rs).
-        self.continue_stopped(id);
+        self.continue_typed(id);
         let had = self.resume.stalls.clear(id);
         if had {
             self.schedule_resume(cx);

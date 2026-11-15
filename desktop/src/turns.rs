@@ -136,6 +136,22 @@ pub fn braked(names: &[String]) -> String {
     }
 }
 
+// The toast when "Continue them" leaves tabs alone because kennel can't
+// tell yet whether their brake holds (ui/brake.rs's brake_unread).
+pub fn unread(names: &[String]) -> String {
+    const WHY: &str = "until it has read the 5-hour window";
+    match names {
+        [one] => format!(
+            "{} not continued. kennel can't check its brake {WHY}",
+            fit(one, NAME_CHARS)
+        ),
+        many => format!(
+            "{} tabs not continued. kennel can't check their brakes {WHY}",
+            many.len()
+        ),
+    }
+}
+
 // A file the agent works on, from the tab's folder when it is in it;
 // everything else as it was given.
 fn shown(call: &Call, cwd: &Path, home: &Path) -> String {
@@ -265,6 +281,9 @@ pub enum Step {
 #[derive(Default)]
 pub struct Continuing {
     tabs: HashSet<u64>,
+    // Tabs you have typed into since kennel started. Each is yours: a
+    // continue typed after your draft would send both as one message.
+    yours: HashSet<u64>,
 }
 
 impl Continuing {
@@ -277,6 +296,9 @@ impl Continuing {
         activity: Activity,
         reported: bool,
     ) -> Step {
+        if self.yours.contains(&id) {
+            return Step::Nothing;
+        }
         match on_asked(running, started, activity, reported) {
             Next::Send => Step::Send,
             Next::Wait => {
@@ -331,9 +353,16 @@ impl Continuing {
         }
     }
 
-    // You typed into the tab, or it slept, exited or closed.
+    // It slept, exited or closed: a later "Continue them" may wake it.
     pub fn stop(&mut self, id: u64) {
         self.tabs.remove(&id);
+    }
+
+    // You typed into the tab, before "Continue them" or after: it gets no
+    // continue from kennel from now on.
+    pub fn typed(&mut self, id: u64) {
+        self.tabs.remove(&id);
+        self.yours.insert(id);
     }
 }
 
@@ -473,6 +502,14 @@ mod tests {
         assert_eq!(
             braked(&["api".into(), "web".into()]),
             "2 tabs not continued. Their brakes hold them"
+        );
+        assert_eq!(
+            unread(&["api".into()]),
+            "api not continued. kennel can't check its brake until it has read the 5-hour window"
+        );
+        assert_eq!(
+            unread(&["api".into(), "web".into()]),
+            "2 tabs not continued. kennel can't check their brakes until it has read the 5-hour window"
         );
     }
 
@@ -722,6 +759,28 @@ mod tests {
         // Still starting: its first output starts the settle.
         assert_eq!(c.ask(3, true, false, Activity::Idle, false), Step::Nothing);
         assert_eq!(c.started(3), Step::Settle);
+    }
+
+    #[test]
+    fn a_tab_you_typed_into_gets_no_continue_before_or_after_the_click() {
+        let mut c = Continuing::default();
+        // Awake, free and reported, with your draft in its prompt.
+        c.typed(1);
+        assert_eq!(c.ask(1, true, true, Activity::Idle, true), Step::Nothing);
+        // Not reported yet: no settle either.
+        assert_eq!(c.ask(1, true, true, Activity::Idle, false), Step::Nothing);
+        assert_eq!(c.settled(1, Activity::Idle, false), Step::Nothing);
+        // Asleep: it isn't woken for it.
+        assert_eq!(c.ask(1, false, false, Activity::Idle, false), Step::Nothing);
+        // Typed into while it settled after the click.
+        assert_eq!(c.ask(2, true, true, Activity::Idle, false), Step::Settle);
+        c.typed(2);
+        assert_eq!(c.settled(2, Activity::Idle, false), Step::Nothing);
+        assert_eq!(c.report(2, Activity::Idle), Step::Nothing);
+        // Slept or exited is not yours: a later click wakes it.
+        assert_eq!(c.ask(3, true, false, Activity::Idle, false), Step::Nothing);
+        c.stop(3);
+        assert_eq!(c.ask(3, false, false, Activity::Idle, false), Step::Wake);
     }
 
     #[test]

@@ -556,7 +556,9 @@ Small things that make a new user's first day better.
       run" for one that was waiting, never "running"), and one toast that
       stays until taken or closed (no timer or newer toast sends it away)
       wakes them and types continue once each is free, never into a tab that
-      comes back waiting on you or one its brake holds. Tested with
+      comes back waiting on you, one you have typed into since kennel
+      started, one its brake holds, or one with a brake kennel has no recent
+      share to check against. Tested with
       transcripts cut after every record, and the note, the quit, the toast
       stack and the continue steps without a window. Left, all with a real
       claude: whether
@@ -567,7 +569,10 @@ Small things that make a new user's first day better.
       continue does after a turn that was waiting on a permission, a real
       crash and a real power cut, a startup menu that could catch the typed
       word; the row and the toast on a real screen; Linux and Windows; and
-      codex.
+      codex. Also left: a tab with a brake is almost never continued right
+      after a start, since shares are read only for running tabs; reading
+      the shares of the cut-off tabs before deciding would let those with
+      room left go on.
 - [x] **Usage always in view, with alerts** (landed 2026-10-20): a quiet
       meter at the foot of the sidebar for the open tab's account ("5h 42%",
       "Week 91%", thin bars, reset time on hover), porchlight at 80%, flare
