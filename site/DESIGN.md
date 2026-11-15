@@ -387,8 +387,8 @@ marked "may improve"; keep it true.
 
 - **Heading**: `Pull the plug. / Keep every session.` Lede: "Quit, reboot
   or kill -9 it. Every tab comes back, and Claude and Codex resume their
-  exact session. A turn that was running stops; ask again in the same
-  session."
+  exact session. A claude turn that was cut off says so, and kennel
+  offers to continue it."
 - **Drawing** (rebuild of `plug-demo.tsx`): a compact `AppWindow`
   (sidebar of 6 tabs + footer "3 awake · ... MB") with its power cord
   hanging from the window's bottom edge to a plug in a wall socket under
