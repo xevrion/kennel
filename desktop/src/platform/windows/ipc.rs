@@ -628,6 +628,20 @@ pub fn close(address: &Path) {
     });
 }
 
+// The caller isn't looked up, because the pipe already keeps everyone else
+// from asking anything. The ACL kennel makes it with (Security) lets in
+// only this user and SYSTEM; nobody else can open it, even to read. Should
+// Windows not name the user, the pipe gets the default ACL, which lets
+// everyone else open it to read but not to write. Such a caller can't send
+// a request line, so the doorbell hears an empty one after its WAIT and
+// says only `no` and that it doesn't know the request: no quit, no tab and
+// no usage report reaches the window side. The others who can write under
+// the default ACL, besides its maker, are SYSTEM and administrators, who
+// can already read and change everything this user has.
+pub fn same_user(_: &Stream) -> bool {
+    true
+}
+
 pub fn connect(address: &Path) -> Option<Stream> {
     let name = wide(address);
     for _ in 0..2 {

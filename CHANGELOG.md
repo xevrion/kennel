@@ -229,6 +229,10 @@ The first release. Everything below is new.
 - On Linux and macOS only you can open kennel's state folder and read its files, the
   variables your folders give their tabs included, and a folder an older kennel left
   readable is closed when kennel starts.
+- On Linux and macOS a running kennel answers `kennel-desktop open`, `quit` and the status
+  line's usage reports only from your own user, asked of the socket itself, so someone
+  else on the machine can't quit your tabs even where the umask leaves the socket open
+  to a group.
 - A file a link names opens in a terminal editor with its name handed to the editor as it
   is, never typed into a shell, so a name made to look like a command can't run one. On
   Windows, where it is typed, and for files dropped on a tab, the name is quoted the way

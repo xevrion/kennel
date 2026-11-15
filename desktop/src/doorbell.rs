@@ -50,6 +50,10 @@ const REFUSED: &[u8] = b"no ";
 // Why a request this kennel cannot parse is refused. Every kennel-desktop
 // since the doorbell says it, so a caller can tell an older one apart.
 pub const UNKNOWN: &str = "kennel does not know that request";
+// Said to a caller running as another user, whose request is never read: a
+// socket the umask left open to a group must not let its members quit
+// every tab, open tabs or send usage reports (ipc::same_user).
+const NOT_YOURS: &str = "kennel answers only its own user";
 // A running kennel answers at once; one that does not is hung, and the second
 // instance says kennel is already running instead.
 const WAIT: Duration = Duration::from_secs(2);
@@ -248,8 +252,12 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
             let Ok(mut stream) = stream else {
                 continue;
             };
-            // Checked here too: anything can write to the socket, and only
-            // this side knows the answer in time to say it.
+            if !ipc::same_user(&stream) {
+                let _ = stream.write_all(&[REFUSED, NOT_YOURS.as_bytes(), b"\n"].concat());
+                continue;
+            }
+            // Checked here too: anything this user runs can write to the
+            // socket, and only this side knows the answer in time to say it.
             let heard = parse(&read_line(&stream))
                 .and_then(|r| r.ok_or_else(|| UNKNOWN.into()))
                 .and_then(|r| match &r {
@@ -499,6 +507,20 @@ mod tests {
         assert_eq!(bell.rings.try_recv(), Ok(Ring::Focus));
         drop(bell);
         assert!(!socket(tmp.path()).exists());
+    }
+
+    // Another user can't be had in a test: the caller here is this one, who
+    // is answered, and the check is asked of the socket, not of anything
+    // the caller sends.
+    #[test]
+    fn kennel_answers_its_own_user() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        let stream = ipc::connect(&socket(tmp.path())).unwrap();
+        assert!(ipc::same_user(&stream));
+        drop(stream);
+        assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Done);
+        assert_eq!(bell.rings.try_recv(), Ok(Ring::Focus));
     }
 
     #[test]

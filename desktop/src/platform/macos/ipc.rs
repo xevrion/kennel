@@ -1,14 +1,24 @@
 //! The doorbell is a unix socket, `desktop.sock` in the state folder, as on
 //! Linux. macOS limits a socket's path to 104 bytes; the default state folder
 //! fits, and a long KENNEL_STATE_DIR moves the socket to the user's
-//! temporary folder.
+//! temporary folder. Who rang is asked of the socket itself (getpeereid).
 
 use std::env;
 use std::ffi::OsString;
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 pub use crate::platform::unix::{Stream, close, connect, listen, path_bytes, path_from_bytes};
+
+pub fn same_user(stream: &Stream) -> bool {
+    let (mut uid, mut gid) = (0, 0);
+    // SAFETY: the fd is the stream's own and open while it lives, and
+    // getpeereid only writes the two ids it is given.
+    let asked = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
+    // SAFETY: getuid only reads the process's own user id.
+    asked == 0 && uid == unsafe { libc::getuid() }
+}
 
 pub fn address(dir: &Path) -> PathBuf {
     let tmp = user_temp_dir().or_else(|| env::var_os("TMPDIR").map(PathBuf::from));

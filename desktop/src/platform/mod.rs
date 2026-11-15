@@ -12,7 +12,7 @@
 //!
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|
-//! | ipc: the doorbell a second launch rings | a unix socket in the state folder | the same, in $TMPDIR when the folder's path is too long for one | a named pipe for this user and state folder, closed to other machines and users |
+//! | ipc: the doorbell a second launch rings | a unix socket in the state folder, answering only its user (`SO_PEERCRED`) | the same, in $TMPDIR when the folder's path is too long for one (`getpeereid`) | a named pipe for this user and state folder, closed to other machines and users |
 //! | process: groups, stopping them, the status line command, a process's folder, a tab's tree | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup | the same, dying with the parent through a watcher, libproc, the hangup | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it |
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use, whether it is busy, kennel's own CPU time | `/proc`, PSS, `getrusage` | libproc, the physical footprint, `getrusage` | the tab's job object and Toolhelp, the private working set, `GetProcessTimes` |
@@ -80,6 +80,9 @@ compile_error!(
 //   `io::Result<Stream>` per caller. `close(address)` clears it again on the
 //   way out.
 // - `connect(address)`: None when nobody listens.
+// - `same_user(stream)`: whether the caller runs as the user kennel runs
+//   as. kennel hears nobody else, before reading a word: a request can
+//   quit every tab, open tabs or say what a tab's usage is.
 // - `path_bytes` and `path_from_bytes`: how a folder's path crosses the wire.
 // - Ringing hands the running kennel the right to bring its window to the
 //   front, where the system asks for that (Windows).
