@@ -1240,12 +1240,35 @@ mod tests {
         let api = home.folder("api");
         let file = api.join("lib.rs");
         home.wrote(&api, "aaaa-0001", "first", &file, "fn a() {}\n");
+        // The server driven by hand, so this test decides when each read
+        // lands. Fresh, so a lookup starts no read of its own.
+        let (tx, _rx) = mpsc::channel();
+        let mut server = Server::new(Vec::new(), home.setup(Arc::default(), quiet), tx);
+        server.refresh = true;
+        let key = project_of(&file);
+        let project = Project {
+            read_at: Some(Instant::now()),
+            ..Project::default()
+        };
+        server.projects.insert(key.clone(), project);
         let roots = vec![Roots::home(home.dir.path())];
-        let read = || Index::build(&roots, &api, &Cache::default()).fingerprint();
-        let first = read();
-        assert_eq!(read(), first);
+        let read = |key: &Path| Some(Index::build(&roots, key, &Cache::default()));
+        let uri = uri(&file);
+        server.built(key.clone(), read(&key));
+        let first = server.lookup(&uri).unwrap().origins;
+        // The read every FRESH, which finds the same sessions.
+        server.built(key.clone(), read(&key));
+        let again = server.lookup(&uri).unwrap().origins;
+        assert!(Arc::ptr_eq(&again, &first), "the file was worked out again");
+        assert!(server.out.is_empty(), "the editor was asked to refresh");
+        // A read that finds a new edit works the file out again and asks
+        // the editor for its code lenses again.
         home.wrote(&api, "aaaa-0001", "add b", &file, "fn a() {}\nfn b() {}\n");
-        assert_ne!(read(), first);
+        server.built(key.clone(), read(&key));
+        let sent = String::from_utf8(server.out.clone()).unwrap();
+        assert!(sent.contains("workspace/codeLens/refresh"), "{sent}");
+        let after = server.lookup(&uri).unwrap().origins;
+        assert!(!Arc::ptr_eq(&after, &first));
     }
 
     // The hover on `line` once it says `want`, or the last one.
