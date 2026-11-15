@@ -41,7 +41,8 @@ use crate::usage::{self, Report};
 // `kennel-desktop tabs` and `waiting` send `tabs`, answered at once from
 // the Board (api.rs) with `ok<TAB>JSON`, every tab on one line.
 // `kennel-desktop events` sends `events`, answered `ok`, then one line of
-// JSON per change until either side goes. Neither reaches the window side.
+// JSON per change until either side goes, and one empty line if the caller
+// closes only its sending side. Neither reaches the window side.
 //
 // Whoever rings, kennel first checks they are its own user
 // (ipc::same_user), and answers anyone else `no` and nothing more. Each
@@ -387,11 +388,12 @@ fn answer_tabs(stream: Stream, board: &Board) {
     let _ = stream.write_all(&line);
 }
 
-// Each change as it comes, on a thread of its own that waits on the next
-// one, so nothing runs while nothing changes. A second thread waits on the
-// caller, who sends nothing more, so it learns at once when they go and
-// frees their place (Board::forget), changes or not. Whichever ends first
-// ends the other: the board's end of `heard` goes, or the stream is shut.
+// The yes and every tab, then each change as it comes, on a thread of its
+// own that waits on the next one, so nothing runs while nothing changes. A
+// second thread waits on the caller, who sends nothing more, so it learns
+// at once when they go and frees their place (Board::forget), changes or
+// not. Whichever ends first ends the other: the board's end of `heard`
+// goes, or the stream is shut.
 fn send_events(mut stream: Stream, board: &Board) {
     let Some(listening) = board.listen(usage::now()) else {
         let why = match board.tabs() {
@@ -402,23 +404,34 @@ fn send_events(mut stream: Stream, board: &Board) {
         return;
     };
     let api::Listening { id, first, heard } = listening;
+    let _ = stream.set_write_timeout(Some(EVENT_WAIT));
+    if stream.write_all(ANSWER).is_err() || stream.write_all(first.as_bytes()).is_err() {
+        board.forget(id);
+        return;
+    }
     let stream = Arc::new(stream);
-    let watched = stream.clone();
+    // One line at a time from either thread.
+    let writing = Arc::new(Mutex::new(()));
+    let (watched, probing) = (stream.clone(), writing.clone());
     let board = board.clone();
     thread::spawn(move || {
         let _ = watched.set_read_timeout(None);
         let mut buf = [0; 64];
         while matches!((&*watched).read(&mut buf), Ok(n) if n > 0) {}
-        board.forget(id);
+        // The end of what they send is also where a caller that only closed
+        // its sending side (`nc -N`) stops, still reading. An empty line
+        // tells the two apart: it reaches only a caller who is still there.
+        let _held = probing.lock();
+        if (&*watched).write_all(b"\n").is_err() {
+            board.forget(id);
+        }
     });
     thread::spawn(move || {
         let mut out = &*stream;
-        let _ = out.set_write_timeout(Some(EVENT_WAIT));
-        let _ = out.write_all(ANSWER).is_ok()
-            && out.write_all(first.as_bytes()).is_ok()
-            && heard
-                .iter()
-                .all(|line| out.write_all(line.as_bytes()).is_ok());
+        let _ = heard.iter().all(|line| {
+            let _held = writing.lock();
+            out.write_all(line.as_bytes()).is_ok()
+        });
         // A caller let go for being too slow is still connected; this ends
         // the stream for them and wakes the thread waiting on them.
         let _ = stream.shutdown(Shutdown::Both);
@@ -1022,6 +1035,30 @@ mod tests {
         assert_eq!(tabs(tmp.path()), Ok(all));
         assert!(asked.elapsed() < WAIT / 2, "waited on the slow caller");
         drop(slow);
+    }
+
+    // As `nc -N` or a script calling shutdown(SHUT_WR) does. On Windows a
+    // pipe can't be closed one way, and nothing happens to it.
+    #[test]
+    fn an_events_caller_done_sending_still_hears_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        bell.board
+            .publish(vec![shown(1, "api", api::State::Working)], 0);
+        let mut caller = ipc::connect(&socket(tmp.path())).unwrap();
+        caller.write_all(EVENTS).unwrap();
+        caller.shutdown(Shutdown::Write).unwrap();
+        let _ = caller.set_read_timeout(Some(WAIT));
+        let mut lines = BufReader::new(caller).lines();
+        assert_eq!(lines.next().unwrap().unwrap(), "ok");
+        assert!(lines.next().unwrap().unwrap().contains("\"tabs\""));
+        thread::sleep(Duration::from_millis(100));
+        bell.board
+            .publish(vec![shown(1, "api", api::State::Waiting)], 5);
+        let next = lines.find(|line| !matches!(line, Ok(line) if line.is_empty()));
+        let next = next.and_then(Result::ok).unwrap_or_default();
+        assert!(next.contains("\"changed\""), "heard {next:?}");
+        assert_eq!(bell.board.listeners(), 1);
     }
 
     #[test]
