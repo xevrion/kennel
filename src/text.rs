@@ -190,8 +190,9 @@ pub fn mask_secrets(text: &str) -> String {
 // whitespace and its lines, and a long mixed-case word stays, since in a
 // command that is far more often a path (`rm -rf src/ThemeGallery2...`)
 // than a key, and hiding what a command removed would be worse. For the
-// same reason a path stays even after `Bearer` or a secret's name
-// (`rm -rf --auth-dir=build/out`).
+// same reason a word that plainly is a path stays even after `Bearer` or a
+// secret's name (`TOKEN=~/.config/t`), but a secret with a slash in it
+// does not (see looks_like_path).
 pub fn mask_command(text: &str) -> String {
     let mut masker = Masker::new(false);
     let mut out = String::with_capacity(text.len());
@@ -230,6 +231,7 @@ struct Masker {
     in_key: bool,
     in_end: bool,
     after_key_name: bool,
+    after_bearer: bool,
 }
 
 impl Masker {
@@ -240,6 +242,7 @@ impl Masker {
             in_key: false,
             in_end: false,
             after_key_name: false,
+            after_bearer: false,
         }
     }
 
@@ -263,33 +266,38 @@ impl Masker {
             return None;
         }
         if word.starts_with("-----BEGIN") {
-            // Without an END line after it, the rest of the text would go
-            // with it, so then only this word is masked.
-            self.in_key = after.contains("-----END");
+            // Without the rest of a key and its END line after it, the rest
+            // of the text would go with it, so then only this word is masked.
+            self.in_key = key_follows(after);
             return Some(MASK.into());
         }
         let core = word.trim_matches(|c: char| "\"'`()[]{}<>,;".contains(c));
         // The token comes after it.
         if core.eq_ignore_ascii_case("bearer") {
             self.after_key_name = true;
+            self.after_bearer = true;
             return Some(word.to_string());
         }
-        let path = |w: &str| self.keep_paths && looks_like_path(w);
+        // A secret's name with a slash in it is a sed pattern or a path
+        // (`s/token: old/`), not a name.
+        let path_key = |w: &str| self.keep_paths && w.contains(['/', '\\']);
+        let path = |w: &str, loose| self.keep_paths && looks_like_path(w, loose);
         let masked = if self.after_key_name && !core.is_empty() {
-            (!path(core)).then(|| MASK.to_string())
+            (!path(core, self.after_bearer)).then(|| MASK.to_string())
         } else if let Some((key, value)) = core
             .split_once(['=', ':'])
             .filter(|(_, v)| !v.starts_with("//"))
         {
-            (names_a_secret(key) && !value.is_empty() && !path(key) && !path(value))
+            (names_a_secret(key) && !value.is_empty() && !path_key(key) && !path(value, false))
                 .then(|| format!("{key}{}{MASK}", &core[key.len()..key.len() + 1]))
         } else {
             looks_like_secret(core, self.tokenish).then(|| MASK.to_string())
         };
+        self.after_bearer = false;
         self.after_key_name = masked.is_none()
             && word.ends_with([':', '='])
             && names_a_secret(word.trim_end_matches([':', '=']))
-            && !path(core.trim_end_matches([':', '=']));
+            && !path_key(core.trim_end_matches([':', '=']));
         Some(match masked {
             Some(masked) => word.replace(core, &masked),
             None => word.to_string(),
@@ -324,6 +332,21 @@ pub fn visible(text: &str) -> Cow<'_, str> {
 fn names_a_secret(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
     let author = key.ends_with("author") || key.ends_with("authors");
+    // What names where a secret is (`TOKEN_FILE`, `--auth-dir`), and the
+    // keys of a table, are not secrets themselves.
+    let not_secret = [
+        "file",
+        "dir",
+        "path",
+        "folder",
+        "primary_key",
+        "foreign_key",
+        "sort_key",
+        "partition_key",
+        "unique_key",
+    ]
+    .iter()
+    .any(|end| key.ends_with(end));
     [
         "pass",
         "secret",
@@ -339,12 +362,49 @@ fn names_a_secret(key: &str) -> bool {
     .iter()
     .any(|k| key.contains(k))
         && !author
+        && !not_secret
 }
 
-// A word in a command that is more likely a path than a secret: it has a
-// slash in it, or starts like a relative or home path.
-fn looks_like_path(word: &str) -> bool {
-    word.contains(['/', '\\']) || word.starts_with(['.', '~'])
+// A word in a command, after a secret's name or `Bearer`, that is more
+// likely a path than a secret. A known key shape never is, and nor is a
+// long word that mixes cases and digits (a base64 secret has slashes). A
+// word that starts like a relative or home path is one: `~` and `.` are
+// not base64. One that only starts with `/` is one when it isn't
+// tokenish. `loose`, after `Bearer`, also takes any word with a slash that
+// has nothing but the letters of a path in it (`grep Bearer src/`), while
+// the value of a secret's name has to start like a path, since
+// `--password=hunter2/x` is not one.
+fn looks_like_path(word: &str, loose: bool) -> bool {
+    if looks_like_secret(word, false) {
+        return false;
+    }
+    let tokenish = looks_like_secret(word, true);
+    if ["./", "../", "~/", ".\\", "..\\", "~\\"]
+        .iter()
+        .any(|p| word.starts_with(p))
+    {
+        return true;
+    }
+    if word.starts_with('/') {
+        return !tokenish;
+    }
+    loose
+        && !tokenish
+        && word.contains(['/', '\\'])
+        && word
+            .chars()
+            .all(|c| c.is_alphanumeric() || "._-/\\~".contains(c))
+}
+
+// Whether what follows a `-----BEGIN` word is the rest of a pasted key: the
+// letters a key's lines and headers are made of, up to an END line. A
+// `-----END` after a `;`, a `|` or a quote is another word in the command.
+fn key_follows(after: &str) -> bool {
+    after.find("-----END").is_some_and(|end| {
+        after[..end]
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c.is_whitespace() || "+/=-:,\\".contains(c))
+    })
 }
 
 // Known key shapes by their prefix, and long strings that mix upper and
@@ -671,6 +731,60 @@ mod tests {
         assert_eq!(
             mask_command("curl -H 'Bearer abc'"),
             "curl -H 'Bearer [secret]'"
+        );
+        // Names that only say where a secret is, or name a table's key.
+        for kept in [
+            "PASSWORD_FILE=secrets/db.txt make",
+            "git commit -m 'set primary_key=id'",
+            "SORT_KEY=name PARTITION_KEY=day run",
+        ] {
+            assert_eq!(mask_command(kept), kept);
+        }
+    }
+
+    #[test]
+    fn a_secret_with_a_slash_in_it_is_not_taken_for_a_path() {
+        for (command, masked) in [
+            (
+                "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY aws s3 ls",
+                "AWS_SECRET_ACCESS_KEY=[secret] aws s3 ls",
+            ),
+            (
+                "curl -H 'Authorization: Bearer abc/def+ghi==' x",
+                "curl -H 'Authorization: Bearer [secret]' x",
+            ),
+            (
+                "mysql -u root --password=hunter2/x",
+                "mysql -u root --password=[secret]",
+            ),
+            ("DB_PASSWORD=p@ss/word run", "DB_PASSWORD=[secret] run"),
+            ("PASSWORD=.hunter2 run", "PASSWORD=[secret] run"),
+            ("TOKEN=~abc run", "TOKEN=[secret] run"),
+            (
+                "OPENAI_API_KEY=sk-proj-abc/defghijklmnopqrstuvwx run",
+                "OPENAI_API_KEY=[secret] run",
+            ),
+            (
+                "curl -H 'Bearer /K7MDENGbPxRfiCYEXAMPLEKEY0wJalrXUtnFEMI'",
+                "curl -H 'Bearer [secret]'",
+            ),
+        ] {
+            assert_eq!(mask_command(command), masked);
+        }
+        for kept in [
+            "TOKEN=/var/lib/t run",
+            "API_KEY=./key.txt run",
+            "SECRET=../s run",
+        ] {
+            assert_eq!(mask_command(kept), kept);
+        }
+    }
+
+    #[test]
+    fn an_end_word_later_in_the_command_is_not_the_end_of_a_key() {
+        assert_eq!(
+            mask_command("printf '%s' -----BEGIN && echo hi; cat x | grep -----END"),
+            "printf '%s' [secret] && echo hi; cat x | grep -----END"
         );
     }
 
