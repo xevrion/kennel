@@ -262,10 +262,10 @@ pub struct TerminalView {
     pointer: Option<(Point<Pixels>, Modifiers)>,
     card: Option<spots::Card>,
     hover_memo: std::cell::RefCell<Option<spots::HoverMemo>>,
-    // The path under the pointer being looked up on disk, and the last
-    // answer, kept while the pointer stays on that path.
-    lookup: Option<spots::Lookup>,
-    resolved: Option<spots::Resolved>,
+    // Paths under the pointer being looked up on disk, and the one task
+    // doing it (see spots::Lookups).
+    lookups: spots::Lookups,
+    lookup: Option<Task<()>>,
     links: LinkContext,
     // What the child was last told about focus, so it hears each change once.
     focus_reported: Cell<bool>,
@@ -373,8 +373,8 @@ impl TerminalView {
             pointer: None,
             card: None,
             hover_memo: Default::default(),
+            lookups: Default::default(),
             lookup: None,
-            resolved: None,
             links: LinkContext::default(),
             focus_reported: Cell::new(false),
             find: None,
@@ -535,6 +535,7 @@ impl TerminalView {
         self.hover_link = None;
         self.card = None;
         *self.hover_memo.borrow_mut() = None;
+        self.lookups.left();
         self.find_after_resize();
         true
     }

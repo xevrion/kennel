@@ -462,6 +462,21 @@ checked 2026-10-20)
       its window; the screen is only the fallback when it can't be reached).
 - [ ] Pressing ctrl alone over a link should underline it without moving the
       mouse.
+- [ ] Try the terminal link and crash fixes where they can't be tested here. Unit
+      tests cover the link checks, the `file://` paths, the cells past a shrunk grid
+      and the lookups kept off the UI thread (`spots::Lookups`); nothing else was
+      run. On the real screen: `ctrl+click` (`⌘-click`) on a path never hovered
+      before opens on that first click; a path's underline and card come once the
+      background lookup answers; a `file://` link's card names the file; a
+      selection being dragged ends when another tab or a dialog takes the keys; a
+      hidden tab resized and then printing doesn't crash. The `set_size` clearing
+      and the drag ending on focus loss have no test, since the terminal view
+      can't be built in one without gpui's test support. On Windows:
+      `file:///C:/...` links, and links to a share (`file://server/share/...`),
+      which only a click may look up, never hovering; then
+      `desktop/packaging/windows/build.sh clippy`. On Linux: `scripts/check.sh`
+      on Rust 1.95. Still on the UI thread: Quick Look's list of a tab's images,
+      which reads the disk when you open it.
 
 ## Roadmap
 

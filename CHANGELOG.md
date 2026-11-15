@@ -192,3 +192,7 @@ The first release. Everything below is new.
 - A link to a `file://` address in a tab opens like a file path does, in your editor or its
   folder, and its card names the file, since the link's text may say something else. It is
   never handed to the system to open, which for a script or an app would run it.
+- A link to a `file://` address in a tab opens like a file path does, in your editor (or
+  shown in its folder when no editor is found), and its card names the file, since the
+  link's text may say something else. A link to a folder opens nothing. It is never handed
+  to the system to open, which for a script or an app would run it.

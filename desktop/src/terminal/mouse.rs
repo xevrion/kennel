@@ -9,6 +9,7 @@ use gpui_kit::{
 use kennel::keys::{self, KeyCode, KeyEvent, KeyModifiers};
 use kennel::term::Mouse;
 
+use super::spots::{Click, Pressed};
 use super::{Target, TerminalEvent, TerminalView, input};
 use crate::platform::{self, clipboard};
 use crate::ui::style::px;
@@ -109,28 +110,48 @@ impl TerminalView {
         };
         let (col, row, side) = geometry.cell(event.position);
         self.click_link = None;
-        if event.button == MouseButton::Left
-            && let Some((target, _)) = self.target_under(event.position, event.modifiers, true, cx)
-        {
-            if input::link_held(event.modifiers, platform::SYSTEM) {
-                self.open_target(target, cx);
-                return;
-            }
-            // The second click of a double click selects the word.
-            if was_focused && event.click_count == 1 {
-                self.click_link = Some((target, event.position));
+        // With the link key held a click opens what is under it, once the
+        // disk says what that is (press_under). A plain click only opens
+        // what hovering already found, on release, so a click to focus the
+        // pane or start a selection never waits on the disk.
+        let held = input::link_held(event.modifiers, platform::SYSTEM);
+        if event.button == MouseButton::Left && held {
+            match self.press_under(event.position, event.modifiers, Click::Open, cx) {
+                Pressed::Now(target) => {
+                    self.open_target(target, cx);
+                    return;
+                }
+                Pressed::Waiting => return,
+                Pressed::Nothing => {}
             }
         }
-        // A right click on a file path is its menu's, wherever the program
-        // would have taken it: target_under finds none while the program
-        // uses the mouse, unless ctrl (cmd) is held.
-        if event.button == MouseButton::Right
-            && let Some((Target::File(place), _)) =
-                self.target_under(event.position, event.modifiers, true, cx)
+        // The second click of a double click selects the word.
+        if event.button == MouseButton::Left
+            && !held
+            && was_focused
+            && event.click_count == 1
+            && let Some((target, _)) = self.target_under(event.position, event.modifiers, cx)
         {
-            self.card = None;
-            cx.emit(TerminalEvent::FileMenu(place, event.position));
-            return;
+            self.click_link = Some((target, event.position));
+        }
+        // A right click on a file path is its menu's, wherever the program
+        // would have taken it: press_under finds none while the program
+        // uses the mouse, unless ctrl (cmd) is held.
+        if event.button == MouseButton::Right {
+            match self.press_under(
+                event.position,
+                event.modifiers,
+                Click::Menu(event.position),
+                cx,
+            ) {
+                Pressed::Now(Target::File(place)) => {
+                    self.card = None;
+                    cx.emit(TerminalEvent::FileMenu(place, event.position));
+                    return;
+                }
+                Pressed::Waiting => return,
+                Pressed::Now(_) | Pressed::Nothing => {}
+            }
         }
         if self.reports_mouse(event.modifiers) {
             if let Some(code) = button_code(event.button) {
@@ -189,8 +210,9 @@ impl TerminalView {
         let hovered = hovered && !cx.has_active_drag();
         self.pointer = hovered.then_some((event.position, event.modifiers));
         let found = if hovered {
-            self.target_under(event.position, event.modifiers, false, cx)
+            self.target_under(event.position, event.modifiers, cx)
         } else {
+            self.lookups.left();
             None
         };
         self.hover(found, cx);

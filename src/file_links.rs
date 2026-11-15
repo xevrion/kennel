@@ -134,6 +134,20 @@ pub fn path_of_url(url: &str, windows: bool) -> Option<String> {
     }
 }
 
+// Whether looking a path up would reach another computer: on Windows
+// (`windows`) a path that starts with two slashes, either way round, is a
+// share (\\server\share, //server/share) or a device. Windows may send the
+// user's login hash to whatever computer that names, so kennel looks one
+// up only when you click it, never because the pointer rests on it.
+pub fn on_another_computer(path: &str, windows: bool) -> bool {
+    let slash = |b: &u8| matches!(b, b'/' | b'\\');
+    windows
+        && path
+            .as_bytes()
+            .get(..2)
+            .is_some_and(|two| two.iter().all(slash))
+}
+
 // %XX as the byte it stands for; a % without two hex digits after it stays.
 fn percent_decoded(text: &str) -> Vec<u8> {
     let bytes = text.as_bytes();
@@ -479,5 +493,26 @@ mod tests {
         assert_eq!(path("file:///C:x").as_deref(), Some("/C:x"));
         assert_eq!(path("file:///C:").as_deref(), Some("/C:"));
         assert_eq!(path("file:///1:/x").as_deref(), Some("/1:/x"));
+    }
+
+    #[test]
+    fn only_on_windows_do_two_slashes_name_another_computer() {
+        let share = path_of_url("file://attacker/s/x.png", true).unwrap();
+        for path in [
+            share.as_str(),
+            r"\\server\share\x.rs",
+            "//server/share/x.png",
+            r"\/server/x",
+            r"\\?\UNC\server\share\x",
+            r"\\.\pipe\x",
+        ] {
+            assert!(on_another_computer(path, true), "{path}");
+            assert!(!on_another_computer(path, false), "{path}");
+        }
+        for path in [
+            "C:/x.rs", r"C:\x.rs", "/x.rs", r"\x.rs", "src/x.rs", "", "/",
+        ] {
+            assert!(!on_another_computer(path, true), "{path}");
+        }
     }
 }
