@@ -37,6 +37,10 @@ Everything kennel stores is in one folder on your machine:
 - `statusline/`, on Windows: the `--settings` file claude tabs start with, which names kennel's
   status line bridge and keeps your status line's padding, refresh interval and whether it
   hides the vim mode indicator.
+- `tabs.json.bad`, `closed.json.bad`, `agents.json.bad` and `desktop.json.bad`: a file of
+  these kennel found broken, moved aside as it was so nothing is saved over it (with the time
+  added, as `.bad.<seconds>`, when there is one already). kennel says so when it moves one,
+  never reads them again and never deletes them; delete them yourself once you've looked.
 - `snapshots/`: **copies of your project files**, for undo. Before an agent tab starts and while
   its agent works, kennel copies the files under the tab's folder that git's ignore rules don't
   exclude, read even in a folder that isn't a repository (not `.git`, not files over 50 MB, not
