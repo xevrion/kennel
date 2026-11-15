@@ -9,7 +9,7 @@ import { REPO, SECTIONS } from "@/lib/sections";
 export const FAQ: { q: string; a: string }[] = [
     {
         q: "How does kennel resume a Claude Code session after a restart?",
-        a: "It saves each tab's session id the moment it changes, then resumes it with claude --resume or codex resume, in the folder it started in. A claude turn kennel cut off says so at the next start, and kennel usually offers to continue it.",
+        a: "It saves each tab's session id the moment it changes, then resumes it with claude --resume or codex resume, in the folder it started in. When a claude tab's transcript ends in the middle of a turn, kennel says so at the next start and usually offers to continue it.",
     },
     {
         q: "Does kennel change my Claude or Codex settings?",
@@ -37,7 +37,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Can the brake stop a tab before the window runs out?",
-        a: "It says when your 5-hour window runs out at this pace, once the percentage has grown at least 3 points, if that is before it resets. It only says so; it never stops a tab. Two settings, off unless you turn them on, do stop tabs: one keeps the end of the window for the tab you're in, and one stops a tab whose agent fails the same call the same way in 8 turns in a row with nothing else between, never one that sleeps between tries. Those two are tested on hand-written transcripts and the forecast only in unit tests, not yet on a running agent.",
+        a: "A tab's brake stops it at its share of the window: esc first, then sleep. While an agent works, the forecast says when your 5-hour window runs out at the pace of the last 15 minutes, once the percentage has grown at least 3 points, if that is before it resets. The forecast only says so; it never stops a tab. Two settings, off unless you turn them on, do stop tabs: one keeps the end of the window for the tab you're in, and one stops a tab whose agent fails the same call the same way in 8 turns in a row with nothing else between, never one that sleeps between tries. Those two are tested on hand-written transcripts and the forecast only in unit tests, not yet on a running agent.",
     },
     {
         q: "Which agents does it work with?",

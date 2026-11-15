@@ -47,7 +47,7 @@ const ITEMS: Item[] = [
     title: "A terminal that knows code",
     text: (
       <>
-        Click <span className="t-code text-chalk/90">src/main.rs:42</span> to open your editor there. A file link opens the same way, never run. Hover an image to see it.
+        Click <span className="t-code text-chalk/90">src/main.rs:42</span> to open your editor there. A file link opens the same way and is never run; a link to a folder opens nothing. Hover an image to see it.
       </>
     ),
     Art: CodeArt,
