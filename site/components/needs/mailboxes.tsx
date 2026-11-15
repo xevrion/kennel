@@ -121,7 +121,11 @@ const onTopBack = (x: number, y: number, z: number) => {
 const NOTES = [
   {
     title: "Said, not guessed",
-    text: "Claude and Codex report when they start, finish or need an answer. No reading the screen, no hooks.",
+    text: "Claude and Codex report it themselves. Other agents get it from their bell and their output, never the words on screen; tried with a stand-in agent so far. No hooks.",
+  },
+  {
+    title: "What it asks",
+    text: "A waiting claude tab says what it wants, like “Run git push --force”, when its transcript is clear.",
   },
   { title: "Everything that happened", keys: "alt+i", text: "Every finish, question, failure and sleep, newest first." },
 ];
