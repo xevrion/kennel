@@ -10,7 +10,7 @@ use kennel::provider::Provider;
 
 use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY, forecast_note};
 use super::controls::{
-    TOOLTIP_DELAY, Tone, action_tooltip, icon, keycap, popover_surface, progress,
+    TOOLTIP_DELAY, Tone, action_tooltip, icon, keycap, popover_surface, progress, ringed,
 };
 use super::menu::Leaving;
 use super::style::px;
@@ -448,7 +448,8 @@ impl Workspace {
                             .child(brake)
                     }))
                     .when(live, |el| {
-                        el.cursor_pointer()
+                        ringed(el, Role::Button, format!("Go to {}", tab.name()), t)
+                            .cursor_pointer()
                             .hover(move |s| s.bg(hover))
                             .active(move |s| s.bg(pressed))
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -521,7 +522,8 @@ impl Workspace {
             .child(div().flex_1().child("Sleep idle tabs"))
             .child(keycap(&keys::key("sleep-idle"), t))
             .when(live, |el| {
-                el.cursor_pointer()
+                ringed(el, Role::Button, "Sleep idle tabs", t)
+                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(pressed))
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -565,7 +567,8 @@ impl Workspace {
                     .child(procs::size(agents)),
             )
             .when(live, |el| {
-                el.cursor_pointer()
+                ringed(el, Role::Button, "Go to a tab", t)
+                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(pressed))
                     .tooltip(action_tooltip("Go to a tab", "quick-switch"))
@@ -661,8 +664,7 @@ impl Workspace {
         }
         let (hover, pressed) = (t.hover, t.pressed);
         Some(
-            div()
-                .id("usage-meter")
+            ringed(div().id("usage-meter"), Role::Button, tip.join(". "), t)
                 .flex()
                 .flex_none()
                 .items_center()

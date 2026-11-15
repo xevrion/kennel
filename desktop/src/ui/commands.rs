@@ -570,8 +570,20 @@ impl Workspace {
         self.move_selection(-1, cx);
     }
 
-    pub(super) fn down(&mut self, _: &Down, _: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn down(&mut self, _: &Down, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.settings_down(window, cx) {
+            return;
+        }
         self.move_selection(1, cx);
+    }
+
+    // Shift+tab: back a control, or in settings back through the page.
+    pub(super) fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Workspace>) {
+        match &self.overlay {
+            Some(Overlay::Settings(_)) => self.settings_tab(false, window, cx),
+            Some(_) => self.tab_within(false, window, cx),
+            None => {}
+        }
     }
 
     pub(super) fn page_up(&mut self, _: &PageUp, _: &mut Window, cx: &mut Context<Workspace>) {
@@ -617,9 +629,11 @@ impl Workspace {
             Some(Overlay::Picker(_)) => return self.toggle_inside(window, cx),
             Some(Overlay::Library(_)) => return self.library_inside(window, cx),
             Some(Overlay::NewTab(dialog)) => dialog.complete(&self.kennel.home, window, cx),
-            Some(Overlay::Agent(form)) => form.next_field(window, cx),
-            Some(Overlay::Settings(_)) => return self.settings_tab(window, cx),
-            _ => return,
+            Some(Overlay::Settings(_)) => return self.settings_tab(true, window, cx),
+            // In every other dialog tab goes on to the next control. The
+            // inline rename has no other.
+            Some(_) => return self.tab_within(true, window, cx),
+            None => return,
         }
         cx.notify();
     }

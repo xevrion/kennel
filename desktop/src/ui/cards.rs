@@ -10,7 +10,7 @@ use kennel::text::age;
 use super::app_mark;
 use super::controls::{
     Kind, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge, button_sized, icon,
-    key_button, keycap, middle, row, section_label, start, tooltip,
+    key_button, keycap, middle, ringed, row, section_label, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::settings::Section;
@@ -570,8 +570,7 @@ impl Workspace {
         let total = self.reopenable().count();
         let (hover, pressed) = (t.hover, t.pressed);
         let all = (total >= COUNT_FROM).then(|| {
-            div()
-                .id("recent-all")
+            ringed(div().id("recent-all"), Role::Button, "Every session", t)
                 .flex()
                 .items_center()
                 .gap(px(S6))

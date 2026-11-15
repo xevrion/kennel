@@ -5,7 +5,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{TOOLTIP_DELAY, tooltip};
+use super::controls::{TOOLTIP_DELAY, ringed, tooltip};
 use super::sidebar::Row;
 use super::style::px;
 use super::style::{R_SM, S2, S4, S6, Type, TypeExt};
@@ -176,8 +176,8 @@ impl Workspace {
     ) -> Stateful<Div> {
         let count = self.selection.len();
         let (hover, pressed) = (t.hover, t.pressed);
-        div()
-            .id("selected-count")
+        let label = format!("{count} selected, clear the selection");
+        ringed(div().id("selected-count"), Role::Button, label, t)
             .flex()
             .items_center()
             .gap(px(S4))

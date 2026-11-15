@@ -16,6 +16,7 @@ use super::style::{
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
+use crate::actions::CONTROL;
 use crate::keys;
 
 // What a button is for. Primary is the one filled action of a surface;
@@ -74,6 +75,56 @@ impl Tone {
 // the pointer; nested groups of the same name resolve to the nearest.
 const BUTTON: &str = "button";
 const ICON_BUTTON: &str = "icon-button";
+
+// The keyboard's ring, 2 px outside the control. On a filled accent
+// button a 2 px gap in the button's text color comes first, so the ring
+// never melts into the fill (theme.rs tests both against every theme).
+pub fn ring(gap: Option<Hsla>, t: &Tokens) -> Vec<BoxShadow> {
+    let spread = |color: Hsla, by: f32| BoxShadow {
+        color,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(by),
+        inset: false,
+    };
+    // Drawn in order, so the gap goes last, over the inside of the ring.
+    match gap {
+        Some(gap) => vec![spread(t.focus_ring, S4), spread(gap, S2)],
+        None => vec![spread(t.focus_ring, S2)],
+    }
+}
+
+// Makes a clickable element something the keys can reach: a tab stop with
+// the ring while the keyboard brought it there, a name and role for screen
+// readers, and enter and space as a click (GPUI's own). A click with the
+// mouse leaves the keys where they were, in the terminal or the field, as
+// it always did. `focused` styles it then, with ring() and whatever else
+// it shows for the keys.
+pub fn keyable(
+    el: Stateful<Div>,
+    role: Role,
+    label: impl Into<SharedString>,
+    focused: impl FnOnce(StyleRefinement) -> StyleRefinement,
+) -> Stateful<Div> {
+    el.focusable()
+        .tab_stop(true)
+        .key_context(CONTROL)
+        .role(role)
+        .aria_label(label)
+        .focus_visible(focused)
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+}
+
+// keyable with only the ring.
+pub fn ringed(
+    el: Stateful<Div>,
+    role: Role,
+    label: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let shadow = ring(None, t);
+    keyable(el, role, label, move |s| s.shadow(shadow))
+}
 
 pub fn icon(path: impl Into<SharedString>, size: f32, color: Hsla) -> Svg {
     svg()
@@ -333,9 +384,24 @@ fn button_in(
     } else {
         fg
     };
-    div()
-        .id(id)
-        .group(BUTTON)
+    let gap = (kind == Kind::Primary).then_some(t.accent_fg);
+    // With the keys on it a danger button goes solid, as under the pointer.
+    let (shadow, danger, danger_fg) = (ring(gap, t), t.danger, t.danger_fg);
+    let focused = move |s: StyleRefinement| {
+        let s = s.shadow(shadow);
+        if kind == Kind::Danger {
+            s.bg(danger).text_color(danger_fg).border_color(danger)
+        } else {
+            s
+        }
+    };
+    let el = div().id(id);
+    let el = if enabled {
+        keyable(el, Role::Button, label.to_string(), focused)
+    } else {
+        el
+    };
+    el.group(BUTTON)
         .relative()
         .flex()
         .flex_none()
@@ -442,13 +508,15 @@ pub fn focus_ring(radius: f32, t: &Tokens) -> Div {
         .border_color(t.focus_ring)
 }
 
-// A 24 px button with a 14 px icon, inside a 28 px hit area.
+// A 24 px button with a 14 px icon, inside a 28 px hit area. `label` is
+// what a screen reader calls it, as its tooltip would.
 pub fn icon_button(
     id: impl Into<ElementId>,
     path: impl Into<SharedString>,
+    label: &str,
     t: &Tokens,
 ) -> Stateful<Div> {
-    icon_button_tinted(id, path, t.text_secondary, t)
+    icon_button_tinted(id, path, label, t.text_secondary, t)
 }
 
 // The same with the icon in `rest` until the pointer comes, like the
@@ -456,12 +524,15 @@ pub fn icon_button(
 pub fn icon_button_tinted(
     id: impl Into<ElementId>,
     path: impl Into<SharedString>,
+    label: &str,
     rest: Hsla,
     t: &Tokens,
 ) -> Stateful<Div> {
     let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
-    div()
-        .id(id)
+    // The ring goes round the hit area, 2 px clear of the face and with
+    // corners that follow its.
+    ringed(div().id(id), Role::Button, label.to_string(), t)
+        .rounded(px(R_SM + S2))
         .group(ICON_BUTTON)
         .flex()
         .flex_none()
@@ -593,8 +664,7 @@ pub fn badge_button(
 ) -> Stateful<Div> {
     let text: SharedString = text.into();
     let (hover, pressed) = (t.hover, t.pressed);
-    badge_face(tone, t)
-        .id(id)
+    ringed(badge_face(tone, t).id(id), Role::Button, text.clone(), t)
         .group(BADGE)
         .relative()
         .cursor_pointer()
@@ -774,8 +844,14 @@ pub fn segment(
     t: &Tokens,
 ) -> Stateful<Div> {
     let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
-    div()
-        .id(id)
+    let label: SharedString = label.into();
+    let toggled = if chosen {
+        Toggled::True
+    } else {
+        Toggled::False
+    };
+    ringed(div().id(id), Role::RadioButton, label.clone(), t)
+        .aria_toggled(toggled)
         .flex()
         .h(px(H_SEGMENT))
         .items_center()
@@ -795,7 +871,7 @@ pub fn segment(
                 .active(move |s| s.bg(pressed).text_color(lit))
         })
         .children(mark)
-        .child(label.into())
+        .child(label)
 }
 
 const SWITCH: &str = "switch";
@@ -804,9 +880,11 @@ const SWITCH: &str = "switch";
 // Fx::knob, or `on` as a number to just be there). Under the pointer its
 // track changes shade, and pressed, its knob stretches towards where it
 // will go; it travels there when the press lets go.
-// A switch that can't be used (`enabled` false) does neither.
+// A switch that can't be used (`enabled` false) does neither, and the
+// keys pass it by. `label` names the setting it turns on and off.
 pub fn switch(
     id: impl Into<ElementId>,
+    label: &str,
     on: bool,
     knob: f32,
     enabled: bool,
@@ -825,9 +903,22 @@ pub fn switch(
     let (track_hover, off_hover) = (t.accent_hover, t.switch_off_hover);
     // Pressed, the knob is wider and travels less, so it stays in the track.
     let pressed_at = knob * (travel - SWITCH_PRESS);
-    div()
-        .id(id)
-        .group(SWITCH)
+    let el = div().id(id);
+    let el = if enabled {
+        // On, the track is the accent, so the ring keeps a gap from it.
+        let mut shadow = ring(on.then_some(t.accent_fg), t);
+        if !on {
+            shadow.push(off_edge.clone());
+        }
+        let toggled = if on { Toggled::True } else { Toggled::False };
+        keyable(el, Role::Switch, label.to_string(), move |s| {
+            s.shadow(shadow)
+        })
+        .aria_toggled(toggled)
+    } else {
+        el
+    };
+    el.group(SWITCH)
         .flex()
         .flex_none()
         .items_center()
@@ -1021,8 +1112,7 @@ fn chip_in(
         (None, t.text_secondary, t.border, t.hover, t.border_strong)
     };
     let pressed = t.pressed;
-    div()
-        .id(id)
+    ringed(div().id(id), Role::Button, label.clone(), t)
         .flex()
         .items_center()
         .gap(px(S6))
@@ -1042,10 +1132,12 @@ fn chip_in(
 }
 
 // One step of a stepper, a segment tall, inside a well like a segmented
-// control's: the terminal font's minus and plus.
+// control's: the terminal font's minus and plus. `label` says what a step
+// does, for screen readers ("Smaller").
 pub fn step_button(
     id: impl Into<ElementId>,
     path: impl Into<SharedString>,
+    label: &str,
     enabled: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
@@ -1055,9 +1147,13 @@ pub fn step_button(
     } else {
         t.text_disabled
     };
-    div()
-        .id(id)
-        .flex()
+    let el = div().id(id);
+    let el = if enabled {
+        ringed(el, Role::Button, label.to_string(), t)
+    } else {
+        el
+    };
+    el.flex()
         .items_center()
         .justify_center()
         .size(px(H_SEGMENT))

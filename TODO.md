@@ -755,6 +755,30 @@ Small things that make a new user's first day better.
       background agents in a tab.
 - [ ] **Filter the sidebar by status or agent** (S): Show only the tabs
       waiting on you, or only codex tabs.
+- [x] **Keyboard pass** (M, branch candidate-a11y): every button, switch,
+      segment, stepper and checkbox is a tab stop with a ring from Tokens
+      (`controls::keyable`); tab stays inside a dialog or popover
+      (`ui/keyboard.rs`); `ctrl+f6` / `cmd+f6` takes the keys to the
+      window's buttons; esc on a control leaves it; focus goes back where it
+      was when an overlay closes, and to the overlay or the tab when what
+      had it goes away. Settings tabs down the page, the theme cards and key
+      list as stops in place. theme.rs tests the ring at 3:1 on every
+      surface of every theme and accent; actions.rs tests which key runs
+      what on a control. Not yet tried on a screen with a keyboard only, on
+      any system: check the ring around each control, that every toast and
+      getting started button is reached, and that `ctrl+f6` isn't taken by
+      the desktop.
+- [ ] **Screen readers** (M): the gpui in use (gpui-pre 0.3.9) has
+      AccessKit: elements take a role, a name, toggled and expanded states,
+      and the macOS, Wayland and X11 backends start an adapter when a
+      screen reader asks (`a11y_init`; Windows not checked, its crate isn't
+      built here). The keyboard pass gave every control a role and a name.
+      Still to do: try VoiceOver, Orca and Narrator; give lists (the
+      sidebar's tabs, the palettes, the menu) list roles and
+      `aria_active_descendant` on the selected row, so a reader follows the
+      arrow keys; name the terminal pane and say what a tab's status is.
+- [ ] **Resize the sidebar from the keyboard** (S): the divider takes only
+      a drag now.
 
 ### Later
 

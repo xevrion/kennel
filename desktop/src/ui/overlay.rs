@@ -213,6 +213,37 @@ impl Workspace {
         }
     }
 
+    // What a modal's surface tracks: overlay_focus for those that have the
+    // keys themselves, modal_focus for those whose input has them, so tab
+    // can tell either way what is inside (keyboard.rs). "Who wrote this?"
+    // showing a file's lines has no field to type in.
+    fn modal_root(&self, kind: Kind) -> FocusHandle {
+        let own = matches!(
+            kind,
+            Kind::Confirm
+                | Kind::Help
+                | Kind::Settings
+                | Kind::Inbox
+                | Kind::PickUp
+                | Kind::Timeline
+        ) || matches!(&self.overlay, Some(Overlay::Who(view)) if view.look.is_some());
+        if own {
+            self.overlay_focus.clone()
+        } else {
+            self.modal_focus.clone()
+        }
+    }
+
+    // What holds everything tab may go to while an overlay is open: the
+    // modal's surface, or a popover's own focus, which it tracks itself.
+    pub(super) fn overlay_root(&self) -> Option<FocusHandle> {
+        let kind = Kind::of(self.overlay.as_ref()?);
+        Some(match kind.pace() {
+            Pace::Popover => self.overlay_focus.clone(),
+            _ => self.modal_root(kind),
+        })
+    }
+
     // The overlay a palette's list lays out rows for: the open one, or the
     // one fading out, which render_leaving has put back in `leaving` by the
     // time the list asks.
@@ -309,26 +340,17 @@ impl Workspace {
             Kind::PickUp => format!("{OVERLAY} {PICK_UP}"),
             _ => OVERLAY.to_string(),
         };
-        // "Who wrote this?" showing a file's lines has no field to type in.
-        let own_focus = matches!(
-            kind,
-            Kind::Confirm
-                | Kind::Help
-                | Kind::Settings
-                | Kind::Inbox
-                | Kind::PickUp
-                | Kind::Timeline
-        ) || matches!(&self.overlay, Some(Overlay::Who(view)) if view.look.is_some());
         let top = (size.height * frame.top)
             .min(size.height - px(BOTTOM + ROOM))
             .max(px(TOP_MIN));
         let room = size.height - top - px(BOTTOM);
         let presence = &self.fx.overlay;
+        let root = self.modal_root(kind);
         let dialog = modal_surface(&t)
             .id("dialog")
             .when(live, |el| {
                 el.key_context(context.as_str())
-                    .when(own_focus, |el| el.track_focus(&self.overlay_focus))
+                    .track_focus(&root)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             })
             .flex_none()

@@ -276,3 +276,12 @@ The first release. Everything below is new.
   copy undo keeps, a tab's share of your 5-hour window, three agents running at once). Each
   tip shows once, and Settings › Tabs turns them off. Empty session lists and the inbox say
   what fills them and which key starts.
+- Every button, switch, segmented choice and stepper works from the keyboard. In a dialog,
+  menu or popover `tab` and `shift+tab` go round its controls and never behind it, `enter`
+  or `space` presses one, and `esc` closes it and gives the keys back to where they were.
+  `ctrl+f6` (`cmd+f6` on a Mac) takes the keys from the terminal to the window's buttons and
+  back. Settings goes down the page control by control, with `down` from its search field
+  to the themes. A solid focus ring, tested for contrast on every theme, shows where the
+  keys are once you use the keyboard.
+- Buttons, switches and choices have names and roles for screen readers, not yet tried with
+  one.

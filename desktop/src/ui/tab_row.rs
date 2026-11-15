@@ -558,16 +558,21 @@ impl Workspace {
                 linear_color_stop(color, 0.3),
             )
         };
+        // A row's own buttons are not tab stops, or tab would walk three
+        // of them for every tab in the list: the keys that do the same act
+        // on the open tab, and next-tab and the switcher get you to it.
         let toggle = if tab.running() {
             Some(
-                icon_button(("row-sleep", id), "icons/moon.svg", t)
+                icon_button(("row-sleep", id), "icons/moon.svg", "Sleep", t)
+                    .tab_stop(false)
                     .tooltip(action_tooltip("Sleep", "sleep-tab"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx))),
             )
         } else if matches!(tab.status, Status::Sleeping) {
             Some(
-                icon_button(("row-wake", id), IconName::Play.path(), t)
+                icon_button(("row-wake", id), IconName::Play.path(), "Wake", t)
+                    .tab_stop(false)
                     .tooltip(tooltip("Wake", None))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx))),
@@ -575,7 +580,8 @@ impl Workspace {
         } else {
             None
         };
-        let close = icon_button(("row-close", id), IconName::Close.path(), t)
+        let close = icon_button(("row-close", id), IconName::Close.path(), "Close tab", t)
+            .tab_stop(false)
             .tooltip(action_tooltip("Close tab", "close-tab"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
@@ -729,21 +735,28 @@ impl Workspace {
         let (hover, pressed) = (fill.blend(t.hover), fill.blend(t.pressed));
         // Inset like the rows' actions, so it lines up with their close.
         // Not while a tab is dragged in: the count has news then.
-        let add = icon_button(("folder-add", index), IconName::Plus.path(), &t)
-            .absolute()
-            .top_0()
-            .right(px(S2))
-            .invisible()
-            .when(!highlight, |el| {
-                el.group_hover(group.clone(), |s| s.visible())
-            })
-            .tooltip(tooltip("New tab in this folder", None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if this.overlay.is_none() {
-                    this.open_new_tab_in(id.clone(), window, cx);
-                }
-            }));
+        // Drawn only under the pointer, so never a tab stop.
+        let add = icon_button(
+            ("folder-add", index),
+            IconName::Plus.path(),
+            "New tab here",
+            &t,
+        )
+        .tab_stop(false)
+        .absolute()
+        .top_0()
+        .right(px(S2))
+        .invisible()
+        .when(!highlight, |el| {
+            el.group_hover(group.clone(), |s| s.visible())
+        })
+        .tooltip(tooltip("New tab in this folder", None))
+        .tooltip_show_delay(TOOLTIP_DELAY)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if this.overlay.is_none() {
+                this.open_new_tab_in(id.clone(), window, cx);
+            }
+        }));
         // Tabs or a folder dragged over the header: the count it would have
         // with them dropped in, in the accent.
         let count = if highlight {

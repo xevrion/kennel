@@ -760,7 +760,7 @@ impl Workspace {
             // gallery=right, left, up or down moves them, enter keeps, esc
             // goes back.
             "gallery" => match arg {
-                "tab" => self.settings_tab(window, cx),
+                "tab" => self.enter_cards(window, cx),
                 "enter" => {
                     self.settings_enter(window, cx);
                 }
@@ -794,6 +794,20 @@ impl Workspace {
             "key-press" => {
                 if let Ok(keystroke) = Keystroke::parse(arg) {
                     self.key_pressed(&keystroke, cx);
+                }
+            }
+            // press=tab, press=shift-tab*3 or press=ctrl-f6 sends the key to
+            // the window as typing would, after this step, so the focus ring
+            // shows as it does for the keyboard (keyboard.rs).
+            "press" => {
+                let (key, times) = arg.split_once('*').unwrap_or((arg, "1"));
+                let times: usize = times.parse().unwrap_or(1);
+                if let Ok(keystroke) = Keystroke::parse(key) {
+                    window.defer(cx, move |window, cx| {
+                        for _ in 0..times {
+                            window.dispatch_keystroke(keystroke.clone(), cx);
+                        }
+                    });
                 }
             }
             // flip=notify flips a settings switch, as a click would.

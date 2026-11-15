@@ -23,7 +23,7 @@ use kennel::text::{age, days_from_civil};
 
 use super::controls::{
     Kind, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge, badge_button,
-    divider, empty_state, hint, icon, key_button, segment, segmented, start, tooltip,
+    divider, empty_state, hint, icon, key_button, ringed, segment, segmented, start, tooltip,
 };
 use super::fx::SlideKey;
 use super::marks::{self, Shape};
@@ -1351,8 +1351,8 @@ impl Workspace {
                 |n| n.to_string_lossy().into_owned(),
             );
             let (hover, pressed) = (t.hover, t.pressed);
-            div()
-                .id("library-folder")
+            let label = format!("{name}, show every project");
+            ringed(div().id("library-folder"), Role::Button, label, t)
                 .flex()
                 .flex_none()
                 .items_center()
@@ -1874,15 +1874,17 @@ impl Workspace {
             blocks.push(note("None", t).into_any_element());
         }
         for (n, file) in facts.files.iter().take(FILES_SHOWN).enumerate() {
-            let row = counted(&short_file(&file.what, &s.cwd, home), file.times, t);
+            let short = short_file(&file.what, &s.cwd, home);
+            let row = counted(&short, file.times, t);
             let path = s.cwd.join(&file.what);
             if !path.is_file() {
                 blocks.push(row.into_any_element());
                 continue;
             }
             let (hover, pressed) = (t.hover, t.pressed);
+            let label = format!("Who wrote {short}");
             blocks.push(
-                row.id(("library-file", n))
+                ringed(row.id(("library-file", n)), Role::Button, label, t)
                     .px(px(S4))
                     .mx(px(-S4))
                     .rounded(px(R_SM))
@@ -1974,16 +1976,17 @@ impl Workspace {
             count_sessions(sessions)
         };
         let (hover, pressed) = (t.hover, t.pressed);
-        let mode = hint(
-            "tab",
-            if library.inside {
-                "Search titles"
-            } else {
-                "Search inside"
-            },
+        let flip = if library.inside {
+            "Search titles"
+        } else {
+            "Search inside"
+        };
+        let mode = ringed(
+            hint("tab", flip, t).id("library-mode"),
+            Role::Button,
+            flip,
             t,
         )
-        .id("library-mode")
         .py(px(S2))
         .my(px(-S2))
         .px(px(S4))

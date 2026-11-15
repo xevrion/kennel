@@ -8,15 +8,15 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::snapshots::Restored;
 
-use super::controls::{TOOLTIP_DELAY, icon, tooltip};
+use super::controls::{TOOLTIP_DELAY, icon, keyable, ring, ringed, tooltip};
 use super::forms::{PATH_CHARS, prose};
 use super::fx::{Presence, ToastFx};
 use super::spring::Spring;
 use super::style::design;
 use super::style::px;
 use super::style::{
-    DROP_TOAST, H_TOAST, ICON_LG, ICON_SM, R_MD, RISE, RISE_TOAST, S2, S6, S8, S10, S12, Type,
-    TypeExt,
+    DROP_TOAST, H_TOAST, ICON_LG, ICON_SM, R_MD, R_XS, RISE, RISE_TOAST, S2, S6, S8, S10, S12,
+    Type, TypeExt,
 };
 use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
@@ -456,7 +456,8 @@ fn render_toast(
     };
     let action = if let Some(act) = &toast.act {
         Some(
-            action_look(act.label())
+            ringed(action_look(act.label()), Role::Button, act.label(), t)
+                .rounded(px(R_XS))
                 .cursor_pointer()
                 .hover(|s| s.underline())
                 .active(move |s| s.text_color(pressed_text))
@@ -472,7 +473,8 @@ fn render_toast(
         Some(action_look("Copied").text_color(t.text_secondary))
     } else if copies {
         Some(
-            action_look("Copy")
+            ringed(action_look("Copy"), Role::Button, "Copy", t)
+                .rounded(px(R_XS))
                 .cursor_pointer()
                 .hover(|s| s.underline())
                 .active(move |s| s.text_color(pressed_text))
@@ -490,45 +492,55 @@ fn render_toast(
     // over the edge, where it covers neither the text nor the action. Its
     // face lays the usual hover and press fills over the raised surface.
     let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
-    let close = div()
-        .id(("toast-close", serial))
-        .group(CLOSE_GROUP)
-        .absolute()
-        .top(px(-S6))
-        .left(px(-S6))
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(CLOSE))
-        .rounded_full()
-        .bg(t.bg_elevated)
-        .border_1()
-        .border_color(t.border_float)
-        .shadow(t.shadow(Elevation::Raised))
-        .opacity(0.)
-        .group_hover(TOAST, |s| s.opacity(1.))
-        .child(
-            div()
-                .id("face")
-                .flex()
-                .items_center()
-                .justify_center()
-                .size_full()
-                .rounded_full()
-                .group_hover(CLOSE_GROUP, move |s| s.bg(hover))
-                .group_active(CLOSE_GROUP, move |s| s.bg(pressed))
-                .child(
-                    icon("icons/close.svg", ICON_SM, t.text_secondary)
-                        .group_hover(CLOSE_GROUP, move |s| s.text_color(lit)),
-                ),
-        )
-        .when(!toast.leaving, |el| {
-            el.cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.dismiss_toast(serial, cx);
-                }))
-        });
+    // With the keys on it, it shows as under the pointer, with the ring.
+    let shadow: Vec<BoxShadow> = t
+        .shadow(Elevation::Raised)
+        .into_iter()
+        .chain(ring(None, t))
+        .collect();
+    let close = keyable(
+        div().id(("toast-close", serial)),
+        Role::Button,
+        "Dismiss",
+        move |s| s.opacity(1.).shadow(shadow),
+    )
+    .group(CLOSE_GROUP)
+    .absolute()
+    .top(px(-S6))
+    .left(px(-S6))
+    .flex()
+    .items_center()
+    .justify_center()
+    .size(px(CLOSE))
+    .rounded_full()
+    .bg(t.bg_elevated)
+    .border_1()
+    .border_color(t.border_float)
+    .shadow(t.shadow(Elevation::Raised))
+    .opacity(0.)
+    .group_hover(TOAST, |s| s.opacity(1.))
+    .child(
+        div()
+            .id("face")
+            .flex()
+            .items_center()
+            .justify_center()
+            .size_full()
+            .rounded_full()
+            .group_hover(CLOSE_GROUP, move |s| s.bg(hover))
+            .group_active(CLOSE_GROUP, move |s| s.bg(pressed))
+            .child(
+                icon("icons/close.svg", ICON_SM, t.text_secondary)
+                    .group_hover(CLOSE_GROUP, move |s| s.text_color(lit)),
+            ),
+    )
+    .when(!toast.leaving, |el| {
+        el.cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.dismiss_toast(serial, cx);
+            }))
+    });
     let lead = prose(first, Type::Body, t.text_primary, t).when(has_action, |el| el.truncate());
     div()
         .id(("toast", serial))

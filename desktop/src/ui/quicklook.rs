@@ -592,7 +592,7 @@ impl Workspace {
                 )
             })
             .child(
-                icon_button("look-close", IconName::Close.path(), &t)
+                icon_button("look-close", IconName::Close.path(), "Close", &t)
                     .tooltip(tooltip("Close", Some("esc")))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(

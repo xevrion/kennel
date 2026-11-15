@@ -60,15 +60,12 @@ impl AgentForm {
         }
     }
 
-    // Tab and shift+tab, wrapping at the ends.
-    pub fn next_field(&self, window: &mut Window, cx: &mut App) {
-        let at = self
-            .fields
-            .iter()
-            .position(|f| f.focus_handle(cx).is_focused(window))
-            .unwrap_or(0);
-        let next = self.fields[(at + 1) % self.fields.len()].focus_handle(cx);
-        window.focus(&next, cx);
+    // Tab goes through the fields and on to the buttons, and shift+tab
+    // back, as in any dialog (keyboard.rs), so each field is a stop.
+    pub fn make_tab_stops(&self, cx: &App) {
+        for field in &self.fields {
+            let _ = field.focus_handle(cx).tab_stop(true);
+        }
     }
 
     #[cfg(debug_assertions)]

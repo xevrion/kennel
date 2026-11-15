@@ -173,7 +173,7 @@ A new install opens on a welcome that says how many Claude and Codex sessions ke
 
 ## Themes
 
-Settings › Appearance has 33 themes, 22 dark and 11 light, with a dark pick and a light pick that follow your desktop (or stay on one), and an accent of your own if you want one. A test checks every theme's text, marks and selection for contrast. kennel's own theme comes first, then kennel black: true black (`#000000`) behind the window, the sidebar and the terminal, for OLED screens, with kennel's amber for what waits on you, warm white for work going on, and its green and red. Menus and dialogs sit one step above the black so their edges show, and a hairline sets the sidebar apart.
+Settings › Appearance has 33 themes, 22 dark and 11 light, with a dark pick and a light pick that follow your desktop (or stay on one), and an accent of your own if you want one. A test checks every theme's text, marks, selection and keyboard focus ring for contrast. kennel's own theme comes first, then kennel black: true black (`#000000`) behind the window, the sidebar and the terminal, for OLED screens, with kennel's amber for what waits on you, warm white for work going on, and its green and red. Menus and dialogs sit one step above the black so their edges show, and a hairline sets the sidebar apart.
 
 Things move only while they change: a segmented choice slides its thumb to what you pick, a switch's knob stretches while you press it and travels when you let go, and buttons, rows, segments and badges show a fill under the pointer and a stronger one as you press them. With the system's reduce motion setting on, or when kennel draws without a GPU, the thumb and the knob snap into place instead.
 
@@ -207,6 +207,7 @@ These are the keys on Linux. macOS uses `cmd` keys and Windows stays off `alt` (
 | `ctrl+shift+t` | reopen the tab you closed last, into the same session |
 | `alt+shift+u`, or "Undo changes…" in the tab menu | the tab's timeline: undo what an agent did to its folder (see below) |
 | `alt+s` | show or hide the sidebar |
+| `ctrl+f6` | the keys go from the terminal to the window's buttons: `tab` / `shift+tab` to the next / previous one, `enter` or `space` to press it, `esc` (or `ctrl+f6` again) back to the terminal |
 | `alt+shift+h`, or click "3 asleep" under the tabs | hide sleeping tabs in the sidebar, or show them again |
 | `alt+=` / `alt+-` / `alt+0` | everything bigger / smaller / back to 100%: the sidebar, dialogs, settings and text, from 80% to 150% (also Settings › Appearance › "Interface size"); the terminal grows with it, on top of its own font size |
 | `ctrl+=` / `ctrl+-` / `ctrl+0` | only the terminal font bigger / smaller / back to 14 px |
@@ -226,7 +227,11 @@ On a Mac, Option types characters (é, ü, and `@` on many layouts) as it does i
 
 Closing a tab never deletes its session, so it can come back: `ctrl+shift+t` reopens the tab you closed last exactly as it was, with its name, folder and path, resuming the same session (`claude --resume <id>`, `codex resume <id>`), and pressing it again goes further back. The picker (`alt+g`) lists the last 20 closed tabs under "Recently closed", shells and other agents included. A tab whose session is open again by then is switched to instead of opened twice, and opening its session another way takes it off the list. The list lives in `closed.json` next to `tabs.json`.
 
-In the new tab dialog, `up` / `down` pick what the tab runs from its row of four (claude, codex, a shell and one other agent), `ctrl+1` to `ctrl+4` pick one of the four directly, `alt+m` opens "More agents" (see "Other coding agents") and `alt+b` turns "In a new worktree" on or off (see below). In the folder environment dialog `enter` starts a new line and `ctrl+s` saves; in the add-agent form `tab` moves to the next field.
+In the new tab dialog, `up` / `down` pick what the tab runs from its row of four (claude, codex, a shell and one other agent), `ctrl+1` to `ctrl+4` pick one of the four directly, `alt+m` opens "More agents" (see "Other coding agents") and `alt+b` turns "In a new worktree" on or off (see below). In the folder environment dialog `enter` starts a new line and `ctrl+s` saves; in the add-agent form `tab` moves to the next field and on to the buttons.
+
+### Without a mouse
+
+Every button, switch, segmented choice and stepper takes the keyboard. In a dialog, a menu or a popover `tab` and `shift+tab` go through its controls and back round to its field, never to the window behind it, and `enter` or `space` presses the one the keys are on. In the picker, the library and the new tab dialog, where `tab` already has a job (searching inside, completing a folder), `shift+tab` goes through their buttons. In settings `tab` goes down the page, control by control; on the theme cards and on the list of keys the arrow keys move inside them and `tab` goes on. `down` from the search field goes straight to the themes. `esc` closes every dialog, menu, popover and the image viewer, and the keys go back to where they were before it opened, the terminal, its find bar or the button that opened it, as long as you are on the same tab. In the window, `ctrl+f6` moves the keys from the terminal to the sidebar's and the pane's buttons, the toasts and getting started, and `esc` brings them back. A ring in the theme's accent, solid and checked against every theme like the text is, shows where the keys are once you use the keyboard; a click on a button leaves the keys where they were, as before. The rows of a list are not stops, so `tab` doesn't walk every row: the arrow keys move through sessions, menu items and other lists in dialogs, and the tab keys above (`alt+j`, `ctrl+shift+k` and the rest) through the sidebar's tabs. Buttons, switches and choices also carry a name and a role for screen readers, through the accessibility support in GPUI; this has not been tried with a screen reader yet.
 
 ## Your own keys
 
@@ -284,6 +289,7 @@ The actions, with their keys:
 | `timeline` | the tab's timeline, to undo what an agent did | `alt+shift+u` | `shift+cmd+u` | `ctrl+shift+backspace` |
 | `new-folder` | new folder | `ctrl+shift+n` | `shift+cmd+n` | `ctrl+shift+d` |
 | `toggle-sidebar` | show or hide the sidebar | `alt+s` | `cmd+b` | `ctrl+shift+b` |
+| `focus-controls` | the keys to the window's buttons and back | `ctrl+f6` | `cmd+f6` | `ctrl+f6` |
 | `show-images` | look at the tab's images | `alt+shift+i` | `shift+cmd+i` | `ctrl+shift+space` |
 | `hide-sleeping` | hide or show sleeping tabs | `alt+shift+h` | `shift+cmd+h` | `ctrl+shift+h` |
 | `show-usage` | plan usage and memory | `alt+l` | `cmd+l` | `ctrl+shift+u` |

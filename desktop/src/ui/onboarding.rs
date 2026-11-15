@@ -26,7 +26,8 @@ use kennel::state::TabSpec;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, button_sized, icon, icon_button, keycap, keycap_disabled, tooltip,
+    Kind, Size, TOOLTIP_DELAY, button_sized, icon, icon_button, keycap, keycap_disabled, ringed,
+    tooltip,
 };
 use super::fx::{Presence, TabId};
 use super::marks::{self, Shape};
@@ -1612,8 +1613,15 @@ impl Workspace {
             });
             let (hover, pressed) = (t.hover, t.pressed);
             let clicks = lesson.action().is_some();
-            div()
-                .id(("lesson", lesson as usize))
+            let row = div().id(("lesson", lesson as usize));
+            // A row that does something when clicked is a button the keys
+            // reach too; the others are only words.
+            let row = if clicks {
+                ringed(row, Role::Button, lesson.label(), t)
+            } else {
+                row
+            };
+            row.aria_description(lesson.about())
                 .flex()
                 .flex_none()
                 .items_center()
@@ -1695,12 +1703,18 @@ impl Workspace {
     ) -> Stateful<Div> {
         let (hover, pressed) = (t.hover, t.pressed);
         let turn = -std::f32::consts::FRAC_PI_2 * self.onboarding.fold.value;
-        let hide = icon_button("corner-hide", IconName::Close.path(), t)
-            .tooltip(tooltip("Hide getting started", None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
-            .on_click(cx.listener(|this, _, _, cx| this.hide_getting_started(true, cx)));
-        div()
-            .id("corner-header")
+        let hide = icon_button(
+            "corner-hide",
+            IconName::Close.path(),
+            "Hide getting started",
+            t,
+        )
+        .tooltip(tooltip("Hide getting started", None))
+        .tooltip_show_delay(TOOLTIP_DELAY)
+        .on_click(cx.listener(|this, _, _, cx| this.hide_getting_started(true, cx)));
+        let open = self.onboarding.fold.value < 0.5;
+        ringed(div().id("corner-header"), Role::Button, chapter.title(), t)
+            .aria_expanded(open)
             .flex()
             .items_center()
             .gap(px(S6))
@@ -1824,7 +1838,7 @@ impl Workspace {
                     .children(second)
                     .child(
                         div().absolute().top(px(S4)).right(px(S4)).child(
-                            icon_button("tip-close", IconName::Close.path(), t)
+                            icon_button("tip-close", IconName::Close.path(), "Got it", t)
                                 .tooltip(tooltip("Got it", None))
                                 .tooltip_show_delay(TOOLTIP_DELAY)
                                 .on_click(cx.listener(|this, _, _, cx| this.dismiss_tip(cx))),
@@ -1844,29 +1858,33 @@ impl Workspace {
         }
         let (hover, pressed) = (t.hover, t.pressed);
         Some(
-            div()
-                .id("replay-getting-started")
-                .flex()
-                .items_center()
-                .gap(px(S6))
-                .h(px(ROW))
-                // The icon lines up with the mouse lines above, and it and
-                // the brighter words set this apart from them as something
-                // to click.
-                .mx(px(S4))
-                .px(px(S8))
-                .rounded(px(R_SM))
-                .typ(Type::Small)
-                .text_color(t.text_primary)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.show_getting_started(cx);
-                    this.close_overlay(window, cx);
-                }))
-                .child(icon(assets::LIST_CHECKS, ICON, t.text_secondary))
-                .child("Show getting started again"),
+            ringed(
+                div().id("replay-getting-started"),
+                Role::Button,
+                "Show getting started again",
+                t,
+            )
+            .flex()
+            .items_center()
+            .gap(px(S6))
+            .h(px(ROW))
+            // The icon lines up with the mouse lines above, and it and
+            // the brighter words set this apart from them as something
+            // to click.
+            .mx(px(S4))
+            .px(px(S8))
+            .rounded(px(R_SM))
+            .typ(Type::Small)
+            .text_color(t.text_primary)
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.show_getting_started(cx);
+                this.close_overlay(window, cx);
+            }))
+            .child(icon(assets::LIST_CHECKS, ICON, t.text_secondary))
+            .child("Show getting started again"),
         )
     }
 

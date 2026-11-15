@@ -8,6 +8,7 @@ use gpui_kit::*;
 
 use super::controls::{
     TOOLTIP_DELAY, action_tooltip, icon, icon_button, icon_button_tinted, keycap, last_key_tooltip,
+    ringed,
 };
 use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
@@ -770,9 +771,9 @@ impl Workspace {
                 // How many tabs cost memory right now; a click shows what
                 // they cost, the usage limits and a way to sleep idle tabs.
                 let (hover, pressed) = (t.hover, t.pressed);
+                let words = format!("{awake} of {total} tabs awake · usage");
                 el.child(
-                    div()
-                        .id("awake-count")
+                    ringed(div().id("awake-count"), Role::Button, words.clone(), t)
                         .flex()
                         .items_center()
                         .gap(px(S4))
@@ -786,10 +787,7 @@ impl Workspace {
                         .cursor_pointer()
                         .hover(move |s| s.bg(hover))
                         .active(move |s| s.bg(pressed))
-                        .tooltip(action_tooltip(
-                            format!("{awake} of {total} tabs awake · usage"),
-                            "show-usage",
-                        ))
+                        .tooltip(action_tooltip(words, "show-usage"))
                         .tooltip_show_delay(TOOLTIP_DELAY)
                         .on_click(cx.listener(|this, _, window, cx| {
                             if this.overlay.is_none() {
@@ -813,17 +811,23 @@ impl Workspace {
             .child(drag_area("sidebar-drag").flex_1().h_full())
             .child(self.render_inbox_button(t, cx))
             .child(
-                icon_button_tinted("sidebar-new-folder", assets::FOLDER_PLUS, buttons, t)
-                    .tooltip(action_tooltip("New folder", "new-folder"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if this.overlay.is_none() {
-                            this.make_folder(&[], window, cx);
-                        }
-                    })),
+                icon_button_tinted(
+                    "sidebar-new-folder",
+                    assets::FOLDER_PLUS,
+                    "New folder",
+                    buttons,
+                    t,
+                )
+                .tooltip(action_tooltip("New folder", "new-folder"))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.overlay.is_none() {
+                        this.make_folder(&[], window, cx);
+                    }
+                })),
             )
             .child(
-                icon_button_tinted("sidebar-new", IconName::Plus.path(), buttons, t)
+                icon_button_tinted("sidebar-new", IconName::Plus.path(), "New tab", buttons, t)
                     .tooltip(action_tooltip("New tab", "new-tab"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -833,10 +837,16 @@ impl Workspace {
                     })),
             )
             .child(
-                icon_button_tinted("sidebar-hide", IconName::PanelLeftClose.path(), buttons, t)
-                    .tooltip(action_tooltip("Hide sidebar", "toggle-sidebar"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
-                    .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(false, cx))),
+                icon_button_tinted(
+                    "sidebar-hide",
+                    IconName::PanelLeftClose.path(),
+                    "Hide sidebar",
+                    buttons,
+                    t,
+                )
+                .tooltip(action_tooltip("Hide sidebar", "toggle-sidebar"))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(false, cx))),
             )
     }
 
@@ -979,8 +989,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
         let (hover, pressed) = (t.hover, t.pressed);
-        div()
-            .id("asleep")
+        ringed(div().id("asleep"), Role::Button, "Show sleeping tabs", t)
             .absolute()
             .left(px(LIST_LEFT))
             .right(px(LIST_RIGHT))
@@ -1081,8 +1090,7 @@ impl Workspace {
         } else {
             "Jump"
         };
-        let jump = div()
-            .id("footer-jump")
+        let jump = ringed(div().id("footer-jump"), Role::Button, "Jump to a tab", t)
             .flex()
             .flex_1()
             .min_w_0()
@@ -1122,7 +1130,7 @@ impl Workspace {
             .when(with_keys, |el| el.child(keycap(&jump_key, t)));
         // The mouse's way to every session: the library, where a click
         // shows what one did before it opens.
-        let sessions = icon_button("footer-sessions", assets::HISTORY, t)
+        let sessions = icon_button("footer-sessions", assets::HISTORY, "Your sessions", t)
             .tooltip(action_tooltip("Your sessions", "library"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1130,7 +1138,7 @@ impl Workspace {
                     this.open_library(&crate::actions::OpenLibrary, window, cx);
                 }
             }));
-        let settings = icon_button("footer-settings", IconName::Settings.path(), t)
+        let settings = icon_button("footer-settings", IconName::Settings.path(), "Settings", t)
             .tooltip(action_tooltip("Settings", "settings"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1138,7 +1146,7 @@ impl Workspace {
                     this.open_settings(window, cx);
                 }
             }));
-        let keys = icon_button("footer-keys", assets::KEYBOARD, t)
+        let keys = icon_button("footer-keys", assets::KEYBOARD, "All keys", t)
             .tooltip(action_tooltip("All keys", "help"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1236,7 +1244,7 @@ fn drag_area(id: &'static str) -> Stateful<Div> {
 }
 
 fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
-    icon_button("footer-quit", assets::POWER, t)
+    icon_button("footer-quit", assets::POWER, "Quit kennel", t)
         .tooltip(last_key_tooltip("Quit kennel", "quit"))
         .tooltip_show_delay(TOOLTIP_DELAY)
         .on_click(cx.listener(|this, _, window, cx| this.quit(&Quit, window, cx)))

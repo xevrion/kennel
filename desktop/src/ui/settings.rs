@@ -11,8 +11,8 @@ use kennel::paths::tilde;
 
 use super::controls::{
     Kind, Size, Slide, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state,
-    focus_ring, hint, icon, icon_button, input_frame, row, segment, segmented, step_button, switch,
-    tooltip,
+    focus_ring, hint, icon, icon_button, input_frame, ringed, row, segment, segmented, step_button,
+    switch, tooltip,
 };
 use super::forms::prose;
 use super::fx::SlideKey;
@@ -471,6 +471,12 @@ pub struct SettingsPage {
     pub(super) cursor: Option<&'static str>,
     // The list of keys, and its own place for the arrow keys.
     pub(super) keys: KeyChanger,
+    // Tab stops where the theme cards and the list of keys sit in the page,
+    // on the first gallery's heading and on the keys' row. Tab onto one
+    // gives the arrow keys to the cards or the list (enter_cards,
+    // enter_keys), and tab from there goes on from it.
+    cards_stop: FocusHandle,
+    keys_stop: FocusHandle,
     // A theme is showing that isn't saved: enter keeps it, esc puts the
     // saved one back, and so does closing the sheet.
     previewing: bool,
@@ -496,6 +502,7 @@ pub struct SettingsPage {
     pub(super) copied: Option<Task<()>>,
     _changes: Subscription,
     _blur: Subscription,
+    _landing: [Subscription; 2],
 }
 
 impl SettingsPage {
@@ -519,11 +526,23 @@ impl SettingsPage {
             }
             this.end_preview(window, cx)
         });
+        let cards_stop = cx.focus_handle().tab_stop(true);
+        let keys_stop = cx.focus_handle().tab_stop(true);
+        let landing = [
+            cx.on_focus(&cards_stop, window, |this, window, cx| {
+                this.enter_cards(window, cx)
+            }),
+            cx.on_focus(&keys_stop, window, |this, window, cx| {
+                this.enter_keys(window, cx)
+            }),
+        ];
         SettingsPage {
             filter,
             gallery,
             cursor: None,
             keys: KeyChanger::new(cx),
+            cards_stop,
+            keys_stop,
             previewing: false,
             scroll: ScrollHandle::new(),
             jumped: None,
@@ -540,6 +559,7 @@ impl SettingsPage {
             copied: None,
             _changes: changes,
             _blur: blur,
+            _landing: landing,
         }
     }
 
@@ -868,48 +888,88 @@ impl Workspace {
         }
     }
 
-    // Tab goes from the filter to the theme cards, on to the list of keys
-    // and back to the filter, past any the filter leaves empty.
-    pub(super) fn settings_tab(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    // Tab and shift+tab go from the filter through every control on the
+    // page in order and back to it. The theme cards and the list of keys
+    // are stops where they sit (cards_stop, keys_stop), and tab from either
+    // goes on from there.
+    pub(super) fn settings_tab(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return;
+        };
+        if page.gallery.is_focused(window) {
+            let from = if page.keys.cursor.is_some() {
+                page.keys_stop.clone()
+            } else {
+                page.cards_stop.clone()
+            };
+            page.cursor = None;
+            page.keys.leave();
+            window.focus(&from, cx);
+        }
+        self.tab_within(forward, window, cx);
+        cx.notify();
+    }
+
+    // Down goes to the themes from anywhere but the cards and the list of
+    // keys, which have the arrow keys, as "Browse themes" in the foot says.
+    pub(super) fn settings_down(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
+        match &self.overlay {
+            Some(Overlay::Settings(page)) if !page.gallery.is_focused(window) => {
+                self.enter_cards(window, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // The arrow keys go to the theme cards, on the theme in use, or the
+    // first card the search left.
+    pub(super) fn enter_cards(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         let dark_now = theme::resolve(&self.prefs, window.appearance()).dark;
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return;
         };
-        if page.gallery.is_focused(window) && page.cursor.is_some() && page.keys.enter() {
-            page.cursor = None;
-            self.reveal_key_cursor();
-            self.end_preview(window, cx);
-        } else if page.gallery.is_focused(window) {
-            page.cursor = None;
-            page.keys.leave();
-            let filter = page.filter.focus_handle(cx);
-            window.focus(&filter, cx);
-        } else if galleries(dark_now, &page.query(cx)).is_empty() {
-            if !page.keys.enter() {
-                return;
+        let query = page.query(cx);
+        let chosen = galleries(dark_now, &query).first().map(|(dark, cards)| {
+            let pick = picked(&self.prefs, *dark).id;
+            if cards.iter().any(|p| p.id == pick) {
+                pick
+            } else {
+                cards[0].id
             }
-            let gallery = page.gallery.clone();
-            window.focus(&gallery, cx);
-            self.reveal_key_cursor();
-        } else {
-            let query = page.query(cx);
-            let shown = galleries(dark_now, &query);
-            let chosen = shown.first().map(|(dark, cards)| {
-                let pick = picked(&self.prefs, *dark).id;
-                if cards.iter().any(|p| p.id == pick) {
-                    pick
-                } else {
-                    cards[0].id
-                }
-            });
-            if chosen.is_none() {
-                return;
-            }
-            page.cursor = chosen;
-            page.reveal_cursor();
-            let gallery = page.gallery.clone();
-            window.focus(&gallery, cx);
+        });
+        if chosen.is_none() {
+            return;
         }
+        page.keys.leave();
+        page.cursor = chosen;
+        page.reveal_cursor();
+        let gallery = page.gallery.clone();
+        window.focus(&gallery, cx);
+        cx.notify();
+    }
+
+    // The arrow keys go to the list of keys, on the line they were on last.
+    fn enter_keys(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return;
+        };
+        page.cursor = None;
+        if !page.keys.enter() {
+            return;
+        }
+        let gallery = page.gallery.clone();
+        window.focus(&gallery, cx);
+        self.reveal_key_cursor();
         cx.notify();
     }
 
@@ -1082,8 +1142,8 @@ impl Workspace {
             }
         } else if !galleries(in_use.dark, query).is_empty() {
             Some(
-                footer_action("settings-browse", "tab", "Browse themes", t)
-                    .on_click(cx.listener(|this, _, window, cx| this.settings_tab(window, cx))),
+                footer_action("settings-browse", "down", "Browse themes", t)
+                    .on_click(cx.listener(|this, _, window, cx| this.enter_cards(window, cx))),
             )
         } else {
             None
@@ -1350,6 +1410,17 @@ impl Workspace {
     ) -> Blocks {
         let dark_now = theme::resolve(&self.prefs, window.appearance()).dark;
         let shown = galleries(dark_now, query);
+        let (cards_stop, keys_stop) = match &self.overlay {
+            Some(Overlay::Settings(page)) => (page.cards_stop.clone(), page.keys_stop.clone()),
+            _ => {
+                return Blocks {
+                    blocks: Vec::new(),
+                    starts: Vec::new(),
+                    card_rows: Vec::new(),
+                };
+            }
+        };
+        let first_gallery = shown.first().map(|(dark, _)| *dark);
         let mut blocks: Vec<AnyElement> = Vec::new();
         let mut starts = Vec::new();
         let mut card_rows = Vec::new();
@@ -1404,7 +1475,12 @@ impl Workspace {
                             continue;
                         };
                         let header = self.gallery_header(entry, dark, dark_now, first, t);
-                        blocks.push(header.into_any_element());
+                        let header = if first_gallery == Some(dark) {
+                            stop(header, "cards-stop", &cards_stop, "Themes").into_any_element()
+                        } else {
+                            header.into_any_element()
+                        };
+                        blocks.push(header);
                         for (r, chunk) in cards.chunks(columns).enumerate() {
                             for p in chunk {
                                 card_rows.push((p.id, blocks.len()));
@@ -1433,14 +1509,15 @@ impl Workspace {
                         if key_changer::lines(&actions).first() == Some(&KeyLine::ResetAll) {
                             key_rows.push((KeyLine::ResetAll, blocks.len()));
                         }
-                        blocks.push(keys_row(words, error, control, t).into_any_element());
+                        let row = keys_row(words, error, control, t);
+                        blocks.push(stop(row, "keys-stop", &keys_stop, "Keys").into_any_element());
                         for (line, el) in self.key_lines(&actions, gallery_focused, t, cx) {
                             key_rows.push((line, blocks.len()));
                             blocks.push(el);
                         }
                     }
                     setting => {
-                        let control = self.control(setting, window, t, cx);
+                        let control = self.control(setting, entry.label, window, t, cx);
                         // Whether there is a tray to quit from is only known
                         // while kennel runs.
                         let description = match setting {
@@ -1530,10 +1607,12 @@ impl Workspace {
             .into_any_element()
     }
 
-    // The control on the right of a setting's row.
+    // The control on the right of a setting's row; `label` is the row's,
+    // which names a switch for screen readers.
     fn control(
         &mut self,
         setting: Setting,
+        label: &'static str,
         window: &mut Window,
         t: &Tokens,
         cx: &mut Context<Workspace>,
@@ -1541,7 +1620,7 @@ impl Workspace {
         let calm = self.calm(cx);
         let knob = |this: &mut Workspace, name: &'static str, on: bool| {
             let at = this.fx.knob(name, on, calm);
-            switch(("switch", name_index(name)), on, at, true, t)
+            switch(("switch", name_index(name)), label, on, at, true, t)
                 .on_click(cx.listener(move |this, _, window, cx| this.flip(name, window, cx)))
                 .into_any_element()
         };
@@ -1970,7 +2049,15 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let button = |id: (&'static str, usize), path: SharedString, by: i32, enabled: bool| {
-            step_button(id, path, enabled, t)
+            let label = if by < 0 { "Smaller" } else { "Bigger" };
+            step_button(id, path, label, enabled, t)
+                // The pointer steps on the press; enter and space, which
+                // press on letting go, take one step each.
+                .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                    if e.is_keyboard() {
+                        this.stepper_step(what, by, cx);
+                    }
+                }))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| this.hold_step(what, by, cx)),
@@ -2140,8 +2227,9 @@ impl Workspace {
             .enumerate()
             .map(|(i, agent)| {
                 let name = agent.name.clone();
-                let remove = icon_button(("agent-remove", i), IconName::Close.path(), t)
-                    .tooltip(tooltip(format!("Remove {name}"), None))
+                let what = format!("Remove {name}");
+                let remove = icon_button(("agent-remove", i), IconName::Close.path(), &what, t)
+                    .tooltip(tooltip(what, None))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, _, cx| this.remove_agent(&name, cx)));
                 let commands = match &agent.resume {
@@ -2369,6 +2457,17 @@ fn setting_row(
         .child(control)
 }
 
+// A row tab stops at on its way to the theme cards or the list of keys
+// (SettingsPage::cards_stop). A click on it leaves the keys where they
+// were, as a click on any other row's words does.
+fn stop(row: Div, id: &'static str, handle: &FocusHandle, label: &'static str) -> Stateful<Div> {
+    row.id(id)
+        .track_focus(handle)
+        .role(Role::Group)
+        .aria_label(label)
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+}
+
 // The words over the list of keys, with reset all beside them. The heading
 // above already says "keys", so there is no label. They turn red when
 // saving a key failed, since that is said nowhere else.
@@ -2406,13 +2505,11 @@ fn footer_hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
 // were, so the theme cards keep them.
 fn footer_action(id: &'static str, combo: &str, label: &'static str, t: &Tokens) -> Stateful<Div> {
     let (hover, pressed) = (t.hover, t.pressed);
-    footer_hint(combo, label, t)
-        .id(id)
+    ringed(footer_hint(combo, label, t).id(id), Role::Button, label, t)
         .rounded(px(R_SM))
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(pressed))
-        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
 // A theme as a card: the theme's own window in small, its name under it.

@@ -740,7 +740,7 @@ mod tests {
         let (_, problems) = read(r#"{"keys": {"new-tab": "insert"}}"#, linux);
         assert_eq!(errors(&problems).len(), 1);
         // With ctrl, a function key is free.
-        let (_, problems) = read(r#"{"keys": {"new-tab": "ctrl+f6"}}"#, linux);
+        let (_, problems) = read(r#"{"keys": {"new-tab": "ctrl+f7"}}"#, linux);
         assert!(problems.is_empty());
     }
 

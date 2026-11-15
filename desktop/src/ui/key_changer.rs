@@ -624,8 +624,9 @@ impl Workspace {
                 [] => "no key".to_string(),
                 own => own.join(", "),
             };
-            icon_button(("key-reset", i), RESET_ICON, t)
-                .tooltip(tooltip(format!("Back to {own}"), None))
+            let back = format!("Back to {own}");
+            icon_button(("key-reset", i), RESET_ICON, &back, t)
+                .tooltip(tooltip(back, None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(cx.listener(move |this, _, _, cx| this.reset_key(i, cx)))
                 .into_any_element()

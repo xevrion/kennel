@@ -1,4 +1,4 @@
-use gpui_kit::{Action, App, KeyBinding};
+use gpui_kit::{Action, App, KeyBinding, NoAction};
 
 // The root view's key context. Key bindings run before the terminal's own key
 // handler sees the key, so keys bound here are taken from the program in the
@@ -13,6 +13,9 @@ pub const CARD: &str = "Card";
 pub const LIST: &str = "TabList";
 // Dialogs, the palette, the context menu and the inline rename.
 pub const OVERLAY: &str = "Overlay";
+// A button, switch or other control that has the keys (controls::keyable):
+// tab goes on from it, enter and space press it, esc leaves it.
+pub const CONTROL: &str = "Control";
 // Confirm dialogs, where y and n answer and left and right move the focus.
 pub const CONFIRM: &str = "Confirm";
 // The tab and folder menu, where right opens "move to" and left closes it.
@@ -76,8 +79,13 @@ gpui_kit::actions!(
         OpenLibrary,
         WhoWrote,
         ShowTimeline,
+        FocusControls,
     ]
 );
+
+// A control that has the keys (controls::CONTROL): tab and shift+tab go
+// on to the next and the one before, esc gives the keys back.
+gpui_kit::actions!(control, [NextControl, PrevControl, LeaveControl]);
 
 gpui_kit::actions!(inbox, [MarkAllRead]);
 
@@ -96,6 +104,7 @@ gpui_kit::actions!(
         PageUp,
         PageDown,
         Complete,
+        Back,
         Submit,
         Cancel,
         Prev,
@@ -116,9 +125,12 @@ pub struct SelectTab(pub usize);
 // bound here are fixed: moving through a dialog, a menu or a confirm.
 pub fn bind(cx: &mut App) {
     crate::keys::bind(cx);
+    cx.bind_keys(fixed());
+}
 
+fn fixed() -> Vec<KeyBinding> {
     let overlay = Some(OVERLAY);
-    cx.bind_keys([
+    let mut keys = vec![
         KeyBinding::new("up", Up, overlay),
         KeyBinding::new("down", Down, overlay),
         KeyBinding::new("ctrl-p", Up, overlay),
@@ -126,18 +138,17 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("pageup", PageUp, overlay),
         KeyBinding::new("pagedown", PageDown, overlay),
         KeyBinding::new("tab", Complete, overlay),
+        KeyBinding::new("shift-tab", Back, overlay),
         KeyBinding::new("enter", Submit, overlay),
         KeyBinding::new("escape", Cancel, overlay),
-    ]);
-    cx.bind_keys([KeyBinding::new("escape", CloseComposer, Some(COMPOSER))]);
-    cx.bind_keys([KeyBinding::new("r", MarkAllRead, Some(INBOX))]);
-    cx.bind_keys([KeyBinding::new("p", PickSessions, Some(PICK_UP))]);
-    cx.bind_keys([
+        KeyBinding::new("escape", CloseComposer, Some(COMPOSER)),
+        KeyBinding::new("r", MarkAllRead, Some(INBOX)),
+        KeyBinding::new("p", PickSessions, Some(PICK_UP)),
         KeyBinding::new("left", Prev, Some(MENU)),
         KeyBinding::new("right", Next, Some(MENU)),
-    ]);
+    ];
     let confirm = Some(CONFIRM);
-    cx.bind_keys([
+    keys.extend([
         KeyBinding::new("y", Yes, confirm),
         KeyBinding::new("n", No, confirm),
         KeyBinding::new("left", Prev, confirm),
@@ -145,4 +156,65 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("tab", Next, confirm),
         KeyBinding::new("shift-tab", Prev, confirm),
     ]);
+    // Enter and space are GPUI's own press of the control that has the
+    // keys, once nothing else takes them, so the dialog's enter and the
+    // card's wake stand aside there.
+    let control = Some(CONTROL);
+    keys.extend([
+        KeyBinding::new("tab", NextControl, control),
+        KeyBinding::new("shift-tab", PrevControl, control),
+        KeyBinding::new("escape", LeaveControl, control),
+        KeyBinding::new("enter", NoAction, control),
+        KeyBinding::new("space", NoAction, control),
+    ]);
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{Keymap, Keystroke};
+
+    use super::*;
+
+    // What a key runs with the keys on the innermost of `contexts`, as
+    // GPUI picks it: the deepest context first, then the latest binding.
+    fn runs(key: &str, contexts: &[&str]) -> Option<&'static str> {
+        let keymap = Keymap::new(fixed());
+        let stack: Vec<_> = contexts
+            .iter()
+            .map(|c| gpui_kit::KeyContext::parse(c).unwrap())
+            .collect();
+        let (found, _) = keymap.bindings_for_input(&[Keystroke::parse(key).unwrap()], &stack);
+        found.first().map(|b| b.action().name())
+    }
+
+    #[test]
+    fn on_a_control_enter_and_space_press_it_and_tab_moves_on() {
+        let control = [CONTEXT, OVERLAY, CONTROL];
+        assert_eq!(runs("enter", &control), None);
+        assert_eq!(runs("space", &control), None);
+        assert_eq!(runs("tab", &control), Some("control::NextControl"));
+        assert_eq!(runs("shift-tab", &control), Some("control::PrevControl"));
+        assert_eq!(runs("escape", &control), Some("control::LeaveControl"));
+        // A control on a card or in the window: enter presses it there too.
+        assert_eq!(runs("enter", &[CONTEXT, CARD, CONTROL]), None);
+        assert_eq!(
+            runs("escape", &[CONTEXT, CONTROL]),
+            Some("control::LeaveControl")
+        );
+    }
+
+    #[test]
+    fn in_a_dialog_field_the_keys_are_the_dialogs() {
+        let field = [CONTEXT, OVERLAY];
+        assert_eq!(runs("enter", &field), Some("overlay::Submit"));
+        assert_eq!(runs("tab", &field), Some("overlay::Complete"));
+        assert_eq!(runs("shift-tab", &field), Some("overlay::Back"));
+        assert_eq!(runs("escape", &field), Some("overlay::Cancel"));
+        // A confirm keeps tab for its two answers.
+        let confirm = format!("{OVERLAY} {CONFIRM}");
+        let confirm = [CONTEXT, confirm.as_str()];
+        assert_eq!(runs("tab", &confirm), Some("overlay::Next"));
+        assert_eq!(runs("shift-tab", &confirm), Some("overlay::Prev"));
+    }
 }

@@ -20,7 +20,7 @@ use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
     TOOLTIP_DELAY, Tone, badge, divider, empty_state, hint, icon, icon_button, keycap, middle,
-    progress, tooltip,
+    progress, ringed, tooltip,
 };
 use super::marks;
 use super::overlay::{
@@ -1025,13 +1025,18 @@ impl Workspace {
         };
         let home = &self.kennel.home;
         let back = (!view.direct).then(|| {
-            icon_button("who-back", IconName::ArrowLeft.path(), t)
-                .tooltip(tooltip("Back to the files", Some("esc")))
-                .tooltip_show_delay(TOOLTIP_DELAY)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.who_escape(window, cx);
-                }))
-                .into_any_element()
+            icon_button(
+                "who-back",
+                IconName::ArrowLeft.path(),
+                "Back to the files",
+                t,
+            )
+            .tooltip(tooltip("Back to the files", Some("esc")))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.who_escape(window, cx);
+            }))
+            .into_any_element()
         });
         let place = match look.line {
             Some(line) => format!("{}:{line}", tilde(&look.file, home)),
@@ -1366,8 +1371,8 @@ impl Workspace {
                     n => format!("{n} edits"),
                 };
                 let (hover, pressed) = (t.hover, t.pressed);
-                div()
-                    .id(("who-session", i))
+                let label = format!("Open {}", who.resume.title);
+                ringed(div().id(("who-session", i)), Role::Button, label, t)
                     .flex()
                     .flex_col()
                     .gap(px(S2))

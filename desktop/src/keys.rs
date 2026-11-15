@@ -18,13 +18,13 @@ use std::time::SystemTime;
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, Unbind};
 
 use crate::actions::{
-    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, CopySessionId, CopyTranscriptPath, ENV, FocusTask,
-    ForkSession, Help, HideSleeping, InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY,
-    LIST, MoreAgents, MoveTabDown, MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent,
-    NextTab, NoteTab, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit,
-    RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
-    SleepIdle, SleepTab, Submit, ThisFolder, ToggleSidebar, ToggleWorktree, WakeTab, WhoWrote,
-    ZoomIn, ZoomOut, ZoomReset,
+    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, CopySessionId, CopyTranscriptPath, ENV,
+    FocusControls, FocusTask, ForkSession, Help, HideSleeping, InterfaceBigger, InterfaceReset,
+    InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown, MoveTabUp, NEW_TAB, NeedsYou,
+    NewFolder, NewTab, NextAgent, NextTab, NoteTab, OpenLibrary, OpenSession, PICKER, PrevTab,
+    QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings,
+    ShowInbox, ShowTimeline, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder, ToggleSidebar,
+    ToggleWorktree, WakeTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
@@ -236,6 +236,13 @@ pub const ENTRIES: &[Entry] = &[
         name: "Show or hide the sidebar",
         binds: &[(CONTEXT, &ToggleSidebar)],
     },
+    // From the terminal to the window's own buttons, where tab goes on
+    // from one to the next; pressed again, or esc, back to the terminal.
+    Entry {
+        id: "focus-controls",
+        name: "Move the keys to the buttons and back",
+        binds: &[(CONTEXT, &FocusControls)],
+    },
     // Pressed again in the quick look, it closes it.
     Entry {
         id: "show-images",
@@ -432,6 +439,10 @@ const LINUX: Table = &[
     ("timeline", &["alt+shift+u"]),
     ("new-folder", &["ctrl+shift+n"]),
     ("toggle-sidebar", &["alt+s"]),
+    // f6 moves between the parts of a window in browsers and file
+    // managers. With ctrl, since programs in a terminal (file managers,
+    // process viewers) take f6 itself.
+    ("focus-controls", &["ctrl+f6"]),
     // Beside alt+i for the inbox. Not taken by claude, codex or a shell's
     // line editor.
     ("show-images", &["alt+shift+i"]),
@@ -541,6 +552,9 @@ const WINDOWS: Table = &[
     ("new-folder", &["ctrl+shift+d"]),
     // VS Code's ctrl+b, which a terminal tab needs for itself.
     ("toggle-sidebar", &["ctrl+shift+b"]),
+    // f6 goes round the parts of a window in Windows' own apps; with ctrl,
+    // as on Linux, since console programs take f6 itself.
+    ("focus-controls", &["ctrl+f6"]),
     // Like quick look on a Mac, and pressed again it closes.
     ("show-images", &["ctrl+shift+space"]),
     ("hide-sleeping", &["ctrl+shift+h"]),
@@ -623,6 +637,9 @@ const MAC: Table = &[
     ("new-folder", &["shift+cmd+n"]),
     // As in VS Code and Zed.
     ("toggle-sidebar", &["cmd+b"]),
+    // With cmd, since a terminal's programs take f6 itself, and not
+    // ctrl+f6, which the system's keyboard navigation takes.
+    ("focus-controls", &["cmd+f6"]),
     ("show-images", &["shift+cmd+i"]),
     ("hide-sleeping", &["shift+cmd+h"]),
     ("show-usage", &["cmd+l"]),
@@ -1593,6 +1610,7 @@ mod tests {
             "Kennel alt-shift-z kennel::SleepIdle",
             "Kennel alt-w kennel::CloseTab",
             "Kennel alt-s kennel::ToggleSidebar",
+            "Kennel ctrl-f6 kennel::FocusControls",
             "Kennel alt-shift-h kennel::HideSleeping",
             "Kennel alt-/ kennel::Help",
             "Kennel alt-shift-/ kennel::Help",

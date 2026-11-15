@@ -268,9 +268,15 @@ const VIEW: [Line; 9] = [
     ),
 ];
 
-const APP: [Line; 3] = [
+const APP: [Line; 4] = [
     Line::new("Settings", Keys::Main(&["settings"]), RUNS),
     Line::new("This list", Keys::Main(&["help"]), TEXT),
+    // From there tab goes on through the buttons, and esc comes back.
+    Line::new(
+        "To the buttons, then tab between them",
+        Keys::Main(&["focus-controls"]),
+        TEXT,
+    ),
     Line::new("Quit", Keys::Every("quit"), TEXT),
 ];
 
@@ -881,7 +887,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 40);
+        assert_eq!(found("  ").len(), 41);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -893,7 +899,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 40] = [
+        let before: [(&str, &[&str]); 41] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -954,6 +960,7 @@ mod tests {
             ("Older and newer match", &["enter", "shift+enter"]),
             ("Settings", &["ctrl+,"]),
             ("This list", &["alt+/"]),
+            ("To the buttons, then tab between them", &["ctrl+f6"]),
             ("Quit", &["alt+q", "ctrl+shift+q"]),
         ];
         let before: Vec<(&str, Vec<String>)> = before

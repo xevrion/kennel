@@ -378,7 +378,7 @@ impl TerminalView {
                     .size(px(H_ICON_BUTTON + 4.))
                     .child(icon(path, ICON, t.text_disabled));
             }
-            icon_button(id, path, &t)
+            icon_button(id, path, label, &t)
                 .tooltip(tooltip(label, Some(keys)))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(cx.listener(move |this, _, _, cx| this.step_find(older, cx)))
@@ -397,7 +397,7 @@ impl TerminalView {
             "shift+enter",
             false,
         );
-        let close = icon_button("find-close", IconName::Close.path(), &t)
+        let close = icon_button("find-close", IconName::Close.path(), "Close find", &t)
             .tooltip(tooltip("Close", Some("esc")))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| this.close_find(&CloseFind, window, cx)));

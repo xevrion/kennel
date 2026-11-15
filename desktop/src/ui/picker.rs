@@ -20,7 +20,7 @@ use kennel::text::age;
 
 use super::controls::{
     Kind, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge_button,
-    button_sized, divider, empty_state, hint, section_label, start, tooltip,
+    button_sized, divider, empty_state, hint, ringed, section_label, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -612,16 +612,17 @@ impl Workspace {
         // also a button, so it lights under the pointer like one; its fill
         // reaches past it without moving it.
         let (hover, pressed) = (t.hover, t.pressed);
-        let mode = hint(
-            "tab",
-            if inside {
-                "Search titles"
-            } else {
-                "Search inside"
-            },
+        let words = if inside {
+            "Search titles"
+        } else {
+            "Search inside"
+        };
+        let mode = ringed(
+            hint("tab", words, &t).id("search-mode"),
+            Role::Button,
+            words,
             &t,
         )
-        .id("search-mode")
         .py(px(S2))
         .my(px(-S2))
         .px(px(S4))
@@ -638,7 +639,7 @@ impl Workspace {
         let esc = if query.is_empty() { "Close" } else { "Clear" };
         // The whole page, the query going along.
         let library = action_hint("library", "Library", &t).map(|hint| {
-            hint.id("picker-library")
+            ringed(hint.id("picker-library"), Role::Button, "Library", &t)
                 .py(px(S2))
                 .my(px(-S2))
                 .px(px(S4))

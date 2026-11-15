@@ -16,7 +16,8 @@ use kennel::sessions::Session;
 
 use super::controls::{
     Kind, Slide, TOOLTIP_DELAY, bare_input, divider, hint, icon, icon_button, input_frame,
-    key_button, keycap, keycap_disabled, popover_surface, section_label, slid, switch, tooltip,
+    key_button, keycap, keycap_disabled, popover_surface, ringed, section_label, slid, switch,
+    tooltip,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::fx::{Presence, SlideKey};
@@ -1067,7 +1068,7 @@ impl Workspace {
             .as_ref()
             .map(|listed| dialog.render_list(listed, used, &t, cx))
             .map(|list| fading(list, listing, self.fx.folder_list));
-        let browse = icon_button("browse", IconName::FolderOpen.path(), &t)
+        let browse = icon_button("browse", IconName::FolderOpen.path(), "Choose a folder", &t)
             .mr(px(-S6))
             .tooltip(tooltip("Choose a folder", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
@@ -1262,6 +1263,7 @@ fn program_thumb(
         (true, false) => t.text_muted,
     };
     let label = program.label().to_string();
+    let name = label.clone();
     let missing = format!("{label} isn't installed");
     let program = program.clone();
     div()
@@ -1290,13 +1292,20 @@ fn program_thumb(
                 .active(move |s| s.bg(pressed).text_color(lit))
         })
         .when(there, |el| {
-            el.on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                    dialog.choose(program.clone());
-                    dialog.close_more(window, cx);
-                    cx.notify();
-                }
-            }))
+            let toggled = if chosen {
+                Toggled::True
+            } else {
+                Toggled::False
+            };
+            ringed(el, Role::RadioButton, name, t)
+                .aria_toggled(toggled)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                        dialog.choose(program.clone());
+                        dialog.close_more(window, cx);
+                        cx.notify();
+                    }
+                }))
         })
 }
 
@@ -1350,7 +1359,9 @@ fn more_button(
                 .tooltip_show_delay(TOOLTIP_DELAY)
         })
         .when(usable, |el| {
-            el.cursor_pointer()
+            ringed(el, Role::Button, "More agents", t)
+                .aria_expanded(open)
+                .cursor_pointer()
                 .hover(move |s| s.bg(hover).text_color(lit))
                 .active(move |s| s.bg(pressed))
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -1588,10 +1599,17 @@ fn worktree_section(
         } else {
             keycap_disabled(&keys::key("toggle-worktree"), t)
         })
-        .child(switch("worktree-switch", on, knob, usable, t).when(!usable, |el| el.opacity(0.4)));
+        // The row is what the keys stop at, so the switch in it is not.
+        .child(
+            switch("worktree-switch", "In a new worktree", on, knob, usable, t)
+                .tab_stop(false)
+                .when(!usable, |el| el.opacity(0.4)),
+        );
     let (hover, pressed) = (t.hover, t.pressed);
+    let toggled = if on { Toggled::True } else { Toggled::False };
     let toggle = if usable {
-        toggle
+        ringed(toggle, Role::Switch, "In a new worktree", t)
+            .aria_toggled(toggled)
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .active(move |s| s.bg(pressed))

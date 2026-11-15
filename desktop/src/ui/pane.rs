@@ -8,8 +8,8 @@ use kennel::paths::tilde;
 
 use super::cards::{WELCOME_HEIGHT, card_height, missing_program};
 use super::controls::{
-    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, action_tooltip, icon, icon_button, popover_surface, start,
-    tooltip,
+    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, action_tooltip, icon, icon_button, popover_surface,
+    ringed, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -176,33 +176,37 @@ impl Workspace {
         }
         let (hover, pressed) = (t.bg_elevated.blend(t.hover), t.bg_elevated.blend(t.pressed));
         Some(
-            popover_surface(t)
-                .id("new-output")
-                .absolute()
-                .bottom(px(S12 - pill.offset()))
-                .right(px(S20))
-                .flex_row()
-                .items_center()
-                .gap(px(S6))
-                .h(px(H_BUTTON_MD))
-                .px(px(S10))
-                .py_0()
-                .opacity(pill.opacity())
-                .typ(Type::Small)
-                .text_color(t.text_secondary)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
-                .when(pill.shown(), |el| {
-                    el.occlude().on_click(cx.listener(|this, _, window, cx| {
-                        if let Some(view) = this.kennel.tab().and_then(Tab::view).cloned() {
-                            view.update(cx, |view, cx| view.scroll_to_bottom(cx));
-                        }
-                        this.focus_active(window, cx);
-                    }))
-                })
-                .child("New output")
-                .child(icon("icons/arrow-down.svg", ICON_SM, t.text_secondary)),
+            ringed(
+                popover_surface(t).id("new-output"),
+                Role::Button,
+                "New output",
+                t,
+            )
+            .absolute()
+            .bottom(px(S12 - pill.offset()))
+            .right(px(S20))
+            .flex_row()
+            .items_center()
+            .gap(px(S6))
+            .h(px(H_BUTTON_MD))
+            .px(px(S10))
+            .py_0()
+            .opacity(pill.opacity())
+            .typ(Type::Small)
+            .text_color(t.text_secondary)
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+            .when(pill.shown(), |el| {
+                el.occlude().on_click(cx.listener(|this, _, window, cx| {
+                    if let Some(view) = this.kennel.tab().and_then(Tab::view).cloned() {
+                        view.update(cx, |view, cx| view.scroll_to_bottom(cx));
+                    }
+                    this.focus_active(window, cx);
+                }))
+            })
+            .child("New output")
+            .child(icon("icons/arrow-down.svg", ICON_SM, t.text_secondary)),
         )
     }
 
@@ -294,10 +298,15 @@ impl Workspace {
             .when(tab.is_some(), |el| el.border_b_1().border_color(t.divider))
             .when(hidden, |el| {
                 el.child(
-                    icon_button("show-sidebar", IconName::PanelLeftOpen.path(), t)
-                        .tooltip(action_tooltip("Show sidebar", "toggle-sidebar"))
-                        .tooltip_show_delay(TOOLTIP_DELAY)
-                        .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(true, cx))),
+                    icon_button(
+                        "show-sidebar",
+                        IconName::PanelLeftOpen.path(),
+                        "Show sidebar",
+                        t,
+                    )
+                    .tooltip(action_tooltip("Show sidebar", "toggle-sidebar"))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(true, cx))),
                 )
             })
             .when_some(tab, |el, tab| {
@@ -373,7 +382,7 @@ impl Workspace {
     fn tab_buttons(&self, tab: &Tab, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
         let id = tab.id;
         let toggle = if tab.running() {
-            icon_button("pane-sleep", "icons/moon.svg", t)
+            icon_button("pane-sleep", "icons/moon.svg", "Sleep", t)
                 .tooltip(action_tooltip("Sleep", "sleep-tab"))
                 .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx)))
         } else {
@@ -382,11 +391,11 @@ impl Workspace {
                 Status::Failed(message) if missing_program(message).is_some() => "retry-tab",
                 _ => "wake-tab",
             };
-            icon_button("pane-wake", IconName::Play.path(), t)
+            icon_button("pane-wake", IconName::Play.path(), "Wake", t)
                 .tooltip(action_tooltip("Wake", key))
                 .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)))
         };
-        let more = icon_button("pane-more", IconName::Ellipsis.path(), t)
+        let more = icon_button("pane-more", IconName::Ellipsis.path(), "More", t)
             .tooltip(tooltip("More", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
@@ -561,8 +570,7 @@ fn tab_heading(
     // and grows by a few px to fit it.
     let word = px(MONO_12) * shown.chars().count() as f32 >= px(COPIED_W);
     let (hover, pressed) = (t.hover, t.pressed);
-    let copy = div()
-        .id("pane-path")
+    let copy = ringed(div().id("pane-path"), Role::Button, "Copy path", t)
         .relative()
         .min_w_0()
         .overflow_hidden()
@@ -658,8 +666,12 @@ fn tab_heading(
 fn window_controls(t: &Tokens) -> Div {
     let button = |id: &'static str, path: IconName, area: WindowControlArea| {
         let (hover, pressed) = (t.hover, t.pressed);
-        div()
-            .id(id)
+        let label = match area {
+            WindowControlArea::Min => "Minimize",
+            WindowControlArea::Max => "Maximize",
+            _ => "Close the window",
+        };
+        ringed(div().id(id), Role::Button, label, t)
             .flex()
             .items_center()
             .justify_center()

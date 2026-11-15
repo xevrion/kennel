@@ -128,6 +128,12 @@ pub struct Workspace {
     pub(super) card_focus: FocusHandle,
     // Holds focus for the overlays that have no input of their own.
     pub(super) overlay_focus: FocusHandle,
+    // Never focused: it marks out a dialog whose input has the keys, so
+    // tab can tell what is inside it (keyboard.rs).
+    pub(super) modal_focus: FocusHandle,
+    // Where the keys were when the first overlay opened, and the tab open
+    // then, to give them back there when it closes (keyboard.rs).
+    pub(super) return_to: Option<(WeakFocusHandle, Option<u64>)>,
     // Counts overlays opened, so work started for one can tell it is still
     // the one open.
     pub(super) opened: u64,
@@ -287,6 +293,8 @@ impl Workspace {
             new_tab_folder: None,
             card_focus: cx.focus_handle(),
             overlay_focus: cx.focus_handle(),
+            modal_focus: cx.focus_handle(),
+            return_to: None,
             opened: 0,
             bus: None,
             shown: notify::Shown::default(),
@@ -448,7 +456,8 @@ impl Workspace {
             // The spinners stop or start again (sync_spin).
             cx.notify();
         });
-        self.watching_window = vec![appearance, visibility, bounds, activation, tint];
+        let lost = cx.on_focus_lost(window, |this, window, cx| this.keys_lost(window, cx));
+        self.watching_window = vec![appearance, visibility, bounds, activation, tint, lost];
         // The observer only hears changes: a window that opens already
         // active would never end the time away the closed one started.
         self.focus_changed(window.is_window_active(), cx);
@@ -818,28 +827,21 @@ impl Workspace {
         }
         self.opened += 1;
         self.fx.forget_thumbs();
-        let focus = match &overlay {
-            Overlay::NewTab(dialog) => dialog.input.focus_handle(cx),
-            Overlay::Picker(picker) => picker.query.focus_handle(cx),
-            Overlay::Switcher(switcher) => switcher.query.focus_handle(cx),
-            Overlay::Agent(form) => form.focus(cx),
-            Overlay::Env(form) => form.input.focus_handle(cx),
-            Overlay::Settings(page) => page.focus(cx),
-            // The key sheet opens on an empty filter, ready to type into. A
-            // fresh one each time, since an input belongs to the window it
-            // was made in and the window may have been closed since.
-            Overlay::Help => {
-                self.help_cursor = None;
-                self.help_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
-                self.help_filter.focus_handle(cx)
-            }
-            Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
-            Overlay::Inbox(_) | Overlay::PickUp(_) | Overlay::Timeline(_) => {
-                self.overlay_focus.clone()
-            }
-            Overlay::Library(library) => library.query.focus_handle(cx),
-            Overlay::Who(view) => view.query.focus_handle(cx),
-        };
+        // The key sheet opens on an empty filter, ready to type into. A
+        // fresh one each time, since an input belongs to the window it was
+        // made in and the window may have been closed since.
+        if matches!(overlay, Overlay::Help) {
+            self.help_cursor = None;
+            self.help_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
+        }
+        if self.overlay.is_none() {
+            self.remember_keys(window, cx);
+        }
+        if let Overlay::Agent(form) = &overlay {
+            form.make_tab_stops(cx);
+        }
+        // Tab comes back round to it after the dialog's buttons.
+        let focus = self.overlay_home(&overlay, cx).tab_stop(true);
         self.present(&overlay, cx);
         self.onboarding_saw(&overlay, cx);
         self.overlay = Some(overlay);
@@ -847,11 +849,34 @@ impl Workspace {
         cx.notify();
     }
 
+    // What has the keys in an overlay when it opens: its input, or the
+    // overlay itself for those with none.
+    pub(super) fn overlay_home(&self, overlay: &Overlay, cx: &App) -> FocusHandle {
+        match overlay {
+            Overlay::NewTab(dialog) => dialog.input.focus_handle(cx),
+            Overlay::Picker(picker) => picker.query.focus_handle(cx),
+            Overlay::Switcher(switcher) => switcher.query.focus_handle(cx),
+            Overlay::Agent(form) => form.focus(cx),
+            Overlay::Env(form) => form.input.focus_handle(cx),
+            Overlay::Settings(page) => page.focus(cx),
+            Overlay::Help => self.help_filter.focus_handle(cx),
+            Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
+            Overlay::Inbox(_) | Overlay::PickUp(_) | Overlay::Timeline(_) => {
+                self.overlay_focus.clone()
+            }
+            Overlay::Library(library) => library.query.focus_handle(cx),
+            // Showing a file's lines, it has no field (who_wrote.rs).
+            Overlay::Who(view) if view.look.is_some() => self.overlay_focus.clone(),
+            Overlay::Who(view) => view.query.focus_handle(cx),
+        }
+    }
+
     pub(super) fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.end_preview(window, cx);
         self.dismiss(cx);
         self.new_tab_folder = None;
         self.focus_active(window, cx);
+        self.give_keys_back(window, cx);
         cx.notify();
     }
 
@@ -1107,6 +1132,11 @@ impl Workspace {
             .on_action(cx.listener(Self::page_up))
             .on_action(cx.listener(Self::page_down))
             .on_action(cx.listener(Self::complete))
+            .on_action(cx.listener(Self::back))
+            .on_action(cx.listener(Self::focus_controls))
+            .on_action(cx.listener(Self::next_control))
+            .on_action(cx.listener(Self::prev_control))
+            .on_action(cx.listener(Self::leave_control))
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::cancel))
             .on_action(cx.listener(Self::prev))

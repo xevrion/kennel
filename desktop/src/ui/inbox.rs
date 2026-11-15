@@ -6,7 +6,7 @@ use gpui_kit::*;
 
 use super::controls::{
     TOOLTIP_DELAY, accent_bar, action_tooltip, divider, empty_state, hint, icon,
-    icon_button_tinted, section_label, tooltip,
+    icon_button_tinted, ringed, section_label, tooltip,
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty};
@@ -422,7 +422,7 @@ impl Workspace {
             t.text_muted
         };
         if unread == 0 {
-            return icon_button_tinted("sidebar-inbox", INBOX_ICON, rest, t)
+            return icon_button_tinted("sidebar-inbox", INBOX_ICON, "Inbox", rest, t)
                 .tooltip(action_tooltip("Inbox", "inbox"))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(open)
@@ -438,7 +438,7 @@ impl Workspace {
                 .size(px(6.))
                 .rounded_full()
                 .bg(t.accent);
-            return icon_button_tinted("sidebar-inbox", INBOX_ICON, rest, t)
+            return icon_button_tinted("sidebar-inbox", INBOX_ICON, &what, rest, t)
                 .relative()
                 .child(dot)
                 .tooltip(action_tooltip(what, "inbox"))
@@ -451,8 +451,8 @@ impl Workspace {
             n => n.to_string(),
         };
         let (hover, pressed) = (t.hover, t.pressed);
-        div()
-            .id("sidebar-inbox")
+        ringed(div().id("sidebar-inbox"), Role::Button, what.clone(), t)
+            .rounded(px(R_SM + S2))
             .flex()
             .flex_none()
             .p(px(S2))

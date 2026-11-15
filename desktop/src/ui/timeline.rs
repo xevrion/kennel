@@ -20,10 +20,10 @@ use kennel::term::Activity;
 
 use super::controls::{
     Kind, TOOLTIP_DELAY, Tone, accent_bar, badge, checkbox, divider, empty_state, icon, key_button,
-    section_label, start, tooltip,
+    ringed, section_label, start, tooltip,
 };
 use super::style::px;
-use super::style::{H_SEARCH, INSET_X, R_MD, R_SM, S2, S4, S6, S8, S12, S16, Type};
+use super::style::{H_SEARCH, INSET_X, R_MD, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type};
 use super::style::{ICON_LG, ICON_SM, S10, TypeExt, W_SHEET};
 use super::theme::{self, MONO_12, Tokens};
 use super::toasts::{Act, Note};
@@ -728,8 +728,15 @@ impl Workspace {
         let restore = key_button("timeline-preview", &label, "enter", Kind::Primary, t)
             .on_click(cx.listener(|this, _, _, cx| this.plan_restore(cx)));
         let remove_box = any_new.then(|| {
-            div()
-                .id("timeline-remove")
+            let ticked = if remove {
+                Toggled::True
+            } else {
+                Toggled::False
+            };
+            let words = "Also remove files that are new since";
+            ringed(div().id("timeline-remove"), Role::CheckBox, words, t)
+                .aria_toggled(ticked)
+                .rounded(px(R_XS))
                 .flex()
                 .items_center()
                 .gap(px(S8))
