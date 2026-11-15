@@ -120,8 +120,8 @@ const onTopBack = (x: number, y: number, z: number) => {
 
 const NOTES = [
   {
-    title: "Said, not guessed",
-    text: "Claude and Codex report it themselves. Other agents get it from their bell and their output, never the words on screen; tried with a stand-in agent so far. No hooks.",
+    title: "Never read off the screen",
+    text: "Claude and Codex report it themselves. Other agents get it from their bell and their output; one that asks without a bell shows as finished. Tried with a stand-in agent so far. No hooks.",
   },
   {
     title: "What it asks",
