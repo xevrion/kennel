@@ -782,6 +782,17 @@ fn a_damaged_copy_fails_the_restore_and_touches_nothing() {
 }
 
 #[test]
+fn only_you_can_open_the_copies() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    take(&store);
+    for folder in [store.root.parent().unwrap(), store.root.as_path()] {
+        assert!(platform::is_private_folder(folder), "{}", folder.display());
+    }
+}
+
+#[test]
 fn a_store_left_by_a_stopped_kennel_opens_and_cleans_up() {
     let s = Setup::new();
     project(&s);

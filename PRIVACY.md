@@ -40,7 +40,9 @@ Everything kennel stores is in one folder on your machine:
   project folder. Anything in your project is copied this way, secrets in files git doesn't
   ignore included. They take at most what Settings › Undo › "Room for each folder's copies" allows
   per folder (2 GB to start with). Settings › Undo turns the copies off and clears them all, and
-  deleting `snapshots/` does the same. They never leave your machine.
+  deleting `snapshots/` does the same. They never leave your machine, and on Linux and macOS
+  only your user can open `snapshots/` (mode 0700), since the copies can include files git
+  doesn't track, such as a `.env`.
 - A lock file and a socket (a named pipe on Windows) so a second kennel finds the first.
 
 Delete the folder and kennel starts fresh. Closing a tab never deletes a transcript: those

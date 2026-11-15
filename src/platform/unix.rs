@@ -142,6 +142,11 @@ pub fn is_private(path: &Path) -> bool {
 }
 
 #[cfg(test)]
+pub fn is_private_folder(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o777 == 0o700)
+}
+
+#[cfg(test)]
 pub fn symlink_dir(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }

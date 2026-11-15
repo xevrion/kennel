@@ -148,7 +148,7 @@ pub use imp::sync_written;
 
 // For tests: whether a file was made private, and a link to a folder.
 #[cfg(test)]
-pub(crate) use imp::{is_private, symlink_dir};
+pub(crate) use imp::{is_private, is_private_folder, symlink_dir};
 
 // The XDG base directory rule for the state folder: an absolute
 // XDG_STATE_HOME, else `.local/state` in the home folder. The spec calls a

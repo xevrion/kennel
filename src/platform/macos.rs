@@ -12,7 +12,7 @@ pub use super::unix::{
     make_link, names_a_path, private, set_file_mode, stdin_ready, sync_each as sync_written,
 };
 #[cfg(test)]
-pub use super::unix::{is_private, symlink_dir};
+pub use super::unix::{is_private, is_private_folder, symlink_dir};
 
 // Terminal.app and iTerm2 name the session they run in; a shell that sees
 // them in a tab thinks it runs there.

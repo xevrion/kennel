@@ -868,6 +868,13 @@ pub fn diff(old: &Files, new: &Files) -> Diff {
 // A store's folders, and the file naming the project folder it keeps.
 fn make_store(root: &Path, folder: &Path) -> io::Result<()> {
     fs::create_dir_all(root.join(RECORDS))?;
+    // The copies can hold files git doesn't track, a .env among them, so
+    // only you may open the folder that has them all: made so, and stores an
+    // older kennel left readable are closed too.
+    if let Some(all) = root.parent() {
+        platform::set_file_mode(all, 0o700)?;
+    }
+    platform::set_file_mode(root, 0o700)?;
     let named = root.join("folder");
     if !named.is_file() {
         let text = format!("{}\n", folder.display());

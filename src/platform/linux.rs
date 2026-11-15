@@ -13,7 +13,7 @@ pub use super::unix::{
     make_link, names_a_path, private, set_file_mode, stdin_ready,
 };
 #[cfg(test)]
-pub use super::unix::{is_private, symlink_dir};
+pub use super::unix::{is_private, is_private_folder, symlink_dir};
 
 pub const INHERITED_EXTRA: &[&str] = &[];
 pub const INHERITED_PREFIXES_EXTRA: &[&str] = &[];

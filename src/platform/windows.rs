@@ -215,6 +215,12 @@ pub fn is_private(_: &Path) -> bool {
     true
 }
 
+// A folder under your own %LOCALAPPDATA% is yours alone already.
+#[cfg(test)]
+pub fn is_private_folder(_: &Path) -> bool {
+    true
+}
+
 // Needs developer mode or an administrator, as every Windows symlink does.
 #[cfg(test)]
 pub fn symlink_dir(target: &Path, link: &Path) -> std::io::Result<()> {
