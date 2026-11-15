@@ -265,6 +265,8 @@ The first release. Everything below is new.
   alt+tab or the overview cut a long title short, they cut off kennel's name, not the tab's.
 - A terminal's columns are a whole number of screen pixels wide, so at 125% and 150% they
   space evenly and box drawing lines meet without seams.
+- "340 lines up" over a terminal you scrolled back is a smaller round pill, like the badges
+  elsewhere.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.

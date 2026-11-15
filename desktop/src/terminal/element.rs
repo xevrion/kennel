@@ -11,12 +11,13 @@ use super::find::Hit;
 use super::layout::{self, BgRect, BlockCell, CursorLayout, Segment};
 use super::metrics::{Geometry, PAD_X, PAD_Y};
 use crate::ui::style::px;
-use crate::ui::style::{R_SM, S2, S8, S12, hairline};
+use crate::ui::style::{H_KEYCAP, S2, S6, S12, Type, hairline};
 use crate::ui::theme;
 
 const CURSOR_STROKE: f32 = 2.;
-const BADGE_FONT_SIZE: f32 = 12.;
-const BADGE_HEIGHT: f32 = 22.;
+// "340 lines up" is a pill like the badges elsewhere (controls::badge):
+// keycap height, round ends, in the small mono size.
+const BADGE_HEIGHT: f32 = H_KEYCAP;
 
 // The overlay scrollbar: a 6 px thumb 2 px in from the right edge, shown
 // while the view scrolls and a moment after, or while the pointer is within
@@ -267,7 +268,7 @@ impl Element for TermElement {
             }
             if let Some(badge) = &state.badge {
                 let quad = fill(badge.bounds, badge.bg)
-                    .corner_radii(px(R_SM))
+                    .corner_radii(badge.bounds.size.height / 2.)
                     .border_widths(hairline())
                     .border_color(badge.border);
                 window.paint_quad(quad);
@@ -462,22 +463,26 @@ fn badge(
     } else {
         format!("{scrolled} lines up")
     };
+    let (font_size, _, weight) = Type::MonoSmall.metrics();
     let run = TextRun {
         len: label.len(),
-        font: font.clone(),
+        font: Font {
+            weight,
+            ..font.clone()
+        },
         color: tokens.text_secondary,
         background_color: None,
         underline: None,
         strikethrough: None,
     };
-    let shaped = text.shape_line(label.into(), px(BADGE_FONT_SIZE), &[run], None);
-    let width = (shaped.width + px(S8) * 2.).round();
+    let shaped = text.shape_line(label.into(), px(font_size), &[run], None);
+    let width = (shaped.width + px(S6) * 2.).round();
     // On the grid's top and right edges, clear of the scrollbar.
     let origin = point(bounds.right() - width - px(PAD_X), bounds.top() + px(PAD_Y));
     Some(Badge {
         bounds: Bounds::new(origin, size(width, px(BADGE_HEIGHT))),
         text: Line {
-            origin: point(origin.x + px(S8), origin.y),
+            origin: point(origin.x + px(S6), origin.y),
             shaped,
         },
         bg: tokens.bg_elevated,
