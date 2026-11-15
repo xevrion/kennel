@@ -1489,8 +1489,8 @@ impl Workspace {
             } else {
                 (
                     "icons/inbox.svg".into(),
-                    "No sessions yet".into(),
-                    "Sessions from Claude and Codex show up here".into(),
+                    picker::NO_SESSIONS.into(),
+                    picker::no_sessions_line(),
                 )
             };
         empty_state(path, title, line, t).into_any_element()

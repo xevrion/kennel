@@ -19,6 +19,7 @@ use super::workspace::{Overlay, Workspace};
 use crate::actions::{MarkAllRead, ShowInbox};
 use crate::attention::{Event, What, ago};
 use crate::clock::clock;
+use crate::keys;
 
 const ROW: f32 = H_LIST_ROW;
 // Rows in view before the list scrolls.
@@ -235,12 +236,7 @@ impl Workspace {
                     .child("Inbox"),
             );
         let body = if total == 0 {
-            let empty = empty_state(
-                INBOX_ICON,
-                "Nothing yet",
-                "Finishes, questions and exits from your tabs show up here",
-                &t,
-            );
+            let empty = empty_state(INBOX_ICON, "Nothing yet", empty_line(), &t);
             palette_empty(empty, &t)
         } else {
             let now = Instant::now();
@@ -480,6 +476,15 @@ impl Workspace {
 
 // "3 new · 12 earlier", with the digits in mono like the picker's count
 // (ux-spec PA3); the footer is the only place the inbox says how many.
+// The inbox with nothing in it: what will be, and the key that goes to the
+// tab that needs you.
+fn empty_line() -> String {
+    keys::fill(
+        "Finishes, questions and exits from your tabs show up here\
+         [. {needs-you} goes to the tab that needs you]",
+    )
+}
+
 fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
     let count = |n: usize, word: &'static str| {
         div()
@@ -546,7 +551,7 @@ fn glyph(what: What, t: &Tokens) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{Inbox, Line, lines};
+    use super::{Inbox, Line, empty_line, lines};
     use crate::attention::{Event, What};
     use std::time::{Instant, SystemTime};
 
@@ -599,5 +604,19 @@ mod tests {
             [Line::Heading("New"), Line::Event(0), Line::Event(1)]
         );
         assert_eq!(lines(0, 1), [Line::Heading("Earlier"), Line::Event(0)]);
+    }
+
+    #[test]
+    fn an_empty_inbox_reads_without_a_key() {
+        assert_eq!(
+            empty_line(),
+            "Finishes, questions and exits from your tabs show up here. \
+             alt+u goes to the tab that needs you"
+        );
+        crate::keys::set_for_test("needs-you", &[]);
+        assert_eq!(
+            empty_line(),
+            "Finishes, questions and exits from your tabs show up here"
+        );
     }
 }

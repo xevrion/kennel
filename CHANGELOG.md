@@ -205,3 +205,4 @@ The first release. Everything below is new.
   shown in its folder when no editor is found), and its card names the file, since the
   link's text may say something else. A link to a folder opens nothing. It is never handed
   to the system to open, which for a script or an app would run it.
+- Empty session lists and the inbox say what fills them and which key starts.

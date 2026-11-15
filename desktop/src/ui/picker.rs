@@ -30,6 +30,7 @@ use super::style::{H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S6, S8
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel, Tab};
+use crate::keys;
 
 const ROW: f32 = H_LIST_ROW;
 const MAX_ROWS: usize = 12;
@@ -235,6 +236,17 @@ pub(super) fn searched(end: End) -> String {
         End::Newest(n) => format!("Only the newest {n} sessions fit in memory to search"),
         _ => "Tool output and thinking are left out".into(),
     }
+}
+
+// The picker and the library with no session on disk at all: where they
+// come from, and the key that starts one.
+pub(super) const NO_SESSIONS: &str = "No Claude or Codex sessions yet";
+
+pub(super) fn no_sessions_line() -> String {
+    keys::fill(
+        "Claude and Codex save each session on this computer, and kennel lists them here\
+         [. {new-tab} starts one]",
+    )
 }
 
 // The footer's word for `n` sessions listed. How a search inside ended only
@@ -697,8 +709,7 @@ impl Workspace {
             let line = searched(end);
             empty_state(inside_icon, title, line, t).into_any_element()
         } else if query.is_empty() {
-            let line = "Sessions from Claude and Codex show up here";
-            empty_state("icons/inbox.svg", "No sessions yet", line, t).into_any_element()
+            empty_state("icons/inbox.svg", NO_SESSIONS, no_sessions_line(), t).into_any_element()
         } else {
             let title = format!("No session mentions “{query}”");
             let line = "tab searches inside every session";
@@ -1114,7 +1125,7 @@ mod tests {
 
 #[cfg(test)]
 mod search_tests {
-    use super::{End, Hit, add_hits, follow, sessions_count};
+    use super::{End, Hit, add_hits, follow, no_sessions_line, sessions_count};
 
     #[test]
     fn going_back_to_titles_counts_every_session_listed() {
@@ -1182,5 +1193,16 @@ mod search_tests {
         let selected = follow(&mut matches, &mut hits, 1, |m| (m == 0).then_some(4));
         assert_eq!((matches.as_slice(), selected), ([4].as_slice(), 0));
         assert_eq!(snippets(&hits), ["d"]);
+    }
+
+    #[test]
+    fn an_empty_list_reads_without_a_key() {
+        let with =
+            "Claude and Codex save each session on this computer, and kennel lists them here";
+        assert_eq!(no_sessions_line(), format!("{with}. alt+n starts one"));
+        crate::keys::set_for_test("new-tab", &[]);
+        let line = no_sessions_line();
+        assert_eq!(line, with);
+        assert!(!line.contains("no key") && !line.ends_with('.'));
     }
 }
