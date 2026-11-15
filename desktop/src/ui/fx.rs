@@ -257,6 +257,9 @@ pub struct Fx {
     // The "new output" pill over a terminal scrolled back while lines
     // arrive under it.
     pub new_output: Presence,
+    // A waking tab's live terminal, fading in over its last screen once the
+    // program has drawn (ui/screens.rs).
+    pub live: Presence,
 }
 
 impl Fx {
@@ -276,6 +279,7 @@ impl Fx {
             calm: false,
             copied: None,
             new_output: Presence::new(NEW_OUTPUT_RISE, 0.),
+            live: Presence::new(0., 0.),
         }
     }
 
@@ -308,6 +312,7 @@ impl Fx {
             .welcome
             .filter(|at| !calm && now.duration_since(*at) < WELCOME);
         self.new_output.step(dt);
+        self.live.step(dt);
     }
 
     // Whether another frame is needed.
@@ -324,6 +329,7 @@ impl Fx {
             || self.locate.is_some()
             || self.welcome.is_some()
             || self.new_output.moving()
+            || self.live.moving()
     }
 
     fn halo_for(&self) -> Duration {

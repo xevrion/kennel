@@ -5,6 +5,11 @@
 // then on the live terminal is the truth, and a crash leaves no stale one.
 // Closing the tab deletes it too, and files no tab names go at start. The
 // settings page turns it off, which deletes them all.
+//
+// Waking keeps the screen in memory a little longer: it stands in for the
+// live terminal, at full strength, until the program has drawn its own
+// first screen (TerminalEvent::Drawn), then the live one fades in over it
+// (fx.live). So the pane never goes blank while claude starts.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -14,6 +19,8 @@ use gpui_kit::*;
 use kennel::still;
 use kennel::term::Screen;
 
+use super::fx::Presence;
+use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::app::{Status, Tab};
 use crate::terminal;
@@ -37,6 +44,8 @@ pub struct Screens {
     // a sleep and a quick wake must land in that order. Quitting waits for
     // all of them. One per tab at most, so they are never cleared.
     writes: HashMap<String, Task<()>>,
+    // The tab waking over its last screen, and that screen.
+    held: Option<(u64, Rc<Screen>)>,
 }
 
 impl Screens {
@@ -124,7 +133,12 @@ impl Workspace {
             return None;
         }
         let tab = self.kennel.by_id(id).filter(|t| t.running())?;
-        let bytes = tab.view()?.read(cx).still();
+        // Put back to sleep before its program drew anything, a tab keeps
+        // the screen it woke on, not a blank one.
+        let bytes = match self.held_screen(id) {
+            Some(screen) => still::capture(screen),
+            None => tab.view()?.read(cx).still(),
+        };
         let tab = self.kennel.by_id_mut(id)?;
         let fresh = tab.spec.screen.is_none();
         let name = tab.spec.screen.get_or_insert_with(still::new_name).clone();
@@ -180,6 +194,7 @@ impl Workspace {
         self.save_prefs();
         if !on {
             self.screens.kept.clear();
+            self.screens.held = None;
             self.prune_screens(cx);
         }
         cx.notify();
@@ -221,6 +236,86 @@ impl Workspace {
                 .absolute()
                 .inset_0()
                 .opacity(DIM)
+                .child(terminal::still(screen, self.font_size()))
+                .into_any_element(),
+        )
+    }
+
+    // The screen to hold over a tab about to wake: the one it went to sleep
+    // on, when screens are kept and the tab is the one in view. Just after
+    // kennel opens it has not been read yet, so it is read now, a few
+    // hundred KB at most, for the first frame to show it.
+    pub(super) fn screen_to_hold(&mut self, index: usize) -> Option<Rc<Screen>> {
+        let tab = self.kennel.tabs.get(index)?;
+        if !self.prefs.keep_screens
+            || index != self.kennel.active
+            || !matches!(tab.status, Status::Sleeping)
+        {
+            return None;
+        }
+        let name = tab.spec.screen.clone()?;
+        if let Some(screen) = self.screens.get(&name) {
+            return Some(screen);
+        }
+        if self.screens.missing.contains(&name) {
+            return None;
+        }
+        still::load(self.kennel.state_dir(), &name).map(Rc::new)
+    }
+
+    // The tab just woke: its last screen stands in for the terminal.
+    pub(super) fn hold_screen(&mut self, id: u64, screen: Rc<Screen>) {
+        self.screens.held = Some((id, screen));
+        self.fx.live = Presence::new(0., 0.);
+    }
+
+    // The program has drawn, or you typed: the live terminal fades in.
+    pub(super) fn release_screen(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        if self.held_screen(id).is_some() {
+            let calm = self.calm(cx);
+            self.fx.live.show(calm);
+            cx.notify();
+        }
+    }
+
+    // The tab stopped, exited or closed: whatever it shows now is the truth.
+    pub(super) fn drop_held_screen(&mut self, id: u64) {
+        if self
+            .screens
+            .held
+            .as_ref()
+            .is_some_and(|(held, _)| *held == id)
+        {
+            self.screens.held = None;
+        }
+    }
+
+    // The last screen a waking tab shows while its program has not drawn.
+    pub(super) fn held_screen(&self, id: u64) -> Option<&Rc<Screen>> {
+        let (held, screen) = self.screens.held.as_ref()?;
+        (*held == id && !self.fx.live.shown()).then_some(screen)
+    }
+
+    // The waking tab's last screen over its terminal, on the pane's own
+    // background so nothing shows through, fading out as the live one
+    // comes in. A screen kept at another size sits at the top left as it
+    // was, cut off at the pane's edges or with room to spare.
+    pub(super) fn render_held(&mut self, t: &Tokens) -> Option<AnyElement> {
+        let (id, screen) = self.screens.held.clone()?;
+        if self.fx.live.shown() && !self.fx.live.moving() {
+            self.screens.held = None;
+            return None;
+        }
+        if self.kennel.tab().map(|tab| tab.id) != Some(id) {
+            return None;
+        }
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .overflow_hidden()
+                .bg(t.bg_pane)
+                .opacity(1. - self.fx.live.opacity())
                 .child(terminal::still(screen, self.font_size()))
                 .into_any_element(),
         )

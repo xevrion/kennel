@@ -31,6 +31,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        // A tab woken where it left off shows its last screen until the
+        // program has drawn its own; a fresh start has nothing to show.
+        let held = if fresh {
+            None
+        } else {
+            self.screen_to_hold(index)
+        };
         self.drop_screen(index, cx);
         let Some(mut launch) = self.kennel.launch(index, fresh) else {
             self.next_task = None;
@@ -67,6 +74,9 @@ impl Workspace {
                     this.on_terminal(id, event, cx);
                 });
                 tab.launched(Run::new(view, events), Instant::now());
+                if let Some(screen) = held {
+                    self.hold_screen(id, screen);
+                }
                 // The folder as it was before the agent could touch it.
                 self.keep_copy(id, Why::Started);
             }
@@ -94,6 +104,7 @@ impl Workspace {
                 }
                 self.ask_when_started(id, cx);
             }
+            TerminalEvent::Drawn => self.release_screen(id, cx),
             TerminalEvent::Activity(activity) => {
                 let before = self.kennel.by_id(id).map(|t| t.activity);
                 // The turn the brake's esc ends is told by the brake.
@@ -116,6 +127,8 @@ impl Workspace {
             // queued message went back to being a draft or a limit stop
             // was cleared.
             TerminalEvent::Typed { edits } => {
+                // What you type shows on the live screen, not the old one.
+                self.release_screen(id, cx);
                 self.brake_let_go(id);
                 let drafted = self.prompts_typed(id, *edits, cx);
                 let cleared = self.resume_typed(id, cx);
@@ -124,6 +137,8 @@ impl Workspace {
                 }
             }
             TerminalEvent::Exited { code, last_lines } => {
+                // A program that gave up on starting says why at once.
+                self.drop_held_screen(id);
                 self.prompts_stopped(id, false, cx);
                 self.resume_stopped(id, cx);
                 self.kennel.exited(id, *code, last_lines.clone());
@@ -317,6 +332,7 @@ impl Workspace {
 
     pub(super) fn sleep(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
         self.keep_screen(id, cx);
+        self.drop_held_screen(id);
         if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.running()) {
             tab.stop();
             self.prompts_stopped(id, false, cx);
@@ -350,6 +366,7 @@ impl Workspace {
             self.resume_stopped(id, cx);
             self.brake_forget(id);
             self.attention.forget_tab(id);
+            self.drop_held_screen(id);
             self.discard_screen(&tab, cx);
             match self.kennel.remember_closed(&tab) {
                 Ok(()) => undo.extend(

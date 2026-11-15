@@ -947,6 +947,8 @@ impl Workspace {
         let visible = self.window_active(cx)
             && (picker_busy
                 || self.kennel.tab().is_some_and(spins)
+                // The pane header's spinner over a waking tab's last screen.
+                || self.kennel.tab().is_some_and(|t| self.held_screen(t.id).is_some())
                 || (listed && self.kennel.tabs.iter().any(spins)));
         if visible == self.spin.is_some() {
             return;

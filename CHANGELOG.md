@@ -29,6 +29,10 @@ The first release. Everything below is new.
   `ctrl+shift+k` then `enter` flips between two tabs.
 - Tabs sleep: an idle tab can stop its process and wake into the same session when you press
   enter. `alt+shift+z` sleeps every idle tab now.
+- A sleeping tab's card shows its last screen, dimmed. Waking the tab, or opening kennel on it,
+  keeps that screen in the pane, with "Starting" and a spinner in the header, until the
+  program has drawn its own; then the live terminal fades in over it, so the pane never goes
+  blank while claude starts. A program that fails to start shows its error at once.
 - Desktop notifications, a tray icon with the tabs that need you, and quit from anywhere.
 - Every agent CLI you have, found for you: the new tab dialog offers each of the 30 agent CLIs
   kennel knows that is on your PATH, and says what waking its tab does (claude and codex resume

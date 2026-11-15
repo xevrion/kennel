@@ -49,6 +49,13 @@ const FLOOD_PAUSE: Duration = Duration::from_millis(4);
 const BACKGROUND_FRAME: Duration = Duration::from_millis(250);
 // Between a message kennel pastes in and the enter that sends it.
 const SEND_AFTER: Duration = Duration::from_millis(150);
+// A program that doesn't wrap its first screen in a synchronized update has
+// drawn it once it has been quiet this long, or this long after it first
+// printed, if it never goes quiet (a spinner).
+const DRAWN_QUIET: Duration = Duration::from_millis(300);
+const DRAWN_AT_MOST: Duration = Duration::from_secs(2);
+// The end of a synchronized update (mode 2026).
+const SYNC_END: &[u8] = b"\x1b[?2026l";
 
 pub const KEY_CONTEXT: &str = "Terminal";
 
@@ -85,6 +92,10 @@ impl Default for GridSize {
 pub enum TerminalEvent {
     // The first output arrived; until then the pane shows "starting".
     Started,
+    // The program has drawn its first whole screen: its first synchronized
+    // update ended, or it went quiet after printing. A waking tab's last
+    // screen holds until then (ui/screens.rs).
+    Drawn,
     Activity(Activity),
     Exited { code: u32, last_lines: Vec<String> },
     // The element measured a new grid for this pane. The shell resizes the
@@ -120,6 +131,12 @@ fn edits_prompt(bytes: &[u8]) -> bool {
     )
 }
 
+// Whether a chunk of output ends a synchronized update. A marker split
+// between two chunks is missed, and the quiet wait in watch_drawn covers it.
+fn ends_sync(bytes: &[u8]) -> bool {
+    bytes.windows(SYNC_END.len()).any(|w| w == SYNC_END)
+}
+
 pub struct TerminalView {
     screen: Screen,
     pty: Pty,
@@ -127,6 +144,11 @@ pub struct TerminalView {
     size: GridSize,
     focus: FocusHandle,
     started: bool,
+    // When the first output came, whether TerminalEvent::Drawn has been
+    // sent, and the wait for it to be (see watch_drawn).
+    started_at: Instant,
+    drawn: bool,
+    drawn_wait: Option<Task<()>>,
     // A line to type once the program has printed something, so a shell
     // has read its rc files and a typeahead flush there can't eat it.
     typeahead: Option<Vec<u8>>,
@@ -241,6 +263,9 @@ impl TerminalView {
             size,
             focus: cx.focus_handle(),
             started: false,
+            started_at: Instant::now(),
+            drawn: false,
+            drawn_wait: None,
             typeahead: None,
             activity: Activity::Idle,
             scan: ActivityScan::default(),
@@ -540,11 +565,41 @@ impl TerminalView {
         self.pty.send(reply);
         if !self.started {
             self.started = true;
+            self.started_at = Instant::now();
             if let Some(line) = self.typeahead.take() {
                 self.write(line);
             }
             cx.emit(TerminalEvent::Started);
         }
+        self.watch_drawn(bytes, cx);
+    }
+
+    // Until the first whole screen is drawn, each chunk either ends it (a
+    // synchronized update that is over, with nothing new held back) or
+    // starts the quiet wait again. Nothing waits once it is said, and
+    // nothing before the first output.
+    fn watch_drawn(&mut self, bytes: &[u8], cx: &mut Context<TerminalView>) {
+        if self.drawn {
+            return;
+        }
+        if ends_sync(bytes) && self.screen.sync_deadline().is_none() {
+            self.set_drawn(cx);
+            return;
+        }
+        let wait = DRAWN_QUIET.min(DRAWN_AT_MOST.saturating_sub(self.started_at.elapsed()));
+        self.drawn_wait = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| this.set_drawn(cx));
+        }));
+    }
+
+    fn set_drawn(&mut self, cx: &mut Context<TerminalView>) {
+        if self.drawn {
+            return;
+        }
+        self.drawn = true;
+        self.drawn_wait = None;
+        cx.emit(TerminalEvent::Drawn);
     }
 
     // Inside a synchronized update the screen holds its frame until the end
@@ -564,6 +619,10 @@ impl TerminalView {
                 this.note_news(mark.0);
                 this.find_after_output(mark);
                 this.bar_after_output(mark);
+                // A first screen whose end marker never came shows now.
+                if this.started {
+                    this.set_drawn(cx);
+                }
                 cx.notify();
             });
         }));
@@ -884,7 +943,18 @@ fn quote_cmd(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     // Not super::*: gpui's own test attribute would come with it.
-    use super::{Path, PathBuf, Quoting, System, dropped, edits_prompt, quote};
+    use super::{Path, PathBuf, Quoting, System, dropped, edits_prompt, ends_sync, quote};
+
+    #[test]
+    fn a_first_screen_is_whole_once_its_synchronized_update_ends() {
+        assert!(ends_sync(b"\x1b[?2026h\x1b[2Jhello\x1b[?2026l"));
+        assert!(ends_sync(b"\x1b[?2026l"));
+        // The start alone, plain text, or the end split in two say nothing.
+        assert!(!ends_sync(b"\x1b[?2026hhello"));
+        assert!(!ends_sync(b"hello"));
+        assert!(!ends_sync(b"\x1b[?20"));
+        assert!(!ends_sync(b""));
+    }
 
     #[test]
     fn only_editing_keys_count_as_typing() {

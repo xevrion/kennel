@@ -381,6 +381,11 @@ first.
       suspend in the middle of an agent's long task.
 - [x] **Last screen of sleeping tabs** (M): A sleeping tab shows where it
       stopped instead of a blank card.
+- [x] **The last screen holds while a tab wakes** (M): Opening kennel or
+      waking a tab shows where you left off at once, and the live terminal
+      fades in once the program has drawn, with no blank "Starting claude"
+      in between. Left: tried with a real claude on a real screen, and
+      screenshots midway with `KENNEL_SLOW=10` and the `wake=N` demo step.
 - [x] **Images in any session** (M): Preview images an agent reads, writes or
       you pasted, without opening a photo viewer.
 - [x] **Note on a tab** (S): After a restart, a one-line note tells you what

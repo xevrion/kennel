@@ -57,8 +57,9 @@ impl Workspace {
     ) -> Div {
         let t = theme::tokens(cx).clone();
         self.watch_output(window, cx);
+        let held = self.render_held(&t);
         let body = match self.kennel.tab().and_then(Tab::view).cloned() {
-            Some(view) => self.render_terminal(view, &t),
+            Some(view) => self.render_terminal(view, held, &t),
             None => {
                 let height = window.viewport_size().height - px(HEADER);
                 let (content, share, tall) = match self.kennel.tab().map(card_height) {
@@ -310,6 +311,7 @@ impl Workspace {
                     usage,
                     copied,
                     note,
+                    held: self.held_screen(tab.id).is_some(),
                 };
                 el.child(tab_heading(tab, &self.kennel.home, place, t, cx))
                     .children(self.queue_mark(tab, t, cx))
@@ -391,8 +393,15 @@ impl Workspace {
             .child(more)
     }
 
-    // The terminal draws its own scrollback marker and scrollbar.
-    fn render_terminal(&self, view: Entity<TerminalView>, t: &Tokens) -> AnyElement {
+    // The terminal draws its own scrollback marker and scrollbar. Over it,
+    // while the tab wakes, its last screen (`held`, see ui/screens.rs), or
+    // without one, "Starting" until the program prints.
+    fn render_terminal(
+        &self,
+        view: Entity<TerminalView>,
+        held: Option<AnyElement>,
+        t: &Tokens,
+    ) -> AnyElement {
         let started = self
             .kennel
             .tab()
@@ -407,7 +416,7 @@ impl Workspace {
             .relative()
             .size_full()
             .child(terminal)
-            .when(!started, |el| {
+            .when(!started && held.is_none(), |el| {
                 el.child(
                     div()
                         .absolute()
@@ -423,6 +432,7 @@ impl Workspace {
                         .child(format!("Starting {}", provider.unwrap_or_default())),
                 )
             })
+            .children(held)
             .into_any_element()
     }
 }
@@ -437,11 +447,11 @@ enum Says {
     Word(&'static str, Hsla),
 }
 
-fn says(tab: &Tab, t: &Tokens) -> Says {
+fn says(tab: &Tab, shape: Shape, t: &Tokens) -> Says {
     if tab.view().is_none() {
         return Says::Dot;
     }
-    match (Shape::of(tab), &tab.status) {
+    match (shape, &tab.status) {
         (_, Status::Failed(_)) => Says::Word("Couldn't start", t.danger_text),
         (Shape::Running, _) if tab.spec.is_shell() => Says::Nothing,
         (Shape::Running, _) => Says::Dot,
@@ -460,6 +470,9 @@ struct Place {
     copied: bool,
     // The tab's note, beside its name; it gives way after the path.
     note: Option<HeaderNote>,
+    // The tab is waking over its last screen: it says "Starting" with the
+    // spinner until the live terminal comes in.
+    held: bool,
 }
 
 // Name, path, status and memory on one line, in `room`. The path gives way
@@ -480,11 +493,17 @@ fn tab_heading(
         usage,
         copied,
         note,
+        held,
     } = place;
     let id = tab.id;
     let name = tab.name();
     let path = tilde(&tab.spec.cwd, home);
-    let says = says(tab, t);
+    let shape = if held {
+        Shape::Starting
+    } else {
+        Shape::of(tab)
+    };
+    let says = says(tab, shape, t);
     // Widths estimated before layout, from average advances.
     let name_width = px((UI_13 * name.chars().count() as f32).min(NAME_MAX));
     let says_width = match &says {
@@ -505,17 +524,21 @@ fn tab_heading(
     let shortened = shown != path;
     let status = match says {
         Says::Nothing => None,
-        Says::Dot => Some(div().child(marks::status(Shape::of(tab), t))),
+        Says::Dot => Some(div().child(marks::status(shape, t))),
         Says::Word(word, color) => Some(
             div()
                 .gap(px(S6))
                 .typ(Type::Small)
                 .text_color(color)
-                .child(marks::status(Shape::of(tab), t))
+                .child(marks::status(shape, t))
                 .child(word),
         ),
     };
-    let label = Shape::describe(tab);
+    let label = if held {
+        shape.label()
+    } else {
+        Shape::describe(tab)
+    };
     // A press on either is not a press on the header, which moves or
     // zooms the window when it is the title bar.
     let title = div()
