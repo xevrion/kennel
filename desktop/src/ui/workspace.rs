@@ -475,7 +475,8 @@ impl Workspace {
         self.drop_composer(cx);
         self.overlay = None;
         self.leaving = None;
-        self.fx.overlay.hide(true);
+        self.popover_out = None;
+        self.fx.window_closed();
         if self.look.take().is_some() {
             crate::images::release_full(cx);
         }

@@ -398,6 +398,15 @@ impl Fx {
         self.more_list = fresh.more_list;
     }
 
+    // The window closed: the dialog, menu or popover open in it goes at
+    // once, so the next window neither fades it out nor opens one already
+    // marked shown, without its entrance (Workspace::window_closed).
+    pub fn window_closed(&mut self) {
+        self.overlay.hide(true);
+        self.popover.hide(true);
+        self.forget_lists();
+    }
+
     // Moves everything on by `dt` seconds (the sidebar's clock, so both
     // play at the same pace) and forgets what has finished.
     pub fn step(&mut self, dt: f32, now: Instant, calm: bool) {
@@ -1046,6 +1055,20 @@ mod tests {
         // Opened on its first frame, a list fades in rather than popping.
         fx.folder_list.show(false);
         assert_eq!(fx.folder_list.opacity(), QUICK_FROM);
+    }
+
+    #[test]
+    fn a_menu_open_when_the_window_closes_is_gone_from_the_next_one() {
+        let mut fx = Fx::new();
+        fx.popover.show(true);
+        fx.submenu.show(true);
+        fx.overlay.show(false);
+        fx.window_closed();
+        for p in [fx.overlay, fx.popover, fx.submenu] {
+            assert!(!p.visible() && !p.shown());
+        }
+        // The next menu drops into place rather than popping in.
+        assert!(fx.popover.turn(true, false));
     }
 
     #[test]
