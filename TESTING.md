@@ -2,8 +2,8 @@
 
 Thanks for helping. kennel is a desktop app that keeps every Claude Code and Codex session in
 one window: a sidebar of tabs that come back after a restart and resume their exact session.
-All of it is written for Windows and macOS, but almost none of it has run on a real PC or Mac
-yet. You are the first.
+The basics have run on a Mac and on a Windows PC. Undo, who wrote a line and the brake have
+only been tested on Linux so far, so those checks matter most.
 
 **What to send back:** for each numbered check, "works", or what happened instead. A
 screenshot or a short screen recording is the most useful thing you can send. Also say which
@@ -104,7 +104,7 @@ fresh.
 
 **Memory and sleep**
 12. Each awake tab shows its memory in the sidebar. Do the numbers look sane (a claude tab is
-    usually 200 to 400 MB)?
+    often several hundred MB)?
 13. Sleep idle tabs: it says how much memory it freed, and the tabs show a hollow ring. Press
     enter in a sleeping tab: it wakes into the same session.
 14. Close a tab, or put it to sleep: nothing it started should stay behind (Task Manager or

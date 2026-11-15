@@ -11,7 +11,8 @@ The first release. Everything below is new.
 ### Added
 
 - A sidebar of named tabs, each running the real `claude`, `codex`, your shell or any other
-  agent CLI. Every tab comes back after a restart and resumes its exact session.
+  agent CLI. Every tab comes back after a restart; claude and codex tabs resume their exact
+  session.
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
   terminal, and `tab` in there searches inside all of them.
 - The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
@@ -19,9 +20,10 @@ The first release. Everything below is new.
   and the commands it ran; a block you pasted into a prompt reads as `[pasted text]`, in
   session titles too), and once a day at start an offer to pick up yesterday's sessions
   that no tab has.
-- A status dot on every tab (working, waiting on you, finished, asleep), read from what the
-  CLIs report themselves. `alt+u` jumps to the tab that has waited longest, and the inbox
-  (`alt+i`) lists what finished or asked while you were elsewhere.
+- A status dot on claude and codex tabs (working, waiting on you, finished), read from what
+  those two CLIs report themselves; the other presets' tabs show awake, asleep, exited or
+  couldn't start. `alt+u` jumps to the tab that has waited longest, and the inbox (`alt+i`)
+  lists what finished or asked while you were elsewhere.
 - The quick switcher (`ctrl+shift+k`) lists your awake tabs first, wherever they are in the
   sidebar (waiting on you, then working), and opens on the tab you were on before, so
   `ctrl+shift+k` then `enter` flips between two tabs.

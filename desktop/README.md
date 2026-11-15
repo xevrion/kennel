@@ -6,9 +6,9 @@ The full guide to kennel: a sidebar of named tabs, each one running the real `cl
 
 `packaging/install.sh` builds the app and installs it for your user, with an icon and an app menu entry: `~/.local/bin/kennel-desktop`, `~/.local/share/applications/kennel.desktop`, the icon in `~/.local/share/icons/hicolor` and the AppStream metadata in `~/.local/share/metainfo`. No sudo. `packaging/uninstall.sh` takes it out again and leaves your tabs alone.
 
-To hand it to someone without Rust, `packaging/package.sh` makes `dist/kennel-desktop-<version>-linux-x86_64.tar.xz` (about 20 MB): they unpack it with `tar xf` and run `./install.sh`. The script prints the oldest glibc the build runs on (2.39 when built on Fedora 43, so Ubuntu 24.04 and newer).
+To hand it to someone without Rust, `packaging/package.sh` makes `dist/kennel-desktop-<version>-linux-x86_64.tar.xz` (about 20 MB): they unpack it with `tar xf` and run `./install.sh`. The script prints the oldest glibc the build runs on (2.39 when built on Fedora 43, so Ubuntu 24.04 and newer). The release workflow builds on Ubuntu 22.04, so the release builds need glibc 2.35.
 
-`packaging/release.sh` makes everything a release carries from one build: that tarball, a `.deb`, an `.rpm` (spec in `packaging/rpm/`) and `SHA256SUMS`, and points the `kennel-bin` AUR package (`packaging/aur/`) at the new tarball. The packages install the same files system-wide: `/usr/bin/kennel-desktop`, `kennel.desktop`, the icons, `io.github.xevrion.kennel.metainfo.xml` and the licenses. "Releasing" in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing) has the steps.
+`packaging/release.sh` makes the Linux files of a release from one build: that tarball, a `.deb`, an `.rpm` (spec in `packaging/rpm/`) and `SHA256SUMS`, and points the `kennel-bin` PKGBUILD in `packaging/aur/` at the new tarball (nothing is on the AUR yet). The macOS and Windows zips come from `packaging/macos/build.sh --release` and the release workflow. The packages install the same files system-wide: `/usr/bin/kennel-desktop`, `kennel.desktop`, the icons, `io.github.xevrion.kennel.metainfo.xml` and the licenses. "Releasing" in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing) has the steps.
 
 `kennel-desktop --version` prints the version, for bug reports.
 
@@ -71,7 +71,7 @@ Settings › Appearance has 33 themes, 22 dark and 11 light, with a dark pick an
 
 ## Keys
 
-These are the keys on Linux. Windows has its own, off `alt` (see [your own keys](#your-own-keys) for every one), and any key can be changed in Settings › Keys.
+These are the keys on Linux. macOS uses `cmd` keys and Windows stays off `alt` (see [your own keys](#your-own-keys) for every one on each system), and any key can be changed in Settings › Keys.
 
 | key | |
 |---|---|
@@ -146,50 +146,52 @@ Keys inside a dialog, a menu, the find bar or a confirm (arrows, `enter`, `esc`,
 
 On Windows no key kennel starts with holds `alt`. Programs running in the background take `alt` keys for the whole system, so a press never reaches kennel: graphics drivers' overlays (`alt+z`, `alt+r`, `alt+f1`, `alt+f9`) and assistant apps (`alt+space`, `alt+g`). kennel's own keys there are `ctrl+shift` and a letter, which a program in a terminal can't tell from `ctrl` and the letter and so never uses, mostly the Linux key's letter. Windows Terminal binds keys of the same kind, and kennel takes them for the same things (new tab, close, find, copy, paste). It stays off `ctrl+shift` with `e`, `g`, `i`, `l`, `o`, `r` and `s`, which graphics drivers record, stream and take screenshots with. Where Windows has a key of its own for something, kennel uses it: `f1` for help, `f2` to rename, `ctrl+pgdn` / `ctrl+pgup` for the next and previous tab. In a dialog or on a card, where no terminal has focus, `ctrl` and a letter is free. Settings warns about a key with `alt` on Windows.
 
+On a Mac kennel's keys are `cmd` keys, which a terminal never passes to the program in it, and Option is left to type characters. kennel stays off the keys the Mac already has a use for: `cmd+z` (undo), `cmd+k` (clear), `cmd+h` and `cmd+m` (hide and minimize) and `ctrl` with an arrow (Mission Control).
+
 The actions, with their keys:
 
-| id | what | Linux | Windows |
-|---|---|---|---|
-| `new-tab` | new tab | `alt+n` | `ctrl+shift+n` |
-| `open-session` | open a session | `alt+g`, `ctrl+shift+p` | `ctrl+shift+p` |
-| `library` | the session library | `alt+shift+g` | `ctrl+shift+a` |
-| `who-wrote` | who wrote a line of a file | `alt+shift+y` | `ctrl+shift+j` |
-| `quick-switch` | go to a tab or folder by name | `ctrl+shift+k` | `ctrl+shift+k` |
-| `needs-you` | go to the tab that needs you | `alt+u` | `ctrl+shift+y` |
-| `inbox` | the inbox | `alt+i` | `ctrl+shift+m` |
-| `queue-message` | the tab's next message | `alt+a` | `ctrl+shift+enter` |
-| `next-tab`, `prev-tab` | next / previous tab | `alt+j`, `ctrl+tab` / `alt+k`, `ctrl+shift+tab` | `ctrl+tab`, `ctrl+pgdn` / `ctrl+shift+tab`, `ctrl+pgup` |
-| `select-tab-1` … `select-tab-9` | jump to a tab | `ctrl+1` … `ctrl+9` | `ctrl+1` … `ctrl+9` |
-| `move-tab-down`, `move-tab-up` | move the tab | `alt+shift+j` / `alt+shift+k` | `ctrl+shift+pgdn` / `ctrl+shift+pgup` |
-| `rename-tab` | rename the tab | `alt+e` | `f2` |
-| `note-tab` | the tab's note | `alt+shift+e` | `shift+f2` |
-| `sleep-tab` | sleep the tab | `alt+z` | `ctrl+shift+z` |
-| `sleep-idle` | sleep every idle tab | `alt+shift+z` | `ctrl+shift+x` |
-| `wake-tab` | wake a tab, on its card or the selected tabs in the sidebar | `enter` | `enter` |
-| `retry-tab` | try a failed start again, on its card | `alt+r` | `ctrl+r` |
-| `close-tab` | close the tab | `alt+w`, `ctrl+shift+w` | `ctrl+shift+w` |
-| `reopen-tab` | reopen the tab you closed | `ctrl+shift+t` | `ctrl+shift+t` |
-| `timeline` | the tab's timeline, to undo what an agent did | `alt+shift+u` | `ctrl+shift+backspace` |
-| `new-folder` | new folder | `ctrl+shift+n` | `ctrl+shift+d` |
-| `toggle-sidebar` | show or hide the sidebar | `alt+s` | `ctrl+shift+b` |
-| `show-images` | look at the tab's images | `alt+shift+i` | `ctrl+shift+space` |
-| `hide-sleeping` | hide or show sleeping tabs | `alt+shift+h` | `ctrl+shift+h` |
-| `show-usage` | plan usage and memory | `alt+l` | `ctrl+shift+u` |
-| `zoom-in`, `zoom-out`, `zoom-reset` | terminal font | `ctrl+=`, `ctrl++`, `ctrl+shift+=` / `ctrl+-` / `ctrl+0` | the same |
-| `interface-bigger`, `interface-smaller`, `interface-reset` | interface size | `alt+=`, `alt++`, `alt+shift+=` / `alt+-` / `alt+0` | `ctrl+shift+.`, `ctrl+>` / `ctrl+shift+,`, `ctrl+<` / none (settings steps it back) |
-| `copy`, `paste` | in a terminal | `ctrl+shift+c` / `ctrl+shift+v`, `shift+insert` | `ctrl+shift+c`, `ctrl+insert` / `ctrl+shift+v`, `shift+insert` |
-| `find` | find in the terminal | `ctrl+shift+f` | `ctrl+shift+f` |
-| `settings` | settings | `ctrl+,` | `ctrl+,` |
-| `help` | the key sheet | `alt+/`, `alt+shift+/`, `alt+?` | `f1`, `ctrl+shift+/` |
-| `quit` | quit | `alt+q`, `ctrl+shift+q` | `ctrl+shift+q` |
-| `close-window` | close the window, tabs keep running | none | none (`alt+f4` closes it) |
-| `toggle-worktree` | "In a new worktree", in the new tab dialog | `alt+b` | `ctrl+b` |
-| `focus-task` | the task field, in the new tab dialog | `alt+t` | `ctrl+t` |
-| `more-agents` | "More agents", in the new tab dialog | `alt+m` | `ctrl+m` |
-| `env-save` | save, in the folder environment dialog | `ctrl+s` | `ctrl+s` |
-| `library-days` | by project or by day, in the library | `alt+d` | `ctrl+d` |
-| `library-folder` | only the selected session's project, or every project, in the library | `alt+f` | `ctrl+shift+f` |
-| `library-agent` | every agent, claude only, codex only, in the library | `alt+c` | `ctrl+j` |
+| id | what | Linux | macOS | Windows |
+|---|---|---|---|---|
+| `new-tab` | new tab | `alt+n` | `cmd+t`, `cmd+n` | `ctrl+shift+n` |
+| `open-session` | open a session | `alt+g`, `ctrl+shift+p` | `cmd+o` | `ctrl+shift+p` |
+| `library` | the session library | `alt+shift+g` | `shift+cmd+o` | `ctrl+shift+a` |
+| `who-wrote` | who wrote a line of a file | `alt+shift+y` | `cmd+y` | `ctrl+shift+j` |
+| `quick-switch` | go to a tab or folder by name | `ctrl+shift+k` | `cmd+p` | `ctrl+shift+k` |
+| `needs-you` | go to the tab that needs you | `alt+u` | `cmd+u` | `ctrl+shift+y` |
+| `inbox` | the inbox | `alt+i` | `cmd+i` | `ctrl+shift+m` |
+| `queue-message` | the tab's next message | `alt+a` | `shift+cmd+a` | `ctrl+shift+enter` |
+| `next-tab`, `prev-tab` | next / previous tab | `alt+j`, `ctrl+tab` / `alt+k`, `ctrl+shift+tab` | `shift+cmd+]`, `ctrl+tab` / `shift+cmd+[`, `ctrl+shift+tab` | `ctrl+tab`, `ctrl+pgdn` / `ctrl+shift+tab`, `ctrl+pgup` |
+| `select-tab-1` … `select-tab-9` | jump to a tab | `ctrl+1` … `ctrl+9` | `cmd+1` … `cmd+9` | `ctrl+1` … `ctrl+9` |
+| `move-tab-down`, `move-tab-up` | move the tab | `alt+shift+j` / `alt+shift+k` | `shift+cmd+down` / `shift+cmd+up` | `ctrl+shift+pgdn` / `ctrl+shift+pgup` |
+| `rename-tab` | rename the tab | `alt+e` | `cmd+e` | `f2` |
+| `note-tab` | the tab's note | `alt+shift+e` | `shift+cmd+e` | `shift+f2` |
+| `sleep-tab` | sleep the tab | `alt+z` | `alt+cmd+s` | `ctrl+shift+z` |
+| `sleep-idle` | sleep every idle tab | `alt+shift+z` | `alt+shift+cmd+s` | `ctrl+shift+x` |
+| `wake-tab` | wake a tab, on its card or the selected tabs in the sidebar | `enter` | `enter` | `enter` |
+| `retry-tab` | try a failed start again, on its card | `alt+r` | `cmd+r` | `ctrl+r` |
+| `close-tab` | close the tab | `alt+w`, `ctrl+shift+w` | `cmd+w` | `ctrl+shift+w` |
+| `reopen-tab` | reopen the tab you closed | `ctrl+shift+t` | `shift+cmd+t` | `ctrl+shift+t` |
+| `timeline` | the tab's timeline, to undo what an agent did | `alt+shift+u` | `shift+cmd+u` | `ctrl+shift+backspace` |
+| `new-folder` | new folder | `ctrl+shift+n` | `shift+cmd+n` | `ctrl+shift+d` |
+| `toggle-sidebar` | show or hide the sidebar | `alt+s` | `cmd+b` | `ctrl+shift+b` |
+| `show-images` | look at the tab's images | `alt+shift+i` | `shift+cmd+i` | `ctrl+shift+space` |
+| `hide-sleeping` | hide or show sleeping tabs | `alt+shift+h` | `shift+cmd+h` | `ctrl+shift+h` |
+| `show-usage` | plan usage and memory | `alt+l` | `cmd+l` | `ctrl+shift+u` |
+| `zoom-in`, `zoom-out`, `zoom-reset` | terminal font | `ctrl+=`, `ctrl++`, `ctrl+shift+=` / `ctrl+-` / `ctrl+0` | `cmd+=`, `cmd++` / `cmd+-` / `cmd+0` | the same as Linux |
+| `interface-bigger`, `interface-smaller`, `interface-reset` | interface size | `alt+=`, `alt++`, `alt+shift+=` / `alt+-` / `alt+0` | `ctrl+cmd+=`, `ctrl+cmd++` / `ctrl+cmd+-` / `ctrl+cmd+0` | `ctrl+shift+.`, `ctrl+>` / `ctrl+shift+,`, `ctrl+<` / none (settings steps it back) |
+| `copy`, `paste` | in a terminal | `ctrl+shift+c` / `ctrl+shift+v`, `shift+insert` | `cmd+c` / `cmd+v` | `ctrl+shift+c`, `ctrl+insert` / `ctrl+shift+v`, `shift+insert` |
+| `find` | find in the terminal | `ctrl+shift+f` | `cmd+f` | `ctrl+shift+f` |
+| `settings` | settings | `ctrl+,` | `cmd+,` | `ctrl+,` |
+| `help` | the key sheet | `alt+/`, `alt+shift+/`, `alt+?` | `cmd+/`, `cmd+?` | `f1`, `ctrl+shift+/` |
+| `quit` | quit | `alt+q`, `ctrl+shift+q` | `cmd+q` | `ctrl+shift+q` |
+| `close-window` | close the window, tabs keep running | none | `shift+cmd+w` | none (`alt+f4` closes it) |
+| `toggle-worktree` | "In a new worktree", in the new tab dialog | `alt+b` | `shift+cmd+b` | `ctrl+b` |
+| `focus-task` | the task field, in the new tab dialog | `alt+t` | `alt+cmd+t` | `ctrl+t` |
+| `more-agents` | "More agents", in the new tab dialog | `alt+m` | `shift+cmd+m` | `ctrl+m` |
+| `env-save` | save, in the folder environment dialog | `ctrl+s` | `cmd+s` | `ctrl+s` |
+| `library-days` | by project or by day, in the library | `alt+d` | `cmd+d` | `ctrl+d` |
+| `library-folder` | only the selected session's project, or every project, in the library | `alt+f` | `shift+cmd+f` | `ctrl+shift+f` |
+| `library-agent` | every agent, claude only, codex only, in the library | `alt+c` | `cmd+j` | `ctrl+j` |
 
 ## While agents work
 
@@ -343,7 +345,7 @@ Five sessions on each, each timing several starts and then measuring 60 idle sec
 | | X11 | Wayland |
 |---|---|---|
 | first window (median of each session) | 0.45 to 1.2 s | 0.95 to 1.05 s |
-| memory, kennel and its 5 tabs (PSS) | 157 to 158 MB in the last 3 | 158 to 160 MB in the last 3 |
+| memory, kennel and its 5 shell tabs (PSS) | 157 to 158 MB in the last 3 | 158 to 160 MB in the last 3 |
 | video memory (`nvidia-smi`, last 3) | 84 MiB | 85 MiB |
 | idle CPU, share of one core | 0.9 to 1.2 % | 0.6 to 0.7 % in 4 of 5 |
 

@@ -44,8 +44,11 @@ irm https://getkennel.dev/install.ps1 | iex         # Windows, in PowerShell
 
 kennel is a desktop app that keeps every coding agent you run in one window, as a sidebar of
 named tabs. Each tab runs the real `claude`, `codex`, your shell or any other agent CLI, exactly
-as it ships. Close the window, reboot, or crash, and every tab comes back: same name, same
-folder, same session, resumed with `claude --resume <id>` or `codex resume <id>`.
+as it ships. Quit, reboot, or crash, and every tab comes back with the same name and folder. A
+claude or codex tab resumes its exact session (`claude --resume <id>`, `codex resume <id>`),
+and other agents continue their latest session, where their CLI has a flag for it. A turn an
+agent was in the middle of when kennel stopped is cut off; its session is kept, so you can ask
+again there.
 
 It is native: Rust and [GPUI](https://www.gpui.rs), a UI framework drawn on the GPU. There is
 no browser engine inside, no account, and no network connection of its own.
@@ -60,25 +63,33 @@ did. Three things stand on that, with no hooks and nothing installed into your a
   of the tab's folder in its own store (no git needed, deduplicated, capped per folder). The
   tab's timeline shows what changed since each copy and exactly what a restore will do, then
   brings the files back, and the restore can itself be undone. It covers what a shell command
-  did too, not only the agent's own edits. Limits: the files under the tab's folder that git
-  doesn't ignore, up to 50 MB each, minus what Settings › Undo leaves out (`node_modules` and
-  the like); not databases, and nothing outside the folder.
+  did too, not only the agent's own edits. Limits: the files under the tab's folder that git's
+  ignore rules don't exclude (read even in a folder that isn't a repository), up to 50 MB
+  each, minus what Settings › Undo leaves out (`node_modules` and the like); not databases,
+  and nothing outside the folder.
 - **Ask who wrote a line** (`alt+shift+y`, or `kennel-desktop why src/app.rs:42`). kennel
   replays the edits recorded in your sessions against the file as it is now, and names the
   session that wrote each line, when, and what you had asked it. Pick it and that exact session
   opens in a tab with "Why did you write src/app.rs:42?" typed in (from the command line, add
   `--open`). It works on code written before kennel was installed, and says unknown rather than
   guess. `--json` is for editors.
-- **Brake the tab eating your limit** (the tab menu). Every tab shows its share of your 5-hour
-  and weekly use, worked out from the token counts in its own session file. Set a brake on a tab
+- **Brake the tab eating your limit** (the tab menu). Every claude and codex tab shows its share
+  of your 5-hour and weekly use, worked out from the token counts in its own session file. Set a brake on a tab
   ("stop at 20% of my window"), or one for while you're away, and kennel stops that tab at its
   share: esc first, then sleep. Waking it resumes the same session.
 
-On Linux, undo is tested by doing the damage for real in throwaway repositories, with a test
-that replays random edits, deletes and restores and checks nothing is lost, and with kennel
-killed in the middle of a copy and of a restore. The brake is tested against stand-in agents
-that burn tokens on a schedule. How each works and what it leaves out is in the
-[full guide](desktop/README.md).
+Undo, who wrote a line and the brake are tested on Linux so far; on macOS and Windows they
+are in testing. Undo is tested by doing the damage for real in throwaway repositories, with a
+test that replays random edits, deletes and restores and checks nothing is lost, and with
+kennel killed in the middle of a copy and of a restore. The brake is tested against stand-in
+agents that burn tokens on a schedule, not yet against a real claude run. How each works and
+what it leaves out is in the [full guide](desktop/README.md).
+
+Keys in this README are the Linux ones. On a Mac they are ⌘ keys (`shift+cmd+u` for undo,
+`cmd+y` for who wrote a line, `cmd+o` for any session), and on Windows kennel stays off `alt`,
+which programs in the background take (`ctrl+shift+backspace`, `ctrl+shift+j`,
+`ctrl+shift+p`). The key sheet in the app (`alt+/`, `cmd+/` on a Mac, `f1` on Windows) shows
+yours.
 
 ## How kennel is different
 
@@ -93,13 +104,12 @@ app built around your sessions instead:
 - **It runs the real CLI, untouched.** No chat window of its own and no wrapper around the
   agent: a tab runs `claude` or `codex` exactly as it ships, so a new CLI feature works in
   kennel the day it comes out.
-- **It installs nothing into your agents.** No hooks, no plugins, no edits to `~/.claude` or
-  `~/.codex`, and it never reads your login. Working, waiting and finished come from what the
-  CLIs already report.
+- **It installs nothing into your agents.** No hooks and no plugins; see
+  [what kennel doesn't do](#what-kennel-doesnt-do).
 - **Tabs sleep.** A tab you aren't using can stop its process, use no memory, and wake into the
   same session when you press enter. Keeping fifteen tabs costs only what the awake ones use.
-- **It is native and opens no connections of its own.** No browser engine, about 160 MB for
-  kennel and five tabs, and no telemetry.
+- **It is native.** No browser engine, and about 160 MB for kennel and five shell tabs (each
+  agent CLI is its own process on top).
 - **It doesn't run your work for you.** No task board and no agent of its own. kennel keeps
   your sessions in order and tells you which one needs you; what the agents do is up to you.
 
@@ -118,20 +128,26 @@ kennel is built inside kennel. It is what I use all day.
 
 ## Install
 
-Linux (x86_64, X11 and Wayland), in one line:
+Linux (x86_64, X11 and Wayland) and macOS, in one line:
 
 ```sh
 curl -fsSL https://getkennel.dev/install.sh | sh
 ```
 
-That downloads the newest release, checks it against the release's `SHA256SUMS`, and installs
+Windows, in PowerShell:
+
+```powershell
+irm https://getkennel.dev/install.ps1 | iex
+```
+
+Each downloads the newest release, checks it against the release's `SHA256SUMS`, and installs
 it for your user, with an icon and an app menu entry. No sudo, nothing outside your home
-folder. The script is [`site/public/install.sh`](site/public/install.sh) if you want to read it
-first. kennel needs `claude` and/or `codex` on your `PATH` for agent tabs; shell tabs work
+folder. The scripts are [`site/public/install.sh`](site/public/install.sh) and
+[`site/public/install.ps1`](site/public/install.ps1) if you want to read them first. kennel needs `claude` and/or `codex` on your `PATH` for agent tabs; shell tabs work
 without them.
 
-**Packages.** Every release on the
-[releases page](https://github.com/xevrion/kennel/releases) carries these:
+**Packages.** Each release on the
+[releases page](https://github.com/xevrion/kennel/releases) will carry these:
 
 | system | package |
 |---|---|
@@ -139,7 +155,7 @@ without them.
 | Debian, Ubuntu | `kennel_<version>_amd64.deb`: `sudo apt install ./kennel_<version>_amd64.deb` |
 | Fedora | `kennel-<version>-1.x86_64.rpm`: `sudo dnf install ./kennel-<version>-1.x86_64.rpm` |
 | openSUSE | the same `.rpm`: `sudo zypper install --allow-unsigned-rpm ./kennel-<version>-1.x86_64.rpm` |
-| macOS | `kennel-<version>-macos-universal.zip`, for Apple silicon and Intel: unzip it and move `kennel.app` to Applications |
+| macOS | `kennel-<version>-macos-universal.zip`, for Apple silicon and Intel (Intel in testing): unzip it and move `kennel.app` to Applications |
 | Windows | `kennel-<version>-windows-x86_64.zip`: unzip it anywhere and run `kennel-desktop.exe` |
 
 The Linux builds need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) and
@@ -147,6 +163,15 @@ a Vulkan driver. On Arch, use the `.tar.xz` until the AUR packages are up. The o
 install on macOS puts `kennel.app` in `~/Applications` and `kennel-desktop` on your PATH; on
 Windows it installs for your user in `%LOCALAPPDATA%\Programs\kennel`, with a Start menu
 entry, and needs no admin rights.
+
+`kennel.app` isn't signed with a Developer ID yet, so macOS refuses to open it from a zip you
+downloaded in a browser. After moving it to Applications, run this once:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/kennel.app
+```
+
+The one-line install doesn't need it.
 
 To take kennel out again, `curl -fsSL https://getkennel.dev/uninstall.sh | bash` on Linux
 and macOS (or `./uninstall.sh` from the `.tar.xz`), or `irm https://getkennel.dev/uninstall.ps1 |
@@ -182,20 +207,24 @@ kennel/desktop/packaging/install.sh
   sit under "Recently closed" in `alt+g`.
 
 **Never lose a session**
-- Every tab comes back after a restart, asleep, and wakes into the exact session when you
-  press enter. A tab asleep runs no process and holds no memory of its own.
+- Every tab comes back after a restart, asleep. A claude or codex tab wakes into its exact
+  session when you press enter, and other agents continue their latest session, where their
+  CLI has a flag for it. A tab asleep runs no process and holds no memory of its own.
 - If you ran `/clear`, kennel follows Claude's own pointer to the newest session.
 - Closing a tab never deletes anything. Transcripts belong to Claude and Codex.
 - Closing the window keeps agents running. kennel tells you when one finishes or needs you.
 
 **Know which agent needs you**
-- Each tab's dot shows what its agent is doing: working, waiting on you, finished, asleep.
-  Claude and Codex report that themselves; kennel doesn't guess from screen output.
+- A claude or codex tab's dot shows what its agent is doing: working, waiting on you,
+  finished. Those two report it themselves, and kennel doesn't guess from screen output, so
+  the other presets' tabs show whether they are awake or asleep, and when their program
+  exits or can't start.
 - `alt+u` jumps to the tab that has waited on you longest. Press it again for the next one.
 - Rows say how long a tab has waited on you, and the inbox (`alt+i`) lists everything that
   finished, asked or failed while you were elsewhere.
 - A desktop notification when a tab in the background finishes or waits on you, and a tray
-  icon with the tabs that need you.
+  icon with the tabs that need you. Notifications are tested on Linux; on macOS and Windows
+  they are in testing.
 
 **Keep agents moving**
 - Hit your usage limit at night? kennel types "continue" into the stopped tabs the minute the
@@ -229,7 +258,8 @@ kennel/desktop/packaging/install.sh
 - Drop files on a tab to paste their paths, quoted for a shell.
 - `kennel-desktop open ~/Coding/api --codex` adds a tab from any terminal.
 
-Every key is in the app (`alt+/`) and in the [full guide](desktop/README.md).
+Every key is in the app's key sheet (`alt+/`, `cmd+/` on a Mac, `f1` on Windows) and in the
+[full guide](desktop/README.md#your-own-keys), for each system.
 
 ## What kennel doesn't do
 
@@ -246,14 +276,16 @@ Every key is in the app (`alt+/`) and in the [full guide](desktop/README.md).
 
 ## How it works
 
-kennel stores a few things per tab in `~/.local/state/kennel/tabs.json`: a name, the folder,
-the program, and the session id. It writes that file on every change, so even `kill -9` loses
-nothing. On start, every tab comes back asleep and only the one you were on wakes.
+kennel stores a few things per tab in `tabs.json` in its state folder (the folders for each
+system are above): a name, the folder, the program, and the session id. It writes that file on
+every change, so even `kill -9` loses no tab. On start, every tab comes back asleep and only
+the one you were on wakes.
 
-For status, kennel listens for a small terminal escape sequence each tab's agent sends when it
-starts working, finishes, or waits on you, the way terminals learn the window title. Claude
-and Codex already send what kennel needs, so no plugin or hook is installed anywhere. Memory
-per tab is read from `/proc` (PSS, so shared libraries count once).
+For status, kennel listens for a small terminal escape sequence an agent sends when it starts
+working, finishes, or waits on you, the way terminals learn the window title. Claude and Codex
+already send it, so no plugin or hook is installed anywhere. Memory per tab is read from
+`/proc` on Linux (PSS, so shared libraries count once), as the physical footprint on macOS and
+as the private working set on Windows.
 
 The terminal is `alacritty_terminal`, drawn on the GPU by GPUI.
 
@@ -265,7 +297,7 @@ release build, five shell tabs:
 | | |
 |---|---|
 | download | 20 MB `.tar.xz` (the binary is 55 MB) |
-| memory, kennel and its 5 tabs | about 160 MB (PSS) |
+| memory, kennel and its 5 shell tabs | about 160 MB (PSS) |
 | idle CPU | about 1 % of one core |
 | first window | about 1 second |
 | network connections | 0 |

@@ -24,17 +24,23 @@ Everything kennel stores is in one folder on your machine:
 `KENNEL_STATE_DIR` moves it anywhere else. In it:
 
 - `tabs.json`: each tab's name, folder and place in the sidebar, program, session id, note,
-  its brake if you set one, and the last screen a sleeping tab showed, so you can see what it
-  was doing; and your folders, with the folder each one sits in.
+  its brake if you set one, and the name of the file that holds its last screen; and your
+  folders, with the folder each one sits in.
+- `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
+  was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.
 - `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
   when kennel last ran, the day it last offered to pick up your sessions, the name of the
   agent you last opened a tab with (for the new tab dialog's row), and the brake for while
   you're away.
 - `agents.json`: agent CLIs you added yourself.
+- `statusline/`, on Windows: the `--settings` file claude tabs start with, which names kennel's
+  status line bridge and keeps your status line's padding, refresh interval and whether it
+  hides the vim mode indicator.
 - `snapshots/`: **copies of your project files**, for undo. Before an agent tab starts and while
-  its agent works, kennel copies the files under the tab's folder that git doesn't ignore (not
-  `.git`, not files over 50 MB, not what Settings › Undo › "Leave out" names) into
+  its agent works, kennel copies the files under the tab's folder that git's ignore rules don't
+  exclude, read even in a folder that isn't a repository (not `.git`, not files over 50 MB, not
+  what Settings › Undo › "Leave out" names) into
   `snapshots/<folder key>/`, each file's contents kept once and compressed, with a record of when
   each copy was taken and which tab, agent and session id was about to work, and a file naming the
   project folder. Anything in your project is copied this way, secrets in files git doesn't
