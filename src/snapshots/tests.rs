@@ -1606,7 +1606,7 @@ fn child_at_work() {
     let Ok(work) = std::env::var(CHILD) else {
         return;
     };
-    let mut parts = work.splitn(4, '\n');
+    let mut parts = work.splitn(5, '\n');
     let (what, state, folder) = (
         parts.next().unwrap(),
         parts.next().unwrap(),
@@ -1626,8 +1626,14 @@ fn child_at_work() {
         },
         _ => {
             let id = parts.next().unwrap();
+            let began = parts.next().unwrap();
             let plan = store.plan(id, &Pick::All, true, &options).unwrap();
+            // Tells the test the restore is under way, and then that it is
+            // over, so its kill lands in the restore, not in starting the
+            // process.
+            fs::write(began, b"").unwrap();
             store.restore(&plan, label(Why::Other), &options).unwrap();
+            fs::write(format!("{began}.done"), b"").unwrap();
             std::thread::sleep(Duration::from_secs(60));
         }
     }
@@ -1681,13 +1687,27 @@ fn killed_in_the_middle_of_a_snapshot() {
     assert!(!store.list().is_empty());
 }
 
+// How long after a restore begins a kill may land, at most. A restore of
+// big_project takes 160 to 480 ms in a debug build on a Mac, so some kills
+// come before its journal, some in the middle and some after.
+const KILL_WITHIN: usize = 400;
+
+// Waits for something a child process does, or fails the test.
+fn wait_for(done: impl Fn() -> bool, never: &str) {
+    let until = Instant::now() + Duration::from_secs(60);
+    while !done() {
+        assert!(Instant::now() < until, "{never}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[test]
 fn killed_in_the_middle_of_a_restore() {
     let mut rng = Rng(0xdead_beef);
     let mut finished = 0;
     let mut untouched = 0;
     let mut cut = 0;
-    for _ in 0..12 {
+    for round in 0..12 {
         let s = Setup::new();
         big_project(s.folder());
         let store = s.store();
@@ -1702,14 +1722,28 @@ fn killed_in_the_middle_of_a_restore() {
         }
         write(s.folder(), "extra.txt", b"made by the agent");
         let damaged = disk(s.folder());
+        let signals = tempfile::tempdir().unwrap();
+        let began = signals.path().join("began");
         let work = format!(
-            "restore\n{}\n{}\n{}",
+            "restore\n{}\n{}\n{}\n{}",
             s.state.path().display(),
             s.folder().display(),
-            snapshot.id
+            snapshot.id,
+            began.display()
         );
         let mut child = spawn_child(&work);
-        std::thread::sleep(Duration::from_millis(5 + rng.below(150) as u64));
+        wait_for(|| began.exists(), "the restore never began");
+        // Every other time, once its journal is written: from there on a
+        // kill must leave a restore that `finish` completes. However slow
+        // the machine, some kills land there.
+        if round % 2 == 1 {
+            let done = signals.path().join("began.done");
+            let written = || store.pending().is_some() || done.exists();
+            wait_for(written, "the restore wrote no journal");
+            std::thread::sleep(Duration::from_millis(rng.below(20) as u64));
+        } else {
+            std::thread::sleep(Duration::from_millis(rng.below(KILL_WITHIN) as u64));
+        }
         child.kill().unwrap();
         child.wait().unwrap();
         let store = s.store();
