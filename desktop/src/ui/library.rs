@@ -223,10 +223,14 @@ impl Shelf {
         };
         let was = within(self, narrowed);
         self.projects.extend(found);
+        // The narrowed folder itself can turn out to sit inside a project
+        // learned earlier, and then the list widens to that whole project.
+        let mut widened = false;
         if let Some(project) = self.projects.get(narrowed.as_path()) {
+            widened = project != narrowed;
             *narrowed = project.clone();
         }
-        within(self, narrowed) != was
+        widened || within(self, narrowed) != was
     }
 
     fn facts(&self, s: &Session) -> Option<&Facts> {
@@ -2501,6 +2505,14 @@ mod tests {
         assert!(shelf.learn(found, &mut folder));
         assert_eq!(folder.as_ref(), Some(&repo));
         assert_eq!(shelf.project(&sub), repo);
+
+        // The project was learned first, and the narrowed folder alone
+        // comes in a later batch: the list widens and the search restarts.
+        let mut shelf = Shelf::default();
+        assert!(!shelf.learn(vec![(repo.clone(), repo.clone())], &mut None));
+        let mut folder = Some(sub.clone());
+        assert!(shelf.learn(vec![(sub.clone(), repo.clone())], &mut folder));
+        assert_eq!(folder.as_ref(), Some(&repo));
 
         // A folder narrowed to once its project was known stays as it is,
         // and a search over it goes on while folders elsewhere are learned.
