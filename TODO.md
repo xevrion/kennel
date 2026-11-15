@@ -544,17 +544,26 @@ Small things that make a new user's first day better.
       push --force", "Asks: Postgres or SQLite?"), from the transcript's one
       open tool call (`src/turn.rs`); anything unclear keeps "waiting on you".
       Tested against hand-written transcripts only. Left: a real claude run
-      to see how often the transcript has the call by the time it asks (one
-      read, then one more 300 ms later), and codex once its rollouts are
-      checked for how an approval is logged.
+      to see whether claude writes the call to its transcript before it shows
+      the question, and how often it is there by the time it asks (one read,
+      then one more 300 ms later); the row, inbox and notification looked at
+      on a real screen, in light and dark themes and a narrow sidebar; and
+      codex once its rollouts are checked for how an approval is logged.
 - [x] **Turns cut off by a crash, a quit or a reboot** (S, landed 2026-11-15):
-      `mid-turn.json` notes the sessions mid-turn, the next start reads each
-      transcript's end and marks the turns really cut off, and one toast
-      wakes them and types continue once each is free, never into a tab that
-      comes back waiting on you. Tested with transcripts cut after every
-      record. Left: a real crash with a real claude (whether it reports idle
-      once resumed, which sends continue, or kennel falls back to typing it
-      without enter), a startup menu that could catch the typed word, and
+      `mid-turn.json` notes the claude sessions working or waiting on you
+      (and which), is left as it is on quit, the next start reads each
+      transcript's end and marks the turns it shows unfinished ("asking to
+      run" for one that was waiting, never "running"), and one toast that
+      stays until taken or closed wakes them and types continue once each is
+      free, never into a tab that comes back waiting on you. Tested with
+      transcripts cut after every record, and the note, the quit and the
+      continue steps without a window. Left, all with a real claude: whether
+      claude writes `[Request interrupted…]` when kennel stops it on quit (if
+      so, a quit reads as finished and is never offered), whether it reports
+      idle once resumed (else kennel types continue without enter), what
+      continue does after a turn that was waiting on a permission, a real
+      crash and a real power cut, a startup menu that could catch the typed
+      word; the row and the toast on a real screen; Linux and Windows; and
       codex.
 - [x] **Usage always in view, with alerts** (landed 2026-10-20): a quiet
       meter at the foot of the sidebar for the open tab's account ("5h 42%",

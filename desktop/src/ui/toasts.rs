@@ -590,6 +590,8 @@ fn split(text: &str, error: bool) -> (&str, Option<&str>) {
 
 // Hovering the toast holds it, and so does the window being in the
 // background; leaving, or coming back (hold_toasts), starts the clock again.
+// The offer to continue cut-off turns stays until you take it or close it,
+// as nothing else offers it again (ui/turns.rs).
 fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<()> {
     let wait = if matches!(note, Note::Error | Note::Away) {
         SHOW_ERROR_FOR
@@ -600,11 +602,12 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
         cx.background_executor().timer(wait).await;
         let _ = this.update(cx, |this, cx| {
             let still = !this.toasts.away
-                && this
-                    .toasts
-                    .list
-                    .iter()
-                    .any(|t| t.serial == serial && !t.hovered && !t.leaving);
+                && this.toasts.list.iter().any(|t| {
+                    t.serial == serial
+                        && !t.hovered
+                        && !t.leaving
+                        && !matches!(t.act, Some(Act::Continue(_)))
+                });
             if still {
                 this.dismiss_toast(serial, cx);
             }

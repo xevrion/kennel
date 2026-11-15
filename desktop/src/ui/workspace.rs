@@ -234,6 +234,9 @@ impl Workspace {
     ) -> Workspace {
         let quit = cx.on_app_quit(|this, cx| {
             this.keep_all_screens(cx);
+            // Before the tabs stop, so their exits leave mid-turn.json
+            // naming the turns this quit cuts off (ui/turns.rs).
+            let saving = this.turns.quit();
             this.kennel.stop_all();
             this.save_prefs();
             prefs::flush();
@@ -242,6 +245,9 @@ impl Workspace {
             let note = std::mem::take(&mut this.running_note);
             let bus = this.bus.clone().filter(|_| note != 0);
             async move {
+                if let Some(saving) = saving {
+                    saving.await;
+                }
                 if let Some(bus) = bus {
                     let _ = notify::close(&bus, note).await;
                 }

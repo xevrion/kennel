@@ -4,6 +4,7 @@
 // transcript says comes from kennel::turn; ui/turns.rs does the rest. No
 // window is touched here, so all of it is tested on its own.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use kennel::paths::tilde;
@@ -13,8 +14,8 @@ use kennel::term::Activity;
 use kennel::text::fit;
 use kennel::turn::{Call, Tool};
 
-// Tab names in the cut-off toast are cut to this.
-const NAME_CHARS: usize = 24;
+// Tab names in the cut-off toasts are cut to this.
+pub const NAME_CHARS: usize = 24;
 // The toast names this many cut-off tabs, and counts the rest.
 const NAMED: usize = 3;
 
@@ -52,8 +53,12 @@ pub fn asked(call: &Call, cwd: &Path, home: &Path) -> Asked {
 }
 
 // What a cut-off turn was doing, to follow "was" or "cut off while": the
-// tool still running, or None for "mid-turn".
-pub fn doing(call: Option<&Call>, cwd: &Path, home: &Path) -> Option<String> {
+// tool still running, or None for "mid-turn". A turn that was `waiting`
+// on you had only asked for its call, which never ran, so it says so.
+pub fn doing(call: Option<&Call>, waiting: bool, cwd: &Path, home: &Path) -> Option<String> {
+    if waiting {
+        return Some(asking(call, cwd, home));
+    }
     let call = call?;
     let what = shown(call, cwd, home);
     Some(match &call.tool {
@@ -67,6 +72,24 @@ pub fn doing(call: Option<&Call>, cwd: &Path, home: &Path) -> Option<String> {
         Tool::Question | Tool::Plan => "asking you".into(),
         Tool::Other(name) => format!("using {name}"),
     })
+}
+
+fn asking(call: Option<&Call>, cwd: &Path, home: &Path) -> String {
+    let Some(call) = call else {
+        return "waiting on you".into();
+    };
+    let what = shown(call, cwd, home);
+    match &call.tool {
+        Tool::Run => format!("asking to run {what}"),
+        Tool::Edit => format!("asking to edit {what}"),
+        Tool::Write => format!("asking to write {what}"),
+        Tool::Read => format!("asking to read {what}"),
+        Tool::Fetch => format!("asking to fetch {what}"),
+        Tool::Search => format!("asking to search the web for {what}"),
+        Tool::Subagent => "waiting on its subagent".into(),
+        Tool::Question | Tool::Plan => "asking you".into(),
+        Tool::Other(name) => format!("asking to use {name}"),
+    }
 }
 
 // A cut-off tab's row, until its agent works again.
@@ -118,28 +141,56 @@ fn shown(call: &Call, cwd: &Path, home: &Path) -> String {
     }
 }
 
-// The sessions in the middle of a turn, for mid-turn.json: claude and
-// codex tabs whose agent works or waits on you. A tab asleep, exited or
-// idle is not, so a session you stopped (esc, /exit, sleep, the brake)
-// is never offered again.
+// The sessions in the middle of a turn, for mid-turn.json: claude tabs
+// whose agent works or waits on you. A tab asleep, exited or idle is not,
+// so a session you stopped (esc, /exit, sleep, the brake) is never offered
+// again. Codex tabs are left out until kennel::turn can read how a codex
+// turn ends.
 pub fn mid_turn<'a>(tabs: impl Iterator<Item = (&'a TabSpec, bool, Activity)>) -> Vec<MidTurn> {
     let mut sessions: Vec<MidTurn> = tabs
         .filter(|(spec, running, activity)| {
             *running
                 && *activity != Activity::Idle
                 && spec.agent.is_none()
-                && spec.provider != Provider::Shell
+                && spec.provider == Provider::Claude
         })
-        .filter_map(|(spec, _, _)| {
+        .filter_map(|(spec, _, activity)| {
             Some(MidTurn {
                 provider: spec.provider,
                 session: spec.session.clone()?,
+                waiting: activity == Activity::Blocked,
             })
         })
         .collect();
-    sessions.sort_by(|a, b| a.session.cmp(&b.session));
-    sessions.dedup();
+    // Two tabs on one session count once, at work if either is.
+    sessions.sort_by(|a, b| (&a.session, a.waiting).cmp(&(&b.session, b.waiting)));
+    sessions.dedup_by(|later, first| later.session == first.session);
     sessions
+}
+
+// What mid-turn.json was last told, so it is written only when the set of
+// sessions mid-turn changes. Once kennel quits nothing is written, so the
+// tabs it stops on the way out leave the file naming the turns they cut
+// off, whatever exit reports still come in.
+#[derive(Default)]
+pub struct MidTurnNote {
+    written: Vec<MidTurn>,
+    quitting: bool,
+}
+
+impl MidTurnNote {
+    // What to write now, when that changed: an empty list removes the file.
+    pub fn due(&mut self, now: Vec<MidTurn>) -> Option<Vec<MidTurn>> {
+        if self.quitting || now == self.written {
+            return None;
+        }
+        self.written = now.clone();
+        Some(now)
+    }
+
+    pub fn quit(&mut self) {
+        self.quitting = true;
+    }
 }
 
 // What to do for a tab woken to continue, as things stand.
@@ -181,6 +232,99 @@ pub fn on_asked(running: bool, started: bool, activity: Activity, reported: bool
         (true, true) if activity == Activity::Idle && reported => Next::Send,
         (true, true) if activity != Activity::Idle => Next::Drop,
         _ => Next::Wait,
+    }
+}
+
+// What ui/turns.rs does next for a tab to be continued.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    // Send continue now.
+    Send,
+    // Type continue, leave enter to you, and say so.
+    Type,
+    // Wake the tab; its first output comes back as `started`.
+    Wake,
+    // Wait SETTLE, then ask `settled`.
+    Settle,
+    Nothing,
+}
+
+// The tabs woken to be continued, from the toast's "Continue them" until
+// continue goes in or the tab is no longer kennel's to type into. Every
+// decision is here, so the flow is tested without a window; ui/turns.rs
+// only carries out each Step.
+#[derive(Default)]
+pub struct Continuing {
+    tabs: HashSet<u64>,
+}
+
+impl Continuing {
+    // "Continue them" for one tab, as it stands now.
+    pub fn ask(
+        &mut self,
+        id: u64,
+        running: bool,
+        started: bool,
+        activity: Activity,
+        reported: bool,
+    ) -> Step {
+        match on_asked(running, started, activity, reported) {
+            Next::Send => Step::Send,
+            Next::Wait => {
+                self.tabs.insert(id);
+                match (running, started) {
+                    (false, _) => Step::Wake,
+                    (true, true) => Step::Settle,
+                    (true, false) => Step::Nothing,
+                }
+            }
+            Next::Type | Next::Drop => Step::Nothing,
+        }
+    }
+
+    // The wake `ask` asked for is done. A tab that could not start has
+    // nothing left to continue, and waking it later by hand must not.
+    pub fn woken(&mut self, id: u64, running: bool) {
+        if !running {
+            self.tabs.remove(&id);
+        }
+    }
+
+    // The tab's program printed its first output.
+    pub fn started(&self, id: u64) -> Step {
+        if self.tabs.contains(&id) {
+            Step::Settle
+        } else {
+            Step::Nothing
+        }
+    }
+
+    // A status report from the tab.
+    pub fn report(&mut self, id: u64, activity: Activity) -> Step {
+        if !self.tabs.remove(&id) {
+            return Step::Nothing;
+        }
+        match on_report(activity) {
+            Next::Send => Step::Send,
+            _ => Step::Nothing,
+        }
+    }
+
+    // SETTLE after its first output, with no report that decided it.
+    pub fn settled(&mut self, id: u64, activity: Activity, reported: bool) -> Step {
+        if !self.tabs.remove(&id) {
+            return Step::Nothing;
+        }
+        match on_settled(activity, reported) {
+            Next::Send => Step::Send,
+            Next::Type => Step::Type,
+            Next::Wait | Next::Drop => Step::Nothing,
+        }
+    }
+
+    // You typed into the tab, or it slept, exited or closed.
+    pub fn stop(&mut self, id: u64) {
+        self.tabs.remove(&id);
     }
 }
 
@@ -243,20 +387,45 @@ mod tests {
         let (cwd, home) = (Path::new("/w"), Path::new("/home/me"));
         let run = call(Tool::Run, "cargo test");
         assert_eq!(
-            doing(Some(&run), cwd, home).as_deref(),
+            doing(Some(&run), false, cwd, home).as_deref(),
             Some("running cargo test")
         );
         let edit = call(Tool::Edit, "/w/auth.ts");
         assert_eq!(
-            doing(Some(&edit), cwd, home).as_deref(),
+            doing(Some(&edit), false, cwd, home).as_deref(),
             Some("editing auth.ts")
         );
-        assert_eq!(doing(None, cwd, home), None);
+        assert_eq!(doing(None, false, cwd, home), None);
         assert_eq!(
             cut_off_row(Some("running cargo test")),
             "Cut off while running cargo test"
         );
         assert_eq!(cut_off_row(None), "Cut off mid-turn");
+    }
+
+    #[test]
+    fn a_turn_cut_off_while_waiting_on_you_never_says_its_call_ran() {
+        let (cwd, home) = (Path::new("/w"), Path::new("/home/me"));
+        let push = call(Tool::Run, "git push --force");
+        let doing = |call: Option<&Call>| doing(call, true, cwd, home);
+        assert_eq!(
+            doing(Some(&push)).as_deref(),
+            Some("asking to run git push --force")
+        );
+        assert_eq!(
+            cut_off_row(doing(Some(&push)).as_deref()),
+            "Cut off while asking to run git push --force"
+        );
+        assert_eq!(
+            offer(&[("api".into(), doing(Some(&push)))]),
+            "1 tab cut off. When kennel stopped, api was asking to run git push --force"
+        );
+        let edit = call(Tool::Edit, "/w/auth.ts");
+        assert_eq!(
+            doing(Some(&edit)).as_deref(),
+            Some("asking to edit auth.ts")
+        );
+        assert_eq!(doing(None).as_deref(), Some("waiting on you"));
     }
 
     #[test]
@@ -308,9 +477,15 @@ mod tests {
                 Activity::Working,
             ),
             (
-                spec(Provider::Codex, Some("waiting"), None),
+                spec(Provider::Claude, Some("waiting"), None),
                 true,
                 Activity::Blocked,
+            ),
+            // Not read yet, so never offered.
+            (
+                spec(Provider::Codex, Some("codex"), None),
+                true,
+                Activity::Working,
             ),
             // Stopped by you or done: never offered.
             (
@@ -330,18 +505,180 @@ mod tests {
                 true,
                 Activity::Working,
             ),
-            // Two tabs on one session count once.
+            // Two tabs on one session count once, at work if either is.
             (
                 spec(Provider::Claude, Some("working"), None),
                 true,
                 Activity::Blocked,
             ),
         ];
-        let sessions: Vec<String> = mid_turn(tabs.iter().map(|(s, r, a)| (s, *r, *a)))
+        let sessions: Vec<(String, bool)> = mid_turn(tabs.iter().map(|(s, r, a)| (s, *r, *a)))
             .into_iter()
-            .map(|m| m.session)
+            .map(|m| (m.session, m.waiting))
             .collect();
-        assert_eq!(sessions, ["waiting", "working"]);
+        assert_eq!(
+            sessions,
+            [("waiting".into(), true), ("working".into(), false)]
+        );
+    }
+
+    fn claude(session: &str) -> TabSpec {
+        TabSpec {
+            name: None,
+            cwd: "/w".into(),
+            provider: Provider::Claude,
+            session: Some(session.into()),
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+        }
+    }
+
+    // What sync_mid_turn in ui/turns.rs does, against a real state folder.
+    fn sync(note: &mut MidTurnNote, dir: &Path, tabs: &[(TabSpec, bool, Activity)]) -> bool {
+        let now = mid_turn(tabs.iter().map(|(s, r, a)| (s, *r, *a)));
+        match note.due(now) {
+            Some(due) => {
+                kennel::state::save_mid_turn(dir, &due).unwrap();
+                true
+            }
+            None => false,
+        }
+    }
+
+    #[test]
+    fn the_note_of_turns_in_progress_is_written_only_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("mid-turn.json");
+        let mut note = MidTurnNote::default();
+        let (a, b) = (claude("a"), claude("b"));
+        // Nothing mid-turn at start: nothing to write.
+        assert!(!sync(
+            &mut note,
+            dir.path(),
+            &[(a.clone(), true, Activity::Idle)]
+        ));
+        assert!(!file.exists());
+        assert!(sync(
+            &mut note,
+            dir.path(),
+            &[(a.clone(), true, Activity::Working)]
+        ));
+        // The same again, as every report and every minute ask: no write.
+        let same = [
+            (a.clone(), true, Activity::Working),
+            (b.clone(), true, Activity::Idle),
+        ];
+        assert!(!sync(&mut note, dir.path(), &same));
+        // At work to waiting on you is a change, as it changes the words.
+        assert!(sync(
+            &mut note,
+            dir.path(),
+            &[(a.clone(), true, Activity::Blocked)]
+        ));
+        // Back to idle: the file goes.
+        assert!(sync(
+            &mut note,
+            dir.path(),
+            &[(a.clone(), true, Activity::Idle)]
+        ));
+        assert!(!file.exists());
+        assert!(!sync(&mut note, dir.path(), &[(a, true, Activity::Idle)]));
+    }
+
+    #[test]
+    fn quitting_leaves_the_note_naming_the_turns_it_cut_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut note = MidTurnNote::default();
+        let (a, b) = (claude("a"), claude("b"));
+        sync(
+            &mut note,
+            dir.path(),
+            &[
+                (a.clone(), true, Activity::Working),
+                (b.clone(), true, Activity::Blocked),
+            ],
+        );
+        note.quit();
+        // The tabs stop on the way out, and their exits still report.
+        assert!(!sync(
+            &mut note,
+            dir.path(),
+            &[(a, false, Activity::Idle), (b, false, Activity::Idle)]
+        ));
+        let left = kennel::state::take_mid_turn(dir.path());
+        let left: Vec<(&str, bool)> = left
+            .iter()
+            .map(|m| (m.session.as_str(), m.waiting))
+            .collect();
+        assert_eq!(left, [("a", false), ("b", true)]);
+    }
+
+    #[test]
+    fn continue_goes_into_a_woken_tab_once_it_says_it_is_free() {
+        let mut c = Continuing::default();
+        // Asleep: woken, then its first output starts the settle.
+        assert_eq!(c.ask(1, false, false, Activity::Idle, false), Step::Wake);
+        c.woken(1, true);
+        assert_eq!(c.started(1), Step::Settle);
+        // Its idle report comes first: continue goes in, once.
+        assert_eq!(c.report(1, Activity::Idle), Step::Send);
+        assert_eq!(c.settled(1, Activity::Idle, true), Step::Nothing);
+        assert_eq!(c.report(1, Activity::Idle), Step::Nothing);
+    }
+
+    #[test]
+    fn a_woken_tab_that_never_reports_gets_continue_typed_without_enter() {
+        let mut c = Continuing::default();
+        assert_eq!(c.ask(1, false, false, Activity::Idle, false), Step::Wake);
+        c.woken(1, true);
+        assert_eq!(c.started(1), Step::Settle);
+        assert_eq!(c.settled(1, Activity::Idle, false), Step::Type);
+        // Only once.
+        assert_eq!(c.settled(1, Activity::Idle, false), Step::Nothing);
+    }
+
+    #[test]
+    fn continue_never_goes_into_a_tab_that_is_waiting_working_or_yours() {
+        let mut c = Continuing::default();
+        // It came back waiting on you, or at work by itself.
+        c.ask(1, false, false, Activity::Idle, false);
+        assert_eq!(c.report(1, Activity::Blocked), Step::Nothing);
+        assert_eq!(c.report(1, Activity::Idle), Step::Nothing);
+        c.ask(2, false, false, Activity::Idle, false);
+        assert_eq!(c.report(2, Activity::Working), Step::Nothing);
+        assert_eq!(c.settled(2, Activity::Idle, true), Step::Nothing);
+        // You typed into it, or it slept, exited or closed, first.
+        c.ask(3, false, false, Activity::Idle, false);
+        c.stop(3);
+        assert_eq!(c.started(3), Step::Nothing);
+        assert_eq!(c.report(3, Activity::Idle), Step::Nothing);
+        assert_eq!(c.settled(3, Activity::Idle, true), Step::Nothing);
+        // It could not start: waking it by hand later types nothing.
+        c.ask(4, false, false, Activity::Idle, false);
+        c.woken(4, false);
+        assert_eq!(c.report(4, Activity::Idle), Step::Nothing);
+        // Already up and busy, or waiting: nothing at all.
+        assert_eq!(c.ask(5, true, true, Activity::Working, true), Step::Nothing);
+        assert_eq!(c.ask(6, true, true, Activity::Blocked, true), Step::Nothing);
+        assert_eq!(c.report(6, Activity::Idle), Step::Nothing);
+    }
+
+    #[test]
+    fn a_tab_already_up_and_free_is_continued_at_once_or_after_the_settle() {
+        let mut c = Continuing::default();
+        assert_eq!(c.ask(1, true, true, Activity::Idle, true), Step::Send);
+        assert_eq!(c.report(1, Activity::Idle), Step::Nothing);
+        // Up but silent so far.
+        assert_eq!(c.ask(2, true, true, Activity::Idle, false), Step::Settle);
+        assert_eq!(c.settled(2, Activity::Idle, false), Step::Type);
+        // Still starting: its first output starts the settle.
+        assert_eq!(c.ask(3, true, false, Activity::Idle, false), Step::Nothing);
+        assert_eq!(c.started(3), Step::Settle);
     }
 
     #[test]

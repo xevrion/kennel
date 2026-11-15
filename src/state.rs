@@ -277,14 +277,18 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)?;
     file.sync_all()?;
     fs::rename(&tmp, path)?;
-
-    // Without syncing the directory, a power cut can lose the rename itself.
-    if let Some(dir) = path.parent()
-        && let Ok(dir) = File::open(dir)
-    {
-        let _ = dir.sync_all();
+    if let Some(dir) = path.parent() {
+        sync_dir(dir);
     }
     Ok(())
+}
+
+// Without syncing the directory, a power cut can lose a rename or a
+// removal in it.
+fn sync_dir(dir: &Path) {
+    if let Ok(dir) = File::open(dir) {
+        let _ = dir.sync_all();
+    }
 }
 
 pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
@@ -316,6 +320,10 @@ const MID_TURN: &str = "mid-turn.json";
 pub struct MidTurn {
     pub provider: Provider,
     pub session: String,
+    // Waiting on you rather than at work: the call it is about was asked
+    // for, never run, and the next start must not say it was running.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -328,8 +336,12 @@ pub fn save_mid_turn(dir: &Path, sessions: &[MidTurn]) -> io::Result<()> {
     let path = dir.join(MID_TURN);
     if sessions.is_empty() {
         return match fs::remove_file(&path) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
-            _ => Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err),
+            Ok(()) => {
+                sync_dir(dir);
+                Ok(())
+            }
         };
     }
     fs::create_dir_all(dir)?;
@@ -337,17 +349,15 @@ pub fn save_mid_turn(dir: &Path, sessions: &[MidTurn]) -> io::Result<()> {
         version: VERSION,
         sessions: sessions.to_vec(),
     };
-    let tmp = with_suffix(&path, ".tmp");
-    let mut file = File::create(&tmp)?;
-    file.write_all(&serde_json::to_vec(&disk)?)?;
-    // Synced, as it is there for the power cut.
-    file.sync_all()?;
-    fs::rename(&tmp, &path)
+    // Written whole and synced, file and folder, as it is there for the
+    // power cut.
+    write_whole(&path, &serde_json::to_vec(&disk)?)
 }
 
 // What the last run left, read once as kennel starts and taken away, so
 // turns that are not continued now are not offered again on every start.
-// A missing or unreadable file is none.
+// A missing or unreadable file is none, and a half-written copy left by a
+// crash before its rename goes too.
 pub fn take_mid_turn(dir: &Path) -> Vec<MidTurn> {
     let path = dir.join(MID_TURN);
     let sessions = fs::read(&path)
@@ -356,6 +366,7 @@ pub fn take_mid_turn(dir: &Path) -> Vec<MidTurn> {
         .map(|disk| disk.sessions)
         .unwrap_or_default();
     let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(with_suffix(&path, ".tmp"));
     sessions
 }
 
@@ -369,6 +380,7 @@ mod tests {
         let turn = |id: &str| MidTurn {
             provider: Provider::Claude,
             session: id.into(),
+            waiting: false,
         };
         assert!(take_mid_turn(tmp.path()).is_empty());
         save_mid_turn(tmp.path(), &[turn("a"), turn("b")]).unwrap();
@@ -387,6 +399,30 @@ mod tests {
         fs::write(tmp.path().join(MID_TURN), "{not json").unwrap();
         assert!(take_mid_turn(tmp.path()).is_empty());
         assert!(!tmp.path().join(MID_TURN).exists());
+        // A copy a crash left before its rename goes at the next start.
+        let half = with_suffix(&tmp.path().join(MID_TURN), ".tmp");
+        fs::write(&half, "{\"version\":1,\"sess").unwrap();
+        assert!(take_mid_turn(tmp.path()).is_empty());
+        assert!(!half.exists());
+    }
+
+    #[test]
+    fn a_turn_waiting_on_you_is_noted_as_waiting() {
+        let tmp = tempfile::tempdir().unwrap();
+        let waiting = MidTurn {
+            provider: Provider::Claude,
+            session: "w".into(),
+            waiting: true,
+        };
+        save_mid_turn(tmp.path(), std::slice::from_ref(&waiting)).unwrap();
+        assert_eq!(take_mid_turn(tmp.path()), [waiting]);
+        // An entry without the field reads as at work.
+        fs::write(
+            tmp.path().join(MID_TURN),
+            r#"{"version":1,"sessions":[{"provider":"claude","session":"a"}]}"#,
+        )
+        .unwrap();
+        assert!(!take_mid_turn(tmp.path())[0].waiting);
     }
 
     fn sample() -> State {

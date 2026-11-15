@@ -797,6 +797,14 @@ mod tests {
             transcript(&roots, Provider::Claude, id),
             Some(project.join(format!("{id}.jsonl")))
         );
+        // A second account, whose folders don't have it, finds nothing.
+        let other = tempfile::tempdir().unwrap();
+        fs::create_dir_all(other.path().join("projects").join("-w")).unwrap();
+        let other_roots = Roots {
+            claude: other.path().to_path_buf(),
+            codex: other.path().join("no-codex"),
+        };
+        assert_eq!(transcript(&other_roots, Provider::Claude, id), None);
         assert_eq!(
             transcript(&roots, Provider::Claude, "../../etc/passwd"),
             None

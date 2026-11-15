@@ -54,9 +54,9 @@ Everything kennel stores is in one folder on your machine:
   deleting `snapshots/` does the same. They never leave your machine, and on Linux and macOS
   only your user can open `snapshots/` (mode 0700), since the copies can include files git
   doesn't track, such as a `.env`.
-- `mid-turn.json`: the program and session id of each tab whose agent is working or waiting
-  on you right now, so that after a crash, a power cut or a quit the next start can offer to
-  continue the turns that were cut off. It is rewritten whenever that changes, gone when no
+- `mid-turn.json`: the program and session id of each claude tab whose agent is working or
+  waiting on you right now, and whether it waits, so that after a crash, a power cut or a
+  quit the next start can offer to continue the turns that were cut off. It is rewritten whenever that changes, gone when no
   agent is mid-turn, and read and removed at the next start. Nothing else is in it.
 - A lock file and a socket (a named pipe on Windows) so a second kennel finds the first.
 
@@ -81,10 +81,11 @@ belong to Claude and Codex.
   happens locally and in memory; nothing is stored or sent anywhere.
 - **The end of a claude tab's transcript**, its last megabyte at most: when the tab starts
   waiting on you, for the tool call it waits on (the command, the file, the address or the
-  question, with anything that looks like a secret masked), to show on its row, in the inbox
-  and in the notification (which your system's notification history may keep, like any
-  notification; turn them off in settings); and as kennel starts, for whether each turn `mid-turn.json` names
-  was really cut off. What it finds is kept in memory only, until the tab stops waiting or
+  question, with anything that looks like a key, a token or a password masked by its
+  pattern, so other private arguments show as written), to show on its row, in the inbox
+  and in the notification (which your system may show on the lock screen and keep in its
+  notification history, like any notification; turn them off in settings); and as kennel
+  starts, for whether each turn `mid-turn.json` names was really cut off. What it finds is kept in memory only, until the tab stops waiting or
   works again.
 - **The token counts in your transcripts**, for each tab's share of your plan's 5-hour and
   weekly windows and for the brakes: the usage numbers on every Claude assistant message and

@@ -1150,6 +1150,21 @@ impl Kennel {
         news
     }
 
+    // What the transcript says a tab asks, read since it started waiting
+    // at `since` (ui/turns.rs). Kept, and true, only while it still waits
+    // on that question: answered or asking again by now, what was read is
+    // about a question that is gone, and nothing is said about it.
+    pub fn heard_asked(&mut self, id: u64, since: Instant, asked: Option<Asked>) -> bool {
+        let Some(tab) = self.by_id_mut(id) else {
+            return false;
+        };
+        if tab.activity != Activity::Blocked || tab.changed != since {
+            return false;
+        }
+        tab.asked = asked;
+        true
+    }
+
     pub fn exited(&mut self, id: u64, code: u32, last_lines: Vec<String>) {
         if let Some(tab) = self.by_id_mut(id) {
             tab.stop();
@@ -1979,6 +1994,30 @@ mod tests {
         assert!(k.tabs[0].cut_off.is_some());
         k.set_activity(a, Activity::Working);
         assert_eq!(k.tabs[0].cut_off, None);
+    }
+
+    #[test]
+    fn what_was_asked_is_kept_only_while_the_tab_still_waits_on_it() {
+        let mut k = kennel(&["a"]);
+        let a = k.tabs[0].id;
+        let asked = Asked {
+            row: "Run git push".into(),
+            says: "wants to run git push".into(),
+        };
+        k.set_activity(a, Activity::Blocked);
+        let since = k.tabs[0].changed;
+        assert!(k.heard_asked(a, since, Some(asked.clone())));
+        assert_eq!(k.tabs[0].asked.as_ref(), Some(&asked));
+        // Answered while the transcript was read: nothing is kept or said.
+        k.set_activity(a, Activity::Working);
+        assert!(!k.heard_asked(a, since, Some(asked.clone())));
+        assert_eq!(k.tabs[0].asked, None);
+        // Asking again: the read was about the question before.
+        std::thread::sleep(Duration::from_millis(2));
+        k.set_activity(a, Activity::Blocked);
+        assert!(!k.heard_asked(a, since, Some(asked.clone())));
+        assert_eq!(k.tabs[0].asked, None);
+        assert!(!k.heard_asked(99, since, Some(asked)));
     }
 
     // Tab `name` started waiting on you, or finished unseen, `secs` ago.

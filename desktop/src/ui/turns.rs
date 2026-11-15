@@ -17,7 +17,7 @@ use crate::app::Tab;
 use crate::attention::What;
 use crate::notify::News;
 use crate::resume_at::CONTINUE;
-use crate::turns::{self, Asked, Next};
+use crate::turns::{self, Asked, Continuing, MidTurnNote, Step};
 use crate::usage;
 
 // What a waiting agent asks, and the turns cut off when kennel last
@@ -35,31 +35,50 @@ const SETTLE: Duration = Duration::from_millis(1500);
 
 #[derive(Default)]
 pub struct Turns {
-    // What mid-turn.json holds, so it is written only when that changes.
-    written: Vec<MidTurn>,
+    // What mid-turn.json was last told (turns.rs).
+    note: MidTurnNote,
+    // The write of it in progress, which the next one waits for so they
+    // land in order.
+    saving: Option<Task<()>>,
     // The transcript reads for tabs that just started waiting, by tab.
     asking: HashMap<u64, Task<()>>,
-    // Tabs woken to be continued, with the wait for their prompt once their
-    // program is up.
-    continuing: HashMap<u64, Option<Task<()>>>,
+    // Tabs woken to be continued (turns.rs decides), and the wait for
+    // their prompt once their program is up.
+    continuing: Continuing,
+    settling: HashMap<u64, Task<()>>,
+}
+
+impl Turns {
+    // kennel is quitting: mid-turn.json stays as it is from here on, and
+    // the write in progress, if any, is what the quit waits for.
+    pub(super) fn quit(&mut self) -> Option<Task<()>> {
+        self.note.quit();
+        self.saving.take()
+    }
 }
 
 impl Workspace {
     // Keeps mid-turn.json to the sessions whose agents work or wait on you
     // now, so the next start knows which turns a crash, a power cut or a
     // quit cut off. Called from sync_awake, which runs whenever a tab's
-    // activity may have changed; on quit nothing calls it after the tabs
-    // stop, so the file keeps the turns the quit cut off.
-    pub(super) fn sync_mid_turn(&mut self) {
+    // activity may have changed. The write, synced to disk, runs off the
+    // UI thread.
+    pub(super) fn sync_mid_turn(&mut self, cx: &mut Context<Workspace>) {
         let tabs = self.kennel.tabs.iter();
         let now = turns::mid_turn(tabs.map(|t| (&t.spec, t.running(), t.activity)));
-        if now == self.turns.written {
+        let Some(due) = self.turns.note.due(now) else {
             return;
-        }
-        if let Err(err) = state::save_mid_turn(self.kennel.state_dir(), &now) {
-            eprintln!("kennel-desktop: could not note the turns in progress: {err}");
-        }
-        self.turns.written = now;
+        };
+        let dir = self.kennel.state_dir().to_path_buf();
+        let before = self.turns.saving.take();
+        self.turns.saving = Some(cx.background_spawn(async move {
+            if let Some(before) = before {
+                before.await;
+            }
+            if let Err(err) = state::save_mid_turn(&dir, &due) {
+                eprintln!("kennel-desktop: could not note the turns in progress: {err}");
+            }
+        }));
     }
 
     // A tab started waiting on you. For claude the notification waits for
@@ -102,14 +121,12 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         self.turns.asking.remove(&id);
-        let Some(tab) = self.kennel.by_id_mut(id) else {
-            return;
-        };
-        if tab.activity != Activity::Blocked || tab.changed != since {
+        if !self.kennel.heard_asked(id, since, asked.clone()) {
             return;
         }
-        let who = tab.spec.label().to_string();
-        tab.asked = asked.clone();
+        let Some(who) = self.kennel.by_id(id).map(|t| t.spec.label().to_string()) else {
+            return;
+        };
         let body = match asked {
             Some(asked) => {
                 let body = format!("{who} {}", asked.says);
@@ -124,11 +141,16 @@ impl Workspace {
 
     // In place of the path on a row's second line: what its agent waits on
     // you for, or what it was doing when its turn was cut off. The tooltip
-    // holds it whole.
+    // holds what the row cuts off, up to the 160 characters kennel::turn
+    // keeps of a command or a question.
     pub(super) fn row_turn(&self, tab: &Tab, color: Hsla) -> Option<AnyElement> {
-        let text = match (&tab.asked, &tab.cut_off) {
-            (Some(asked), _) if tab.activity == Activity::Blocked => asked.row.clone(),
-            (_, Some(cut)) => cut.clone(),
+        let (text, tip) = match (&tab.asked, &tab.cut_off) {
+            (Some(asked), _) if tab.activity == Activity::Blocked => {
+                (asked.row.clone(), asked.row.clone())
+            }
+            // The toast that offers to continue can be gone by now, so the
+            // row says how to do it by hand.
+            (_, Some(cut)) => (cut.clone(), format!("{cut}. To go on, type continue there")),
             _ => return None,
         };
         Some(
@@ -139,7 +161,7 @@ impl Workspace {
                 .truncate()
                 .typ(Type::Small)
                 .text_color(color)
-                .tooltip(tooltip(text.clone(), None))
+                .tooltip(tooltip(tip, None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .child(text)
                 .into_any_element(),
@@ -180,7 +202,8 @@ impl Workspace {
                     asks.into_iter()
                         .filter_map(|(id, roots, turn, cwd)| {
                             let call = ending(&roots, &turn)?;
-                            Some((id, turns::doing(call.as_ref(), &cwd, &home)))
+                            let doing = turns::doing(call.as_ref(), turn.waiting, &cwd, &home);
+                            Some((id, doing))
                         })
                         .collect::<Vec<_>>()
                 })
@@ -236,41 +259,25 @@ impl Workspace {
             let running = tab.running();
             let started = tab.run().is_some_and(|run| run.started);
             let reported = tab.view().is_some_and(|view| view.read(cx).reported());
-            match turns::on_asked(running, started, tab.activity, reported) {
-                Next::Send => self.send_continue(id, cx),
-                Next::Wait => {
-                    self.turns.continuing.insert(id, None);
-                    if !running {
-                        self.wake(id, window, cx);
-                        // It could not start: nothing is left to continue,
-                        // and waking it later by hand must not do it.
-                        if !self.kennel.by_id(id).is_some_and(|t| t.running()) {
-                            self.turns.continuing.remove(&id);
-                        }
-                    } else if started {
-                        self.settle_continue(id, cx);
-                    }
+            let step = self
+                .turns
+                .continuing
+                .ask(id, running, started, tab.activity, reported);
+            match step {
+                Step::Wake => {
+                    self.wake(id, window, cx);
+                    let running = self.kennel.by_id(id).is_some_and(|t| t.running());
+                    self.turns.continuing.woken(id, running);
                 }
-                Next::Type | Next::Drop => {}
+                step => self.continue_step(id, step, cx),
             }
         }
     }
 
     // The tab's program printed its first output.
     pub(super) fn continue_when_started(&mut self, id: u64, cx: &mut Context<Workspace>) {
-        if self.turns.continuing.contains_key(&id) {
-            self.settle_continue(id, cx);
-        }
-    }
-
-    fn settle_continue(&mut self, id: u64, cx: &mut Context<Workspace>) {
-        let task = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SETTLE).await;
-            let _ = this.update(cx, |this, cx| this.continue_settled(id, cx));
-        });
-        if let Some(slot) = self.turns.continuing.get_mut(&id) {
-            *slot = Some(task);
-        }
+        let step = self.turns.continuing.started(id);
+        self.continue_step(id, step, cx);
     }
 
     // A status report from a tab to be continued: free, it goes in now.
@@ -280,42 +287,60 @@ impl Workspace {
         activity: Activity,
         cx: &mut Context<Workspace>,
     ) {
-        if !self.turns.continuing.contains_key(&id) {
-            return;
+        let step = self.turns.continuing.report(id, activity);
+        if step == Step::Nothing {
+            self.turns.settling.remove(&id);
         }
-        match turns::on_report(activity) {
-            Next::Send => self.send_continue(id, cx),
-            _ => self.continue_stopped(id),
-        }
+        self.continue_step(id, step, cx);
     }
 
     fn continue_settled(&mut self, id: u64, cx: &mut Context<Workspace>) {
-        if self.turns.continuing.remove(&id).is_none() {
+        self.turns.settling.remove(&id);
+        let Some(tab) = self.kennel.by_id(id) else {
+            self.turns.continuing.stop(id);
             return;
+        };
+        let reported = tab.view().is_some_and(|view| view.read(cx).reported());
+        let step = self.turns.continuing.settled(id, tab.activity, reported);
+        self.continue_step(id, step, cx);
+    }
+
+    // Carries out what turns::Continuing decided.
+    fn continue_step(&mut self, id: u64, step: Step, cx: &mut Context<Workspace>) {
+        match step {
+            Step::Send => self.send_continue(id, cx),
+            Step::Type => self.type_continue(id, cx),
+            Step::Settle => {
+                let task = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(SETTLE).await;
+                    let _ = this.update(cx, |this, cx| this.continue_settled(id, cx));
+                });
+                self.turns.settling.insert(id, task);
+            }
+            // continue_cut_off wakes tabs itself.
+            Step::Wake | Step::Nothing => {}
         }
+    }
+
+    fn type_continue(&mut self, id: u64, cx: &mut Context<Workspace>) {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
         let Some(view) = tab.view().cloned() else {
             return;
         };
-        match turns::on_settled(tab.activity, view.read(cx).reported()) {
-            Next::Send => self.send_continue(id, cx),
-            Next::Type => {
-                let name = kennel::text::fit(&tab.name(), 24);
-                view.update(cx, |view, cx| view.type_text(CONTINUE, cx));
-                self.toast(
-                    format!("continue is typed in {name}. Press enter there to send it"),
-                    false,
-                    cx,
-                );
-            }
-            Next::Wait | Next::Drop => {}
-        }
+        let name = kennel::text::fit(&tab.name(), turns::NAME_CHARS);
+        view.update(cx, |view, cx| view.type_text(CONTINUE, cx));
+        self.toast(
+            format!("continue is typed in {name}. Press enter there to send it"),
+            false,
+            cx,
+        );
     }
 
     fn send_continue(&mut self, id: u64, cx: &mut Context<Workspace>) {
-        self.turns.continuing.remove(&id);
+        self.turns.continuing.stop(id);
+        self.turns.settling.remove(&id);
         // Held by its brake, it stays stopped.
         if self.brake_holds(id) {
             return;
@@ -328,7 +353,8 @@ impl Workspace {
 
     // You typed into the tab, or it slept, exited or closed: no continue.
     pub(super) fn continue_stopped(&mut self, id: u64) {
-        self.turns.continuing.remove(&id);
+        self.turns.continuing.stop(id);
+        self.turns.settling.remove(&id);
     }
 
     // Debug builds' demo steps: the tab at place N waiting on `text`, or
