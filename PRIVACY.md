@@ -43,7 +43,9 @@ users already. In it:
   stop is on, after how many minutes a waiting tab reminds you (`remind_after_min`), and
   how far you got in getting started and which tips you've seen. Which tabs you snoozed
   is kept in memory only and never written anywhere, so a restart clears it.
-- `agents.json`: agent CLIs you added yourself, with their commands.
+- `agents.json`: agent CLIs you added yourself, and the ones kennel knows that you opened a tab
+  with, each with the commands it runs. kennel writes a known agent's commands as it ships
+  them, and keeps the id lines it uses for qwen, pi and goose out of the file.
 - `statusline/`, on Windows: the `--settings` file claude tabs start with, which names kennel's
   status line bridge and keeps your status line's padding, refresh interval and whether it
   hides the vim mode indicator.

@@ -46,7 +46,8 @@ kennel is a desktop app that keeps every coding agent you run in one window, as 
 named tabs. Each tab runs the real `claude`, `codex`, your shell or any other agent CLI, exactly
 as it ships. Quit, reboot, or crash, and every tab comes back with the same name and folder. A
 claude or codex tab resumes its exact session (`claude --resume <id>`, `codex resume <id>`),
-so do qwen, pi and goose tabs, by an id kennel gives them when they start, and other agents
+qwen, pi and goose tabs are given an id when they start and resumed by it, with the flags their
+docs give (checked against the docs, not yet tried with those CLIs), and other agents
 continue their latest session, where their CLI has a flag for it. A turn an
 agent was in the middle of when kennel stopped is cut off; its session is kept, so you can ask
 again there. Closing the window doesn't stop a turn: the agents keep working. When a claude

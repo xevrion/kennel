@@ -16,6 +16,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::launch;
 use crate::platform;
 use crate::provider::Provider;
 use crate::state::{self, Trouble};
@@ -66,9 +67,12 @@ impl Agent {
     }
 
     // Whether waking a tab that holds `session` (None for one that never
-    // had an id) goes on with a session, or starts a new one.
+    // had an id) goes on with a session, or starts a new one. An id that
+    // isn't one, from a hand-edited tabs.json, never reaches the command
+    // line (launch.rs), so it counts as none.
     pub fn resumes(&self, session: Option<&str>) -> bool {
-        self.resume.is_some() || (self.resume_with_id.is_some() && session.is_some())
+        let id = session.is_some_and(launch::is_session_id);
+        self.resume.is_some() || (self.resume_with_id.is_some() && id)
     }
 }
 
@@ -129,22 +133,28 @@ pub fn load(dir: &Path) -> (Vec<Agent>, Option<Trouble>) {
     }
 }
 
-// A preset added before kennel knew its CLI's id flags is still that
-// preset while its name and command lines are as kennel wrote them, so it
-// takes the preset's id lines. One you changed is yours and stays as it is.
+// The preset with id lines whose name and commands `agent` still has.
+fn id_preset<'a>(presets: &'a [Agent], agent: &Agent) -> Option<&'a Agent> {
+    presets.iter().find(|p| {
+        p.command_with_id.is_some()
+            && p.name == agent.name
+            && p.command == agent.command
+            && p.resume == agent.resume
+    })
+}
+
+// A preset's id lines are never written to agents.json: they come from
+// presets() each time it loads, and only while the agent's name, command
+// and resume are still the preset's. So an edit to `command` or `resume`
+// in the file takes over from them, instead of being passed over for id
+// lines kennel wrote there. A file with id lines of its own keeps them.
 fn with_preset_ids(agents: Vec<Agent>) -> Vec<Agent> {
     let presets = presets();
     agents
         .into_iter()
         .map(|agent| {
             let untouched = agent.command_with_id.is_none() && agent.resume_with_id.is_none();
-            let preset = presets.iter().find(|p| {
-                p.command_with_id.is_some()
-                    && p.name == agent.name
-                    && p.command == agent.command
-                    && p.resume == agent.resume
-            });
-            match preset {
+            match id_preset(&presets, &agent) {
                 Some(preset) if untouched => Agent {
                     command_with_id: preset.command_with_id.clone(),
                     resume_with_id: preset.resume_with_id.clone(),
@@ -156,10 +166,30 @@ fn with_preset_ids(agents: Vec<Agent>) -> Vec<Agent> {
         .collect()
 }
 
+fn without_preset_ids(agents: &[Agent]) -> Vec<Agent> {
+    let presets = presets();
+    agents
+        .iter()
+        .map(|agent| match id_preset(&presets, agent) {
+            Some(preset)
+                if preset.command_with_id == agent.command_with_id
+                    && preset.resume_with_id == agent.resume_with_id =>
+            {
+                Agent {
+                    command_with_id: None,
+                    resume_with_id: None,
+                    ..agent.clone()
+                }
+            }
+            _ => agent.clone(),
+        })
+        .collect()
+}
+
 pub fn save(dir: &Path, agents: &[Agent]) -> io::Result<()> {
     state::make_dir(dir)?;
     let disk = Disk {
-        agents: agents.to_vec(),
+        agents: without_preset_ids(agents),
     };
     let mut json = serde_json::to_vec_pretty(&disk)?;
     json.push(b'\n');
@@ -602,6 +632,61 @@ mod tests {
         let (loaded, trouble) = load(tmp.path());
         assert!(trouble.is_none());
         assert_eq!(loaded, [pi, changed, mine]);
+    }
+
+    #[test]
+    fn a_preset_whose_resume_you_changed_takes_no_ids() {
+        let tmp = tempfile::tempdir().unwrap();
+        let qwen = presets().into_iter().find(|p| p.name == "qwen").unwrap();
+        let mine = Agent {
+            resume: Some("qwen --continue --model big".into()),
+            command_with_id: None,
+            resume_with_id: None,
+            ..qwen
+        };
+        save(tmp.path(), std::slice::from_ref(&mine)).unwrap();
+        assert_eq!(load(tmp.path()).0, [mine]);
+    }
+
+    #[test]
+    fn a_preset_is_saved_without_its_id_lines_so_a_hand_edit_wins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let qwen = presets().into_iter().find(|p| p.name == "qwen").unwrap();
+        // Saved as settings saves it, after adding any agent.
+        save(tmp.path(), std::slice::from_ref(&qwen)).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(!text.contains("with_id"), "{text}");
+        assert_eq!(load(tmp.path()).0, std::slice::from_ref(&qwen));
+        // Then its command is edited by hand: that command runs.
+        let edited = text.replace(r#""command": "qwen""#, r#""command": "qwen --model big""#);
+        assert_ne!(edited, text);
+        fs::write(tmp.path().join(FILE), edited).unwrap();
+        let (loaded, _) = load(tmp.path());
+        assert_eq!(loaded[0].command, "qwen --model big");
+        assert_eq!(loaded[0].command_with_id, None);
+        assert_eq!(loaded[0].resume_with_id, None);
+        // Id lines a user wrote for a preset's name are theirs, and saved.
+        let own = Agent {
+            command_with_id: Some("qwen --session-id {id} --model big".into()),
+            ..qwen
+        };
+        save(tmp.path(), std::slice::from_ref(&own)).unwrap();
+        assert_eq!(load(tmp.path()).0, [own]);
+    }
+
+    #[test]
+    fn only_a_tab_with_a_session_id_resumes_by_id() {
+        let goose = presets().into_iter().find(|p| p.name == "goose").unwrap();
+        assert_eq!(goose.resume, None);
+        let id = "0b5c1f4e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
+        assert!(goose.resumes(Some(id)));
+        assert!(!goose.resumes(None));
+        // One run_agent throws away, from a hand-edited tabs.json.
+        assert!(!goose.resumes(Some("x --yolo")));
+        assert!(!goose.resumes(Some("")));
+        let qwen = presets().into_iter().find(|p| p.name == "qwen").unwrap();
+        assert!(qwen.resumes(None));
+        assert!(!agent("x", "x").resumes(Some(id)));
     }
 
     #[test]

@@ -443,7 +443,7 @@ The agents live in `agents.json` next to `tabs.json`, small enough to edit by ha
 { "agents": [ { "name": "opencode", "command": "opencode", "resume": "opencode --continue" } ] }
 ```
 
-An agent of your own whose CLI takes a session id from its caller can do the same as qwen's: `command_with_id` starts a new session and `resume_with_id` resumes it, both with `{id}` where the id goes, and both or neither (`"command_with_id": "my-agent --session-id {id}", "resume_with_id": "my-agent --resume {id}"`). A preset you added before kennel knew its id flags takes them while its name and commands are still the preset's.
+An agent of your own whose CLI takes a session id from its caller can do the same as qwen's: `command_with_id` starts a new session and `resume_with_id` resumes it, both with `{id}` where the id goes, and both or neither (`"command_with_id": "my-agent --session-id {id}", "resume_with_id": "my-agent --resume {id}"`). Where an agent has them, they run in place of `command` and `resume`. qwen's, pi's and goose's are never written to `agents.json`: kennel adds them each time it reads the file, and only while the agent's name, `command` and `resume` are still the preset's, so once you change its `command` or `resume` there, yours runs and its tabs go back to what that line does. Id lines you write in the file yourself are kept, and take over from `command` and `resume` as above.
 
 A tab running an agent is saved with provider `shell` plus the agent's name, so an older kennel opens a shell in that folder instead of refusing the file. If you remove an agent, its tabs stay and say so when they next start.
 
