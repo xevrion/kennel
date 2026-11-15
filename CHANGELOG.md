@@ -138,3 +138,7 @@ The first release. Everything below is new.
   disk, or another program holding the file), kennel leaves it where it is and saves nothing
   over it until it starts again, and says so. Only a file that really is broken is moved
   aside to `.bad`.
+- A setting in `desktop.json` that kennel can't read (a step a newer kennel added, or a hand
+  edit) goes back to its default alone, so the brake for while you're away, undo and every
+  other setting stay as you set them. A file that isn't JSON at all is moved aside to `.bad`
+  and kennel says so, and one a Windows editor saved with a byte order mark loads as it is.

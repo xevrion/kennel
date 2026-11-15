@@ -658,8 +658,12 @@ impl Workspace {
     }
 
     // Best effort: on the way out there is no window left to report a
-    // failure in, and losing a setting costs little.
+    // failure in, and losing a setting costs little. A desktop.json kennel
+    // could not read is never saved over (the warning at start said so).
     pub(super) fn save_prefs(&self) {
+        if self.kennel.prefs_unread {
+            return;
+        }
         let prefs = Prefs {
             sidebar_width: self.sidebar.width,
             sidebar: self.sidebar.pinned,

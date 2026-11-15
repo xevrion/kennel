@@ -265,6 +265,8 @@ pub struct Kennel {
     // write over what kennel never saw (see kennel::state::Trouble).
     tabs_unread: bool,
     closed_unread: bool,
+    // desktop.json's, which main reads (prefs::load) and Workspace saves.
+    pub prefs_unread: bool,
     state_dir: PathBuf,
     next_id: u64,
 }
@@ -290,6 +292,7 @@ impl Kennel {
             grid: GridSize::default(),
             tabs_unread: warning.as_ref().is_some_and(|t| t.unread),
             closed_unread: closed_warning.as_ref().is_some_and(|t| t.unread),
+            prefs_unread: false,
             state_dir,
             next_id: 0,
         };

@@ -4,7 +4,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use kennel::provider::Provider;
+use kennel::state::{self, Trouble};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 const FILE: &str = "desktop.json";
 
@@ -327,8 +329,8 @@ impl Onboarding {
 }
 
 // The window, the sidebar and the settings page, per machine, next to
-// tabs.json. Losing them costs nothing, so a missing or broken file just means
-// defaults, and a field the file lacks gets its default.
+// tabs.json. A missing file means defaults, and a field the file lacks, or
+// has with a value this kennel can't read, gets its default (see load).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
@@ -529,11 +531,47 @@ pub fn interface_step(size: u32, by: i32) -> u32 {
     INTERFACE_SIZES[to as usize]
 }
 
-pub fn load(dir: &Path) -> Prefs {
+// desktop.json as it is. A value this kennel can't read, a step a newer
+// kennel added or a hand edit, costs only its own setting; a file that
+// isn't JSON at all is moved aside like a broken tabs.json, so the next
+// save can't erase it.
+pub fn load(dir: &Path) -> (Prefs, Option<Trouble>) {
+    let path = dir.join(FILE);
+    let text = match state::read(&path) {
+        Ok(Some(text)) => text,
+        Ok(None) => return (Prefs::default(), None),
+        Err(trouble) => return (Prefs::default(), Some(trouble)),
+    };
+    match parse(&text) {
+        Ok(prefs) => (prefs, None),
+        Err(reason) => (Prefs::default(), Some(state::quarantine(&path, &reason))),
+    }
+}
+
+// desktop.json for a kennel that doesn't hold the lock: a broken file is
+// the defaults, and stays where it is for the kennel that does.
+pub fn peek(dir: &Path) -> Prefs {
     fs::read_to_string(dir.join(FILE))
         .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
+        .and_then(|text| parse(text.strip_prefix('\u{feff}').unwrap_or(&text)).ok())
         .unwrap_or_default()
+}
+
+// Each setting the file has that doesn't read on its own is left out, so
+// it gets its default and the rest stay as written.
+fn parse(text: &str) -> Result<Prefs, String> {
+    let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let Value::Object(mut fields) = value else {
+        return Err("it holds no settings".to_string());
+    };
+    if let Ok(prefs) = serde_json::from_value(Value::Object(fields.clone())) {
+        return Ok(prefs);
+    }
+    fields.retain(|name, value| {
+        let alone = serde_json::Map::from_iter([(name.clone(), value.clone())]);
+        serde_json::from_value::<Prefs>(Value::Object(alone)).is_ok()
+    });
+    serde_json::from_value(Value::Object(fields)).map_err(|e| e.to_string())
 }
 
 pub fn save(dir: &Path, prefs: &Prefs) -> io::Result<()> {
@@ -567,7 +605,7 @@ mod tests {
     #[test]
     fn round_trip_and_fallbacks() {
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(load(tmp.path()), Prefs::default());
+        assert_eq!(load(tmp.path()).0, Prefs::default());
         let prefs = Prefs {
             sidebar_width: 300.,
             sidebar: Some(false),
@@ -591,60 +629,116 @@ mod tests {
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
-        assert_eq!(load(tmp.path()), prefs);
+        assert_eq!(load(tmp.path()).0, prefs);
         let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
         assert!(text.contains(r#""sleep_idle": "1h""#), "{text}");
         assert!(text.contains(r#""keep_awake": false"#), "{text}");
         // A file from before the setting existed never sleeps anything.
         fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
-        assert_eq!(load(tmp.path()).sidebar_width, 320.);
-        assert!(load(tmp.path()).confirm_close);
-        assert!(load(tmp.path()).notify);
-        assert!(load(tmp.path()).keep_running);
-        assert_eq!(load(tmp.path()).sleep_idle, SleepAfter::Never);
-        assert!(!load(tmp.path()).hide_asleep);
-        assert!(load(tmp.path()).claude_usage);
-        assert!(load(tmp.path()).tray);
-        assert!(!load(tmp.path()).auto_continue);
-        assert!(load(tmp.path()).keep_awake);
-        assert!(load(tmp.path()).keep_screens);
-        assert_eq!(load(tmp.path()).editor, "");
+        assert_eq!(load(tmp.path()).0.sidebar_width, 320.);
+        assert!(load(tmp.path()).0.confirm_close);
+        assert!(load(tmp.path()).0.notify);
+        assert!(load(tmp.path()).0.keep_running);
+        assert_eq!(load(tmp.path()).0.sleep_idle, SleepAfter::Never);
+        assert!(!load(tmp.path()).0.hide_asleep);
+        assert!(load(tmp.path()).0.claude_usage);
+        assert!(load(tmp.path()).0.tray);
+        assert!(!load(tmp.path()).0.auto_continue);
+        assert!(load(tmp.path()).0.keep_awake);
+        assert!(load(tmp.path()).0.keep_screens);
+        assert_eq!(load(tmp.path()).0.editor, "");
         // Nor offers yesterday's sessions before it knows when it last ran.
-        assert!(load(tmp.path()).pick_up);
-        assert_eq!(load(tmp.path()).last_run, None);
-        assert_eq!(load(tmp.path()).picked_up_on, None);
+        assert!(load(tmp.path()).0.pick_up);
+        assert_eq!(load(tmp.path()).0.last_run, None);
+        assert_eq!(load(tmp.path()).0.picked_up_on, None);
         // Nor brakes anything while you're away.
-        assert_eq!(load(tmp.path()).away_brake, None);
-        assert_eq!(load(tmp.path()).away_after, 30);
+        assert_eq!(load(tmp.path()).0.away_brake, None);
+        assert_eq!(load(tmp.path()).0.away_after, 30);
         let away = Prefs {
             away_brake: Some(25),
             away_after: 60,
             ..Prefs::default()
         };
         save(tmp.path(), &away).unwrap();
-        assert_eq!(load(tmp.path()), away);
+        assert_eq!(load(tmp.path()).0, away);
         // A brake no kennel writes is off, and costs nothing else.
         fs::write(
             tmp.path().join(FILE),
             r#"{"away_brake": 400, "font_size": 16}"#,
         )
         .unwrap();
-        assert_eq!(load(tmp.path()).away_brake, None);
-        assert_eq!(load(tmp.path()).font_size, 16.);
+        assert_eq!(load(tmp.path()).0.away_brake, None);
+        assert_eq!(load(tmp.path()).0.font_size, 16.);
         // Nor does a time away no kennel writes.
         for odd in ["-5", "\"30\"", "0", "null", "1e12"] {
             let text = format!(r#"{{"away_after": {odd}, "font_size": 16}}"#);
             fs::write(tmp.path().join(FILE), text).unwrap();
-            let loaded = load(tmp.path());
+            let loaded = load(tmp.path()).0;
             assert_eq!((loaded.away_after, loaded.font_size), (30, 16.), "{odd}");
         }
         // Undo is on for a file from before it, with the default cap and
         // the default folders left out.
-        assert!(load(tmp.path()).undo);
-        assert_eq!(load(tmp.path()).undo_cap, UndoCap::Gb2);
-        assert_eq!(load(tmp.path()).undo_exclude, undo_exclude());
-        fs::write(tmp.path().join(FILE), "{ broken").unwrap();
-        assert_eq!(load(tmp.path()), Prefs::default());
+        assert!(load(tmp.path()).0.undo);
+        assert_eq!(load(tmp.path()).0.undo_cap, UndoCap::Gb2);
+        assert_eq!(load(tmp.path()).0.undo_exclude, undo_exclude());
+    }
+
+    // A step a newer kennel added, or a hand edit, costs only its own
+    // setting: the brake and undo stay as you set them.
+    #[test]
+    fn one_setting_kennel_cannot_read_costs_no_other() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prefs = Prefs {
+            away_brake: Some(25),
+            undo: false,
+            onboarding: Onboarding::veteran(),
+            ..Prefs::default()
+        };
+        save(tmp.path(), &prefs).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        for (setting, odd) in [
+            ("sleep_idle", "\"30m\""),
+            ("theme", "\"auto\""),
+            ("font_size", "\"16\""),
+            ("sidebar_width", "null"),
+            ("provider", "\"gemini\""),
+        ] {
+            let mut value: Value = serde_json::from_str(&text).unwrap();
+            value[setting] = serde_json::from_str(odd).unwrap();
+            fs::write(tmp.path().join(FILE), value.to_string()).unwrap();
+            let (loaded, trouble) = load(tmp.path());
+            assert_eq!((&loaded, trouble), (&prefs, None), "{setting}: {odd}");
+        }
+        // A byte order mark from a Windows editor costs nothing either.
+        fs::write(tmp.path().join(FILE), format!("\u{feff}{text}")).unwrap();
+        assert_eq!(load(tmp.path()), (prefs.clone(), None));
+        assert_eq!(peek(tmp.path()), prefs);
+    }
+
+    #[test]
+    fn a_broken_file_is_moved_aside_and_said() {
+        let tmp = tempfile::tempdir().unwrap();
+        for broken in ["{ broken", "[1, 2]"] {
+            fs::write(tmp.path().join(FILE), broken).unwrap();
+            assert_eq!(peek(tmp.path()), Prefs::default());
+            assert!(tmp.path().join(FILE).exists());
+            let (prefs, trouble) = load(tmp.path());
+            assert_eq!(prefs, Prefs::default());
+            let trouble = trouble.unwrap();
+            assert!(!trouble.unread);
+            assert!(trouble.text.starts_with("Could not load desktop.json: "));
+            assert!(!tmp.path().join(FILE).exists());
+            assert!(trouble.text.contains("desktop.json.bad"), "{trouble:?}");
+        }
+        // One that can't be read at all stays, unread, for nothing to save over.
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join(FILE)).unwrap();
+        let (prefs, trouble) = load(tmp.path());
+        assert_eq!(
+            (prefs, trouble.map(|t| t.unread)),
+            (Prefs::default(), Some(true))
+        );
+        assert!(tmp.path().join(FILE).is_dir());
     }
 
     #[test]
@@ -652,7 +746,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         // A file from before themes: the mode it named, kennel's own themes.
         fs::write(tmp.path().join(FILE), r#"{"theme": "dark"}"#).unwrap();
-        let old = load(tmp.path());
+        let old = load(tmp.path()).0;
         assert_eq!(old.theme, ThemeChoice::Dark);
         assert_eq!(old.theme_dark, THEME_DARK);
         assert_eq!(old.theme_light, THEME_LIGHT);
@@ -665,7 +759,7 @@ mod tests {
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
-        assert_eq!(load(tmp.path()), prefs);
+        assert_eq!(load(tmp.path()).0, prefs);
         let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
         assert!(text.contains(r#""accent": "cyan""#), "{text}");
         // Ids and accents from a later version load as they are, or as the
@@ -675,7 +769,7 @@ mod tests {
             r#"{"theme": "light", "theme_light": "paper-2030", "accent": "teal", "font_size": 16}"#,
         )
         .unwrap();
-        let newer = load(tmp.path());
+        let newer = load(tmp.path()).0;
         assert_eq!(newer.theme, ThemeChoice::Light);
         assert_eq!(newer.theme_light, "paper-2030");
         assert_eq!(newer.accent, None);
@@ -686,10 +780,10 @@ mod tests {
     fn only_a_new_install_starts_out_learning() {
         let tmp = tempfile::tempdir().unwrap();
         // No file at all: everything is still to learn.
-        assert_eq!(load(tmp.path()).onboarding, Onboarding::fresh());
+        assert_eq!(load(tmp.path()).0.onboarding, Onboarding::fresh());
         // A file from before onboarding: nothing shows.
         fs::write(tmp.path().join(FILE), r#"{"theme":"dark"}"#).unwrap();
-        let old = load(tmp.path()).onboarding;
+        let old = load(tmp.path()).0.onboarding;
         assert_eq!(old, Onboarding::veteran());
         assert_eq!(old.list, ListState::Finished);
         assert!(old.tips && TIPS.iter().all(|id| old.has_seen(id)));
@@ -699,11 +793,11 @@ mod tests {
             r#"{"onboarding": {"list": "paused", "done": ["new-tab", "zoom"], "seen": ["themes"]}}"#,
         )
         .unwrap();
-        let newer = load(tmp.path());
+        let newer = load(tmp.path()).0;
         assert_eq!(newer.onboarding.list, ListState::Finished);
         assert!(newer.onboarding.is_done("zoom") && newer.onboarding.tips);
         save(tmp.path(), &newer).unwrap();
-        let back = load(tmp.path()).onboarding;
+        let back = load(tmp.path()).0.onboarding;
         assert_eq!(back.done, ["new-tab", "zoom"]);
         assert_eq!(back.seen, ["themes"]);
         let showing = Prefs {
@@ -714,7 +808,7 @@ mod tests {
             ..Prefs::default()
         };
         save(tmp.path(), &showing).unwrap();
-        assert_eq!(load(tmp.path()), showing);
+        assert_eq!(load(tmp.path()).0, showing);
     }
 
     #[test]
@@ -730,14 +824,14 @@ mod tests {
         save(tmp.path(), &left).unwrap();
         let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
         assert!(text.contains(r#""option_as_meta": "left""#), "{text}");
-        assert_eq!(load(tmp.path()), left);
+        assert_eq!(load(tmp.path()).0, left);
         // A side from a later version types characters, and costs nothing else.
         fs::write(
             tmp.path().join(FILE),
             r#"{"option_as_meta": "middle", "font_size": 16}"#,
         )
         .unwrap();
-        let newer = load(tmp.path());
+        let newer = load(tmp.path()).0;
         assert_eq!(newer.option_as_meta, OptionAsMeta::Off);
         assert_eq!(newer.font_size, 16.);
     }
@@ -752,7 +846,7 @@ mod tests {
             ..Prefs::default()
         };
         save(tmp.path(), &prefs).unwrap();
-        assert_eq!(load(tmp.path()), prefs);
+        assert_eq!(load(tmp.path()).0, prefs);
         let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
         assert!(text.contains(r#""undo_cap": "5gb""#), "{text}");
         assert_eq!(prefs.undo_options().cap, 5 * 1024 * 1024 * 1024);
@@ -761,7 +855,7 @@ mod tests {
             r#"{"undo_cap": "1tb", "font_size": 16}"#,
         )
         .unwrap();
-        let newer = load(tmp.path());
+        let newer = load(tmp.path()).0;
         assert_eq!(newer.undo_cap, UndoCap::Gb2);
         assert_eq!(newer.font_size, 16.);
     }
@@ -782,9 +876,9 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         // A file from before the setting is the app as designed.
         fs::write(tmp.path().join(FILE), r#"{"font_size": 16}"#).unwrap();
-        assert_eq!(load(tmp.path()).interface_size(), 100);
+        assert_eq!(load(tmp.path()).0.interface_size(), 100);
         fs::write(tmp.path().join(FILE), r#"{"interface_size": 125.0}"#).unwrap();
-        let loaded = load(tmp.path());
+        let loaded = load(tmp.path()).0;
         assert_eq!(loaded.font_size, FONT_DEFAULT);
         assert_eq!(loaded.interface_size(), 120);
         let prefs = |interface_size| Prefs {
@@ -796,7 +890,7 @@ mod tests {
         assert_eq!(prefs(140.).interface_scale(), 1.4);
         let saved = prefs(90.);
         save(tmp.path(), &saved).unwrap();
-        assert_eq!(load(tmp.path()), saved);
+        assert_eq!(load(tmp.path()).0, saved);
     }
 
     #[test]

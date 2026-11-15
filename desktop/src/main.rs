@@ -281,12 +281,25 @@ fn main() -> ExitCode {
         }
     }
     let doorbell = lock.as_ref().and_then(|_| doorbell::listen(&state_dir));
-    let prefs = prefs::load(&state_dir);
+    // Only the instance holding the lock loads desktop.json and tabs.json:
+    // loading can move a broken file aside, which must not happen under a
+    // running kennel.
+    let (prefs, prefs_trouble) = match &lock {
+        Some(_) => prefs::load(&state_dir),
+        None => (prefs::peek(&state_dir), None),
+    };
     keys::load(&state_dir);
-    // Only the instance holding the lock reads tabs.json: loading can move a
-    // broken file aside, which must not happen under a running kennel.
     let loaded = match &lock {
-        Some(_) => Some(Kennel::load(state_dir, home, default_dir)),
+        Some(_) => {
+            let (mut kennel, warning) = Kennel::load(state_dir, home, default_dir);
+            kennel.prefs_unread = prefs_trouble.as_ref().is_some_and(|t| t.unread);
+            let warnings: Vec<String> = prefs_trouble
+                .map(|t| t.text)
+                .into_iter()
+                .chain(warning)
+                .collect();
+            Some((kennel, (!warnings.is_empty()).then(|| warnings.join("\n"))))
+        }
         None => {
             // Launched from a desktop menu nobody sees stderr, so the window
             // says it too.
