@@ -314,7 +314,7 @@ release build, five shell tabs:
 
 | | |
 |---|---|
-| download | 20 MB `.tar.xz` (the binary is 55 MB) |
+| download | 20 MB `.tar.xz` (the binary is 55 MB), measured before the smaller build in the [full guide](desktop/README.md#numbers) |
 | memory, kennel and its 5 shell tabs | about 160 MB (PSS) |
 | idle CPU | about 1 % of one core |
 | first window | about 1 second |

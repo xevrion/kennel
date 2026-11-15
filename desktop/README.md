@@ -442,7 +442,7 @@ Five sessions on each, each timing several starts and then measuring 60 idle sec
 - **Memory**: the 5 shells add 4 MB; the rest is kennel. Of 128 MB with one tab, about 60 MB is GPU driver libraries and buffers, 18 MB the binary itself, and 40 MB heap and other anonymous memory (terminal grids, scrollback, fonts, some of it the driver's). PSS counts a shared library once across every process using it, and drops when the system is short of memory and pages get reclaimed: the first two sessions, on a machine short of memory, read 127 and 106 MB on X11 and 43 and 152 MB on Wayland. The 43 MB session also used 3.3 % CPU, which looks like GPUI fell back to drawing in software; that is a guess, nothing recorded it. Compare apps on the same machine at the same time.
 - **Idle CPU**: on X11, GPUI (the UI library) wakes about 60 times a second even with nothing to draw; on Wayland it waits for the compositor. kennel itself wakes every 5 seconds to read each tab's memory from `/proc`, and only while the window is on screen.
 - **First window** counts from starting the process until the window maps. On Wayland it is timed from a `WAYLAND_DEBUG` log, which slows startup a little.
-- **Download**: the binary is 55 MB (already stripped; GPUI and the emoji font are most of it), and the release tarball is a 20 MB `.tar.xz`.
+- **Download**: the binary is 55 MB (already stripped; GPUI and the emoji font are most of it), and the release tarball is a 20 MB `.tar.xz`. Both were measured before release builds were compiled as one codegen unit, which on macOS arm64 took the binary from 26.2 MB to 22.2 MB (9.6 MB zipped on its own; measured with the `mac-test` build, and a Mac binary carries no emoji font).
 
 To measure on your machine, and against another app:
 

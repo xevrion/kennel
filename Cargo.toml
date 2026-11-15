@@ -59,15 +59,18 @@ strip = true
 [profile.dev.package."*"]
 debug = false
 
-# Release builds of kennel-desktop. Fat LTO over GPUI needs more memory and
-# time than it is worth while the app is in development, and thin LTO saved
-# only 20 KB of 55 MB. strip = true
-# comes from release: a panic still names the file and line it happened at,
-# only a RUST_BACKTRACE trace loses function names.
+# Release builds of kennel-desktop. One codegen unit made the macOS arm64
+# binary 15% smaller (26.2 to 22.2 MB, its zip 10.6 to 9.6 MB) for a clean
+# build 20% longer, with startup and terminal parsing as fast as before.
+# Fat LTO on top saved only 0.1 MB more of the zip but peaked at 5 GB of
+# memory, too much for a build from source on a small machine; thin LTO made
+# it bigger, and opt-level "s" or "z" parsed terminal output at half the
+# speed. strip = true comes from release: a panic still names the file and
+# line it happened at, only a RUST_BACKTRACE trace loses function names.
 [profile.desktop]
 inherits = "release"
 lto = false
-codegen-units = 16
+codegen-units = 1
 
 # Windows test builds cross-compiled on Linux by
 # desktop/packaging/windows/build.sh. GPUI's Windows renderer precompiles its
