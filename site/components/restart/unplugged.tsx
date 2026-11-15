@@ -91,7 +91,7 @@ const NOTES = [
   { title: "The one you were on wakes", text: "Claude and Codex tabs into their exact session, by id." },
   {
     title: "Cut off mid-turn",
-    text: "A claude tab says it was cut off, and “Continue them” usually types continue into it once it's free.",
+    text: "A claude tab says it was cut off when its transcript shows the turn unfinished, and “Continue them” usually types continue into it once it's free.",
   },
 ];
 
