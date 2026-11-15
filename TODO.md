@@ -9,7 +9,7 @@ kennel is the home for your agent sessions: every Claude Code and Codex
 session you have ever run, in one native window, private and light on a
 laptop. New work should make that history more useful, not add a terminal
 multiplexer, a team cloud or a task board. The work for it is wave B of the
-roadmap, next after the port.
+roadmap, after the launch checklist.
 
 ## Headline features
 
@@ -58,8 +58,8 @@ The three:
    sample of lines whose author is known, Codex patches in it, and how a
    real claude or codex takes the question typed in 1.5 s after waking (a
    startup menu could catch it).
-3. **Which agent is eating your limit, with a brake** (M): every tab shows
-   its share of your 5-hour and weekly use (from the token counts in its
+3. **Which agent is eating your limit, with a brake** (M): every Claude
+   and Codex tab shows its share of your 5-hour and weekly use (from the token counts in its
    session file, laid over the account's use claude reports), so the tab
    burning it is obvious. Set a brake per tab or for while you're away
    ("stop at 20% of my window", "nothing over 50% overnight"): kennel stops
@@ -152,13 +152,14 @@ The supporting features below stand on the same engine.
 The repo goes public when every box here is ticked.
 
 **Works on every system, tested by a person**
-- [ ] Windows: try the test build on a real PC (`TESTING.txt` in the zip) and fix
-      what breaks. First round (2026-10-19): it works and looks right; alt+g clashed with
-      another app, everything was lowercase, notifications don't show (all in wave C).
-      Round two: `kennel-w5.zip`, built 2026-10-21 from main, with wave C, the headline
-      features and kennel's own ConPTY.
-- [ ] macOS: someone runs it on a real Mac. Nothing has run there yet; it is only
-      type-checked from Linux. A release build needs a Mac or a macOS build machine.
+- [ ] Windows: the basics run on a real PC (tested by the owner, after a first round
+      on 2026-10-19 that found alt+g clashing with another app, everything lowercase and
+      notifications not showing, all three in wave C). Left: whether
+      notifications show now, and undo, who wrote this and the brake there
+      (`TESTING.txt` in the zip).
+- [ ] macOS: the basics run on an Apple silicon Mac (the owner uses it daily). Left:
+      notifications from kennel.app, the menu bar in depth, undo, the brake and why
+      there, and an Intel Mac.
 - [ ] Linux: the leftovers below that need the real screen (drag and drop on Wayland,
       a notification click raising the window, the awake-count popover).
 
@@ -167,10 +168,14 @@ checked 2026-10-20)
 - [ ] Release builds on every push of a tag, for five targets: Linux x86_64 and
       aarch64, macOS Apple silicon and Intel, Windows x86_64 (a zip kept together:
       the exe, its shaders and kennel's own conpty.dll and OpenConsole.exe). Plus
-      `.deb`, `.rpm` and AUR on Linux (done). Windows on ARM runs the x86_64 build.
-- [ ] A release workflow on GitHub Actions once the repo is public: Actions minutes
-      are free for public repos on GitHub's standard runners, macOS ones included,
-      which also solves "a macOS release build needs a Mac". Until then, no CI.
+      `.deb`, `.rpm` and the AUR PKGBUILDs on Linux (written, in
+      desktop/packaging/aur/). Windows on ARM runs the x86_64 build.
+- [ ] A release workflow on GitHub Actions: written (`.github/workflows/release.yml`,
+      on a `v*` tag or by hand, Linux, Windows and a universal macOS zip on their own
+      runners, a draft release). Run it once the repo is public, when Actions minutes
+      are free; tick this once it has.
+- [ ] Submit `kennel-bin` and `kennel-git` to the AUR on release day, once the tarball
+      `kennel-bin` points at exists.
 - [ ] `getkennel.dev/latest.json`: the newest version, its notes, each target's
       download URL and SHA-256. The install scripts and the update check read it.
 - [ ] One-line install from the site's own address, each checking the SHA-256 and
@@ -189,8 +194,8 @@ checked 2026-10-20)
       in PRIVACY.md). Package manager installs update through their manager.
 - [ ] Two channels: stable and preview (`kennel-desktop channel set preview`), so
       testers get builds early without breaking everyone.
-- [ ] Package managers, in this order: Homebrew (a cask), AUR (done), winget, Scoop,
-      Nix flake, mise.
+- [ ] Package managers, in this order: Homebrew (a cask), AUR (PKGBUILDs ready, not
+      submitted), winget, Scoop, Nix flake, mise.
 - [ ] Uninstall said plainly for each, including that kennel's own state folder stays
       unless you delete it.
 - [ ] Tag `v0.1.0` and publish the release with every file and notes from CHANGELOG.md.
@@ -247,23 +252,28 @@ checked 2026-10-20)
       that reopens your newest session, a "getting started" list that ticks
       itself off, one-time tips, keys that light up when you use the mouse,
       press states and small confirmations everywhere.
-- [ ] **Tray icon on every OS** (Linux landed 2026-10-18; macOS and Windows
-      come with the port): show kennel, the tabs waiting on you, new tab,
+- [x] **Tray icon on every OS** (Linux landed 2026-10-18; the Windows notification
+      area and the macOS menu bar landed the same day, c47e88b; the menu bar is still
+      to be tried in depth on a Mac): show kennel, the tabs waiting on you, new tab,
       sleep idle tabs, and quit kennel (with a confirm while agents work); a
       dot on the icon when something waits. Without a tray, a visible "quit
-      kennel" and ctrl+q (cmd+q on macOS). Linux first. Quit from anywhere
+      kennel" and ctrl+q (cmd+q on macOS). Quit from anywhere
       landed 2026-10-18: `kennel-desktop quit`, a "quit kennel" action on the
       still-running notification, and a footer quit button without a tray.
-- [ ] **macOS and Windows**: platform modules (no OS checks outside them),
+- [x] **macOS and Windows**: platform modules (no OS checks outside them),
       Cmd shortcuts on macOS, ConPTY on Windows, process memory and
       notifications per OS, session paths under the user profile. Windows
       cross-built on Linux with cargo-xwin and tested on a real PC; macOS
       needs a real Mac to test before it is called supported. Port waves 1
       and 2 landed 2026-10-18 (platform modules, the Windows cross-build
-      script, the macOS check script, the Windows icon); wave 3 fills in the
-      Windows and macOS platform modules. Fix the unix-only symlink test in
-      `src/launch.rs` (`discover_codex_matches_canonical_cwd`) with it.
-- [ ] **Custom shortcuts**: platform default keymaps plus a user keymap file
+      script, the macOS check script, the Windows icon); wave 3 filled in the
+      Windows and macOS platform modules, and every row of
+      `desktop/src/platform/mod.rs` has real code on all three systems. kennel has
+      run on a Mac and a Windows PC; what is left to test there is in the launch
+      checklist. The symlink test in `src/launch.rs`
+      (`discover_codex_matches_canonical_cwd`) runs on every system now
+      (`platform::symlink_dir`).
+- [x] **Custom shortcuts**: platform default keymaps plus a user keymap file
       that overrides them and reloads live; the key sheet and keycaps show the
       keys actually bound. A rebind screen in settings later. The registry,
       the macOS and Windows default tables and keys.json (read again when the
@@ -273,9 +283,10 @@ checked 2026-10-20)
       cascading terminal panes with a status dot, on a graphite squircle.
       Replace kennel.svg, the PNGs and the welcome mark, with a hand-tuned
       16 px version.
-- [ ] **Packaging for launch** (in progress): .deb, .rpm, AUR (kennel-bin,
-      kennel-git), AppStream metadata, release script, third-party licenses,
-      issue and PR templates, `--version`.
+- [x] **Packaging for launch** (landed 2026-10-18; a772639, cdd128a, 1695f4b,
+      61c51b1): .deb, .rpm, AUR PKGBUILDs (kennel-bin, kennel-git), AppStream
+      metadata, release script, third-party licenses, issue and PR templates,
+      `--version`. Submitting to the AUR is in the launch checklist.
 - [ ] **One-line install on every OS**: `curl -fsSL .../install.sh | sh` on
       Linux and macOS and `irm .../install.ps1 | iex` on Windows, each
       downloading the prebuilt build for that system from GitHub Releases,
@@ -702,8 +713,7 @@ stays fast and safe:
 - Agents by exact session id, like claude and codex: opencode
   (`opencode --session <id>`), gemini (resumes by index, so needs care).
   Today they resume with their own "continue latest" flag.
-- macOS build (GPUI runs there), and later paid users. Linux and personal use
-  for now; just avoid Linux-only calls where a portable one costs the same.
+- Later, paid users.
 
 ## What kennel is not
 
