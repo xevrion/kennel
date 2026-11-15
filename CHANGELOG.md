@@ -126,7 +126,9 @@ The first release. Everything below is new.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that
-  wrote it, and `--json` is for editors.
+  wrote it, asking first, as `alt+g` does, when another terminal is probably still writing
+  it, and on text several sessions wrote it opens none and lists the sessions that edited the
+  file. `--json` is for editors.
 - "Who wrote this?" (`alt+shift+y`, a right click on a file path in a tab, or a file in the
   library): find a file in the project, and see its lines grouped by the session that wrote
   them, with when, how sure kennel is and what you had asked. Pick one and its session opens
@@ -185,20 +187,10 @@ The first release. Everything below is new.
 - On every system, a kennel started from an editor's terminal keeps that editor's variables
   out of its tabs: claude in a tab doesn't send its diffs to the editor, and git doesn't ask
   the editor for a password it can't give once the editor is closed.
-- On Windows, a task for a claude or codex installed with npm that has a `"`, a `%` or a line
-  break in it is left out with a note, so you type it in the tab, instead of cmd cutting it
-  up and sending the output to a file.
-- A Claude session whose first prompt held more than 2 MB of pasted images is listed, in the
-  folder it began in, even when it has no title yet.
-- A codex tab that never learned its session wakes into a new session and says so, instead of
-  the folder's latest, which could be another tab's. It goes on looking for its session each
-  time codex starts working, not only for its first 30 seconds.
-- A new codex tab takes a session as its own only when nothing else could have started it, so
-  two codex tabs in one folder, or a codex in a terminal there, no longer swap or share one.
-- Opening a Claude session from before a `/clear`, from `alt+g`, the library, `why --open` or the
-  recently closed tabs, goes to the tab that went on from it, instead of starting a second
-  claude on the same conversation.
-- `kennel-desktop why --open` asks first, as `alt+g` does, before opening a session another
-  terminal is probably still writing.
-- `kennel-desktop why --open` on text several sessions wrote opens none of them, and lists the
-  sessions that edited the file, instead of waking the newest as if it were sure.
+- On Windows, a task for a claude or codex installed with npm that has any of `"` `%` `&` `|`
+  `<` `>` `^` `(` `)` or a line break in it is left out with a note, so you type it in the
+  tab: cmd, which runs npm's launchers, would change it on the way.
+- A codex tab whose session kennel never learned wakes into a new session and says so, and
+  goes on looking for its session each time codex starts working.
+- The folder dialog asks for a full path (`~/` works) for `CLAUDE_CONFIG_DIR` and
+  `CODEX_HOME`, since claude and codex would read a relative one from each tab's folder.

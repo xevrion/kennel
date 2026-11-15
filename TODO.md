@@ -300,6 +300,14 @@ checked 2026-10-20)
       and stay unread, and syncing the folder is skipped), and on a real screen the
       startup warning for an unreadable `desktop.json`, a size key held down with no
       stall, and the last setting changed before quitting still there after a restart.
+- [ ] **Resume fixes, left to try for real** (the unit tests pass on a Mac):
+      two new codex tabs in one folder with a real codex, which checks that a
+      rollout's start time is when codex started and not its first prompt (the
+      tabs share rollouts out by start order, `launch::discover_codex`); on a
+      real Windows PC, a task with `&` or `"` for an npm claude or codex, and
+      the editor variables tabs leave out; `why --open` against a running
+      kennel on a real screen (the ask first dialog, the many-sessions list);
+      `scripts/check.sh` with Rust 1.95 on Linux.
 - [x] **Onboarding and interaction polish** (landed 2026-10-18): a first-run welcome
       that reopens your newest session, a "getting started" list that ticks
       itself off, one-time tips, keys that light up when you use the mouse,
