@@ -13,6 +13,9 @@ use crate::text::unpasted;
 
 const CHUNK: usize = 64 * 1024;
 const HEAD_CAP: usize = 2 * 1024 * 1024;
+// How far past HEAD_CAP the head reads to get over one long first line
+// (read_head).
+const SKIP_CAP: usize = 16 * 1024 * 1024;
 const TITLE_CHARS: usize = 120;
 const UNTITLED: &str = "untitled";
 // A transcript written this recently is probably still open somewhere else.
@@ -461,9 +464,10 @@ fn claude(file: &mut File) -> Option<(String, String, Option<String>)> {
         }
         tail.or(head)
     };
-    // The line too long to read was a prompt with pasted images, which
-    // counts as one with no words, as a prompt of only images does.
-    if read.skipped && prompt.is_none() {
+    // A line too long to read that starts as your own prompt is one with
+    // pasted images, which counts as one with no words, as a prompt of only
+    // images does. Any other long record says nothing about a prompt.
+    if prompt.is_none() && read.skipped.as_deref().is_some_and(starts_a_prompt) {
         prompt = Some(String::new());
     }
     if prompt.is_none() && titles.custom.is_none() && titles.ai.is_none() {
@@ -471,6 +475,20 @@ fn claude(file: &mut File) -> Option<(String, String, Option<String>)> {
     }
     let title = titles.custom.or(titles.ai).or(prompt).unwrap_or_default();
     Some((cwd?, title, entrypoint))
+}
+
+// Whether the start of a record cut short is a prompt you typed: claude
+// writes the fields that say so before the message.
+fn starts_a_prompt(start: &str) -> bool {
+    let fields = start.split("\"message\"").next().unwrap_or_default();
+    fields.contains("\"type\":\"user\"")
+        && ![
+            "\"isMeta\":true",
+            "\"isSidechain\":true",
+            "\"isCompactSummary\":true",
+        ]
+        .iter()
+        .any(|flag| fields.contains(flag))
 }
 
 fn user_prompt(r: ClaudeRecord) -> Option<String> {
@@ -563,25 +581,25 @@ fn codex(file: &mut File) -> Option<(String, String, String, Option<String>)> {
     Some((id, cwd, prompt?, originator))
 }
 
-// What read_head saw: every line but a skipped one (`whole`), and whether
-// it skipped one too long to keep.
+// What read_head saw: every line but a skipped one (`whole`), and the start
+// of the one it skipped for being too long to keep, if any.
 struct Head {
     whole: bool,
-    skipped: bool,
+    skipped: Option<String>,
 }
 
 /// Feeds lines from the start of the file to `visit`, one chunk at a time,
 /// until it returns true. The rest of the chunk is still offered, since it is
 /// already in memory. Stops after HEAD_CAP bytes, but a first prompt with
 /// pasted images can be one line longer than that: such a line is read past
-/// once, unseen, so the small records after it, which say where the session
-/// ran, still are.
+/// once, unseen, up to SKIP_CAP, so the small records after it, which say
+/// where the session ran, still are.
 fn read_head(file: &mut File, mut visit: impl FnMut(&str) -> bool) -> Head {
     let mut buf = Vec::with_capacity(CHUNK);
     let mut line_start = 0;
     let mut searched = 0;
     let mut done = false;
-    let mut skipped = false;
+    let mut skipped = None;
     loop {
         if done {
             return Head {
@@ -591,14 +609,21 @@ fn read_head(file: &mut File, mut visit: impl FnMut(&str) -> bool) -> Head {
         }
         if buf.len() >= HEAD_CAP {
             // A line that long holds images, never a title.
-            if skipped || buf.len() - line_start <= HEAD_CAP / 2 {
+            let long = buf.len() - line_start > HEAD_CAP / 2;
+            let after = (long && skipped.is_none())
+                .then(|| after_line(file))
+                .flatten();
+            if long && skipped.is_none() {
+                let start = &buf[line_start..(line_start + CHUNK).min(buf.len())];
+                skipped = Some(String::from_utf8_lossy(start).into_owned());
+            }
+            let Some(after) = after else {
                 return Head {
                     whole: false,
                     skipped,
                 };
-            }
-            skipped = true;
-            buf = after_line(file);
+            };
+            buf = after;
             (line_start, searched) = (0, 0);
         }
         let len = buf.len();
@@ -628,18 +653,22 @@ fn read_head(file: &mut File, mut visit: impl FnMut(&str) -> bool) -> Head {
 }
 
 // Reads on to the end of the line the file is in, and returns what came
-// after it in the last chunk read.
-fn after_line(file: &mut File) -> Vec<u8> {
+// after it in the last chunk read. None past SKIP_CAP: every scan reads
+// this again, so a line longer than that costs no more than the tail.
+fn after_line(file: &mut File) -> Option<Vec<u8>> {
     let mut chunk = vec![0; CHUNK];
-    loop {
+    let mut read = 0;
+    while read < SKIP_CAP {
         let n = file.read(&mut chunk).unwrap_or(0);
         if n == 0 {
-            return Vec::new();
+            return Some(Vec::new());
         }
         if let Some(i) = chunk[..n].iter().position(|&b| b == b'\n') {
-            return chunk[i + 1..n].to_vec();
+            return Some(chunk[i + 1..n].to_vec());
         }
+        read += n;
     }
+    None
 }
 
 fn tail_lines(file: &mut File) -> String {
@@ -892,15 +921,14 @@ mod tests {
 
     #[test]
     fn a_first_prompt_too_long_to_read_still_lists_the_session_where_it_began() {
-        let pasted = serde_json::json!({
-            "type": "user",
-            "cwd": "/work/app",
-            "message": {"content": [
-                {"type": "image", "source": {"data": "A".repeat(HEAD_CAP + 1)}},
-            ]},
-        });
+        // In the order claude writes the fields: what the record is, then
+        // the message.
+        let image = "A".repeat(HEAD_CAP + 1);
+        let pasted = format!(
+            r#"{{"isSidechain":false,"cwd":"/work/app","type":"user","message":{{"content":[{{"type":"image","source":{{"data":"{image}"}}}}]}}}}"#
+        );
         let mut lines = vec![
-            pasted.to_string(),
+            pasted.clone(),
             r#"{"type":"assistant","cwd":"/work/app"}"#.to_string(),
         ];
         // The agent went into a subfolder later, for longer than the tail.
@@ -915,6 +943,26 @@ mod tests {
         assert_eq!(found.len(), 1, "listed although it has no title record");
         assert_eq!(found[0].cwd, PathBuf::from("/work/app"));
         assert_eq!(found[0].title, UNTITLED);
+
+        // A long record that isn't your prompt proves no session.
+        let other = pasted.replace(r#""type":"user""#, r#""type":"attachment""#);
+        let home = tempfile::tempdir().unwrap();
+        claude_session(home.path(), "s", &[other, lines[1].clone()], 0);
+        assert!(scan(home.path()).is_empty());
+    }
+
+    #[test]
+    fn a_line_longer_than_the_skip_cap_is_left_to_the_tail() {
+        let image = "A".repeat(HEAD_CAP + SKIP_CAP);
+        let pasted = format!(
+            r#"{{"cwd":"/work/app","type":"user","message":{{"content":[{{"type":"image","source":{{"data":"{image}"}}}}]}}}}"#
+        );
+        let lines = [pasted, r#"{"type":"assistant","cwd":"/work/later"}"#.into()];
+        let home = tempfile::tempdir().unwrap();
+        claude_session(home.path(), "s", &lines, 0);
+        let found = scan(home.path());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].cwd, PathBuf::from("/work/later"));
     }
 
     #[test]
