@@ -27,9 +27,10 @@ pub const EVENTS: &str = "events";
 // Each `events` caller gets its own line of waiting events, this long. A
 // caller that lets this many pile up has stopped reading and is let go.
 const BACKLOG: usize = 1024;
-// At most this many callers at once. One that went away is only noticed
-// at the next event, so this also caps the threads that wait for nothing.
-const MOST_LISTENERS: usize = 64;
+// At most this many callers at once, each with two threads that sleep
+// until something happens (doorbell.rs, send_events). One that goes is let
+// go at once, so only callers still there count.
+pub const MOST_LISTENERS: usize = 64;
 // Characters of a tab's name in a column.
 const NAME: usize = 28;
 
@@ -170,7 +171,17 @@ pub struct Board(Arc<Mutex<Shown>>);
 struct Shown {
     // None until the window side first says.
     tabs: Option<Vec<Tab>>,
-    listeners: Vec<SyncSender<Arc<str>>>,
+    // By the number `listen` gave each, for `forget`.
+    listeners: Vec<(u64, SyncSender<Arc<str>>)>,
+    next: u64,
+}
+
+// One `events` caller's place on the Board: the tabs as they were, as the
+// first line, and every change after it.
+pub struct Listening {
+    pub id: u64,
+    pub first: String,
+    pub heard: Receiver<Arc<str>>,
 }
 
 impl Board {
@@ -190,7 +201,7 @@ impl Board {
             None => Vec::new(),
         };
         shown.tabs = Some(tabs);
-        shown.listeners.retain(|listener| {
+        shown.listeners.retain(|(_, listener)| {
             lines
                 .iter()
                 .all(|line| match listener.try_send(line.clone()) {
@@ -212,15 +223,27 @@ impl Board {
     // The tabs as they are, as the first line, and every change after it,
     // with nothing missed between the two. None before the window side has
     // said anything, or with too many listening already.
-    pub fn listen(&self, at: i64) -> Option<(String, Receiver<Arc<str>>)> {
+    pub fn listen(&self, at: i64) -> Option<Listening> {
         let mut shown = self.lock();
         let tabs = shown.tabs.clone()?;
         if shown.listeners.len() >= MOST_LISTENERS {
             return None;
         }
         let (send, heard) = sync_channel(BACKLOG);
-        shown.listeners.push(send);
-        Some((line(&Event::Tabs { at, tabs }), heard))
+        let id = shown.next;
+        shown.next += 1;
+        shown.listeners.push((id, send));
+        Some(Listening {
+            id,
+            first: line(&Event::Tabs { at, tabs }),
+            heard,
+        })
+    }
+
+    // Lets a caller that went go before any change would show it, which
+    // also ends what `heard` gave it.
+    pub fn forget(&self, id: u64) {
+        self.lock().listeners.retain(|(each, _)| *each != id);
     }
 }
 
@@ -598,7 +621,7 @@ mod tests {
             "nothing to say before the first look"
         );
         board.publish(vec![tab(1, "api", State::Working)], 1);
-        let (first, heard) = board.listen(2).unwrap();
+        let Listening { first, heard, .. } = board.listen(2).unwrap();
         let first: Event = serde_json::from_str(&first).unwrap();
         assert_eq!(
             first,
@@ -624,7 +647,7 @@ mod tests {
     fn a_listener_that_stops_reading_is_let_go() {
         let board = Board::default();
         board.publish(Vec::new(), 0);
-        let (_, heard) = board.listen(0).unwrap();
+        let heard = board.listen(0).unwrap().heard;
         for at in 0..=BACKLOG as i64 {
             let state = if at % 2 == 0 {
                 State::Awake
@@ -636,7 +659,7 @@ mod tests {
         assert_eq!(board.lock().listeners.len(), 0);
         drop(heard);
         // One that went away is let go at the next change.
-        let (_, gone) = board.listen(0).unwrap();
+        let gone = board.listen(0).unwrap().heard;
         drop(gone);
         board.publish(Vec::new(), 1);
         assert_eq!(board.lock().listeners.len(), 0);
@@ -651,6 +674,24 @@ mod tests {
             .collect();
         assert!(board.listen(0).is_none());
         drop(kept);
+    }
+
+    #[test]
+    fn a_forgotten_listener_frees_its_place_and_hears_no_more() {
+        let board = Board::default();
+        board.publish(Vec::new(), 0);
+        let kept: Vec<_> = (0..MOST_LISTENERS)
+            .map(|_| board.listen(0).unwrap())
+            .collect();
+        board.forget(kept[3].id);
+        assert!(kept[3].heard.recv().is_err(), "its line of events ended");
+        assert_eq!(board.listeners(), MOST_LISTENERS - 1);
+        assert!(board.listen(0).is_some(), "its place is free again");
+        assert_eq!(
+            kept[4].heard.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Empty),
+            "the others stay"
+        );
     }
 
     #[test]

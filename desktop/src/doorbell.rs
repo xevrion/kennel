@@ -1,4 +1,5 @@
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::Shutdown;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -328,8 +329,10 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
 }
 
 // Every tab, on one line. Said from here, so a window side busy drawing
-// never holds up a script.
-fn answer_tabs(mut stream: Stream, board: &Board) {
+// never holds up a script, and written on a thread of its own, since the
+// line can be megabytes and a caller slow to take it would otherwise keep
+// everyone else from ringing.
+fn answer_tabs(stream: Stream, board: &Board) {
     let line = match board.tabs() {
         Some(tabs) => [
             ANSWER_TABS,
@@ -339,15 +342,20 @@ fn answer_tabs(mut stream: Stream, board: &Board) {
         .concat(),
         None => [REFUSED, STARTING.as_bytes(), b"\n"].concat(),
     };
-    let _ = stream.set_write_timeout(Some(WAIT));
-    let _ = stream.write_all(&line);
+    thread::spawn(move || {
+        let mut stream = stream;
+        let _ = stream.set_write_timeout(Some(WAIT));
+        let _ = stream.write_all(&line);
+    });
 }
 
 // Each change as it comes, on a thread of its own that waits on the next
-// one, so nothing runs while nothing changes. It ends when the caller goes,
-// noticed at the next line it can't take.
+// one, so nothing runs while nothing changes. A second thread waits on the
+// caller, who sends nothing more, so it learns at once when they go and
+// frees their place (Board::forget), changes or not. Whichever ends first
+// ends the other: the board's end of `heard` goes, or the stream is shut.
 fn send_events(mut stream: Stream, board: &Board) {
-    let Some((first, heard)) = board.listen(usage::now()) else {
+    let Some(listening) = board.listen(usage::now()) else {
         let why = match board.tabs() {
             Some(_) => "too many are listening already",
             None => STARTING,
@@ -355,16 +363,27 @@ fn send_events(mut stream: Stream, board: &Board) {
         let _ = stream.write_all(&[REFUSED, why.as_bytes(), b"\n"].concat());
         return;
     };
+    let api::Listening { id, first, heard } = listening;
+    let stream = Arc::new(stream);
+    let watched = stream.clone();
+    let board = board.clone();
     thread::spawn(move || {
-        let _ = stream.set_write_timeout(Some(EVENT_WAIT));
-        if stream.write_all(ANSWER).is_err() || stream.write_all(first.as_bytes()).is_err() {
-            return;
-        }
-        for line in heard {
-            if stream.write_all(line.as_bytes()).is_err() {
-                return;
-            }
-        }
+        let _ = watched.set_read_timeout(None);
+        let mut buf = [0; 64];
+        while matches!((&*watched).read(&mut buf), Ok(n) if n > 0) {}
+        board.forget(id);
+    });
+    thread::spawn(move || {
+        let mut out = &*stream;
+        let _ = out.set_write_timeout(Some(EVENT_WAIT));
+        let _ = out.write_all(ANSWER).is_ok()
+            && out.write_all(first.as_bytes()).is_ok()
+            && heard
+                .iter()
+                .all(|line| out.write_all(line.as_bytes()).is_ok());
+        // A caller let go for being too slow is still connected; this ends
+        // the stream for them and wakes the thread waiting on them.
+        let _ = stream.shutdown(Shutdown::Both);
     });
 }
 
@@ -897,16 +916,74 @@ mod tests {
         bell.board.publish(Vec::new(), 6);
         let closed: api::Event = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
         assert!(matches!(closed, api::Event::Closed { at: 6, .. }));
-        // A caller that went is let go at the next change.
+        // A caller that went is let go with nothing changing.
         drop(lines);
-        let mut at = 7;
-        while bell.board.listeners() > 0 {
-            assert!(at < 1_000, "the caller that went is still kept");
+        assert!(
+            until(|| bell.board.listeners() == 0),
+            "the caller that went is still kept"
+        );
+    }
+
+    // Whether `done` comes true within a few seconds, looking often.
+    fn until(done: impl Fn() -> bool) -> bool {
+        (0..400).any(|_| {
+            thread::sleep(Duration::from_millis(10));
+            done()
+        })
+    }
+
+    #[test]
+    fn callers_that_went_leave_room_for_new_ones_with_nothing_changing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        bell.board.publish(Vec::new(), 0);
+        let gone: Vec<_> = (0..api::MOST_LISTENERS)
+            .map(|_| events(tmp.path()).unwrap())
+            .collect();
+        assert!(matches!(events(tmp.path()), Err(Answer::Refused(_))));
+        drop(gone);
+        assert!(until(|| bell.board.listeners() == 0));
+        assert!(events(tmp.path()).is_ok(), "a new caller is turned away");
+    }
+
+    #[test]
+    fn an_events_caller_too_slow_to_read_is_hung_up_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        bell.board.publish(Vec::new(), 0);
+        let slow = events(tmp.path()).unwrap();
+        // Far more than the socket holds, and more than the board keeps.
+        let long = "x".repeat(4096);
+        for at in 1..=2000 {
             let state = [api::State::Awake, api::State::Working][at as usize % 2];
-            bell.board.publish(vec![shown(1, "api", state)], at);
-            thread::sleep(Duration::from_millis(5));
-            at += 1;
+            bell.board.publish(vec![shown(1, &long, state)], at);
         }
+        assert_eq!(bell.board.listeners(), 0);
+        // What was sent before is still there to read, and then the end.
+        let mut rest = Vec::new();
+        let _ = slow.get_ref().set_read_timeout(Some(EVENT_WAIT * 4));
+        let mut slow = slow;
+        assert!(
+            slow.read_to_end(&mut rest).is_ok(),
+            "the stream never ended"
+        );
+        assert!(!rest.is_empty());
+    }
+
+    #[test]
+    fn a_caller_slow_to_take_the_tabs_holds_up_nobody_else() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        // Far more than the socket holds, so writing it waits on the reader.
+        let all = vec![shown(1, &"x".repeat(4 << 20), api::State::Awake)];
+        bell.board.publish(all.clone(), 0);
+        let mut slow = ipc::connect(&socket(tmp.path())).unwrap();
+        slow.write_all(TABS).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        let asked = std::time::Instant::now();
+        assert_eq!(tabs(tmp.path()), Ok(all));
+        assert!(asked.elapsed() < WAIT / 2, "waited on the slow caller");
+        drop(slow);
     }
 
     #[test]

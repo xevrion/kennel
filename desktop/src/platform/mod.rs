@@ -73,6 +73,9 @@ compile_error!(
 //   must emulate them (on Windows, a named pipe read overlapped and
 //   cancelled with `CancelIoEx`, say). It is `Send` and `Debug`: a quit
 //   request carries the caller's stream to the UI thread, which answers it.
+//   It is `Sync`, and `shutdown(Shutdown)` wakes another thread blocked
+//   reading or writing it: an `events` caller is watched by one thread and
+//   written to by another.
 // - `address(dir)`: where the kennel holding the lock on `dir` listens. It
 //   is also handed to claude tabs as KENNEL_SOCKET.
 // - `listen(address)`: clears what a crashed kennel left there and listens,

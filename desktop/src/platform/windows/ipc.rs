@@ -186,6 +186,16 @@ impl Stream {
         Ok(())
     }
 
+    // As a socket's shutdown wakes a thread blocked reading it: cancels the
+    // reads and writes going on, which then end in an error. The pipe
+    // itself closes when the last owner drops it (doorbell.rs, send_events).
+    pub fn shutdown(&self, _: std::net::Shutdown) -> io::Result<()> {
+        // SAFETY: cancels only calls on this stream's own handle, and each
+        // of them waits its call out (see overlapped).
+        unsafe { CancelIoEx(self.pipe.0, ptr::null()) };
+        Ok(())
+    }
+
     fn read_into(&self, buf: &mut [u8]) -> io::Result<usize> {
         let pipe = self.pipe.0;
         let len = u32::try_from(buf.len()).unwrap_or(u32::MAX);
@@ -634,8 +644,8 @@ pub fn close(address: &Path) {
 // Windows not name the user, the pipe gets the default ACL, which lets
 // everyone else open it to read but not to write. Such a caller can't send
 // a request line, so the doorbell hears an empty one after its WAIT and
-// says only `no` and that it doesn't know the request: no quit, no tab and
-// no usage report reaches the window side. The others who can write under
+// says only `no` and that it doesn't know the request: it never hears the
+// tabs, and no quit, no tab and no usage report reaches the window side. The others who can write under
 // the default ACL, besides its maker, are SYSTEM and administrators, who
 // can already read and change everything this user has.
 pub fn same_user(_: &Stream) -> bool {
