@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
@@ -6,9 +6,10 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
 
-use super::cards::{WELCOME_HEIGHT, card_height, missing_program};
+use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
 use super::controls::{
-    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, action_tooltip, caption_button, icon, icon_button,
+    Kind, TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, action_tooltip, caption_button, icon, icon_button,
+    key_button,
     popover_surface, ringed, start, tooltip,
 };
 use super::marks::{self, Shape};
@@ -20,12 +21,15 @@ use super::style::{
     R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline,
 };
 use super::tab_row::Renaming;
+use super::tabs::offers_start_now;
 use super::theme::{self, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, SidebarMode, Workspace};
-use crate::actions::CARD;
+use crate::actions::{CARD, WakeTab};
 use crate::app::{Status, Tab};
+use crate::keys;
 use crate::procs;
 use crate::terminal::TerminalView;
+use crate::undo::Wait;
 
 const HEADER: f32 = H_PANE_HEADER;
 const NAME_MAX: f32 = 360.;
@@ -38,6 +42,9 @@ const WINDOW_BUTTON_GAP: f32 = S6 - (BUTTON - H_ICON_BUTTON);
 // a little above the middle, where the eye lands first.
 const CARD_TOP: f32 = 0.28;
 const WELCOME_TOP: f32 = 0.24;
+// How long a tab waits for undo's copy before its pane says why
+// (render_holding). A folder copied before is done well inside it.
+pub(super) const HOLD_SAYS: Duration = Duration::from_millis(1500);
 // How long the header says "copied" where the path was.
 const COPIED: Duration = Duration::from_millis(1200);
 // The width of the check and "copied". A path narrower than that says it
@@ -72,6 +79,7 @@ impl Workspace {
                 let held = self.render_held(&t, cx);
                 self.render_terminal(view, held, &t)
             }
+            None if self.kennel.tab().is_some_and(Tab::holding) => self.render_holding(&t, cx),
             None => {
                 let margin = crate::platform::window::margins(window);
                 let height =
@@ -463,7 +471,7 @@ impl Workspace {
 
     fn tab_buttons(&self, tab: &Tab, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
         let id = tab.id;
-        let toggle = if tab.running() {
+        let toggle = if tab.awake() {
             icon_button("pane-sleep", "icons/moon.svg", "Sleep", t)
                 .tooltip(action_tooltip("Sleep", "sleep-tab"))
                 .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx)))
@@ -495,6 +503,79 @@ impl Workspace {
             .child(toggle.tooltip_show_delay(TOOLTIP_DELAY))
             .child(more)
             .on_children_prepainted(move |children, _, _| drawn.set(children.get(1).copied()))
+    }
+
+    // A tab whose agent waits for undo's copy of its folder (start in
+    // tabs.rs). It reads as starting, as the terminal would, over the tab's
+    // last screen when it has one; a wait longer than a moment says what
+    // for, with "Start now". Until that shows, enter does nothing here, and
+    // after, only a press that began while it showed starts the agent (see
+    // WakeKey in tabs.rs): the enter that woke the tab, pressed again early
+    // or held, must not skip the copy without you seeing what it skips.
+    fn render_holding(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let Some(tab) = self.kennel.tab() else {
+            return Empty.into_any_element();
+        };
+        let id = tab.id;
+        let program = tab.spec.label().to_string();
+        let long = offers_start_now(&tab.status, Instant::now());
+        let screen = (!long).then(|| self.render_waiting_screen(t)).flatten();
+        let folder = tilde(&tab.spec.cwd, &self.kennel.home);
+        let starting = div()
+            .flex()
+            .items_center()
+            .gap(px(S8))
+            .child(marks::spinner(t.text_muted))
+            .child(format!("Starting {program}"));
+        div()
+            .id("card")
+            .key_context(CARD)
+            .track_focus(&self.card_focus)
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(S12))
+            .px(px(S24))
+            .bg(t.bg_pane)
+            .typ(Type::Small)
+            .text_color(t.text_muted)
+            .map(|el| match screen {
+                Some(screen) => el.child(screen),
+                None => el.child(starting),
+            })
+            .when(long, |el| {
+                let start_now = key_button(
+                    "hold-start",
+                    "Start now",
+                    &keys::key("wake-tab"),
+                    Kind::Secondary,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.start_now(id, cx)));
+                let why = match self.keeper.wait(id) {
+                    Some(Wait::Behind(other)) => format!(
+                        "Undo keeps a copy of {folder} first, so it can bring back anything \
+                         {program} changes. Copies go one at a time, and {} is being copied \
+                         first.",
+                        tilde(&other, &self.kennel.home)
+                    ),
+                    _ => format!(
+                        "Undo is keeping a copy of {folder} first, so it can bring back \
+                         anything {program} changes. A big folder's first copy takes a while."
+                    ),
+                };
+                el.on_action(cx.listener(move |this, _: &WakeTab, _, cx| {
+                    if this.wake_key.fresh() {
+                        this.start_now(id, cx);
+                    }
+                }))
+                .child(div().max_w(px(CARD_W)).text_center().child(why))
+                .child(start_now)
+            })
+            .into_any_element()
     }
 
     // The terminal draws its own scrollback marker and scrollbar. Over it,

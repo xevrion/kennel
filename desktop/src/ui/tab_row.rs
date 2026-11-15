@@ -582,7 +582,7 @@ impl Workspace {
         // A row's own buttons are not tab stops, or tab would walk three
         // of them for every tab in the list: the keys that do the same act
         // on the open tab, and next-tab and the switcher get you to it.
-        let toggle = if tab.running() {
+        let toggle = if tab.awake() {
             Some(
                 icon_button(("row-sleep", id), "icons/moon.svg", "Sleep", t)
                     .tab_stop(false)

@@ -61,7 +61,8 @@ pub enum State {
     Working,
     // Its agent waits on you: a permission, a question, a plan.
     Waiting,
-    // Its program runs and waits for nothing.
+    // Its program runs and waits for nothing, or starts as soon as undo's
+    // first copy of its folder is kept.
     Awake,
     // Asleep: nothing runs, and waking it resumes the session.
     Asleep,

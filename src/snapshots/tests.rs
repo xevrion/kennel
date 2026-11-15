@@ -319,6 +319,27 @@ fn nothing_changed_keeps_no_new_snapshot() {
 }
 
 #[test]
+fn a_copy_whose_agent_was_let_go_before_it_was_whole_says_it_is_late() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    let waiting = AtomicBool::new(false);
+    let first = store
+        .take_before(label(Why::Started), &options, &waiting)
+        .unwrap();
+    assert!(!first.snapshot().label.late);
+    // Started anyway while the copy still read the folder: what it found
+    // may already be the agent's doing.
+    write(s.folder(), "README.md", b"# api, changed\n");
+    let started = AtomicBool::new(true);
+    let late = store
+        .take_before(label(Why::Started), &options, &started)
+        .unwrap();
+    assert!(matches!(&late, Taken::New(s) if s.label.late));
+}
+
+#[test]
 fn what_git_ignores_and_big_files_are_left_out_and_said() {
     let s = Setup::new();
     let f = s.folder();
@@ -837,7 +858,12 @@ fn a_restore_cut_short_is_finished_next_time() {
     let plan = store.plan(&first.id, &Pick::All, false, &options).unwrap();
     let paths: Vec<String> = plan.changes.iter().map(|c| c.path.clone()).collect();
     let kept = store
-        .take_locked(label(Why::BeforeRestore), &options, &paths)
+        .take_locked(
+            label(Why::BeforeRestore),
+            &options,
+            &paths,
+            &AtomicBool::new(false),
+        )
         .unwrap();
     let journal = restore::Journal {
         snapshot: first.id.clone(),

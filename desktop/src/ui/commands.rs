@@ -454,7 +454,7 @@ impl Workspace {
         let running = ids
             .iter()
             .filter_map(|&id| self.kennel.by_id(id))
-            .any(|t| t.running());
+            .any(|t| t.awake());
         if running && self.prefs.confirm_close {
             self.confirm(Confirm::CloseTabs(ids), window, cx);
         } else {
@@ -466,7 +466,7 @@ impl Workspace {
     // anything else closes right away.
     pub(super) fn ask_close(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
         match self.kennel.by_id(id) {
-            Some(tab) if tab.running() && self.prefs.confirm_close => {
+            Some(tab) if tab.awake() && self.prefs.confirm_close => {
                 self.confirm(Confirm::Close(id), window, cx)
             }
             Some(_) => self.close(id, window, cx),

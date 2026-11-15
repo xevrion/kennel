@@ -195,7 +195,7 @@ fn busy_and_running(kennel: &Kennel, ids: &[u64]) -> (usize, usize) {
         .iter()
         .filter(|t| matches!(Shape::of(t), Shape::Working | Shape::Waiting))
         .count();
-    (busy, tabs.iter().filter(|t| t.running()).count())
+    (busy, tabs.iter().filter(|t| t.awake()).count())
 }
 
 // Closing several tabs leaves a toast whose undo opens them all again.

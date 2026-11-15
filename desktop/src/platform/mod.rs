@@ -154,8 +154,12 @@ pub use imp::console;
 //   process still in it. None where closing the terminal reaches them
 //   already (the hangup on unix).
 // - `make_executable(path)`, for tests that stand a script in for a program.
-// - `background_thread()`: lowers the calling thread's priority, so the
-//   copies kept for undo (undo.rs) give way to the agents' own work.
+// - `in_background(work) -> T`: runs `work` at a lower priority and gives
+//   back what it returns, so the copies kept for undo (undo.rs) give way
+//   to the agents' own work. The thread that called it is at its usual
+//   priority again after, for the next copy a starting tab waits on. Linux
+//   lets no one without privileges raise a thread's priority back, so
+//   there `work` runs on a short-lived thread of its own.
 // - `spawn_detached(command)`, with the `holder` feature only: starts the
 //   holder apart from kennel, so it outlives kennel, its terminal and its
 //   process group or job (docs/design/survive.md).

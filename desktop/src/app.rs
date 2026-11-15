@@ -46,6 +46,9 @@ impl Run {
 
 pub enum Status {
     Running(Run),
+    // Its program waits to start until undo's copy of the folder is whole
+    // (undo.rs, ui/tabs.rs): the command line ready to run, and since when.
+    Holding { launch: Box<Launch>, since: Instant },
     Sleeping,
     Exited { code: u32, last_lines: Vec<String> },
     Failed(String),
@@ -166,8 +169,17 @@ pub struct Tab {
     // The row's line for a turn cut off when kennel last stopped, until
     // the agent works again.
     pub cut_off: Option<String>,
+    // A new session waiting for undo's copy, with the task typed for it:
+    // put to sleep before it ran, waking the tab starts it new again with
+    // that task (start in ui/tabs.rs), not a resume of a session that never
+    // ran. Only for this run.
+    pub not_run: Option<NotRun>,
     discovery: Option<Discovery>,
     title_due: Option<Instant>,
+}
+
+pub struct NotRun {
+    pub task: Option<String>,
 }
 
 impl Tab {
@@ -187,6 +199,7 @@ impl Tab {
             unpin_before: None,
             asked: None,
             cut_off: None,
+            not_run: None,
             discovery: None,
             title_due: None,
         }
@@ -211,6 +224,28 @@ impl Tab {
 
     pub fn running(&self) -> bool {
         self.run().is_some()
+    }
+
+    pub fn holding(&self) -> bool {
+        matches!(self.status, Status::Holding { .. })
+    }
+
+    // Running, or about to: what sleep stops, quit warns about and waking
+    // leaves alone.
+    pub fn awake(&self) -> bool {
+        self.running() || self.holding()
+    }
+
+    // A held tab's launch, to run now (undo::let_go, which clears it for
+    // start_held in ui/tabs.rs). It reads as asleep until the program is in.
+    pub fn let_go(&mut self) -> Option<Launch> {
+        if !self.holding() {
+            return None;
+        }
+        match std::mem::replace(&mut self.status, Status::Sleeping) {
+            Status::Holding { launch, .. } => Some(*launch),
+            _ => None,
+        }
     }
 
     pub fn name(&self) -> String {
@@ -1207,7 +1242,7 @@ impl Kennel {
     // gone fails the tab instead, with a message that says what to do.
     pub fn launch(&mut self, index: usize, fresh: bool) -> Option<Launch> {
         let home = self.home.clone();
-        let tab = self.tabs.get_mut(index).filter(|t| !t.running())?;
+        let tab = self.tabs.get_mut(index).filter(|t| !t.awake())?;
         let cwd = tab.spec.cwd.clone();
         if !cwd.is_dir() {
             let shown = tilde(&cwd, &home);
@@ -1313,8 +1348,9 @@ impl Kennel {
         }
     }
 
+    // A tab waiting for undo's copy counts: its agent is about to run.
     pub fn running_count(&self) -> usize {
-        self.tabs.iter().filter(|t| t.running()).count()
+        self.tabs.iter().filter(|t| t.awake()).count()
     }
 
     pub fn stop_all(&mut self) {

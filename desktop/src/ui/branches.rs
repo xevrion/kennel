@@ -74,7 +74,7 @@ impl Workspace {
             .kennel
             .tabs
             .iter()
-            .any(|t| t.running() && t.spec.cwd.starts_with(&top));
+            .any(|t| t.awake() && t.spec.cwd.starts_with(&top));
         if running {
             self.toast("Sleep the tabs in that worktree first".into(), true, cx);
             return;

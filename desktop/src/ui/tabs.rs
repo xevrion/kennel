@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Instant;
 
 use futures_lite::StreamExt;
@@ -9,19 +10,21 @@ use kennel::sessions::Session;
 use kennel::signs::Listen;
 use kennel::snapshots::Why;
 use kennel::state::TabSpec;
-use kennel::term::Activity;
+use kennel::term::{Activity, Screen};
 use kennel::text::fit;
 
 use super::menu::Menu;
+use super::pane::HOLD_SAYS;
 use super::theme;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
-use crate::app::{Confirm, ForkCheck, Reopened, Run, Status};
+use crate::app::{Confirm, ForkCheck, NotRun, Reopened, Run, Status, Tab};
 use crate::attention::What;
 use crate::doorbell::Open;
 use crate::keys;
 use crate::notify::{self, Heard, News};
 use crate::terminal::{Picked, TerminalEvent, TerminalView};
+use crate::undo;
 
 // Starting, stopping and switching tabs. Everything that changes a tab saves
 // tabs.json right away, so a crash loses nothing.
@@ -33,6 +36,26 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        // Already waiting for its copy, with its launch (and any task)
+        // built: asking again changes nothing.
+        if self.kennel.tabs.get(index).is_some_and(Tab::holding) {
+            return;
+        }
+        // A new session put to sleep while it waited for its copy never
+        // ran: waking it starts it new again, with the task typed for it.
+        // Asked for a new session instead, it gets none.
+        let mut fresh = fresh;
+        if let Some(not_run) = self
+            .kennel
+            .tabs
+            .get_mut(index)
+            .and_then(|t| t.not_run.take())
+        {
+            if !fresh {
+                self.next_task = not_run.task;
+            }
+            fresh = true;
+        }
         // A tab woken where it left off shows its last screen until the
         // program has drawn its own; a fresh start has nothing to show.
         let held = if fresh {
@@ -62,18 +85,111 @@ impl Workspace {
             return;
         };
         self.add_usage_bridge(index, &mut launch);
-        if let Some(held) = self.take_task(index, fresh, &mut launch) {
-            self.toast(held, false, cx);
-        }
+        let task = self.take_task(index, fresh, &mut launch, cx);
         let shell = self.take_editor(index, fresh, &mut launch);
         // Woken by you after its brake put it to sleep: it goes on.
-        let woken = self.kennel.tabs[index].id;
-        self.brake_let_go(woken);
+        let id = self.kennel.tabs[index].id;
+        self.brake_let_go(id);
+        // The agent starts only once undo's copy of the folder is whole, so
+        // the copy has every file its first turn might delete or change.
+        // Started alongside the copy, it lost files: about 340 of 20,004 an
+        // agent was already deleting, in a debug run. Waiting costs little:
+        // a folder copied before is only read for what changed, 5 to 300 ms
+        // for 200 to 19,000 files (the snapshot bench, on a Mac), and the tab
+        // says "Starting" for that long anyway. Only a big folder's very
+        // first copy takes seconds (9 s for 18,700 files); then the pane
+        // says what it waits for, with "Start now" (render_holding in
+        // pane.rs). `spawn` takes only a launch undo cleared (undo::Cleared),
+        // which `begin` hands back when there is no copy to wait for, so
+        // running the program before calling `begin` doesn't build. That
+        // `begin` gets the tab's real copy job is up to this call.
+        let copy = self.copy_job(id, Why::Started);
+        match undo::begin(&mut self.keeper, &mut self.kennel.tabs[index], copy, launch) {
+            Some(cleared) => self.spawn(index, cleared, shell, held, cx),
+            None => {
+                if fresh {
+                    self.kennel.tabs[index].not_run = Some(NotRun { task });
+                }
+                if let Some(screen) = held {
+                    self.wait_over_screen(id, screen);
+                }
+                self.say_holding_later(cx);
+            }
+        }
+        let failed = matches!(self.kennel.tabs[index].status, Status::Failed(_));
+        if lost && !failed {
+            let text = "kennel never learned which Codex session this tab had, so it started a new one.[ {open-session} lists the earlier ones.]";
+            self.toast(keys::fill(text), false, cx);
+        }
+        self.save(cx);
+        if index == self.kennel.active {
+            self.focus_active(window, cx);
+        }
+        cx.notify();
+    }
+
+    // Its copy is whole, or you started it anyway: the agent that waited
+    // for it runs.
+    pub(super) fn start_held(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        let Some(index) = self.kennel.index_of(id) else {
+            return;
+        };
+        let Some(cleared) = undo::let_go(&mut self.kennel.tabs[index]) else {
+            return;
+        };
+        self.kennel.tabs[index].not_run = None;
+        let held = self.take_waiting_screen(id);
+        // Only agents wait for a copy (undo::covers), never a shell tab
+        // opened for an editor, so there is no shell to quote for.
+        self.spawn(index, cleared, None, held, cx);
+        self.save(cx);
+        if index == self.kennel.active {
+            self.if_shown(cx, |this, window, cx| this.focus_active(window, cx));
+        }
+        cx.notify();
+    }
+
+    // "Start now" on the pane of a tab still waiting for its copy
+    // (render_holding in pane.rs), and nothing else: every other way to
+    // wake a tab leaves a waiting one waiting. The copy goes on, but says
+    // it is from after the agent started. Not before the button shows.
+    pub(super) fn start_now(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        let now = Instant::now();
+        if !(self.kennel.by_id(id)).is_some_and(|tab| offers_start_now(&tab.status, now)) {
+            return;
+        }
+        self.keeper.rush(id);
+        self.start_held(id, cx);
+    }
+
+    // A copy that takes more than a moment: the pane then says what the
+    // tab waits for. Once, not a timer that ticks.
+    fn say_holding_later(&mut self, cx: &mut Context<Workspace>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HOLD_SAYS).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+
+    // Runs the tab's program in a terminal of its own, over its last
+    // screen (`held`) until it draws. `shell` is the shell an editor tab
+    // hands over to (take_editor).
+    fn spawn(
+        &mut self,
+        index: usize,
+        cleared: undo::Cleared,
+        shell: Option<String>,
+        held: Option<Rc<Screen>>,
+        cx: &mut Context<Workspace>,
+    ) {
+        let launch = cleared.launch();
         let colors = theme::tokens(cx).terminal.query;
         let font = self.font_size();
         let listen = Listen::of(&self.kennel.tabs[index].spec);
-        let spawned = TerminalView::spawn(&launch, listen, self.kennel.grid, colors, font, cx);
+        let spawned = TerminalView::spawn(launch, listen, self.kennel.grid, colors, font, cx);
         let links = self.link_context(index, &launch.cwd);
+        let window_active = self.window_active(cx);
         let tab = &mut self.kennel.tabs[index];
         let claude = tab.spec.provider == Provider::Claude && tab.spec.agent.is_none();
         match spawned {
@@ -95,26 +211,15 @@ impl Workspace {
                 if let Some(screen) = held {
                     self.hold_screen(id, screen, cx);
                 }
-                // The folder as it was before the agent could touch it.
-                self.keep_copy(id, Why::Started);
-                if lost {
-                    let text = "kennel never learned which Codex session this tab had, so it started a new one.[ {open-session} lists the earlier ones.]";
-                    self.toast(keys::fill(text), false, cx);
-                }
             }
             Err(err) => {
                 tab.status = Status::Failed(err);
                 let id = tab.id;
-                self.attend_as(id, What::Failed, window.is_window_active(), cx);
+                self.attend_as(id, What::Failed, window_active, cx);
             }
         }
-        self.save(cx);
         self.schedule_tick(cx);
         self.sync_meter(cx);
-        if index == self.kennel.active {
-            self.focus_active(window, cx);
-        }
-        cx.notify();
     }
 
     fn on_terminal(&mut self, id: u64, event: &TerminalEvent, cx: &mut Context<Workspace>) {
@@ -366,7 +471,12 @@ impl Workspace {
         cx.notify();
     }
 
+    // A tab that is awake, or waiting for undo's copy to start, stays as
+    // it is.
     pub(super) fn wake(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.kennel.by_id(id).is_some_and(Tab::awake) {
+            return;
+        }
         if let Some(index) = self.kennel.index_of(id) {
             self.start(index, false, window, cx);
         }
@@ -392,7 +502,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         for &id in ids {
-            if self.kennel.by_id(id).is_some_and(|t| !t.running()) {
+            if self.kennel.by_id(id).is_some_and(|t| !t.awake()) {
                 self.wake(id, window, cx);
             }
         }
@@ -401,8 +511,9 @@ impl Workspace {
     pub(super) fn sleep(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
         self.keep_screen(id, cx);
         self.drop_held_screen(id, cx);
-        if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.running()) {
+        if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.awake()) {
             tab.stop();
+            self.keeper.cancel(id);
             self.prompts_stopped(id, false, cx);
             self.resume_stopped(id, cx);
             self.sync_awake(cx);
@@ -430,6 +541,7 @@ impl Workspace {
             let Some(tab) = self.kennel.remove(id) else {
                 continue;
             };
+            self.keeper.cancel(id);
             self.prompts_stopped(id, true, cx);
             self.resume_stopped(id, cx);
             self.brake_forget(id);
@@ -753,4 +865,86 @@ pub(super) fn folder_for_tab(
         return asked;
     }
     asked.or(active)
+}
+
+// Whether a tab waiting for its copy offers "Start now" yet: only after it
+// has waited HOLD_SAYS (render_holding in pane.rs, and start_now).
+pub(super) fn offers_start_now(status: &Status, now: Instant) -> bool {
+    matches!(status, Status::Holding { since, .. } if now.duration_since(*since) >= HOLD_SAYS)
+}
+
+// Whether the key that wakes a tab is down, so "Start now" takes only a
+// press that began while it showed. gpui sends the action again for every
+// repeat of a held key, so the enter that woke the tab, held, would
+// otherwise start the agent the moment the button appeared. The root sees
+// every press of it before any handler (`pressed`, a capture listener in
+// workspace.rs) and every key going up (`released`). A key let go while
+// another window had the keys leaves it down until the next key goes up,
+// which costs one press, never the copy.
+#[derive(Default)]
+pub(super) struct WakeKey {
+    down: bool,
+    fresh: bool,
+}
+
+impl WakeKey {
+    pub(super) fn pressed(&mut self) {
+        self.fresh = !self.down;
+        self.down = true;
+    }
+
+    pub(super) fn released(&mut self) {
+        self.down = false;
+    }
+
+    // Whether the press being handled now began as a new press.
+    pub(super) fn fresh(&self) -> bool {
+        self.fresh
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    use super::{HOLD_SAYS, Status, WakeKey, offers_start_now};
+
+    #[test]
+    fn start_now_is_offered_only_once_the_tab_has_waited_a_while() {
+        let launch = kennel::launch::Launch {
+            program: "stand-in".into(),
+            args: Vec::new(),
+            cwd: PathBuf::from("/p"),
+            env: Vec::new(),
+        };
+        let since = Instant::now();
+        let holding = Status::Holding {
+            launch: Box::new(launch),
+            since,
+        };
+        assert!(!offers_start_now(&holding, since));
+        let early = since + HOLD_SAYS - Duration::from_millis(1);
+        assert!(!offers_start_now(&holding, early));
+        assert!(offers_start_now(&holding, since + HOLD_SAYS));
+        assert!(!offers_start_now(&Status::Sleeping, since + HOLD_SAYS * 2));
+    }
+
+    #[test]
+    fn holding_the_wake_key_down_never_starts_a_waiting_tab() {
+        let mut key = WakeKey::default();
+        // The press that woke the tab, then its repeats while held.
+        key.pressed();
+        for _ in 0..50 {
+            key.pressed();
+            assert!(!key.fresh());
+        }
+        key.released();
+        key.pressed();
+        assert!(key.fresh());
+        // A tab woken by a click: the first press is a new one.
+        let mut key = WakeKey::default();
+        key.pressed();
+        assert!(key.fresh());
+    }
 }

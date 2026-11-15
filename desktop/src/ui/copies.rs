@@ -1,8 +1,9 @@
 // When kennel keeps a copy of an agent tab's folder, for undo (undo.rs):
-// as the tab starts or wakes, as its agent goes to work (the status the CLI
-// reports itself, or reads from its output, see undo::turn_copy), and every
-// few minutes while it keeps working. A copy
-// that fails says so once in a toast and never touches the tab.
+// as the tab starts or wakes, before its agent runs, as the agent goes to
+// work (the status the CLI reports itself, or reads from its output, see
+// undo::turn_copy), and every few minutes while it keeps working. A copy
+// that fails says so once in a toast, and the agent waiting on it starts as
+// usual.
 
 use std::time::Instant;
 
@@ -14,6 +15,7 @@ use kennel::term::Activity;
 use super::toasts::{Act, Note};
 use super::undo_setting::CopiesSize;
 use super::workspace::Workspace;
+use crate::app::Tab;
 use crate::undo::{self, EVERY, Job, Kept};
 
 impl Workspace {
@@ -33,23 +35,29 @@ impl Workspace {
     // Asks for a copy of the tab's folder, if it is an agent's and undo is
     // on. The keeper takes it on its own thread.
     pub(super) fn keep_copy(&mut self, id: u64, why: Why) {
+        if let Some(job) = self.copy_job(id, why) {
+            self.keeper.keep(job);
+        }
+    }
+
+    // The copy of the tab's folder to ask for, if undo keeps one. A
+    // starting tab's agent waits for it (start in tabs.rs).
+    pub(super) fn copy_job(&self, id: u64, why: Why) -> Option<Job> {
         if !self.prefs.undo {
-            return;
+            return None;
         }
-        let Some(tab) = self.kennel.by_id(id) else {
-            return;
-        };
+        let tab = self.kennel.by_id(id)?;
         if !undo::covers(tab, &self.kennel.home) {
-            return;
+            return None;
         }
-        let job = Job {
+        Some(Job {
             tab: id,
             folder: tab.spec.cwd.clone(),
             label: undo::label(tab, why),
             options: self.prefs.undo_options(),
             asked: Instant::now(),
-        };
-        self.keeper.keep(job);
+            holds: false,
+        })
     }
 
     // A tab's status changed (`now`, with where kennel read it): going to
@@ -114,6 +122,13 @@ impl Workspace {
     }
 
     fn copied(&mut self, kept: Kept, cx: &mut Context<Workspace>) {
+        for id in self.keeper.released(&kept) {
+            self.start_held(id, cx);
+        }
+        // A tab still waiting says what it waits behind now (render_holding).
+        if self.kennel.tabs.iter().any(Tab::holding) {
+            cx.notify();
+        }
         match kept.result {
             Ok(taken) => {
                 self.keeper.failing.remove(&kept.folder);

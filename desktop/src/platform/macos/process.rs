@@ -144,10 +144,38 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
 }
 
 // Darwin's background band for the calling thread: lower CPU priority and
-// throttled disk access, as Time Machine runs.
-pub fn background_thread() {
+// throttled disk access, as Time Machine runs. The thread leaves it again
+// once the work is done, panicking or not.
+pub fn in_background<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    struct Band;
+    impl Drop for Band {
+        fn drop(&mut self) {
+            // SAFETY: setpriority only reads its arguments.
+            unsafe {
+                libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, 0);
+            }
+        }
+    }
     // SAFETY: setpriority only reads its arguments.
     unsafe {
         libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
+    }
+    let _band = Band;
+    work()
+}
+
+#[cfg(test)]
+mod tests {
+    // Whether the calling thread is in the background band.
+    fn background() -> bool {
+        // SAFETY: getpriority only reads its arguments.
+        unsafe { libc::getpriority(libc::PRIO_DARWIN_THREAD, 0) != 0 }
+    }
+
+    #[test]
+    fn background_work_leaves_the_thread_as_it_was() {
+        assert!(!background());
+        assert!(super::in_background(background));
+        assert!(!background());
     }
 }

@@ -235,11 +235,7 @@ type Entry = Option<(Item, bool)>;
 
 fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry> {
     let tab = &kennel.tabs[index];
-    let toggle = if tab.running() {
-        Item::Sleep
-    } else {
-        Item::Wake
-    };
+    let toggle = if tab.awake() { Item::Sleep } else { Item::Wake };
     // A shell has no session to resume, ever, and an agent only with a
     // resume command or the id of its session.
     let agent = tab.spec.agent.as_deref();
@@ -259,7 +255,7 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     ];
     // Waking an agent's tab always resumes, which a CLI with nothing to
     // resume in that folder may refuse; this is the way out.
-    if agent.is_some() && resumes && !tab.running() {
+    if agent.is_some() && resumes && !tab.awake() {
         entries.push(Some((Item::NewSession, true)));
     }
     // Only claude and codex write the token counts a brake reads, and the
@@ -317,7 +313,7 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
         let busy = kennel
             .tabs
             .iter()
-            .any(|t| t.running() && t.spec.cwd.starts_with(&worktree.top));
+            .any(|t| t.awake() && t.spec.cwd.starts_with(&worktree.top));
         entries.push(Some((Item::RemoveWorktree, !busy)));
     }
     entries.push(Some((Item::Close, true)));
@@ -374,7 +370,7 @@ fn snooze_entries(snoozed: bool) -> Vec<Entry> {
 // at once, each line saying how many it acts on.
 fn picked_entries(kennel: &Kennel, ids: &[u64]) -> Vec<Entry> {
     let tabs: Vec<&Tab> = ids.iter().filter_map(|&id| kennel.by_id(id)).collect();
-    let running = tabs.iter().filter(|t| t.running()).count();
+    let running = tabs.iter().filter(|t| t.awake()).count();
     let mut entries = Vec::new();
     if running > 0 {
         entries.push(Some((Item::SleepTabs(running), true)));

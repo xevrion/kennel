@@ -27,7 +27,7 @@ use crate::procs;
 
 // The card's width, its narrowest, and the welcome column's, which widens
 // for the recent sessions' titles.
-const CARD: f32 = 480.;
+pub(super) const CARD: f32 = 480.;
 const CARD_MIN: f32 = 320.;
 const WELCOME: f32 = 440.;
 const WELCOME_WIDE: f32 = 480.;

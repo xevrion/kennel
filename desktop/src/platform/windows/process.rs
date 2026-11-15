@@ -402,14 +402,27 @@ fn read_into<T: Copy>(process: &Handle, at: usize, into: &mut [T]) -> bool {
 #[cfg(test)]
 pub fn make_executable(_: &Path) {}
 
-// Background mode lowers the thread's CPU, disk and memory priority.
-pub fn background_thread() {
+// Background mode lowers the thread's CPU, disk and memory priority. The
+// thread leaves it again once the work is done, panicking or not.
+pub fn in_background<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     use windows_sys::Win32::System::Threading::{
         GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+        THREAD_MODE_BACKGROUND_END,
     };
+    struct Mode;
+    impl Drop for Mode {
+        fn drop(&mut self) {
+            // SAFETY: as below.
+            unsafe {
+                SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+            }
+        }
+    }
     // SAFETY: GetCurrentThread returns a pseudo handle that needs no
     // closing, and SetThreadPriority only reads its arguments.
     unsafe {
         SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
     }
+    let _mode = Mode;
+    work()
 }

@@ -30,6 +30,7 @@ use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -462,11 +463,24 @@ impl Store {
     // by restore, whatever room the disk has left: a restore never runs
     // without one.
     pub fn take(&self, label: Label, options: &Options) -> Result<Taken, Error> {
+        self.take_before(label, options, &AtomicBool::new(false))
+    }
+
+    // A copy for an agent that waits for it to start (the desktop's undo.rs).
+    // If `started` turns true before the copy has read the whole folder, the
+    // agent was let go early and may have changed files the copy had not
+    // reached yet, so the copy says it is late.
+    pub fn take_before(
+        &self,
+        label: Label,
+        options: &Options,
+        started: &AtomicBool,
+    ) -> Result<Taken, Error> {
         let _lock = self.lock()?;
         if platform::free_space(&self.root).is_some_and(|free| free < options.min_free) {
             return Err(Error::LowDisk(options.min_free));
         }
-        let taken = self.take_locked(label, options, &[])?;
+        let taken = self.take_locked(label, options, &[], started)?;
         // The snapshot is kept either way; a prune that fails (a damaged
         // listing it can't read) only means nothing old went this time.
         if matches!(taken, Taken::New(_)) {
@@ -482,9 +496,10 @@ impl Store {
         label: Label,
         options: &Options,
         extra: &[String],
+        started: &AtomicBool,
     ) -> Result<Taken, Error> {
         let mut written = Written::default();
-        let taken = self.take_into(label, options, extra, &mut written);
+        let taken = self.take_into(label, options, extra, started, &mut written);
         // What a snapshot that failed (a full disk) wrote is named by no
         // record, so it goes at once: on a full disk it is the room the
         // next try needs.
@@ -498,9 +513,10 @@ impl Store {
 
     fn take_into(
         &self,
-        label: Label,
+        mut label: Label,
         options: &Options,
         extra: &[String],
+        started: &AtomicBool,
         written: &mut Written,
     ) -> Result<Taken, Error> {
         if !self.folder.is_dir() {
@@ -518,6 +534,10 @@ impl Store {
             if !walked.files.contains_key(path) {
                 walk::force(&self.folder, path, before, &mut keep, &mut walked)?;
             }
+        }
+        // Read whole by now, so nothing the agent does from here on is in it.
+        if started.load(Ordering::Acquire) {
+            label.late = true;
         }
         let content = tree::content(&walked.files);
         // The same files as the newest are no new snapshot, unless this one

@@ -55,6 +55,9 @@ pub struct Screens {
     writes: HashMap<String, Task<()>>,
     // Tabs waking over their last screen, by id.
     held: HashMap<u64, Held>,
+    // Tabs whose program waits for undo's copy (start in tabs.rs), with
+    // the screen they hold once it runs. Until then their pane shows it.
+    waiting: HashMap<u64, Rc<Screen>>,
     // Tabs that woke while their screen was still being read: they hold
     // it once it arrives, if their program has printed nothing yet.
     pending: Vec<(u64, String)>,
@@ -149,7 +152,7 @@ impl Workspace {
                 }
             });
         let running: Vec<u64> = (self.kennel.tabs.iter())
-            .filter(|t| t.running())
+            .filter(|t| t.awake())
             .map(|t| t.id)
             .collect();
         let dir = self.kennel.state_dir().to_path_buf();
@@ -176,10 +179,12 @@ impl Workspace {
         if !self.prefs.keep_screens {
             return None;
         }
-        let tab = self.kennel.by_id(id).filter(|t| t.running())?;
-        // Put back to sleep before its program drew anything, a tab keeps
-        // the screen it woke on, not a blank one.
-        let bytes = match self.held_screen(id) {
+        let tab = self.kennel.by_id(id).filter(|t| t.awake())?;
+        // Put back to sleep before its program drew anything, or while it
+        // still waited to start, a tab keeps the screen it woke on, not a
+        // blank one.
+        let held = self.held_screen(id).or(self.screens.waiting.get(&id));
+        let bytes = match held {
             Some(screen) => still::capture(screen),
             None => tab.view()?.read(cx).still(),
         };
@@ -243,6 +248,7 @@ impl Workspace {
                 self.drop_held_screen(id, cx);
             }
             self.screens.pending.clear();
+            self.screens.waiting.clear();
             self.prune_screens(cx);
         }
         cx.notify();
@@ -353,11 +359,22 @@ impl Workspace {
     // whatever it shows now is the truth.
     pub(super) fn drop_held_screen(&mut self, id: u64, cx: &mut Context<Workspace>) {
         self.screens.pending.retain(|(pending, _)| *pending != id);
+        self.screens.waiting.remove(&id);
         if self.screens.held.remove(&id).is_some()
             && let Some(view) = self.kennel.by_id(id).and_then(Tab::view).cloned()
         {
             view.update(cx, |view, _| view.let_go());
         }
+    }
+
+    // A tab that will wake over `screen` once undo's copy lets its program
+    // start (start_held in tabs.rs takes it back).
+    pub(super) fn wait_over_screen(&mut self, id: u64, screen: Rc<Screen>) {
+        self.screens.waiting.insert(id, screen);
+    }
+
+    pub(super) fn take_waiting_screen(&mut self, id: u64) -> Option<Rc<Screen>> {
+        self.screens.waiting.remove(&id)
     }
 
     // The last screen a waking tab shows while its program has not drawn.
@@ -381,6 +398,36 @@ impl Workspace {
         let tab = self.kennel.tab()?;
         let held = self.screens.held.get(&tab.id)?;
         let id = tab.id;
+        Some(
+            self.held_look(held.screen.clone(), tab, t)
+                .opacity(1. - held.live.opacity())
+                .when(!held.live.shown(), |el| {
+                    el.occlude().on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            this.release_screen(id, cx);
+                            this.focus_active(window, cx);
+                        }),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
+    // The same look while the tab in view waits for undo's copy before its
+    // program starts (render_holding in pane.rs), so the wait and the wake
+    // read as one. Nothing is live under it yet, so a click changes nothing.
+    pub(super) fn render_waiting_screen(&self, t: &Tokens) -> Option<AnyElement> {
+        let tab = self.kennel.tab()?;
+        let screen = self.screens.waiting.get(&tab.id)?;
+        Some(
+            self.held_look(screen.clone(), tab, t)
+                .occlude()
+                .into_any_element(),
+        )
+    }
+
+    fn held_look(&self, screen: Rc<Screen>, tab: &Tab, t: &Tokens) -> Div {
         let badge = popover_surface(t)
             .absolute()
             .top(px(S12))
@@ -395,31 +442,18 @@ impl Workspace {
             .text_color(t.text_secondary)
             .child(marks::spinner(t.text_secondary))
             .child(format!("Starting {}", tab.spec.label()));
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .overflow_hidden()
-                .bg(t.bg_pane)
-                .opacity(1. - held.live.opacity())
-                .when(!held.live.shown(), |el| {
-                    el.occlude().on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            this.release_screen(id, cx);
-                            this.focus_active(window, cx);
-                        }),
-                    )
-                })
-                .child(
-                    div()
-                        .size_full()
-                        .opacity(HELD_DIM)
-                        .child(terminal::still(held.screen.clone(), self.font_size())),
-                )
-                .child(badge)
-                .into_any_element(),
-        )
+        div()
+            .absolute()
+            .inset_0()
+            .overflow_hidden()
+            .bg(t.bg_pane)
+            .child(
+                div()
+                    .size_full()
+                    .opacity(HELD_DIM)
+                    .child(terminal::still(screen, self.font_size())),
+            )
+            .child(badge)
     }
 
     fn read_screen(&mut self, name: String, cx: &mut Context<Workspace>) {
@@ -443,10 +477,12 @@ impl Workspace {
                     // already, so the screen is not kept, only held, and
                     // only while its program has printed nothing.
                     (Some(screen), Some(id)) => {
-                        let quiet = (this.kennel.by_id(id))
-                            .and_then(Tab::run)
-                            .is_some_and(|run| !run.started);
-                        if quiet {
+                        let tab = this.kennel.by_id(id);
+                        let quiet = (tab.and_then(Tab::run)).is_some_and(|run| !run.started);
+                        if tab.is_some_and(Tab::holding) {
+                            this.screens.waiting.insert(id, Rc::new(screen));
+                            cx.notify();
+                        } else if quiet {
                             this.hold_screen(id, Rc::new(screen), cx);
                         }
                     }

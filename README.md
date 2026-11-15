@@ -63,8 +63,9 @@ kennel reads every Claude Code and Codex session on your machine, so it knows wh
 did. Three things stand on that, with no hooks and nothing installed into your agents:
 
 - **Undo what an agent did** (`alt+shift+u`). An `rm -rf`, a `git reset --hard`, a file
-  emptied. Before an agent tab works, and every few minutes while it does, kennel keeps a copy
-  of the tab's folder in its own store (no git needed, deduplicated, capped per folder). The
+  emptied. Before an agent tab's agent starts (it waits for the copy), as it goes to work, and
+  every few minutes while it works, kennel keeps a copy of the tab's folder in its own store
+  (no git needed, deduplicated, capped per folder). The
   tab's timeline shows what changed since each copy and exactly what a restore will do, then
   brings the files back, and the restore can itself be undone. It covers what a shell command
   did too, not only the agent's own edits. Limits: the files under the tab's folder that git's

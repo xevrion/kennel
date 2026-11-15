@@ -39,6 +39,7 @@ use super::style::px;
 use super::style::{Type, TypeExt, design};
 use super::switcher::Switcher;
 use super::tab_row::Rename;
+use super::tabs::WakeKey;
 use super::theme;
 use super::timeline::Timeline;
 use super::toasts::Toasts;
@@ -46,7 +47,7 @@ use super::turns::Turns;
 use super::undo_setting::{CopiesSize, ExcludeField};
 use super::usage::UsageState;
 use super::who_wrote::WhoView;
-use crate::actions::{CONTEXT, Quit};
+use crate::actions::{CONTEXT, Quit, WakeTab};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::attention::Attention;
 use crate::awake::Awake;
@@ -175,6 +176,8 @@ pub struct Workspace {
     // The program and arguments a shell tab opened for a terminal editor
     // starts with instead of the shell alone (quicklook.rs, take_editor).
     pub(super) next_editor: Option<(String, Vec<String>)>,
+    // Whether the wake key is held, for "Start now" (tabs.rs).
+    pub(super) wake_key: WakeKey,
     // Messages queued for when an agent is free (composer.rs).
     pub(super) prompts: Prompts,
     // Tabs stopped on the usage limit, to continue (resume.rs).
@@ -353,6 +356,7 @@ impl Workspace {
             help_scroll: ScrollHandle::new(),
             next_task: None,
             next_editor: None,
+            wake_key: WakeKey::default(),
             prompts: Prompts::default(),
             resume: Resume::default(),
             turns: Turns::default(),
@@ -1195,6 +1199,10 @@ impl Workspace {
             .on_action(cx.listener(Self::sleep_tab))
             .on_action(cx.listener(Self::sleep_idle))
             .on_action(cx.listener(Self::wake_tab))
+            // Before any handler, so "Start now" can tell a held key's
+            // repeats from a new press (WakeKey in tabs.rs).
+            .capture_action(cx.listener(|this, _: &WakeTab, _, _| this.wake_key.pressed()))
+            .capture_key_up(cx.listener(|this, _: &KeyUpEvent, _, _| this.wake_key.released()))
             .on_action(cx.listener(Self::close_tab))
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::hide_sleeping))

@@ -821,7 +821,7 @@ impl Workspace {
             .kennel
             .with_session(&session.id)
             .and_then(|i| self.kennel.tabs.get(i))
-            .map(|tab| (tab.id, tab.running()))
+            .map(|tab| (tab.id, tab.awake()))
         else {
             return;
         };
@@ -861,7 +861,7 @@ impl Workspace {
                 let view = run.view.clone();
                 view.update(cx, |view, cx| view.type_text(&text, cx));
             }
-            crate::app::Status::Running(_) => {
+            crate::app::Status::Running(_) | crate::app::Status::Holding { .. } => {
                 self.asks.insert(tab.id, (session.to_string(), text));
             }
             _ => self.toast("Wake the tab first (enter)".into(), false, cx),

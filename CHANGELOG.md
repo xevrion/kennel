@@ -174,6 +174,11 @@ The first release. Everything below is new.
   back files an `rm -rf`, a `git reset --hard` or an emptied file took, with a preview of
   exactly what changes first. A restore can be undone too. The copies stay on your machine, in
   kennel's state folder, deduplicated and capped per folder (Settings › Undo).
+- An agent tab that starts or wakes runs its agent only once undo's copy of the folder is
+  whole, so the copy has every file the agent's first turn deletes or changes. A folder copied
+  before takes a fraction of a second; a big folder's very first copy takes seconds, at the
+  usual priority, and after 1.5 s the tab says what it waits for, with "Start now" (`enter`)
+  to start the agent anyway.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that

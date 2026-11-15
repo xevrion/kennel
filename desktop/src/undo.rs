@@ -1,29 +1,36 @@
 // The copies kept of agent tabs' folders, so the tab's timeline can undo
 // what an agent did (kennel::snapshots, ui/timeline.rs). One thread of its
-// own takes them, one at a time and at a low priority, so a snapshot never
-// holds up the window or an agent. Asking for a folder that is already
-// waiting its turn adds nothing: the snapshot it gets sees the newest files
-// anyway.
+// own takes them, one at a time and the ones no tab waits on at a low
+// priority, so a snapshot never holds up the window or an agent, and tabs
+// woken together never read their folders all at once. Asking for a folder
+// that is already waiting its turn adds nothing: the snapshot it gets sees
+// the newest files anyway.
+//
+// A tab's first copy is taken before its agent starts: the tab holds the
+// agent back until the copy is whole (`hold`, and Status::Holding in
+// app.rs). Those copies go ahead of the ones taken while agents work.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, VecDeque};
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kennel::launch::Launch;
 use kennel::signs::Told;
 use kennel::snapshots::{self, Error, Label, Options, Snapshot, Store, Taken, Why};
 use kennel::term::Activity;
 
-use crate::app::Tab;
+use crate::app::{Status, Tab};
 use crate::platform;
 
 // While an agent keeps working, another copy this often.
 pub const EVERY: Duration = Duration::from_secs(5 * 60);
-// A copy asked for as a tab started or its agent went to work that only
-// starts this much later (behind a big folder's first copy, say) is no
-// longer the folder as the agent found it, and doesn't say it is.
+// A copy asked for as an agent went to work that only starts this much
+// later (behind a big folder's first copy, say) is no longer the folder as
+// the agent found it, and doesn't say it is.
 const LATE: Duration = Duration::from_secs(1);
 
 pub struct Job {
@@ -32,53 +39,164 @@ pub struct Job {
     pub label: Label,
     pub options: Options,
     pub asked: Instant,
+    // A tab's agent waits for this copy to start (see `hold`).
+    pub holds: bool,
 }
 
-// What a snapshot of a folder came to.
+// What a snapshot of a folder came to, and when it began reading the
+// folder: a tab that asked before then may start its agent.
 pub struct Kept {
     pub folder: PathBuf,
+    pub began: Instant,
+    // Whether it ran at the background priority (`runs_in_background`),
+    // for the tests: nothing else needs to know.
+    #[cfg(test)]
+    background: bool,
     pub result: Result<Taken, Error>,
 }
 
+// What asking for a copy did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asked {
+    Queued,
+    // The folder was waiting its turn already; that copy serves both.
+    Joined,
+    // No thread is there to take it.
+    Off,
+}
+
+struct Waiting {
+    job: Job,
+    // Set when a tab waiting on the copy was started anyway.
+    started: Arc<AtomicBool>,
+    // The copy asked for as an agent went to work that a held one also
+    // serves, with its label and when it was asked: what it goes back to
+    // if the tabs waiting on it sleep or close (`cancel`).
+    besides: Option<(Label, Instant)>,
+}
+
+// The copy being taken now. `starts` when it says "Before ... started".
+struct Copying {
+    folder: PathBuf,
+    began: Instant,
+    started: Arc<AtomicBool>,
+    starts: bool,
+}
+
+// A tab whose agent waits for a copy of its folder: when it asked, and the
+// label a copy taken for it carries.
+struct Held {
+    folder: PathBuf,
+    asked: Instant,
+    label: Label,
+}
+
+#[derive(Default)]
+struct Queue {
+    jobs: VecDeque<Waiting>,
+    copying: Option<Copying>,
+    closed: bool,
+}
+
+// What a tab whose agent waits for a copy waits behind (render_holding in
+// ui/pane.rs).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wait {
+    // Its own folder's copy, taken now or next.
+    Own,
+    // Another folder's copy, taken now or next. Copies go one at a time
+    // and one that has begun runs to the end.
+    Behind(PathBuf),
+}
+
+type Shared = Arc<(Mutex<Queue>, Condvar)>;
+
+fn lock(shared: &Shared) -> MutexGuard<'_, Queue> {
+    shared.0.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 pub struct Keeper {
-    jobs: mpsc::Sender<Job>,
-    waiting: Arc<Mutex<HashSet<PathBuf>>>,
+    queue: Shared,
+    running: bool,
     pub kept: async_channel::Receiver<Kept>,
     // When each tab was last copied, for the copies taken while it works.
     pub last: HashMap<u64, Instant>,
     // The last error each folder had, so it is said once, not every time.
     pub failing: HashMap<PathBuf, String>,
+    // Tabs whose agent waits for a copy of their folder.
+    held: HashMap<u64, Held>,
 }
 
 impl Keeper {
     pub fn start(state: PathBuf) -> Keeper {
-        let (jobs, inbox) = mpsc::channel::<Job>();
+        let (mut keeper, tell) = Keeper::new();
+        keeper.running = keeper.run(state, tell);
+        if !keeper.running {
+            eprintln!("kennel: couldn't start the thread that keeps copies for undo");
+        }
+        keeper
+    }
+
+    // A keeper with no thread yet. Tests queue jobs on it before `run`, so
+    // the order they are taken in doesn't depend on timing.
+    fn new() -> (Keeper, async_channel::Sender<Kept>) {
         let (tell, kept) = async_channel::unbounded();
-        let waiting = Arc::new(Mutex::new(HashSet::new()));
-        let queued = waiting.clone();
+        let keeper = Keeper {
+            queue: Arc::default(),
+            running: true,
+            kept,
+            last: HashMap::new(),
+            failing: HashMap::new(),
+            held: HashMap::new(),
+        };
+        (keeper, tell)
+    }
+
+    // Starts the thread that takes the queued copies, one at a time. False
+    // when there is no thread to be had.
+    fn run(&self, state: PathBuf, tell: async_channel::Sender<Kept>) -> bool {
+        let shared = self.queue.clone();
         let started = thread::Builder::new()
             .name("kennel-snapshots".into())
             .spawn(move || {
-                platform::process::background_thread();
                 // Kept open, so each knows how big it is without counting.
                 let mut stores: HashMap<PathBuf, Store> = HashMap::new();
-                for job in inbox {
-                    queued
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .remove(&job.folder);
-                    let mut label = job.label;
-                    label.late = label.why.starts_turn() && job.asked.elapsed() > LATE;
-                    let result = match stores.get(&job.folder) {
-                        Some(store) => store.take(label, &job.options),
-                        None => Store::open(&state, &job.folder).and_then(|store| {
-                            let taken = store.take(label, &job.options);
-                            stores.insert(job.folder.clone(), store);
-                            taken
-                        }),
-                    };
+                while let Some((waiting, began)) = next(&shared) {
+                    let background = runs_in_background(&waiting.job);
+                    let Waiting { job, started, .. } = waiting;
+                    let Job {
+                        folder,
+                        mut label,
+                        options,
+                        asked,
+                        holds,
+                        ..
+                    } = job;
+                    // A held agent hasn't started, however long its copy
+                    // waited; one that went to work already has, and keeps
+                    // its mark when a held tab joined its copy.
+                    if !(holds && label.why == Why::Started) {
+                        label.late = label.why.starts_turn() && asked.elapsed() > LATE;
+                    }
+                    let work = || take(&mut stores, &state, &folder, &options, label, &started);
+                    // A copy a tab waits on runs at the usual priority, so
+                    // the tab starts as soon as it can; the rest in the
+                    // background (`lower`). A copy that panics still
+                    // answers, so a tab waiting on it starts.
+                    let result = panic::catch_unwind(AssertUnwindSafe(|| match background {
+                        true => lower(work),
+                        false => work(),
+                    }))
+                    .unwrap_or_else(|_| {
+                        let error = std::io::Error::other("kennel's copy stopped short");
+                        Err(Error::Io("keep a copy of the folder".into(), error))
+                    });
+                    lock(&shared).copying = None;
                     let kept = Kept {
-                        folder: job.folder,
+                        folder,
+                        began,
+                        #[cfg(test)]
+                        background,
                         result,
                     };
                     if tell.send_blocking(kept).is_err() {
@@ -86,28 +204,281 @@ impl Keeper {
                     }
                 }
             });
-        if started.is_err() {
-            eprintln!("kennel: couldn't start the thread that keeps copies for undo");
+        started.is_ok()
+    }
+
+    // Queues a snapshot, or leaves it to the one of the same folder that is
+    // waiting already. A copy a tab waits on goes ahead of the rest, behind
+    // the others tabs wait on.
+    pub fn keep(&mut self, job: Job) -> Asked {
+        if !self.running {
+            return Asked::Off;
         }
-        Keeper {
-            jobs,
-            waiting,
-            kept,
-            last: HashMap::new(),
-            failing: HashMap::new(),
+        self.last.insert(job.tab, Instant::now());
+        let mut queue = lock(&self.queue);
+        // A copy of the folder that began after the tab asked frees it
+        // (`released`), so a second one would only read it again.
+        let began_after = (queue.copying.as_ref())
+            .is_some_and(|c| c.folder == job.folder && c.began >= job.asked);
+        if job.holds && began_after {
+            return Asked::Joined;
+        }
+        if let Some(at) = queue.jobs.iter().position(|w| w.job.folder == job.folder) {
+            let there = &mut queue.jobs[at];
+            if !job.holds && there.job.holds && there.besides.is_none() {
+                there.besides = Some((job.label, job.asked));
+            } else if job.holds
+                && !there.job.holds
+                && let Some(mut waiting) = queue.jobs.remove(at)
+            {
+                // It keeps the label of the agent that went to work: that
+                // turn's mark is what the timeline and pruning go by.
+                waiting.besides = Some((waiting.job.label.clone(), waiting.job.asked));
+                waiting.job.holds = true;
+                ahead(&mut queue.jobs, waiting);
+            }
+            return Asked::Joined;
+        }
+        let waiting = Waiting {
+            job,
+            started: Arc::default(),
+            besides: None,
+        };
+        match waiting.job.holds {
+            true => ahead(&mut queue.jobs, waiting),
+            false => queue.jobs.push_back(waiting),
+        }
+        self.queue.1.notify_one();
+        Asked::Queued
+    }
+
+    // Asks for the copy a starting tab's agent waits for. False when no
+    // copy will come, and the agent should start at once.
+    pub fn hold(&mut self, mut job: Job) -> bool {
+        job.holds = true;
+        let tab = job.tab;
+        let held = Held {
+            folder: job.folder.clone(),
+            asked: job.asked,
+            label: job.label.clone(),
+        };
+        if self.keep(job) == Asked::Off {
+            return false;
+        }
+        self.held.insert(tab, held);
+        true
+    }
+
+    // The tabs a finished copy lets start: those that asked for a copy of
+    // its folder before it began reading it. A failed copy lets them start
+    // too, and says why in a toast (ui/copies.rs).
+    pub fn released(&mut self, kept: &Kept) -> Vec<u64> {
+        let mut ids: Vec<u64> = (self.held.iter())
+            .filter(|(_, held)| held.folder == kept.folder && held.asked <= kept.began)
+            .map(|(id, _)| *id)
+            .collect();
+        ids.sort_unstable();
+        for id in &ids {
+            self.held.remove(id);
+        }
+        ids
+    }
+
+    // A held tab you started anyway. The copy that would say "Before ...
+    // started" of it no longer shows the folder as its agent found it: it
+    // says so (`late`), unless another tab still waits on it, which a
+    // queued one then speaks for instead. One being taken keeps its label
+    // and is marked once the last tab waiting on it starts. A copy taken as
+    // another agent went to work keeps its label, which is about that agent.
+    pub fn rush(&mut self, tab: u64) {
+        let Some(rushed) = self.held.remove(&tab) else {
+            return;
+        };
+        let others: Vec<(&u64, &Held)> = (self.held.iter())
+            .filter(|(_, held)| held.folder == rushed.folder)
+            .collect();
+        let mut queue = lock(&self.queue);
+        // The copy being taken speaks for the tab only if the tab asked
+        // before it began; otherwise the tab waited on a later one.
+        if let Some(copying) = (queue.copying.as_ref())
+            .filter(|c| c.folder == rushed.folder && c.starts && rushed.asked <= c.began)
+        {
+            let serves = others.iter().any(|(_, held)| held.asked <= copying.began);
+            if !serves {
+                copying.started.store(true, Ordering::Release);
+            }
+        }
+        let queued = (queue.jobs.iter_mut()).find(|w| {
+            w.job.folder == rushed.folder && w.job.tab == tab && w.job.label.why == Why::Started
+        });
+        if let Some(waiting) = queued {
+            match others.iter().min_by_key(|(id, _)| **id) {
+                Some((id, held)) => {
+                    waiting.job.tab = **id;
+                    waiting.job.label = held.label.clone();
+                }
+                None => waiting.started.store(true, Ordering::Release),
+            }
         }
     }
 
-    // Queues a snapshot. False when the folder was waiting already.
-    pub fn keep(&mut self, job: Job) -> bool {
-        self.last.insert(job.tab, Instant::now());
-        let fresh = self
-            .waiting
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(job.folder.clone());
-        fresh && self.jobs.send(job).is_ok()
+    // A held tab put to sleep or closed: its agent no longer waits, and a
+    // copy queued only for it is not taken. One that was also asked for as
+    // an agent went to work goes back to being that. Another tab waiting
+    // on the folder keeps the queued copy only if it needs it: one that
+    // asked before the folder's copy now running began is let go by that
+    // one (`released`).
+    pub fn cancel(&mut self, tab: u64) {
+        let Some(Held { folder, .. }) = self.held.remove(&tab) else {
+            return;
+        };
+        let mut queue = lock(&self.queue);
+        let began = (queue.copying.as_ref())
+            .filter(|c| c.folder == folder)
+            .map(|c| c.began);
+        let needed = (self.held.values())
+            .any(|held| held.folder == folder && began.is_none_or(|began| held.asked > began));
+        if needed {
+            return;
+        }
+        let at = (queue.jobs.iter()).position(|w| w.job.folder == folder && w.job.holds);
+        let Some(mut waiting) = at.and_then(|at| queue.jobs.remove(at)) else {
+            return;
+        };
+        if let Some((label, asked)) = waiting.besides.take() {
+            waiting.job.label = label;
+            waiting.job.asked = asked;
+            waiting.job.holds = false;
+            queue.jobs.push_back(waiting);
+        }
     }
+
+    // What a held tab's copy waits behind now, if it still waits.
+    pub fn wait(&self, tab: u64) -> Option<Wait> {
+        let folder = &self.held.get(&tab)?.folder;
+        let queue = lock(&self.queue);
+        Some(match &queue.copying {
+            Some(c) if c.folder == *folder => Wait::Own,
+            Some(c) => Wait::Behind(c.folder.clone()),
+            // Between two copies: its own is next, or another one is.
+            None => match queue.jobs.front() {
+                Some(w) if w.job.folder != *folder => Wait::Behind(w.job.folder.clone()),
+                _ => Wait::Own,
+            },
+        })
+    }
+}
+
+impl Drop for Keeper {
+    fn drop(&mut self) {
+        lock(&self.queue).closed = true;
+        self.queue.1.notify_all();
+    }
+}
+
+// The next job, as it begins, once there is one; None once the keeper is
+// gone. It leaves the queue under the same lock a tab asking for a copy
+// takes, so a tab that joined it asked before `began`.
+fn next(shared: &Shared) -> Option<(Waiting, Instant)> {
+    let mut queue = lock(shared);
+    loop {
+        if queue.closed {
+            return None;
+        }
+        if let Some(waiting) = queue.jobs.pop_front() {
+            let began = Instant::now();
+            queue.copying = Some(Copying {
+                folder: waiting.job.folder.clone(),
+                began,
+                started: waiting.started.clone(),
+                starts: waiting.job.label.why == Why::Started,
+            });
+            return Some((waiting, began));
+        }
+        queue = shared.1.wait(queue).unwrap_or_else(PoisonError::into_inner);
+    }
+}
+
+// Whether a copy, as it begins, runs in the background. A copy some tab
+// waits on, asked for by that tab or joined by it while queued, doesn't;
+// one whose waiting tabs all slept or closed (`cancel`) does again. A tab
+// that joins a copy already running (`keep`) leaves it as it began.
+fn runs_in_background(job: &Job) -> bool {
+    !job.holds
+}
+
+// The system's background priority for one copy (platform::process). Not
+// in tests, which check the choice through `Kept::background` instead: with
+// the other tests writing files at the same time, a Mac holds a background
+// thread's reads back so long that the undo tests took 70 s instead of 2.
+fn lower<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    match cfg!(test) {
+        true => work(),
+        false => platform::process::in_background(work),
+    }
+}
+
+// After the other copies tabs wait on, before the ones agents at work get.
+fn ahead(jobs: &mut VecDeque<Waiting>, waiting: Waiting) {
+    let at = jobs.iter().position(|w| !w.job.holds).unwrap_or(jobs.len());
+    jobs.insert(at, waiting);
+}
+
+fn take(
+    stores: &mut HashMap<PathBuf, Store>,
+    state: &Path,
+    folder: &Path,
+    options: &Options,
+    label: Label,
+    started: &AtomicBool,
+) -> Result<Taken, Error> {
+    if let Some(store) = stores.get(folder) {
+        return store.take_before(label, options, started);
+    }
+    let store = Store::open(state, folder)?;
+    let taken = store.take_before(label, options, started);
+    stores.insert(folder.to_path_buf(), store);
+    taken
+}
+
+// A tab's command line that undo has let run: its copy is whole, it was
+// started anyway, or it had none to wait for. Only `begin` and `let_go`
+// make one, and the tab's terminal starts only from one (spawn in
+// ui/tabs.rs), so a tab's agent can't run before `begin` has seen the
+// launch. Whether there is a copy to wait for is up to the caller: `begin`
+// with no job (undo off, or a folder it doesn't cover) lets the agent run
+// at once, so start passes the job copy_job makes for the tab, always.
+pub struct Cleared(Launch);
+
+impl Cleared {
+    pub fn launch(&self) -> &Launch {
+        &self.0
+    }
+}
+
+// How a tab's agent starts (start in ui/tabs.rs). With a copy to take
+// first, the tab holds the launch and nothing runs yet: once the copy is
+// whole, `released` names the tab and `let_go` hands the launch back
+// (start_held). Without one, or with no thread to take it, it runs now.
+pub fn begin(
+    keeper: &mut Keeper,
+    tab: &mut Tab,
+    copy: Option<Job>,
+    launch: Launch,
+) -> Option<Cleared> {
+    if copy.is_some_and(|job| keeper.hold(job)) {
+        tab.status = Status::Holding {
+            launch: Box::new(launch),
+            since: Instant::now(),
+        };
+        return None;
+    }
+    Some(Cleared(launch))
+}
+
+// A held tab's launch, to run now. None when the tab doesn't hold one.
+pub fn let_go(tab: &mut Tab) -> Option<Cleared> {
+    tab.let_go().map(Cleared)
 }
 
 // Which tabs get copies: agents, not plain shells, and only in a folder
@@ -189,6 +560,491 @@ mod tests {
         }
     }
 
+    fn started(tab: u64, folder: &Path) -> Job {
+        Job {
+            tab,
+            folder: folder.to_path_buf(),
+            label: Label {
+                why: Why::Started,
+                agent: Some("claude".into()),
+                tab: Some(format!("tab {tab}")),
+                session: None,
+                late: false,
+            },
+            options: Options::default(),
+            asked: Instant::now(),
+            holds: false,
+        }
+    }
+
+    // A folder an agent stand-in empties: `count` files over a few levels,
+    // big enough that reading it takes a while.
+    fn project(count: usize) -> tempfile::TempDir {
+        let folder = tempfile::tempdir().unwrap();
+        for i in 0..count {
+            let dir = folder.path().join(format!("src/m{}/n{}", i % 40, i % 7));
+            std::fs::create_dir_all(&dir).unwrap();
+            let text = format!("file {i}\n").repeat(40);
+            std::fs::write(dir.join(format!("f{i}.rs")), text).unwrap();
+        }
+        folder
+    }
+
+    // What the agent does the moment it runs: delete every file it finds,
+    // as `rm -rf` would, on a thread of its own like a real process.
+    fn agent_deletes_everything(folder: &Path) -> thread::JoinHandle<()> {
+        let folder = folder.to_path_buf();
+        thread::spawn(move || {
+            for entry in walkdir(&folder) {
+                let _ = std::fs::remove_file(entry);
+            }
+        })
+    }
+
+    fn walkdir(folder: &Path) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        let mut dirs = vec![folder.to_path_buf()];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                match entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    true => dirs.push(entry.path()),
+                    false => files.push(entry.path()),
+                }
+            }
+        }
+        files
+    }
+
+    // The next copy the thread finishes. A copy that never comes fails the
+    // test, rather than leaving it waiting for ever.
+    fn next_kept(keeper: &Keeper) -> Kept {
+        let until = Instant::now() + Duration::from_secs(30);
+        loop {
+            match keeper.kept.try_recv() {
+                Ok(kept) => return kept,
+                Err(async_channel::TryRecvError::Closed) => panic!("the thread is gone"),
+                Err(async_channel::TryRecvError::Empty) => {
+                    assert!(Instant::now() < until, "no copy came");
+                    thread::sleep(Duration::from_millis(5));
+                }
+            }
+        }
+    }
+
+    // A keeper with no thread taking copies, so a test sets what is being
+    // copied and takes jobs off the queue itself, as the thread would.
+    fn idle() -> Keeper {
+        Keeper::new().0
+    }
+
+    fn copying(keeper: &Keeper, folder: &Path, began: Instant) {
+        lock(&keeper.queue).copying = Some(Copying {
+            folder: folder.to_path_buf(),
+            began,
+            started: Arc::default(),
+            starts: true,
+        });
+    }
+
+    // What the thread hands back for a copy of `folder` that began then.
+    fn done(folder: &Path, began: Instant) -> Kept {
+        Kept {
+            folder: folder.to_path_buf(),
+            began,
+            background: false,
+            result: Err(Error::Full),
+        }
+    }
+
+    // The jobs the thread would take next, in order, and whether each runs
+    // in the background.
+    fn taken(keeper: &Keeper) -> Vec<(PathBuf, bool)> {
+        let mut jobs = Vec::new();
+        while !lock(&keeper.queue).jobs.is_empty() {
+            let (waiting, _) = next(&keeper.queue).unwrap();
+            jobs.push((waiting.job.folder.clone(), runs_in_background(&waiting.job)));
+        }
+        jobs
+    }
+
+    fn working(tab: u64, folder: &Path) -> Job {
+        let mut job = started(tab, folder);
+        job.label.why = Why::Working;
+        job
+    }
+
+    #[test]
+    fn a_copy_a_tab_waits_on_runs_at_the_usual_priority() {
+        let (a, b, c) = (Path::new("/a"), Path::new("/b"), Path::new("/c"));
+        let mut keeper = idle();
+        assert!(keeper.hold(started(1, a)));
+        assert_eq!(keeper.keep(working(2, b)), Asked::Queued);
+        assert_eq!(keeper.keep(working(3, c)), Asked::Queued);
+        // A tab starting in c joins the copy queued as an agent went to
+        // work there, which then runs ahead of b's, and as soon as it can.
+        assert!(keeper.hold(started(4, c)));
+        assert_eq!(
+            taken(&keeper),
+            vec![(a.into(), false), (c.into(), false), (b.into(), true)]
+        );
+        // Once the only tab waiting on it sleeps, it is a working copy
+        // again, in the background.
+        assert_eq!(keeper.keep(working(2, b)), Asked::Queued);
+        assert!(keeper.hold(started(5, b)));
+        keeper.cancel(5);
+        assert_eq!(taken(&keeper), vec![(b.into(), true)]);
+    }
+
+    // The same, as the thread takes them: queued before it starts, so the
+    // order doesn't depend on timing.
+    #[test]
+    fn the_thread_takes_a_copy_a_tab_waits_on_at_the_usual_priority() {
+        let state = tempfile::tempdir().unwrap();
+        let (a, b, c, d) = (project(1), project(1), project(1), project(1));
+        let (mut keeper, tell) = Keeper::new();
+        assert!(keeper.hold(started(1, a.path())));
+        assert_eq!(keeper.keep(working(2, b.path())), Asked::Queued);
+        assert_eq!(keeper.keep(working(3, c.path())), Asked::Queued);
+        assert!(keeper.hold(started(4, c.path())));
+        assert_eq!(keeper.keep(working(5, d.path())), Asked::Queued);
+        assert!(keeper.hold(started(6, d.path())));
+        keeper.cancel(6);
+        assert!(keeper.run(state.path().to_path_buf(), tell));
+        let kept: Vec<(PathBuf, bool)> = (0..4)
+            .map(|_| next_kept(&keeper))
+            .map(|kept| (kept.folder, kept.background))
+            .collect();
+        let want = vec![
+            (a.path().to_path_buf(), false),
+            (c.path().to_path_buf(), false),
+            (b.path().to_path_buf(), true),
+            (d.path().to_path_buf(), true),
+        ];
+        assert_eq!(kept, want);
+    }
+
+    // Starting one waiting tab early marks only the copy that speaks for
+    // it, and a copy another tab still waits on speaks for that tab.
+    #[test]
+    fn starting_a_tab_early_marks_only_its_own_copy_late() {
+        let (shared, alone, turn) = (Path::new("/s"), Path::new("/a"), Path::new("/t"));
+        let mut keeper = idle();
+        let started_flag = |keeper: &Keeper, folder: &Path| {
+            let queue = lock(&keeper.queue);
+            let waiting = queue.jobs.iter().find(|w| w.job.folder == folder).unwrap();
+            (waiting.started.load(Ordering::Acquire), waiting.job.tab)
+        };
+        assert!(keeper.hold(started(1, shared)));
+        assert!(keeper.hold(started(2, shared)));
+        keeper.rush(1);
+        assert_eq!(started_flag(&keeper, shared), (false, 2));
+        keeper.rush(2);
+        assert_eq!(started_flag(&keeper, shared), (true, 2));
+        assert!(keeper.hold(started(3, alone)));
+        keeper.rush(3);
+        assert_eq!(started_flag(&keeper, alone), (true, 3));
+        // A tab that joined another agent's turn leaves that copy as it is.
+        assert_eq!(keeper.keep(working(4, turn)), Asked::Queued);
+        assert!(keeper.hold(started(5, turn)));
+        keeper.rush(5);
+        assert_eq!(started_flag(&keeper, turn), (false, 4));
+        // The copy running now, too: tab 7 still waits on it.
+        let mut keeper = idle();
+        let began = Instant::now();
+        lock(&keeper.queue).copying = Some(Copying {
+            folder: shared.to_path_buf(),
+            began,
+            started: Arc::default(),
+            starts: true,
+        });
+        let mut six = started(6, shared);
+        six.asked = began - Duration::from_secs(1);
+        let mut seven = started(7, shared);
+        seven.asked = six.asked;
+        assert!(keeper.hold(six));
+        assert!(keeper.hold(seven));
+        let running = |keeper: &Keeper| {
+            let queue = lock(&keeper.queue);
+            queue
+                .copying
+                .as_ref()
+                .unwrap()
+                .started
+                .load(Ordering::Acquire)
+        };
+        keeper.rush(6);
+        assert!(!running(&keeper));
+        // Once no tab waits on it, it is from after they started.
+        keeper.rush(7);
+        assert!(running(&keeper));
+    }
+
+    // Tab 1 waits on the copy running now, which lets it go; tab 2 asked
+    // after it began, so it waits on a second one. When tab 2 sleeps, the
+    // second copy has no one to wait for it.
+    #[test]
+    fn a_copy_queued_for_a_slept_tab_goes_though_another_waits_on_the_folder() {
+        let folder = Path::new("/p");
+        let mut keeper = idle();
+        let began = Instant::now() - Duration::from_secs(1);
+        copying(&keeper, folder, began);
+        let mut first = started(1, folder);
+        first.asked = began - Duration::from_secs(1);
+        assert!(keeper.hold(first));
+        assert!(
+            lock(&keeper.queue).jobs.is_empty(),
+            "joined the one running"
+        );
+        assert!(keeper.hold(started(2, folder)));
+        assert_eq!(lock(&keeper.queue).jobs.len(), 1);
+        keeper.cancel(2);
+        assert!(lock(&keeper.queue).jobs.is_empty(), "an extra copy");
+        assert_eq!(keeper.wait(1), Some(Wait::Own));
+        // One that asked after the running copy began keeps its own.
+        assert!(keeper.hold(started(3, folder)));
+        assert!(keeper.hold(started(4, folder)));
+        keeper.cancel(4);
+        assert_eq!(taken(&keeper), vec![(folder.into(), false)]);
+    }
+
+    fn tab(id: u64, folder: &Path) -> Tab {
+        let spec = kennel::state::TabSpec {
+            name: Some(format!("tab {id}")),
+            cwd: folder.to_path_buf(),
+            provider: kennel::provider::Provider::Claude,
+            session: None,
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+        };
+        Tab::new(id, spec)
+    }
+
+    // The command line a stand-in agent runs: whatever it is, it starts in
+    // the tab's folder.
+    fn launch(folder: &Path) -> Launch {
+        Launch {
+            program: "stand-in".into(),
+            args: Vec::new(),
+            cwd: folder.to_path_buf(),
+            env: Vec::new(),
+        }
+    }
+
+    // The way kennel starts a tab and lets its agent run: start in
+    // ui/tabs.rs calls `begin`, copied in ui/copies.rs calls `released`,
+    // and start_held takes the launch back with `let_go`. The agent runs
+    // only from a launch one of them cleared (spawn in ui/tabs.rs takes
+    // nothing else), so if `begin` cleared it before the copy, as tabs used
+    // to start, the copy would lose files: it kept 6 to 19 of these 400, in
+    // six runs that way.
+    #[test]
+    fn the_first_copy_has_every_file_an_agent_deletes_as_its_tab_starts() {
+        const FILES: usize = 400;
+        let state = tempfile::tempdir().unwrap();
+        let folder = project(FILES);
+        let mut keeper = Keeper::start(state.path().to_path_buf());
+        let mut tab = tab(1, folder.path());
+        let copy = Some(started(1, folder.path()));
+        let mut agent = begin(&mut keeper, &mut tab, copy, launch(folder.path()))
+            .map(|cleared| agent_deletes_everything(&cleared.launch().cwd));
+        let ran_at_once = agent.is_some();
+        let held = tab.holding() && tab.awake() && !tab.running();
+        let kept = next_kept(&keeper);
+        let released = keeper.released(&kept);
+        if released.contains(&1)
+            && let Some(cleared) = let_go(&mut tab)
+        {
+            agent.get_or_insert_with(|| agent_deletes_everything(&cleared.launch().cwd));
+        }
+        agent.expect("the agent never ran").join().unwrap();
+        assert!(walkdir(folder.path()).is_empty());
+        let first = kept.result.unwrap();
+        let first = first.snapshot();
+        assert_eq!(first.files, FILES as u64, "the copy missed files");
+        assert!(!ran_at_once && held, "the agent started before its copy");
+        assert_eq!(released, vec![1]);
+        assert!(!tab.holding());
+        assert!(!first.label.late);
+        assert_eq!(describe(first), "Before claude in tab 1 started");
+        // And all of it comes back.
+        let store = Store::open(state.path(), folder.path()).unwrap();
+        let plan = store
+            .plan(&first.id, &snapshots::Pick::All, true, &Options::default())
+            .unwrap();
+        assert_eq!(plan.changes.len(), FILES);
+    }
+
+    #[test]
+    fn a_tab_with_no_copy_to_wait_for_runs_at_once() {
+        let state = tempfile::tempdir().unwrap();
+        let folder = project(1);
+        let mut keeper = Keeper::start(state.path().to_path_buf());
+        let mut tab = tab(1, folder.path());
+        let launch = begin(&mut keeper, &mut tab, None, launch(folder.path()));
+        assert!(launch.is_some());
+        assert!(!tab.holding());
+        assert!(let_go(&mut tab).is_none());
+    }
+
+    #[test]
+    fn tabs_asking_while_a_copy_runs_wait_for_one_that_begins_after() {
+        let folder = Path::new("/p");
+        let mut keeper = idle();
+        let began = Instant::now() - Duration::from_secs(1);
+        copying(&keeper, folder, began);
+        // Tab 1 asked before the copy running now began, so it joins it.
+        let mut first = started(1, folder);
+        first.asked = began - Duration::from_secs(1);
+        assert!(keeper.hold(first));
+        // Tab 2 asks while that copy is reading the folder: it may have
+        // passed files changed since, so tab 2 waits on a copy of its own.
+        assert!(keeper.hold(started(2, folder)));
+        assert_eq!(keeper.released(&done(folder, began)), vec![1]);
+        lock(&keeper.queue).copying = None;
+        let (_, again) = next(&keeper.queue).unwrap();
+        assert_eq!(keeper.released(&done(folder, again)), vec![2]);
+    }
+
+    #[test]
+    fn a_tab_started_anyway_makes_its_copy_say_it_is_late() {
+        let state = tempfile::tempdir().unwrap();
+        let busy = project(200);
+        let folder = project(10);
+        let mut keeper = Keeper::start(state.path().to_path_buf());
+        // Behind another tab's copy, so it is still waiting when you start
+        // it anyway.
+        assert!(keeper.hold(started(1, busy.path())));
+        assert!(keeper.hold(started(2, folder.path())));
+        keeper.rush(2);
+        let mut late = None;
+        for _ in 0..2 {
+            let kept = next_kept(&keeper);
+            let released = keeper.released(&kept);
+            if kept.folder == folder.path() {
+                assert!(released.is_empty(), "started already");
+                late = Some(kept.result.unwrap());
+            }
+        }
+        let late = late.unwrap();
+        assert!(late.snapshot().label.late);
+        assert_eq!(describe(late.snapshot()), "After claude in tab 2 started");
+    }
+
+    #[test]
+    fn copies_tabs_wait_on_go_ahead_of_those_taken_while_agents_work() {
+        let state = tempfile::tempdir().unwrap();
+        let busy = project(200);
+        let working = project(5);
+        let starting = project(5);
+        let mut keeper = Keeper::start(state.path().to_path_buf());
+        // The first is taken first whatever the timing; the other two wait
+        // behind it.
+        assert!(keeper.hold(started(1, busy.path())));
+        let mut still = started(2, working.path());
+        still.label.why = Why::StillWorking;
+        assert_eq!(keeper.keep(still), Asked::Queued);
+        assert!(keeper.hold(started(3, starting.path())));
+        let order: Vec<PathBuf> = (0..3).map(|_| next_kept(&keeper).folder).collect();
+        assert_eq!(order[1], starting.path());
+        assert_eq!(order[2], working.path());
+    }
+
+    // A held tab joining the copy asked for as another agent went to work
+    // leaves that copy's mark alone, and sleeping it gives the copy back to
+    // that agent.
+    #[test]
+    fn a_held_tab_joining_a_turns_copy_keeps_its_mark() {
+        let state = tempfile::tempdir().unwrap();
+        let busy = project(200);
+        let folder = project(5);
+        let mut keeper = Keeper::start(state.path().to_path_buf());
+        assert!(keeper.hold(started(1, busy.path())));
+        let mut working = started(2, folder.path());
+        working.label.why = Why::Working;
+        assert_eq!(keeper.keep(working), Asked::Queued);
+        assert!(keeper.hold(started(3, folder.path())));
+        let mut kept = next_kept(&keeper);
+        if kept.folder == busy.path() {
+            kept = next_kept(&keeper);
+        }
+        assert_eq!(keeper.released(&kept), vec![3]);
+        let taken = kept.result.unwrap();
+        assert_eq!(taken.snapshot().label.why, Why::Working);
+        assert_eq!(taken.snapshot().label.tab.as_deref(), Some("tab 2"));
+    }
+
+    #[test]
+    fn a_copy_only_a_slept_tab_waited_for_is_not_taken() {
+        let state = tempfile::tempdir().unwrap();
+        let busy = project(200);
+        let slept = project(5);
+        let shared = project(5);
+        let mut keeper = Keeper::start(state.path().to_path_buf());
+        assert!(keeper.hold(started(1, busy.path())));
+        assert!(keeper.hold(started(2, slept.path())));
+        // Two tabs wait on this one; one of them closing leaves it.
+        assert!(keeper.hold(started(3, shared.path())));
+        assert!(keeper.hold(started(4, shared.path())));
+        keeper.cancel(2);
+        keeper.cancel(3);
+        assert_eq!(keeper.wait(2), None);
+        let first = next_kept(&keeper);
+        let second = next_kept(&keeper);
+        let mut folders = vec![first.folder, second.folder];
+        folders.sort();
+        let mut want = vec![busy.path().to_path_buf(), shared.path().to_path_buf()];
+        want.sort();
+        assert_eq!(folders, want);
+        // Nothing else comes: the slept tab's copy was dropped.
+        assert!(keeper.hold(started(5, busy.path())));
+        assert_eq!(next_kept(&keeper).folder, busy.path());
+    }
+
+    #[test]
+    fn a_tab_waiting_behind_another_folder_is_told_which() {
+        let state = tempfile::tempdir().unwrap();
+        let busy = project(200);
+        let folder = project(5);
+        let mut keeper = Keeper::start(state.path().to_path_buf());
+        assert!(keeper.hold(started(1, busy.path())));
+        assert!(keeper.hold(started(2, folder.path())));
+        assert_eq!(
+            keeper.wait(2),
+            Some(Wait::Behind(busy.path().to_path_buf()))
+        );
+        assert_eq!(keeper.wait(1), Some(Wait::Own));
+        assert_eq!(keeper.wait(9), None);
+    }
+
+    // A copy of the folder that began after the tab asked already frees
+    // it, so asking adds no second walk.
+    #[test]
+    fn a_tab_asking_after_its_folders_copy_began_joins_it() {
+        let state = tempfile::tempdir().unwrap();
+        let folder = project(200);
+        let mut keeper = Keeper::start(state.path().to_path_buf());
+        // Asked before the copy below begins, and only held once it runs.
+        let second = started(2, folder.path());
+        let mut first = started(1, folder.path());
+        first.label.why = Why::Working;
+        assert_eq!(keeper.keep(first), Asked::Queued);
+        let until = Instant::now() + Duration::from_secs(10);
+        while lock(&keeper.queue).copying.is_none() {
+            assert!(Instant::now() < until, "the copy never began");
+            thread::yield_now();
+        }
+        assert!(keeper.hold(second));
+        assert!(lock(&keeper.queue).jobs.is_empty(), "a second walk");
+        let kept = next_kept(&keeper);
+        assert_eq!(keeper.released(&kept), vec![2]);
+    }
+
     #[test]
     fn a_turn_read_from_output_is_copied_as_while_it_worked() {
         use kennel::signs::Source;
@@ -254,8 +1110,9 @@ mod tests {
             label: label.clone(),
             options: Options::default(),
             asked: Instant::now() - Duration::from_secs(5),
+            holds: false,
         });
-        let kept = keeper.kept.recv_blocking().unwrap().result.unwrap();
+        let kept = next_kept(&keeper).result.unwrap();
         assert!(kept.snapshot().label.late);
         assert_eq!(describe(kept.snapshot()), "While claude in api-fix worked");
         // One taken at once is from before.
@@ -266,13 +1123,26 @@ mod tests {
             label,
             options: Options::default(),
             asked: Instant::now(),
+            holds: false,
         });
-        let kept = keeper.kept.recv_blocking().unwrap().result.unwrap();
+        let kept = next_kept(&keeper).result.unwrap();
         assert!(!kept.snapshot().label.late);
         assert_eq!(
             describe(kept.snapshot()),
             "Before claude in api-fix went to work"
         );
+    }
+
+    #[test]
+    fn a_held_copy_that_waited_its_turn_is_still_from_before() {
+        let state = tempfile::tempdir().unwrap();
+        let folder = project(5);
+        let mut keeper = Keeper::start(state.path().to_path_buf());
+        let mut job = started(1, folder.path());
+        job.asked = Instant::now() - Duration::from_secs(5);
+        assert!(keeper.hold(job));
+        let kept = next_kept(&keeper).result.unwrap();
+        assert!(!kept.snapshot().label.late);
     }
 
     #[test]
@@ -287,12 +1157,15 @@ mod tests {
             label: Label::default(),
             options: Options::default(),
             asked: Instant::now(),
+            holds: false,
         };
         // Each one that starts lets one more wait, but asking again while
         // one waits adds nothing.
-        let queued = (0..20).filter(|_| keeper.keep(job())).count();
+        let queued = (0..20)
+            .filter(|_| keeper.keep(job()) == Asked::Queued)
+            .count();
         assert!((1..10).contains(&queued), "{queued}");
-        let kept = keeper.kept.recv_blocking().unwrap();
+        let kept = next_kept(&keeper);
         assert!(matches!(kept.result, Ok(Taken::New(_))));
         assert_eq!(kept.folder, folder.path());
     }

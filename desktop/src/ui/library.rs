@@ -1134,7 +1134,7 @@ impl Workspace {
         self.open(&session, window, cx);
         // A tab that already had it may be asleep: enter wakes it too. A new
         // one starts by itself.
-        if had && let Some(tab) = self.kennel.tab().filter(|tab| !tab.running()) {
+        if had && let Some(tab) = self.kennel.tab().filter(|tab| !tab.awake()) {
             let id = tab.id;
             self.wake(id, window, cx);
         }
@@ -1149,7 +1149,7 @@ impl Workspace {
             .with_session(&s.id)
             .and_then(|at| self.kennel.tabs.get(at))
         {
-            Some(tab) if tab.running() => "Go to tab",
+            Some(tab) if tab.awake() => "Go to tab",
             Some(_) => "Wake its tab",
             None => "Open in a tab",
         }

@@ -61,16 +61,48 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
 }
 
 // Linux gives each thread a nice value of its own, and setpriority with a
-// who of 0 sets the calling thread's. The I/O scheduler follows it.
-pub fn background_thread() {
-    // SAFETY: setpriority only reads its arguments.
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+// who of 0 sets the calling thread's. The I/O scheduler follows it. Only a
+// privileged thread may lower its nice value again, so the work runs on a
+// thread that is niced and then ends; with no thread to be had, it runs
+// here at the usual priority.
+pub fn in_background<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    let mut work = Some(work);
+    let done = std::thread::scope(|scope| {
+        let niced = std::thread::Builder::new()
+            .name("kennel-background".into())
+            .spawn_scoped(scope, || {
+                // SAFETY: setpriority only reads its arguments.
+                unsafe {
+                    libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+                }
+                work.take().map(|work| work())
+            });
+        niced.ok().map(|niced| match niced.join() {
+            Ok(done) => done,
+            Err(panic) => std::panic::resume_unwind(panic),
+        })
+    });
+    match done.flatten() {
+        Some(done) => done,
+        None => work.take().expect("the work ran or is still here")(),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    fn nice() -> i32 {
+        // SAFETY: getpriority only reads its arguments.
+        unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) }
+    }
+
+    #[test]
+    fn background_work_is_niced_and_the_caller_is_not() {
+        let before = nice();
+        let during = super::in_background(nice);
+        assert_eq!(during, before.max(10));
+        assert_eq!(nice(), before);
+    }
+
     #[test]
     fn our_own_folder_reads_back() {
         let here = std::env::current_dir().unwrap();

@@ -77,6 +77,13 @@ impl Workspace {
             self.toast(text.into(), false, cx);
             return;
         }
+        // A tab waiting for undo's copy starts by itself; enter on it
+        // would skip the copy.
+        if tab.holding() {
+            let text = format!("{} is still starting", tab.spec.label());
+            self.toast(text, false, cx);
+            return;
+        }
         if !tab.running() {
             self.toast("Wake the tab first (enter)".into(), false, cx);
             return;

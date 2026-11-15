@@ -42,6 +42,9 @@ pub fn state(tab: &Tab) -> State {
         (Status::Running(_), Activity::Working) => State::Working,
         (Status::Running(_), Activity::Blocked) => State::Waiting,
         (Status::Running(_), Activity::Idle) => State::Awake,
+        // Its program starts once undo's first copy is kept (undo.rs), and
+        // waking it again would do nothing, so to a script it is awake.
+        (Status::Holding { .. }, _) => State::Awake,
         (Status::Sleeping, _) => State::Asleep,
         (Status::Exited { .. } | Status::Failed(_), _) => State::Exited,
     }
@@ -145,6 +148,7 @@ mod tests {
                 screen: None,
                 brake: Some(30),
                 forked_from: None,
+                not_run: None,
             };
             kennel.insert(spec, None);
         }
@@ -203,6 +207,19 @@ mod tests {
             (tabs[0].state, tabs[0].asks.as_deref()),
             (State::Asleep, None)
         );
+    }
+
+    #[test]
+    fn a_tab_waiting_for_its_first_copy_is_awake() {
+        let mut k = kennel(&["api"]);
+        let launch = kennel::launch::start(Provider::Shell, &k.tabs[0].spec.cwd).0;
+        k.tabs[0].status = Status::Holding {
+            launch: Box::new(launch),
+            since: std::time::Instant::now(),
+            _ticket: crate::undo::Ticket::detached(),
+        };
+        let tabs = Seen::default().model(&k, |_| None, |_| false, 100);
+        assert_eq!(tabs[0].state, State::Awake);
     }
 
     #[test]

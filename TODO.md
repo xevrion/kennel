@@ -23,24 +23,22 @@ The three:
 
 1. **Undo anything an agent did** (L): `rm -rf`, `git reset --hard`, a file
    overwritten or emptied, by any agent or command, not only the agent's own
-   edits. When an agent tab starts working, kennel takes a private snapshot of
-   that tab's folder (kennel's own content-addressed store in its state
-   folder, `src/snapshots/`, not a git repository: tracked and untracked
-   files, .gitignore respected, big files skipped, deduplicated, old
-   snapshots pruned, a size cap). Built 2026-10-20 and tested on Linux
-   against the test bar below (`src/snapshots/tests.rs`, "Undo's tests" in
-   AGENTS.md), case-only renames on a Linux folder that ignores case too;
-   the separate review that tried to break it ran the same day and its
-   fixes are in. Merged 2026-10-21 (e928285, 4f751c8); the timeline, its
-   preview, a restore and the toast's Undo, and Settings › Undo checked in
-   screenshots of the merged build at 100% and 150%. Left: a tester on
-   Windows and macOS (TESTING.md 31 to 33, case-only renames there above
-   all; NTFS change times, symlinks without developer mode, macOS NFC and
-   NFD names); the first copy of a big folder races an agent that is
-   already deleting (about 340 of 20,004 files missed in a debug run, said
-   in desktop/README.md, not fixed); a symlink swapped in on purpose during
-   a restore; the 100k-file numbers measured by someone other than the
-   builder.
+   edits. Before an agent tab's agent runs, and as it starts working,
+   kennel takes a private snapshot of that tab's folder (kennel's own
+   content-addressed store in its state folder, `src/snapshots/`, not a git
+   repository: tracked and untracked files, .gitignore respected, big files
+   skipped, deduplicated, old snapshots pruned, a size cap). Built
+   2026-10-20 and tested on Linux against the test bar below
+   (`src/snapshots/tests.rs`, "Undo's tests" in AGENTS.md), case-only
+   renames on a Linux folder that ignores case too; the separate review
+   that tried to break it ran the same day and its fixes are in. Merged
+   2026-10-21 (e928285, 4f751c8); the timeline, its preview, a restore and
+   the toast's Undo, and Settings › Undo checked in screenshots of the
+   merged build at 100% and 150%. Left: a tester on Windows and macOS
+   (TESTING.md 31 to 33, case-only renames there above all; NTFS change
+   times, symlinks without developer mode, macOS NFC and NFD names); a
+   symlink swapped in on purpose during a restore; the 100k-file numbers
+   measured by someone other than the builder.
    A timeline per tab says what changed
    since each snapshot; restore one file, a folder or everything, and the
    restore can be undone too. Precise "take back only this agent's edits"

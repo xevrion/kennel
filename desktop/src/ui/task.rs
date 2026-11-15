@@ -81,12 +81,14 @@ impl Workspace {
     // either way, so it never reaches another tab. Resuming never gets one.
     // When cmd would have cut it up on its way to an npm install of the CLI
     // on Windows (launch::add_task_or_hold), it is queued instead and typed
-    // in once the agent first says it is free; returns what to say then.
+    // in once the agent first says it is free, and a toast says so. Returns
+    // the task either way, which the tab keeps while it never ran.
     pub(super) fn take_task(
         &mut self,
         index: usize,
         fresh: bool,
         launch: &mut Launch,
+        cx: &mut Context<Workspace>,
     ) -> Option<String> {
         let task = self.next_task.take()?;
         let tab = &self.kennel.tabs[index];
@@ -95,13 +97,17 @@ impl Workspace {
         }
         let (id, label) = (tab.id, tab.spec.label().to_string());
         let program = process::program_path(&launch.program, &launch.env);
-        place_task(
+        let held = place_task(
             &mut self.prompts.queue,
             (id, &label),
             launch,
             program.as_deref(),
             &task,
-        )
+        );
+        if let Some(held) = held {
+            self.toast(held, false, cx);
+        }
+        Some(task)
     }
 
     // alt+t in the new tab dialog.
