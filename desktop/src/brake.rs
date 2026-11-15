@@ -231,12 +231,14 @@ impl Brakes {
             }
             // A tab the loop stop stopped is put to sleep only if it loops
             // again: back at work otherwise, it may well be doing what it
-            // should. Over another brake, that one trips.
-            let looping = hit.is_some_and(|h| h.why == Why::Loop);
+            // should. Over another brake, that one trips. The run it was
+            // stopped in reads as a loop until a read sees the esc that
+            // ended it, so only a new run is looping again.
+            let looping = hit.is_some_and(|h| h.why == Why::Loop && h.run != trip.run);
             if trip.why != Why::Loop || looping {
                 return Some(Stop::Again(trip));
             }
-            hit?;
+            hit.filter(|h| h.run != trip.run)?;
         }
         let hit = self.unless_taken(tab, hit)?;
         let trip = Trip {
@@ -815,6 +817,20 @@ mod tests {
         assert!(!brakes.goes_on(2));
         brakes.release(Why::Loop);
         assert!(brakes.goes_on(2));
+    }
+
+    #[test]
+    fn the_loop_a_tab_was_stopped_in_never_puts_it_to_sleep_once_it_works_again() {
+        let mut brakes = Brakes::default();
+        brakes
+            .check(1, over_loop(Some((3, LOOP_CALLS))), true, 900)
+            .unwrap();
+        // Back at work before a read has seen the esc end that run, so the
+        // loops kennel knows of still hold it.
+        let stale = over_loop(Some((3, LOOP_CALLS)));
+        assert_eq!(brakes.check(1, stale, true, 900), None);
+        assert!(brakes.holds(1, stale, 0, false));
+        assert_eq!(brakes.get(1).map(|t| t.why), Some(Why::Loop));
     }
 
     #[test]
