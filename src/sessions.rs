@@ -477,18 +477,23 @@ fn claude(file: &mut File) -> Option<(String, String, Option<String>)> {
     Some((cwd?, title, entrypoint))
 }
 
-// Whether the start of a record cut short is a prompt you typed: claude
-// writes the fields that say so before the message.
+// Whether the start of a record cut short is a prompt you typed. A flag
+// written as a bare key can't be inside a string, where quotes are escaped,
+// so one anywhere in the start rules it out. A flag claude writes after the
+// message is past the cut, so the start must also hold an image: pasted
+// images are what make a prompt that long, while a meta or summary record
+// is text.
 fn starts_a_prompt(start: &str) -> bool {
-    let fields = start.split("\"message\"").next().unwrap_or_default();
+    let (fields, message) = start.split_once("\"message\"").unwrap_or((start, ""));
     fields.contains("\"type\":\"user\"")
+        && message.contains("\"type\":\"image\"")
         && ![
             "\"isMeta\":true",
             "\"isSidechain\":true",
             "\"isCompactSummary\":true",
         ]
         .iter()
-        .any(|flag| fields.contains(flag))
+        .any(|flag| start.contains(flag))
 }
 
 fn user_prompt(r: ClaudeRecord) -> Option<String> {
@@ -944,11 +949,20 @@ mod tests {
         assert_eq!(found[0].cwd, PathBuf::from("/work/app"));
         assert_eq!(found[0].title, UNTITLED);
 
-        // A long record that isn't your prompt proves no session.
+        // A long record that isn't your prompt proves no session, whether
+        // it says so before the message or, as a long summary of text with
+        // its flag past the cut, not at all.
+        let summary = format!(
+            r#"{{"cwd":"/work/app","type":"user","message":{{"content":"{}"}},"isCompactSummary":true}}"#,
+            "words ".repeat(HEAD_CAP / 5)
+        );
+        let meta = pasted.replace(r#""isSidechain":false"#, r#""isMeta":true"#);
         let other = pasted.replace(r#""type":"user""#, r#""type":"attachment""#);
-        let home = tempfile::tempdir().unwrap();
-        claude_session(home.path(), "s", &[other, lines[1].clone()], 0);
-        assert!(scan(home.path()).is_empty());
+        for first in [other, meta, summary] {
+            let home = tempfile::tempdir().unwrap();
+            claude_session(home.path(), "s", &[first, lines[1].clone()], 0);
+            assert!(scan(home.path()).is_empty());
+        }
     }
 
     #[test]
