@@ -691,12 +691,13 @@ impl Index {
         let Some((_, rel)) = self.scope.place(file) else {
             return Vec::new();
         };
+        let history = self.history(&rel);
         let mut out: Vec<usize> = Vec::new();
         for e in self
             .edits
             .iter()
             .rev()
-            .filter(|e| e.rel == rel && !e.carried)
+            .filter(|e| of_file(&history, e) && !e.carried)
         {
             if !out.contains(&e.session) {
                 out.push(e.session);
@@ -711,10 +712,11 @@ impl Index {
         let Some((_, rel)) = self.scope.place(file) else {
             return Vec::new();
         };
+        let history = self.history(&rel);
         (0..self.edits.len())
             .filter(|&i| {
                 let e = &self.edits[i];
-                e.session == session && e.rel == rel && !e.carried
+                e.session == session && of_file(&history, e) && !e.carried
             })
             .collect()
     }
@@ -803,24 +805,17 @@ impl Index {
     // the transcripts that edited it are read again for them.
     fn focused(&self, rel: &Path) -> (Vec<(usize, Edit)>, Vec<View>) {
         let history = self.history(rel);
-        // What happened at a path the file had before, up to the move that
-        // took it on, and not that move's deletion.
-        let before_move = |r: &Path, at: i64| {
-            history
-                .iter()
-                .any(|(p, until)| p == r && until.is_some_and(|u| at <= u))
-        };
         let mut edits: Vec<(usize, Edit)> = self
             .edits
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.rel == rel || (e.moved_to.is_none() && before_move(&e.rel, e.at)))
+            .filter(|(_, e)| of_file(&history, e))
             .map(|(i, e)| (i, e.clone()))
             .collect();
         let looks: Vec<&Look> = self
             .looks
             .iter()
-            .filter(|l| l.rel == rel || before_move(&l.rel, l.at))
+            .filter(|l| at_path(&history, &l.rel, l.at))
             .collect();
         let mut views = Vec::new();
         let mut wanted: Vec<usize> = edits
@@ -874,8 +869,9 @@ impl Index {
         (edits, views)
     }
 
-    // `rel`, and the paths it had before patches moved it there, each with
-    // when it moved on from there.
+    // `rel` first, and the paths it had before patches moved it there, each
+    // with when it moved on from there. A path it was at twice is here
+    // twice, once for each move away.
     fn history(&self, rel: &Path) -> Vec<(PathBuf, Option<i64>)> {
         const MOVES: usize = 16;
         let mut out = vec![(rel.to_path_buf(), None)];
@@ -884,11 +880,9 @@ impl Index {
             let (to, until) = out[i].clone();
             for e in &self.edits {
                 let moved_here = e.moved_to.as_deref() == Some(to.as_path());
-                if moved_here
-                    && until.is_none_or(|u| e.at <= u)
-                    && !out.iter().any(|(p, _)| *p == e.rel)
-                {
-                    out.push((e.rel.clone(), Some(e.at)));
+                let step = (e.rel.clone(), Some(e.at));
+                if moved_here && until.is_none_or(|u| e.at <= u) && !out.contains(&step) {
+                    out.push(step);
                 }
             }
             i += 1;
@@ -924,6 +918,26 @@ impl Index {
             });
         }
         out
+    }
+}
+
+// Whether what happened at `path` at `at` happened to the file whose
+// history this is (`Index::history`): at its path now, or at a path it had
+// before, up to the move that took it on from there.
+fn at_path(history: &[(PathBuf, Option<i64>)], path: &Path, at: i64) -> bool {
+    path == history[0].0
+        || history
+            .iter()
+            .any(|(p, until)| p == path && until.is_some_and(|u| at <= u))
+}
+
+// Whether `e` is part of that history. The deletion a move makes is only
+// when the file left it: one that moved it along (to b.txt and back, say)
+// would wipe out what it held.
+fn of_file(history: &[(PathBuf, Option<i64>)], e: &Edit) -> bool {
+    match &e.moved_to {
+        Some(to) => e.rel == history[0].0 && !history.iter().any(|(p, _)| p == to),
+        None => at_path(history, &e.rel, e.at),
     }
 }
 
@@ -3797,6 +3811,180 @@ mod tests {
         assert_eq!(
             authors(&index, &file),
             [row(&format!("apply this: {patch}").replace('\n', " "), E)]
+        );
+    }
+
+    // A patch_apply_end event that worked.
+    fn codex_applied_event(f: &mut Fixture, id: &str, changes: Value) -> Value {
+        json!({"timestamp": f.tick(), "type": "event_msg", "payload": {
+            "type": "patch_apply_end", "call_id": id, "success": true, "changes": changes,
+        }})
+    }
+
+    fn text_of(path: &Path) -> String {
+        path.to_string_lossy().into_owned()
+    }
+
+    fn codex_moved(f: &mut Fixture, id: &str, from: &Path, to: &Path, diff: &str) -> Value {
+        codex_applied_event(
+            f,
+            id,
+            json!({text_of(from): {"type": "update", "unified_diff": diff, "move_path": to}}),
+        )
+    }
+
+    #[test]
+    fn the_sessions_that_wrote_a_moved_file_are_found_at_its_new_path() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let (tool, cli) = (app.join("tool.py"), app.join("cli.py"));
+        let first = f.codex("019a-0001");
+        let lines = [
+            codex_meta(&mut f, "019a-0001", &app),
+            codex_user(&mut f, "make the tool"),
+            codex_applied_event(
+                &mut f,
+                "p1",
+                json!({text_of(&tool): {"type": "add", "content": "a\nb\nc\n"}}),
+            ),
+        ];
+        append(&first, &lines);
+        let second = f.codex("019a-0002");
+        let lines = [
+            codex_meta(&mut f, "019a-0002", &app),
+            codex_user(&mut f, "rename it"),
+            codex_moved(&mut f, "p2", &tool, &cli, "@@ -3 +3,2 @@\n c\n+d\n"),
+        ];
+        append(&second, &lines);
+        fs::write(&cli, "a\nb\nc\nd\n").unwrap();
+        let index = f.build(&cli, &Cache::default());
+        assert_eq!(
+            authors(&index, &cli),
+            [
+                row("make the tool", E),
+                row("make the tool", E),
+                row("make the tool", E),
+                row("rename it", E),
+            ]
+        );
+        let touchers = index.touchers(&cli);
+        assert_eq!(touchers.len(), 2);
+        for s in touchers {
+            assert!(!index.edits_by(s, &cli).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_file_moved_away_and_back_keeps_who_wrote_it() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let (a, b) = (app.join("a.txt"), app.join("b.txt"));
+        let r = f.codex("019a-0003");
+        let lines = [
+            codex_meta(&mut f, "019a-0003", &app),
+            codex_user(&mut f, "start"),
+            codex_applied_event(
+                &mut f,
+                "p1",
+                json!({text_of(&a): {"type": "add", "content": "one\n"}}),
+            ),
+            codex_user(&mut f, "to b"),
+            codex_moved(&mut f, "p2", &a, &b, "@@ -1 +1,2 @@\n one\n+two\n"),
+            codex_user(&mut f, "back to a"),
+            codex_moved(
+                &mut f,
+                "p3",
+                &b,
+                &a,
+                "@@ -1,2 +1,3 @@\n one\n two\n+three\n",
+            ),
+        ];
+        append(&r, &lines);
+        fs::write(&a, "one\ntwo\nthree\n").unwrap();
+        let index = f.build(&a, &Cache::default());
+        assert_eq!(
+            authors(&index, &a),
+            [row("start", E), row("to b", E), row("back to a", E)]
+        );
+        // Changed there, then moved on again: what it got both times it
+        // was at a.txt counts.
+        let lines = [
+            codex_user(&mut f, "add four"),
+            codex_applied_event(
+                &mut f,
+                "p4",
+                json!({text_of(&a): {"type": "update", "unified_diff": "@@ -3 +3,2 @@\n three\n+four\n", "move_path": null}}),
+            ),
+            codex_user(&mut f, "to b again"),
+            codex_moved(&mut f, "p5", &a, &b, "@@ -4 +4,2 @@\n four\n+five\n"),
+        ];
+        append(&r, &lines);
+        fs::remove_file(&a).unwrap();
+        fs::write(&b, "one\ntwo\nthree\nfour\nfive\n").unwrap();
+        let index = f.build(&b, &Cache::default());
+        assert_eq!(
+            authors(&index, &b),
+            [
+                row("start", E),
+                row("to b", E),
+                row("back to a", E),
+                row("add four", E),
+                row("to b again", E),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_an_agent_read_before_a_move_is_a_copy_of_the_moved_file() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let (lib, main) = (app.join("lib.rs"), app.join("main.rs"));
+        let shown = "1\tfn a() {\n2\t    one();\n3\t}\n";
+        let s = f.claude(&app, "baba-0002");
+        let lines = [
+            prompt(&mut f, &app, "make a call two"),
+            call(&mut f, &app, "r1", "Read", json!({"file_path": lib})),
+            json!({
+                "type": "user",
+                "timestamp": f.tick(),
+                "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "r1", "content": shown},
+                ]},
+            }),
+            // No patch: only the copy it read places it.
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Edit",
+                json!({"file_path": lib, "old_string": "one();", "new_string": "two();"}),
+            ),
+            json!({
+                "type": "user",
+                "timestamp": f.tick(),
+                "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "content": "updated"},
+                ]},
+            }),
+        ];
+        append(&s, &lines);
+        let r = f.codex("019a-0004");
+        let lines = [
+            codex_meta(&mut f, "019a-0004", &app),
+            codex_user(&mut f, "move it"),
+            codex_moved(&mut f, "p1", &lib, &main, "@@ -3 +3,2 @@\n }\n+// main\n"),
+        ];
+        append(&r, &lines);
+        fs::write(&main, "fn a() {\n    two();\n}\n// main\n").unwrap();
+        let index = f.build(&main, &Cache::default());
+        assert_eq!(
+            authors(&index, &main),
+            [
+                row("-", U),
+                row("make a call two", E),
+                row("-", U),
+                row("move it", E),
+            ]
         );
     }
 
