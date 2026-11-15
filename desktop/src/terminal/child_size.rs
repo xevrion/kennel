@@ -386,7 +386,9 @@ while :; do sleep 1 & wait $!; done
     }
 
     // The same drag sent straight to the terminal, a frame apart, as kennel
-    // did before: the counter above would have caught a storm.
+    // did before: the counter above would have caught a storm. Signals that
+    // land together on a busy machine merge, so this asks only for more
+    // than the drag above may give.
     #[test]
     fn telling_the_program_every_frame_is_a_storm_the_counter_sees() {
         let counter = Counter::start(grid(80, 24));
@@ -395,22 +397,27 @@ while :; do sleep 1 & wait $!; done
             thread::sleep(Duration::from_millis(16));
         }
         let heard = counter.heard().len();
-        assert!(heard >= 20, "heard only {heard}");
+        assert!(heard > 13, "heard only {heard}");
     }
 
-    // A tab out of sight hears nothing while the window changes size, and
-    // one size, the one it is drawn at, when it comes into view.
+    // A tab switched away from mid-drag and back before the gap is over:
+    // its program hears the size it is drawn at right away, where a drag
+    // frame that soon would have to wait. Whether a hidden tab stays quiet
+    // while the window changes size is up to kennel's glue (ui/tabs.rs,
+    // ui/pane.rs), which this doesn't reach.
     #[test]
-    fn a_hidden_program_hears_once_when_its_tab_is_shown() {
+    fn a_tab_shown_again_inside_the_gap_tells_its_program_at_once() {
         let start = grid(80, 24);
         let counter = Counter::start(start);
         let mut child = ChildSize::new(start);
-        child.changed(&counter.pty, start, Instant::now());
+        let now = Instant::now();
+        child.changed(&counter.pty, start, now);
+        child.changed(&counter.pty, grid(100, 24), now);
+        // Lets that signal land on its own; ChildSize's clock stays at `now`.
+        assert_eq!(counter.heard(), vec!["24 100"]);
         child.shown();
-        assert_eq!(
-            child.changed(&counter.pty, grid(120, 30), Instant::now()),
-            None
-        );
-        assert_eq!(counter.heard(), vec!["30 120".to_string()]);
+        let soon = now + Duration::from_millis(10);
+        assert_eq!(child.changed(&counter.pty, grid(120, 30), soon), None);
+        assert_eq!(counter.heard(), vec!["24 100", "30 120"]);
     }
 }

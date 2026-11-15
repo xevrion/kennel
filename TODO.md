@@ -329,8 +329,10 @@ checked 2026-10-20)
       scrollback, then switch tabs and check each fits and redraws once.
       Nothing tests how kennel's own glue drives the wait (`set_size`,
       `wait_for_child` and `came_into_view` in `terminal/mod.rs`, the
-      `in_pane` check in `ui/pane.rs`), only the timing in
-      `terminal/child_size.rs`. Not tried on Windows, where ConPTY redraws
+      `in_pane` check in `ui/pane.rs`, the `GridChanged` arm in
+      `ui/tabs.rs` that leaves hidden tabs alone), only the timing in
+      `terminal/child_size.rs`, so that hidden tabs hear nothing during a
+      drag is untested. Not tried on Windows, where ConPTY redraws
       at the size it was told while kennel's grid may already be another.
 - [ ] Leftovers from the revamp review: gruvbox light's accent reads weak.
       (Done: the key sheet has a scrollbar; the picker footer's count was
