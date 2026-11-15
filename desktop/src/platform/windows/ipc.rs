@@ -46,7 +46,7 @@ use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
     PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
-    PIPE_WAIT, WaitNamedPipeW,
+    PIPE_WAIT, PeekNamedPipe, WaitNamedPipeW,
 };
 use windows_sys::Win32::System::Threading::{
     CreateEventW, GetCurrentProcess, INFINITE, OpenProcessToken, WaitForSingleObject,
@@ -725,6 +725,27 @@ pub fn connect(address: &Path) -> Option<Stream> {
         unsafe { WaitNamedPipeW(name.as_ptr(), BUSY_WAIT_MS) };
     }
     None
+}
+
+// A pipe can't be closed one way, so a caller is either connected or gone;
+// peeking at nothing fails with ERROR_BROKEN_PIPE once it has gone, and
+// neither reads nor waits.
+pub fn still_there(stream: &Stream) -> bool {
+    if stream.shut.load(Ordering::SeqCst) {
+        return false;
+    }
+    // SAFETY: a zero-byte peek on this stream's own handle, with no buffers.
+    let peeked = unsafe {
+        PeekNamedPipe(
+            stream.pipe.0,
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )
+    };
+    peeked != 0
 }
 
 // Windows lets only the program you are using bring a window to the front,

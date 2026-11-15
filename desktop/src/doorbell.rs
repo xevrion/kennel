@@ -421,9 +421,13 @@ fn send_events(mut stream: Stream, board: &Board) {
         // The end of what they send is also where a caller that only closed
         // its sending side (`nc -N`) stops, still reading. An empty line
         // tells the two apart: it reaches only a caller who is still there.
+        // One that is can still go later, which nothing wakes this thread
+        // for, so the board asks the stream when it needs the place.
         let _held = probing.lock();
         if (&*watched).write_all(b"\n").is_err() {
             board.forget(id);
+        } else {
+            board.done_sending(id, move || ipc::still_there(&watched));
         }
     });
     thread::spawn(move || {
@@ -1059,6 +1063,40 @@ mod tests {
         let next = next.and_then(Result::ok).unwrap_or_default();
         assert!(next.contains("\"changed\""), "heard {next:?}");
         assert_eq!(bell.board.listeners(), 1);
+    }
+
+    // Done sending and then gone, all of them, with no change to show it:
+    // their places are free for the next caller all the same.
+    #[test]
+    fn callers_done_sending_that_went_leave_room_with_nothing_changing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        bell.board.publish(Vec::new(), 0);
+        let gone: Vec<_> = (0..api::MOST_LISTENERS)
+            .map(|_| {
+                let mut caller = ipc::connect(&socket(tmp.path())).unwrap();
+                caller.write_all(EVENTS).unwrap();
+                caller.shutdown(Shutdown::Write).unwrap();
+                let _ = caller.set_read_timeout(Some(WAIT));
+                let mut caller = BufReader::new(caller);
+                let mut line = String::new();
+                for _ in 0..2 {
+                    caller.read_line(&mut line).unwrap();
+                }
+                // The empty line kennel tells such a caller apart with,
+                // which comes at once. Windows can't close one way, so
+                // nothing comes there.
+                let _ = caller.get_ref().set_read_timeout(Some(WAIT / 20));
+                let _ = caller.read_line(&mut line);
+                caller
+            })
+            .collect();
+        assert!(matches!(events(tmp.path()), Err(Answer::Refused(_))));
+        drop(gone);
+        assert!(
+            until(|| events(tmp.path()).is_ok()),
+            "a new caller is turned away"
+        );
     }
 
     #[test]

@@ -20,6 +20,21 @@ pub fn same_user(stream: &Stream) -> bool {
     asked == 0 && uid == unsafe { libc::getuid() }
 }
 
+// A send of nothing fails once the other end has closed, and changes nothing
+// for one still there. Rust ignores SIGPIPE, so a failure is only an error.
+pub fn still_there(stream: &Stream) -> bool {
+    // SAFETY: sends zero bytes from an empty, valid buffer.
+    let sent = unsafe {
+        libc::send(
+            stream.as_raw_fd(),
+            [0u8; 0].as_ptr().cast(),
+            0,
+            libc::MSG_DONTWAIT,
+        )
+    };
+    sent == 0
+}
+
 pub fn address(dir: &Path) -> PathBuf {
     let tmp = user_temp_dir().or_else(|| env::var_os("TMPDIR").map(PathBuf::from));
     // SAFETY: getuid only reads the process's own user id.

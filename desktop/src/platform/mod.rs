@@ -87,6 +87,9 @@ compile_error!(
 //   as. kennel hears nobody else, before reading a word: a request can
 //   quit every tab, open tabs, say what a tab's usage is, and
 //   `kennel-desktop tabs` tells what your tabs are doing (api.rs).
+// - `still_there(stream)`: whether the other end is still connected, asked
+//   at once without sending or reading anything, for an `events` caller
+//   that has closed its sending side (doorbell.rs, send_events).
 // - `path_bytes` and `path_from_bytes`: how a folder's path crosses the wire.
 // - Ringing hands the running kennel the right to bring its window to the
 //   front, where the system asks for that (Windows).

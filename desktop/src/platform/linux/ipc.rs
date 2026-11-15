@@ -26,3 +26,19 @@ pub fn same_user(stream: &Stream) -> bool {
     // SAFETY: getuid only reads the process's own user id.
     asked == 0 && cred.uid == unsafe { libc::getuid() }
 }
+
+// A send of nothing fails with EPIPE once the other end has closed (the
+// kernel checks the shutdown before it counts bytes), and changes nothing
+// for one still there.
+pub fn still_there(stream: &Stream) -> bool {
+    // SAFETY: sends zero bytes from an empty, valid buffer.
+    let sent = unsafe {
+        libc::send(
+            stream.as_raw_fd(),
+            [0u8; 0].as_ptr().cast(),
+            0,
+            libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
+        )
+    };
+    sent == 0
+}

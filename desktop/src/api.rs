@@ -171,9 +171,17 @@ pub struct Board(Arc<Mutex<Shown>>);
 struct Shown {
     // None until the window side first says.
     tabs: Option<Vec<Tab>>,
-    // By the number `listen` gave each, for `forget`.
-    listeners: Vec<(u64, SyncSender<Arc<str>>)>,
+    listeners: Vec<Listener>,
     next: u64,
+}
+
+struct Listener {
+    // The number `listen` gave it, for `forget` and `done_sending`.
+    id: u64,
+    send: SyncSender<Arc<str>>,
+    // Set once the caller has sent all it will: whether it is still there
+    // to hear, asked without sending it anything.
+    still_there: Option<Box<dyn Fn() -> bool + Send>>,
 }
 
 // One `events` caller's place on the Board: the tabs as they were, as the
@@ -201,10 +209,10 @@ impl Board {
             None => Vec::new(),
         };
         shown.tabs = Some(tabs);
-        shown.listeners.retain(|(_, listener)| {
+        shown.listeners.retain(|listener| {
             lines
                 .iter()
-                .all(|line| match listener.try_send(line.clone()) {
+                .all(|line| match listener.send.try_send(line.clone()) {
                     Ok(()) => true,
                     Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => false,
                 })
@@ -222,17 +230,28 @@ impl Board {
 
     // The tabs as they are, as the first line, and every change after it,
     // with nothing missed between the two. None before the window side has
-    // said anything, or with too many listening already.
+    // said anything, or with too many listening already. A caller done
+    // sending that has since gone would keep its place until the next
+    // change, so when every place is taken those are asked first.
     pub fn listen(&self, at: i64) -> Option<Listening> {
         let mut shown = self.lock();
         let tabs = shown.tabs.clone()?;
+        if shown.listeners.len() >= MOST_LISTENERS {
+            shown
+                .listeners
+                .retain(|listener| listener.still_there.as_ref().is_none_or(|there| there()));
+        }
         if shown.listeners.len() >= MOST_LISTENERS {
             return None;
         }
         let (send, heard) = sync_channel(BACKLOG);
         let id = shown.next;
         shown.next += 1;
-        shown.listeners.push((id, send));
+        shown.listeners.push(Listener {
+            id,
+            send,
+            still_there: None,
+        });
         Some(Listening {
             id,
             first: line(&Event::Tabs { at, tabs }),
@@ -243,7 +262,17 @@ impl Board {
     // Lets a caller that went go before any change would show it, which
     // also ends what `heard` gave it.
     pub fn forget(&self, id: u64) {
-        self.lock().listeners.retain(|(each, _)| *each != id);
+        self.lock().listeners.retain(|listener| listener.id != id);
+    }
+
+    // The caller `id` will send nothing more but may still be reading, as
+    // after `nc -N`. Nothing then tells kennel when it goes, so `still_there`
+    // is asked when its place is wanted (listen). It must answer at once:
+    // the board waits on it.
+    pub fn done_sending(&self, id: u64, still_there: impl Fn() -> bool + Send + 'static) {
+        if let Some(listener) = self.lock().listeners.iter_mut().find(|l| l.id == id) {
+            listener.still_there = Some(Box::new(still_there));
+        }
     }
 }
 
