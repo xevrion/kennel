@@ -1473,6 +1473,20 @@ mod tests {
         assert_eq!(live.keys, default_keys(System::Linux));
     }
 
+    // A Windows editor may put a byte order mark first.
+    #[test]
+    fn a_keys_json_with_a_byte_order_mark_reads_as_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join(keymap_file::FILE);
+        let text = r#"{"keys": {"new-tab": "ctrl+shift+y"}}"#;
+        fs::write(&file, format!("\u{feff}{text}")).unwrap();
+        let mut live = Live::new(System::Linux);
+        live.file = Some(file);
+        assert_eq!(live.read(), Vec::new());
+        assert_eq!(live.keys, keymap_file::read(text, System::Linux).0);
+        assert_ne!(live.keys, default_keys(System::Linux));
+    }
+
     #[test]
     fn every_table_names_only_entries_and_parses() {
         for table in [LINUX, WINDOWS, MAC] {

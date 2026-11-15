@@ -142,10 +142,7 @@ pub fn load(dir: &Path) -> (State, Option<Trouble>) {
 // file where it is, since it may read fine next time.
 pub fn read(path: &Path) -> Result<Option<String>, Trouble> {
     match fs::read_to_string(path) {
-        Ok(text) => Ok(Some(match text.strip_prefix('\u{feff}') {
-            Some(rest) => rest.to_string(),
-            None => text,
-        })),
+        Ok(text) => Ok(Some(without_bom(&text).to_string())),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(err) if err.kind() == io::ErrorKind::InvalidData => {
             Err(quarantine(path, &err.to_string()))
@@ -161,6 +158,12 @@ pub fn read(path: &Path) -> Result<Option<String>, Trouble> {
     }
 }
 
+// Every reader of kennel's files goes through this, so a file a Windows
+// editor saved reads the same wherever it is read (see read and peek).
+pub fn without_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
 fn name_of(path: &Path) -> String {
     path.file_name().map_or_else(
         || path.display().to_string(),
@@ -174,7 +177,7 @@ fn name_of(path: &Path) -> String {
 pub fn peek(dir: &Path) -> State {
     fs::read_to_string(dir.join(FILE))
         .ok()
-        .and_then(|text| parse(&text).ok())
+        .and_then(|text| parse(without_bom(&text)).ok())
         .unwrap_or_default()
 }
 
@@ -547,6 +550,8 @@ mod tests {
         save(tmp.path(), &sample()).unwrap();
         let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
         fs::write(tmp.path().join(FILE), format!("\u{feff}{text}")).unwrap();
+        // `kennel-desktop why` sees the same tabs the app loads.
+        assert_eq!(peek(tmp.path()), sample());
         assert_eq!(load(tmp.path()), (sample(), None));
     }
 

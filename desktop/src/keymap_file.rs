@@ -95,6 +95,7 @@ impl<'de> Deserialize<'de> for Entries {
 // A file that is there but empty says so: a crash while it was being saved
 // can leave it that way, and every key you set would be gone unsaid.
 pub fn read(text: &str, system: System) -> (Vec<Vec<Key>>, Vec<Problem>) {
+    let text = kennel::state::without_bom(text);
     if text.trim().is_empty() {
         let empty = Problem::warning("It is empty, so kennel uses its own keys".to_string());
         return (default_keys(system), vec![empty]);
@@ -146,6 +147,7 @@ pub fn write(
     after: &[Vec<Key>],
     system: System,
 ) -> Result<String, String> {
+    let old = kennel::state::without_bom(old);
     let file: Option<File> = if old.trim().is_empty() {
         None
     } else {
@@ -946,6 +948,23 @@ mod tests {
         let text = write(&text, &after, &fixed, linux).unwrap();
         assert!(text.contains("\"sleep-tab\": \"ctrl+shift+z\""), "{text}");
         assert_eq!(read(&text, linux).0, fixed, "{text}");
+    }
+
+    #[test]
+    fn a_byte_order_mark_from_a_windows_editor_costs_nothing() {
+        let linux = System::Linux;
+        let old = "\u{feff}{\"keys\": {\"new-tab\": \"ctrl+shift+y\"}}";
+        let (before, problems) = read(old, linux);
+        assert_eq!(problems, Vec::new());
+        assert_eq!(
+            before,
+            with(&default_keys(linux), "new-tab", &["ctrl+shift+y"])
+        );
+        let after = with(&before, "sleep-tab", &["ctrl+shift+u"]);
+        let text = write(old, &before, &after, linux).unwrap();
+        assert!(!text.starts_with('\u{feff}'), "{text}");
+        assert!(text.contains("\"new-tab\": \"ctrl+shift+y\""), "{text}");
+        assert_eq!(read(&text, linux).0, after, "{text}");
     }
 
     #[test]
