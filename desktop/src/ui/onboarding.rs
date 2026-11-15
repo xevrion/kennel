@@ -2415,6 +2415,7 @@ mod tests {
             pinned: false,
             screen: None,
             brake,
+            forked_from: None,
         }
     }
 
