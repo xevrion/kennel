@@ -200,3 +200,5 @@ The first release. Everything below is new.
   claude on the same conversation.
 - `kennel-desktop why --open` asks first, as `alt+g` does, before opening a session another
   terminal is probably still writing.
+- `kennel-desktop why --open` on text several sessions wrote opens none of them, and lists the
+  sessions that edited the file, instead of waking the newest as if it were sure.

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kennel::edits::{Cache, Index, Span};
+use kennel::edits::{Cache, Confidence, Index, Span};
 use kennel::launch;
 use kennel::text::{self, mask_secrets};
 use kennel::{folders, paths, platform, state};
@@ -47,7 +47,8 @@ what you had asked it, how sure kennel is, and the session's id. Lines no
 session kennel can see explains are a person's, or another tool's.
 
 --open   open the session that wrote the first of those lines in a tab of
-         the running kennel (or the tab that has it), or start kennel with it
+         the running kennel (or the tab that has it), or start kennel with it;
+         none when several sessions wrote that text
 --json   the same as JSON, for editors";
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> {
@@ -154,6 +155,22 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
     }
     match wanted(&index, &spans) {
         Some(resume) => Outcome::Open(resume),
+        None if spans.iter().any(|s| s.edit.is_some()) => {
+            eprintln!(
+                "several sessions wrote that text, so kennel won't guess which to open. These edited {}, newest first:",
+                paths::tilde(&file, &home)
+            );
+            for &seen in &index.touchers(&file) {
+                let session = &index.sessions()[seen].session;
+                let title = text::fit(&mask_secrets(&session.title), PROMPT);
+                eprintln!(
+                    "  {:<6} {}  \"{title}\"",
+                    session.provider.label(),
+                    session.id
+                );
+            }
+            Outcome::Done(ExitCode::FAILURE)
+        }
         None => {
             eprintln!("no session kennel can see wrote those lines, so there is none to open");
             Outcome::Done(ExitCode::FAILURE)
@@ -224,11 +241,7 @@ fn as_json(index: &Index, file: &Path, lines: Option<Lines>, spans: &[Span]) -> 
 // The session to open: the one that wrote the first line asked about, or
 // else the latest one to write any of them.
 fn wanted(index: &Index, spans: &[Span]) -> Option<Resume> {
-    let edit = spans
-        .first()
-        .and_then(|s| s.edit)
-        .or_else(|| spans.iter().filter_map(|s| s.edit).max())?;
-    let session = &index.sessions()[index.edits()[edit].session].session;
+    let session = &index.sessions()[index.edits()[pick(spans)?].session].session;
     Some(Resume {
         provider: session.provider,
         id: session.id.clone(),
@@ -236,6 +249,17 @@ fn wanted(index: &Index, spans: &[Span]) -> Option<Resume> {
         config: session.config.clone(),
         dir: session.cwd.clone(),
     })
+}
+
+// The edit that `wanted` opens the session of. Never the one kennel shows
+// for text several sessions wrote (unknown): that is only the newest of
+// them, a guess, as "Who wrote this?" says too (ui/who_wrote.rs).
+fn pick(spans: &[Span]) -> Option<usize> {
+    let sure = |s: &&Span| s.confidence != Confidence::Unknown;
+    match spans.first() {
+        Some(first) if first.edit.is_some() => Some(first).filter(sure)?.edit,
+        _ => spans.iter().filter(sure).filter_map(|s| s.edit).max(),
+    }
 }
 
 fn range(span: &Span) -> String {
@@ -290,6 +314,32 @@ mod tests {
         assert!(ask("--vim a").is_err());
         assert!(ask("").is_err());
         assert!(ask("-h").unwrap().is_none());
+    }
+
+    #[test]
+    fn open_never_wakes_a_session_that_is_only_a_guess() {
+        let span = |edit, confidence| Span {
+            start: 1,
+            end: 1,
+            edit,
+            confidence,
+        };
+        let (exact, likely, unknown) = (Confidence::Exact, Confidence::Likely, Confidence::Unknown);
+        assert_eq!(
+            pick(&[span(Some(3), exact), span(Some(7), likely)]),
+            Some(3)
+        );
+        // The first line asked about is one of several sessions' text.
+        assert_eq!(pick(&[span(Some(7), unknown), span(Some(3), exact)]), None);
+        // Nobody's, so the latest sure one among the rest.
+        let rest = [
+            span(None, unknown),
+            span(Some(9), unknown),
+            span(Some(4), likely),
+        ];
+        assert_eq!(pick(&rest), Some(4));
+        assert_eq!(pick(&[span(None, unknown), span(Some(9), unknown)]), None);
+        assert_eq!(pick(&[]), None);
     }
 
     #[test]
