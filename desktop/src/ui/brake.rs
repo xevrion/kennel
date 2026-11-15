@@ -935,6 +935,11 @@ impl Workspace {
         (five >= WORTH_SHOWING).then(|| (format!("~{}%", five.round()), false))
     }
 
+    // Whether a brake stopped the tab, as its row says "Braked".
+    pub(super) fn stopped_by_brake(&self, id: u64, now: i64) -> bool {
+        self.shown_trip(id, now).is_some_and(|t| !t.let_go)
+    }
+
     // A tab's shares and its trip as they are shown: none from a window
     // that has started over, though nothing has read the tab since.
     pub(super) fn shown_shares(&self, id: u64, now: i64) -> Option<Shares> {

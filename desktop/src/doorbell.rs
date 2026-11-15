@@ -9,8 +9,9 @@ use kennel::launch::{self, Roots};
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
 
+use crate::api::{self, Board};
 use crate::platform::ipc::{self, Stream};
-use crate::usage::Report;
+use crate::usage::{self, Report};
 
 // Launching kennel again while it runs brings its window up, and
 // `kennel-desktop open DIR` adds a tab to it. The lock on tabs.json decides
@@ -34,7 +35,22 @@ use crate::usage::Report;
 // question. Only the window side knows whether tabs run, so it answers that
 // one itself: `ok quitting`, or `ok asking N` while it asks about N running
 // tabs in its window.
+//
+// `kennel-desktop tabs` and `waiting` send `tabs`, answered at once from
+// the Board (api.rs) with `ok<TAB>JSON`, every tab on one line.
+// `kennel-desktop events` sends `events`, answered `ok`, then one line of
+// JSON per change until either side goes. Neither reaches the window side.
+//
+// Whoever rings, kennel first checks they are its own user
+// (ipc::same_user), and answers anyone else `no` and nothing more.
 const FOCUS: &[u8] = b"focus";
+const TABS: &[u8] = b"tabs\n";
+const EVENTS: &[u8] = b"events\n";
+const NOT_YOURS: &str = "kennel answers only its own user";
+// Every tab's line, however many tabs and however long their names.
+const LONGEST_TABS: u64 = 16 << 20;
+// An events caller too slow to take a line for this long is let go.
+const EVENT_WAIT: Duration = Duration::from_secs(5);
 const OPEN: &[u8] = b"open";
 const SESSION: &[u8] = b"session";
 const USAGE: &[u8] = b"usage";
@@ -46,7 +62,10 @@ const ASKING: &[u8] = b"ok asking ";
 // must not be what makes it slow.
 const REPORT_WAIT: Duration = Duration::from_millis(500);
 const ANSWER: &[u8] = b"ok\n";
+const ANSWER_TABS: &[u8] = b"ok\t";
 const REFUSED: &[u8] = b"no ";
+// Before the window side has first said what its tabs are.
+const STARTING: &str = "kennel is still starting";
 // Why a request this kennel cannot parse is refused. Every kennel-desktop
 // since the doorbell says it, so a caller can tell an older one apart.
 pub const UNKNOWN: &str = "kennel does not know that request";
@@ -232,6 +251,9 @@ pub enum Answer {
 pub struct Doorbell {
     address: PathBuf,
     pub rings: Receiver<Ring>,
+    // What `kennel-desktop tabs` and `events` are answered from, kept
+    // current by the window side (ui/api_model.rs).
+    pub board: Board,
 }
 
 impl Drop for Doorbell {
@@ -247,6 +269,8 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
     let address = ipc::address(dir);
     let listener = ipc::listen(&address)?;
     let (ring, rings) = async_channel::unbounded();
+    let board = Board::default();
+    let shown = board.clone();
     thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else {
@@ -256,9 +280,18 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
                 let _ = stream.write_all(&[REFUSED, NOT_YOURS.as_bytes(), b"\n"].concat());
                 continue;
             }
+            let line = read_line(&stream);
+            if line == TABS {
+                answer_tabs(stream, &shown);
+                continue;
+            }
+            if line == EVENTS {
+                send_events(stream, &shown);
+                continue;
+            }
             // Checked here too: anything this user runs can write to the
             // socket, and only this side knows the answer in time to say it.
-            let heard = parse(&read_line(&stream))
+            let heard = parse(&line)
                 .and_then(|r| r.ok_or_else(|| UNKNOWN.into()))
                 .and_then(|r| match &r {
                     Ring::Open(open) => open.check().map(|_| r),
@@ -288,7 +321,90 @@ pub fn listen(dir: &Path) -> Option<Doorbell> {
             }
         }
     });
-    Some(Doorbell { address, rings })
+    Some(Doorbell {
+        address,
+        rings,
+        board,
+    })
+}
+
+// Every tab, on one line. Said from here, so a window side busy drawing
+// never holds up a script.
+fn answer_tabs(mut stream: Stream, board: &Board) {
+    let line = match board.tabs() {
+        Some(tabs) => [
+            ANSWER_TABS,
+            &serde_json::to_vec(&tabs).unwrap_or_default(),
+            b"\n",
+        ]
+        .concat(),
+        None => [REFUSED, STARTING.as_bytes(), b"\n"].concat(),
+    };
+    let _ = stream.set_write_timeout(Some(WAIT));
+    let _ = stream.write_all(&line);
+}
+
+// Each change as it comes, on a thread of its own that waits on the next
+// one, so nothing runs while nothing changes. It ends when the caller goes,
+// noticed at the next line it can't take.
+fn send_events(mut stream: Stream, board: &Board) {
+    let Some((first, heard)) = board.listen(usage::now()) else {
+        let why = match board.tabs() {
+            Some(_) => "too many are listening already",
+            None => STARTING,
+        };
+        let _ = stream.write_all(&[REFUSED, why.as_bytes(), b"\n"].concat());
+        return;
+    };
+    thread::spawn(move || {
+        let _ = stream.set_write_timeout(Some(EVENT_WAIT));
+        if stream.write_all(ANSWER).is_err() || stream.write_all(first.as_bytes()).is_err() {
+            return;
+        }
+        for line in heard {
+            if stream.write_all(line.as_bytes()).is_err() {
+                return;
+            }
+        }
+    });
+}
+
+// The running kennel's tabs, from `tabs`. Err says why there are none:
+// nobody listening, a kennel that refused, or one that said nothing.
+pub fn tabs(dir: &Path) -> Result<Vec<api::Tab>, Answer> {
+    let mut stream = ipc::connect(&ipc::address(dir)).ok_or(Answer::Nobody)?;
+    let _ = stream.set_write_timeout(Some(WAIT));
+    stream.write_all(TABS).map_err(|_| Answer::Silent)?;
+    let line = read_line_up_to(&stream, WAIT, LONGEST_TABS);
+    if let Some(json) = line.strip_prefix(ANSWER_TABS) {
+        return serde_json::from_slice(json).map_err(|_| Answer::Silent);
+    }
+    Err(refusal(&line))
+}
+
+// The lines `events` comes in, once kennel has said yes. One reader reads
+// the yes and what follows, since the first event can arrive with it.
+pub fn events(dir: &Path) -> Result<BufReader<Stream>, Answer> {
+    let mut stream = ipc::connect(&ipc::address(dir)).ok_or(Answer::Nobody)?;
+    let _ = stream.set_write_timeout(Some(WAIT));
+    stream.write_all(EVENTS).map_err(|_| Answer::Silent)?;
+    let _ = stream.set_read_timeout(Some(WAIT));
+    let mut reader = BufReader::new(stream);
+    let mut line = Vec::new();
+    let _ = (&mut reader).take(LONGEST).read_until(b'\n', &mut line);
+    if line != ANSWER {
+        return Err(refusal(&line));
+    }
+    // From here it waits for changes, however long they take.
+    let _ = reader.get_ref().set_read_timeout(None);
+    Ok(reader)
+}
+
+fn refusal(line: &[u8]) -> Answer {
+    match line.strip_prefix(REFUSED) {
+        Some(why) => Answer::Refused(String::from_utf8_lossy(why).trim_end().to_string()),
+        None => Answer::Silent,
+    }
 }
 
 // Where the running kennel listens, for the tabs it starts.
@@ -332,10 +448,7 @@ pub fn ring(dir: &Path, what: &Ring) -> Answer {
     if let Some(tabs) = asking {
         return Answer::Quit(Quitting::AsksFirst(tabs));
     }
-    match line.strip_prefix(REFUSED) {
-        Some(why) => Answer::Refused(String::from_utf8_lossy(why).trim_end().to_string()),
-        None => Answer::Silent,
-    }
+    refusal(&line)
 }
 
 fn encode(what: &Ring) -> Vec<u8> {
@@ -478,9 +591,13 @@ fn read_line(stream: &Stream) -> Vec<u8> {
 
 // One line, or nothing if the other side is silent for `wait`.
 fn read_line_within(stream: &Stream, wait: Duration) -> Vec<u8> {
+    read_line_up_to(stream, wait, LONGEST)
+}
+
+fn read_line_up_to(stream: &Stream, wait: Duration, longest: u64) -> Vec<u8> {
     let _ = stream.set_read_timeout(Some(wait));
     let mut line = Vec::new();
-    let _ = BufReader::new(stream.take(LONGEST)).read_until(b'\n', &mut line);
+    let _ = BufReader::new(stream.take(longest)).read_until(b'\n', &mut line);
     line
 }
 
@@ -713,6 +830,93 @@ mod tests {
         assert_eq!(parse(b"quitx\n"), Ok(None));
         let sent = Ring::Quit(Quit::new(true));
         assert_eq!(parse(&encode(&sent)), Ok(Some(sent)));
+    }
+
+    fn shown(id: u64, name: &str, state: api::State) -> api::Tab {
+        api::Tab {
+            id: Some(id),
+            name: name.into(),
+            dir: format!("/home/me/{name}"),
+            folder: None,
+            agent: "claude".into(),
+            session: None,
+            state,
+            since: Some(10),
+            asks: None,
+            unseen: false,
+            share: None,
+            brake: None,
+            braked: false,
+            active: false,
+            pinned: false,
+        }
+    }
+
+    #[test]
+    fn a_script_reads_the_tabs_without_reaching_the_window_side() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(tabs(tmp.path()), Err(Answer::Nobody));
+        let bell = listen(tmp.path()).unwrap();
+        assert_eq!(
+            tabs(tmp.path()),
+            Err(Answer::Refused(STARTING.into())),
+            "nothing to say before the window side has looked"
+        );
+        // Long enough to need more than the usual line.
+        let long = "x".repeat(LONGEST as usize);
+        let all = vec![
+            shown(1, "api", api::State::Waiting),
+            shown(2, &long, api::State::Asleep),
+        ];
+        bell.board.publish(all.clone(), 0);
+        assert_eq!(tabs(tmp.path()), Ok(all));
+        assert!(bell.rings.try_recv().is_err());
+    }
+
+    #[test]
+    fn events_come_as_lines_until_the_caller_goes() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(matches!(events(tmp.path()), Err(Answer::Nobody)));
+        let bell = listen(tmp.path()).unwrap();
+        assert!(matches!(events(tmp.path()), Err(Answer::Refused(_))));
+        bell.board
+            .publish(vec![shown(1, "api", api::State::Working)], 0);
+        let mut lines = events(tmp.path()).unwrap().lines();
+        let first: api::Event = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        assert!(matches!(first, api::Event::Tabs { ref tabs, .. } if tabs.len() == 1));
+        bell.board
+            .publish(vec![shown(1, "api", api::State::Waiting)], 5);
+        let next: api::Event = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        assert!(matches!(
+            next,
+            api::Event::Changed {
+                at: 5,
+                was: api::State::Working,
+                ref tab
+            } if tab.state == api::State::Waiting
+        ));
+        bell.board.publish(Vec::new(), 6);
+        let closed: api::Event = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        assert!(matches!(closed, api::Event::Closed { at: 6, .. }));
+        // A caller that went is let go at the next change.
+        drop(lines);
+        let mut at = 7;
+        while bell.board.listeners() > 0 {
+            assert!(at < 1_000, "the caller that went is still kept");
+            let state = [api::State::Awake, api::State::Working][at as usize % 2];
+            bell.board.publish(vec![shown(1, "api", state)], at);
+            thread::sleep(Duration::from_millis(5));
+            at += 1;
+        }
+    }
+
+    #[test]
+    fn kennel_answers_its_own_user() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _bell = listen(tmp.path()).unwrap();
+        let stream = ipc::connect(&socket(tmp.path())).unwrap();
+        // Another user can't be had in a test; this one is ours.
+        assert!(ipc::same_user(&stream));
     }
 
     #[test]

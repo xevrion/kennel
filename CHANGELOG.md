@@ -145,6 +145,10 @@ The first release. Everything below is new.
   what you had asked, or "unknown" when kennel isn't sure, and open that session in kennel
   from the code lens above it. It is tested by scripted sessions over pipes on a Mac, not yet
   in an editor; desktop/README.md has setups for a few editors to try.
+- `kennel-desktop tabs`, `waiting` and `events`, for scripts, status bars and shell prompts:
+  every tab with its agent, state, folder and share of your 5-hour window, the tabs waiting
+  on you with what they ask, and a line each time a tab changes, all with `--json`. They only
+  read, and kennel answers them only for your own user, on its local socket.
 - "Who wrote this?" (`alt+shift+y`, a right click on a file path in a tab, or a file in the
   library): find a file in the project, and see its lines grouped by the session that wrote
   them, with when, how sure kennel is and what you had asked. Pick one and its session opens

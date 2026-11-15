@@ -66,6 +66,12 @@ users already. In it:
   whenever that changes, gone when no agent is mid-turn, and read and removed at the next
   start. Nothing else is in it.
 - A lock file and a socket (a named pipe on Windows) so a second kennel finds the first.
+  The same socket answers `kennel-desktop tabs`, `waiting` and `events`, which tell a
+  script your tabs' names, folders, agents, session ids, states, what a waiting tab asks and
+  each tab's share of your 5-hour window. kennel answers them only for your own user, and
+  only on that socket: nothing listens on a network port, and nothing it answers can change
+  a tab. With no kennel running, `kennel-desktop tabs` reads `tabs.json` and changes nothing
+  in it.
 
 Delete the folder and kennel starts fresh. Closing a tab never deletes a transcript: those
 belong to Claude and Codex.

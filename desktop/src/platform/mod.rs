@@ -82,7 +82,8 @@ compile_error!(
 // - `connect(address)`: None when nobody listens.
 // - `same_user(stream)`: whether the caller runs as the user kennel runs
 //   as. kennel hears nobody else, before reading a word: a request can
-//   quit every tab, open tabs or say what a tab's usage is.
+//   quit every tab, open tabs, say what a tab's usage is, and
+//   `kennel-desktop tabs` tells what your tabs are doing (api.rs).
 // - `path_bytes` and `path_from_bytes`: how a folder's path crosses the wire.
 // - Ringing hands the running kennel the right to bring its window to the
 //   front, where the system asks for that (Windows).

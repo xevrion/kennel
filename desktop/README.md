@@ -51,6 +51,55 @@ kennel-desktop why src/app.rs --json     # every line, for editors
 
 Inside kennel the same answer is a key away, with the session a click away: see [who wrote this line](#who-wrote-this-line). `why` reads the edits your Claude and Codex sessions made (Claude's Edit, MultiEdit and Write calls and the changes it saw a shell command make, Codex's patches) from their transcripts and replays them against the file as it is now. Lines a `git merge` or `git checkout` brought in keep the session that wrote them, and lines a formatter or a later edit only reindented, moved or wrote out again unchanged keep theirs. For each run of lines it prints the agent, how long ago, what you had asked it, how sure it is (`exact`: replayed from the transcript and unchanged since; `likely`: matched by its text, or reformatted since; `unknown`: several sessions wrote the same text) and the session id. Lines no session explains are "not from a session kennel can see": yours, or another tool's. A transcript line in a shape kennel doesn't know is skipped rather than guessed at, an edit that failed or that you rejected counts for nothing, in an edit you changed before accepting it a line the agent sent is at most `likely` and a line only you wrote counts as yours, and a file a Codex patch moved keeps who wrote its lines at its new path. It counts sessions started in the file's project, in a folder inside it, in any of its worktrees (including ones removed after merging), or in a folder that holds it, and an agent's edits count for the session that started it, with what you had asked that session. `--open` opens the session that wrote the first of those lines in a tab, or shows the tab that already has it, starting kennel if it isn't running. When several sessions wrote that text it opens none, and lists the sessions that edited the file instead. Anything in a printed prompt that looks like a key, a token or a password shows as `[secret]`, and a block you pasted into the prompt as `[pasted text]`. It reads the account kennel's own environment names (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) and every second account a folder in kennel points to with its environment (read from kennel's `tabs.json`, which it never changes). Claude keeps a project's sessions in a folder named after the project's path, cut short and ending in a hash when the path is over 200 characters; kennel works out that name the way Claude Code 2.1 does, so long paths are found too.
 
+### Your tabs, for scripts
+
+```sh
+kennel-desktop tabs                      # every tab and what it is doing
+kennel-desktop waiting                   # the tabs waiting on you, and what they ask
+kennel-desktop events                    # a line each time a tab changes, until ctrl+c
+```
+
+These only read: nothing they do can open, close or type into a tab. `tabs` lists every tab in sidebar order with its agent, its state and its folder. `waiting` lists the tabs waiting on you, the longest first, with what each asks once its transcript has said ("Run git push", "Asks: which database?"). `events` prints a line each time a tab opens, closes or changes, and ends when kennel quits. Add `--json` to any of them for scripts. The running kennel answers on its doorbell (the socket in its state folder, a named pipe on Windows), only to your own user; nothing listens on a network port. With no kennel running, `tabs` reads `tabs.json` without changing it and shows every tab asleep, `waiting` shows none, and `events` says kennel is not running (exit code 1). While kennel's old terminal UI holds the tabs, `tabs` shows each one's state as `unknown`. (A folder called tabs, waiting or events opens with `kennel-desktop ./tabs` or `open tabs`.)
+
+Each tab in `--json` has:
+
+| field | what it is |
+|---|---|
+| `id` | a number for the tab while this kennel runs (a new one next start); `null` from `tabs.json` |
+| `name` | its name in the sidebar |
+| `dir` | the folder its program runs in |
+| `folder` | the sidebar folder it sits in, or `null` |
+| `agent` | `claude`, `codex`, `shell` or the name of your own agent |
+| `session` | the claude or codex session id it resumes, or `null` |
+| `state` | `working`, `waiting` (on you), `awake`, `asleep`, `exited` (its program ended or couldn't start) or `unknown` |
+| `since` | when it took that state, in unix seconds, as far as this kennel saw |
+| `asks` | what it waits on you for, while `waiting` and once known, or `null` |
+| `unseen` | it finished while you were on another tab, and you haven't looked |
+| `share` | its share of the account's 5-hour window in whole percent, once kennel has worked it out (see [which tab is eating your limit](#which-tab-is-eating-your-limit)), or `null` |
+| `brake` | the tab's own brake in percent, or `null` |
+| `braked` | a brake stopped it, and the window hasn't started over since |
+| `active` | the tab the window shows |
+| `pinned` | it is pinned above the folders |
+
+`events --json` prints one JSON object per line. The first is `{"event":"tabs","at":...,"tabs":[...]}`, every tab as it is when you start listening; after it come `opened` and `closed`, each with the `tab`, and `changed`, with the `tab` as it is now and `was`, the state it had before. `at` is the time in unix seconds. Anything about a tab changing counts, its share or its name too, so a script looks at `was` and `tab.state` for the moves it cares about. What a waiting tab asks is read from its transcript just after it starts waiting, so it usually comes as a second `changed`, with `was` still `waiting`.
+
+```sh
+# "2 waiting", for a status bar or a shell prompt
+kennel-desktop waiting --json | jq length
+
+# the names of the tabs at work
+kennel-desktop tabs --json | jq -r '.[] | select(.state == "working") | .name'
+
+# a line each time a tab starts waiting on you, and what it asks
+kennel-desktop events --json | jq --unbuffered -r \
+  'select(.event == "changed" and .tab.state == "waiting" and .was != "waiting")
+   | "\(.tab.name) waits: \(.tab.asks // "on you")"'
+
+# a line each time an agent finishes its turn
+kennel-desktop events --json | jq --unbuffered -r \
+  'select(.event == "changed" and .was == "working" and .tab.state == "awake") | .tab.name'
+```
+
 On Windows these work from PowerShell, cmd and Git Bash alike. `kennel-desktop.exe` has no console window of its own, so in PowerShell and cmd its lines appear after the next prompt; press enter for a fresh one. Those two don't wait for it either, so the exit code of `quit` never reaches `%ERRORLEVEL%` or `$LASTEXITCODE`: run it from a batch file or Git Bash, or in PowerShell as `Start-Process -Wait -PassThru kennel-desktop quit`. A second launch, from a terminal or the Start menu, brings the running kennel's window to the front.
 
 ### What the agents did here

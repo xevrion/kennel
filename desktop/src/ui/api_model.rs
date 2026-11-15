@@ -1,0 +1,219 @@
+use std::collections::HashMap;
+
+use gpui_kit::*;
+use kennel::term::Activity;
+
+use super::workspace::Workspace;
+use crate::api::{self, Board, State};
+use crate::app::{Kennel, Status, Tab};
+use crate::usage;
+
+// Keeps the doorbell's Board (api.rs) current for `kennel-desktop tabs` and
+// `events`, as tray_model.rs keeps the tray: the tabs are looked at again
+// each time the workspace changes, and published only when they differ, so
+// nothing runs while the tabs stay as they are.
+pub fn start(workspace: &Entity<Workspace>, board: Board, cx: &mut App) {
+    let mut seen = Seen::default();
+    let now = usage::now();
+    let mut shown = look(&mut seen, workspace.read(cx), now);
+    board.publish(shown.clone(), now);
+    cx.observe(workspace, move |workspace, cx| {
+        let now = usage::now();
+        let model = look(&mut seen, workspace.read(cx), now);
+        if model != shown {
+            shown = model.clone();
+            board.publish(model, now);
+        }
+    })
+    .detach();
+}
+
+fn look(seen: &mut Seen, workspace: &Workspace, now: i64) -> Vec<api::Tab> {
+    seen.model(
+        &workspace.kennel,
+        |id| workspace.shown_shares(id, now).and_then(|s| s.five),
+        |id| workspace.stopped_by_brake(id, now),
+        now,
+    )
+}
+
+pub fn state(tab: &Tab) -> State {
+    match (&tab.status, tab.activity) {
+        (Status::Running(_), Activity::Working) => State::Working,
+        (Status::Running(_), Activity::Blocked) => State::Waiting,
+        (Status::Running(_), Activity::Idle) => State::Awake,
+        (Status::Sleeping, _) => State::Asleep,
+        (Status::Exited { .. } | Status::Failed(_), _) => State::Exited,
+    }
+}
+
+// When each tab took the state it is in, in unix seconds, so a look that
+// finds nothing new gives the same tabs as the last one.
+#[derive(Default)]
+struct Seen(HashMap<u64, (State, i64)>);
+
+impl Seen {
+    // `share` is a tab's share of its 5-hour window, `braked` whether a
+    // brake holds it, both as its row shows them (ui/brake.rs).
+    fn model(
+        &mut self,
+        kennel: &Kennel,
+        share: impl Fn(u64) -> Option<f64>,
+        braked: impl Fn(u64) -> bool,
+        now: i64,
+    ) -> Vec<api::Tab> {
+        self.0.retain(|id, _| kennel.by_id(*id).is_some());
+        kennel
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                let state = state(tab);
+                api::Tab {
+                    id: Some(tab.id),
+                    name: tab.name(),
+                    dir: tab.spec.cwd.to_string_lossy().into_owned(),
+                    folder: api::folder_name(&kennel.folders, tab.spec.folder.as_deref()),
+                    agent: tab.spec.label().to_string(),
+                    session: tab.spec.session.clone(),
+                    state,
+                    since: Some(self.since(tab, state, now)),
+                    asks: (state == State::Waiting)
+                        .then(|| tab.asked.as_ref().map(|a| a.row.clone()))
+                        .flatten(),
+                    unseen: tab.unseen,
+                    share: share(tab.id).map(|five| five.round().clamp(0., 100.) as u8),
+                    brake: tab.spec.brake,
+                    braked: braked(tab.id),
+                    active: index == kennel.active,
+                    pinned: tab.spec.pinned,
+                }
+            })
+            .collect()
+    }
+
+    // An agent's turn and its waiting are timed from when the tab saw
+    // them change; the rest from when this first saw them.
+    fn since(&mut self, tab: &Tab, state: State, now: i64) -> i64 {
+        match self.0.get(&tab.id) {
+            Some(&(was, since)) if was == state => since,
+            _ => {
+                let since = match state {
+                    State::Working | State::Waiting => now - tab.changed.elapsed().as_secs() as i64,
+                    _ => now,
+                };
+                self.0.insert(tab.id, (state, since));
+                since
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use kennel::folders::Folder;
+    use kennel::provider::Provider;
+    use kennel::state::TabSpec;
+
+    // Not super::*: that brings in GPUI's own test attribute.
+    use super::{Activity, Kennel, Seen, State, Status};
+    use crate::turns::Asked;
+
+    fn kennel(names: &[&str]) -> Kennel {
+        let missing = PathBuf::from("/nonexistent/kennel-state");
+        let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        kennel.folders.push(Folder {
+            id: "f1".into(),
+            name: "work".into(),
+            collapsed: false,
+            env: Default::default(),
+            parent: None,
+        });
+        for name in names {
+            let spec = TabSpec {
+                name: Some(name.to_string()),
+                cwd: format!("/home/me/{name}").into(),
+                provider: Provider::Claude,
+                session: Some("2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f6".into()),
+                folder: (*name == "api").then(|| "f1".into()),
+                above: None,
+                agent: None,
+                note: None,
+                pinned: false,
+                screen: None,
+                brake: Some(30),
+                forked_from: None,
+            };
+            kennel.insert(spec, None);
+        }
+        kennel
+    }
+
+    #[test]
+    fn each_tab_says_its_state_folder_agent_and_share() {
+        let k = kennel(&["api", "docs"]);
+        let mut seen = Seen::default();
+        let tabs = seen.model(
+            &k,
+            |id| (id == k.tabs[0].id).then_some(12.4),
+            |_| false,
+            100,
+        );
+        let api = tabs.iter().find(|t| t.name == "api").unwrap();
+        assert_eq!(
+            api.id,
+            Some(k.tabs.iter().find(|t| t.name() == "api").unwrap().id)
+        );
+        assert_eq!(api.folder.as_deref(), Some("work"));
+        assert_eq!(api.agent, "claude");
+        assert_eq!(api.dir, "/home/me/api");
+        assert_eq!(api.brake, Some(30));
+        assert_eq!(api.state, State::Asleep);
+        assert_eq!(api.since, Some(100));
+        assert_eq!(tabs.iter().filter(|t| t.share == Some(12)).count(), 1);
+        assert_eq!(tabs.iter().filter(|t| t.active).count(), 1);
+    }
+
+    #[test]
+    fn a_look_that_finds_nothing_new_gives_the_same_tabs() {
+        let k = kennel(&["api"]);
+        let mut seen = Seen::default();
+        let first = seen.model(&k, |_| None, |_| false, 100);
+        let again = seen.model(&k, |_| None, |_| false, 160);
+        assert_eq!(first, again, "since stays when the state does");
+    }
+
+    #[test]
+    fn a_sleeping_tab_asks_nothing() {
+        let mut k = kennel(&["api"]);
+        let id = k.tabs[0].id;
+        // A running tab needs a terminal, so this one only says it waits.
+        k.set_activity(id, Activity::Blocked);
+        k.by_id_mut(id).unwrap().asked = Some(Asked {
+            row: "Run git push".into(),
+            says: "wants to run git push".into(),
+        });
+        assert!(matches!(k.tabs[0].status, Status::Sleeping));
+        let mut seen = Seen::default();
+        let tabs = seen.model(&k, |_| None, |_| false, 100);
+        // Asleep, it asks nothing, whatever was read before.
+        assert_eq!(
+            (tabs[0].state, tabs[0].asks.as_deref()),
+            (State::Asleep, None)
+        );
+    }
+
+    #[test]
+    fn a_closed_tab_is_forgotten() {
+        let mut k = kennel(&["api", "docs"]);
+        let mut seen = Seen::default();
+        seen.model(&k, |_| None, |_| false, 100);
+        assert_eq!(seen.0.len(), 2);
+        let gone = k.tabs[1].id;
+        k.tabs.retain(|t| t.id != gone);
+        seen.model(&k, |_| None, |_| false, 200);
+        assert_eq!(seen.0.len(), 1);
+    }
+}

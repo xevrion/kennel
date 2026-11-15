@@ -4,6 +4,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod actions;
+mod api;
 mod app;
 mod assets;
 mod attention;
@@ -62,6 +63,7 @@ usage: kennel-desktop [DIR]
        kennel-desktop why FILE[:LINE[-END]] [--open] [--json]
        kennel-desktop log [FOLDER] [--since TIME] [--file FILE] [--json]
        kennel-desktop lsp
+       kennel-desktop tabs | waiting | events [--json]
 
 DIR is where new tabs start (default: the current folder). With kennel already
 running, `kennel-desktop DIR` opens a new tab there instead.
@@ -83,6 +85,10 @@ ran (kennel-desktop log --help says more).
 
 lsp is a language server for editors: hover a line to see which session wrote
 it. The editor starts it; it talks over its standard input and output.
+
+tabs lists your tabs and what each is doing, waiting the ones waiting on you,
+and events prints each change as it happens, for scripts with --json
+(kennel-desktop tabs --help says more).
 
 Closing the window leaves running tabs running (a switch in settings); open
 kennel again to see them, alt+q or ctrl+shift+q to quit. Only one kennel runs
@@ -174,6 +180,15 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some(log::ARG) {
         console::attach_parent_console();
         return log::main(std::env::args().skip(2));
+    }
+    // `tabs`, `waiting` and `events` only read, print and exit, and are
+    // quick enough for a status bar to run every few seconds.
+    let read = [api::TABS, api::WAITING, api::EVENTS]
+        .into_iter()
+        .find(|&what| std::env::args().nth(1).as_deref() == Some(what));
+    if let Some(what) = read {
+        console::attach_parent_console();
+        return api::main(what, std::env::args().skip(2));
     }
     // Startup is timed from here to the window's first frame, for the
     // footprint card in settings. It reads the clock and starts no thread.
@@ -461,6 +476,7 @@ fn run(
     resume: Option<Resume>,
 ) {
     let rings = doorbell.as_ref().map(|bell| bell.rings.clone());
+    let board = doorbell.as_ref().map(|bell| bell.board.clone());
     let listens = doorbell.is_some();
     // kennel decides when to quit: closing the last window can leave tabs
     // running.
@@ -549,6 +565,9 @@ fn run(
         };
         if let (Some(workspace), true) = (&workspace, tray) {
             ui::tray_model::start(workspace, cx);
+        }
+        if let (Some(workspace), Some(board)) = (&workspace, board) {
+            ui::api_model::start(workspace, board, cx);
         }
         if let Some(workspace) = &workspace {
             *reopens.borrow_mut() = Some(workspace.downgrade());
