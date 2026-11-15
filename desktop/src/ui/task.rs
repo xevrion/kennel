@@ -68,7 +68,7 @@ impl Workspace {
         let program = process::program_path(&launch.program, &launch.env);
         if program.is_some_and(|p| kennel::platform::cmd_mangles(&p, &task)) {
             return Some(format!(
-                "{} started without the task: Windows would change a \", % or line break in it on the way. Type it in the tab instead.",
+                "{} started without the task: on Windows a task with any of \" % & | < > ^ ( ) or a line break could change on the way. Type it in the tab instead.",
                 launch.program
             ));
         }

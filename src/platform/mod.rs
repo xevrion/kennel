@@ -243,20 +243,23 @@ pub(crate) fn pathext_names(name: &str, pathext: Option<&OsStr>) -> Vec<String> 
         .collect()
 }
 
-// Whether `arg` would reach `program` changed, or run something else, when
+// Whether `arg` could reach `program` changed, or run something else, when
 // Windows starts it. A .cmd or .bat program, npm's codex.cmd and
 // claude.cmd say, runs through cmd, which reads its command line by its own
-// rules, not the ones the quoting around each argument follows: any `"`
-// ends that quoting, so `&`, `|`, `<` and `>` after it start another command
-// or redirect the output to a file. `%` expands a variable even inside
-// quotes, and a line break ends the command. Every other program gets its
-// arguments as they are.
+// rules, not the ones the quoting around each argument follows. portable-pty
+// quotes an argument only when it has a space, a tab or a `"`, so a bare
+// `a&b` or `x>out` reaches cmd as it is, and any `"` ends the quoting of one
+// that has them: then `&`, `|`, `<` and `>` start another command or send
+// the output to a file, `^` escapes, and `(` and `)` group. `%` expands a
+// variable even inside quotes, and a line break ends the command. So any of
+// them is refused, quoted or not. Every other program gets its arguments as
+// they are.
 pub fn cmd_mangles(program: &Path, arg: &str) -> bool {
     let batch = program
         .extension()
         .and_then(OsStr::to_str)
         .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
-    batch && arg.contains(['"', '%', '\n', '\r'])
+    batch && arg.contains(['"', '%', '&', '|', '<', '>', '^', '(', ')', '\n', '\r'])
 }
 
 // Whether Windows reads a program name as a path: a slash of either kind, or
@@ -384,11 +387,14 @@ mod tests {
         assert!(cmd_mangles(shim, r#"say "hi & bye""#));
         assert!(cmd_mangles(Path::new("tool.bat"), "100% done"));
         assert!(cmd_mangles(shim, "first line\nsecond line"));
-        // Inside the quotes every argument gets, these stay as they are.
-        assert!(!cmd_mangles(
-            shim,
-            "fix login & signup | then <test> it ^ now"
-        ));
+        // One word gets no quotes at all, so cmd sees these bare.
+        for task in ["build&&calc", "a|b", "x>out.txt", "<in", "a^b", "(x)"] {
+            assert!(cmd_mangles(shim, task), "{task}");
+        }
+        // Quoted or not, cmd still reads them.
+        assert!(cmd_mangles(shim, "fix login & signup"));
+        assert!(cmd_mangles(shim, "rename foo() to bar"));
+        assert!(!cmd_mangles(shim, "fix the login page, then test it"));
         assert!(!cmd_mangles(
             Path::new(r"C:\bin\claude.exe"),
             r#"2" & 100%"#
