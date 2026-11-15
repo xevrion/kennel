@@ -400,7 +400,17 @@ pub fn parse_env(text: &str) -> Result<BTreeMap<String, String>, String> {
                 i + 1
             ));
         };
-        env.insert(key.trim().to_string(), unquote(value.trim()).to_string());
+        let (key, value) = (key.trim(), unquote(value.trim()));
+        // claude and codex would read a relative account from each tab's
+        // folder, and kennel couldn't list its sessions in one place.
+        let account = key == "CLAUDE_CONFIG_DIR" || key == "CODEX_HOME";
+        if account && !value.is_empty() && !value.starts_with('~') && !Path::new(value).has_root() {
+            return Err(format!(
+                "Line {}: {key} needs a full path, like ~/{value}",
+                i + 1
+            ));
+        }
+        env.insert(key.to_string(), value.to_string());
     }
     Ok(env)
 }
@@ -595,6 +605,11 @@ mod tests {
         );
         assert!(parse_env("1X=y").is_err());
         assert!(parse_env("=y").is_err());
+        assert_eq!(
+            parse_env("A=b\nCODEX_HOME=.codex-local").unwrap_err(),
+            "Line 2: CODEX_HOME needs a full path, like ~/.codex-local"
+        );
+        assert!(parse_env("CLAUDE_CONFIG_DIR=/srv/claude\nOTHER=rel").is_ok());
 
         let mut work = folder("work");
         work.env = env;

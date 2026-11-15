@@ -1209,7 +1209,7 @@ impl Kennel {
         let roots: Vec<Roots> = self
             .tabs
             .iter()
-            .map(|t| self.roots(t.spec.folder.as_deref()))
+            .map(|t| self.roots(t.spec.folder.as_deref()).at(&t.spec.cwd))
             .collect();
         let mut jobs = Vec::new();
         for (tab, roots) in self.tabs.iter_mut().zip(roots) {

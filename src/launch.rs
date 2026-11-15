@@ -165,6 +165,17 @@ impl Roots {
         }
     }
 
+    // As a tab in `cwd` sees them: claude and codex read a relative
+    // CLAUDE_CONFIG_DIR or CODEX_HOME from the folder they run in, not from
+    // kennel's. The folder dialog refuses one (folders::parse_env), but a
+    // hand-edited tabs.json or kennel's own environment can still have it.
+    pub fn at(self, cwd: &Path) -> Roots {
+        Roots {
+            claude: cwd.join(self.claude),
+            codex: cwd.join(self.codex),
+        }
+    }
+
     pub fn dir(&self, provider: Provider) -> Option<&Path> {
         match provider {
             Provider::Claude => Some(&self.claude),
@@ -195,7 +206,7 @@ pub fn for_tab(
         }
         None if fresh => start(spec.provider, &spec.cwd),
         None => {
-            let roots = Roots::new(home, vars);
+            let roots = Roots::new(home, vars).at(&spec.cwd);
             resume(spec.provider, &spec.cwd, spec.session.as_deref(), &roots)
         }
     };
@@ -579,6 +590,21 @@ mod tests {
         // Under the default account the same id has no transcript yet.
         let (launch, _) = for_tab(&tab, &[], &[], home.path(), false).unwrap();
         assert_eq!(launch.args, ["--session-id", A]);
+    }
+
+    #[test]
+    fn a_relative_account_is_read_from_the_tabs_folder_as_claude_reads_it() {
+        let home = TempDir::new().unwrap();
+        let project = TempDir::new().unwrap();
+        let dir = project.path().join(".claude-local/projects/-p");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{A}.jsonl")), user(A) + "\n").unwrap();
+        let mut tab = spec(project.path(), None);
+        tab.provider = Provider::Claude;
+        tab.session = Some(A.into());
+        let vars = [("CLAUDE_CONFIG_DIR".to_string(), ".claude-local".to_string())];
+        let (launch, _) = for_tab(&tab, &[], &vars, home.path(), false).unwrap();
+        assert_eq!(launch.args, ["--resume", A]);
     }
 
     #[test]
