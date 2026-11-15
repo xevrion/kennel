@@ -6,16 +6,13 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{
-    TOOLTIP_DELAY, action_tooltip, glass_icon_button, icon, keycap, last_key_tooltip,
-};
-use super::glass;
+use super::controls::{TOOLTIP_DELAY, action_tooltip, icon, icon_button, keycap, last_key_tooltip};
 use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
 use super::style::px;
 use super::style::{
-    H_FOLDER_ROW, H_ICON_BUTTON, H_PANE_HEADER, H_TAB_ROW, R_LG, R_SM, S2, S4, S6, S8, S12, Type,
-    TypeExt, design, hairline,
+    H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, R_SM, S2, S4, S6, S8, S12, Type, TypeExt, design,
+    hairline,
 };
 use super::theme::{self, Elevation, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
@@ -29,8 +26,6 @@ use kennel::folders::{self, FolderAt, Group, Slot, Top};
 pub const DEFAULT_WIDTH: f32 = 264.;
 const MIN_WIDTH: f32 = 200.;
 const MAX_WIDTH: f32 = 420.;
-// The corners of the glass capsules on the sidebar: round at their height.
-const PILL: f32 = (H_ICON_BUTTON + 4.) / 2.;
 pub const ROW: f32 = H_TAB_ROW;
 pub const FOLDER_ROW: f32 = H_FOLDER_ROW;
 pub const ROW_GAP: f32 = S4;
@@ -714,9 +709,8 @@ impl Workspace {
             .flex_col()
             .flex_none()
             .w(px(self.sidebar.width))
-            .h_full();
-        let radius = if floating { R_LG } else { 0. };
-        let panel = glass::surface(panel, radius, glass::sidebar_tint(&t), Some(t.bg_chrome))
+            .h_full()
+            .bg(t.bg_chrome)
             .child(self.render_sidebar_header(&t, cx))
             .child(self.render_list(cx))
             .children(self.render_corner(cx))
@@ -752,11 +746,7 @@ impl Workspace {
             // The buttons' faces end 8 px from the edge, inside their hit area.
             .pr(px(S6))
             .border_b_1()
-            .border_color(if scrolled {
-                t.divider
-            } else {
-                glass::chrome(t)
-            })
+            .border_color(if scrolled { t.divider } else { t.bg_chrome })
             .child(
                 div()
                     .typ(Type::BodyStrong)
@@ -805,41 +795,33 @@ impl Workspace {
                 )
             })
             .child(div().flex_1())
-            .child(glass::surface(
-                div()
-                    .flex()
-                    .items_center()
-                    .child(self.render_inbox_button(t, cx))
-                    .child(
-                        glass_icon_button("sidebar-new-folder", assets::FOLDER_PLUS, t)
-                            .tooltip(action_tooltip("New folder", "new-folder"))
-                            .tooltip_show_delay(TOOLTIP_DELAY)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.overlay.is_none() {
-                                    this.make_folder(&[], window, cx);
-                                }
-                            })),
-                    )
-                    .child(
-                        glass_icon_button("sidebar-new", IconName::Plus.path(), t)
-                            .tooltip(action_tooltip("New tab", "new-tab"))
-                            .tooltip_show_delay(TOOLTIP_DELAY)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.overlay.is_none() {
-                                    this.open_new_tab(window, cx);
-                                }
-                            })),
-                    )
-                    .child(
-                        glass_icon_button("sidebar-hide", IconName::PanelLeftClose.path(), t)
-                            .tooltip(action_tooltip("Hide sidebar", "toggle-sidebar"))
-                            .tooltip_show_delay(TOOLTIP_DELAY)
-                            .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(false, cx))),
-                    ),
-                PILL,
-                glass::control_tint(t),
-                None,
-            ))
+            .child(self.render_inbox_button(t, cx))
+            .child(
+                icon_button("sidebar-new-folder", assets::FOLDER_PLUS, t)
+                    .tooltip(action_tooltip("New folder", "new-folder"))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.overlay.is_none() {
+                            this.make_folder(&[], window, cx);
+                        }
+                    })),
+            )
+            .child(
+                icon_button("sidebar-new", IconName::Plus.path(), t)
+                    .tooltip(action_tooltip("New tab", "new-tab"))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.overlay.is_none() {
+                            this.open_new_tab(window, cx);
+                        }
+                    })),
+            )
+            .child(
+                icon_button("sidebar-hide", IconName::PanelLeftClose.path(), t)
+                    .tooltip(action_tooltip("Hide sidebar", "toggle-sidebar"))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(false, cx))),
+            )
     }
 
     fn render_list(&self, cx: &mut Context<Workspace>) -> Stateful<Div> {
@@ -1083,15 +1065,7 @@ impl Workspace {
         } else {
             "Jump"
         };
-        // On glass a capsule like the buttons beside it, lit by the hover
-        // lens rather than filling in.
-        let (radius, hover) = if glass::on() {
-            (PILL, transparent_black())
-        } else {
-            (R_SM, hover)
-        };
-        let jump = glass::surface(div(), radius, glass::control_tint(t), None);
-        let jump = glass::hover_lens(jump, PILL, glass::hover_tint(t))
+        let jump = div()
             .id("footer-jump")
             .flex()
             .flex_1()
@@ -1102,8 +1076,8 @@ impl Workspace {
             // The search icon centers on the rows' glyphs above it.
             .pl(px(ROW_X - 3.))
             .pr(px(5.))
-            .rounded(px(radius))
-            .when(!glass::on(), |el| el.bg(t.text_primary.opacity(0.04)))
+            .rounded(px(R_SM))
+            .bg(t.text_primary.opacity(0.04))
             .border_1()
             .border_color(t.divider)
             .cursor_pointer()
@@ -1132,7 +1106,7 @@ impl Workspace {
             .when(with_keys, |el| el.child(keycap(&jump_key, t)));
         // The mouse's way to every session: the library, where a click
         // shows what one did before it opens.
-        let sessions = glass_icon_button("footer-sessions", assets::HISTORY, t)
+        let sessions = icon_button("footer-sessions", assets::HISTORY, t)
             .tooltip(action_tooltip("Your sessions", "library"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1140,7 +1114,7 @@ impl Workspace {
                     this.open_library(&crate::actions::OpenLibrary, window, cx);
                 }
             }));
-        let settings = glass_icon_button("footer-settings", IconName::Settings.path(), t)
+        let settings = icon_button("footer-settings", IconName::Settings.path(), t)
             .tooltip(action_tooltip("Settings", "settings"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1148,7 +1122,7 @@ impl Workspace {
                     this.open_settings(window, cx);
                 }
             }));
-        let keys = glass_icon_button("footer-keys", assets::KEYBOARD, t)
+        let keys = icon_button("footer-keys", assets::KEYBOARD, t)
             .tooltip(action_tooltip("All keys", "help"))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1165,7 +1139,7 @@ impl Workspace {
             .pl(px(S8))
             .pr(px(S6))
             .child(jump)
-            .child(glass::surface(
+            .child(
                 div()
                     .flex()
                     .flex_none()
@@ -1173,10 +1147,7 @@ impl Workspace {
                     .child(settings)
                     .child(keys)
                     .children(quit),
-                PILL,
-                glass::control_tint(t),
-                None,
-            ))
+            )
     }
 
     fn render_divider(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
@@ -1239,7 +1210,7 @@ fn upper_third(row: &Placed, middle: Pixels) -> bool {
 }
 
 fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
-    glass_icon_button("footer-quit", assets::POWER, t)
+    icon_button("footer-quit", assets::POWER, t)
         .tooltip(last_key_tooltip("Quit kennel", "quit"))
         .tooltip_show_delay(TOOLTIP_DELAY)
         .on_click(cx.listener(|this, _, window, cx| this.quit(&Quit, window, cx)))
@@ -1253,10 +1224,7 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
         IconName::ChevronUp
     };
     // Opaque, so the rows it covers never show through its fills.
-    let (hover, pressed) = (
-        glass::over_chrome(t, t.hover),
-        glass::over_chrome(t, t.pressed),
-    );
+    let (hover, pressed) = (t.bg_chrome.blend(t.hover), t.bg_chrome.blend(t.pressed));
     div()
         .id(if down { "more-below" } else { "more-above" })
         .absolute()
@@ -1270,7 +1238,7 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
         .h(px(CUE))
         // The chevron centers on the rows' glyphs.
         .px(px(EDGE_X - 1.))
-        .bg(glass::chrome(t))
+        .bg(t.bg_chrome)
         .typ(Type::Small)
         .text_color(t.text_muted)
         .cursor_pointer()

@@ -18,7 +18,7 @@
 //! | memory: what a tab's programs use, and whether it is busy | `/proc`, PSS | libproc, the physical footprint | the tab's job object and Toolhelp, the private working set |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
-//! | window: how the window opens, its menus, its title bar's colors, glass | server-side decorations, `app_id` kennel, no glass | the native title bar, the app menu, NSGlassEffectView under the sidebar on macOS 26 and later | the native title bar, tinted to the theme through DWM, no glass |
+//! | window: how the window opens, its menus, its title bar's colors | server-side decorations, `app_id` kennel | the native title bar, the app menu | the native title bar, tinted to the theme through DWM |
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
@@ -162,23 +162,7 @@ pub use imp::clipboard;
 //   with whatever its items need to work. Nothing elsewhere.
 // - `match_theme(window, dark, chrome, text)`: a title bar the system draws
 //   takes the theme's light or dark and, where it can, its colors.
-// - `glass_available()`: whether the system draws real glass (macOS 26 or
-//   later); false elsewhere.
-// - `sync_glass(window, shapes)`: puts the system's glass under each shape
-//   this frame drew see-through, and takes away what is no longer drawn.
 pub use imp::window;
-
-// A piece of glass under something kennel draws: where, how round, and the
-// tint that keeps the text on it readable.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct GlassShape {
-    pub bounds: gpui_kit::Bounds<gpui_kit::Pixels>,
-    pub radius: f32,
-    pub tint: gpui_kit::Hsla,
-    // A lens: the clear style, which shows more of what is behind it, and
-    // where the system has it, glass that answers a press.
-    pub lens: bool,
-}
 
 // Keys as the system reports them: `alt_sides()`, which Alt (Option) keys
 // are held as (left, right), or None where the system doesn't say or kennel

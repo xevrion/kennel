@@ -69,8 +69,6 @@ A new install opens on a welcome that lists your newest Claude and Codex session
 
 Settings › Appearance has 33 themes, 22 dark and 11 light, with a dark pick and a light pick that follow your desktop (or stay on one), and an accent of your own if you want one. A test checks every theme's text, marks and selection for contrast. kennel's own theme comes first, then kennel black: true black (`#000000`) behind the window, the sidebar and the terminal, for OLED screens, with kennel's amber for what waits on you, warm white for work going on, and its green and red. Menus and dialogs sit one step above the black so their edges show, and a hairline sets the sidebar apart.
 
-On macOS 26 and later, Settings › Appearance › Glass sidebar (off unless you turn it on; it costs more battery, since a see-through window makes the system redraw what is behind it too) makes the sidebar the system's own glass over your blurred desktop, tinted with the theme's sidebar color so its text keeps its contrast. Its buttons, the jump field and the getting started card are glass of their own, and a lens of clear glass slides to the button or row under the pointer, and another, in the accent, to the open tab; with reduce motion on, they move without sliding. Dialogs and menus keep their fills: they open over the terminal, and the system's glass can only show what is behind the window. Linux, Windows and older Macs don't offer it.
-
 ## Keys
 
 These are the keys on Linux. Windows has its own, off `alt` (see [your own keys](#your-own-keys) for every one), and any key can be changed in Settings › Keys.

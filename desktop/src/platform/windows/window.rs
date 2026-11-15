@@ -93,10 +93,3 @@ fn handle(window: &Window) -> Option<HWND> {
     };
     Some(handle.hwnd.get() as HWND)
 }
-
-// No glass here: kennel draws its own surfaces.
-pub fn glass_available() -> bool {
-    false
-}
-
-pub fn sync_glass(_: &mut Window, _: &[crate::platform::GlassShape]) {}

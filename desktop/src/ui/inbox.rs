@@ -5,7 +5,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    TOOLTIP_DELAY, accent_bar, action_tooltip, divider, empty_state, glass_icon_button, hint, icon,
+    TOOLTIP_DELAY, accent_bar, action_tooltip, divider, empty_state, hint, icon, icon_button,
     section_label, tooltip,
 };
 use super::marks::{self, Shape};
@@ -411,7 +411,7 @@ impl Workspace {
             }
         });
         if unread == 0 {
-            return glass_icon_button("sidebar-inbox", INBOX_ICON, t)
+            return icon_button("sidebar-inbox", INBOX_ICON, t)
                 .tooltip(action_tooltip("Inbox", "inbox"))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(open)
@@ -427,7 +427,7 @@ impl Workspace {
                 .size(px(6.))
                 .rounded_full()
                 .bg(t.accent);
-            return glass_icon_button("sidebar-inbox", INBOX_ICON, t)
+            return icon_button("sidebar-inbox", INBOX_ICON, t)
                 .relative()
                 .child(dot)
                 .tooltip(action_tooltip(what, "inbox"))

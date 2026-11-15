@@ -14,7 +14,6 @@ use super::controls::{
     hint, icon, icon_button, input_frame, row, segment, segmented, step_button, switch, tooltip,
 };
 use super::forms::prose;
-use super::glass;
 use super::key_changer::{self, KeyChanger, KeyLine};
 use super::marks;
 use super::palettes::{self, PALETTES, Palette};
@@ -131,7 +130,6 @@ impl Section {
 enum Setting {
     Mode,
     Accent,
-    Glass,
     InterfaceSize,
     FontSize,
     DarkThemes,
@@ -196,13 +194,6 @@ const ENTRIES: &[Entry] = &[
         label: "Accent",
         description: "The active tab, focus and buttons. The theme's own, or one of its colors",
         keywords: "color colour highlight theme",
-    },
-    Entry {
-        setting: Setting::Glass,
-        section: Section::Appearance,
-        label: "Glass sidebar",
-        description: "The system's glass behind the sidebar, with a lens that follows the pointer. Uses more battery",
-        keywords: "liquid glass translucent blur transparent vibrancy battery",
     },
     Entry {
         setting: Setting::InterfaceSize,
@@ -937,10 +928,6 @@ impl Workspace {
                 self.prefs.keep_awake = !self.prefs.keep_awake;
                 self.sync_awake(cx);
             }
-            "glass" => {
-                self.prefs.glass = !self.prefs.glass;
-                glass::set_enabled(self.prefs.glass);
-            }
             "keep-screens" => return self.set_keep_screens(!self.prefs.keep_screens, cx),
             "undo" => {
                 self.prefs.undo = !self.prefs.undo;
@@ -1291,7 +1278,6 @@ impl Workspace {
                 .iter()
                 .filter(|e| e.section == section)
                 .filter(|e| e.setting != Setting::OptionAsMeta || platform::SYSTEM == System::Mac)
-                .filter(|e| e.setting != Setting::Glass || glass::available())
                 .filter(|e| match e.setting {
                     Setting::DarkThemes => shown.iter().any(|(dark, _)| *dark),
                     Setting::LightThemes => shown.iter().any(|(dark, _)| !*dark),
@@ -1508,10 +1494,6 @@ impl Workspace {
             Setting::KeepAwake => {
                 let on = self.prefs.keep_awake;
                 knob(self, "keep-awake", on)
-            }
-            Setting::Glass => {
-                let on = self.prefs.glass;
-                knob(self, "glass", on)
             }
             Setting::KeepScreens => {
                 let on = self.prefs.keep_screens;

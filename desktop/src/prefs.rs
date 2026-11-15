@@ -372,10 +372,6 @@ pub struct Prefs {
     pub sleep_idle: SleepAfter,
     // Whether sleeping and exited tabs leave the sidebar (alt+shift+h).
     pub hide_asleep: bool,
-    // Whether the sidebar is the system's glass where it has one (macOS 26
-    // and later, ui/glass.rs). Off unless you turn it on: a see-through
-    // window costs the compositor more on every frame.
-    pub glass: bool,
     // Whether claude tabs started from now on report their usage limits,
     // context and cost to kennel through claude's status line (see
     // statusline.rs). Your own status line still shows either way.
@@ -467,7 +463,6 @@ impl Default for Prefs {
             keep_running: true,
             sleep_idle: SleepAfter::Never,
             hide_asleep: false,
-            glass: false,
             claude_usage: true,
             tray: true,
             onboarding: Onboarding::fresh(),
@@ -554,6 +549,21 @@ pub fn save(dir: &Path, prefs: &Prefs) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    // A build from before the sidebar went back to opaque wrote "glass"; the
+    // field is skipped and the rest of the file keeps its values.
+    #[test]
+    fn an_old_file_with_glass_on_still_loads() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(
+            tmp.path().join(FILE),
+            r#"{"glass": true, "sidebar_width": 320, "tray": false}"#,
+        )
+        .unwrap();
+        let prefs = load(tmp.path());
+        assert_eq!(prefs.sidebar_width, 320.);
+        assert!(!prefs.tray);
+    }
+
     #[test]
     fn round_trip_and_fallbacks() {
         let tmp = tempfile::tempdir().unwrap();
@@ -570,7 +580,6 @@ mod tests {
             keep_running: false,
             sleep_idle: SleepAfter::Hour,
             hide_asleep: true,
-            glass: true,
             claude_usage: false,
             tray: false,
             auto_continue: true,

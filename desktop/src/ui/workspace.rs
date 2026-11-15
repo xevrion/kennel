@@ -843,9 +843,7 @@ impl Render for Workspace {
             .flex()
             .size_full()
             .overflow_hidden()
-            // On glass the window shows through where the sidebar is; the
-            // pane fills itself.
-            .when(!super::glass::on(), |el| el.bg(t.bg_pane))
+            .bg(t.bg_pane)
             .font_family(cx.theme().font_family.clone())
             .text_size(px(13.))
             .line_height(px(18.))
@@ -885,13 +883,12 @@ impl Render for Workspace {
         let root = self.watch_lessons(root, window, cx);
         self.register_actions(root, cx)
             .children(docked)
-            .child(self.render_pane(mode, pane_width, window, cx).bg(t.bg_pane))
+            .child(self.render_pane(mode, pane_width, window, cx))
             .children(floating)
             .children(toast)
             .children(self.render_popover_exit(window, cx))
             .children(self.render_quicklook(window, cx))
             .children(self.render_overlay(window, cx))
-            .child(super::glass::flush())
     }
 }
 

@@ -21,7 +21,6 @@ mod editor_setting;
 mod forms;
 #[allow(dead_code)]
 mod fx;
-pub mod glass;
 mod help;
 mod inbox;
 mod key_changer;

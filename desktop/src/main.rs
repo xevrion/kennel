@@ -282,7 +282,6 @@ fn main() -> ExitCode {
     }
     let doorbell = lock.as_ref().and_then(|_| doorbell::listen(&state_dir));
     let prefs = prefs::load(&state_dir);
-    ui::glass::set_enabled(prefs.glass);
     keys::load(&state_dir);
     // Only the instance holding the lock reads tabs.json: loading can move a
     // broken file aside, which must not happen under a running kennel.

@@ -110,5 +110,3 @@ fn show_about_panel() {
         objc::tell(app, c"orderFrontStandardAboutPanel:", std::ptr::null_mut());
     }
 }
-
-pub use super::glass::{glass_available, sync_glass};

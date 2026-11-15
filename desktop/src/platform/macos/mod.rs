@@ -5,7 +5,6 @@ pub mod clipboard;
 pub mod console;
 pub mod env;
 pub mod fonts;
-mod glass;
 pub mod input;
 pub mod ipc;
 pub mod memory;
