@@ -103,7 +103,9 @@ pub fn status_with(shape: Shape, halo: Option<f32>, t: &Tokens) -> AnyElement {
     let glyph = match shape {
         Shape::Starting => spinner(t.text_muted).into_any_element(),
         Shape::Working => spinner(t.working).into_any_element(),
-        Shape::Running => dot(6., t.ok).into_any_element(),
+        // The shape says running; a quiet color leaves the waiting ring the
+        // only saturated mark in a long list.
+        Shape::Running => dot(6., t.text_muted).into_any_element(),
         Shape::Waiting => ring(GLYPH, t.warn)
             .flex()
             .items_center()
@@ -150,8 +152,8 @@ fn ring(size: f32, color: Hsla) -> Div {
         .border_color(color)
 }
 
-// A finished turn you have not looked at yet: a 6 px accent pip where the
-// row's provider mark sits, in the same 14 px box.
+// A finished turn you have not looked at yet: a 6 px pip where the row's
+// provider mark sits, in the same 14 px box, never in the waiting color.
 pub fn unseen(t: &Tokens) -> Div {
     div()
         .flex()
@@ -159,7 +161,7 @@ pub fn unseen(t: &Tokens) -> Div {
         .items_center()
         .justify_center()
         .size(px(ICON))
-        .child(dot(6., t.accent))
+        .child(dot(6., t.unseen))
 }
 
 // A 270 degree arc turning once every 900 ms, in 12 steps. A smooth one

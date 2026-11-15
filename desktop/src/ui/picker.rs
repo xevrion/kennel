@@ -1211,7 +1211,7 @@ impl Row<'_> {
                     .flex_none()
                     .typ(Type::Small)
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.warn_text)
+                    .text_color(t.text_secondary)
                     .child("Live"),
             ),
             (None, false) => None,

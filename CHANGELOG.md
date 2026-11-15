@@ -197,6 +197,11 @@ The first release. Everything below is new.
 - The window dims less behind a dialog in dark themes, and only a little behind the palettes,
   help, the inbox and undo's timeline, so you still see your tabs. Menus, popovers and dialogs
   cast shorter, softer shadows in dark themes.
+- Amber means a tab is waiting on you and nothing else. In themes whose accent is the waiting
+  color, like kennel's own, the bar beside the open row and the ring on a row you jumped to
+  are in the text color, and the dot for a turn you haven't seen is in the working color. A
+  running tab's dot is gray instead of green, and a live session in the picker says "Live" in
+  gray.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.

@@ -445,7 +445,7 @@ impl Workspace {
             Some(input) => rename_input(input, Type::Body, name_weight(tab, active), &t),
             None => name_label(tab, active, text, name_room),
         };
-        // Finished while you were elsewhere: the accent pip takes the
+        // Finished while you were elsewhere: the unseen pip takes the
         // provider mark's place.
         let mark = reserved.is_none().then(|| match digit {
             Some(n) => keycap(&n.to_string(), &t),
@@ -491,7 +491,7 @@ impl Workspace {
                 .inset_0()
                 .rounded(px(R_SM))
                 .border(stroke(1.5))
-                .border_color(t.accent.opacity(alpha))
+                .border_color(t.marker.opacity(alpha))
         });
         div()
             .id(("row", id))

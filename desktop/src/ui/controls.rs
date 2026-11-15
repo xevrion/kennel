@@ -425,7 +425,7 @@ pub fn accent_bar(row_height: f32, t: &Tokens) -> Div {
         .w(px(3.))
         .h(px(16.))
         .rounded(px(2.))
-        .bg(t.accent)
+        .bg(t.marker)
 }
 
 // The keyboard focus ring: a 2 px ring with a 2 px gap between it and the

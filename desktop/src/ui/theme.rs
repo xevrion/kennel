@@ -54,6 +54,13 @@ pub struct Tokens {
     // The status color of a tab whose agent is working: the accent, unless
     // it would read as waiting or as an error.
     pub working: Hsla,
+    // "You are here": the bar beside the open row or the keyboard's pick,
+    // and the ring on a row you jumped to. The accent, unless the accent is
+    // the waiting color (kennel's porchlight), which is kept for waiting.
+    pub marker: Hsla,
+    // The pip on a tab whose finished turn you haven't seen, kept off the
+    // waiting color the same way.
+    pub unseen: Hsla,
     pub ok: Hsla,
     pub ok_text: Hsla,
     pub ok_soft: Hsla,
@@ -469,6 +476,15 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     } else {
         accent
     };
+    // Amber means waiting on you and nothing else, so where the accent is
+    // the waiting color, "you are here" is the text color and the unseen pip
+    // the working one.
+    let accent_is_waiting = hue_dist(accent, warn) < 30.;
+    let (marker, unseen) = if accent_is_waiting {
+        (text_primary, working)
+    } else {
+        (accent, accent)
+    };
 
     // A selection too faint to see takes on the accent, more of it in small
     // steps until it shows.
@@ -530,6 +546,8 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         accent_soft: accent.opacity(pick(0.16, 0.12)),
         focus_ring: accent.opacity(pick(0.60, 0.55)),
         working,
+        marker,
+        unseen,
         ok,
         ok_text,
         ok_soft,
@@ -628,6 +646,8 @@ mod tests {
                 ("warn", t.warn),
                 ("danger", t.danger),
                 ("working", t.working),
+                ("marker", t.marker),
+                ("unseen", t.unseen),
             ] {
                 check(what, c, &main, 3.);
             }
@@ -844,6 +864,31 @@ mod tests {
         let gruvbox = palettes::by_id("gruvbox-light").unwrap();
         let t = derive(gruvbox, None);
         assert!(t.working != t.accent);
+    }
+
+    // Amber is for waiting on you only: neither "you are here" nor the
+    // unseen pip wears the waiting color, in any theme.
+    #[test]
+    fn only_waiting_wears_the_waiting_color() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            for (what, c) in [("marker", t.marker), ("unseen", t.unseen)] {
+                let apart = hue_dist(c, t.warn);
+                assert!(
+                    apart >= 30. || chroma(c) < 0.04,
+                    "{}: {what} {apart:.0} degrees from waiting",
+                    p.id
+                );
+            }
+        }
+        // kennel's porchlight accent leaves the marker to the text color
+        // and the pip to lamplight; a violet accent keeps both.
+        let kennel = derived(THEME_DARK);
+        assert_eq!(rgb_of(kennel.marker), rgb_of(kennel.text_primary));
+        assert_eq!(rgb_of(kennel.unseen), rgb_of(kennel.working));
+        let violet = light();
+        assert_eq!(rgb_of(violet.marker), rgb_of(violet.accent));
+        assert_eq!(rgb_of(violet.unseen), rgb_of(violet.accent));
     }
 
     #[test]
