@@ -21,14 +21,17 @@ const UNTITLED: &str = "untitled";
 // A transcript written this recently is probably still open somewhere else.
 pub const LIVE: Duration = Duration::from_secs(120);
 
-// Claude records these as user messages, but the user never typed them.
-const INJECTED: [&str; 6] = [
+// Claude records these as user messages, but the user never typed them. The
+// last is a compaction's summary, which newer versions also mark
+// isCompactSummary.
+const INJECTED: [&str; 7] = [
     "<command-name>",
     "<local-command",
     "<system-reminder>",
     "<task-notification>",
     "<bash-",
     "[Request interrupted",
+    "This session is being continued from a previous conversation",
 ];
 
 #[derive(Clone, Debug)]

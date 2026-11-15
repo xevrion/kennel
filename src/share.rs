@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use memchr::memmem;
-use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use crate::provider::Provider;
@@ -263,21 +263,29 @@ struct ClaudeLine {
 #[derive(Deserialize)]
 struct ClaudeMessage {
     id: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     model: String,
     usage: Option<ClaudeUsage>,
 }
 
 #[derive(Deserialize)]
 struct ClaudeUsage {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     input_tokens: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     cache_creation_input_tokens: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     cache_read_input_tokens: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     output_tokens: u64,
+}
+
+// A field written as null counts as not written. Any other shape still
+// fails the line, so a count kennel can't read is never taken for 0.
+fn or_default<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
+    d: D,
+) -> Result<T, D::Error> {
+    Option::<T>::deserialize(d).map(Option::unwrap_or_default)
 }
 
 fn claude_line(
@@ -363,13 +371,13 @@ struct CodexInfo {
 
 #[derive(Clone, Copy, Deserialize)]
 struct CodexUsage {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     input_tokens: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     cached_input_tokens: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     output_tokens: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     total_tokens: u64,
 }
 
@@ -412,7 +420,11 @@ fn codex_line(line: &[u8], keep_from: i64, ledger: &mut Ledger) {
     let Some(info) = payload.info else {
         return;
     };
-    let total = info.total_token_usage.map(|u| u.total_tokens);
+    // A total of nothing says nothing, and two of them are not one call.
+    let total = info
+        .total_token_usage
+        .map(|u| u.total_tokens)
+        .filter(|t| *t > 0);
     // The same totals again is the same call told twice.
     if total.is_some() && total == ledger.last_total {
         return;

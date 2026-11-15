@@ -38,8 +38,9 @@ const COMMAND_CHARS: usize = 240;
 const KEEP: usize = 500;
 const LISTED: usize = 32;
 // The tools Codex runs commands with. Others, such as MCP tools, may also
-// take a `command` that is not one.
-const SHELLS: [&str; 5] = [
+// take a `command` that is not one. Its patches are read from them too
+// (edits.rs).
+pub(crate) const SHELLS: [&str; 5] = [
     "shell",
     "shell_command",
     "exec_command",

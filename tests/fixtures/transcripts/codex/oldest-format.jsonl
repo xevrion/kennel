@@ -1,0 +1,5 @@
+{"id":"0196aaaa-0000-7000-8000-000000000004","timestamp":"2025-04-20T10:00:00.000Z","instructions":null}
+{"record_type":"state"}
+{"type":"message","id":null,"role":"user","content":[{"type":"input_text","text":"hello from an early codex"}]}
+{"type":"function_call","id":"fc_1","name":"shell","arguments":"{\"command\":[\"apply_patch\",\"*** Begin Patch\\n*** Add File: early.txt\\n+from an early codex\\n*** End Patch\\n\"]}","call_id":"call_e1"}
+{"type":"function_call_output","call_id":"call_e1","output":"{\"output\":\"Success. Updated the following files:\\nA early.txt\\n\",\"metadata\":{\"exit_code\":0}}"}

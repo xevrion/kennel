@@ -93,7 +93,9 @@ pub fn age(modified: SystemTime, now: SystemTime) -> String {
     }
 }
 
-// "2026-10-17T09:30:00.469222+00:00" or "...Z" to unix seconds.
+// "2026-10-17T09:30:00.469222+00:00" or "...Z" to unix seconds. Anything
+// out of range (a month 13, an hour 99, a year no transcript was written in)
+// is None, never a wrong time or an overflow.
 pub fn parse_iso(text: &str) -> Option<i64> {
     let (date, time) = text.split_once('T')?;
     let mut ymd = date.splitn(3, '-').map(|n| n.parse::<i64>().ok());
@@ -112,12 +114,28 @@ pub fn parse_iso(text: &str) -> Option<i64> {
     let offset = match offset.as_bytes().first() {
         None | Some(b'Z' | b'z') => 0,
         Some(sign) => {
-            let (h, m) = offset[1..].split_once(':').unwrap_or((&offset[1..], "0"));
-            let secs = h.parse::<i64>().ok()? * 3600 + m.parse::<i64>().ok()? * 60;
+            let zone = &offset[1..];
+            // "+05:30", "+0530" or "+05".
+            let (h, m) = match zone.split_once(':') {
+                Some(parts) => parts,
+                None if zone.len() == 4 && zone.is_ascii() => zone.split_at(2),
+                None => (zone, "0"),
+            };
+            let (h, m) = (h.parse::<i64>().ok()?, m.parse::<i64>().ok()?);
+            if !(0..=23).contains(&h) || !(0..=59).contains(&m) {
+                return None;
+            }
+            let secs = h * 3600 + m * 60;
             if *sign == b'-' { -secs } else { secs }
         }
     };
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    let in_range = (1..=9999).contains(&year)
+        && (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && (0..=23).contains(&hour)
+        && (0..=59).contains(&minute)
+        && (0..=60).contains(&second);
+    if !in_range {
         return None;
     }
     Some(days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second - offset)
@@ -795,6 +813,33 @@ mod tests {
         assert_eq!(parse_iso_ms("1970-01-01T00:00:01.5+00:00"), Some(1500));
         assert_eq!(parse_iso_ms("1970-01-01T00:00:02Z"), Some(2000));
         assert_eq!(parse_iso_ms("not a time"), None);
+    }
+
+    #[test]
+    fn a_time_out_of_range_is_none_not_a_wrong_time() {
+        assert_eq!(
+            parse_iso("2026-10-20T19:30:00+0530"),
+            parse_iso("2026-10-20T14:00:00Z")
+        );
+        assert_eq!(
+            parse_iso("2026-10-20T19:00:00+05"),
+            parse_iso("2026-10-20T14:00:00Z")
+        );
+        for bad in [
+            "2026-10-20T24:00:00Z",
+            "2026-10-20T12:60:00Z",
+            "2026-10-20T12:00:61Z",
+            "2026-10-20T12:00:00+99:00",
+            "0-10-20T12:00:00Z",
+            "99999999999999999-01-01T00:00:00Z",
+            "2026-01-01T9999999999999999:00:00Z",
+            "2026-01-01T00:00:00+é",
+            "2026-01-01T",
+            "T00:00:00Z",
+        ] {
+            assert_eq!(parse_iso(bad), None, "{bad}");
+            assert_eq!(parse_iso_ms(bad), None, "{bad}");
+        }
     }
 
     #[test]

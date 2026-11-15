@@ -28,3 +28,6 @@ pub mod still;
 pub mod term;
 pub mod text;
 pub mod turn;
+
+#[cfg(test)]
+mod transcript_fixtures;

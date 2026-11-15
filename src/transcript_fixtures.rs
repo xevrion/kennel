@@ -1,0 +1,644 @@
+//! Every reader of Claude Code and Codex transcripts (sessions, edits,
+//! share, facts, search) on hand-written transcripts of many shapes, kept in
+//! tests/fixtures/transcripts with @ROOT@ standing for the project folder.
+//! A line in a shape kennel doesn't know is skipped, never read as something
+//! it isn't, and nothing in a transcript can make a reader panic. CRLF line
+//! ends and bytes that aren't UTF-8 are made here from the fixtures, since
+//! git keeps them as LF text.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use crate::edits::{Cache, Confidence, Index};
+use crate::facts;
+use crate::launch::Roots;
+use crate::provider::Provider;
+use crate::search::Doc;
+use crate::sessions;
+use crate::share::{self, Book, Tokens};
+use crate::text::parse_iso;
+
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/transcripts");
+
+const E: Confidence = Confidence::Exact;
+const L: Confidence = Confidence::Likely;
+const U: Confidence = Confidence::Unknown;
+
+// A fake home with a project folder in it, `app`.
+struct Home {
+    home: tempfile::TempDir,
+    root: PathBuf,
+}
+
+impl Home {
+    fn new() -> Home {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("app");
+        fs::create_dir_all(&root).unwrap();
+        Home { home, root }
+    }
+
+    fn roots(&self) -> Vec<Roots> {
+        vec![Roots::home(self.home.path())]
+    }
+
+    // A fixture's bytes, in this home.
+    fn fixture(&self, name: &str) -> Vec<u8> {
+        let raw = fs::read(Path::new(FIXTURES).join(name)).unwrap();
+        let root = serde_json::to_string(&self.root.to_string_lossy()).unwrap();
+        replace(&raw, b"@ROOT@", &root.as_bytes()[1..root.len() - 1])
+    }
+
+    fn claude_path(&self, id: &str) -> PathBuf {
+        let project = self
+            .home
+            .path()
+            .join(".claude/projects")
+            .join(sessions::project_name(&self.root));
+        fs::create_dir_all(&project).unwrap();
+        project.join(format!("{id}.jsonl"))
+    }
+
+    fn claude(&self, id: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.claude_path(id);
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn codex(&self, id: &str, bytes: &[u8]) -> PathBuf {
+        let day = self.home.path().join(".codex/sessions/2026/10/01");
+        fs::create_dir_all(&day).unwrap();
+        let path = day.join(format!("rollout-2026-10-01T10-00-00-{id}.jsonl"));
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn write(&self, rel: &str, text: &str) -> PathBuf {
+        let path = self.root.join(rel);
+        fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn index(&self, rel: &str, cache: &Cache) -> Index {
+        Index::build(&self.roots(), &self.root.join(rel), cache)
+    }
+
+    // Who wrote each line of `rel`: the prompt before the edit, or "-".
+    fn authors(&self, rel: &str) -> Vec<(String, Confidence)> {
+        authors(&self.index(rel, &Cache::default()), &self.root.join(rel))
+    }
+}
+
+fn authors(index: &Index, file: &Path) -> Vec<(String, Confidence)> {
+    index
+        .origins(file)
+        .unwrap()
+        .into_iter()
+        .map(|o| {
+            let who = o.edit.map_or("-".to_string(), |i| {
+                index.prompt(&index.edits()[i]).unwrap_or("?").to_string()
+            });
+            (who, o.confidence)
+        })
+        .collect()
+}
+
+fn rows(rows: &[(&str, Confidence)]) -> Vec<(String, Confidence)> {
+    rows.iter().map(|(w, c)| (w.to_string(), *c)).collect()
+}
+
+fn replace(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while let Some(at) = memchr::memmem::find(rest, from) {
+        out.extend_from_slice(&rest[..at]);
+        out.extend_from_slice(to);
+        rest = &rest[at + from.len()..];
+    }
+    out.extend_from_slice(rest);
+    out
+}
+
+fn crlf(bytes: &[u8]) -> Vec<u8> {
+    replace(bytes, b"\n", b"\r\n")
+}
+
+// The lines up to and including line `n` (from 0), the last of them cut in
+// half with no newline, as a transcript still being written ends; and the
+// rest of that line.
+fn cut_after(bytes: &[u8], n: usize) -> (Vec<u8>, Vec<u8>) {
+    let ends: Vec<usize> = bytes
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| **b == b'\n')
+        .map(|(i, _)| i)
+        .collect();
+    let start = if n == 0 { 0 } else { ends[n - 1] + 1 };
+    let half = start + (ends[n] - start) / 2;
+    (bytes[..half].to_vec(), bytes[half..=ends[n]].to_vec())
+}
+
+fn append(path: &Path, bytes: &[u8]) {
+    use std::io::Write;
+    let mut f = fs::File::options().append(true).open(path).unwrap();
+    f.write_all(bytes).unwrap();
+}
+
+const APP: &str = "def main():\n    begin()\n    serve()\n    stop()\n";
+const NOTEBOOK: &str = "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"id\": \"cell-1\",\n   \"source\": [\n    \"print('hello from the notebook')\"\n   ]\n  }\n ]\n}\n";
+
+fn app_rows() -> Vec<(String, Confidence)> {
+    rows(&[
+        ("write the app", E),
+        ("rename start", E),
+        ("add serve", E),
+        ("write it again with a stop", E),
+    ])
+}
+
+#[test]
+fn every_claude_edit_tool_is_replayed_line_by_line() {
+    let h = Home::new();
+    h.claude("c1a0-0001", &h.fixture("claude/every-edit-tool.jsonl"));
+    h.write("app.py", APP);
+    let notebook = h.write("nb.ipynb", NOTEBOOK);
+    assert_eq!(h.authors("app.py"), app_rows());
+
+    let index = h.index("nb.ipynb", &Cache::default());
+    assert_eq!(index.edits().len(), 5);
+    // A notebook's cell is matched by its text inside the file's JSON: a
+    // guess, never exact.
+    let found = authors(&index, &notebook);
+    assert_eq!(found[6], ("fill the notebook".to_string(), L));
+    assert!(found.iter().all(|(_, c)| *c != E));
+    let touched: Vec<PathBuf> = index.touched(0).into_iter().map(|t| t.rel).collect();
+    assert_eq!(
+        touched,
+        [PathBuf::from("nb.ipynb"), PathBuf::from("app.py")]
+    );
+}
+
+#[test]
+fn crlf_line_ends_read_like_plain_ones() {
+    let h = Home::new();
+    h.claude(
+        "c1a0-0001",
+        &crlf(&h.fixture("claude/every-edit-tool.jsonl")),
+    );
+    h.codex("c3", &crlf(&h.fixture("codex/events.jsonl")));
+    h.write("app.py", APP);
+    h.write("items.txt", "one\nTWO\nTHREE\nfour\n");
+    assert_eq!(h.authors("app.py"), app_rows());
+    assert_eq!(h.authors("items.txt"), items_rows());
+    // And the file asked about may have them too.
+    h.write("app.py", &APP.replace('\n', "\r\n"));
+    assert_eq!(h.authors("app.py"), app_rows());
+}
+
+#[test]
+fn an_unknown_line_is_skipped_not_guessed() {
+    let h = Home::new();
+    h.claude("c1a0-0002", &h.fixture("claude/unknown-lines.jsonl"));
+    // The last line is a person's: the only call that wrote it used a tool
+    // kennel doesn't know.
+    h.write("lib.py", "limit = 200\nname = 'new name'\nsecret = 1\n");
+    let index = h.index("lib.py", &Cache::default());
+    // Content that isn't a list, a path that isn't a string, a call with no
+    // id and a tool kennel doesn't know are left out; the third is to
+    // other.py, at a line no file has.
+    assert_eq!(index.edits().len(), 3);
+    assert_eq!(
+        authors(&index, &h.root.join("lib.py")),
+        rows(&[("make the change", L), ("rename it", E), ("-", U)])
+    );
+}
+
+#[test]
+fn a_patch_in_a_shape_kennel_does_not_know_is_never_exact() {
+    let h = Home::new();
+    h.claude("c1a0-0002", &h.fixture("claude/unknown-lines.jsonl"));
+    h.write("lib.py", "limit = 200\nname = 'old name'\n");
+    // The edit's own text still finds its line, but only as a guess.
+    assert_eq!(
+        h.authors("lib.py"),
+        rows(&[("make the change", L), ("-", U)])
+    );
+}
+
+#[test]
+fn a_failed_edit_counts_for_nothing_however_it_is_logged() {
+    let h = Home::new();
+    h.claude("c1a0-0003", &h.fixture("claude/failed-edits.jsonl"));
+    h.write(
+        "notes.txt",
+        "a line nobody wrote here\nwritten by hand\nanother line the agent wanted\n",
+    );
+    let index = h.index("notes.txt", &Cache::default());
+    assert!(index.edits().is_empty());
+    assert_eq!(
+        authors(&index, &h.root.join("notes.txt")),
+        rows(&[("-", U), ("-", U), ("-", U)])
+    );
+}
+
+#[test]
+fn an_edit_you_changed_before_it_was_applied_is_never_exact() {
+    let h = Home::new();
+    h.claude("c1a0-0007", &h.fixture("claude/amended.jsonl"));
+    h.write("config.toml", "name = \"api\"\ntimeout = 90\nretries = 5\n");
+    // Its lines may be yours, not the agent's.
+    assert_eq!(
+        h.authors("config.toml"),
+        rows(&[("-", U), ("set the timeout", L), ("set the timeout", L)])
+    );
+}
+
+fn sidechain_home() -> Home {
+    let h = Home::new();
+    let main = h.claude(
+        "c1a0-0004",
+        &h.fixture("claude/sidechain-and-compaction.jsonl"),
+    );
+    let agent = main.with_extension("").join("subagents/agent-a1b2.jsonl");
+    fs::create_dir_all(agent.parent().unwrap()).unwrap();
+    fs::write(&agent, h.fixture("claude/subagent.jsonl")).unwrap();
+    h.write(
+        "parse.py",
+        "def split_words(text):\n    return text.split()\n",
+    );
+    h.write(
+        "test_parse.py",
+        "def test_parse():\n    assert parse('a b') == ['a', 'b']\n",
+    );
+    h.write(
+        "helpers.py",
+        "def strip_all(words):\n    return [w.strip() for w in words]\n",
+    );
+    h
+}
+
+#[test]
+fn a_sidechain_or_an_agents_edit_is_the_sessions_with_your_prompt() {
+    let h = sidechain_home();
+    assert_eq!(
+        h.authors("parse.py"),
+        rows(&[("now rename it", E), ("build the parser", E)])
+    );
+    // The prompt an agent was given is not one you typed.
+    assert_eq!(
+        h.authors("test_parse.py"),
+        rows(&[("build the parser", E), ("build the parser", E)])
+    );
+    // What you said while the agent worked is not what it was asked.
+    assert_eq!(
+        h.authors("helpers.py"),
+        rows(&[
+            ("ask an agent for helpers", E),
+            ("ask an agent for helpers", E)
+        ])
+    );
+    let index = h.index("helpers.py", &Cache::default());
+    assert_eq!(index.sessions().len(), 1);
+    assert_eq!(index.sessions()[0].transcripts, 2);
+}
+
+#[test]
+fn a_compaction_summary_is_not_a_prompt() {
+    let h = sidechain_home();
+    let found = sessions::scan(&h.roots());
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].title, "build the parser");
+    let stop = AtomicBool::new(false);
+    let f = facts::read(Provider::Claude, &found[0].path, &stop).unwrap();
+    // The four you typed, not the agent's task or either summary.
+    assert_eq!(f.turns, 4);
+    assert_eq!(f.first.as_deref(), Some("build the parser"));
+}
+
+#[test]
+fn a_truncated_last_line_is_left_for_later() {
+    let h = Home::new();
+    let text = h.fixture("claude/every-edit-tool.jsonl");
+    // Cut in the middle of the second Write's result.
+    let (head, rest) = cut_after(&text, 13);
+    let path = h.claude("c1a0-0001", &head);
+    h.write("app.py", APP);
+    let cache = Cache::default();
+    let index = h.index("app.py", &cache);
+    let mut want = app_rows();
+    want[3] = ("-".into(), U);
+    assert_eq!(authors(&index, &h.root.join("app.py")), want);
+    assert_eq!(sessions::scan(&h.roots())[0].title, "write the app");
+
+    append(&path, &rest);
+    let index = h.index("app.py", &cache);
+    assert_eq!(authors(&index, &h.root.join("app.py")), app_rows());
+    assert_eq!(cache.misses(), 2);
+}
+
+#[test]
+fn bytes_that_are_not_utf8_skip_only_their_line() {
+    let h = Home::new();
+    let text = replace(
+        &h.fixture("claude/bad-bytes.jsonl"),
+        b"@BAD@",
+        b"\xff\xfe\xc3",
+    );
+    let path = h.claude("c1a0-0006", &text);
+    // The edit whose call and result hold the bad bytes is not read, so the
+    // line it changed stays as the Write left it.
+    h.write(
+        "summary.md",
+        "# What the log says\nThe server restarted twice.\n",
+    );
+    assert_eq!(
+        h.authors("summary.md"),
+        rows(&[("read the log", E), ("read the log", E)])
+    );
+    let found = sessions::scan(&h.roots());
+    assert_eq!(found[0].title, "read the log");
+    let stop = AtomicBool::new(false);
+    let f = facts::read(Provider::Claude, &path, &stop).unwrap();
+    assert_eq!(f.first.as_deref(), Some("read the log"));
+    assert!(Doc::read(Provider::Claude, &path, &stop).is_some());
+}
+
+const CLI: &str = "import sys\n\ndef main():\n    log(sys.argv)\n";
+
+#[test]
+fn a_codex_patch_that_moves_a_file_blames_the_new_path() {
+    let h = Home::new();
+    h.codex("c1", &h.fixture("codex/custom-tool-call.jsonl"));
+    h.write("cli.py", CLI);
+    // What tool.py had goes on in cli.py, and the change the move made is
+    // the move's.
+    assert_eq!(
+        h.authors("cli.py"),
+        rows(&[
+            ("add the tool", E),
+            ("add the tool", E),
+            ("add the tool", E),
+            ("log instead, and call it cli.py", E),
+        ])
+    );
+    let index = h.index("cli.py", &Cache::default());
+    assert_eq!(index.touchers(&h.root.join("cli.py")), [0]);
+    // The old path's last change is that it went away.
+    let touched = index.touched(0);
+    let tool = touched
+        .iter()
+        .find(|t| t.rel == Path::new("tool.py"))
+        .unwrap();
+    assert!(tool.hunks.is_empty());
+}
+
+#[test]
+fn a_tool_that_only_holds_a_patch_wrote_nothing() {
+    let h = Home::new();
+    h.codex("c1", &h.fixture("codex/custom-tool-call.jsonl"));
+    // A person wrote it, though another tool's input, a message and an
+    // answer all hold a patch that adds it.
+    h.write("memo.txt", "a memo nobody applied\n");
+    assert_eq!(h.authors("memo.txt"), rows(&[("-", U)]));
+}
+
+#[test]
+fn codex_patches_count_in_every_call_form_and_other_commands_do_not() {
+    let h = Home::new();
+    h.codex("c2", &h.fixture("codex/function-call.jsonl"));
+    // sed changed the port after the last patch, which kennel can't see.
+    h.write(
+        "server.js",
+        "const http = require('node:http');\nhttp.createServer(handle).listen(4000);\n",
+    );
+    h.write("README.md", "# The server\nRun it with node server.js.\n");
+    let last = "run the tests, then use the node: prefix";
+    assert_eq!(h.authors("server.js"), rows(&[(last, E), ("-", U)]));
+    assert_eq!(h.authors("README.md"), rows(&[(last, E), (last, E)]));
+    // The port before sed is the one patch's.
+    h.write(
+        "server.js",
+        "const http = require('node:http');\nhttp.createServer(handle).listen(3000);\n",
+    );
+    assert_eq!(
+        h.authors("server.js"),
+        rows(&[(last, E), ("use port 3000", E)])
+    );
+}
+
+fn items_rows() -> Vec<(String, Confidence)> {
+    rows(&[
+        ("make the list", E),
+        ("fix two", E),
+        ("shout three and call it items", E),
+        // From an event kennel can't read: no one's, rather than a guess.
+        ("-", U),
+    ])
+}
+
+#[test]
+fn codex_patch_events_in_either_shape_count_and_unknown_ones_do_not() {
+    let h = Home::new();
+    h.codex("c3", &h.fixture("codex/events.jsonl"));
+    h.write("items.txt", "one\nTWO\nTHREE\nfour\n");
+    assert_eq!(h.authors("items.txt"), items_rows());
+}
+
+#[test]
+fn a_codex_rollout_in_a_format_kennel_does_not_know_is_not_a_session() {
+    let h = Home::new();
+    h.codex("c4", &h.fixture("codex/oldest-format.jsonl"));
+    h.write("early.txt", "from an early codex\n");
+    assert!(sessions::scan(&h.roots()).is_empty());
+    assert_eq!(h.authors("early.txt"), rows(&[("-", U)]));
+}
+
+#[test]
+fn sessions_are_found_with_their_titles_in_every_fixture() {
+    let h = Home::new();
+    for (id, name) in [
+        ("c1a0-0001", "every-edit-tool"),
+        ("c1a0-0002", "unknown-lines"),
+        ("c1a0-0003", "failed-edits"),
+        ("c1a0-0005", "usage"),
+    ] {
+        h.claude(id, &h.fixture(&format!("claude/{name}.jsonl")));
+    }
+    for (id, name) in [
+        ("c1", "custom-tool-call"),
+        ("c2", "function-call"),
+        ("c3", "events"),
+        ("c4", "oldest-format"),
+    ] {
+        h.codex(id, &h.fixture(&format!("codex/{name}.jsonl")));
+    }
+    let mut found: Vec<(String, String, bool)> = sessions::scan(&h.roots())
+        .into_iter()
+        .map(|s| {
+            assert_eq!(s.cwd, h.root);
+            (s.id, s.title, s.headless)
+        })
+        .collect();
+    found.sort();
+    let want = [
+        (
+            "019a0000-0000-7000-8000-000000000001",
+            "add the tool",
+            false,
+        ),
+        (
+            "019a0000-0000-7000-8000-000000000002",
+            "start the server file",
+            false,
+        ),
+        (
+            "019a0000-0000-7000-8000-000000000003",
+            "make the list",
+            true,
+        ),
+        ("c1a0-0001", "Build a small app", false),
+        ("c1a0-0002", "make the change", false),
+        ("c1a0-0003", "try some edits", false),
+        (
+            "c1a0-0005",
+            "what does \"usage\" mean for an \"assistant\"?",
+            false,
+        ),
+    ];
+    let want: Vec<(String, String, bool)> = want
+        .iter()
+        .map(|(id, title, headless)| (id.to_string(), title.to_string(), *headless))
+        .collect();
+    assert_eq!(found, want);
+}
+
+fn at(iso: &str) -> i64 {
+    parse_iso(iso).unwrap()
+}
+
+#[test]
+fn usage_counts_each_message_once_and_skips_counts_it_cannot_read() {
+    let h = Home::new();
+    let text = h.fixture("claude/usage.jsonl");
+    let lines = text.iter().filter(|b| **b == b'\n').count();
+    let (head, rest) = cut_after(&text, lines - 1);
+    let path = h.claude("c1a0-0005", &head);
+    let now = at("2026-10-01T12:00:00Z");
+    let mut book = Book::new(Provider::Claude);
+    let claude = h.home.path().join(".claude");
+    book.refresh(&claude, 0, now);
+    let sonnet = |input, output| {
+        share::weight(
+            Provider::Claude,
+            "claude-sonnet-4-5",
+            Tokens {
+                input,
+                output,
+                ..Tokens::default()
+            },
+        )
+    };
+    // One message on two lines counts once, at its largest; a null count is
+    // none; a count written as text, a message with no id or no time and
+    // the line still being written are left out.
+    let want = sonnet(100, 10) + sonnet(200, 20) + sonnet(50, 0) + sonnet(30, 0);
+    assert_eq!(book.spent(0), want);
+    append(&path, &rest);
+    book.refresh(&claude, 0, now);
+    assert_eq!(book.spent(0), want + sonnet(1000, 1000));
+}
+
+#[test]
+fn codex_usage_skips_repeats_and_counts_it_cannot_read() {
+    let h = Home::new();
+    h.codex("c1", &h.fixture("codex/custom-tool-call.jsonl"));
+    let mut book = Book::new(Provider::Codex);
+    book.refresh(&h.home.path().join(".codex"), 0, at("2026-10-01T12:00:00Z"));
+    let codex = |input, cache_read, output| {
+        share::weight(
+            Provider::Codex,
+            "",
+            Tokens {
+                input,
+                cache_read,
+                output,
+                ..Tokens::default()
+            },
+        )
+    };
+    assert_eq!(book.spent(0), codex(1000, 200, 50) + codex(500, 0, 10));
+    let (when, limits) = book.rate_limits().unwrap();
+    assert_eq!(when, at("2026-10-01T10:01:02Z"));
+    assert_eq!(limits["primary"]["used_percent"], 25.0);
+}
+
+// Every reader, on one transcript, to the end.
+fn read_everything(h: &Home, provider: Provider, path: &Path, file: &str) {
+    sessions::scan(&h.roots());
+    let index = h.index(file, &Cache::default());
+    let origins = index.origins_in(&h.root.join(file), "one\ntwo\nthree\n");
+    index.spans(&origins, None);
+    for s in 0..index.sessions().len() {
+        index.touched(s);
+    }
+    let root = match provider {
+        Provider::Codex => h.home.path().join(".codex"),
+        _ => h.home.path().join(".claude"),
+    };
+    let mut book = Book::new(provider);
+    book.refresh(&root, 0, at("2026-10-01T12:00:00Z"));
+    book.spent(0);
+    book.rate_limits();
+    let stop = AtomicBool::new(false);
+    facts::read(provider, path, &stop);
+    Doc::read(provider, path, &stop);
+}
+
+#[test]
+fn no_transcript_cut_short_or_garbled_makes_a_reader_panic() {
+    let fixtures = [
+        (Provider::Claude, "claude/every-edit-tool.jsonl", "app.py"),
+        (Provider::Claude, "claude/unknown-lines.jsonl", "lib.py"),
+        (Provider::Claude, "claude/failed-edits.jsonl", "notes.txt"),
+        (
+            Provider::Claude,
+            "claude/sidechain-and-compaction.jsonl",
+            "parse.py",
+        ),
+        (Provider::Claude, "claude/usage.jsonl", "x.txt"),
+        (Provider::Claude, "claude/bad-bytes.jsonl", "summary.md"),
+        (Provider::Claude, "claude/amended.jsonl", "config.toml"),
+        (Provider::Claude, "claude/subagent.jsonl", "helpers.py"),
+        (Provider::Codex, "codex/custom-tool-call.jsonl", "cli.py"),
+        (Provider::Codex, "codex/function-call.jsonl", "server.js"),
+        (Provider::Codex, "codex/events.jsonl", "items.txt"),
+        (Provider::Codex, "codex/oldest-format.jsonl", "early.txt"),
+    ];
+    for (provider, name, file) in fixtures {
+        let h = Home::new();
+        h.write(file, "one\ntwo\nthree\n");
+        let text = replace(&h.fixture(name), b"@BAD@", b"\xff");
+        let install = |bytes: &[u8]| match provider {
+            Provider::Codex => h.codex("x", bytes),
+            _ => h.claude("x", bytes),
+        };
+        let mut variants: Vec<Vec<u8>> = vec![crlf(&text)];
+        // Cut short anywhere.
+        variants.extend((0..text.len()).step_by(37).map(|n| text[..n].to_vec()));
+        // A byte in the middle of a value turned into one that breaks it,
+        // or into bytes that aren't text.
+        for (n, junk) in (0..text.len())
+            .step_by(53)
+            .zip([b'"', b'{', b']', b'\\', 0xff, b'\n', b'0'].iter().cycle())
+        {
+            let mut bad = text.clone();
+            bad[n] = *junk;
+            variants.push(bad);
+        }
+        for bytes in variants {
+            let path = install(&bytes);
+            read_everything(&h, provider, &path, file);
+        }
+    }
+}
