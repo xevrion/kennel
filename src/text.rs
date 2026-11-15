@@ -317,6 +317,12 @@ impl Masker {
         // secret itself, while `"$(cat pw)"` names where it is.
         let opening = &word[..word.len() - word.trim_start_matches(around).len()];
         let literal = opening.chars().find(|c| ['\'', '"'].contains(c)) == Some('\'');
+        // A single-quoted value ends at its closing quote, so what follows
+        // (`'x'"$(rm -rf ~)"`) is not hidden with it.
+        let core = match literal {
+            true => core.split('\'').next().unwrap_or(core),
+            false => core,
+        };
         // The token comes after it.
         if core.eq_ignore_ascii_case("bearer") {
             self.after_key_name = true;
@@ -361,8 +367,10 @@ impl Masker {
             && !name.contains(['=', ':'])
             && names_a_secret(name.trim_start_matches('-'));
         self.after_key_name = masked.is_none() && (named || self.after_flag) && !path_key(name);
+        // `core` starts where the opening quotes and brackets end.
+        let start = opening.len();
         Some(match masked {
-            Some(masked) => word.replace(core, &masked),
+            Some(masked) => format!("{}{masked}{}", &word[..start], &word[start + core.len()..]),
             None => word.to_string(),
         })
     }
@@ -585,11 +593,11 @@ fn key_line(line: &str, loose: bool, block: bool) -> Option<bool> {
 
 // A base64 line that is surely a key's, as a shell line it could run
 // nothing: 16 or more random letters with both cases and a digit, which no
-// program's name has (and when it starts with `/`, 40 or more, longer than
-// a path to one would be), a padded line (`Ag==`) that would at most set a
+// program's name has (and with a `/` in it, 40 or more, longer than a path
+// to one would be, from `/` or from the current folder), a padded line (`Ag==`) that would at most set a
 // variable named by both cases, which no shell reads, or PGP's checksum
 // (`=Xk9a`). Not `reboot`, `Reboot` (which a Mac's disk, ignoring case,
-// finds as reboot), `/Usr/Bin/Python3` or `PATH==`.
+// finds as reboot), `/Usr/Bin/Python3`, `bin/Deploy2Production` or `PATH==`.
 fn key_data(line: &str) -> bool {
     if let Some(sum) = line.strip_prefix('=') {
         return sum.len() == 4 && !sum.contains('=');
@@ -604,7 +612,7 @@ fn key_data(line: &str) -> bool {
     if body.len() < line.len() {
         return (upper && lower) || body.contains(['+', '/']);
     }
-    let long = body.len() >= 16 && (!body.starts_with('/') || body.len() >= 40);
+    let long = body.len() >= 16 && (!body.contains('/') || body.len() >= 40);
     upper && lower && digit && long
 }
 
@@ -1277,6 +1285,21 @@ mod tests {
         ] {
             assert_eq!(mask_command(&command), masked);
         }
+        // A path from the current folder, a short program name with both
+        // cases and a digit (which a Mac's disk finds as python3), a long one
+        // with no digit and a line that only starts like PGP's checksum.
+        for line in [
+            "bin/Deploy2Production",
+            "Python3",
+            "RebootTheServerNow",
+            "=Rm9xYz",
+        ] {
+            let command = format!(
+                "sh <<E\n-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\n{line}\n-----END PRIVATE KEY-----\nE"
+            );
+            let masked = format!("sh <<E\n[secret]\n{line}\n-----END PRIVATE KEY-----\nE");
+            assert_eq!(mask_command(&command), masked);
+        }
     }
 
     #[test]
@@ -1351,6 +1374,20 @@ mod tests {
         ] {
             assert_eq!(mask_command(kept), kept);
         }
+        // A single-quoted value ends at its quote, so a substitution after it
+        // is shown.
+        for (command, masked) in [
+            (
+                "run --password '$x'\"$(rm -rf ~)\" ok",
+                "run --password '[secret]'\"$(rm -rf ~)\" ok",
+            ),
+            (
+                "run --password 'x'\"$(rm -rf ~)\" ok",
+                "run --password '[secret]'\"$(rm -rf ~)\" ok",
+            ),
+        ] {
+            assert_eq!(mask_command(command), masked);
+        }
     }
 
     #[test]
@@ -1363,6 +1400,10 @@ mod tests {
             ("MYCREDENTIALS=abc run", "MYCREDENTIALS=[secret] run"),
         ] {
             assert_eq!(mask_command(command), masked);
+        }
+        // Except `--author` and `--authors`, which name a person.
+        for kept in ["git log --author me", "run --authors me"] {
+            assert_eq!(mask_command(kept), kept);
         }
     }
 
