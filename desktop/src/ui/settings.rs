@@ -275,7 +275,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Runaway,
         section: Section::Tabs,
         label: "Warn when a tab uses more memory than",
-        description: "Or stays at high CPU for 5 minutes while idle. Its row is marked and you're told once; nothing is stopped for you",
+        description: "Or averages 80% of a core for 5 minutes while idle, never under 40%. Its row is marked and you're told once; nothing is stopped for you",
         keywords: "runaway memory ram cpu leak heavy warn notify notification limit",
     },
     Entry {

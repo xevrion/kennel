@@ -1,34 +1,56 @@
-//! Tabs that run away: a tab's programs using far more memory than the
-//! limit in settings, or sitting at high CPU for minutes while nothing in
-//! the tab is at work. Its row gets a quiet mark and kennel says so once,
-//! with an offer to sleep it; it never stops anything on its own. The
-//! figures are the meter's readings (ui/meter.rs), which it takes anyway,
-//! so watching adds no timer. Nothing in here touches a window, so all of
-//! it is tested on its own; ui/runaway.rs shows it.
+//! Tabs that run away: a tab's programs using more memory than the limit in
+//! settings, or averaging high CPU for minutes while nothing in the tab is
+//! at work. Its row gets a quiet mark and kennel says so once, with an
+//! offer to sleep it when nothing in it is at work; it never stops anything
+//! on its own. The figures are the meter's readings (ui/meter.rs), which it
+//! takes anyway, so watching adds no timer. Nothing in here touches a
+//! window, so all of it is tested on its own; ui/runaway.rs shows it.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-// A tab using this share of one core counts as hot...
+// A tab idle at this share of one core starts a hot stretch, and the
+// stretch has to average at least this much to count...
 pub const HOT: f64 = 0.8;
-// ...and stays hot until it drops under this, so one quiet reading in a
-// busy loop doesn't start the count over.
-const COOL: f64 = 0.4;
-// Hot this long while idle, it is running away.
+// ...and ends when one reading drops under this, so one quieter minute in
+// a busy loop doesn't start the count over.
+pub const COOL: f64 = 0.4;
+// A hot stretch this long, measured from readings that both found the tab
+// idle, is running away.
 pub const HOT_FOR: Duration = Duration::from_secs(5 * 60);
 // Two readings closer than this say too little about CPU (a by-hand sleep
 // of idle tabs reads right after the timer did).
 const SHORTEST: Duration = Duration::from_secs(1);
 // Back under this share of the limit, the memory mark goes.
 const UNDER: f64 = 0.9;
+// With the window hidden, kennel reads for this warning only while a tab
+// came this close to the memory limit at the last reading (or was warm).
+const NEAR: f64 = 0.5;
 
 // Why a tab is marked.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Flag {
     // Its programs use this many bytes, over the limit.
     Memory(u64),
-    // It has used this share of one core, in percent, since `since`.
-    Cpu { percent: u32, since: Instant },
+    // It has averaged this share of one core, in percent, over the last
+    // `minutes` minutes of readings that found it idle.
+    Cpu { percent: u32, minutes: u32 },
+}
+
+// Whether a tab counts as idle for the CPU rule: its agent isn't working,
+// and its process tree is known not to be busy (no job its shell runs or
+// stopped, no command its agent started). A build or a server is work and
+// is left alone, and so is a tree kennel can't tell about, as on Windows
+// for a tab without a job object.
+pub fn idle(working: bool, busy: Option<bool>) -> bool {
+    !working && busy == Some(false)
+}
+
+// Whether "Sleep it", offered for run `ran` of the tab's program, still
+// applies when clicked: the tab still runs that same program (not one woken
+// since), and nothing in it is at work now, which sleeping would end.
+pub fn may_sleep(ran: u32, running: Option<u32>, idle: bool) -> bool {
+    running == Some(ran) && idle
 }
 
 // What one reading says of a running tab.
@@ -38,10 +60,16 @@ pub struct Seen {
     pub pid: u32,
     pub bytes: Option<u64>,
     pub cpu: Option<Duration>,
-    // No agent at work in it and nothing it started still running: the
-    // tab's activity isn't working, and its process tree isn't busy. A
-    // build or a server a command started is work, and is left alone.
+    // By `idle` above.
     pub idle: bool,
+}
+
+// A stretch of readings that found the tab idle and hot: how long they
+// cover and how much CPU time it used in them.
+#[derive(Clone, Copy)]
+struct Hot {
+    counted: Duration,
+    used: Duration,
 }
 
 // One tab's process, as watched so far. A tab woken since runs a new
@@ -50,10 +78,10 @@ struct Watch {
     pid: u32,
     // Its CPU time at the last reading, and when that was.
     cpu: Option<(Instant, Duration)>,
-    // Since when it has been hot while idle.
-    hot: Option<Instant>,
-    // The last share of a core it used, for the mark.
+    hot: Option<Hot>,
+    // The last share of a core it used, and its last memory figure.
     share: f64,
+    bytes: Option<u64>,
     flag: Option<Flag>,
     // Whether kennel has said so for this process. Once only, however
     // often the mark comes and goes.
@@ -67,6 +95,7 @@ impl Watch {
             cpu: None,
             hot: None,
             share: 0.,
+            bytes: None,
             flag: None,
             told: false,
         }
@@ -74,6 +103,7 @@ impl Watch {
 
     fn read(&mut self, seen: &Seen, limit: u64, now: Instant) {
         self.read_cpu(seen, now);
+        self.bytes = seen.bytes;
         let over = |bytes: u64, by: f64| bytes as f64 > limit as f64 * by;
         let memory = match (seen.bytes, self.flag) {
             (Some(bytes), Some(Flag::Memory(_))) if over(bytes, UNDER) => Some(bytes),
@@ -82,10 +112,12 @@ impl Watch {
         };
         let cpu = self
             .hot
-            .filter(|since| now.saturating_duration_since(*since) >= HOT_FOR)
-            .map(|since| Flag::Cpu {
-                percent: (self.share * 100.).round() as u32,
-                since,
+            .filter(|hot| hot.counted >= HOT_FOR)
+            .map(|hot| (hot.used.as_secs_f64() / hot.counted.as_secs_f64(), hot))
+            .filter(|(average, _)| *average >= HOT)
+            .map(|(average, hot)| Flag::Cpu {
+                percent: (average * 100.).round() as u32,
+                minutes: (hot.counted.as_secs() / 60) as u32,
             });
         self.flag = memory.map(Flag::Memory).or(cpu);
     }
@@ -94,6 +126,7 @@ impl Watch {
         let Some(after) = seen.cpu else {
             self.cpu = None;
             self.hot = None;
+            self.share = 0.;
             return;
         };
         let Some((then, before)) = self.cpu else {
@@ -106,17 +139,42 @@ impl Watch {
         }
         self.cpu = Some((now, after));
         // A command that ended took its CPU time with it: this stretch
-        // says nothing either way.
+        // says nothing either way, and isn't counted.
         if after < before {
             return;
         }
-        self.share = (after - before).as_secs_f64() / wall.as_secs_f64();
+        let used = after - before;
+        self.share = used.as_secs_f64() / wall.as_secs_f64();
         let warm = if self.hot.is_some() { COOL } else { HOT };
-        if seen.idle && self.share >= warm {
-            self.hot.get_or_insert(then);
-        } else {
+        if !(seen.idle && self.share >= warm) {
             self.hot = None;
+            return;
         }
+        match &mut self.hot {
+            // The stretch starts at this reading: the one before it never
+            // looked at whether the tab was idle, so the minute between
+            // them isn't counted.
+            None => {
+                self.hot = Some(Hot {
+                    counted: Duration::ZERO,
+                    used: Duration::ZERO,
+                })
+            }
+            Some(hot) => {
+                hot.counted += wall;
+                hot.used += used;
+            }
+        }
+    }
+
+    // Close enough to a limit to keep reading while the window is hidden.
+    fn near(&self, limit: u64) -> bool {
+        self.flag.is_some()
+            || self.hot.is_some()
+            || self.share >= COOL
+            || self
+                .bytes
+                .is_some_and(|bytes| bytes as f64 >= limit as f64 * NEAR)
     }
 }
 
@@ -157,6 +215,21 @@ impl Runaways {
     pub fn flag(&self, tab: u64) -> Option<Flag> {
         self.tabs.get(&tab).and_then(|w| w.flag)
     }
+
+    // The limit changed in settings. Off, every mark goes at once rather
+    // than at the next reading.
+    pub fn limit_changed(&mut self, limit: Option<u64>) {
+        if limit.is_none() {
+            self.tabs.clear();
+        }
+    }
+
+    // Whether the warning needs readings while the window is hidden: some
+    // tab was marked, warm, or at least half way to the memory limit at the
+    // last one. Otherwise a hidden kennel reads nothing for it.
+    pub fn near(&self, limit: Option<u64>) -> bool {
+        limit.is_some_and(|limit| self.tabs.values().any(|w| w.near(limit)))
+    }
 }
 
 // What a tab is up to, after "claude is" or the tab's name and "is", for
@@ -168,9 +241,8 @@ pub fn describe(flag: Flag, limit: Option<u64>, size: impl Fn(u64) -> String) ->
             Some(limit) => format!("using {}, over your {} limit", size(bytes), size(limit)),
             None => format!("using {}", size(bytes)),
         },
-        Flag::Cpu { percent, .. } => {
-            let minutes = HOT_FOR.as_secs() / 60;
-            format!("at {percent}% CPU for {minutes} minutes while idle")
+        Flag::Cpu { percent, minutes } => {
+            format!("averaging {percent}% CPU over the last {minutes} minutes while idle")
         }
     }
 }
@@ -230,6 +302,23 @@ mod tests {
             .collect()
     }
 
+    // Readings a minute apart from `start`, the tab using each share of a
+    // core in turn. Returns what was told, with the minute of the reading.
+    fn shares(r: &mut Runaways, start: Instant, shares: &[f64]) -> Vec<(u32, Flag)> {
+        let mut cpu = Duration::ZERO;
+        let mut told = Vec::new();
+        for (m, share) in shares.iter().enumerate() {
+            let m = m as u32;
+            if m > 0 {
+                cpu += Duration::from_secs_f64(60. * share);
+            }
+            for (_, flag) in r.read(&[seen(GB, cpu, true)], LIMIT, start + MINUTE * m) {
+                told.push((m, flag));
+            }
+        }
+        told
+    }
+
     #[test]
     fn a_tab_over_the_limit_is_marked_and_told_once() {
         let mut r = Runaways::default();
@@ -284,30 +373,37 @@ mod tests {
     }
 
     #[test]
-    fn an_idle_tab_at_high_cpu_for_five_minutes_runs_away() {
+    fn an_idle_tab_averaging_high_cpu_for_five_minutes_runs_away() {
         let mut r = Runaways::default();
         let start = Instant::now();
-        let told = run(&mut r, start, 0.95, true, 6);
-        // Hot from the first minute's reading on, so five minutes after
-        // the first reading it is told, and only then.
+        let told = run(&mut r, start, 0.95, true, 8);
+        // Hot from the first minute's reading, which starts the count: the
+        // minute before it was never checked for idle. Five counted minutes
+        // later it is told, and only then.
         let at: Vec<usize> = told
             .iter()
             .enumerate()
             .filter(|(_, t)| !t.is_empty())
             .map(|(m, _)| m)
             .collect();
-        assert_eq!(at, [5]);
+        assert_eq!(at, [6]);
         assert_eq!(
-            told[5],
+            told[6],
             [(
                 1,
                 Flag::Cpu {
                     percent: 95,
-                    since: start
+                    minutes: 5
                 }
             )]
         );
-        assert!(matches!(r.flag(1), Some(Flag::Cpu { percent: 95, .. })));
+        assert_eq!(
+            r.flag(1),
+            Some(Flag::Cpu {
+                percent: 95,
+                minutes: 7
+            })
+        );
     }
 
     #[test]
@@ -319,42 +415,69 @@ mod tests {
     }
 
     #[test]
+    fn idle_needs_no_agent_at_work_and_a_tree_known_not_busy() {
+        assert!(idle(false, Some(false)));
+        // An agent mid-turn, a build or server running, or a tree kennel
+        // can't tell about (Windows without a job object) is never idle.
+        assert!(!idle(true, Some(false)));
+        assert!(!idle(false, Some(true)));
+        assert!(!idle(false, None));
+        assert!(!idle(true, Some(true)));
+    }
+
+    #[test]
+    fn sleep_it_applies_only_to_the_same_run_still_idle() {
+        assert!(may_sleep(7, Some(7), true));
+        // At work since: sleeping would end that work.
+        assert!(!may_sleep(7, Some(7), false));
+        // Slept and woken since, or asleep now.
+        assert!(!may_sleep(7, Some(8), true));
+        assert!(!may_sleep(7, None, true));
+    }
+
+    #[test]
     fn a_tab_that_cools_off_starts_the_count_over() {
-        let mut r = Runaways::default();
         let start = Instant::now();
-        let mut cpu = Duration::ZERO;
-        let mut told = Vec::new();
-        // Four hot minutes, one at 10%, then four hot again: never five in
-        // a row.
-        for (m, share) in [0.9, 0.9, 0.9, 0.9, 0.1, 0.9, 0.9, 0.9, 0.9]
-            .into_iter()
-            .enumerate()
-        {
-            cpu += Duration::from_secs_f64(60. * share);
-            told.extend(r.read(
-                &[seen(GB, cpu, true)],
-                LIMIT,
-                start + MINUTE * (m as u32 + 1),
-            ));
-        }
+        // Hot, one minute at 10%, hot again: never five counted minutes.
+        let told = shares(
+            &mut Runaways::default(),
+            start,
+            &[0.0, 0.9, 0.9, 0.9, 0.9, 0.1, 0.9, 0.9, 0.9, 0.9],
+        );
         assert!(told.is_empty(), "{told:?}");
-        // Dipping to 50% while hot doesn't start it over.
-        let mut r = Runaways::default();
-        let mut cpu = Duration::ZERO;
-        let mut told = Vec::new();
-        for (m, share) in [0.0, 0.9, 0.5, 0.9, 0.5, 0.9, 0.9].into_iter().enumerate() {
-            cpu += Duration::from_secs_f64(60. * share);
-            told.extend(r.read(&[seen(GB, cpu, true)], LIMIT, start + MINUTE * m as u32));
-        }
-        assert_eq!(told.len(), 1, "{told:?}");
+        // Dipping to 50% doesn't end the stretch, but the stretch has to
+        // average 80%: a tab around 70% is never told.
+        let told = shares(
+            &mut Runaways::default(),
+            start,
+            &[0.0, 0.9, 0.5, 0.9, 0.5, 0.9, 0.5],
+        );
+        assert!(told.is_empty(), "{told:?}");
+        let told = shares(
+            &mut Runaways::default(),
+            start,
+            &[0.0, 1.0, 0.5, 1.0, 1.0, 1.0, 1.0],
+        );
+        assert_eq!(
+            told,
+            [(
+                6,
+                Flag::Cpu {
+                    percent: 90,
+                    minutes: 5
+                }
+            )]
+        );
     }
 
     #[test]
     fn cpu_time_that_goes_down_or_readings_too_close_say_nothing() {
         let mut r = Runaways::default();
         let start = Instant::now();
+        // Hot from minute 1; minutes 2 and 3 counted.
         run(&mut r, start, 0.9, true, 3);
-        // A command ended and took its time: no share, the count goes on.
+        // A command ended and took its time: that minute isn't counted,
+        // and the stretch goes on.
         let lost = seen(GB, Duration::from_secs(10), true);
         assert!(r.read(&[lost], LIMIT, start + 4 * MINUTE).is_empty());
         // Half a second later, a by-hand reading changes nothing.
@@ -364,9 +487,22 @@ mod tests {
             LIMIT,
             start + 4 * MINUTE + Duration::from_millis(500),
         );
-        let hot = seen(GB, Duration::from_secs(10 + 54), true);
-        let told = r.read(&[hot], LIMIT, start + 5 * MINUTE);
-        assert!(matches!(told[..], [(1, Flag::Cpu { .. })]), "{told:?}");
+        let mut told = Vec::new();
+        for m in 5..=7 {
+            let cpu = Duration::from_secs(10 + 54 * (m - 4));
+            told.push(r.read(&[seen(GB, cpu, true)], LIMIT, start + MINUTE * m as u32));
+        }
+        assert!(told[0].is_empty() && told[1].is_empty(), "{told:?}");
+        assert_eq!(
+            told[2],
+            [(
+                1,
+                Flag::Cpu {
+                    percent: 90,
+                    minutes: 5
+                }
+            )]
+        );
     }
 
     #[test]
@@ -389,6 +525,48 @@ mod tests {
     }
 
     #[test]
+    fn turned_off_every_mark_goes_at_once() {
+        let mut r = Runaways::default();
+        r.read(&[seen(5 * GB, Duration::ZERO, true)], LIMIT, Instant::now());
+        // Another limit keeps the mark until the next reading.
+        r.limit_changed(Some(16 * GB));
+        assert!(r.flag(1).is_some());
+        r.limit_changed(None);
+        assert_eq!(r.flag(1), None);
+        assert!(!r.near(LIMIT));
+    }
+
+    #[test]
+    fn hidden_it_reads_only_near_a_limit() {
+        let mut r = Runaways::default();
+        let now = Instant::now();
+        assert!(!r.near(LIMIT));
+        r.read(&[seen(GB, Duration::ZERO, true)], LIMIT, now);
+        r.read(&[seen(GB, Duration::ZERO, true)], LIMIT, now + MINUTE);
+        assert!(!r.near(LIMIT));
+        // Half the limit, or warm, or marked.
+        r.read(
+            &[seen(2 * GB, Duration::ZERO, true)],
+            LIMIT,
+            now + 2 * MINUTE,
+        );
+        assert!(r.near(LIMIT));
+        assert!(!r.near(None));
+        let warm = seen(GB, Duration::from_secs(30), false);
+        r.read(&[warm], LIMIT, now + 3 * MINUTE);
+        assert!(r.near(LIMIT));
+        let cold = seen(GB, Duration::from_secs(31), false);
+        r.read(&[cold], LIMIT, now + 4 * MINUTE);
+        assert!(!r.near(LIMIT));
+        r.read(
+            &[seen(5 * GB, Duration::from_secs(31), false)],
+            LIMIT,
+            now + 5 * MINUTE,
+        );
+        assert!(r.near(LIMIT));
+    }
+
+    #[test]
     fn says_what_it_found() {
         let size = |b: u64| format!("{} GB", b / GB);
         let memory = Flag::Memory(6 * GB);
@@ -403,11 +581,11 @@ mod tests {
         );
         let cpu = Flag::Cpu {
             percent: 97,
-            since: Instant::now(),
+            minutes: 6,
         };
         assert_eq!(
             describe(cpu, LIMIT, size),
-            "at 97% CPU for 5 minutes while idle"
+            "averaging 97% CPU over the last 6 minutes while idle"
         );
         assert_eq!(mark(cpu, size), "97% CPU");
     }

@@ -11,7 +11,8 @@ use crate::attention::What;
 use crate::procs::{self, Reading, Sample};
 
 // Memory is read this often while the window shows. Hidden, only sleeping
-// idle tabs still needs readings, and far less often.
+// idle tabs, or a tab close to the runaway warning, still needs readings,
+// and far less often.
 const EVERY: Duration = Duration::from_secs(5);
 const HIDDEN_EVERY: Duration = Duration::from_secs(60);
 // Sleeping idle tabs by hand still skips a tab that printed this recently:
@@ -160,17 +161,13 @@ impl Workspace {
         }));
     }
 
-    // Hidden, it reads only while a tab is awake and something needs the
-    // readings: sleeping idle tabs, or watching for runaways (runaway.rs).
     fn meter_wait(&self) -> Option<Duration> {
-        let needed = self.idle_limit().is_some() || self.prefs.runaway.bytes().is_some();
-        if self.meter.visible {
-            Some(EVERY)
-        } else if needed && self.kennel.running_count() > 0 {
-            Some(HIDDEN_EVERY)
-        } else {
-            None
-        }
+        wait(
+            self.meter.visible,
+            self.idle_limit().is_some(),
+            self.runaways.near(self.prefs.runaway.bytes()),
+            self.kennel.running_count(),
+        )
     }
 
     fn idle_limit(&self) -> Option<Duration> {
@@ -328,9 +325,23 @@ fn slept_toast(freed: &[Option<u64>]) -> String {
     }
 }
 
+// How long until the next reading, or None for none. Hidden, it reads only
+// while a tab is awake and something needs the readings: sleeping idle
+// tabs, or a tab the runaway warning found close to a limit at the last
+// reading (runaway.rs). A hidden kennel with neither reads nothing.
+fn wait(visible: bool, idle_sleep: bool, near: bool, running: usize) -> Option<Duration> {
+    if visible {
+        Some(EVERY)
+    } else if (idle_sleep || near) && running > 0 {
+        Some(HIDDEN_EVERY)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Cpu, Memory, Meter, Reading, Sample, slept_toast};
+    use super::{Cpu, EVERY, HIDDEN_EVERY, Memory, Meter, Reading, Sample, slept_toast, wait};
     use std::time::{Duration, Instant};
 
     const MB: u64 = 1024 * 1024;
@@ -347,6 +358,18 @@ mod tests {
             cpu: Some(cpu),
             tabs: vec![(1, 7, reading)],
         }
+    }
+
+    #[test]
+    fn hidden_it_reads_only_when_something_needs_it() {
+        assert_eq!(wait(true, false, false, 0), Some(EVERY));
+        // The most common way to leave kennel: hidden, idle tabs never put
+        // to sleep, nothing close to the warning. No readings at all.
+        assert_eq!(wait(false, false, false, 3), None);
+        assert_eq!(wait(false, true, false, 3), Some(HIDDEN_EVERY));
+        assert_eq!(wait(false, false, true, 3), Some(HIDDEN_EVERY));
+        // Nothing awake, nothing to read.
+        assert_eq!(wait(false, true, true, 0), None);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Shows the tabs that run away (crate::runaway): a mark on the row while
-//! it lasts, and once per process a toast that offers to sleep it and a
-//! notification while you are elsewhere. kennel never sleeps one itself.
+//! it lasts, and once per process a toast, which offers to sleep it while
+//! nothing in it is at work, and a notification while you are elsewhere.
+//! kennel never sleeps one itself.
 
 use std::time::Instant;
 
@@ -31,37 +32,74 @@ impl Workspace {
                     pid,
                     bytes: reading.bytes,
                     cpu: reading.cpu,
-                    idle: tab.activity != Activity::Working && reading.busy == Some(false),
+                    idle: runaway::idle(tab.activity == Activity::Working, reading.busy),
                 })
             })
             .collect();
         let limit = self.prefs.runaway.bytes();
         for (id, flag) in self.runaways.read(&seen, limit, Instant::now()) {
-            self.ran_away(id, flag, cx);
+            if let Some(s) = seen.iter().find(|s| s.tab == id) {
+                self.ran_away(*s, flag, cx);
+            }
         }
     }
 
-    // Says so once: a toast with the offer to sleep it while the window is
-    // open (it keeps no timer while the window is in the background), and a
-    // notification unless you are looking at the tab.
-    fn ran_away(&mut self, id: u64, flag: runaway::Flag, cx: &mut Context<Workspace>) {
-        let Some(tab) = self.kennel.by_id(id) else {
+    // Says so once: a toast while the window is open (it keeps no timer
+    // while the window is in the background), and a notification unless you
+    // are looking at the tab. The toast offers to sleep it only while nothing
+    // in it is at work: a build, a test run or an agent's turn over the
+    // memory limit would end if it slept, so then it only says so.
+    fn ran_away(&mut self, seen: Seen, flag: runaway::Flag, cx: &mut Context<Workspace>) {
+        let Some(tab) = self.kennel.by_id(seen.tab) else {
             return;
         };
         let limit = self.prefs.runaway.bytes();
-        let what = runaway::describe(flag, limit, procs::size);
+        let mut what = runaway::describe(flag, limit, procs::size);
+        if !seen.idle {
+            what.push_str(" while at work");
+        }
         let body = format!("{} is {what}", tab.spec.label());
         if self.has_window() {
             let name = fit(&tab.name(), 24);
+            let act = seen.idle.then_some(Act::Sleep(seen.tab, seen.pid));
+            self.notice(Note::Warn, format!("{name} is {what}"), act, cx);
+        }
+        self.announce_with(seen.tab, News::Runaway, body, cx);
+        cx.notify();
+    }
+
+    // "Sleep it", clicked maybe minutes after the toast came up: only the
+    // same run of the tab's program, and only while nothing in it is at
+    // work, by the last reading.
+    pub(super) fn sleep_runaway(
+        &mut self,
+        id: u64,
+        ran: u32,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        let running = tab
+            .view()
+            .filter(|_| tab.running())
+            .and_then(|view| view.read(cx).pid());
+        let busy = running
+            .and_then(|pid| self.reading(id, pid))
+            .and_then(|r| r.busy);
+        let idle = runaway::idle(tab.activity == Activity::Working, busy);
+        if runaway::may_sleep(ran, running, idle) {
+            self.sleep(id, window, cx);
+        } else if running == Some(ran) {
+            let name = fit(&tab.name(), 24);
             self.notice(
-                Note::Warn,
-                format!("{name} is {what}"),
-                Some(Act::Sleep(id)),
+                Note::Info,
+                format!("{name} is at work now, so kennel left it running"),
+                None,
                 cx,
             );
         }
-        self.announce_with(id, News::Runaway, body, cx);
-        cx.notify();
     }
 
     // The row's mark while the tab runs away, its tooltip, and whether it
@@ -79,9 +117,7 @@ impl Workspace {
     // Off in settings, every mark goes at once rather than at the next
     // reading.
     pub(super) fn runaway_limit_changed(&mut self, cx: &mut Context<Workspace>) {
-        if self.prefs.runaway.bytes().is_none() {
-            self.runaways = runaway::Runaways::default();
-        }
+        self.runaways.limit_changed(self.prefs.runaway.bytes());
         self.sync_meter(cx);
         cx.notify();
     }

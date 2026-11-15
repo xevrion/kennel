@@ -90,10 +90,11 @@ The first release. Everything below is new.
 - Tabs sleep: an idle tab can stop its process and wake into the same session when you press
   enter. `alt+shift+z` sleeps every idle tab now. A tab armed to type "continue" when its
   usage limit resets is never slept for being idle.
-- A tab whose programs use more than 4 GB of memory, or sit above 80% of a CPU core for 5
-  minutes while nothing in the tab is at work, gets its figure in the warning color on its row
-  and one toast and notification that offer to sleep it. kennel never stops it by itself. Set
-  the limit to 2, 8 or 16 GB, or turn it off, in Settings › Tabs.
+- A tab whose programs use more than 4 GB of memory, or average 80% or more of a CPU core over
+  5 minutes while nothing in the tab is at work (never dropping under 40% in that time), gets
+  its figure in the warning color on its row and one toast and notification. The toast offers
+  to sleep it only while nothing in it is at work. kennel never stops it by itself. Set the
+  limit to 2, 8 or 16 GB, or turn it off, in Settings › Tabs.
 - A sleeping tab's card shows its last screen, dimmed. Waking the tab, or opening kennel on it,
   keeps that screen in the pane, a little dimmed and with a "Starting" badge, for at most
   2.5 s: until the live terminal has filled about as many rows and printed nothing for 0.7 s,

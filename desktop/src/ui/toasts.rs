@@ -80,8 +80,9 @@ pub enum Act {
     // Opens "Continue in..." for the tab stopped at its usage limit
     // (hand_off.rs).
     HandOff(u64),
-    // Puts the tab that ran away to sleep (ui/runaway.rs), if it still runs.
-    Sleep(u64),
+    // Puts the tab that ran away to sleep (ui/runaway.rs), if it still
+    // runs the program with this pid and nothing in it is at work.
+    Sleep(u64, u32),
 }
 
 impl Act {
@@ -90,7 +91,7 @@ impl Act {
             Act::Reopen(_) | Act::Unpick(_) | Act::Unrestore(_) => "Undo",
             Act::HandOff(_) => "Continue in…",
             Act::Wake(_) => "Wake them",
-            Act::Sleep(_) => "Sleep it",
+            Act::Sleep(..) => "Sleep it",
             Act::Inbox => "Open",
             Act::Ask(..) => "Ask why",
             Act::Continue(ids) if ids.len() == 1 => "Continue it",
@@ -315,8 +316,7 @@ impl Workspace {
                     }
                 }
             }
-            // sleep() leaves a tab alone that stopped meanwhile.
-            Some(Act::Sleep(id)) => self.sleep(id, window, cx),
+            Some(Act::Sleep(id, pid)) => self.sleep_runaway(id, pid, window, cx),
             Some(Act::Unpick(ids)) => self.unpick(ids, window, cx),
             Some(Act::Continue(ids)) => self.continue_cut_off(ids, window, cx),
             Some(Act::HandOff(id)) => {

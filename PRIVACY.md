@@ -169,9 +169,10 @@ belong to Claude and Codex.
   click it, with each tab named by its program, not by its name or folder; an agent you added
   yourself is called "custom agent", not by the name you gave it. To warn about a tab running
   away, kennel also reads the CPU time each tab's processes have used, keeps the last reading
-  and since when a tab has been busy in memory, and forgets them when the tab sleeps or closes.
-  While a tab is awake and the window is hidden, it reads once a minute for this; turn the
-  warning off in Settings › Tabs and, with idle tabs never put to sleep, it reads nothing then.
+  and how long and how hard a tab has been at high CPU while idle in memory, and forgets them
+  when the tab sleeps or closes. While the window is hidden it reads once a minute for this
+  only while the last reading found a tab close to a limit; turn the warning off in
+  Settings › Tabs and, with idle tabs never put to sleep, it reads nothing then.
 - **Your login shell's environment, on a Mac**, when kennel is opened from Finder or the Dock:
   it runs your shell once at start and keeps the variables it ends up with (your `PATH`, so
   `claude` and `codex` are found) in memory for the tabs, as a terminal would.
