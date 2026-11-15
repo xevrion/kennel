@@ -21,7 +21,7 @@ use super::style::{
     R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline,
 };
 use super::tab_row::Renaming;
-use super::tabs::offers_start_now;
+use super::tabs::{HeldKey, held_key, offers_start_now};
 use super::theme::{self, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{CARD, WakeTab};
@@ -510,8 +510,9 @@ impl Workspace {
     // last screen when it has one; a wait longer than a moment says what
     // for, with "Start now". Until that shows, enter does nothing here, and
     // after, only a press that began while it showed starts the agent (see
-    // WakeKey in tabs.rs): the enter that woke the tab, pressed again early
-    // or held, must not skip the copy without you seeing what it skips.
+    // WakeKey and held_key in tabs.rs): the enter that woke the tab,
+    // pressed again early or held, must not skip the copy without you
+    // seeing what it skips. With tabs picked, the key wakes those instead.
     fn render_holding(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let Some(tab) = self.kennel.tab() else {
             return Empty.into_any_element();
@@ -568,8 +569,14 @@ impl Workspace {
                     ),
                 };
                 el.on_action(cx.listener(move |this, _: &WakeTab, _, cx| {
-                    if this.wake_key.fresh() {
-                        this.start_now(id, cx);
+                    let Some(tab) = this.kennel.by_id(id) else {
+                        return cx.propagate();
+                    };
+                    let targets = this.key_targets();
+                    match held_key(&tab.status, Instant::now(), &this.wake_key, id, &targets) {
+                        HeldKey::Start => this.start_now(id, cx),
+                        HeldKey::Nothing => {}
+                        HeldKey::Pass => cx.propagate(),
                     }
                 }))
                 .child(div().max_w(px(CARD_W)).text_center().child(why))

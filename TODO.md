@@ -38,7 +38,13 @@ The three:
    (TESTING.md 31 to 33, case-only renames there above all; NTFS change
    times, symlinks without developer mode, macOS NFC and NFD names); a
    symlink swapped in on purpose during a restore; the 100k-file numbers
-   measured by someone other than the builder.
+   measured by someone other than the builder. The wait for the first copy:
+   its pane on a real screen (KENNEL_DEMO `hold=long`), a held `enter` and
+   "Start now" in a real window, X11's repeats; `in_background` built and
+   its test run on Linux, and built for Windows (`scripts/check.sh --all`,
+   `desktop/packaging/windows/build.sh clippy`); a copy already running in
+   the background when a tab starts to wait behind it stays there until it
+   ends.
    A timeline per tab says what changed
    since each snapshot; restore one file, a folder or everything, and the
    restore can be undone too. Precise "take back only this agent's edits"

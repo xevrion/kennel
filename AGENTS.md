@@ -328,6 +328,9 @@ tests:
 - The KENNEL_DEMO steps `keep-copy`, `timeline`, `timeline-down`,
   `timeline-pick=PATH`, `timeline-remove` and `timeline-enter` drive the
   timeline for screenshots, with a stand-in agent that does the damage.
+  `hold`, `hold=long` and `hold-start` show the pane of a tab waiting for its
+  first copy, with "Start now" for `long`, and press it; your shell stands in
+  for the agent.
 
 ## Things that bite
 

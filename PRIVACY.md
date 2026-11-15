@@ -32,7 +32,9 @@ users already. In it:
   and your folders, with the folder each one sits in and the environment variables you gave
   it, values included, as you typed them. Those can be secrets, such as an API key for a
   second account. For qwen, pi and goose tabs the session id is one kennel made and gave the
-  agent when the tab started; kennel reads none of their files.
+  agent when the tab started; kennel reads none of their files. A new session that was still
+  waiting for undo's first copy when it slept or kennel quit also keeps the task you typed for
+  it, until its agent runs.
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
   was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.

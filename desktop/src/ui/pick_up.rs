@@ -252,6 +252,7 @@ impl Workspace {
                 screen: None,
                 brake: None,
                 forked_from: None,
+                not_run: None,
             };
             let at = self.kennel.insert(spec, Some(session.title.clone()));
             added.extend(self.kennel.tabs.get(at).map(|t| t.id));
@@ -498,6 +499,7 @@ mod tests {
             screen: None,
             brake: None,
             forked_from: None,
+            not_run: None,
         };
         let mut c = Closed::new(tab, None);
         c.at -= hours * 3600;

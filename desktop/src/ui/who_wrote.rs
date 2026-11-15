@@ -1798,6 +1798,7 @@ mod tests {
             screen: None,
             brake: None,
             forked_from: None,
+            not_run: None,
         };
         k.insert(spec("aaaa"), None);
         k.insert(spec("bbbb"), None);

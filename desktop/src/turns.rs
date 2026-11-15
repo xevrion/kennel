@@ -532,6 +532,7 @@ mod tests {
             screen: None,
             brake: None,
             forked_from: None,
+            not_run: None,
         };
         let tabs = [
             (
@@ -619,6 +620,7 @@ mod tests {
             screen: None,
             brake: None,
             forked_from: None,
+            not_run: None,
         }
     }
 

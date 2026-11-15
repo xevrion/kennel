@@ -998,6 +998,33 @@ impl Workspace {
             "timeline-down" => self.down(&crate::actions::Down, window, cx),
             "timeline-pick" | "timeline-remove" => self.demo_timeline(name, arg, cx),
             "timeline-enter" => self.submit(&crate::actions::Submit, window, cx),
+            // hold puts the active tab, asleep, in the pane that waits for
+            // undo's first copy; hold=long as if it had waited long enough
+            // to offer "Start now". hold-start presses that button. No copy
+            // is taken, and what then runs is your shell, standing in for
+            // the agent, never the tab's own program.
+            "hold" => {
+                let since = match arg {
+                    "long" => std::time::Instant::now().checked_sub(super::pane::HOLD_SAYS),
+                    _ => Some(std::time::Instant::now()),
+                };
+                let tab = active.and_then(|id| self.kennel.by_id_mut(id));
+                if let (Some(tab), Some(since)) = (tab, since)
+                    && !tab.awake()
+                {
+                    let shell = kennel::launch::start(Provider::Shell, &tab.spec.cwd).0;
+                    tab.status = Status::Holding {
+                        launch: Box::new(shell),
+                        since,
+                    };
+                }
+                self.focus_active(window, cx);
+            }
+            "hold-start" => {
+                if let Some(id) = active {
+                    self.start_now(id, cx);
+                }
+            }
             // away-for=MIN: as if the window went to the back MIN minutes
             // ago and just came back, which shows the "while you were away"
             // summary. nap=N puts the tab at place N to sleep as the idle

@@ -47,7 +47,7 @@ use super::turns::Turns;
 use super::undo_setting::{CopiesSize, ExcludeField};
 use super::usage::UsageState;
 use super::who_wrote::WhoView;
-use crate::actions::{CONTEXT, Quit, WakeTab};
+use crate::actions::{CONTEXT, Quit};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::attention::Attention;
 use crate::awake::Awake;
@@ -247,6 +247,7 @@ pub struct Workspace {
     watching_window: Vec<Subscription>,
     _closed: Subscription,
     _quit: Subscription,
+    _keys_down: Subscription,
 }
 
 // Where a window opens and how it is framed differ by system.
@@ -310,6 +311,14 @@ impl Workspace {
             }
         });
         let entity = cx.weak_entity();
+        // Every key going down, ahead of every binding and its repeats too,
+        // so "Start now" can tell a held key from a new press (WakeKey in
+        // tabs.rs).
+        let workspace = cx.weak_entity();
+        let keys_down = cx.intercept_keystrokes(move |event, _, cx| {
+            let key = &event.keystroke.key;
+            let _ = workspace.update(cx, |this, _| this.wake_key.went_down(key));
+        });
         let closed = cx.on_window_closed(move |cx, id| {
             let _ = entity.update(cx, |this, cx| this.window_closed(id, cx));
         });
@@ -391,6 +400,7 @@ impl Workspace {
             watching_window: Vec::new(),
             _closed: closed,
             _quit: quit,
+            _keys_down: keys_down,
         };
         workspace.kennel.hide_asleep = workspace.prefs.hide_asleep;
         // Taken as there until the tray says otherwise, which it does at
@@ -1199,10 +1209,11 @@ impl Workspace {
             .on_action(cx.listener(Self::sleep_tab))
             .on_action(cx.listener(Self::sleep_idle))
             .on_action(cx.listener(Self::wake_tab))
-            // Before any handler, so "Start now" can tell a held key's
-            // repeats from a new press (WakeKey in tabs.rs).
-            .capture_action(cx.listener(|this, _: &WakeTab, _, _| this.wake_key.pressed()))
-            .capture_key_up(cx.listener(|this, _: &KeyUpEvent, _, _| this.wake_key.released()))
+            // Before any handler, so a key let go always counts (WakeKey
+            // in tabs.rs).
+            .capture_key_up(
+                cx.listener(|this, e: &KeyUpEvent, _, _| this.wake_key.went_up(&e.keystroke.key)),
+            )
             .on_action(cx.listener(Self::close_tab))
             .on_action(cx.listener(Self::toggle_sidebar))
             .on_action(cx.listener(Self::hide_sleeping))

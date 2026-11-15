@@ -115,6 +115,7 @@ mod tests {
                 screen: None,
                 brake: None,
                 forked_from: None,
+                not_run: None,
             },
             title: None,
             at: 0,

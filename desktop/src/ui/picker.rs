@@ -1771,6 +1771,7 @@ mod tests {
             screen: None,
             brake: None,
             forked_from: None,
+            not_run: None,
         };
         closed::remember(&mut k.closed, Closed::new(tab.clone(), None));
         let found = session_of(Item::Closed(0), &list, &k).map(|s| s.id.as_str());
@@ -1819,6 +1820,7 @@ mod tests {
             screen: None,
             brake: None,
             forked_from: None,
+            not_run: None,
         };
         let title = Some("fix the parser".into());
         closed::remember(&mut k.closed, Closed::new(tab, title));

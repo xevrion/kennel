@@ -2434,6 +2434,7 @@ mod tests {
             screen: None,
             brake,
             forked_from: None,
+            not_run: None,
         }
     }
 

@@ -59,6 +59,19 @@ pub struct TabSpec {
     // fork's id (see launch::fork_pending).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<String>,
+    // A new session whose agent never ran: it waited for undo's copy of
+    // the folder when the tab was put to sleep or kennel stopped (the
+    // desktop app's ui/tabs.rs). Waking the tab starts it new again, with
+    // the task typed for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_run: Option<NotRun>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotRun {
+    // What the new tab dialog's task field held, if anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
 }
 
 // A percent from 1 to 100, or None for anything else, so a hand-edited
@@ -543,6 +556,7 @@ mod tests {
                     screen: None,
                     brake: None,
                     forked_from: None,
+                    not_run: None,
                 },
                 TabSpec {
                     name: None,
@@ -557,6 +571,7 @@ mod tests {
                     screen: None,
                     brake: None,
                     forked_from: None,
+                    not_run: None,
                 },
             ],
             folders: Vec::new(),
@@ -668,6 +683,30 @@ mod tests {
                 "{odd}"
             );
         }
+    }
+
+    #[test]
+    fn a_session_that_never_ran_keeps_its_task_and_older_files_load_without_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = sample();
+        state.tabs[0].not_run = Some(NotRun {
+            task: Some("fix the login test".into()),
+        });
+        state.tabs[1].not_run = Some(NotRun::default());
+        save(tmp.path(), &state).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["tabs"][0]["not_run"]["task"], "fix the login test");
+        assert_eq!(value["tabs"][1]["not_run"], serde_json::json!({}));
+        assert_eq!(load(tmp.path()), (state, None));
+        let old = r#"{"version":1,"active":0,"tabs":[{"name":null,"cwd":"/a","provider":"claude","session":null}]}"#;
+        fs::write(tmp.path().join(FILE), old).unwrap();
+        let (loaded, warning) = load(tmp.path());
+        assert_eq!((loaded.tabs[0].not_run.clone(), warning), (None, None));
+        // A tab that ran writes nothing of it.
+        save(tmp.path(), &sample()).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(!text.contains("not_run"));
     }
 
     #[test]

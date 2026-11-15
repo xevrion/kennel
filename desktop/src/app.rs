@@ -169,17 +169,8 @@ pub struct Tab {
     // The row's line for a turn cut off when kennel last stopped, until
     // the agent works again.
     pub cut_off: Option<String>,
-    // A new session waiting for undo's copy, with the task typed for it:
-    // put to sleep before it ran, waking the tab starts it new again with
-    // that task (start in ui/tabs.rs), not a resume of a session that never
-    // ran. Only for this run.
-    pub not_run: Option<NotRun>,
     discovery: Option<Discovery>,
     title_due: Option<Instant>,
-}
-
-pub struct NotRun {
-    pub task: Option<String>,
 }
 
 impl Tab {
@@ -199,7 +190,6 @@ impl Tab {
             unpin_before: None,
             asked: None,
             cut_off: None,
-            not_run: None,
             discovery: None,
             title_due: None,
         }
@@ -224,6 +214,18 @@ impl Tab {
 
     pub fn running(&self) -> bool {
         self.run().is_some()
+    }
+
+    // Whether starting the tab starts a new session, and with which task.
+    // A new session that never ran (put to sleep, or kennel stopped, while
+    // it waited for undo's copy) starts new again with the task typed for
+    // it, not as a resume of a session that never was. Asked for a new
+    // session instead, it gets the task asked with that.
+    pub fn starts_new(&self, fresh: bool, task: Option<String>) -> (bool, Option<String>) {
+        match &self.spec.not_run {
+            Some(not_run) if !fresh => (true, not_run.task.clone()),
+            _ => (fresh || self.spec.not_run.is_some(), task),
+        }
     }
 
     pub fn holding(&self) -> bool {
@@ -1403,6 +1405,7 @@ impl Kennel {
             screen: None,
             brake: None,
             forked_from: Some(session.id.clone()),
+            not_run: None,
         };
         self.insert(spec, Some(session.title.clone()))
     }
@@ -1652,6 +1655,7 @@ mod tests {
             screen: None,
             brake: None,
             forked_from: None,
+            not_run: None,
         }
     }
 
@@ -1786,6 +1790,21 @@ mod tests {
             ..s
         };
         assert_eq!(refused(&odd), "Only claude sessions can be forked");
+    }
+
+    #[test]
+    fn a_new_session_that_never_ran_starts_new_again_with_its_task() {
+        let task = || Some("fix the login test".to_string());
+        let mut tab = Tab::new(1, spec("api"));
+        assert_eq!(tab.starts_new(false, None), (false, None));
+        assert_eq!(tab.starts_new(true, task()), (true, task()));
+        tab.spec.not_run = Some(kennel::state::NotRun { task: task() });
+        // Woken, as after a sleep or a restart: new, with its task.
+        assert_eq!(tab.starts_new(false, None), (true, task()));
+        // Started new on purpose: only what was asked with that.
+        assert_eq!(tab.starts_new(true, None), (true, None));
+        tab.spec.not_run = Some(kennel::state::NotRun::default());
+        assert_eq!(tab.starts_new(false, None), (true, None));
     }
 
     #[test]

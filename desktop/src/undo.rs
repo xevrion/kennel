@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use kennel::launch::Launch;
 use kennel::signs::Told;
 use kennel::snapshots::{self, Error, Label, Options, Snapshot, Store, Taken, Why};
+use kennel::state::NotRun;
 use kennel::term::Activity;
 
 use crate::app::{Status, Tab};
@@ -460,25 +461,39 @@ impl Cleared {
 // first, the tab holds the launch and nothing runs yet: once the copy is
 // whole, `released` names the tab and `let_go` hands the launch back
 // (start_held). Without one, or with no thread to take it, it runs now.
+// `new` is a launch of a new session, with its task: held, the tab keeps
+// it in tabs.json (TabSpec::not_run), so a sleep or a quit before the agent
+// runs doesn't lose the task or wake a session that never was.
 pub fn begin(
     keeper: &mut Keeper,
     tab: &mut Tab,
     copy: Option<Job>,
     launch: Launch,
+    new: Option<NotRun>,
 ) -> Option<Cleared> {
     if copy.is_some_and(|job| keeper.hold(job)) {
         tab.status = Status::Holding {
             launch: Box::new(launch),
             since: Instant::now(),
         };
+        tab.spec.not_run = new;
         return None;
     }
+    tab.spec.not_run = None;
     Some(Cleared(launch))
 }
 
 // A held tab's launch, to run now. None when the tab doesn't hold one.
 pub fn let_go(tab: &mut Tab) -> Option<Cleared> {
-    tab.let_go().map(Cleared)
+    let launch = tab.let_go()?;
+    tab.spec.not_run = None;
+    Some(Cleared(launch))
+}
+
+// A tab put to sleep: a copy only it waited for is not taken (`cancel`).
+pub fn stop(keeper: &mut Keeper, tab: &mut Tab) {
+    tab.stop();
+    keeper.cancel(tab.id);
 }
 
 // Which tabs get copies: agents, not plain shells, and only in a folder
@@ -821,6 +836,7 @@ mod tests {
             screen: None,
             brake: None,
             forked_from: None,
+            not_run: None,
         };
         Tab::new(id, spec)
     }
@@ -851,7 +867,7 @@ mod tests {
         let mut keeper = Keeper::start(state.path().to_path_buf());
         let mut tab = tab(1, folder.path());
         let copy = Some(started(1, folder.path()));
-        let mut agent = begin(&mut keeper, &mut tab, copy, launch(folder.path()))
+        let mut agent = begin(&mut keeper, &mut tab, copy, launch(folder.path()), None)
             .map(|cleared| agent_deletes_everything(&cleared.launch().cwd));
         let ran_at_once = agent.is_some();
         let held = tab.holding() && tab.awake() && !tab.running();
@@ -886,10 +902,92 @@ mod tests {
         let folder = project(1);
         let mut keeper = Keeper::start(state.path().to_path_buf());
         let mut tab = tab(1, folder.path());
-        let launch = begin(&mut keeper, &mut tab, None, launch(folder.path()));
+        let new = Some(NotRun::default());
+        let launch = begin(&mut keeper, &mut tab, None, launch(folder.path()), new);
         assert!(launch.is_some());
         assert!(!tab.holding());
+        assert_eq!(tab.spec.not_run, None);
         assert!(let_go(&mut tab).is_none());
+    }
+
+    // A new session's task stays with the tab, in tabs.json, until its
+    // agent runs, and only then is it gone.
+    #[test]
+    fn a_new_session_waiting_for_its_copy_keeps_its_task_until_it_runs() {
+        let folder = Path::new("/p");
+        let mut keeper = idle();
+        let mut tab = tab(1, folder);
+        let task = NotRun {
+            task: Some("fix the login test".into()),
+        };
+        let copy = Some(started(1, folder));
+        assert!(
+            begin(
+                &mut keeper,
+                &mut tab,
+                copy,
+                launch(folder),
+                Some(task.clone())
+            )
+            .is_none()
+        );
+        assert_eq!(tab.spec.not_run, Some(task.clone()));
+        assert!(let_go(&mut tab).is_some());
+        assert_eq!(tab.spec.not_run, None);
+        // Put to sleep while it waits: it keeps the task for the next start.
+        let copy = Some(started(1, folder));
+        assert!(
+            begin(
+                &mut keeper,
+                &mut tab,
+                copy,
+                launch(folder),
+                Some(task.clone())
+            )
+            .is_none()
+        );
+        stop(&mut keeper, &mut tab);
+        assert!(!tab.awake());
+        assert_eq!(tab.spec.not_run, Some(task));
+        // A resume keeps nothing.
+        let copy = Some(started(1, folder));
+        assert!(begin(&mut keeper, &mut tab, copy, launch(folder), None).is_none());
+        assert_eq!(tab.spec.not_run, None);
+    }
+
+    // Sleeping a waiting tab lets go of its place: the copy only it waited
+    // for is not taken, and the keeper no longer holds it.
+    #[test]
+    fn a_waiting_tab_put_to_sleep_drops_the_copy_only_it_waited_for() {
+        let (a, b) = (Path::new("/a"), Path::new("/b"));
+        let mut keeper = idle();
+        let mut first = tab(1, a);
+        let mut second = tab(2, b);
+        assert!(
+            begin(
+                &mut keeper,
+                &mut first,
+                Some(started(1, a)),
+                launch(a),
+                None
+            )
+            .is_none()
+        );
+        assert!(
+            begin(
+                &mut keeper,
+                &mut second,
+                Some(started(2, b)),
+                launch(b),
+                None
+            )
+            .is_none()
+        );
+        stop(&mut keeper, &mut first);
+        assert_eq!(keeper.wait(1), None);
+        assert_eq!(keeper.wait(2), Some(Wait::Own));
+        assert!(!first.awake() && second.holding());
+        assert_eq!(taken(&keeper), vec![(b.into(), false)]);
     }
 
     #[test]
