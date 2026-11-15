@@ -19,7 +19,7 @@ use std::mem;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -151,6 +151,8 @@ pub struct Stream {
     // In milliseconds, FOREVER for none.
     read_wait: AtomicU64,
     write_wait: AtomicU64,
+    // Set by shutdown: every read and write from then on ends at once.
+    shut: AtomicBool,
 }
 
 fn store(wait: &AtomicU64, to: Option<Duration>) {
@@ -173,6 +175,7 @@ impl Stream {
             pipe,
             read_wait: AtomicU64::new(FOREVER),
             write_wait: AtomicU64::new(FOREVER),
+            shut: AtomicBool::new(false),
         }
     }
 
@@ -187,36 +190,75 @@ impl Stream {
     }
 
     // As a socket's shutdown wakes a thread blocked reading it: cancels the
-    // reads and writes going on, which then end in an error. The pipe
-    // itself closes when the last owner drops it (doorbell.rs, send_events).
-    pub fn shutdown(&self, _: std::net::Shutdown) -> io::Result<()> {
+    // reads and writes going on, which then end in an error, and ends every
+    // one after at once. CancelIoEx alone reaches only the calls already
+    // going, so a thread between two reads would block on the next one for
+    // good. A pipe can't be closed one way only, so `Write` alone leaves it
+    // as it is. The pipe itself closes when the last owner drops it
+    // (doorbell.rs, send_events).
+    pub fn shutdown(&self, how: std::net::Shutdown) -> io::Result<()> {
+        if how == std::net::Shutdown::Write {
+            return Ok(());
+        }
+        self.shut.store(true, Ordering::SeqCst);
         // SAFETY: cancels only calls on this stream's own handle, and each
         // of them waits its call out (see overlapped).
         unsafe { CancelIoEx(self.pipe.0, ptr::null()) };
         Ok(())
     }
 
+    // Starts a read or write, and cancels it when a shutdown came while it
+    // started: the shutdown's CancelIoEx may have run before the call was
+    // going (Listener::accept does the same for a close). Once `shut` is
+    // set, a call either sees it here or was going when CancelIoEx ran.
+    fn start(&self, call: *mut OVERLAPPED, begin: impl FnOnce() -> BOOL) -> BOOL {
+        let started = begin();
+        if started == 0 {
+            let error = last_error();
+            if error == ERROR_IO_PENDING && self.shut.load(Ordering::SeqCst) {
+                // SAFETY: cancels only this call, which `call` names.
+                unsafe { CancelIoEx(self.pipe.0, call) };
+            }
+            // What overlapped reads next, whatever ran in between.
+            // SAFETY: sets this thread's last error.
+            unsafe { SetLastError(error) };
+        }
+        started
+    }
+
     fn read_into(&self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.shut.load(Ordering::SeqCst) {
+            return Ok(0);
+        }
         let pipe = self.pipe.0;
         let len = u32::try_from(buf.len()).unwrap_or(u32::MAX);
         let read = overlapped(pipe, load(&self.read_wait), |call| {
-            // SAFETY: `buf` outlives the call, which overlapped waits out.
-            unsafe { ReadFile(pipe, buf.as_mut_ptr(), len, ptr::null_mut(), call) }
+            self.start(call, || {
+                // SAFETY: `buf` outlives the call, which overlapped waits out.
+                unsafe { ReadFile(pipe, buf.as_mut_ptr(), len, ptr::null_mut(), call) }
+            })
         });
         match read {
             Ok(read) => Ok(read as usize),
             // The other end closed: the end of what it sent.
             Err(e) if e.raw_os_error() == Some(ERROR_BROKEN_PIPE as i32) => Ok(0),
+            // Shut from this end, as a socket's read then ends.
+            Err(_) if self.shut.load(Ordering::SeqCst) => Ok(0),
             Err(e) => Err(e),
         }
     }
 
     fn write_from(&self, buf: &[u8]) -> io::Result<usize> {
+        if self.shut.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
         let pipe = self.pipe.0;
         let len = u32::try_from(buf.len()).unwrap_or(u32::MAX);
         let written = overlapped(pipe, load(&self.write_wait), |call| {
-            // SAFETY: as in read_into.
-            unsafe { WriteFile(pipe, buf.as_ptr(), len, ptr::null_mut(), call) }
+            self.start(call, || {
+                // SAFETY: as in read_into.
+                unsafe { WriteFile(pipe, buf.as_ptr(), len, ptr::null_mut(), call) }
+            })
         });
         match written {
             Ok(written) => Ok(written as usize),

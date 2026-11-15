@@ -986,6 +986,28 @@ mod tests {
         drop(slow);
     }
 
+    // send_events counts on this: a watcher between two reads when the
+    // writer gives up must not then wait on the caller for good.
+    #[test]
+    fn a_read_after_a_shutdown_ends_at_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let listener = ipc::listen(&socket(tmp.path())).unwrap();
+        let caller = ipc::connect(&socket(tmp.path())).unwrap();
+        let heard = listener.incoming().next().unwrap().unwrap();
+        heard.shutdown(Shutdown::Both).unwrap();
+        let (done, ended) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let mut buf = [0; 8];
+            let _ = done.send((&heard).read(&mut buf).ok());
+        });
+        assert_eq!(
+            ended.recv_timeout(WAIT),
+            Ok(Some(0)),
+            "the read waited on the caller"
+        );
+        drop(caller);
+    }
+
     #[test]
     fn a_path_or_name_that_would_break_the_line_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
