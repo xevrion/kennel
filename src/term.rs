@@ -715,11 +715,13 @@ fn spans(cells: &[LineCell]) -> Spans {
 const SCHEMES: [&str; 4] = ["https://", "http://", "file://", "mailto:"];
 
 // Only these ever reach the browser: a program's hyperlink could name any
-// scheme, and the desktop opens whatever it is given.
+// scheme, and the desktop opens whatever it is given. Compared as bytes,
+// since the program's text may have a wide char where the scheme ends.
 fn openable(url: &str) -> bool {
+    let url = url.as_bytes();
     SCHEMES
         .iter()
-        .any(|s| url.len() > s.len() && url[..s.len()].eq_ignore_ascii_case(s))
+        .any(|s| url.len() > s.len() && url[..s.len()].eq_ignore_ascii_case(s.as_bytes()))
 }
 
 // The URLs written in a line of text, as char ranges. A URL runs to the next
@@ -1139,6 +1141,43 @@ mod tests {
         assert_eq!(s.take_bells(), 2);
         s.feed(b" in two\x07", &COLORS);
         assert_eq!(s.take_bells(), 0);
+    }
+
+    #[test]
+    fn hyperlinks_to_any_text_never_panic() {
+        // Multi-byte characters across the 7th and 8th bytes, where the
+        // scheme check stops, and other oddities a program may send.
+        let odd = [
+            "日本語のリンク",
+            "abcdef€x",
+            "abcdefg€",
+            "https:/€",
+            "http://",
+            "https://例え.jp",
+            "file://",
+            "mailto:",
+            "mailto:é",
+            "€",
+            "",
+            "\u{301}https://x",
+            "HTTPS://KENNEL.DEV",
+        ];
+        for uri in odd {
+            let mut s = Screen::new(20, 2);
+            let mut bytes = format!("\x1b]8;;{uri}\x1b\\link\x1b]8;;\x1b\\").into_bytes();
+            bytes.extend_from_slice(b" ");
+            s.feed(&bytes, &COLORS);
+            for col in 0..20 {
+                for row in 0..2 {
+                    let _ = s.link_at(col, row);
+                }
+            }
+        }
+        assert!(!openable("日本語のリンク"));
+        assert!(!openable("abcdef€x"));
+        assert!(!openable("http://"));
+        assert!(openable("https://例え.jp"));
+        assert!(openable("HTTPS://KENNEL.DEV"));
     }
 
     #[test]
