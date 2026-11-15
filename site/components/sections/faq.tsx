@@ -37,7 +37,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Can the brake stop a tab before the window runs out?",
-        a: "It says when your 5-hour window runs out at this pace. Two settings, off unless you turn them on, keep the end of the window for the tab you're in and stop a tab whose agent fails the same call 8 turns in a row. Those two are tested on hand-written transcripts and the forecast only in unit tests, not yet on a running agent.",
+        a: "It says when your 5-hour window runs out at this pace. Two settings, off unless you turn them on, keep the end of the window for the tab you're in and stop a tab whose agent fails the same call the same way in 8 turns in a row. Those two are tested on hand-written transcripts and the forecast only in unit tests, not yet on a running agent.",
     },
     {
         q: "Which agents does it work with?",
@@ -45,7 +45,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Is there a kennel app for Windows and macOS?",
-        a: "Linux, macOS and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. Undo, who wrote a line and the brake's stop at a share have been used by hand on Linux only so far, and their automated tests also run on macOS; on macOS and Windows they're in testing.",
+        a: "Linux, macOS and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. Undo, who wrote a line and the brake's stop at a share have been used by hand on Linux only so far (the forecast, the reserve and the loop stop not by hand yet), and their automated tests also run on macOS; on macOS and Windows they're in testing.",
     },
     {
         q: "Are the keys the same on macOS and Windows?",
