@@ -466,6 +466,28 @@ checked 2026-10-20)
       its caption and may maximize it. Check which happens on each.
       The awake count's digits and word on one baseline. The settings
       nav's picked section in regular weight (`settings`).
+- [ ] Check the pane header, terminal and toast changes on a real screen
+      (none of it has been seen yet), in kennel's own theme, a light theme
+      and a high-contrast one. The more menu (`more-menu`, and a real
+      click on the header's `...`): its right edge meets the button's, its
+      top sits 4 px under it, it still drops in as it opens, and "move to"
+      opens its submenu to the left there; a right click on a row still
+      opens at the pointer. With `background`: the header's tab name in
+      gray, and for real, back to the primary text color when kennel
+      comes to the front.
+      The window title as "name — kennel" in the Dock or taskbar, alt+tab
+      and the GNOME overview, with a long tab name. On Windows at 125%
+      and 150% and a Mac at 1x and 2x: terminal columns evenly spaced,
+      box drawing (claude's frames, `htop`) with no seams, and that a
+      program that reads the cell size in pixels still draws images in
+      place. `scroll=40`: the "40 lines up" pill, 18 px with round ends,
+      its text centered. Toasts (`done=Saved`, `slept=Put_2_tabs_to_sleep`,
+      `error=Could_not_save:_disk_full`): the Undo, Wake them and Copy
+      buttons centered on the first line without making the toast taller,
+      their hover fill, the tooltip with the whole text on a toast with an
+      action, that a third toast sends the oldest passing word away and
+      never an Undo while passing word is up, and that a new toast never
+      flashes in and straight out.
 - [ ] Check resizing on the real screen (TESTING.md 30): drag the window's
       edge for a few seconds with claude busy in the open tab and two more
       claude tabs awake, and look for copies of its screen in the
