@@ -210,7 +210,7 @@ pub enum Answer {
     Done,
     Quit(Quitting),
     Refused(String),
-    // Nothing listens: no kennel, the TUI, or a crash left the socket.
+    // Nothing listens: no kennel, an older kennel, or a crash left the socket.
     Nobody,
     // Something listened but said nothing kennel understands in time: a
     // hung or busy kennel.

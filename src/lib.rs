@@ -2,7 +2,7 @@
 //! agents and their launch commands, the tab state file and its folders, the
 //! tabs closed lately, the session scan and search, git branches and worktrees,
 //! the copies of project folders that undo restores from, key encoding and the
-//! terminal emulator wrapper. The TUI and the desktop app share them.
+//! terminal emulator wrapper. The desktop app is built on them.
 
 pub mod agents;
 pub mod closed;

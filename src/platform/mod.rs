@@ -1,5 +1,5 @@
 //! Everything in the core library that depends on the operating system,
-//! behind one interface shared by the TUI and the desktop app.
+//! behind one interface.
 //!
 //! The rest of the library calls what's re-exported here and never asks which
 //! system it runs on. Each system has one file that provides every item below
@@ -20,7 +20,6 @@
 //! | shell tab | `$SHELL`, else `/bin/sh` | `$SHELL`, else `/bin/zsh`, as a login shell | PowerShell 7, else Windows PowerShell, else `%ComSpec%` |
 //! | a program | on PATH with an exec bit | the same | on PATH with an extension from PATHEXT |
 //! | comparing paths | as they are | without case | without case, either slash, no `\\?\` |
-//! | the TUI | runs | runs | does not; kennel-desktop does |
 //! | undo's copies: permissions, links, syncing | mode bits, symlinks, one syncfs for many files | mode bits, symlinks, fsync each | the read-only flag, file or folder links (developer mode), FlushFileBuffers |
 
 use std::ffi::{OsStr, OsString};
@@ -103,10 +102,6 @@ pub use imp::file_name;
 // opening a console window of its own, which a Windows program without one
 // gets. Nothing to do elsewhere.
 pub use imp::hide_console;
-
-// Why the TUI can't run here, or None where it does. Where it runs,
-// `stdin_ready` waits up to a timeout for the terminal to send something.
-pub use imp::{NO_TUI, stdin_ready};
 
 // Files only their owner may read, such as the screens kept of closed tabs:
 // `private` sets up a folder and a file to be made that way. On Windows a

@@ -127,8 +127,9 @@ pub fn scrollback(keystroke: &Keystroke) -> Option<i32> {
     }
 }
 
-// The bytes for a key the terminal handles itself, with the same rules as
-// the TUI: Shift+Enter is ESC CR, Alt prefixes ESC, Ctrl+letter is a C0 byte.
+// The bytes for a key the terminal handles itself, by the xterm-style rules
+// in `kennel::keys`: Shift+Enter is ESC CR, Alt prefixes ESC, Ctrl+letter is
+// a C0 byte.
 pub fn key_bytes(keystroke: &Keystroke, modes: Modes) -> Option<Vec<u8>> {
     keys::encode(&key_event(keystroke)?, modes.app_cursor)
 }

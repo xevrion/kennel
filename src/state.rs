@@ -233,8 +233,8 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
         .create(true)
         .truncate(false)
         .open(dir.join("lock"))?;
-    // On Linux and macOS this is flock(2), the same lock older kennels and the
-    // TUI take, so they still keep each other out.
+    // On Linux and macOS this is flock(2), the same lock older kennels take,
+    // so they still keep each other out.
     match file.try_lock() {
         Ok(()) => Ok(Some(Lock { _file: file })),
         Err(TryLockError::WouldBlock) => Ok(None),

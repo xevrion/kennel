@@ -13,7 +13,7 @@ use crate::terminal::GridSize;
 
 const READ_BUF: usize = 64 * 1024;
 // Bounded so a child flooding output waits for the UI instead of growing
-// kennel's memory, the same as the TUI.
+// kennel's memory.
 const QUEUE: usize = 256;
 
 pub enum PtyEvent {

@@ -186,7 +186,7 @@ impl Workspace {
     }
 
     // At start: files no tab names any more, from tabs closed while kennel
-    // could not tidy up, or by an older kennel or the TUI. With keeping
+    // could not tidy up, or by an older kennel. With keeping
     // screens turned off, every one goes, after any still being written.
     pub(super) fn prune_screens(&mut self, cx: &mut Context<Workspace>) {
         let keep: Vec<String> = (self.kennel.tabs.iter())

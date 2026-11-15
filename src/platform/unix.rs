@@ -1,6 +1,5 @@
 //! What Linux and macOS do the same way: programs found on PATH by their
-//! exec bit, paths resolved by realpath, file modes, and polling the
-//! terminal.
+//! exec bit, paths resolved by realpath, and file modes.
 
 use std::env;
 use std::ffi::OsStr;
@@ -10,13 +9,10 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 pub const SEPARATORS: &[char] = &['/'];
 
 pub const BACKSLASH_ESCAPES: bool = true;
-
-pub const NO_TUI: Option<&str> = None;
 
 pub fn names_a_path(program: &str) -> bool {
     program.contains('/')
@@ -50,17 +46,6 @@ pub fn file_name(text: &str) -> String {
 // Only a program without a terminal could open a window, and a unix one has
 // none to open.
 pub fn hide_console(_: &mut Command) {}
-
-pub fn stdin_ready(timeout: Duration) -> bool {
-    let mut pfd = libc::pollfd {
-        fd: libc::STDIN_FILENO,
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
-    // SAFETY: pfd is a valid pollfd that outlives the call, and nfds is 1.
-    unsafe { libc::poll(&raw mut pfd, 1, ms) > 0 }
-}
 
 pub fn private(folder: &mut DirBuilder, file: &mut OpenOptions) {
     folder.mode(0o700);

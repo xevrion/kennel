@@ -45,8 +45,8 @@ die() {
 
 command -v jq >/dev/null || die "needs jq"
 
-# cargo tree resolves features for kennel-desktop alone, so crates only the
-# TUI pulls in (ratatui) stay out. Build and dev dependencies are left out
+# cargo tree resolves features for kennel-desktop alone, so the list holds
+# only what the app ships. Build and dev dependencies are left out
 # too: they run while compiling and are not part of the shipped binary.
 # Run from desktop/, where rust-toolchain.toml picks the pinned Rust.
 shipped=$(cd "$root/desktop" && cargo tree --locked -p kennel-desktop -e normal \

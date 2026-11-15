@@ -23,7 +23,7 @@ done, and a change that touches them keeps meeting it.
 ## Layout
 
 ```
-src/                 core library shared by both apps, plus the older TUI
+src/                 core library the desktop app is built on
   agents.rs          custom agent CLIs and presets
   launch.rs          the command line and environment each tab starts with
   sessions.rs        finds Claude and Codex sessions on disk
@@ -88,8 +88,9 @@ Building, running and checking on Linux, macOS and Windows themselves, and
 the common changes (an agent preset, a theme, a key, a setting), are in
 CONTRIBUTING.md.
 
-The TUI at the repo root (`cargo run` there) shares the core library and
-`tabs.json`. It has to keep building and passing its tests.
+The core library at the repo root also builds and passes its tests on
+stable Rust (`cargo test` there), and has to keep doing so. The older
+terminal UI that lived there is archived at the tag `tui-archive`.
 
 ### Windows and macOS, from Linux
 
@@ -116,7 +117,6 @@ go through gpui (`platform/gpui_notify.rs`) and the tray through tray-icon
 Windows), so closing the window with agents running leaves them running;
 only a kennel whose doorbell could not open and that has no tray asks to
 quit instead (`Workspace::keeps_running`).
-The TUI does not run on Windows; `kennel` there says so and exits.
 
 `kennel-desktop.exe` is a GUI program with no console window of its own:
 the forms that print and exit (`open` to a running kennel, `quit`,
@@ -169,8 +169,8 @@ runs the bridge, named instead of `kennel-desktop statusline`.
   are optional with defaults, and a file written by an older kennel loads
   unchanged. Closing a tab never deletes a transcript.
 - **Keep systems apart in the platform modules.** Anything that differs
-  between Linux, macOS and Windows lives in `src/platform/` (shared with the
-  TUI) or `desktop/src/platform/`, behind an item every system provides with
+  between Linux, macOS and Windows lives in `src/platform/` (the core
+  library's) or `desktop/src/platform/`, behind an item every system provides with
   the same signature. No `cfg(target_os)`, `cfg(windows)` or `cfg(unix)`
   anywhere else, except the tray backend choice in `desktop/src/tray/mod.rs`.
   A rule only one system follows but that is plain logic (PATHEXT, the file
@@ -244,7 +244,7 @@ notes on GitHub are that section, copied, never written fresh.
 **Cutting a release** (only the maintainer, only after the owner says so):
 1. Start from `main` with a clean tree and everything pushed.
 2. Run every check in "Build and check", including the Windows and macOS
-   scripts, `scripts/licenses.sh --check` and the TUI.
+   scripts and `scripts/licenses.sh --check`.
 3. Try the release build on the real screen: start, a claude tab, quit and
    start again, settings, the tray.
 4. Bump the version and the files above in one commit:

@@ -22,7 +22,7 @@ cargo run -p kennel-desktop            # new tabs start in the current folder
 cargo run -p kennel-desktop -- ~/Coding
 ```
 
-A plain `cargo build` at the repository root still builds only the TUI. Linux only for now.
+A plain `cargo build` at the repository root builds only the core library.
 
 ## From a terminal
 
@@ -39,7 +39,7 @@ kennel-desktop quit                      # asks first while tabs run
 kennel-desktop quit --force              # stops every tab without asking
 ```
 
-`quit` asks the running kennel to quit. With nothing running it quits at once and the command returns once it is gone; while tabs run, its window comes up with the same question `ctrl+shift+q` asks, and the command says so and returns. `--force` skips the question. A kennel that isn't running is fine (exit code 0); the TUI or an older kennel-desktop holding the tabs can't be asked, and that is exit code 1. (A folder called quit opens with `kennel-desktop ./quit` or `open quit`.)
+`quit` asks the running kennel to quit. With nothing running it quits at once and the command returns once it is gone; while tabs run, its window comes up with the same question `ctrl+shift+q` asks, and the command says so and returns. `--force` skips the question. A kennel that isn't running is fine (exit code 0); an older kennel holding the tabs can't be asked, and that is exit code 1. (A folder called quit opens with `kennel-desktop ./quit` or `open quit`.)
 
 ### Which agent wrote this line
 
@@ -301,7 +301,7 @@ The meter at the foot of the sidebar shows how much of the open tab's account's 
 - Hover a claude tab's status in the pane header for how full its context is and what the session cost so far, at list price.
 - **Codex**: when the popover opens, at most every 5 minutes, kennel asks `codex app-server` for the account's limits, the way Codex's own app does (no prompt, nothing goes to a model), and stops it after 15 seconds. If that fails, it shows the newest limits in Codex's session files, with their age.
 
-Turn "Show Claude usage" off in settings and new claude tabs start exactly as they did before. Two things to know with it on: claude hides some of its footer hints (like "esc to interrupt") whenever a status line is set, so if you had none, kennel's claude tabs lose them too; and a status line from managed settings, `disableAllHooks` or `allowManagedHooksOnly` being set, or a folder you haven't trusted yet keeps the bridge from running, so those tabs report nothing (the cached figures still show). Your own status line command runs with `sh -c`, as claude runs hook commands, so an inline command written for bash only may show nothing. The TUI doesn't run the bridge.
+Turn "Show Claude usage" off in settings and new claude tabs start exactly as they did before. Two things to know with it on: claude hides some of its footer hints (like "esc to interrupt") whenever a status line is set, so if you had none, kennel's claude tabs lose them too; and a status line from managed settings, `disableAllHooks` or `allowManagedHooksOnly` being set, or a folder you haven't trusted yet keeps the bridge from running, so those tabs report nothing (the cached figures still show). Your own status line command runs with `sh -c`, as claude runs hook commands, so an inline command written for bash only may show nothing.
 
 On Windows claude runs status lines with Git Bash, or PowerShell without it, so kennel's claude tabs get kennel's folder at the end of their `PATH` (first only when another `kennel-desktop` would be found before it) and the status line `kennel-desktop statusline` by name, with the settings in a file in kennel's state folder (`statusline\`), and your own status line runs with Git Bash or PowerShell the same way. For Codex's limits kennel starts the `codex.exe` that npm's `codex.cmd` would start, when it finds one. Not yet tried on a Windows PC: whether claude shows the status line when it runs it with PowerShell rather than Git Bash, and whether the mouse pointer flashes busy while claude refreshes it, since `kennel-desktop.exe` is a windowed program.
 
@@ -374,6 +374,6 @@ With your own shell, a line may come from something a tab started. `strace -ff -
 
 **Your Claude and Codex config**: kennel reads `~/.claude/projects` and `~/.codex/sessions` (or `CLAUDE_CONFIG_DIR` and `CODEX_HOME`) to list sessions and title tabs, and writes nothing there: every file it writes is in its state folder (`tabs.json`, `desktop.json`, `agents.json`, `lock`, `desktop.sock`). The strace session above, with a fake `~/.claude` holding one session, shows the same: it opened that session file to read it, and wrote only in the state folder (plus the GPU driver's shader cache in `~/.cache`).
 
-## Shared with the TUI
+## One kennel at a time
 
-The desktop app and the TUI read and write the same `~/.local/state/kennel/tabs.json`, so your tabs, names and sessions are the same in both. The TUI runs agent tabs and folder environments too, but adds neither. Only one of them runs at a time: opening the desktop app again brings its window to the front, or back if it was closed (on niri this needs `honor-xdg-activation-with-invalid-serial` in its `debug` section, the same goes for clicking a notification), and otherwise whichever starts second says kennel is already running and changes nothing. The window size and sidebar width live next to it in `desktop.json`.
+Your tabs, names and sessions live in `tabs.json` in the state folder (`~/.local/state/kennel` on Linux), which an older kennel reads and writes too. Only one kennel runs at a time: opening the desktop app again brings its window to the front, or back if it was closed (on niri this needs `honor-xdg-activation-with-invalid-serial` in its `debug` section, the same goes for clicking a notification), and otherwise whichever starts second says kennel is already running and changes nothing. The window size and sidebar width live next to it in `desktop.json`.

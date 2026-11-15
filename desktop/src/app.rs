@@ -236,8 +236,8 @@ pub enum Confirm {
     ClearCopies,
 }
 
-// What the TUI's App holds, minus drawing and process handling: the tabs, which
-// one is active, and the start folder. Nothing in here needs a window.
+// The tabs, which one is active, and the start folder, without drawing or
+// process handling. Nothing in here needs a window.
 //
 // The tabs are kept in sidebar order, so a folder's tabs sit next to each
 // other (see kennel::folders); everything that moves a tab keeps it so.

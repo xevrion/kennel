@@ -3,7 +3,7 @@
 # Apple's SDK: `cargo check --target aarch64-apple-darwin` over the whole
 # workspace. It only type-checks; building, linking and running need a Mac.
 #
-#   scripts/check-macos.sh                  check the desktop app and the TUI
+#   scripts/check-macos.sh                  check the desktop app and the core library
 #   scripts/check-macos.sh clippy           clippy with -D warnings instead
 #   scripts/check-macos.sh check -p kennel  extra arguments go to cargo
 #

@@ -639,8 +639,8 @@ build. Options, none started:
 - libghostty-vt: Ghostty's terminal state as a library. Better correctness
   (graphemes, kitty protocols), still kennel's renderer. Zig toolchain, young
   C API.
-- Run inside real Ghostty (the TUI): perfect rendering for free, but it is a
-  TUI, not this app.
+- Run inside real Ghostty, as a terminal program: perfect rendering for free,
+  but it would be a terminal UI again, which kennel archived for this app.
 
 ## After launch
 

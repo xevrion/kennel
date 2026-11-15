@@ -298,9 +298,6 @@ problem privately. What changed in each version is in [CHANGELOG.md](CHANGELOG.m
 - [alacritty_terminal](https://crates.io/crates/alacritty_terminal), for the terminal emulation
 - [Noto Color Emoji](https://github.com/googlefonts/noto-emoji), for emoji
 
-There is also an older terminal UI version of kennel at the repository root (`cargo run`). It
-shares tabs with the desktop app and still works, but new features land in the desktop app.
-
 ## Star history
 
 <a href="https://star-history.com/#xevrion/kennel&Date">

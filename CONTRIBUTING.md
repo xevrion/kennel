@@ -119,20 +119,13 @@ Code that differs between systems lives in `src/platform` or
 `desktop/src/platform`, never behind a `cfg` anywhere else; the table in
 `desktop/src/platform/mod.rs` says what each system does.
 
-### The terminal UI
-
-From the repo root, plain `cargo run` builds the older terminal UI on stable
-Rust (Linux and macOS). It shares the core library and `tabs.json` with the
-desktop app and has to keep building and passing its tests; new features go
-into the desktop app.
-
 ## Checks
 
 `scripts/check.sh` runs everything a pull request needs:
 
 - `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test --workspace`
-- the terminal UI's check and tests
+- the core library's tests again on stable Rust, from the repo root
 - the license files (`scripts/licenses.sh --check`) and `cargo deny` when
   it is installed
 

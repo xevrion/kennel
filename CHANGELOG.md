@@ -6,6 +6,11 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 ## Unreleased
 
+### Removed
+
+- The older terminal UI (`cargo run` at the repository root). kennel is the desktop app; it
+  reads the same `tabs.json`, so your tabs and sessions are unchanged.
+
 ## 0.1.0 - 2026-10-23
 
 The first release. Everything below is new.

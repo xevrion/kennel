@@ -8,7 +8,7 @@
 //! lists exactly what's still missing. Helpers that Linux and macOS share
 //! (process groups, signals, unix sockets) live in `unix.rs`, used only by
 //! those two. No `cfg` on the target system belongs anywhere else; the core
-//! library has its own `kennel::platform` for what the TUI shares.
+//! library has its own `kennel::platform` for what it needs.
 //!
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|

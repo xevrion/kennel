@@ -11,8 +11,8 @@ use crate::state::{self, TabSpec};
 // Tabs closed lately, so one can come back exactly as it was: the same name,
 // folder, path, program and session. Closing never deletes a transcript, so
 // reopening is only resuming. They live in closed.json next to tabs.json, in
-// a file of their own: the TUI rewrites tabs.json without knowing about
-// them, and an older kennel never sees them at all.
+// a file of their own: an older kennel rewrites tabs.json without knowing
+// about them, and never sees them at all.
 const FILE: &str = "closed.json";
 // Enough to undo a burst of closing, small enough to read at a glance.
 pub const KEEP: usize = 20;

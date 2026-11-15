@@ -17,7 +17,7 @@ For anything touching tabs.json or desktop.json, say how an older file still loa
 
 From [CONTRIBUTING.md](https://github.com/xevrion/kennel/blob/main/CONTRIBUTING.md#before-you-open-a-pull-request):
 
-- [ ] `scripts/check.sh` passes (formatting, clippy, tests, the terminal UI, the license files),
+- [ ] `scripts/check.sh` passes (formatting, clippy, tests, the license files),
       and `scripts/check.sh --all` too if you changed code that differs between systems
 - [ ] I used the change in the real app, on: <!-- Linux, macOS, Windows -->
 - [ ] If `Cargo.lock` changed, `scripts/licenses.sh` regenerated `THIRD_PARTY_LICENSES.md` and

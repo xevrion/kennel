@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs every check a pull request needs, in the order that fails fastest:
 # formatting, clippy and the tests for the desktop app and the core library,
-# the older terminal UI, and the third-party license files.
+# the core library again on stable Rust, and the third-party license files.
 #
 #   scripts/check.sh          the checks, on this system
 #   scripts/check.sh --all    also clippy for Windows and macOS from Linux
@@ -43,16 +43,11 @@ cargo clippy --workspace --all-targets -j "$jobs" -- -D warnings || fail "clippy
 step "tests"
 cargo test --workspace -j "$jobs" || fail "tests"
 
-# The terminal UI builds on stable Rust from the repo root and doesn't run on
-# Windows, where only the desktop app is checked.
+# The core library builds and passes its tests on stable Rust from the repo
+# root too, not only on the desktop app's pinned 1.95.
 cd "$repo"
-case "$(uname -s)" in
-    MINGW* | MSYS* | CYGWIN*) ;;
-    *)
-        step "terminal UI"
-        cargo +stable test -q -p kennel -j "$jobs" || fail "terminal UI tests"
-        ;;
-esac
+step "core library on stable"
+cargo +stable test -q -p kennel -j "$jobs" || fail "core library tests on stable"
 
 step "license files"
 scripts/licenses.sh --check || fail "license files (run: scripts/licenses.sh)"

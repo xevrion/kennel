@@ -1,27 +1,19 @@
 [workspace]
 members = ["desktop"]
-# A plain `cargo build` or `cargo test` at the root keeps building only the TUI,
-# so it still works on stable; the desktop app needs Rust 1.95 (see desktop/).
+# A plain `cargo build` or `cargo test` at the root builds only the core
+# library, so it still works on stable; the desktop app needs Rust 1.95 (see
+# desktop/).
 default-members = ["."]
 
 [package]
 name = "kennel"
 version = "0.1.0"
 edition = "2024"
-description = "A sidebar of named tabs for your Claude Code, Codex and shell sessions, restored after every restart"
+description = "The core library of kennel: tabs, sessions, launching agents, undo and the terminal"
 license = "MIT"
 readme = "README.md"
-keywords = ["claude", "codex", "terminal", "tui", "sessions"]
-categories = ["command-line-utilities"]
-
-[[bin]]
-name = "kennel"
-path = "src/main.rs"
-required-features = ["tui"]
-
-[features]
-default = ["tui"]
-tui = ["dep:ratatui"]
+keywords = ["claude", "codex", "terminal", "sessions"]
+categories = ["development-tools"]
 
 [dependencies]
 alacritty_terminal = "0.26"
@@ -35,7 +27,6 @@ ignore = "0.4"
 # Already in the tree through serde_json and alacritty_terminal.
 memchr = "2"
 portable-pty = "0.9"
-ratatui = { version = "0.30", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

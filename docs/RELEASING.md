@@ -7,7 +7,7 @@ release carrying the files `desktop/packaging/release.sh` makes. Release
 versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
 
 1. **Bump the version** in `desktop/Cargo.toml` and the root `Cargo.toml`
-   (the TUI keeps the same number), then run `cargo build` from `desktop/`
+   (the core library keeps the same number), then run `cargo build` from `desktop/`
    so `Cargo.lock` follows. Add a `<release version="X.Y.Z" date="...">`
    with a line or two of notes at the top of `<releases>` in
    `desktop/packaging/io.github.xevrion.kennel.metainfo.xml`, and turn

@@ -9,16 +9,10 @@ use std::io;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 pub const SEPARATORS: &[char] = &['\\', '/'];
 
 pub const BACKSLASH_ESCAPES: bool = false;
-
-// The TUI waits on the terminal with poll(2) and reads its answers as unix
-// terminals send them; nobody has made it work in a Windows console.
-pub const NO_TUI: Option<&str> =
-    Some("the terminal UI runs on Linux and macOS only. On Windows, run kennel-desktop.");
 
 // Windows Terminal names its session and profile, and ConEmu and VS Code's
 // terminal set their own; a shell that sees them in a tab thinks it runs
@@ -92,11 +86,6 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub fn hide_console(command: &mut Command) {
     command.creation_flags(CREATE_NO_WINDOW);
-}
-
-// Never asked: main stops at NO_TUI before the TUI starts.
-pub fn stdin_ready(_: Duration) -> bool {
-    false
 }
 
 // A user's own folders under their profile are closed to other users by
