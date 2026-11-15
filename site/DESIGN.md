@@ -298,10 +298,8 @@ marked "may improve"; keep it true.
   and codex` (`t-label`, ash). Not a pill.
 - **H1**: `Your agents, / exactly where / you left them` + `PorchDot`
   (delay 1100). `RiseLines now`. Phone: same three lines, 48 px.
-- **Lede**: "**kennel keeps every Claude Code and Codex session in one
-  native window.** Close it, reboot or crash, and every tab comes back to
-  its exact session. Nothing to import, nothing installed into your
-  agents."
+- **Lede**: "Every coding agent you run, in one native window. Undo what
+  they break, and pick up any session where it left off."
 - **Install**: `CopyCommand` with the install line, then "Linux, macOS
   and Windows." and a quiet `ButtonLink` "other ways
   to install" with `Arrow down` to `#install`.

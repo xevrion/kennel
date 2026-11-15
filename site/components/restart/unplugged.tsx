@@ -15,11 +15,10 @@ import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
 // two sockets. Pick the plug up and carry it anywhere on the floor, the
 // cord following: out of its socket, the screen folds to a line of light
 // and the window comes apart like an exploded diagram, every tab lifted out
-// of its slot. Drop the plug
-// on either socket and it snaps in: the tabs fall back into place one by
-// one, asleep, then the one you were on wakes and resumes its exact
-// session. p does the same while this is the section you're reading. It
-// plays by itself while on screen until you touch it.
+// of its slot. Drop the plug on either socket and it snaps in: the tabs
+// fall back into place one by one, asleep, then the one you were on wakes.
+// p does the same while this is the section you're reading. It plays by
+// itself while on screen until you touch it.
 
 type Power = "on" | "off" | "boot" | "resumed";
 
@@ -88,8 +87,8 @@ const onStrip = (x: number, y: number) => x > STRIP.x0 && x < STRIP.x1 && y > ST
 const floorAt = (x: number, y: number) => (onStrip(x, y) ? STRIP.h : 0) + PRONG + HANG;
 
 const NOTES = [
-  { title: "Every tab comes back", text: "Asleep, with its name, its folder and its session." },
-  { title: "The one you were on resumes", text: "Its exact session, by id, right where it was." },
+  { title: "Every tab comes back", text: "Asleep, with its name and its folder." },
+  { title: "The one you were on wakes", text: "Claude and Codex tabs into their exact session, by id." },
 ];
 
 // The cord: from the top of the plug's neck, rising a little, then over to
@@ -257,7 +256,7 @@ export function Unplugged({ head }: { head: React.ReactNode }) {
             ref.current = el;
           }}
           viewBox="-195 -126 390 378"
-          label="kennel's window, corded to a power strip. Carry the plug off its socket and the window comes apart: every tab lifts out of its slot. Put it back on a socket and they drop back into place, and the one you were on resumes its exact session."
+          label="kennel's window, corded to a power strip. Carry the plug off its socket and the window comes apart: every tab lifts out of its slot. Put it back on a socket and they drop back into place, and the one you were on wakes."
           className="h-auto w-full max-w-[480px] touch-none select-none"
         >
           {/* Where the window stands. */}

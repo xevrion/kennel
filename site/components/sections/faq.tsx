@@ -33,7 +33,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Is there a kennel app for Windows and macOS?",
-        a: "Linux, macOS and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. Undo, who wrote a line and the brake are tested on Linux so far; on macOS and Windows they're in testing.",
+        a: "Linux, macOS and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. Undo, who wrote a line and the brake have been used by hand on Linux only so far, and their automated tests also run on macOS; on macOS and Windows they're in testing.",
     },
     {
         q: "Are the keys the same on macOS and Windows?",
