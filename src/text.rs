@@ -220,9 +220,15 @@ pub fn mask_command(text: &str) -> String {
         let space = rest
             .find(|c: char| !c.is_whitespace())
             .unwrap_or(rest.len());
-        // The lines of a private key go with it.
-        if !masker.in_key() {
-            out.push_str(&rest[..space]);
+        // The lines of a private key go with it, up to where it ends, which
+        // may be inside this space when its last line is shown.
+        match masker.key_ends {
+            Some(end) if end > rest.len() - space => {
+                out.push_str(&rest[rest.len() - end..space]);
+                masker.key_ends = None;
+            }
+            Some(_) => {}
+            None => out.push_str(&rest[..space]),
         }
         rest = &rest[space..];
         let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
@@ -267,10 +273,6 @@ impl Masker {
         }
     }
 
-    fn in_key(&self) -> bool {
-        self.key_ends.is_some()
-    }
-
     // The word as it is shown, or None for one inside a private key.
     // `after` is the rest of the text after it, which tells a pasted key
     // from a word that only names one (`grep -l -----BEGIN *.pem && rm ...`).
@@ -309,7 +311,12 @@ impl Masker {
                 tail => Some(shown + &self.word(tail, after).unwrap_or_default()),
             };
         }
-        let core = word.trim_matches(|c: char| "\"'`()[]{}<>,;".contains(c));
+        let around = |c: char| "\"'`()[]{}<>,;".contains(c);
+        let core = word.trim_matches(around);
+        // In single quotes a `$` is only a letter, so `'$ecr3t'` is the
+        // secret itself, while `"$(cat pw)"` names where it is.
+        let opening = &word[..word.len() - word.trim_start_matches(around).len()];
+        let literal = opening.chars().find(|c| ['\'', '"'].contains(c)) == Some('\'');
         // The token comes after it.
         if core.eq_ignore_ascii_case("bearer") {
             self.after_key_name = true;
@@ -325,18 +332,23 @@ impl Masker {
         // or `$(cat pw)` names where the secret is, and is shown.
         let not_a_value = !core.contains(char::is_alphanumeric)
             || (self.after_flag && core.starts_with('-'))
-            || core.starts_with(['$', '`']);
+            || (core.starts_with(['$', '`']) && !literal);
         let masked = if self.after_key_name && !core.is_empty() && !not_a_value {
             (!path(core, self.after_bearer)).then(|| MASK.to_string())
         } else if is_url(core) {
             mask_url(core).or_else(|| looks_like_secret(core, self.tokenish).then(|| MASK.into()))
         } else if let Some((key, value)) = core.split_once(['=', ':']) {
+            // `KEY='...'` and `KEY="$(cat pw)"`: the quote stays, and says
+            // what the value is.
+            let quote = &value[..value.len() - value.trim_start_matches(['"', '\'']).len()];
+            let value = &value[quote.len()..];
+            let reference = value.starts_with(['$', '`']) && !quote.starts_with('\'');
             (names_a_secret(key)
                 && !value.is_empty()
-                && !value.starts_with(['$', '`'])
+                && !reference
                 && !path_key(key)
                 && !path(value, false))
-            .then(|| format!("{key}{}{MASK}", &core[key.len()..key.len() + 1]))
+            .then(|| format!("{key}{}{quote}{MASK}", &core[key.len()..key.len() + 1]))
         } else {
             looks_like_secret(core, self.tokenish).then(|| MASK.to_string())
         };
@@ -475,15 +487,22 @@ fn looks_like_path(word: &str, loose: bool) -> bool {
         && (word.ends_with(['/', '\\']) || word.rsplit(['/', '\\']).next().is_some_and(file))
 }
 
-// How long the pasted private key at the start of `text` is, from its
-// `-----BEGIN NAME-----` line to the end of its `-----END NAME-----` line, or
-// None when what follows is not a key: a header such as `-----BEGIN RSA
-// PRIVATE KEY-----`, then only the key's lines (base64, or headers such as
-// `Proc-Type: 4,ENCRYPTED`), split by newlines or by `\n` written out, as
-// `echo` and `printf` take them, up to the END line with the same name. So
-// shell lines between a word that only names BEGIN and a later END
-// (`grep -- -----BEGIN k\nrm -rf k/old\ngrep -----END k`) are never taken
-// for a key. `loose`, in a prompt, also takes a base64 line split by spaces.
+// How much of `text` from its start is a pasted private key, to be masked,
+// or None when what follows is not one. A key is a `-----BEGIN NAME-----`
+// line whose name ends in `PRIVATE KEY` or `PRIVATE KEY BLOCK`, then only
+// the key's lines (base64, or a key's own headers such as `Proc-Type:
+// 4,ENCRYPTED`), split by newlines or by `\n` written out, as `echo` and
+// `printf` take them, up to the END line with the same name. So shell lines
+// between a word that only names BEGIN and a later END (`grep -- -----BEGIN
+// k\nrm -rf k/old\ngrep -----END k`) are never taken for a key.
+//
+// A command may run what it holds (`echo '...' | sh`), so in one a key never
+// hides a line that could run: a key's lines are long and random, while a
+// program's name, a short path or `PATH=` is not (see key_data). From the
+// first line that could be one, the rest of the key and its END line are
+// shown, and with no key line before it nothing is masked but the BEGIN
+// word. `loose`, in a prompt, which runs nothing, takes any base64 line, and
+// one split by spaces.
 fn key_len(text: &str, loose: bool) -> Option<usize> {
     const BEGIN: &str = "-----BEGIN ";
     let rest = text.strip_prefix(BEGIN)?;
@@ -491,40 +510,102 @@ fn key_len(text: &str, loose: bool) -> Option<usize> {
         .find(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == ' '))
         .unwrap_or(rest.len());
     let name = &rest[..name_len];
-    if name.trim().is_empty() || !rest[name_len..].starts_with("-----") {
+    let private = |end: &str| name == end || name.ends_with(&format!(" {end}"));
+    let block = private("PRIVATE KEY BLOCK");
+    if !(private("PRIVATE KEY") || block) || !rest[name_len..].starts_with("-----") {
         return None;
     }
     let start = BEGIN.len() + name_len + "-----".len();
     let body = &text[start..];
     let end_line = format!("-----END {name}");
     let end = body.find(&end_line)?;
-    let mut lines = body[..end].split('\n').flat_map(|line| line.split("\\n"));
-    if !lines.all(|line| key_line(line, loose)) {
-        return None;
+    let lines = &body[..end];
+    // Where the line that could run starts, at the line break before it.
+    let mut shown = None;
+    let mut data = false;
+    let (mut line, mut line_break) = (0, 0);
+    loop {
+        let next = [lines[line..].find('\n'), lines[line..].find("\\n")]
+            .into_iter()
+            .flatten()
+            .min()
+            .map(|at| line + at);
+        let text = &lines[line..next.unwrap_or(lines.len())];
+        match key_line(text, loose, block) {
+            None => return None,
+            Some(true) => data |= shown.is_none() && !text.trim().is_empty(),
+            Some(false) => {
+                shown.get_or_insert(line_break);
+            }
+        }
+        let Some(at) = next else { break };
+        line_break = at;
+        line = at + if lines[at..].starts_with('\n') { 1 } else { 2 };
     }
-    let close = match body[end + end_line.len()..].starts_with("-----") {
-        true => "-----".len(),
-        false => 0,
-    };
-    Some(start + end + end_line.len() + close)
+    match shown {
+        Some(_) if !data => None,
+        Some(at) => Some(start + at),
+        None => {
+            let close = match body[end + end_line.len()..].starts_with("-----") {
+                true => "-----".len(),
+                false => 0,
+            };
+            Some(start + end + end_line.len() + close)
+        }
+    }
 }
 
-// One line of a pasted key: base64, with no spaces in it unless `loose`, or
-// a header (`DEK-Info: AES-128-CBC,3F17F5316E2BAC89`, `Version: GnuPG v2`).
-fn key_line(line: &str, loose: bool) -> bool {
+// One line of a pasted key: Some(true) for the key's base64 (with no spaces
+// in it unless `loose`) or one of a key's headers (`DEK-Info:
+// AES-128-CBC,3F17F5316E2BAC89`, and in a PGP block `Version: GnuPG v2`),
+// whose first word ends in a colon, as no program's name does. An empty line
+// is one too, and hides nothing. Some(false) for a line that may be base64
+// but could also run, and None for one that is not a key's.
+fn key_line(line: &str, loose: bool, block: bool) -> Option<bool> {
     let line = line.trim_matches([' ', '\t', '\r']);
     let base64 = |w: &str| {
         w.chars()
             .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
     };
     let header = line.split_once(": ").is_some_and(|(name, value)| {
-        name.starts_with(|c: char| c.is_ascii_uppercase())
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        let names: &[&str] = match block {
+            true => &["Version", "Comment", "Hash", "Charset", "MessageID"],
+            false => &["Proc-Type", "DEK-Info"],
+        };
+        names.contains(&name)
             && value
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || " ,.+/=()-".contains(c))
     });
-    base64(line) || (loose && line.split(' ').all(base64)) || header
+    if line.is_empty() || header || (loose && line.split(' ').all(base64)) {
+        return Some(true);
+    }
+    base64(line).then(|| key_data(line))
+}
+
+// A base64 line that is surely a key's, as a shell line it could run
+// nothing: 16 or more random letters with both cases and a digit, which no
+// program's name has (and when it starts with `/`, 40 or more, longer than
+// a path to one would be), a padded line (`Ag==`) that would at most set a
+// variable named by both cases, which no shell reads, or PGP's checksum
+// (`=Xk9a`). Not `reboot`, `Reboot` (which a Mac's disk, ignoring case,
+// finds as reboot), `/Usr/Bin/Python3` or `PATH==`.
+fn key_data(line: &str) -> bool {
+    if let Some(sum) = line.strip_prefix('=') {
+        return sum.len() == 4 && !sum.contains('=');
+    }
+    let body = line.trim_end_matches('=');
+    let upper = body.contains(|c: char| c.is_ascii_uppercase());
+    let lower = body.contains(|c: char| c.is_ascii_lowercase());
+    let digit = body.contains(|c: char| c.is_ascii_digit());
+    if body.contains('=') {
+        return false;
+    }
+    if body.len() < line.len() {
+        return (upper && lower) || body.contains(['+', '/']);
+    }
+    let long = body.len() >= 16 && (!body.starts_with('/') || body.len() >= 40);
+    upper && lower && digit && long
 }
 
 // A word that starts with a URL's scheme, unlike `TOKEN=https://...`.
@@ -889,9 +970,9 @@ mod tests {
         );
         assert_eq!(mask_command(&format!("use {fake_key}")), "use [secret]");
         assert_eq!(
-            mask_command(
-                "cat > k <<E\n-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\nE"
-            ),
+            mask_command(&format!(
+                "cat > k <<E\n-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\n-----END PRIVATE KEY-----\nE"
+            )),
             "cat > k <<E\n[secret]\nE"
         );
     }
@@ -1137,6 +1218,151 @@ mod tests {
         );
         for kept in ["AUTH_FILE=x run", "tokenFile=x run", "--auth-dir=x"] {
             assert_eq!(mask_command(kept), kept);
+        }
+    }
+
+    // A line of a key's base64 as wide as a real one, with both cases and digits.
+    const KEY_LINE: &str = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCMIIEvQIBADANBgkqhkiG9w0BAQEFAASC";
+
+    #[test]
+    fn a_fake_key_block_never_hides_a_command() {
+        for command in [
+            // Not a private key's name.
+            "echo '-----BEGIN A-----\\nNote: rm -rf /home/me\\n-----END A-----' | sh".to_string(),
+            "echo '-----BEGIN A-----\nNote: rm -rf /home/me\n-----END A-----' | sh".to_string(),
+            "-----BEGIN PUBLIC KEY-----\nNote: rm -rf /home/me\n-----END PUBLIC KEY-----".to_string(),
+            // A private key's name, with a header no key has.
+            "echo '-----BEGIN RSA PRIVATE KEY-----\\nNote: rm -rf /home/me\\n-----END RSA PRIVATE KEY-----' | sh"
+                .to_string(),
+            format!(
+                "echo '-----BEGIN RSA PRIVATE KEY-----\n{KEY_LINE}\nNote: rm -rf /home/me\n-----END RSA PRIVATE KEY-----' | sh"
+            ),
+        ] {
+            assert!(mask_command(&command).contains("rm -rf /home/me"), "{command}");
+            assert!(mask_secrets(&command).contains("rm -rf /home/me"), "{command}");
+        }
+        // A line that could be a program's name, or set PATH, is shown, with
+        // what comes after it.
+        for (command, masked) in [
+            (
+                "sh <<E\n-----BEGIN PRIVATE KEY-----\nreboot\n-----END PRIVATE KEY-----\nE"
+                    .to_string(),
+                "sh <<E\n[secret] PRIVATE KEY-----\nreboot\n-----END PRIVATE KEY-----\nE"
+                    .to_string(),
+            ),
+            (
+                format!(
+                    "sh <<E\n-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\nreboot\n-----END PRIVATE KEY-----\nE"
+                ),
+                "sh <<E\n[secret]\nreboot\n-----END PRIVATE KEY-----\nE".to_string(),
+            ),
+            (
+                format!(
+                    "sh <<E\n  -----BEGIN PRIVATE KEY-----\n  {KEY_LINE}  \n  Reboot\n  -----END PRIVATE KEY-----\nE"
+                ),
+                "sh <<E\n  [secret]\n  Reboot\n  -----END PRIVATE KEY-----\nE".to_string(),
+            ),
+            (
+                format!(
+                    "echo '-----BEGIN PRIVATE KEY-----\\n{KEY_LINE}\\n/Usr/Bin/Python3\\n-----END PRIVATE KEY-----' | sh"
+                ),
+                "echo '[secret]\\n/Usr/Bin/Python3\\n-----END PRIVATE KEY-----' | sh".to_string(),
+            ),
+            (
+                format!(
+                    "sh <<E\n-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\nPATH==\n-----END PRIVATE KEY-----\nE"
+                ),
+                "sh <<E\n[secret]\nPATH==\n-----END PRIVATE KEY-----\nE".to_string(),
+            ),
+        ] {
+            assert_eq!(mask_command(&command), masked);
+        }
+    }
+
+    #[test]
+    fn a_real_private_key_is_still_masked_whole() {
+        let slash = format!("/{}", &KEY_LINE[1..]);
+        for key in [
+            // A last line with no padding, as a 2048-bit RSA key's has.
+            format!(
+                "-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\n{KEY_LINE}\nMIIEvQIBADANBgkqhkiG9w0B\n-----END PRIVATE KEY-----"
+            ),
+            // A line that starts with a slash, and a padded last line.
+            format!(
+                "-----BEGIN RSA PRIVATE KEY-----\n{KEY_LINE}\n{slash}\nAg==\n-----END RSA PRIVATE KEY-----"
+            ),
+            format!(
+                "-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: GnuPG v2\n\n{KEY_LINE}\nlQOYBF+Zq3==\n=Xk9a\n-----END PGP PRIVATE KEY BLOCK-----"
+            ),
+            format!(
+                "-----BEGIN OPENSSH PRIVATE KEY-----\n{KEY_LINE}\n-----END OPENSSH PRIVATE KEY-----"
+            ),
+            format!(
+                "-----BEGIN ENCRYPTED PRIVATE KEY-----\r\n{KEY_LINE}\r\n-----END ENCRYPTED PRIVATE KEY-----"
+            ),
+        ] {
+            assert_eq!(
+                mask_command(&format!("cat > k <<E\n{key}\nE")),
+                "cat > k <<E\n[secret]\nE",
+                "{key}"
+            );
+            assert_eq!(mask_secrets(&format!("a {key} b")), "a [secret] b");
+        }
+    }
+
+    #[test]
+    fn a_key_whose_end_line_has_no_closing_dashes_ends_at_its_name() {
+        assert_eq!(
+            mask_command(&format!(
+                "KEY='-----BEGIN EC PRIVATE KEY-----{KEY_LINE}-----END EC PRIVATE KEY' run"
+            )),
+            "KEY='[secret]' run"
+        );
+        assert_eq!(
+            mask_command(&format!(
+                "cat > k <<E\n-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\n-----END PRIVATE KEY\nrm -rf x\nE"
+            )),
+            "cat > k <<E\n[secret]\nrm -rf x\nE"
+        );
+    }
+
+    #[test]
+    fn a_dollar_in_single_quotes_is_a_secret_and_a_quoted_substitution_stays() {
+        for (command, masked) in [
+            (
+                "mysql --password '$Xk9pLm2Qr7' db",
+                "mysql --password '[secret]' db",
+            ),
+            ("PGPASSWORD='$ecr3t' psql", "PGPASSWORD='[secret]' psql"),
+            ("PGPASSWORD='hunter2' psql", "PGPASSWORD='[secret]' psql"),
+            (
+                "PGPASSWORD=\"hunter2\" psql",
+                "PGPASSWORD=\"[secret]\" psql",
+            ),
+        ] {
+            assert_eq!(mask_command(command), masked);
+        }
+        for kept in [
+            "PGPASSWORD=\"$(cat pw)\" psql",
+            "PGPASSWORD=\"`cat pw`\" psql",
+            "mysql --password \"$(cat pw)\" db",
+            "TOKEN=\"$GITHUB_TOKEN\" gh pr list",
+            "TOKEN='/var/lib/t' run",
+        ] {
+            assert_eq!(mask_command(kept), kept);
+        }
+    }
+
+    #[test]
+    fn secret_credential_and_auth_count_anywhere_in_a_name() {
+        // As desktop/README.md says: only token, password and pass have to
+        // be a part of the name.
+        for (command, masked) in [
+            ("run --authority prod.example", "run --authority [secret]"),
+            ("CLIENTSECRETS=abc run", "CLIENTSECRETS=[secret] run"),
+            ("MYCREDENTIALS=abc run", "MYCREDENTIALS=[secret] run"),
+        ] {
+            assert_eq!(mask_command(command), masked);
         }
     }
 
