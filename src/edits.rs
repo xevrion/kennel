@@ -113,6 +113,10 @@ pub struct Hunk {
     pub above: Vec<String>,
     pub removed: Vec<String>,
     pub inserted: Vec<String>,
+    // From a Codex patch, which apply_patch puts in top down: the hunk is
+    // below the one before it in the same edit, and below each of these
+    // lines in turn (the text after its `@@`s) when there are any.
+    pub seek: Option<Vec<String>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2158,6 +2162,8 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
     let mut files: Vec<FilePatch> = Vec::new();
     let mut run = Hunk::default();
     let mut context: Vec<String> = Vec::new();
+    // The `@@` lines since the last run, for the next one to seek.
+    let mut anchors: Vec<String> = Vec::new();
     // A run's place is found by the lines above it as the file reads once
     // the runs before it are in (apply puts runs with no line number in
     // top down), so what a run put in is context for the next one.
@@ -2186,6 +2192,7 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
             }
             close(&mut run, &mut files, &mut context);
             context.clear();
+            anchors.clear();
             let file = |path: &str, change, hunks| FilePatch {
                 path: path.trim().into(),
                 change,
@@ -2221,20 +2228,31 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
             }
             continue;
         }
-        if line.starts_with("@@") {
+        if let Some(anchor) = line.strip_prefix("@@") {
             close(&mut run, &mut files, &mut context);
             context.clear();
+            if !anchor.trim().is_empty() {
+                anchors.push(anchor.trim().to_string());
+            }
             continue;
         }
-        let Some(mark) = line.chars().next() else {
-            continue;
+        // An empty line in an update is an empty line of the file, as
+        // apply_patch reads it, though the space that marks it is missing.
+        let in_update = files.last().is_some_and(|f| f.change == Change::Patch);
+        let (mark, body) = match line.chars().next() {
+            Some(mark) => (mark, line[mark.len_utf8()..].to_string()),
+            None if in_update => (' ', String::new()),
+            None => continue,
         };
-        let body = line[mark.len_utf8()..].to_string();
+        if matches!(mark, '+' | '-') && run.seek.is_none() {
+            run.seek = Some(std::mem::take(&mut anchors));
+        }
         match mark {
             '+' => run.inserted.push(body),
             '-' => {
                 if !run.inserted.is_empty() {
                     close(&mut run, &mut files, &mut context);
+                    run.seek = Some(Vec::new());
                 }
                 run.removed.push(body);
             }
@@ -2273,7 +2291,10 @@ fn hunks_from_unified(diff: &str) -> Vec<Hunk> {
             let old = rest.split_whitespace().next().unwrap_or("");
             let (first, count) = old.split_once(',').unwrap_or((old, "1"));
             start = Some((first.parse().unwrap_or(1), count.parse().unwrap_or(1)));
-        } else if start.is_some() && !line.starts_with("---") && !line.starts_with("+++") {
+        } else if start.is_some() {
+            // Inside a hunk, `---` and `+++` are lines taken out or put in
+            // (a `-- comment`, `++i;`); the file headers come before the
+            // first `@@`.
             lines.push(line.to_string());
         }
     }
@@ -2350,6 +2371,7 @@ fn fragment(old: &str, new: &str) -> Hunk {
         above: Vec::new(),
         removed: old.lines().map(String::from).collect(),
         inserted: new.lines().map(String::from).collect(),
+        seek: None,
     }
 }
 
@@ -2654,6 +2676,9 @@ fn apply(lines: &mut Vec<Line>, hunks: &[Hunk], by: Option<usize>) -> bool {
     let mut order: Vec<&Hunk> = hunks.iter().collect();
     order.sort_by_key(|h| std::cmp::Reverse(h.at));
     let mut done = lines.clone();
+    // Where the hunk before it ended, for a Codex hunk to be looked for
+    // below.
+    let mut below = 0;
     for h in order {
         let lines = &mut done;
         let removed = keys(&h.removed);
@@ -2664,9 +2689,10 @@ fn apply(lines: &mut Vec<Line>, hunks: &[Hunk], by: Option<usize>) -> bool {
                     .map(|l| l.key)
                     .eq(removed.iter().copied())
         };
-        let at = match h.at.map(|at| at.min(lines.len())) {
-            Some(at) if fits(at) => Some(at),
-            hint => find(lines, &keys(&h.above), &removed, hint),
+        let at = match (h.at.map(|at| at.min(lines.len())), &h.seek) {
+            (Some(at), _) if fits(at) => Some(at),
+            (None, Some(anchors)) => sought(lines, anchors, &keys(&h.above), &removed, below),
+            (hint, _) => find(lines, &keys(&h.above), &removed, hint),
         };
         let Some(at) = at else {
             return false;
@@ -2675,6 +2701,7 @@ fn apply(lines: &mut Vec<Line>, hunks: &[Hunk], by: Option<usize>) -> bool {
         // when Claude's own copy of the file is replayed.
         let new = lines_of(h.inserted.iter().map(String::as_str), by);
         let new = carry(&lines[at..at + removed.len()], new);
+        below = at + new.len();
         lines.splice(at..at + removed.len(), new);
     }
     *lines = done;
@@ -2695,6 +2722,38 @@ fn find(lines: &[Line], above: &[u64], removed: &[u64], hint: Option<usize>) -> 
         .filter(|(_, w)| *w == want.as_slice())
         .map(|(i, _)| i + above.len())
         .min_by_key(|i| i.abs_diff(hint))
+}
+
+// Where a hunk of a Codex patch goes, the way apply_patch looks for it:
+// below `from`, past each of its `@@` lines in turn, the first place its
+// lines are. When the copy here is not quite the file Codex had and that
+// fails, wherever they are nearest `from`.
+fn sought(
+    lines: &[Line],
+    anchors: &[String],
+    above: &[u64],
+    removed: &[u64],
+    from: usize,
+) -> Option<usize> {
+    let mut start = from;
+    for anchor in anchors {
+        let anchor = key(anchor);
+        match lines.iter().skip(start).position(|l| l.key == anchor) {
+            Some(i) => start += i + 1,
+            None => return find(lines, above, removed, Some(from)),
+        }
+    }
+    let want: Vec<u64> = above.iter().chain(removed).copied().collect();
+    let first = (!want.is_empty() && start <= lines.len())
+        .then(|| {
+            let keys: Vec<u64> = lines[start..].iter().map(|l| l.key).collect();
+            keys.windows(want.len()).position(|w| w == want.as_slice())
+        })
+        .flatten();
+    match first {
+        Some(i) => Some(start + i + above.len()),
+        None => find(lines, above, removed, Some(start)),
+    }
 }
 
 // `new`, with the lines it shares with `old` keeping where they came from.
@@ -3882,6 +3941,7 @@ mod tests {
                 above: Vec::new(),
                 removed: vec!["two".into()],
                 inserted: vec!["Two!".into()],
+                seek: None,
             }]
         );
     }
@@ -3899,6 +3959,7 @@ mod tests {
                 above: vec!["keep".into()],
                 removed: vec!["old".into()],
                 inserted: vec!["new".into(), "more".into()],
+                seek: Some(vec!["fn a".into()]),
             }]
         );
         assert_eq!(
@@ -3922,6 +3983,97 @@ mod tests {
         assert_eq!(hunks[0].at, Some(2));
         assert_eq!(hunks[1].at, Some(9));
         assert_eq!(hunks[1].inserted, ["z"]);
+    }
+
+    fn texts(lines: &[Line]) -> Vec<&str> {
+        lines.iter().map(|l| l.text.as_ref()).collect()
+    }
+
+    // `patch`'s one file, put in `file`.
+    fn patched(file: &[&str], patch: &str) -> Vec<String> {
+        let files = parse_patch(&format!(
+            "*** Begin Patch\n*** Update File: x\n{patch}\n*** End Patch"
+        ));
+        let mut lines = lines_of(file.iter().copied(), None);
+        assert!(apply(&mut lines, &files[0].hunks, None), "{patch}");
+        texts(&lines).into_iter().map(String::from).collect()
+    }
+
+    #[test]
+    fn a_blank_line_in_a_patch_is_an_empty_line_of_the_file() {
+        // Models often leave an empty context line with no space, and
+        // apply_patch takes it as one. The "a", "b" lower down has no blank
+        // line between them.
+        assert_eq!(
+            patched(&["x", "a", "", "b", "c", "a", "b"], "@@\n a\n\n-b\n+B"),
+            ["x", "a", "", "B", "c", "a", "b"]
+        );
+        assert_eq!(patched(&["a", "", "b"], "@@\n a\n\n-b\n+B"), ["a", "", "B"]);
+    }
+
+    #[test]
+    fn a_patch_goes_below_the_line_its_at_at_names() {
+        let three = [
+            "fn first() {",
+            "    let x = 1;",
+            "    x",
+            "}",
+            "fn second() {",
+            "    let x = 1;",
+            "    x",
+            "}",
+            "fn third() {",
+            "    let x = 1;",
+            "    x",
+            "}",
+        ];
+        let after = patched(
+            &three,
+            "@@ fn second() {\n     let x = 1;\n-    x\n+    x + 1",
+        );
+        assert_eq!(
+            (&*after[2], &*after[6], &*after[10]),
+            ("    x", "    x + 1", "    x")
+        );
+        // A chunk with no line of its own is looked for below the one
+        // before it, as apply_patch does.
+        let after = patched(
+            &three,
+            "@@ fn second() {\n     let x = 1;\n-    x\n+    x + 1\n@@\n     let x = 1;\n-    x\n+    x + 2",
+        );
+        assert_eq!(
+            (&*after[2], &*after[6], &*after[10]),
+            ("    x", "    x + 1", "    x + 2")
+        );
+        // Several `@@` lines narrow it down in turn.
+        let blocks = [
+            "impl A {",
+            "    fn f() {",
+            "        x",
+            "    }",
+            "}",
+            "impl B {",
+            "    fn f() {",
+            "        x",
+            "    }",
+            "}",
+        ];
+        let after = patched(
+            &blocks,
+            "@@ impl B {\n@@     fn f() {\n-        x\n+        y",
+        );
+        assert_eq!((&*after[2], &*after[7]), ("        x", "        y"));
+    }
+
+    #[test]
+    fn a_unified_diff_keeps_lines_that_start_like_its_headers() {
+        // Taking out a `---` rule or a `-- comment`, putting in `++i;`.
+        let hunks =
+            hunks_from_unified("@@ -1,4 +1,4 @@\n title\n----\n--- comment\n+++i;\n body\n");
+        assert_eq!(hunks.len(), 1);
+        assert_eq!(hunks[0].at, Some(1));
+        assert_eq!(hunks[0].removed, ["---", "-- comment"]);
+        assert_eq!(hunks[0].inserted, ["++i;"]);
     }
 
     #[test]
@@ -4062,6 +4214,7 @@ mod tests {
             above: Vec::new(),
             removed: old.iter().map(|s| s.to_string()).collect(),
             inserted: new.iter().map(|s| s.to_string()).collect(),
+            seek: None,
         };
         // Its second hunk is not in this copy: the first does not go in
         // alone.
