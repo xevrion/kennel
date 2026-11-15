@@ -2264,9 +2264,14 @@ impl Workspace {
                     .tooltip(tooltip(what, None))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, _, cx| this.remove_agent(&name, cx)));
-                let commands = match &agent.resume {
-                    Some(resume) => format!("{}  ·  {resume}", agent.command),
-                    None => agent.command.clone(),
+                // The lines that run: by id, where the agent takes one.
+                let (command, resume) = match (&agent.command_with_id, &agent.resume_with_id) {
+                    (Some(command), Some(resume)) => (command, Some(resume)),
+                    _ => (&agent.command, agent.resume.as_ref()),
+                };
+                let commands = match resume {
+                    Some(resume) => format!("{command}  ·  {resume}"),
+                    None => command.clone(),
                 };
                 let program = Program::Agent(agent.name.clone());
                 div()

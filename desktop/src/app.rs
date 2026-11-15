@@ -2896,8 +2896,7 @@ mod tests {
         let agent = |name: &str| Agent {
             name: name.into(),
             command: name.into(),
-            resume: None,
-            mark: None,
+            ..Agent::default()
         };
         let names = |k: &Kennel| k.agents.iter().map(|a| a.name.clone()).collect::<Vec<_>>();
         let (mut k, _) = Kennel::load(dir.clone(), "/home/me".into(), "/".into());
@@ -2987,8 +2986,7 @@ mod tests {
         let agent = Agent {
             name: "mine".into(),
             command: "mine".into(),
-            resume: None,
-            mark: None,
+            ..Agent::default()
         };
         assert!(k.add_agent(agent).is_err());
         let mut names: Vec<String> = fs::read_dir(&dir)

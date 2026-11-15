@@ -99,10 +99,11 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let id = tab.id;
-        // An agent without a resume command starts over too.
+        // An agent that can't resume this tab's session starts over too.
+        let session = tab.spec.session.as_deref();
         let fresh = tab.spec.is_shell()
             || (tab.spec.agent.as_deref())
-                .is_some_and(|name| self.kennel.agent(name).is_none_or(|a| a.resume.is_none()));
+                .is_some_and(|name| self.kennel.agent(name).is_none_or(|a| !a.resumes(session)));
         let action = match &tab.status {
             Status::Exited { .. } if fresh => "Start again",
             Status::Exited { .. } => "Resume",

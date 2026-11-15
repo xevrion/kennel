@@ -202,7 +202,7 @@ pub fn for_tab(
                     "There is no agent called {name} any more. Add it again in settings, or close this tab."
                 ));
             };
-            (run_agent(agent, &spec.cwd, fresh, home), None)
+            run_agent(agent, &spec.cwd, spec.session.as_deref(), fresh, home)
         }
         None if fresh => start(spec.provider, &spec.cwd),
         None => {
@@ -256,14 +256,35 @@ pub fn takes_task(spec: &TabSpec) -> bool {
     spec.agent.is_none() && matches!(spec.provider, Provider::Claude | Provider::Codex)
 }
 
-// Waking an agent's tab runs its resume command when it has one: kennel
-// has no session id to give it, only the folder.
-fn run_agent(agent: &Agent, cwd: &Path, fresh: bool, home: &Path) -> Launch {
-    let line = match &agent.resume {
-        Some(resume) if !fresh => resume,
-        _ => &agent.command,
+// Waking an agent's tab resumes the session it holds when the agent can
+// resume by id (agents.rs), else runs its resume command, which has only
+// the folder to go on. A new session gets an id of kennel's making where
+// the agent takes one, which the tab keeps. A tab from before that has no
+// id keeps continuing the folder's latest session, its own until now.
+fn run_agent(
+    agent: &Agent,
+    cwd: &Path,
+    session: Option<&str>,
+    fresh: bool,
+    home: &Path,
+) -> (Launch, Option<String>) {
+    let session = session.filter(|id| is_session_id(id));
+    let (words, id) = match (&agent.resume_with_id, session, &agent.resume) {
+        (Some(line), Some(id), _) if !fresh => (agents::words_with_id(line, id), Some(id.into())),
+        (_, _, Some(resume)) if !fresh => (agents::words(resume), None),
+        _ => match &agent.command_with_id {
+            Some(line) => {
+                let id = Uuid::new_v4().to_string();
+                (agents::words_with_id(line, &id), Some(id))
+            }
+            None => (agents::words(&agent.command), None),
+        },
     };
-    let mut words = agents::words(line).unwrap_or_default().into_iter();
+    (agent_launch(words.unwrap_or_default(), cwd, home), id)
+}
+
+fn agent_launch(words: Vec<String>, cwd: &Path, home: &Path) -> Launch {
+    let mut words = words.into_iter();
     // agents::check refuses an empty command; a hand-edited file may not.
     let program = words.next().unwrap_or_default();
     let program = expand_home(&program, home).to_string_lossy().into_owned();
@@ -681,13 +702,12 @@ mod tests {
             name: "oc".into(),
             command: "opencode --model 'big one'".into(),
             resume: Some("opencode --continue".into()),
-            mark: None,
+            ..Agent::default()
         };
         let bare = Agent {
             name: "bare".into(),
             command: "~/bin/bare".into(),
-            resume: None,
-            mark: None,
+            ..Agent::default()
         };
         let agents = [oc, bare];
         let words = |agent, fresh| {
@@ -712,6 +732,74 @@ mod tests {
         assert!(gone.unwrap_err().starts_with("There is no agent called x"));
         let shell = for_tab(&spec(Path::new("/w"), None), &agents, &[], home, true).unwrap();
         assert_eq!(shell.0.args, platform::default_shell().1);
+    }
+
+    #[test]
+    fn an_agent_that_takes_an_id_wakes_into_its_own_session() {
+        let home = Path::new("/home/me");
+        let qwen = agents::presets()
+            .into_iter()
+            .find(|p| p.name == "qwen")
+            .unwrap();
+        let agents = [qwen];
+        let run = |session: Option<&str>, fresh| {
+            let mut tab = spec(Path::new("/w"), Some("qwen"));
+            tab.session = session.map(String::from);
+            let (launch, id) = for_tab(&tab, &agents, &[], home, fresh).unwrap();
+            let mut words = vec![launch.program];
+            words.extend(launch.args);
+            (words, id)
+        };
+        // A new tab starts under an id kennel makes, and keeps it.
+        let (words, id) = run(None, true);
+        let id = id.unwrap();
+        assert!(is_session_id(&id));
+        assert_eq!(words, ["qwen", "--session-id", id.as_str()]);
+        // Woken, it resumes that one, not the folder's latest.
+        let (words, kept) = run(Some(&id), false);
+        assert_eq!(words, ["qwen", "--resume", id.as_str()]);
+        assert_eq!(kept.as_deref(), Some(id.as_str()));
+        // A new session from its menu gets a new id.
+        let (_, other) = run(Some(&id), true);
+        assert_ne!(other.as_deref(), Some(id.as_str()));
+        // A tab from before ids has none, and goes on with the latest.
+        assert_eq!(
+            run(None, false),
+            (vec!["qwen".into(), "--continue".into()], None)
+        );
+        // An id from a hand-edited tabs.json that isn't one never reaches
+        // the command line.
+        let (words, _) = run(Some("x --yolo"), false);
+        assert_eq!(words, ["qwen", "--continue"]);
+    }
+
+    #[test]
+    fn an_agent_with_ids_and_no_resume_starts_its_own_session_when_it_has_none() {
+        let home = Path::new("/home/me");
+        let goose = agents::presets()
+            .into_iter()
+            .find(|p| p.name == "goose")
+            .unwrap();
+        assert_eq!(goose.resume, None);
+        let agents = [goose];
+        let (launch, id) = for_tab(
+            &spec(Path::new("/w"), Some("goose")),
+            &agents,
+            &[],
+            home,
+            false,
+        )
+        .unwrap();
+        let id = id.unwrap();
+        assert_eq!(launch.args, ["session", "--name", &format!("kennel-{id}")]);
+        let mut tab = spec(Path::new("/w"), Some("goose"));
+        tab.session = Some(id.clone());
+        let (launch, kept) = for_tab(&tab, &agents, &[], home, false).unwrap();
+        assert_eq!(
+            launch.args,
+            ["session", "--resume", "--name", &format!("kennel-{id}")]
+        );
+        assert_eq!(kept, Some(id));
     }
 
     fn write_claude(home: &Path, id: &str, lines: &[String]) {

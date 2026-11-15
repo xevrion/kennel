@@ -1,8 +1,11 @@
 //! Coding agents you add beyond claude, codex and the shell. kennel can't
-//! learn another CLI's session ids, so an agent is two command lines: one
-//! that starts a new session, and optionally one that continues its latest
-//! session, run in the tab's folder. They live in agents.json next to
-//! tabs.json, small enough to edit by hand, even while kennel runs:
+//! learn another CLI's session ids, so an agent is a command line that
+//! starts a new session, and optionally one that continues its latest
+//! session, run in the tab's folder. A CLI that takes a session id from its
+//! caller gets two more, with `{id}` where the id goes: one that starts a
+//! session under an id kennel makes, and one that resumes it, so its tab
+//! wakes into its own session as claude's does. They live in agents.json
+//! next to tabs.json, small enough to edit by hand, even while kennel runs:
 //!
 //! ```json
 //! { "agents": [ { "name": "opencode", "command": "opencode", "resume": "opencode --continue" } ] }
@@ -20,11 +23,14 @@ use crate::state::{self, Trouble};
 const FILE: &str = "agents.json";
 const NAME_CHARS: usize = 24;
 
+// Where a session id goes in command_with_id and resume_with_id.
+pub const ID: &str = "{id}";
+
 // The icons an agent's mark can name; anything else is drawn as text.
 pub const ICONS: [&str; 5] = ["bot", "cpu", "star", "terminal", "globe"];
 pub const DEFAULT_ICON: &str = "bot";
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Agent {
     pub name: String,
     pub command: String,
@@ -33,6 +39,12 @@ pub struct Agent {
     // One of ICONS, or up to two characters. None draws DEFAULT_ICON.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark: Option<String>,
+    // A new session under the id kennel makes, in place of `command`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_with_id: Option<String>,
+    // That session again, in place of `resume`, once the tab has its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_with_id: Option<String>,
 }
 
 impl Agent {
@@ -42,8 +54,29 @@ impl Agent {
             command: command.into(),
             resume: resume.map(String::from),
             mark: mark.map(String::from),
+            ..Agent::default()
         }
     }
+
+    // The two command lines that give a tab its own session, both or neither.
+    fn with_ids(mut self, command: &str, resume: &str) -> Agent {
+        self.command_with_id = Some(command.into());
+        self.resume_with_id = Some(resume.into());
+        self
+    }
+
+    // Whether waking a tab that holds `session` (None for one that never
+    // had an id) goes on with a session, or starts a new one.
+    pub fn resumes(&self, session: Option<&str>) -> bool {
+        self.resume.is_some() || (self.resume_with_id.is_some() && session.is_some())
+    }
+}
+
+// A command line's words with `id` put where it says {id}. The id goes in
+// after the line is split, so it is always part of one word.
+pub fn words_with_id(line: &str, id: &str) -> Option<Vec<String>> {
+    let words = words(line)?;
+    Some(words.into_iter().map(|w| w.replace(ID, id)).collect())
 }
 
 // What a tab runs, as the new tab dialog and the settings offer it.
@@ -91,9 +124,36 @@ pub fn load(dir: &Path) -> (Vec<Agent>, Option<Trouble>) {
         Err(trouble) => return (Vec::new(), Some(trouble)),
     };
     match serde_json::from_str::<Disk>(&text) {
-        Ok(disk) => (disk.agents, None),
+        Ok(disk) => (with_preset_ids(disk.agents), None),
         Err(err) => (Vec::new(), Some(state::quarantine(&path, &err.to_string()))),
     }
+}
+
+// A preset added before kennel knew its CLI's id flags is still that
+// preset while its name and command lines are as kennel wrote them, so it
+// takes the preset's id lines. One you changed is yours and stays as it is.
+fn with_preset_ids(agents: Vec<Agent>) -> Vec<Agent> {
+    let presets = presets();
+    agents
+        .into_iter()
+        .map(|agent| {
+            let untouched = agent.command_with_id.is_none() && agent.resume_with_id.is_none();
+            let preset = presets.iter().find(|p| {
+                p.command_with_id.is_some()
+                    && p.name == agent.name
+                    && p.command == agent.command
+                    && p.resume == agent.resume
+            });
+            match preset {
+                Some(preset) if untouched => Agent {
+                    command_with_id: preset.command_with_id.clone(),
+                    resume_with_id: preset.resume_with_id.clone(),
+                    ..agent
+                },
+                _ => agent,
+            }
+        })
+        .collect()
 }
 
 pub fn save(dir: &Path, agents: &[Agent]) -> io::Result<()> {
@@ -118,6 +178,9 @@ pub fn check(agent: Agent, others: &[Agent]) -> Result<Agent, &'static str> {
         .mark
         .map(|m| m.trim().to_string())
         .filter(|m| !m.is_empty());
+    let tidy = |line: Option<String>| line.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
+    let command_with_id = tidy(agent.command_with_id);
+    let resume_with_id = tidy(agent.resume_with_id);
     if name.is_empty() {
         return Err("Give it a name");
     }
@@ -141,11 +204,25 @@ pub fn check(agent: Agent, others: &[Agent]) -> Result<Agent, &'static str> {
     {
         return Err("The mark is bot, cpu, star, terminal, globe or up to two characters");
     }
+    if command_with_id.is_some() != resume_with_id.is_some() {
+        return Err("Starting and resuming by id go together: give both or neither");
+    }
+    for line in [&command_with_id, &resume_with_id].into_iter().flatten() {
+        match words(line) {
+            None => return Err("A command with an id has a quote that never closes"),
+            Some(words) if !words.iter().any(|w| w.contains(ID)) => {
+                return Err("A command with an id says where it goes, with {id}");
+            }
+            Some(_) => {}
+        }
+    }
     Ok(Agent {
         name,
         command,
         resume,
         mark,
+        command_with_id,
+        resume_with_id,
     })
 }
 
@@ -220,6 +297,17 @@ fn split(line: &str, escapes: bool) -> Option<Vec<String>> {
 // throughout, since several CLIs give -c another meaning. The new tab
 // dialog offers every one whose command is on PATH; the order is roughly
 // how widely they're used.
+//
+// Exact resume (checked 2026-11-16): qwen, pi and goose take a session id
+// or name from their caller, so kennel makes one and the tab wakes into
+// that session; their id flags are cited beside each. kennel reads none of
+// their files for it. The others can resume an id but only one the CLI
+// made, which kennel would have to read out of its store: opencode's is a
+// database, gemini's moved between versions (its docs name a
+// folder by a hash of the project, its code names one by a short id from a
+// registry), and cursor's isn't documented. amp keeps threads on its
+// server, crush documents no id flag, and aider has no sessions, only a
+// history file in the folder. Those keep the resume they had.
 pub fn presets() -> Vec<Agent> {
     vec![
         // https://opencode.ai/docs/cli/ : `opencode` starts the TUI,
@@ -272,10 +360,18 @@ pub fn presets() -> Vec<Agent> {
         Agent::new("crush", "crush", Some("crush --continue"), None),
         // https://github.com/QwenLM/qwen-code/blob/main/docs/users/common-workflow.md :
         // `qwen --continue` continues the most recent conversation.
-        Agent::new("qwen", "qwen", Some("qwen --continue"), None),
+        // https://qwenlm.github.io/qwen-code-docs/1.x/en/users/cli-reference/ :
+        // `--session-id <id>` "Use a specific session ID", `--resume [id]`
+        // "Resume a previous session by identifier".
+        Agent::new("qwen", "qwen", Some("qwen --continue"), None)
+            .with_ids("qwen --session-id {id}", "qwen --resume {id}"),
         // https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/usage.md :
         // `pi --continue` from the same folder resumes its most recent session.
-        Agent::new("pi", "pi", Some("pi --continue"), Some("π")),
+        // https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md :
+        // `--session-id <id>` "Opens the current directory's existing session
+        // with the ID, or creates it otherwise", so one line does both.
+        Agent::new("pi", "pi", Some("pi --continue"), Some("π"))
+            .with_ids("pi --session-id {id}", "pi --session-id {id}"),
         // https://github.com/can1357/oh-my-pi (docs/cli-reference.md): `omp`;
         // `--continue` falls back to the newest session for this folder.
         Agent::new("omp", "omp", Some("omp --continue"), None),
@@ -288,7 +384,12 @@ pub fn presets() -> Vec<Agent> {
         Agent::new("hermes", "hermes", Some("hermes --continue"), None),
         // https://goose-docs.ai/docs/guides/goose-cli-commands : `goose
         // session` starts one; `-r` resumes "your last session", folder unsaid.
-        Agent::new("goose", "goose session", None, None),
+        // `--name` "Give the session a name", and `--resume --name` resumes
+        // the session of that name, so kennel names it after the id it makes.
+        Agent::new("goose", "goose session", None, None).with_ids(
+            "goose session --name kennel-{id}",
+            "goose session --resume --name kennel-{id}",
+        ),
         // https://docs.cline.bot/cline-cli/cli-reference : `cline`; there is
         // no continue flag, only `--id <session-id>`.
         Agent::new("cline", "cline", None, None),
@@ -421,6 +522,15 @@ mod tests {
                     .any(|w| w.starts_with('-') && !w.starts_with("--") && w.len() == 2);
                 assert!(!short, "{} resumes with a short flag", preset.name);
             }
+            // Its id lines run the same program too, and put the id in.
+            for line in [&preset.command_with_id, &preset.resume_with_id]
+                .into_iter()
+                .flatten()
+            {
+                let program = |line: &str| words(line).unwrap()[0].clone();
+                assert_eq!(program(line), program(&preset.command), "{}", preset.name);
+                assert!(line.contains(ID), "{}", preset.name);
+            }
             taken.push(checked);
         }
         assert!(presets().len() >= 30);
@@ -443,6 +553,77 @@ mod tests {
         assert!(agents.is_empty());
         assert!(msg.unwrap().text.contains("agents.json.bad"));
         assert!(tmp.path().join("agents.json.bad").exists());
+    }
+
+    #[test]
+    fn id_lines_come_in_pairs_and_say_where_the_id_goes() {
+        let with = |start: Option<&str>, resume: Option<&str>| {
+            let agent = Agent {
+                command_with_id: start.map(String::from),
+                resume_with_id: resume.map(String::from),
+                ..agent("x", "x")
+            };
+            check(agent, &[])
+        };
+        let ok = with(Some(" x --id {id} "), Some("x --resume={id}")).unwrap();
+        assert_eq!(ok.command_with_id.as_deref(), Some("x --id {id}"));
+        assert!(with(Some("x --id {id}"), None).is_err());
+        assert!(with(None, Some("x --resume {id}")).is_err());
+        assert!(with(Some("x --id"), Some("x --resume {id}")).is_err());
+        assert!(with(Some("x '{id}"), Some("x --resume {id}")).is_err());
+        assert_eq!(with(Some(" "), Some("")), Ok(agent("x", "x")));
+    }
+
+    #[test]
+    fn the_id_is_always_one_word() {
+        let words = words_with_id("x --session-id {id} --name=kennel-{id}", "a b").unwrap();
+        assert_eq!(words, ["x", "--session-id", "a b", "--name=kennel-a b"]);
+    }
+
+    #[test]
+    fn a_preset_added_before_it_had_ids_takes_them_until_you_change_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pi = presets().into_iter().find(|p| p.name == "pi").unwrap();
+        let old = Agent {
+            command_with_id: None,
+            resume_with_id: None,
+            ..pi.clone()
+        };
+        let changed = Agent {
+            command: "pi --model big".into(),
+            ..old.clone()
+        };
+        let mine = Agent {
+            command_with_id: Some("pi --mine {id}".into()),
+            resume_with_id: Some("pi --mine {id}".into()),
+            ..pi.clone()
+        };
+        save(tmp.path(), &[old, changed.clone(), mine.clone()]).unwrap();
+        let (loaded, trouble) = load(tmp.path());
+        assert!(trouble.is_none());
+        assert_eq!(loaded, [pi, changed, mine]);
+    }
+
+    #[test]
+    fn an_agents_file_from_before_ids_loads_unchanged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hand =
+            r#"{"agents":[{"name":"oc","command":"opencode","resume":"opencode --continue"}]}"#;
+        fs::write(tmp.path().join(FILE), hand).unwrap();
+        let (loaded, _) = load(tmp.path());
+        assert_eq!(
+            loaded,
+            [Agent::new(
+                "oc",
+                "opencode",
+                Some("opencode --continue"),
+                None
+            )]
+        );
+        // And one written now reads the same to a kennel from before.
+        save(tmp.path(), &loaded).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(!text.contains("with_id"));
     }
 
     #[test]

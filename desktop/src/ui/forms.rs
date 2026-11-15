@@ -57,6 +57,8 @@ impl AgentForm {
             command: self.text(1, cx),
             resume: optional(self.text(2, cx)),
             mark: optional(self.text(3, cx)),
+            // Starting and resuming by id are set in agents.json by hand.
+            ..Agent::default()
         }
     }
 

@@ -106,10 +106,15 @@ The first release. Everything below is new.
   kennel grows. Only its self-test and dry run have run so far, on macOS; no full soak yet.
 - Desktop notifications, a tray icon with the tabs that need you, and quit from anywhere.
 - Every agent CLI you have, found for you: the new tab dialog offers each of the 30 agent CLIs
-  kennel knows that is on your PATH, and says what waking its tab does (claude and codex resume
-  the exact session, the others continue their latest in the folder or start fresh). The dialog
+  kennel knows that is on your PATH, and says what waking its tab does (claude, codex, qwen, pi
+  and goose resume the exact session, the others continue their latest in the folder or start
+  fresh). The dialog
   stays one size however many you have: claude, codex, a shell and your last agent in one row
   (`ctrl+1` to `ctrl+4`), and the rest under "More agents" (`alt+m`), a list you type to filter.
+- qwen, pi and goose tabs wake into their own session, not the folder's latest: kennel starts
+  each with a session id it makes, as it does for claude, and resumes that id. An agent of your
+  own whose CLI takes an id can do the same, with `command_with_id` and `resume_with_id` in
+  `agents.json`.
 - Claude and Codex plan limits (`alt+l`), and "continue" typed into stopped tabs the minute a
   limit resets.
 - Plan usage always in view: a quiet meter at the foot of the sidebar shows the open tab's

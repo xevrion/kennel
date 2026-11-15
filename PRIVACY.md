@@ -31,7 +31,8 @@ users already. In it:
   forked tab whose fork claude hasn't written yet, the id of the session it was forked from;
   and your folders, with the folder each one sits in and the environment variables you gave
   it, values included, as you typed them. Those can be secrets, such as an API key for a
-  second account.
+  second account. For qwen, pi and goose tabs the session id is one kennel made and gave the
+  agent when the tab started; kennel reads none of their files.
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
   was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.
@@ -42,7 +43,7 @@ users already. In it:
   stop is on, after how many minutes a waiting tab reminds you (`remind_after_min`), and
   how far you got in getting started and which tips you've seen. Which tabs you snoozed
   is kept in memory only and never written anywhere, so a restart clears it.
-- `agents.json`: agent CLIs you added yourself.
+- `agents.json`: agent CLIs you added yourself, with their commands.
 - `statusline/`, on Windows: the `--settings` file claude tabs start with, which names kennel's
   status line bridge and keeps your status line's padding, refresh interval and whether it
   hides the vim mode indicator.

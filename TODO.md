@@ -720,7 +720,11 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       kennel's id, and that its title catches up. Codex sessions are not
       forked yet.
 - [ ] **Exact resume for more agents** (L): opencode, gemini and others wake
-      into their own session, not just the latest one in the folder.
+      into their own session, not just the latest one in the folder. qwen, pi
+      and goose do now, by an id kennel gives them (checked against their docs,
+      not tried with the CLIs). Left: opencode (database), gemini (its store
+      moved between versions), cursor (store not documented), amp (threads on
+      its server), and a check of the remaining presets' docs for an id flag.
 - [x] **Continue in another agent or account** (M): Move a task from claude to
       codex, or to your second account, without retyping the context. Built as
       "Continue in…" (`alt+shift+n`, the tab menu, the library, the limit stop's
@@ -1133,8 +1137,10 @@ stays fast and safe:
 
 - Folders: a default start folder per folder, colors or emoji per folder.
 - Agents by exact session id, like claude and codex: opencode
-  (`opencode --session <id>`), gemini (resumes by index, so needs care).
-  Today they resume with their own "continue latest" flag.
+  (`opencode --session <id>`), gemini (`gemini --resume <uuid>`). Both make
+  their own ids, so kennel would have to read them from their stores (see
+  "Exact resume for more agents"). Today they resume with their own
+  "continue latest" flag.
 - Later, paid users.
 
 ## What kennel is not

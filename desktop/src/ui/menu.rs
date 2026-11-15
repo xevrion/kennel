@@ -239,10 +239,11 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
         Item::Wake
     };
     // A shell has no session to resume, ever, and an agent only with a
-    // resume command.
+    // resume command or the id of its session.
     let agent = tab.spec.agent.as_deref();
+    let session = tab.spec.session.as_deref();
     let resumes = match agent {
-        Some(name) => kennel.agent(name).is_some_and(|a| a.resume.is_some()),
+        Some(name) => kennel.agent(name).is_some_and(|a| a.resumes(session)),
         None => !tab.spec.is_shell(),
     };
     let note = match tab.spec.note {

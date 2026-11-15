@@ -1281,7 +1281,8 @@ impl Workspace {
 }
 
 // Under the run choice: what waking the chosen program's tab does, said
-// plainly, since only claude and codex can resume an exact session.
+// plainly, since only claude, codex and the agents that take an id from
+// kennel can resume an exact session.
 fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
     let text = match program {
         Program::Builtin(Provider::Shell) => {
@@ -1294,6 +1295,9 @@ fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
             )
         }
         Program::Agent(name) => match agents::find(agents, name) {
+            Some(agent) if agent.resume_with_id.is_some() => {
+                format!("{name} wakes into its exact session after a restart")
+            }
             Some(agent) if agent.resume.is_some() => {
                 format!("{name} continues its latest session in this folder when its tab wakes")
             }
@@ -1528,6 +1532,8 @@ fn more_row(
     };
     let note = if !there {
         "Isn't installed"
+    } else if agent.resume_with_id.is_some() {
+        "Wakes into its own session"
     } else if agent.resume.is_some() {
         "Continues its latest session"
     } else {
@@ -1752,8 +1758,7 @@ mod tests {
         offered.push(Agent {
             name: "mine".into(),
             command: "my-cli --fast".into(),
-            resume: None,
-            mark: None,
+            ..Agent::default()
         });
         offered
     }
