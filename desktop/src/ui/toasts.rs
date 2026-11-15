@@ -23,7 +23,8 @@ use super::workspace::Workspace;
 const SHOW_FOR: Duration = Duration::from_secs(4);
 // Errors say what went wrong and where, which takes longer to read.
 const SHOW_ERROR_FOR: Duration = Duration::from_secs(12);
-// Toasts on screen at once; a fourth sends the oldest on its way.
+// Toasts on screen at once; a fourth sends the oldest on its way, unless
+// that one stays (pushed_out).
 const MOST: usize = 3;
 // Hovering a toast shows its close button; its insides follow the group.
 const TOAST: &str = "toast";
@@ -103,6 +104,28 @@ pub struct Toast {
     copied: Option<Task<()>>,
 }
 
+impl Toast {
+    // The offer to continue cut-off turns stays until you take it or close
+    // it, as nothing else offers it again (ui/turns.rs): no timer and no
+    // newer toast sends it away.
+    fn stays(&self) -> bool {
+        matches!(self.act, Some(Act::Continue(_)))
+    }
+}
+
+// With more than MOST showing, oldest first, the one a new toast sends on
+// its way: the oldest that doesn't stay. `showing` is each one's serial
+// and whether it stays.
+fn pushed_out(showing: &[(u64, bool)]) -> Option<u64> {
+    if showing.len() <= MOST {
+        return None;
+    }
+    showing
+        .iter()
+        .find(|(_, stays)| !stays)
+        .map(|(serial, _)| *serial)
+}
+
 // The stack, oldest first, so the newest sits at the bottom where the eye
 // already is.
 #[derive(Default)]
@@ -164,15 +187,15 @@ impl Workspace {
             presence,
             slot: None,
         });
-        let showing: Vec<u64> = self
+        let showing: Vec<(u64, bool)> = self
             .toasts
             .list
             .iter()
             .filter(|t| !t.leaving)
-            .map(|t| t.serial)
+            .map(|t| (t.serial, t.stays()))
             .collect();
-        if showing.len() > MOST {
-            self.dismiss_toast(showing[0], cx);
+        if let Some(serial) = pushed_out(&showing) {
+            self.dismiss_toast(serial, cx);
         }
         cx.notify();
     }
@@ -590,8 +613,7 @@ fn split(text: &str, error: bool) -> (&str, Option<&str>) {
 
 // Hovering the toast holds it, and so does the window being in the
 // background; leaving, or coming back (hold_toasts), starts the clock again.
-// The offer to continue cut-off turns stays until you take it or close it,
-// as nothing else offers it again (ui/turns.rs).
+// A toast that stays (Toast::stays) never goes on its own.
 fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<()> {
     let wait = if matches!(note, Note::Error | Note::Away) {
         SHOW_ERROR_FOR
@@ -602,12 +624,11 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
         cx.background_executor().timer(wait).await;
         let _ = this.update(cx, |this, cx| {
             let still = !this.toasts.away
-                && this.toasts.list.iter().any(|t| {
-                    t.serial == serial
-                        && !t.hovered
-                        && !t.leaving
-                        && !matches!(t.act, Some(Act::Continue(_)))
-                });
+                && this
+                    .toasts
+                    .list
+                    .iter()
+                    .any(|t| t.serial == serial && !t.hovered && !t.leaving && !t.stays());
             if still {
                 this.dismiss_toast(serial, cx);
             }
@@ -617,7 +638,25 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 
 #[cfg(test)]
 mod tests {
-    use super::split;
+    use super::{pushed_out, split};
+
+    #[test]
+    fn newer_toasts_never_push_out_the_offer_to_continue() {
+        assert_eq!(pushed_out(&[(1, false), (2, false), (3, false)]), None);
+        assert_eq!(
+            pushed_out(&[(1, false), (2, false), (3, false), (4, false)]),
+            Some(1)
+        );
+        // The offer is oldest: the next one goes instead, however many come.
+        assert_eq!(
+            pushed_out(&[(1, true), (2, false), (3, false), (4, false)]),
+            Some(2)
+        );
+        assert_eq!(
+            pushed_out(&[(1, true), (3, false), (4, false), (5, false)]),
+            Some(3)
+        );
+    }
 
     #[test]
     fn the_first_sentence_leads() {

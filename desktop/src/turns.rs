@@ -127,6 +127,15 @@ pub fn offer(cut: &[(String, Option<String>)]) -> String {
     format!("{lead}. When kennel stopped, {list}")
 }
 
+// The toast when "Continue them" leaves tabs alone because their brake
+// holds them. `names` is each such tab's name.
+pub fn braked(names: &[String]) -> String {
+    match names {
+        [one] => format!("{} not continued. Its brake holds it", fit(one, NAME_CHARS)),
+        many => format!("{} tabs not continued. Their brakes hold them", many.len()),
+    }
+}
+
 // A file the agent works on, from the tab's folder when it is in it;
 // everything else as it was given.
 fn shown(call: &Call, cwd: &Path, home: &Path) -> String {
@@ -456,6 +465,18 @@ mod tests {
     }
 
     #[test]
+    fn tabs_their_brake_holds_are_named_when_they_are_not_continued() {
+        assert_eq!(
+            braked(&["api".into()]),
+            "api not continued. Its brake holds it"
+        );
+        assert_eq!(
+            braked(&["api".into(), "web".into()]),
+            "2 tabs not continued. Their brakes hold them"
+        );
+    }
+
+    #[test]
     fn only_agents_at_work_or_waiting_count_as_mid_turn() {
         let spec = |provider, session: Option<&str>, agent: Option<&str>| TabSpec {
             name: None,
@@ -520,6 +541,26 @@ mod tests {
             sessions,
             [("waiting".into(), true), ("working".into(), false)]
         );
+    }
+
+    #[test]
+    fn two_tabs_on_one_session_count_as_at_work_if_either_is() {
+        let (working, waiting) = (
+            (claude("s"), true, Activity::Working),
+            (claude("s"), true, Activity::Blocked),
+        );
+        // In either order: a waiting note would make the next start say a
+        // call that was running had only been asked for.
+        for tabs in [
+            [waiting.clone(), working.clone()],
+            [working.clone(), waiting.clone()],
+        ] {
+            let sessions: Vec<(String, bool)> = mid_turn(tabs.iter().map(|(s, r, a)| (s, *r, *a)))
+                .into_iter()
+                .map(|m| (m.session, m.waiting))
+                .collect();
+            assert_eq!(sessions, [("s".into(), false)]);
+        }
     }
 
     fn claude(session: &str) -> TabSpec {
@@ -625,7 +666,9 @@ mod tests {
         assert_eq!(c.ask(1, false, false, Activity::Idle, false), Step::Wake);
         c.woken(1, true);
         assert_eq!(c.started(1), Step::Settle);
-        // Its idle report comes first: continue goes in, once.
+        // Its first status report, idle as the tab already was, comes
+        // before the settle is over (TerminalEvent::FirstReport): continue
+        // goes in, once.
         assert_eq!(c.report(1, Activity::Idle), Step::Send);
         assert_eq!(c.settled(1, Activity::Idle, true), Step::Nothing);
         assert_eq!(c.report(1, Activity::Idle), Step::Nothing);

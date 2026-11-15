@@ -296,6 +296,7 @@ pub struct Reader {
     // focus report).
     poked: Cell<Option<Instant>>,
     told: Told,
+    first_report: Option<Activity>,
 }
 
 impl Reader {
@@ -304,6 +305,7 @@ impl Reader {
             signs: Signs::new(listen),
             poked: Cell::new(None),
             told: (Activity::Idle, None),
+            first_report: None,
         }
     }
 
@@ -314,8 +316,21 @@ impl Reader {
     }
 
     pub fn output(&mut self, bytes: &[u8], bells: usize, now: Instant) -> Option<Told> {
+        let had_reported = self.signs.reported;
         self.signs.read(bytes, bells, now, self.poked.get());
-        self.tell()
+        let told = self.tell();
+        if !had_reported && self.signs.reported && told.is_none() {
+            self.first_report = Some(self.signs.activity);
+        }
+        told
+    }
+
+    // The program's first report of its own, once, when it said what the
+    // tab already showed (idle, as every tab starts) so `output` told
+    // nothing. A tab woken to be continued waits for it (desktop
+    // ui/turns.rs).
+    pub fn take_first_report(&mut self) -> Option<Activity> {
+        self.first_report.take()
     }
 
     pub fn typed(&mut self, now: Instant) -> Option<Told> {
@@ -643,6 +658,27 @@ mod tests {
             Some((Activity::Working, None))
         );
         assert_eq!(reader.output(report, 0, at + FRAME), None);
+        // That first report was told as a change, so not again.
+        assert_eq!(reader.take_first_report(), None);
+    }
+
+    #[test]
+    fn the_first_report_is_kept_for_the_app_even_when_it_changes_nothing() {
+        let t0 = Instant::now();
+        let mut reader = Reader::new(Listen::Reports);
+        assert!(!reader.reported());
+        // A woken claude draws its screen, then says it is idle, as the
+        // tab already was.
+        assert_eq!(reader.output(b"welcome back", 0, t0), None);
+        assert_eq!(reader.take_first_report(), None);
+        let idle = b"\x1b]7501;state=idle\x07";
+        assert_eq!(reader.output(idle, 0, t0 + FRAME), None);
+        assert!(reader.reported());
+        assert_eq!(reader.take_first_report(), Some(Activity::Idle));
+        assert_eq!(reader.take_first_report(), None);
+        // Later reports that change nothing are not first ones.
+        assert_eq!(reader.output(idle, 0, t0 + FRAME * 2), None);
+        assert_eq!(reader.take_first_report(), None);
     }
 
     #[test]

@@ -104,6 +104,10 @@ pub enum TerminalEvent {
     // What the program is doing now, and where that was read when the
     // program didn't report it itself (kennel::signs).
     Activity(Activity, Option<Source>),
+    // The program's first status report, when it says what the tab
+    // already shows (idle, as every tab starts), so no Activity follows.
+    // A tab woken to be continued waits for it (ui/turns.rs).
+    FirstReport(Activity),
     Exited { code: u32, last_lines: Vec<String> },
     // The element measured a new grid for this pane. The shell starts new
     // tabs at this size; a hidden tab measures its own when it comes into
@@ -745,10 +749,13 @@ impl TerminalView {
     }
 
     // The Reader tells each change once, of the activity or of where it
-    // was read.
+    // was read, and the program's first report even when it changed nothing.
     fn heard(&mut self, told: Option<Told>, cx: &mut Context<TerminalView>) {
         if let Some((activity, source)) = told {
             cx.emit(TerminalEvent::Activity(activity, source));
+        }
+        if let Some(activity) = self.status.take_first_report() {
+            cx.emit(TerminalEvent::FirstReport(activity));
         }
     }
 

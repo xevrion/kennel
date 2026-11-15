@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use kennel::launch::Roots;
@@ -226,8 +226,8 @@ impl Workspace {
             tab.cut_off = Some(turns::cut_off_row(doing.as_deref()));
             named.push((tab.name(), doing.clone()));
             ids.push(id);
-            let (now, wall) = (Instant::now(), SystemTime::now());
-            self.attention.record(id, What::CutOff, false, now, wall);
+            // On the tab in front of you it is seen already, as any event.
+            self.attend(id, What::CutOff, cx);
             if let Some(doing) = doing {
                 self.attention.detail(id, What::CutOff, doing);
             }
@@ -246,16 +246,23 @@ impl Workspace {
     // The toast's "Continue them": each tab still cut off wakes, and gets
     // continue once its agent says it is free. A tab you took over since,
     // one at work again, or one that comes back waiting on you, gets none.
+    // Nor does one its brake holds: waking it would let the brake go
+    // (tabs.rs), so it is left as it is and the toast says so.
     pub(super) fn continue_cut_off(
         &mut self,
         ids: Vec<u64>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        let mut held = Vec::new();
         for id in ids {
             let Some(tab) = self.kennel.by_id(id).filter(|t| t.cut_off.is_some()) else {
                 continue;
             };
+            if self.brake_holds(id) {
+                held.push(tab.name());
+                continue;
+            }
             let running = tab.running();
             let started = tab.run().is_some_and(|run| run.started);
             let reported = tab.view().is_some_and(|view| view.read(cx).reported());
@@ -272,6 +279,9 @@ impl Workspace {
                 step => self.continue_step(id, step, cx),
             }
         }
+        if !held.is_empty() {
+            self.toast(turns::braked(&held), false, cx);
+        }
     }
 
     // The tab's program printed its first output.
@@ -280,7 +290,8 @@ impl Workspace {
         self.continue_step(id, step, cx);
     }
 
-    // A status report from a tab to be continued: free, it goes in now.
+    // A status report from a tab to be continued, a change or its first
+    // one (TerminalEvent::FirstReport): free, it goes in now.
     pub(super) fn continue_heard(
         &mut self,
         id: u64,
@@ -305,9 +316,11 @@ impl Workspace {
         self.continue_step(id, step, cx);
     }
 
-    // Carries out what turns::Continuing decided.
+    // Carries out what turns::Continuing decided. A brake that took hold
+    // while the tab came up keeps continue out, typed or sent.
     fn continue_step(&mut self, id: u64, step: Step, cx: &mut Context<Workspace>) {
         match step {
+            Step::Send | Step::Type if self.brake_holds(id) => self.continue_braked(id, cx),
             Step::Send => self.send_continue(id, cx),
             Step::Type => self.type_continue(id, cx),
             Step::Settle => {
@@ -338,13 +351,16 @@ impl Workspace {
         );
     }
 
+    fn continue_braked(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        self.continue_stopped(id);
+        if let Some(name) = self.kennel.by_id(id).map(|t| t.name()) {
+            self.toast(turns::braked(&[name]), false, cx);
+        }
+    }
+
     fn send_continue(&mut self, id: u64, cx: &mut Context<Workspace>) {
         self.turns.continuing.stop(id);
         self.turns.settling.remove(&id);
-        // Held by its brake, it stays stopped.
-        if self.brake_holds(id) {
-            return;
-        }
         if let Some(view) = self.kennel.by_id(id).and_then(|t| t.view()).cloned() {
             view.update(cx, |view, cx| view.send_message(CONTINUE, cx));
             cx.notify();

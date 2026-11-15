@@ -142,6 +142,9 @@ impl Workspace {
                 }
                 self.watch_usage(cx);
             }
+            // Nothing changed, so only a tab waiting to be continued
+            // cares: its agent is up and free.
+            TerminalEvent::FirstReport(activity) => self.continue_heard(id, *activity, cx),
             // Every key typed lands here, so it redraws nothing unless a
             // queued message went back to being a draft or a limit stop
             // was cleared.

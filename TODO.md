@@ -554,13 +554,16 @@ Small things that make a new user's first day better.
       (and which), is left as it is on quit, the next start reads each
       transcript's end and marks the turns it shows unfinished ("asking to
       run" for one that was waiting, never "running"), and one toast that
-      stays until taken or closed wakes them and types continue once each is
-      free, never into a tab that comes back waiting on you. Tested with
-      transcripts cut after every record, and the note, the quit and the
-      continue steps without a window. Left, all with a real claude: whether
+      stays until taken or closed (no timer or newer toast sends it away)
+      wakes them and types continue once each is free, never into a tab that
+      comes back waiting on you or one its brake holds. Tested with
+      transcripts cut after every record, and the note, the quit, the toast
+      stack and the continue steps without a window. Left, all with a real
+      claude: whether
       claude writes `[Request interrupted…]` when kennel stops it on quit (if
-      so, a quit reads as finished and is never offered), whether it reports
-      idle once resumed (else kennel types continue without enter), what
+      so, a quit reads as finished and is never offered), whether it sends a
+      status report within 1.5 s of drawing once resumed (else kennel types
+      continue without enter), what
       continue does after a turn that was waiting on a permission, a real
       crash and a real power cut, a startup menu that could catch the typed
       word; the row and the toast on a real screen; Linux and Windows; and
