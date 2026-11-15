@@ -1125,9 +1125,10 @@ impl Workspace {
         self.overlay = Some(Overlay::Library(library));
         self.close_overlay(window, cx);
         // A tab that already had it may be asleep: enter wakes it too. A new
-        // one starts by itself.
-        let then = |this: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>| {
-            if let Some(tab) = this.kennel.tab().filter(|tab| !tab.awake()) {
+        // one starts by itself, and one whose start failed is not tried
+        // again at once.
+        let then = move |this: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>| {
+            if let Some(tab) = this.kennel.tab().filter(|tab| had && !tab.awake()) {
                 let id = tab.id;
                 this.wake(id, window, cx);
             }

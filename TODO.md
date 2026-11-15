@@ -835,7 +835,8 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       and kennel's own tabs the same way, even a claude tab whose status
       line names another session; otherwise it asks, naming the process and
       its terminal. The picker, library, welcome, "Who wrote this?",
-      `why --open` and a session kennel starts with go through the same
+      `why --open`, a session kennel starts with and a closed tab put back
+      (`ctrl+shift+t`, the picker, the closed tabs' undo) go through the same
       check, and the pick up offer drops sessions that aren't free, when it
       shows and again when you take it. Read with
       the memory meter while the sidebar is drawn, no timer of its own. Left
@@ -856,7 +857,10 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       (or a 32-bit one) doesn't make every open ask; run `scripts/check.sh`
       on Linux and the Windows build and clippy, whose `process::running()`
       and `parameter_text` were written without either at hand; waking a
-      sleeping tab still starts its session with no look at the processes;
+      sleeping tab still starts its session with no look at the processes
+      (decide whether it should); on the real screen, reopen a closed tab
+      whose session another terminal resumed, and start kennel on a session
+      while the offer of yesterday's sessions comes up;
       a key path to the sidebar rows. Later: a line in the usage popover
       for what sessions outside kennel spent of the 5-hour window, which no
       brake can stop.

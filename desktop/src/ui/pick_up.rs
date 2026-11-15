@@ -248,14 +248,8 @@ impl Workspace {
             let offered = sessions.len();
             let free = cx
                 .background_spawn(async move {
-                    let mut free: Vec<Session> = sessions
-                        .into_iter()
-                        .map(super::elsewhere::fresh)
-                        .filter(|s| !s.is_live())
-                        .collect();
                     let running = crate::platform::process::running();
-                    super::elsewhere::keep_free(&mut free, running.as_deref(), &tabs);
-                    free
+                    still_free(sessions, running.as_deref(), &tabs)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -479,6 +473,24 @@ fn window_start(now: SystemTime, last_run: u64) -> Option<SystemTime> {
     Some(UNIX_EPOCH + Duration::from_secs(start as u64))
 }
 
+// What enter brings back of the offered `sessions`: the ones nothing wrote
+// to since sessions::LIVE ago, as their transcripts say now, and that no
+// claude or codex in `running` may have open. Off the UI thread: it stats
+// each transcript.
+fn still_free(
+    sessions: Vec<Session>,
+    running: Option<&[platform::Running]>,
+    tabs: &platform::OwnTabs,
+) -> Vec<Session> {
+    let mut free: Vec<Session> = sessions
+        .into_iter()
+        .map(super::elsewhere::fresh)
+        .filter(|s| !s.is_live())
+        .collect();
+    super::elsewhere::keep_free(&mut free, running, tabs);
+    free
+}
+
 // The toast once enter brought sessions back: how many, and how many were
 // left out because something else may have opened or written them since
 // the offer showed.
@@ -516,7 +528,9 @@ fn said(ages: &[i64], oldest_weekday: &str, count: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{BACK, brought_back, left_off, said, window_start};
+    use super::super::elsewhere::went_on;
+    use super::super::workspace::Overlay;
+    use super::{BACK, PickUp, brought_back, left_off, said, still_free, window_start};
 
     #[test]
     fn the_toast_says_how_many_came_back_and_how_many_were_left_out() {
@@ -593,6 +607,50 @@ mod tests {
             .map(|s| s.id)
             .collect();
         assert_eq!(ids, ["closed-then-worked", "left"]);
+    }
+
+    #[test]
+    fn enter_leaves_out_what_was_written_to_or_opened_since_the_offer() {
+        let dir = tempfile::tempdir().unwrap();
+        // Written a moment ago, though the offer saw it hours old.
+        let mut written = session("written", 3);
+        written.path = dir.path().join("written.jsonl");
+        std::fs::write(&written.path, "{}\n").unwrap();
+        let mut taken = session("taken", 3);
+        taken.cwd = "/home/me/web".into();
+        let sessions = vec![written, session("quiet", 3), taken];
+        let tabs = platform::OwnTabs {
+            kennel: 10,
+            on: Default::default(),
+        };
+        let claude = platform::Running {
+            pid: 30,
+            ppid: 1,
+            name: "claude".into(),
+            args: Some(vec!["claude".into()]),
+            cwd: Some("/home/me/web".into()),
+        };
+        let ids: Vec<_> = still_free(sessions, Some(&[claude]), &tabs)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(ids, ["quiet"]);
+    }
+
+    #[test]
+    fn the_offer_coming_up_by_itself_is_not_you_going_on() {
+        let offer = Overlay::PickUp(PickUp {
+            sessions: Vec::new(),
+            total: 0,
+            said: String::new(),
+            today: 0,
+            shown: std::time::Instant::now(),
+        });
+        assert!(!went_on(false, Some(&offer)));
+        assert!(went_on(true, Some(&offer)));
+        assert!(went_on(false, Some(&Overlay::Help)));
+        assert!(!went_on(false, None));
+        assert!(went_on(true, None));
     }
 
     #[test]

@@ -804,7 +804,17 @@ impl Workspace {
             Confirm::CloseTabs(ids) => self.close_all(&ids, window, cx),
             Confirm::Quit => cx.quit(),
             Confirm::OpenLive(session) | Confirm::OpenElsewhere(session, _) => {
+                // A closed tab put back asleep while kennel asked
+                // (start_looked) wakes; a session no tab has opens in one.
+                let had = self.kennel.with_session(&session.id);
                 self.open(&session, window, cx);
+                if let Some(tab) = had
+                    .and_then(|index| self.kennel.tabs.get(index))
+                    .filter(|tab| !tab.running())
+                {
+                    let id = tab.id;
+                    self.wake(id, window, cx);
+                }
                 self.locate_active();
             }
             Confirm::ForkLive(session) => {

@@ -580,8 +580,10 @@ impl Workspace {
         cx.notify();
     }
 
-    // ctrl+shift+t, and a "recently closed" row in the picker: the tab comes
-    // back where its folder is and resumes its session.
+    // ctrl+shift+t, a "recently closed" row in the picker and the closed
+    // tabs' undo: the tab comes back where its folder is and resumes its
+    // session, once kennel looked whether another terminal has it open
+    // (start_looked).
     pub(super) fn reopen_closed(
         &mut self,
         at: usize,
@@ -598,7 +600,7 @@ impl Workspace {
                 if let Some(view) = before {
                     view.read(cx).report_focus(false);
                 }
-                self.start(index, false, window, cx);
+                self.start_looked(index, window, cx);
             }
             Some(Reopened::Shown(index)) => {
                 let name = fit(&self.kennel.tabs[index].name(), 24);

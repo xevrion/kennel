@@ -7,7 +7,8 @@
 //! have it, or kennel can't tell, it asks first and says which process.
 //! The picker, the library, the welcome, "Who wrote this?" and a session
 //! asked for from outside the window (`why --open`, Workspace::open_asked)
-//! open sessions the same way (open_looked).
+//! open sessions the same way (open_looked), and a closed tab put back
+//! starts its session after the same look (start_looked).
 //! They are read again when the memory meter reads (meter.rs), while the
 //! sidebar is drawn, never on a timer of their own, and kept in memory only.
 
@@ -37,7 +38,7 @@ use super::style::{R_SM, S6, S8, Type, TypeExt};
 use super::tab_row::{LINE_2, PAD_RIGHT};
 use super::theme::{MONO_11, MONO_12, Tokens};
 use super::usage::UsageState;
-use super::workspace::Workspace;
+use super::workspace::{Overlay, Workspace};
 use crate::app::Confirm;
 use crate::platform::{self, Holder, Holding, OwnTabs};
 
@@ -268,6 +269,14 @@ enum Step {
     // You went on (typed, clicked, opened a dialog) while kennel looked:
     // opening or asking now would take the keys from what you are doing.
     Later,
+}
+
+// Whether you went on while kennel looked: `typed` when a key or click came
+// since, or a dialog is up. Not the offer of yesterday's sessions, which
+// comes up by itself as kennel starts, while the session kennel was
+// started with is still looked at.
+pub(super) fn went_on(typed: bool, dialog: Option<&Overlay>) -> bool {
+    typed || dialog.is_some_and(|d| !matches!(d, Overlay::PickUp(_)))
 }
 
 fn step(holder: Holder, live: bool, folder_there: bool, moved_on: bool) -> Step {
@@ -519,7 +528,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let moved_on = self.input_since(checked.clicked) || self.overlay.is_some();
+        let moved_on = went_on(self.input_since(checked.clicked), self.overlay.as_ref());
         let open_in = self.kennel.with_session(&checked.session.id);
         let Some(step) = settle(&checked, self.elsewhere.checks, open_in, moved_on) else {
             return;
@@ -533,8 +542,7 @@ impl Workspace {
                     then(self, window, cx);
                 }
             }
-            Step::Ask(Holder::Free) => self.confirm(Confirm::OpenLive(session), window, cx),
-            Step::Ask(holder) => self.confirm(Confirm::OpenElsewhere(session, holder), window, cx),
+            Step::Ask(holder) => self.ask_open(session, holder, window, cx),
             Step::InTab(first) => {
                 let index = self.kennel.tabs.iter().position(|tab| {
                     tab.view()
@@ -558,6 +566,116 @@ impl Workspace {
             }
             Step::Later => self.toast(
                 format!("“{title}” wasn't opened since you went on"),
+                false,
+                cx,
+            ),
+        }
+    }
+
+    // Whether to open `session` anyway, though `holder` may have it. The
+    // offer of yesterday's sessions, which came up by itself, gives way to
+    // the question and comes again next start (pick_up.rs).
+    fn ask_open(
+        &mut self,
+        session: Session,
+        holder: Holder,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if matches!(self.overlay, Some(Overlay::PickUp(_))) {
+            self.prefs.picked_up_on = None;
+            self.save_prefs();
+        }
+        let kind = match holder {
+            Holder::Free => Confirm::OpenLive(session),
+            holder => Confirm::OpenElsewhere(session, holder),
+        };
+        self.confirm(kind, window, cx);
+    }
+
+    // How ctrl+shift+t, a "recently closed" row in the picker and the
+    // closed tabs' undo start the tab they put back (reopen_closed): at once
+    // when it has no session another program could resume, else once the
+    // processes running now say nothing else has it open, as for a session
+    // no tab has (checked_elsewhere). Until then, or when kennel asks, it
+    // stays put back asleep.
+    pub(super) fn start_looked(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(tab) = self.kennel.tabs.get(index) else {
+            return;
+        };
+        let (Some(id), Provider::Claude | Provider::Codex, None) =
+            (tab.spec.session.clone(), tab.spec.provider, &tab.spec.agent)
+        else {
+            self.start(index, false, window, cx);
+            return;
+        };
+        let clicked = Instant::now();
+        let tab_id = tab.id;
+        let provider = tab.spec.provider;
+        let cwd = tab.spec.cwd.clone();
+        let title = tab.name();
+        let roots = self.kennel.roots(tab.spec.folder.as_deref()).at(&cwd);
+        let tabs = self.own_tabs(cx);
+        cx.spawn(async move |this, cx| {
+            let (session, holder) = cx
+                .background_spawn(async move {
+                    // Never written, it is looked for by its id and folder
+                    // alone, and isn't live.
+                    let session = sessions::find(&roots, provider, &id).unwrap_or(Session {
+                        provider,
+                        id,
+                        cwd,
+                        title,
+                        modified: SystemTime::UNIX_EPOCH,
+                        config: PathBuf::new(),
+                        path: PathBuf::new(),
+                        headless: false,
+                    });
+                    let holder = holder_of(&session, &tabs);
+                    (session, holder)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.if_shown(cx, move |this, window, cx| {
+                    this.looked_before_start(tab_id, session, holder, clicked, window, cx)
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn looked_before_start(
+        &mut self,
+        tab_id: u64,
+        session: Session,
+        holder: Holder,
+        clicked: Instant,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        // Closed again, or woken by you, while kennel looked.
+        let Some(index) = self.kennel.index_of(tab_id) else {
+            return;
+        };
+        let tab = &self.kennel.tabs[index];
+        if tab.running() {
+            return;
+        }
+        let name = fit(&tab.name(), 30);
+        let moved_on = went_on(self.input_since(clicked), self.overlay.as_ref());
+        // Its folder is not looked at: a tab whose folder went says so as
+        // it starts.
+        match step(holder, session.is_live(), true, moved_on) {
+            Step::Open | Step::Gone => self.start(index, false, window, cx),
+            Step::Ask(holder) => self.ask_open(session, holder, window, cx),
+            Step::InTab(_) => self.toast(in_tab_text(&session), false, cx),
+            Step::Later => self.toast(
+                format!("“{name}” is back asleep since you went on"),
                 false,
                 cx,
             ),
@@ -1205,6 +1323,11 @@ mod tests {
         let asked = tabs.split("pub fn open_asked(").nth(1).unwrap();
         let body = &asked[..asked.find("\n    }\n").unwrap()];
         assert!(body.contains("self.open_looked(session, None, window, cx)"));
+        // A closed tab put back starts its session only after the look too.
+        let reopen = tabs.split("fn reopen_closed(").nth(1).unwrap();
+        let body = &reopen[..reopen.find("\n    }\n").unwrap()];
+        assert!(body.contains("self.start_looked(index, window, cx)"));
+        assert!(!body.contains("self.start("));
         let pick_up = fs::read_to_string(ui.join("pick_up.rs")).unwrap();
         assert!(pick_up.contains("keep_free(&mut found"));
         // Looked at again when you take the offer, which may have waited.
