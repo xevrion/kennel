@@ -478,6 +478,15 @@ struct Transcript {
     cwd: PathBuf,
 }
 
+// The edits to one file, by their index in the Index, with the copies of it
+// the transcripts hold (see Index::focus).
+pub struct Focus {
+    top: PathBuf,
+    global: Vec<usize>,
+    edits: Vec<Edit>,
+    views: Vec<View>,
+}
+
 // Every edit sessions made to files in one project.
 pub struct Index {
     scope: Scope,
@@ -715,15 +724,33 @@ impl Index {
     // beside their sessions reads it only once, as an agent may change the
     // file while the transcripts are read.
     pub fn origins_in(&self, file: &Path, text: &str) -> Vec<Origin> {
-        let current = lines_of(text.lines(), None);
-        let Some((top, rel)) = self.scope.place(file) else {
-            return vec![Origin::NONE; current.len()];
-        };
+        match self.focus(file) {
+            Some(focus) => self.origins_by(&focus, text),
+            None => vec![Origin::NONE; text.lines().count()],
+        }
+    }
+
+    // What working out `file`'s origins needs from the transcripts, read
+    // once: an editor asks again on every change to its copy, which only
+    // the replay needs. None outside the project.
+    pub fn focus(&self, file: &Path) -> Option<Focus> {
+        let (top, rel) = self.scope.place(file)?;
         let (focused, views) = self.focused(&rel);
-        let (global, edits): (Vec<usize>, Vec<Edit>) = focused.into_iter().unzip();
-        let mut found = origins(&edits, &views, &top, &current);
+        let (global, edits) = focused.into_iter().unzip();
+        Some(Focus {
+            top,
+            global,
+            edits,
+            views,
+        })
+    }
+
+    // The origins of `text`, a copy of the file `focus` is for.
+    pub fn origins_by(&self, focus: &Focus, text: &str) -> Vec<Origin> {
+        let current = lines_of(text.lines(), None);
+        let mut found = origins(&focus.edits, &focus.views, &focus.top, &current);
         for o in &mut found {
-            o.edit = o.edit.map(|i| global[i]);
+            o.edit = o.edit.map(|i| focus.global[i]);
         }
         found
     }

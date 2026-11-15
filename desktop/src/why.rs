@@ -258,6 +258,13 @@ pub(crate) fn resume(index: &Index, edit: usize) -> Resume {
     }
 }
 
+// Whether kennel is sure enough of an answer to name the session to someone
+// who did not ask for the details: what an editor shows says "unknown"
+// below this, since a wrong answer is worse than none.
+pub(crate) fn sure(confidence: Confidence) -> bool {
+    matches!(confidence, Confidence::Exact | Confidence::Likely)
+}
+
 // "just now", "5m ago", "2d ago".
 pub(crate) fn ago(ms: i64, now: SystemTime) -> String {
     match text::age(time(ms), now).as_str() {

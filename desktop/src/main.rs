@@ -15,6 +15,7 @@ mod images;
 mod keymap_file;
 mod keys;
 mod log;
+mod lsp;
 mod notify;
 mod open_file;
 mod platform;
@@ -59,6 +60,7 @@ usage: kennel-desktop [DIR]
        kennel-desktop quit [--force]
        kennel-desktop why FILE[:LINE[-END]] [--open] [--json]
        kennel-desktop log [FOLDER] [--since TIME] [--file FILE] [--json]
+       kennel-desktop lsp
 
 DIR is where new tabs start (default: the current folder). With kennel already
 running, `kennel-desktop DIR` opens a new tab there instead.
@@ -77,6 +79,9 @@ editors (kennel-desktop why --help says more).
 log lists what the claude and codex sessions did in FOLDER's project, newest
 first: each thing you asked, the files its answer changed and every command it
 ran (kennel-desktop log --help says more).
+
+lsp is a language server for editors: hover a line to see which session wrote
+it. The editor starts it; it talks over its standard input and output.
 
 Closing the window leaves running tabs running (a switch in settings); open
 kennel again to see them, alt+q or ctrl+shift+q to quit. Only one kennel runs
@@ -159,6 +164,11 @@ fn main() -> ExitCode {
     // takes no lock, and must be quick.
     if std::env::args().nth(1).as_deref() == Some(statusline::ARG) {
         return statusline::run();
+    }
+    // An editor's language server: it talks over the pipes the editor gave
+    // it, so it borrows no console.
+    if std::env::args().nth(1).as_deref() == Some(lsp::ARG) {
+        return lsp::main(std::env::args().skip(2));
     }
     if std::env::args().nth(1).as_deref() == Some(log::ARG) {
         console::attach_parent_console();

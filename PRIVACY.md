@@ -80,9 +80,13 @@ belong to Claude and Codex.
   quits, so the next lookup is quicker. `kennel-desktop why` reads kennel's own `tabs.json`
   for the second accounts your folders point to, and changes nothing in it. All of it
   happens locally and in memory; nothing is stored or sent anywhere.
-- **The same, for `kennel-desktop log`.** It reads the edits, prompts and commands your
-  sessions and the agents they started recorded in a project (and `tabs.json` for second
-  accounts, as `why` does) and prints them.
+- **The same, for `kennel-desktop log` and `kennel-desktop lsp`.** `log` reads the edits,
+  prompts and commands your sessions and the agents they started recorded in a project (and
+  `tabs.json` for second accounts, as `why` does) and prints them. `lsp`, which your editor
+  starts, also gets the text of the files you open from the editor, over its standard input;
+  it keeps that and what the transcripts said in memory only while the editor runs it, and
+  opens no socket and no network connection. Opening a session from it asks the running
+  kennel through its doorbell, as `why --open` does.
 - **The end of a claude tab's transcript**, its last megabyte at most: when the tab starts
   waiting on you, for the tool call it waits on (the command, the file, the address or the
   question, with anything that looks like a key, a token or a password masked by its

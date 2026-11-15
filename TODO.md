@@ -856,8 +856,10 @@ Work for after the first release. Each still has to earn its place against
   headline feature.
 
 **Things other people can build on**
-- Editor extensions on `kennel-desktop why --json`: hover a line in VS Code, Neovim, Zed or
-  JetBrains to see which agent wrote it and open that session. Small and separate repos.
+- Editor extensions: `kennel-desktop lsp` (built, see Done) covers any editor with a
+  language client. Left: trying the README's Neovim and Helix setups in the editors
+  themselves, and a small Zed extension and VS Code extension that start it, in separate
+  repos, only if people ask for one.
 - A read-only command line others can call: `kennel-desktop tabs --json` (names, status,
   waiting time), `kennel-desktop waiting`, `kennel-desktop open <session>`. For Raycast,
   Stream Deck, status bars (waybar, desktop shells), shell prompts showing "2 waiting".
@@ -971,3 +973,8 @@ Kept from the original PRD, so new ideas stay small:
       session did in a project, newest first like `git log`, with every
       command whole, its agents' too; tested on a Mac with written
       transcripts. Left: Linux and Windows, and real histories
+- [x] `kennel-desktop lsp`: who wrote a line as a hover in any editor with
+      a language client, "unknown" below why's confidence, code lenses that
+      open the session; tested by scripted sessions over pipes on a Mac.
+      Left: a real editor, Linux, and Windows (stdin and stdout in a
+      program with no console window of its own)

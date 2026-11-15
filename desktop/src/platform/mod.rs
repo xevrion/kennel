@@ -24,6 +24,7 @@
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
 //! | power: staying awake while agents work, hearing the machine wake, whether the screen is locked | logind, its LockedHint | an IOKit power assertion, IOKit's system power notifications, not read | `SetThreadExecutionState`, suspend and resume notifications, not read |
 //! | time: the local wall clock | the C library | the C library | the C runtime |
+//! | `uri_path`: the file an editor's `file:` URI names (lsp.rs) | the path, no other host | the same | a drive (`file:///C:/a`) or a share (`file://host/share`) |
 //! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` | `System::Mac` | `System::Windows` |
 //!
 //! "3b" and the like name the port task that fills a gap; until then the
@@ -240,6 +241,51 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &b| {
         (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     })
+}
+
+// The file a `file:` URI from an editor names (lsp.rs), or None for any
+// other kind of document.
+pub fn uri_path(uri: &str) -> Option<PathBuf> {
+    uri_path_on(uri, SYSTEM == System::Windows).map(PathBuf::from)
+}
+
+// The same as text, for either kind of system. Windows writes its drive as
+// `file:///C:/a` (or `c%3A`) and a share as `file://server/share`; elsewhere
+// only `localhost`, or no host, is this machine.
+fn uri_path_on(uri: &str, windows: bool) -> Option<String> {
+    let rest = uri
+        .strip_prefix("file://")
+        .or_else(|| uri.strip_prefix("FILE://"))?;
+    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+    let (host, path) = rest.split_at(rest.find('/')?);
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut raw = path.bytes();
+    while let Some(b) = raw.next() {
+        if b == b'%' {
+            let hex = [raw.next()?, raw.next()?];
+            bytes.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
+        } else {
+            bytes.push(b);
+        }
+    }
+    let path = String::from_utf8(bytes).ok()?;
+    let local = host.is_empty() || host.eq_ignore_ascii_case("localhost");
+    if !windows {
+        return local.then_some(path);
+    }
+    let drive = path.as_bytes();
+    let path = if !local {
+        format!("//{host}{path}")
+    } else if drive.len() >= 3
+        && drive[0] == b'/'
+        && drive[1].is_ascii_alphabetic()
+        && drive[2] == b':'
+    {
+        path[1..].to_string()
+    } else {
+        path
+    };
+    Some(path.replace('/', "\\"))
 }
 
 // A short name for a state folder, for a doorbell that cannot live inside
@@ -516,6 +562,40 @@ mod tests {
         assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
         assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
         assert_eq!(fnv1a(b"foobar"), 0x85944171f73967e8);
+    }
+
+    #[test]
+    fn file_uris_name_the_path_each_system_writes() {
+        let unix = |uri| uri_path_on(uri, false);
+        let windows = |uri| uri_path_on(uri, true);
+        assert_eq!(
+            unix("file:///home/me/my%20app/a.rs").as_deref(),
+            Some("/home/me/my app/a.rs")
+        );
+        assert_eq!(
+            unix("file://localhost/srv/a.rs").as_deref(),
+            Some("/srv/a.rs")
+        );
+        assert_eq!(
+            unix("file:///a/%C3%A9t%C3%A9.rs").as_deref(),
+            Some("/a/été.rs")
+        );
+        assert_eq!(unix("file://server/share/a.rs"), None);
+        assert_eq!(unix("untitled:Untitled-1"), None);
+        assert_eq!(unix("file:///a/%zz"), None);
+        assert_eq!(unix("file:///a/%2"), None);
+        assert_eq!(
+            windows("file:///C:/Users/me/a.rs").as_deref(),
+            Some(r"C:\Users\me\a.rs")
+        );
+        assert_eq!(
+            windows("file:///c%3A/Users/me/a.rs").as_deref(),
+            Some(r"c:\Users\me\a.rs")
+        );
+        assert_eq!(
+            windows("file://server/share/a.rs").as_deref(),
+            Some(r"\\server\share\a.rs")
+        );
     }
 
     #[test]

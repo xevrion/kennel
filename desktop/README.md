@@ -68,6 +68,48 @@ Every command is listed whole, however long, and however many a session ran, fro
 
 `--since` takes `90m`, `6h`, `2d`, `1w` or a day (`2026-11-01`, from midnight on your clock). `--file` lists only the edits to that file, which may be gone by now, with the commands from the same answers and any command that names the file. A relative `--file` is from the folder given, or from the current folder without one. Prompts and commands that hold something like a key or a token show it as `[secret]`, in the text and the JSON alike. `log` has so far been tried only on a Mac.
 
+### In your editor
+
+`kennel-desktop lsp` is a language server: an editor that speaks the Language Server Protocol starts it and talks to it over its standard input and output, with no socket and no network. Hover a line and it says which session wrote it, how long ago, how sure kennel is, what you had asked and the session's id. Where kennel isn't sure enough to name one (several sessions wrote the same text) it says "unknown", and a line no session kennel can see wrote gets no hover at all. In editors that show code lenses, the first line of each run of lines a session wrote gets one ("claude 2h ago: add the router"); picking it opens that session in the running kennel, as `why --open` does. With kennel not running it says so and gives the `why --open` line to run. The answer comes from the editor's own copy of the file, saved or not. A project's sessions are read when the editor starts the server in it or first opens one of its files (a hover until then says how far the read has got), and read again when you save a file or ask about one more than 30 seconds after the last read, then only what was added since. Nothing runs between requests.
+
+Neovim 0.11 and later:
+
+```lua
+vim.lsp.config('kennel', { cmd = { 'kennel-desktop', 'lsp' }, root_markers = { '.git' } })
+vim.lsp.enable('kennel')
+-- Code lenses: show them, and run the one under the cursor with <leader>k.
+vim.api.nvim_create_autocmd({ 'BufEnter', 'BufWritePost' }, { callback = function() vim.lsp.codelens.refresh() end })
+vim.keymap.set('n', '<leader>k', vim.lsp.codelens.run)
+```
+
+With nvim-lspconfig on an older Neovim:
+
+```lua
+local configs = require('lspconfig.configs')
+if not configs.kennel then
+  configs.kennel = { default_config = {
+    cmd = { 'kennel-desktop', 'lsp' },
+    root_dir = require('lspconfig.util').root_pattern('.git'),
+    single_file_support = true,
+  } }
+end
+require('lspconfig').kennel.setup({})
+```
+
+Helix, in `languages.toml` (Helix shows no code lenses; `space k` shows the hover):
+
+```toml
+[language-server.kennel]
+command = "kennel-desktop"
+args = ["lsp"]
+
+[[language]]
+name = "rust"
+language-servers = ["rust-analyzer", "kennel"]
+```
+
+Zed starts only the language servers its extensions bring, so it needs a small extension whose `language_server_command` runs `kennel-desktop` with the argument `lsp`; kennel doesn't ship one. VS Code needs a generic language client extension (one that starts a server from a command you give it for the file types you pick): give it `kennel-desktop` with the argument `lsp`. Some add `--stdio`, which kennel accepts. None of these setups has been tried in the editor itself yet; the server is tested by scripted sessions over pipes, so far only on a Mac.
+
 ## Closing the window
 
 Closing the window while tabs are running, from the compositor or from kennel's own close button, closes only the window: the agents keep working, finished and waiting notifications still come, and one notification says kennel is still running. Open kennel again from the app menu or a terminal, or click any kennel notification, and the window comes back exactly as it was, scrollback and all. Dialogs and the find bar close with the window. `alt+q` or `ctrl+shift+q` quits for real and stops every tab, asking first while tabs run.
