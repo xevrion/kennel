@@ -237,6 +237,20 @@ pub(super) fn searched(end: End) -> String {
     }
 }
 
+// The footer's word for `n` sessions listed. How a search inside ended only
+// counts while searching inside: a title filter lists every session.
+fn sessions_count(end: End, inside: bool, n: usize) -> String {
+    let end = if inside { end } else { End::All };
+    match (end, n) {
+        (End::More, n) => format!("{n}+ sessions"),
+        // A match came from a session searched, so `n` is at least 1.
+        (End::Newest(1), _) => "1 session, the only one that fit".into(),
+        (End::Newest(of), n) => format!("{n} of the newest {of} sessions"),
+        (End::All, 1) => "1 session".into(),
+        (End::All, n) => format!("{n} sessions"),
+    }
+}
+
 // Each batch goes in among the rows by its place in the list, newest first.
 // The highlight stays on the session under it, so a row landing above it as
 // enter is pressed never swaps what opens. Returns the highlighted row.
@@ -347,6 +361,7 @@ impl Workspace {
         picker.search = None;
         picker.searching = false;
         picker.hits.clear();
+        picker.end = End::All;
         let list = self.sessions.as_deref().unwrap_or_default();
         picker.matches = filter(list, &self.kennel, &picker.query(cx));
         let index = keep
@@ -616,14 +631,7 @@ impl Workspace {
         let of = |want: fn(&Item) -> bool| picker.matches.iter().filter(|i| want(i)).count();
         let closed = of(|i| matches!(i, Item::Closed(_)));
         let sessions = of(|i| matches!(i, Item::Session(_)));
-        let sessions = match (picker.end, sessions) {
-            (End::More, n) => format!("{n}+ sessions"),
-            // A match came from a session searched, so `of` is at least 1.
-            (End::Newest(1), _) => "1 session, the only one that fit".into(),
-            (End::Newest(of), n) => format!("{n} in the newest {of} sessions"),
-            (End::All, 1) => "1 session".into(),
-            (End::All, n) => format!("{n} sessions"),
-        };
+        let sessions = sessions_count(picker.end, picker.inside, sessions);
         if closed > 0 {
             format!("{closed} closed · {sessions}")
         } else {
@@ -1106,7 +1114,25 @@ mod tests {
 
 #[cfg(test)]
 mod search_tests {
-    use super::{Hit, add_hits, follow};
+    use super::{End, Hit, add_hits, follow, sessions_count};
+
+    #[test]
+    fn going_back_to_titles_counts_every_session_listed() {
+        // Searching inside past the memory cap, the count says how many were searched.
+        assert_eq!(
+            sessions_count(End::Newest(40), true, 3),
+            "3 of the newest 40 sessions"
+        );
+        assert_eq!(
+            sessions_count(End::Newest(1), true, 1),
+            "1 session, the only one that fit"
+        );
+        assert_eq!(sessions_count(End::More, true, 200), "200+ sessions");
+        // Back on titles, a search inside that ended short says nothing about the list.
+        assert_eq!(sessions_count(End::Newest(40), false, 312), "312 sessions");
+        assert_eq!(sessions_count(End::Newest(1), false, 312), "312 sessions");
+        assert_eq!(sessions_count(End::More, false, 1), "1 session");
+    }
 
     fn hit(text: &str) -> Hit {
         Hit {
