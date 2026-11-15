@@ -13,6 +13,7 @@
 // saved, or when a request finds it older than FRESH, and then from where
 // the last read stopped (edits::Cache).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Write};
 use std::panic::{self, AssertUnwindSafe};
@@ -213,8 +214,11 @@ struct Project {
     failed: bool,
     // Code lens requests waiting for the first index: (id, uri).
     waiting: Vec<(Value, String)>,
-    // Counts builds, so a file's origins are worked out again after one.
+    // Counts the builds that changed the index, so a file's origins are
+    // worked out again after one.
     generation: u64,
+    // The index's Index::fingerprint.
+    fingerprint: u64,
 }
 
 // What a request about one file goes on.
@@ -225,7 +229,7 @@ struct Found {
     index: Option<Arc<Index>>,
 }
 
-// An open file's origins, kept until its text or its project's index
+// A file's origins, kept until its text or its project's index
 // changes, and what the transcripts hold about it, kept until the index
 // changes: reading that again on every keystroke would stall the server.
 struct Known {
@@ -479,14 +483,19 @@ impl<W: Write> Server<W> {
             return;
         };
         project.failed = false;
-        // Whether the code lenses an editor already shows may be out of
-        // date: the edits changed since the last read.
-        let changed = project
-            .index
-            .as_ref()
-            .is_some_and(|old| summary(old) != summary(&index));
-        project.index = Some(Arc::new(index));
-        project.generation += 1;
+        // A read that found nothing new (the one every FRESH, mostly) keeps
+        // the old index, so what was worked out from it for each file is
+        // kept too: working it out again reads the transcripts, which would
+        // hold up the next hover. Otherwise the code lenses an editor
+        // already shows may be out of date.
+        let fingerprint = index.fingerprint();
+        let same = project.index.is_some() && project.fingerprint == fingerprint;
+        let changed = project.index.is_some() && !same;
+        if !same {
+            project.index = Some(Arc::new(index));
+            project.fingerprint = fingerprint;
+            project.generation += 1;
+        }
         let waiting = std::mem::take(&mut project.waiting);
         for (id, uri) in waiting {
             let lenses = self.lenses(&uri);
@@ -522,34 +531,29 @@ impl<W: Write> Server<W> {
             });
         };
         let generation = project.generation;
-        let Some(doc) = self.docs.get(uri) else {
-            // Not open in the editor, so not asked about often: not kept.
-            let text = String::from_utf8_lossy(&std::fs::read(&path).ok()?).into_owned();
-            let origins = Arc::new(index.origins_in(&path, &text));
-            let index = Some(index);
-            return Some(Found {
-                path,
-                origins,
-                index,
-            });
+        // A file not open in the editor is answered from disk, and kept
+        // the same way, since an editor may ask about one again and again.
+        let text: Cow<str> = match self.docs.get(uri) {
+            Some(doc) => Cow::Borrowed(&doc.text),
+            None => Cow::Owned(String::from_utf8_lossy(&std::fs::read(&path).ok()?).into_owned()),
         };
-        let text = platform::fnv1a(doc.text.as_bytes());
+        let hash = platform::fnv1a(text.as_bytes());
         let known = self.known.get(uri).filter(|k| k.generation == generation);
         let origins = match known {
-            Some(known) if known.text == text => known.origins.clone(),
+            Some(known) if known.text == hash => known.origins.clone(),
             _ => {
                 let focus = match known {
                     Some(known) => known.focus.clone(),
                     None => index.focus(&path).map(Arc::new),
                 };
                 let origins = Arc::new(match &focus {
-                    Some(focus) => index.origins_by(focus, &doc.text),
-                    None => index.origins_in(&path, &doc.text),
+                    Some(focus) => index.origins_by(focus, &text),
+                    None => index.origins_in(&path, &text),
                 });
                 let kept = Known {
                     generation,
                     focus,
-                    text,
+                    text: hash,
                     origins: origins.clone(),
                 };
                 self.known.insert(uri.to_string(), kept);
@@ -731,12 +735,6 @@ impl<W: Write> Server<W> {
         let place = format!("{}:{}", paths::tilde(&path, &self.setup.home), line + 1);
         Ok((resume, place))
     }
-}
-
-// What the edits read come to, for telling whether a new read changed them.
-fn summary(index: &Index) -> (usize, usize, Option<i64>) {
-    let last = index.edits().last().map(|e| e.at);
-    (index.sessions().len(), index.edits().len(), last)
 }
 
 // The file a `file:` URI names, resolved as the transcripts name it.
@@ -1234,6 +1232,20 @@ mod tests {
         }
         assert!(said.contains("You asked: add b"), "{said}");
         assert!(editor.stop());
+    }
+
+    #[test]
+    fn a_read_that_finds_nothing_new_keeps_what_was_worked_out() {
+        let mut home = Home::new();
+        let api = home.folder("api");
+        let file = api.join("lib.rs");
+        home.wrote(&api, "aaaa-0001", "first", &file, "fn a() {}\n");
+        let roots = vec![Roots::home(home.dir.path())];
+        let read = || Index::build(&roots, &api, &Cache::default()).fingerprint();
+        let first = read();
+        assert_eq!(read(), first);
+        home.wrote(&api, "aaaa-0001", "add b", &file, "fn a() {}\nfn b() {}\n");
+        assert_ne!(read(), first);
     }
 
     // The hover on `line` once it says `want`, or the last one.

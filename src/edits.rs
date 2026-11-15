@@ -23,7 +23,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::fs::{self, File};
-use std::hash::{DefaultHasher, Hasher};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, BufRead, BufReader, Read as _, Seek, SeekFrom};
 use std::marker::PhantomData;
 use std::path::{Component, Path, PathBuf};
@@ -617,6 +617,36 @@ impl Index {
 
     pub fn edits(&self) -> &[Edit] {
         &self.edits
+    }
+
+    // A hash of what answers about the project's lines are made from: the
+    // sessions, their edits and the copies of files read whole, with where
+    // each is in its transcript. Two reads with the same one answer alike,
+    // so what an editor worked out from the first still holds (lsp.rs).
+    pub fn fingerprint(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        for s in &self.sessions {
+            (&s.session.id, &s.session.path).hash(&mut h);
+        }
+        for t in &self.transcripts {
+            (&t.path, t.session).hash(&mut h);
+        }
+        for e in &self.edits {
+            (e.session, e.at, &e.call, &e.rel, e.prompt, e.transcript).hash(&mut h);
+            (e.hunks.len(), e.spot.map(|s| (s.offset, s.len))).hash(&mut h);
+        }
+        for l in &self.looks {
+            (
+                l.at,
+                &l.call,
+                &l.rel,
+                l.transcript,
+                l.spot.offset,
+                l.spot.len,
+            )
+                .hash(&mut h);
+        }
+        h.finish()
     }
 
     // What you typed last before `edit`, in its session.

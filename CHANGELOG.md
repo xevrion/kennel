@@ -131,11 +131,11 @@ The first release. Everything below is new.
 - `kennel-desktop log [FOLDER]` lists what your Claude and Codex sessions did in a project,
   newest first like `git log`: each thing you asked, the files its answer changed and every
   command it ran, whole, the agents it started included. `--since 2d` and `--file F` narrow
-  it, and `--json` is for scripts.
-- `kennel-desktop lsp` is a language server for any editor that speaks the protocol: hover a
-  line to see which session wrote it and what you had asked, or "unknown" when kennel isn't
-  sure, and open that session in kennel from the code lens above it. desktop/README.md has
-  the setup for a few editors.
+  it, and `--json` is for scripts. Tried only on a Mac so far.
+- `kennel-desktop lsp` is a language server: hover a line to see which session wrote it and
+  what you had asked, or "unknown" when kennel isn't sure, and open that session in kennel
+  from the code lens above it. It is tested by scripted sessions over pipes on a Mac, not yet
+  in an editor; desktop/README.md has setups for a few editors to try.
 - "Who wrote this?" (`alt+shift+y`, a right click on a file path in a tab, or a file in the
   library): find a file in the project, and see its lines grouped by the session that wrote
   them, with when, how sure kennel is and what you had asked. Pick one and its session opens

@@ -74,8 +74,9 @@ did. Three things stand on that, with no hooks and nothing installed into your a
   session that wrote each line, when, and what you had asked it. Pick it and that exact session
   opens in a tab with "Why did you write src/app.rs:42?" typed in (from the command line, add
   `--open`). It works on code written before kennel was installed, and says unknown rather than
-  guess. `--json` is for editors, and `kennel-desktop lsp` puts the same answer in any editor
-  that speaks the Language Server Protocol, as a hover on the line.
+  guess. `--json` is for editors, and `kennel-desktop lsp` is a language server that gives the
+  same answer as a hover on the line; so far it is tested by scripted sessions over pipes on a
+  Mac, not yet in an editor.
   `kennel-desktop log` lists what every session did in a project, newest first, like
   `git log`.
 - **Brake the tab eating your limit** (the tab menu). Every claude and codex tab shows its share
