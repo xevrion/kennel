@@ -462,6 +462,9 @@ fn file_entries() -> Vec<Entry> {
 pub struct Menu {
     target: Target,
     position: Point<Pixels>,
+    // Which of the menu's corners sits at `position`: its top left at the
+    // pointer, or its top right under the button it hangs from.
+    anchor: Anchor,
     selected: Option<usize>,
     // "move to" or the brake opened (`sub_of`), and the line highlighted
     // in it.
@@ -494,6 +497,17 @@ impl Menu {
         Menu::at(Target::Tab(tab), position)
     }
 
+    // The tab's menu hanging from the button that opened it, as a native
+    // pull-down does: right edges meeting, its top a little below the
+    // button's bottom, whichever part of the button was clicked.
+    pub fn under(tab: u64, button: Bounds<Pixels>) -> Menu {
+        let position = point(button.right(), button.bottom() + px(S4));
+        Menu {
+            anchor: Anchor::TopRight,
+            ..Menu::at(Target::Tab(tab), position)
+        }
+    }
+
     pub fn folder(id: String, position: Point<Pixels>) -> Menu {
         Menu::at(Target::Folder(id), position)
     }
@@ -514,6 +528,7 @@ impl Menu {
         Menu {
             target,
             position,
+            anchor: Anchor::TopLeft,
             selected: None,
             sub_open: false,
             sub_of: Item::MoveMenu,
@@ -691,6 +706,7 @@ fn next_usable(entries: &[Entry], at: Option<usize>, step: isize) -> Option<usiz
 #[derive(Clone)]
 pub(super) struct MenuLook {
     position: Point<Pixels>,
+    anchor: Anchor,
     lines: Vec<Line>,
     // The submenu, beside the line that opened it.
     sub: Option<SubLook>,
@@ -1067,9 +1083,15 @@ impl Workspace {
             })
             .flatten();
         let sub_bounds = menu.sub_bounds.clone();
-        let room = window.viewport_size().width - menu.position.x;
+        // From the menu's left edge; one hanging by its right edge is at
+        // least MENU_WIDTH wide.
+        let left = match menu.anchor {
+            Anchor::TopRight => menu.position.x - px(MENU_WIDTH),
+            _ => menu.position.x,
+        };
+        let room = window.viewport_size().width - left;
         let sub_of = menu.sub_of;
-        let position = menu.position;
+        let (position, anchor) = (menu.position, menu.anchor);
         self.fx.popover.turn(true, calm);
         let sub = self.submenu_look(sub.map(|(at, lines)| (sub_of, at, lines)), calm);
         if self.fx.popover.moving() || self.fx.submenu.moving() {
@@ -1077,6 +1099,7 @@ impl Workspace {
         }
         let look = MenuLook {
             position,
+            anchor,
             lines: main,
             sub,
             flip: room < px(MENU_WIDTH + SUB_WIDTH + 16.),
@@ -1117,6 +1140,7 @@ impl Workspace {
             }))
             .child(deferred(
                 anchored()
+                    .anchor(look.anchor)
                     .position(point(
                         look.position.x,
                         look.position.y + px(presence.offset()),
@@ -1192,6 +1216,7 @@ impl Workspace {
             // Where it was last drawn, even if it closed before it had
             // dropped all the way into place.
             Leaving::Menu(look) => anchored()
+                .anchor(look.anchor)
                 .position(point(look.position.x, look.position.y + offset))
                 .snap_to_window_with_margin(px(8.))
                 .child(draw_menu(look, &t, None))

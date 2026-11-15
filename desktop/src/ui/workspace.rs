@@ -226,6 +226,9 @@ pub struct Workspace {
     // asking its handle fails while it draws. The sidebar's marks go quiet
     // while another app is in front.
     pub(super) front: bool,
+    // Where the pane header's more button was last drawn, so its menu hangs
+    // from it (tab_buttons).
+    pub(super) more_button: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     ticker: Option<Task<()>>,
     looking: Option<Task<()>>,
     spin: Option<Task<()>>,
@@ -343,6 +346,7 @@ impl Workspace {
             title: String::new(),
             window_size: window.bounds().size,
             front: true,
+            more_button: Default::default(),
             ticker: None,
             looking: None,
             spin: None,

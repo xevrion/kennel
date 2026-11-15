@@ -399,15 +399,20 @@ impl Workspace {
             .tooltip(tooltip("More", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                let at = e.position() + point(px(-200.), px(16.));
-                this.open_overlay(Overlay::Menu(Menu::new(id, at)), window, cx);
+                let menu = match this.more_button.get() {
+                    Some(button) => Menu::under(id, button),
+                    None => Menu::new(id, e.position() + point(px(-200.), px(16.))),
+                };
+                this.open_overlay(Overlay::Menu(menu), window, cx);
             }));
+        let drawn = self.more_button.clone();
         div()
             .flex()
             .flex_none()
             .gap(px(S4))
             .child(toggle.tooltip_show_delay(TOOLTIP_DELAY))
             .child(more)
+            .on_children_prepainted(move |children, _, _| drawn.set(children.get(1).copied()))
     }
 
     // The terminal draws its own scrollback marker and scrollbar. Over it,

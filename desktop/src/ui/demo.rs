@@ -183,6 +183,13 @@ impl Workspace {
                     self.open_overlay(Overlay::Menu(menu), window, cx);
                 }
             }
+            // more-menu opens the active tab's menu from the pane header's
+            // more button, hanging from it as a click there does.
+            "more-menu" => {
+                if let (Some(id), Some(button)) = (active, self.more_button.get()) {
+                    self.open_overlay(Overlay::Menu(Menu::under(id, button)), window, cx);
+                }
+            }
             "close" => {
                 if let Some(id) = active {
                     self.confirm(Confirm::Close(id), window, cx);

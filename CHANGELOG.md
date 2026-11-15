@@ -258,6 +258,8 @@ The first release. Everything below is new.
   row's second line is one size, so it lines up along one baseline, and how long a tab has
   waited on you is an amber pill. While another app is in front, the bar beside the open row
   and the edge of picked rows turn gray.
+- The pane header's more menu hangs from its button, right edges lined up and just below it,
+  wherever on the button you click. Menus from a right click still open at the pointer.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.
