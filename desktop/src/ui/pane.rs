@@ -526,7 +526,7 @@ fn tab_heading(
                 .child(word),
         ),
     };
-    let label = Shape::describe(tab);
+    let label = Shape::explain(tab);
     // A press on either is not a press on the header, which moves or
     // zooms the window when it is the title bar.
     let title = div()

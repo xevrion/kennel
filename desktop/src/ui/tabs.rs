@@ -6,6 +6,7 @@ use gpui_kit::*;
 use kennel::agents::Program;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
+use kennel::signs::Listen;
 use kennel::snapshots::Why;
 use kennel::state::TabSpec;
 use kennel::term::Activity;
@@ -58,7 +59,8 @@ impl Workspace {
         self.brake_let_go(woken);
         let colors = theme::tokens(cx).terminal.query;
         let font = self.font_size();
-        let spawned = TerminalView::spawn(&launch, self.kennel.grid, colors, font, cx);
+        let listen = Listen::of(&self.kennel.tabs[index].spec);
+        let spawned = TerminalView::spawn(&launch, listen, self.kennel.grid, colors, font, cx);
         let links = self.link_context(index, &launch.cwd);
         let tab = &mut self.kennel.tabs[index];
         let claude = tab.spec.provider == Provider::Claude && tab.spec.agent.is_none();
@@ -106,16 +108,21 @@ impl Workspace {
                 self.ask_when_started(id, cx);
             }
             TerminalEvent::HoldEnded => self.release_screen(id, cx),
-            TerminalEvent::Activity(activity) => {
+            TerminalEvent::Activity(activity, source) => {
                 // Working or asking you something, the program is past
                 // starting, and its own screen is the one to read.
                 if *activity != Activity::Idle {
                     self.release_screen(id, cx);
                 }
-                let before = self.kennel.by_id(id).map(|t| t.activity);
+                let after = (*activity, *source);
+                let mut before = None;
+                if let Some(tab) = self.kennel.by_id_mut(id) {
+                    before = Some((tab.activity, tab.source));
+                    tab.source = *source;
+                }
                 // The turn the brake's esc ends is told by the brake.
-                let follows = before.is_some_and(|b| self.prompt_follows(id, b, *activity))
-                    || self.braking(id);
+                let follows =
+                    before.is_some_and(|b| self.prompt_follows(id, b.0, after)) || self.braking(id);
                 if let Some(news) = self.kennel.set_activity(id, *activity)
                     && !follows
                 {
@@ -123,9 +130,9 @@ impl Workspace {
                     self.attend_news(id, news, cx);
                 }
                 if let Some(before) = before {
-                    self.prompts_heard(id, before, *activity);
-                    self.resume_heard(id, before, *activity, cx);
-                    self.copies_heard(id, before, *activity, cx);
+                    self.prompts_heard(id, before, after, cx);
+                    self.resume_heard(id, before.0, *activity, cx);
+                    self.copies_heard(id, before.0, after, cx);
                 }
                 self.watch_usage(cx);
             }

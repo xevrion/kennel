@@ -86,7 +86,10 @@ belong to Claude and Codex.
   "Usage limits" in the [full guide](desktop/README.md)), and the one usage entry Claude Code
   caches in `.claude.json`.
 - **What the CLIs report in the terminal**, the escape sequences that say whether an agent is
-  working or waiting on you.
+  working or waiting on you. For an agent or shell that sends none, kennel notes its bells,
+  the desktop notifications it asks the terminal for (it counts them and doesn't show or keep
+  their text) and when its output arrives, in memory only, to tell working, finished and
+  waiting on you.
 - **Your login shell's environment, on a Mac**, when kennel is opened from Finder or the Dock:
   it runs your shell once at start and keeps the variables it ends up with (your `PATH`, so
   `claude` and `codex` are found) in memory for the tabs, as a terminal would.

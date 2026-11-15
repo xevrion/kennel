@@ -32,6 +32,7 @@ src/                 core library the desktop app is built on
   snapshots/         undo: copies of project folders, the timeline's diffs, restores
   state.rs           tabs.json: load, save, folders, lock
   term.rs            alacritty_terminal wrapper and the OSC status reports
+  signs.rs           status for agents that don't report it: bells, notifications, output
   git.rs             branches and worktrees
   platform/          what differs between Linux, macOS and Windows, one file each
 desktop/             the desktop app (GPUI), where new features go

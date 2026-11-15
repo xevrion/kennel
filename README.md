@@ -216,9 +216,12 @@ kennel/desktop/packaging/install.sh
 
 **Know which agent needs you**
 - A claude or codex tab's dot shows what its agent is doing: working, waiting on you,
-  finished. Those two report it themselves, and kennel doesn't guess from screen output, so
-  the other presets' tabs show whether they are awake or asleep, and when their program
-  exits or can't start.
+  finished. Those two report it themselves. For another agent tab, kennel reads its bell,
+  the desktop notifications it asks for and whether its output keeps coming, never the
+  words on screen; hover the dot to see which ("from its bell"). A question such an agent
+  asks without ringing its bell shows as finished. That has been tried with a stand-in
+  agent, not yet with each agent preset. Every tab shows whether it is awake or asleep, and
+  when its program exits or can't start.
 - `alt+u` jumps to the tab that has waited on you longest. Press it again for the next one.
 - Rows say how long a tab has waited on you, and the inbox (`alt+i`) lists everything that
   finished, asked or failed while you were elsewhere.
@@ -264,7 +267,7 @@ Every key is in the app's key sheet (`alt+/`, `cmd+/` on a Mac, `f1` on Windows)
 ## What kennel doesn't do
 
 - **No hooks.** kennel never writes to `~/.claude` or `~/.codex`. Agent status comes from what
-  the CLIs already report, so your settings files stay yours.
+  the CLIs already send to the terminal, so your settings files stay yours.
 - **No login token.** kennel never reads or sends your Claude or Codex credentials. Usage limits
   come from Claude's status line and `codex app-server`, the same way the CLIs show them.
 - **No network of its own.** kennel's own code opens no network connections and sends no
@@ -283,9 +286,12 @@ the one you were on wakes.
 
 For status, kennel listens for a small terminal escape sequence an agent sends when it starts
 working, finishes, or waits on you, the way terminals learn the window title. Claude and Codex
-already send it, so no plugin or hook is installed anywhere. Memory per tab is read from
-`/proc` on Linux (PSS, so shared libraries count once), as the physical footprint on macOS and
-as the private working set on Windows.
+already send it, so no plugin or hook is installed anywhere. In an agent tab whose program
+sends none, a bell or a desktop notification it asks the terminal for (OSC 9, 777 or 99)
+means it waits on you until you answer, and output that starts soon after you asked something
+and keeps coming like a spinner's frames, not echoing what you typed, means it works until it
+stops for 5 seconds. Memory per tab is read from `/proc` on Linux (PSS, so shared libraries
+count once), as the physical footprint on macOS and as the private working set on Windows.
 
 The terminal is `alacritty_terminal`, drawn on the GPU by GPUI.
 

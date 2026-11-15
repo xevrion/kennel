@@ -12,6 +12,7 @@ use kennel::launch::{self, Launch, Roots};
 use kennel::paths::{folder_name, tilde};
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
+use kennel::signs::Source;
 use kennel::state::{self, State, TabSpec};
 use kennel::term::Activity;
 
@@ -116,6 +117,9 @@ pub struct Tab {
     pub title: Option<String>,
     pub status: Status,
     pub activity: Activity,
+    // Where its activity was read when the program doesn't report it (a
+    // bell, a notification, its output), for the status tooltip.
+    pub source: Option<Source>,
     pub unseen: bool,
     // When its activity last changed: how long it has been waiting on you,
     // or since it finished.
@@ -142,6 +146,7 @@ impl Tab {
             title: None,
             status: Status::Sleeping,
             activity: Activity::Idle,
+            source: None,
             unseen: false,
             changed: Instant::now(),
             quiet_since: Instant::now(),
@@ -210,6 +215,7 @@ impl Tab {
         self.status = Status::Sleeping;
         self.slept = None;
         self.activity = Activity::Idle;
+        self.source = None;
         self.discovery = None;
         self.title_due = None;
     }

@@ -507,8 +507,24 @@ Small things that make a new user's first day better.
       fake CLIs on PATH.
 - [ ] **Context nearly full** (S): A tab whose context is almost full gets a
       badge, so you can /compact on your terms.
-- [ ] **Status from bells and notification escapes** (M): opencode, gemini,
-      aider and your own scripts get a needs-you mark without any hook.
+- [ ] **Status from bells and notification escapes** (M): built
+      (`src/signs.rs`): agent tabs whose program reports nothing get waiting
+      from a bell or a notification, working from a spinner's frames, and
+      finished; shell tabs get waiting from a notification. Tested with unit
+      tests and a stand-in agent in a real pty. Left: try every agent preset
+      on a real screen and tune the 0.3 / 0.4 / 2 / 5 / 5 s times to what
+      each draws; check the tooltips, the composer's line and the toasts on
+      a screen; an animation that starts right as a turn ends, with no
+      pause, still reads as working until it stops; a question asked
+      without a bell (an allow or deny menu) reads as finished, so a
+      notification says finished while it waits on you (a queued message
+      is kept out of it: it becomes a draft); try a real claude started by
+      hand in a shell tab with its notifications sent as OSC 9, which
+      should leave the shell tab waiting on you and awake until you type;
+      answering OSC 99 `p=?` queries; nothing drives `TerminalView` or the
+      workspace in a test (the quiet timer, a click counting as an answer,
+      and `on_terminal` calling `Queue::heard` and `undo::turn_copy`; those
+      two decisions are tested on their own).
 - [ ] **Count on the app icon** (S): See '2 need you' on the dock or taskbar
       while the window is closed.
 - [ ] **No 'done' during a background build** (S): No false 'finished' while

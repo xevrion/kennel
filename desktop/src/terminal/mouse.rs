@@ -135,9 +135,11 @@ impl TerminalView {
         if self.reports_mouse(event.modifiers) {
             if let Some(code) = button_code(event.button) {
                 let mods = report_mods(event.modifiers);
-                self.pty
-                    .send(keys::mouse_report(code, mods, col, row, false));
+                self.write(keys::mouse_report(code, mods, col, row, false));
                 self.pressed = Some(code);
+                // A click into a program that takes the mouse may answer
+                // what it asked, as a key would.
+                self.answered(cx);
             }
             return;
         }
@@ -204,8 +206,7 @@ impl TerminalView {
         let (col, row, _) = geometry.cell(event.position);
         if self.last_motion.replace((col, row)) != Some((col, row)) {
             let mods = report_mods(event.modifiers);
-            self.pty
-                .send(keys::mouse_report(code, mods, col, row, false));
+            self.write(keys::mouse_report(code, mods, col, row, false));
         }
     }
 
@@ -232,8 +233,7 @@ impl TerminalView {
         };
         let (col, row, _) = geometry.cell(event.position);
         let mods = report_mods(event.modifiers);
-        self.pty
-            .send(keys::mouse_report(code, mods, col, row, true));
+        self.write(keys::mouse_report(code, mods, col, row, true));
     }
 
     pub(super) fn scroll_wheel(
@@ -254,15 +254,14 @@ impl TerminalView {
         let (up, n) = (lines > 0, lines.unsigned_abs() as usize);
         if modes.mouse != Mouse::Off {
             let (col, row, _) = geometry.cell(event.position);
-            self.pty
-                .send(keys::scroll(up, col, row, modes.sgr_mouse).repeat(n));
+            self.write(keys::scroll(up, col, row, modes.sgr_mouse).repeat(n));
         } else if modes.alt_screen && modes.alt_scroll {
             let arrow = KeyEvent::new(
                 if up { KeyCode::Up } else { KeyCode::Down },
                 KeyModifiers::NONE,
             );
             if let Some(bytes) = keys::encode(&arrow, modes.app_cursor) {
-                self.pty.send(bytes.repeat(n));
+                self.write(bytes.repeat(n));
             }
         } else {
             self.scroll(lines, cx);

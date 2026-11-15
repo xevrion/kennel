@@ -25,7 +25,8 @@ use async_channel::Receiver;
 use gpui_kit::*;
 use kennel::keys;
 use kennel::launch::Launch;
-use kennel::term::{Activity, ActivityScan, Colors, Link, Screen};
+use kennel::signs::{Listen, Reader, Source, Told};
+use kennel::term::{Activity, Colors, Link, Screen};
 
 use crate::open_file::Place;
 use crate::platform::{self, System};
@@ -98,7 +99,9 @@ pub enum TerminalEvent {
     // ended it: the waking tab's last screen gives way to the live one
     // (ui/screens.rs).
     HoldEnded,
-    Activity(Activity),
+    // What the program is doing now, and where that was read when the
+    // program didn't report it itself (kennel::signs).
+    Activity(Activity, Option<Source>),
     Exited { code: u32, last_lines: Vec<String> },
     // The element measured a new grid for this pane. The shell resizes the
     // other running tabs to match and starts new tabs at this size.
@@ -201,8 +204,11 @@ pub struct TerminalView {
     // A line to type once the program has printed something, so a shell
     // has read its rc files and a typeahead flush there can't eat it.
     typeahead: Option<Vec<u8>>,
-    activity: Activity,
-    scan: ActivityScan,
+    // The program's status reports, or the signs read when it makes none,
+    // and the look again a turn needs once its output may have stopped
+    // (see watch_quiet).
+    status: Reader,
+    quiet: Option<Task<()>>,
     // When the child last printed anything. An agent at work keeps drawing
     // its spinner, so output is a sign of life even without a status report.
     last_output: Instant,
@@ -268,8 +274,11 @@ impl Focusable for TerminalView {
 }
 
 impl TerminalView {
+    // `listen` says which signs its status is read from when the program
+    // doesn't report it (kennel::signs::Listen::of).
     pub fn spawn(
         launch: &Launch,
+        listen: Listen,
         size: GridSize,
         colors: Colors,
         font_size: Pixels,
@@ -278,7 +287,7 @@ impl TerminalView {
         let (pty, events) = Pty::spawn(launch, size)?;
         let quoting = Quoting::of(platform::SYSTEM, &launch.program);
         Ok(cx.new(|cx| {
-            let mut view = TerminalView::new(pty, events, size, colors, font_size, cx);
+            let mut view = TerminalView::new(pty, events, listen, size, colors, font_size, cx);
             view.quoting = quoting;
             view
         }))
@@ -287,6 +296,7 @@ impl TerminalView {
     fn new(
         pty: Pty,
         events: Receiver<PtyEvent>,
+        listen: Listen,
         size: GridSize,
         colors: Colors,
         font_size: Pixels,
@@ -314,8 +324,8 @@ impl TerminalView {
             started: false,
             hold: None,
             typeahead: None,
-            activity: Activity::Idle,
-            scan: ActivityScan::default(),
+            status: Reader::new(listen),
+            quiet: None,
             last_output: Instant::now(),
             news_below: false,
             palette: Palette::new(&theme::tokens(cx).terminal),
@@ -362,6 +372,7 @@ impl TerminalView {
     }
 
     pub fn write(&self, bytes: Vec<u8>) {
+        self.status.sent(Instant::now());
         self.pty.send(bytes);
     }
 
@@ -464,6 +475,8 @@ impl TerminalView {
         self.screen.resize(size.cols, size.rows);
         self.screen.set_cell_px(size.cell_width, size.cell_height);
         self.pty.resize(size);
+        // The program redraws for the new size.
+        self.status.sent(Instant::now());
         self.drag = None;
         self.find_after_resize();
         true
@@ -599,17 +612,16 @@ impl TerminalView {
         // The text under the pointer may have moved; the next move finds it.
         self.hover_link = None;
         self.stale_hover();
-        self.last_output = Instant::now();
-        if let Some(activity) = self.scan.feed(bytes)
-            && activity != self.activity
-        {
-            self.activity = activity;
-            cx.emit(TerminalEvent::Activity(activity));
-        }
+        let now = Instant::now();
+        self.last_output = now;
         let before = self.screen.scrolled();
         let reply = self.screen.feed(bytes, &self.colors);
         self.note_news(before);
         self.pty.send(reply);
+        let bells = self.screen.take_bells();
+        let told = self.status.output(bytes, bells, now);
+        self.heard(told, cx);
+        self.watch_quiet(cx);
         if !self.started {
             self.started = true;
             if let Some(line) = self.typeahead.take() {
@@ -669,6 +681,44 @@ impl TerminalView {
         }
     }
 
+    // The Reader tells each change once, of the activity or of where it
+    // was read.
+    fn heard(&mut self, told: Option<Told>, cx: &mut Context<TerminalView>) {
+        if let Some((activity, source)) = told {
+            cx.emit(TerminalEvent::Activity(activity, source));
+        }
+    }
+
+    // You typed or clicked in the program, or kennel typed your message: a
+    // bell's call is answered.
+    pub(super) fn answered(&mut self, cx: &mut Context<TerminalView>) {
+        let told = self.status.typed(Instant::now());
+        self.heard(told, cx);
+    }
+
+    // While the signs say the program works, one look when its output would
+    // have been quiet long enough to end the turn, and another after that
+    // if it went on. Nothing waits while it doesn't work.
+    fn watch_quiet(&mut self, cx: &mut Context<TerminalView>) {
+        let Some(at) = self.status.deadline() else {
+            self.quiet = None;
+            return;
+        };
+        if self.quiet.is_some() {
+            return;
+        }
+        self.quiet = Some(cx.spawn(async move |this, cx| {
+            let wait = at.saturating_duration_since(Instant::now());
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| {
+                this.quiet = None;
+                let told = this.status.check(Instant::now());
+                this.heard(told, cx);
+                this.watch_quiet(cx);
+            });
+        }));
+    }
+
     // Inside a synchronized update the screen holds its frame until the end
     // marker; if that never comes, this shows the frame at the deadline.
     fn schedule_flush(&mut self, cx: &mut Context<TerminalView>) {
@@ -715,7 +765,8 @@ impl TerminalView {
     fn input(&mut self, bytes: Vec<u8>, edits: bool, cx: &mut Context<TerminalView>) {
         self.end_hold(cx);
         self.screen.clear_selection();
-        self.pty.send(bytes);
+        self.write(bytes);
+        self.answered(cx);
         self.scroll_to_bottom(cx);
         cx.emit(TerminalEvent::Typed { edits });
     }
@@ -747,11 +798,12 @@ impl TerminalView {
     // as a new line inside the paste, not as sending it.
     pub fn send_message(&mut self, text: &str, cx: &mut Context<TerminalView>) {
         let bytes = crate::queue::paste(text, self.screen.modes().bracketed_paste);
-        self.pty.send(bytes);
+        self.write(bytes);
+        self.answered(cx);
         self.scroll_to_bottom(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SEND_AFTER).await;
-            let _ = this.update(cx, |this, _| this.pty.send(b"\r".to_vec()));
+            let _ = this.update(cx, |this, _| this.write(b"\r".to_vec()));
         })
         .detach();
     }
@@ -760,7 +812,7 @@ impl TerminalView {
     // reach the program as typed, but count as nobody's typing: no Typed
     // event follows.
     pub fn press(&mut self, bytes: &[u8]) {
-        self.pty.send(bytes.to_vec());
+        self.write(bytes.to_vec());
     }
 
     // The bottom of the screen as text, for what an agent said last.

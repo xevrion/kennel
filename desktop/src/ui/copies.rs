@@ -1,11 +1,13 @@
 // When kennel keeps a copy of an agent tab's folder, for undo (undo.rs):
 // as the tab starts or wakes, as its agent goes to work (the status the CLI
-// reports itself), and every few minutes while it keeps working. A copy
+// reports itself, or reads from its output, see undo::turn_copy), and every
+// few minutes while it keeps working. A copy
 // that fails says so once in a toast and never touches the tab.
 
 use std::time::Instant;
 
 use gpui_kit::*;
+use kennel::signs::Told;
 use kennel::snapshots::{self, Label, Store, Taken, Why};
 use kennel::term::Activity;
 
@@ -50,17 +52,18 @@ impl Workspace {
         self.keeper.keep(job);
     }
 
-    // A tab's status changed: going to work is worth a copy, and while any
-    // agent works the timer below asks for more.
+    // A tab's status changed (`now`, with where kennel read it): going to
+    // work is worth a copy, and while any agent works the timer below asks
+    // for more.
     pub(super) fn copies_heard(
         &mut self,
         id: u64,
         before: Activity,
-        now: Activity,
+        now: Told,
         cx: &mut Context<Workspace>,
     ) {
-        if now == Activity::Working && before != Activity::Working {
-            self.keep_copy(id, Why::Working);
+        if let Some(why) = undo::turn_copy(before, now) {
+            self.keep_copy(id, why);
         }
         self.sync_keeping(cx);
     }

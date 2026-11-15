@@ -4,6 +4,7 @@ use gpui_kit::component::input::{InputEvent, MoveToEnd, Textarea, TextareaState}
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::launch;
+use kennel::signs::{Source, Told};
 use kennel::term::Activity;
 use kennel::text::fit;
 
@@ -19,7 +20,7 @@ use crate::actions::{COMPOSER, CloseComposer, QueueMessage};
 use crate::app::Tab;
 use crate::keys;
 use crate::notify::News;
-use crate::queue::{Queue, When};
+use crate::queue::{Heard, Queue, When};
 use crate::{resume_at, usage};
 
 // The composer's widest, so a line of text stays easy to read.
@@ -201,21 +202,41 @@ impl Workspace {
         cx.notify();
     }
 
-    // A tab's agent went from `before` to `after`. The end of a turn makes
-    // its queued message due; it goes in after the screen read (send_due).
-    // Working again means it waits for the end of that turn instead.
-    pub(super) fn prompts_heard(&mut self, id: u64, before: Activity, after: Activity) {
-        if after == Activity::Working {
+    // A tab's agent went from `before` to `after`, each with where kennel
+    // read it (kennel::signs). The end of a turn it reported makes its
+    // queued message due; it goes in after the screen read (send_due).
+    // Working again means it waits for the end of that turn instead. A call
+    // answered, or frames that stopped, make it a draft again (Queue::heard).
+    pub(super) fn prompts_heard(
+        &mut self,
+        id: u64,
+        before: Told,
+        after: Told,
+        cx: &mut Context<Workspace>,
+    ) {
+        if after.0 == Activity::Working {
             self.prompts.due.remove(&id);
-        } else if self.prompts.queue.due(id, before, after) {
-            self.prompts.due.insert(id);
+        }
+        let label = self.kennel.by_id(id).map(|t| t.spec.label().to_string());
+        match self.prompts.queue.heard(id, before, after) {
+            Heard::Nothing => {}
+            Heard::Due => {
+                self.prompts.due.insert(id);
+            }
+            Heard::Answered => self.drafted_toast("You answered it", cx),
+            Heard::WentQuiet => {
+                let label = label.unwrap_or_else(|| "The agent".into());
+                self.drafted_toast(&format!("{label} went quiet"), cx);
+            }
         }
     }
 
     // Whether the turn that just ended hands a queued message in: the
     // "finished" notice is left out then, as the work goes on.
-    pub(super) fn prompt_follows(&self, id: u64, before: Activity, after: Activity) -> bool {
-        self.prompts.queue.due(id, before, after)
+    pub(super) fn prompt_follows(&self, id: u64, before: Activity, after: Told) -> bool {
+        self.prompts
+            .queue
+            .due(id, before, after.0, after.1.is_none())
     }
 
     // After a turn ended and kennel read the tab's screen for a usage limit
@@ -272,13 +293,18 @@ impl Workspace {
         if !self.prompts.queue.typed(id, activity, due) {
             return false;
         }
-        let text = "You typed, so the message is a draft again";
+        self.drafted_toast("You typed", cx);
+        true
+    }
+
+    // `why` the queued message went back to being a draft: "You typed".
+    fn drafted_toast(&mut self, why: &str, cx: &mut Context<Workspace>) {
+        let text = format!("{why}, so the message is a draft again");
         let text = match keys::first("queue-message") {
             Some(key) => format!("{text}. {key}"),
-            None => text.to_string(),
+            None => text,
         };
         self.toast(text, false, cx);
-        true
     }
 
     // The tab closed, slept or exited. A closed tab's messages go with it;
@@ -308,13 +334,24 @@ impl Workspace {
         let queued = self.prompts.queue.queued(id).is_some();
         let stall = self.resume.stalls.get(id);
         let when = When::of(tab.activity);
+        // Called by its bell or a notification: answering it makes the
+        // message a draft again, and so does a turn read from its output
+        // going quiet (Queue::heard).
+        let called = tab.source.is_some_and(Source::calls);
+        let read = tab.source == Some(Source::Output);
         let says = match (stall, when) {
             (Some(stall), _) => format!(
                 "{label} is at its limit. Sends at {}",
                 resume_at::clock_label(stall.resets_at, usage::now())
             ),
             (None, When::Now) => format!("{label} is free. enter sends now"),
+            (None, When::AfterTurn) if read => {
+                format!("Comes back as a draft when {label} goes quiet")
+            }
             (None, When::AfterTurn) => format!("Sends when {label} finishes"),
+            (None, When::AfterAnswer) if called => {
+                format!("{label} needs you. Answering it keeps this as a draft")
+            }
             (None, When::AfterAnswer) => format!("{label} needs you. Sends after"),
         };
         let action = match (stall, when) {

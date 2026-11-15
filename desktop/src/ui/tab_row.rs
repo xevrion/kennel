@@ -468,7 +468,7 @@ impl Workspace {
             // A bigger target than the 10 px glyph, without moving it.
             .p(px(S4))
             .m(px(-S4))
-            .tooltip(tooltip(Shape::describe(tab), None))
+            .tooltip(tooltip(Shape::explain(tab), None))
             .tooltip_show_delay(TOOLTIP_DELAY_STATUS)
             .child(marks::status_with(shape, halo, &t));
         // Drawn over the row, so the content stays where it is.

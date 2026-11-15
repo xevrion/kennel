@@ -284,6 +284,22 @@ The agents live in `agents.json` next to `tabs.json`, small enough to edit by ha
 
 A tab running an agent is saved with provider `shell` plus the agent's name, so an older kennel opens a shell in that folder instead of refusing the file. If you remove an agent, its tabs stay and say so when they next start.
 
+### Status without a report
+
+Claude and Codex tell the terminal when they work, finish and wait on you, and kennel shows exactly that. Many other agent CLIs don't, so for an agent tab kennel reads the signs any terminal program gives, and never the words on its screen:
+
+- **Waiting on you**: the agent rings the terminal bell, or asks the terminal for a desktop notification (OSC 9, OSC 777 `notify` or OSC 99). A bell less than 0.3 seconds after a key you pressed is the program complaining about that key and doesn't count; a notification always does. The tab waits until you type into it, or click in it when the program takes the mouse, whatever the program draws in the meantime.
+- **Working**: output that starts within 5 seconds of your last key and keeps coming for 2 seconds, each piece less than 0.4 seconds after the last, the way a spinner draws its frames. Output in the 0.3 seconds after anything kennel sent it (your keys, a paste, a click, the window resizing) is the program answering that, and doesn't count. A cursor the program blinks by redrawing it, a redraw, a short reply or an animation that starts on its own never add up to work.
+- **Finished**: the frames stop for 5 seconds. You get a notification while you're elsewhere and an inbox row, as for claude and codex. A question the agent asks without ringing its bell, like an allow or deny menu, stops its spinner too, so it shows as finished, not waiting on you.
+- That is why a queued message (`alt+a`) never goes in at such a finish: `enter` on a menu picks an answer. When the frames stop, the message becomes a draft again, there for you in the composer. A bell can be a question or the end of a turn, and kennel can't tell which either, so once you answer the tab the message is a draft again too. A queued message goes in by itself only after a turn the agent reported finishing.
+- A program whose frames are still coming when you type while it isn't working animates while it waits for you, so from then on it gets no status from its output, only from its bell and notifications. One whose animation starts right as its work ends, with no pause, reads as working until the animation stops.
+- A shell tab waits on you only when a command sends a notification, so a long one can call you (`make; printf '\e]9;built\a'`). Its bells don't count, since a shell rings for a completion with nothing to complete, and neither does its output: a server's log isn't an agent's turn. That holds for an agent you start by hand in a shell tab too: one set to send its notifications to the terminal (OSC 9) leaves the shell tab waiting on you until you type, which also keeps it from sleeping. That hasn't been tried with a real agent CLI yet.
+- The first status report from a program in an agent tab (claude's or codex's kind) ends all of this for that tab until it restarts: what the program says wins. A shell tab still hears notifications after one.
+
+Hover a tab's mark to see where kennel read it: "Waiting on you, from its bell", "Waiting on you, from its notification" or "Working, from its output". Undo's copy at the start of such a turn says "While (agent) worked", since kennel learns of the turn only seconds after it began, and it is kept like the copies taken while an agent works; the copy from when the tab started is kept a day. kennel answers no notification query (OSC 99 `p=?`), so an agent that asks first may ring the bell instead.
+
+So far this has been tried with a stand-in agent in a real terminal, not with each agent preset.
+
 ## Accounts per folder
 
 Right-click a folder and choose "Folder environment..." to give its tabs extra variables, one `KEY=VALUE` per line (a leading `~` is your home, nothing else is expanded). Tabs in the folder start with them; running tabs keep theirs until they start again. That is how a folder becomes a second account:
@@ -328,7 +344,7 @@ Each running tab shows how much memory its program and everything it started use
 A sleeping tab gives all of that back, and waking it resumes the same session. Settings can do it for you: "Put idle tabs to sleep after" never (the default), 15 minutes, 1 hour or 4 hours. `alt+shift+z` does it now for every idle tab and says how much it freed. Either way kennel only sleeps a tab when all of this holds, so nothing you are waiting on is lost:
 
 - it is not the tab you are on, and it has been idle that long (10 seconds for `alt+shift+z`): no status change, no output, and you haven't looked at it;
-- its agent is idle, not working or waiting on you (a shell has no status, so it counts as idle);
+- its agent is idle, not working or waiting on you (a shell counts as idle unless a notification left it waiting on you);
 - nothing in it is still at work: a shell running a build or `sleep 1000`, holding a job in the background (`bun run dev &`) or a stopped one (ctrl+z), or an agent running a command, in the background too, keeps running;
 - its processes could be read (if not, kennel doesn't guess), and a new codex tab has found its session id, so waking resumes that session and not your last one.
 

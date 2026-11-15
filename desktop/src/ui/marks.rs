@@ -7,6 +7,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::{self, Agent, Program};
 use kennel::provider::Provider;
+use kennel::signs::Source;
 use kennel::state::TabSpec;
 use kennel::term::Activity;
 
@@ -54,6 +55,12 @@ impl Shape {
         }
     }
 
+    // The status tooltip: what it is, and for an agent that doesn't report
+    // it, where kennel read it ("Waiting on you, from its bell").
+    pub fn explain(tab: &Tab) -> String {
+        explained(Shape::describe(tab), Shape::of(tab), tab.source)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Shape::Starting => "Starting",
@@ -67,6 +74,15 @@ impl Shape {
 
     pub fn spins(self) -> bool {
         matches!(self, Shape::Starting | Shape::Working)
+    }
+}
+
+// Only working and waiting are read from signs; a tab that went quiet is
+// running like any other.
+fn explained(label: &str, shape: Shape, source: Option<Source>) -> String {
+    match (shape, source) {
+        (Shape::Working | Shape::Waiting, Some(source)) => format!("{label}, {}", source.said()),
+        _ => label.to_string(),
     }
 }
 
@@ -215,4 +231,33 @@ fn agent(agent: Option<&Agent>, color: Hsla) -> AnyElement {
         }
     };
     icon(path.path(), ICON, color).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
+    // the built-in one.
+    use super::{Shape, explained};
+    use kennel::signs::Source;
+
+    #[test]
+    fn the_status_tooltip_says_where_a_status_not_reported_came_from() {
+        let say = |shape: Shape, source| explained(shape.label(), shape, source);
+        assert_eq!(
+            say(Shape::Waiting, Some(Source::Bell)),
+            "Waiting on you, from its bell"
+        );
+        assert_eq!(
+            say(Shape::Waiting, Some(Source::Notice)),
+            "Waiting on you, from its notification"
+        );
+        assert_eq!(
+            say(Shape::Working, Some(Source::Output)),
+            "Working, from its output"
+        );
+        // Reported by claude or codex, it says only what it is.
+        assert_eq!(say(Shape::Working, None), "Working");
+        assert_eq!(say(Shape::Running, Some(Source::Output)), "Running");
+        assert_eq!(say(Shape::Sleeping, Some(Source::Bell)), "Asleep");
+    }
 }

@@ -171,3 +171,118 @@ fn pty_size(size: GridSize) -> PtySize {
         pixel_height: size.rows.saturating_mul(size.cell_height),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::time::Instant;
+
+    use kennel::signs::{Listen, Reader, Source, Told};
+    use kennel::term::{Activity, Colors, Rgb, Screen};
+
+    use super::*;
+
+    const COLORS: Colors = Colors {
+        fg: Rgb { r: 0, g: 0, b: 0 },
+        bg: Rgb {
+            r: 255,
+            g: 255,
+            b: 255,
+        },
+    };
+
+    // A tab's terminal without the window, with the same Reader the
+    // terminal view keeps, fed the way it feeds it (terminal/mod.rs
+    // `write`, `input` and `output`).
+    struct Tab {
+        pty: Pty,
+        events: Receiver<PtyEvent>,
+        screen: Screen,
+        status: Reader,
+        text: String,
+        heard: Vec<Told>,
+    }
+
+    impl Tab {
+        fn typed(&mut self, line: &str) {
+            self.status.sent(Instant::now());
+            self.pty.send(format!("{line}\r").into_bytes());
+            self.heard.extend(self.status.typed(Instant::now()));
+        }
+
+        fn activities(&self) -> Vec<Activity> {
+            self.heard.iter().map(|told| told.0).collect()
+        }
+
+        // Reads until `until` holds or ten seconds pass.
+        fn read_until(&mut self, until: impl Fn(&Tab) -> bool) {
+            let started = Instant::now();
+            while !until(self) {
+                assert!(started.elapsed() < Duration::from_secs(10), "{}", self.text);
+                let Ok(PtyEvent::Output(bytes)) = self.events.try_recv() else {
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                let now = Instant::now();
+                self.screen.feed(&bytes, &COLORS);
+                let bells = self.screen.take_bells();
+                self.text.push_str(&String::from_utf8_lossy(&bytes));
+                self.heard.extend(self.status.output(&bytes, bells, now));
+            }
+        }
+    }
+
+    // A stand-in agent in a real terminal: it waits for a prompt, draws a
+    // spinner for three seconds, answers, waits again, and after the next
+    // prompt rings its bell to ask you something.
+    #[test]
+    fn a_stand_in_agent_reads_as_working_then_finished_then_waiting_on_you() {
+        let tmp = tempfile::tempdir().unwrap();
+        let script = tmp.path().join("agent");
+        fs::write(
+            &script,
+            r#"#!/bin/sh
+read -r prompt
+i=0
+while [ $i -lt 30 ]; do printf '\r%s' "$i"; sleep 0.1; i=$((i+1)); done
+printf '\r\nall done\n'
+read -r next
+sleep 1
+printf 'allow? \007'
+read -r answer
+"#,
+        )
+        .unwrap();
+        process::make_executable(&script);
+        let launch = Launch {
+            program: script.to_string_lossy().into_owned(),
+            args: Vec::new(),
+            cwd: tmp.path().to_path_buf(),
+            env: Vec::new(),
+        };
+        let (pty, events) = Pty::spawn(&launch, GridSize::default()).unwrap();
+        let mut tab = Tab {
+            pty,
+            events,
+            screen: Screen::new(80, 24),
+            status: Reader::new(Listen::All),
+            text: String::new(),
+            heard: Vec::new(),
+        };
+        tab.typed("fix the tests");
+        tab.read_until(|tab| tab.text.contains("all done"));
+        assert_eq!(tab.heard, [(Activity::Working, Some(Source::Output))]);
+        // Its frames have stopped: the turn ends once they have been quiet
+        // long enough, which the view looks at the deadline for.
+        let at = tab.status.deadline().unwrap();
+        assert!(at > Instant::now());
+        tab.heard.extend(tab.status.check(at));
+        assert_eq!(tab.activities(), [Activity::Working, Activity::Idle]);
+        tab.typed("and the docs");
+        tab.read_until(|tab| tab.heard.len() == 3);
+        assert_eq!(tab.heard[2], (Activity::Blocked, Some(Source::Bell)));
+        assert!(tab.text.contains("allow?"));
+        tab.typed("y");
+        assert_eq!(tab.heard[3..], [(Activity::Idle, None)]);
+    }
+}

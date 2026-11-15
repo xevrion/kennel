@@ -21,9 +21,19 @@ The first release. Everything below is new.
   session titles too), and once a day at start an offer to pick up yesterday's sessions
   that no tab has.
 - A status dot on claude and codex tabs (working, waiting on you, finished), read from what
-  those two CLIs report themselves; the other presets' tabs show awake, asleep, exited or
-  couldn't start. `alt+u` jumps to the tab that has waited longest, and the inbox (`alt+i`)
-  lists what finished or asked while you were elsewhere.
+  those two CLIs report themselves; every tab also shows awake, asleep, exited or couldn't
+  start. `alt+u` jumps to the tab that has waited longest, and the inbox (`alt+i`) lists
+  what finished or asked while you were elsewhere.
+- Status for the other agent tabs, whose programs don't report it: the tab waits on you when
+  the program rings its bell or asks for a desktop notification (OSC 9, 777 or 99), until
+  you type or click in it. It works when output starts soon after you asked something and
+  keeps coming like a spinner's frames, and is finished once that stops for 5 seconds. A
+  question asked without a bell stops the frames too, so it shows as finished. A message
+  queued for such a tab (`alt+a`) never goes in by itself: it becomes a draft again when the
+  frames stop or when you answer a bell. A shell tab waits on you only when a command sends a
+  notification (`make; printf '\e]9;built\a'`). Hover the mark to see where kennel read it
+  ("from its bell"). A program that reports its status itself, as claude and codex do, keeps
+  only its own reports. Tried with a stand-in agent, not yet with each agent preset.
 - The quick switcher (`ctrl+shift+k`) lists your awake tabs first, wherever they are in the
   sidebar (waiting on you, then working), and opens on the tab you were on before, so
   `ctrl+shift+k` then `enter` flips between two tabs.

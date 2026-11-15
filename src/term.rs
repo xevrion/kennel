@@ -99,6 +99,10 @@ pub struct Screen {
     rows: u16,
     cell_px: (u16, u16),
     hold: Option<Hold>,
+    // Bells rung since `take_bells` last looked (kennel::signs). Counted
+    // here, as alacritty parses them, so the BEL that ends an OSC string,
+    // like a window title, is never taken for one.
+    bells: usize,
 }
 
 // A program that redraws everything (claude does at times) clears the
@@ -133,7 +137,12 @@ impl Screen {
             rows,
             cell_px: DEFAULT_CELL_PX,
             hold: None,
+            bells: 0,
         }
+    }
+
+    pub fn take_bells(&mut self) -> usize {
+        std::mem::take(&mut self.bells)
     }
 
     pub fn feed(&mut self, bytes: &[u8], colors: &Colors) -> Vec<u8> {
@@ -165,6 +174,7 @@ impl Screen {
                     };
                     reply.extend_from_slice(format(size).as_bytes());
                 }
+                Event::Bell => self.bells += 1,
                 _ => {}
             }
         }
@@ -607,26 +617,69 @@ pub enum Activity {
 // agent, and sends "state=clear:id=X" when that one is gone. Only reports
 // that have their terminator are read; the rest waits in ActivityScan's carry.
 fn reports(bytes: &[u8]) -> Vec<(String, String)> {
+    bodies(bytes, b"\x1b]7501;")
+        .into_iter()
+        .map(|body| {
+            let field = |key: &str| {
+                body.split(':')
+                    .find_map(|f| f.strip_prefix(key))
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            (field("state="), field("id="))
+        })
+        .collect()
+}
+
+// What follows `start` up to its terminator, BEL or ST, in each OSC sequence
+// that has one.
+fn bodies(bytes: &[u8], start: &[u8]) -> Vec<String> {
     let mut found = Vec::new();
     let mut rest = bytes;
-    while let Some(i) = find(rest, b"\x1b]7501;") {
-        rest = &rest[i + 7..];
+    while let Some(i) = find(rest, start) {
+        rest = &rest[i + start.len()..];
         let bel = rest.iter().position(|&b| b == 0x07);
         let st = find(rest, b"\x1b\\");
         let Some(end) = bel.into_iter().chain(st).min() else {
             break;
         };
-        let body = String::from_utf8_lossy(&rest[..end]);
-        let field = |key: &str| {
-            body.split(':')
-                .find_map(|f| f.strip_prefix(key))
-                .unwrap_or_default()
-                .to_string()
-        };
-        found.push((field("state="), field("id=")));
+        found.push(String::from_utf8_lossy(&rest[..end]).into_owned());
         rest = &rest[end..];
     }
     found
+}
+
+// How many desktop notifications a program asks the terminal for in
+// `bytes`, the ways terminals take them: OSC 9 with the message (not the
+// numbered OSC 9 commands, like 9;4 for a progress bar), OSC 777 notify,
+// and OSC 99, counting only a notification's last piece and not its
+// queries ("p=?"), closes or other parts. kennel shows none of them; they
+// say the program wants you (kennel::signs).
+fn notices(bytes: &[u8]) -> usize {
+    let nine = bodies(bytes, b"\x1b]9;")
+        .into_iter()
+        .filter(|body| !numbered(body))
+        .count();
+    let urxvt = bodies(bytes, b"\x1b]777;")
+        .into_iter()
+        .filter(|body| body == "notify" || body.starts_with("notify;"))
+        .count();
+    let kitty = bodies(bytes, b"\x1b]99;")
+        .into_iter()
+        .filter(|body| {
+            let meta = body.split(';').next().unwrap_or_default();
+            let field = |key: &str| meta.split(':').find_map(|f| f.strip_prefix(key));
+            let shown = matches!(field("p="), None | Some("title" | "body"));
+            shown && field("d=") != Some("0")
+        })
+        .count();
+    nine + urxvt + kitty
+}
+
+// "4;3" or "1;500": a command of the numbered OSC 9 family, not a message.
+fn numbered(body: &str) -> bool {
+    let head = body.split(';').next().unwrap_or_default();
+    !head.is_empty() && head.bytes().all(|b| b.is_ascii_digit())
 }
 
 // A link on screen and the cells it covers: (row, first col, last col) for
@@ -720,9 +773,10 @@ fn ends_url(c: char) -> bool {
     c.is_whitespace() || c.is_control() || "<>\"'`│".contains(c)
 }
 
-// The longest unfinished sequence carried over; anything longer is not one
-// of claude's short status reports.
-const CARRY_MAX: usize = 256;
+// The longest unfinished sequence carried over: a status report is short,
+// a notification's title and body may run to a few lines. Anything longer
+// is neither.
+const CARRY_MAX: usize = 1024;
 
 // What a program in a tab says it is doing, read from its output as it
 // arrives. The pty hands output over in whatever pieces it likes, so the
@@ -733,6 +787,8 @@ pub struct ActivityScan {
     carry: Vec<u8>,
     // Each id's last state; "" is the program's own.
     states: BTreeMap<String, Activity>,
+    // Notifications asked for since `take_notices` last looked.
+    notices: usize,
 }
 
 impl ActivityScan {
@@ -740,7 +796,11 @@ impl ActivityScan {
     pub fn feed(&mut self, bytes: &[u8]) -> Option<Activity> {
         let mut data = std::mem::take(&mut self.carry);
         data.extend_from_slice(bytes);
+        if !data.contains(&0x1b) {
+            return None;
+        }
         let found = reports(&data);
+        self.notices += notices(&data);
         self.carry = unfinished(&data).to_vec();
         for (state, id) in &found {
             let activity = match state.as_str() {
@@ -760,6 +820,10 @@ impl ActivityScan {
             self.states.insert(id.clone(), activity);
         }
         (!found.is_empty()).then(|| self.overall())
+    }
+
+    pub fn take_notices(&mut self) -> usize {
+        std::mem::take(&mut self.notices)
     }
 
     // Waiting on you beats working, which beats idle: a finished turn with a
@@ -1005,6 +1069,76 @@ mod tests {
             ("https://kennel.dev", &[(0, 0, 3)][..])
         );
         assert_eq!(s.link_at(6, 0), None);
+    }
+
+    fn notices_in(chunks: &[&[u8]]) -> usize {
+        let mut scan = ActivityScan::default();
+        chunks
+            .iter()
+            .map(|chunk| {
+                scan.feed(chunk);
+                scan.take_notices()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn notifications_are_counted_in_each_way_terminals_take_them() {
+        assert_eq!(notices_in(&[b"\x1b]9;Build done\x07"]), 1);
+        assert_eq!(notices_in(&[b"\x1b]777;notify;opencode;Done\x1b\\"]), 1);
+        assert_eq!(notices_in(&[b"\x1b]99;;Needs approval\x1b\\"]), 1);
+        assert_eq!(notices_in(&[b"\x1b]99;i=1:p=body;Run the tests?\x07"]), 1);
+        // Two at once, a title around them, and a report beside them.
+        assert_eq!(
+            notices_in(&[
+                b"\x1b]0;t\x07\x1b]9;a\x07x\x1b]777;notify;b;c\x07\x1b]7501;state=idle\x07"
+            ]),
+            2
+        );
+    }
+
+    #[test]
+    fn what_only_looks_like_a_notification_is_not_one() {
+        // A progress bar, and other numbered OSC 9 commands.
+        assert_eq!(
+            notices_in(&[b"\x1b]9;4;3;\x07\x1b]9;4;0\x1b\\\x1b]9;1;500\x07"]),
+            0
+        );
+        // OSC 777 for something else, OSC 99 asking what kennel supports,
+        // closing one, and the first piece of one that goes on (d=0).
+        assert_eq!(notices_in(&[b"\x1b]777;preexec\x07"]), 0);
+        assert_eq!(notices_in(&[b"\x1b]99;i=a:p=?;\x1b\\"]), 0);
+        assert_eq!(notices_in(&[b"\x1b]99;i=a:p=close;\x1b\\"]), 0);
+        assert_eq!(notices_in(&[b"\x1b]99;i=a:d=0;Title\x1b\\"]), 0);
+        assert_eq!(
+            notices_in(&[b"\x1b]99;i=a:d=0;Title\x1b\\\x1b]99;i=a:p=body;Body\x1b\\"]),
+            1
+        );
+        // A title, a hyperlink and plain text.
+        assert_eq!(
+            notices_in(&[b"\x1b]0;9;x\x07\x1b]8;;https://a/9;\x07plain 9;"]),
+            0
+        );
+    }
+
+    #[test]
+    fn a_notification_cut_between_reads_is_counted_once() {
+        assert_eq!(notices_in(&[b"x\x1b]9;Build", b" done", b"\x07y"]), 1);
+        assert_eq!(notices_in(&[b"\x1b", b"]777;notify;a;b\x1b", b"\\"]), 1);
+        let long = format!("\x1b]9;{}", "word ".repeat(150));
+        assert_eq!(notices_in(&[long.as_bytes(), b"\x07"]), 1);
+    }
+
+    #[test]
+    fn a_bell_is_counted_but_the_bel_ending_a_title_is_not() {
+        let mut s = Screen::new(20, 2);
+        s.feed(b"\x1b]0;title\x07\x1b]9;note\x07text", &COLORS);
+        assert_eq!(s.take_bells(), 0);
+        s.feed(b"done\x07", &COLORS);
+        s.feed(b"\x07\x1b]2;cut", &COLORS);
+        assert_eq!(s.take_bells(), 2);
+        s.feed(b" in two\x07", &COLORS);
+        assert_eq!(s.take_bells(), 0);
     }
 
     #[test]

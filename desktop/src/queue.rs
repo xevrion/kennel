@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use kennel::keys;
+use kennel::signs::{Source, Told};
 use kennel::term::Activity;
 
 // "Send when the agent is free": one message per tab, written while its
@@ -10,11 +11,15 @@ use kennel::term::Activity;
 // "continue". Nothing here is saved; a queued message lives as long as
 // kennel runs.
 //
-// It only ever goes in when the agent's own report says its turn is over
+// It only ever goes in when the agent reports that its turn is over
 // (working, then idle), so it can never land on a permission question: a
-// tab waiting on you is blocked, not idle. Typing into the tab yourself
-// while the agent works takes the message back as a draft, since what you
-// typed and what kennel would type would end up in one prompt.
+// tab waiting on you is blocked, not idle. A finish read from an agent's
+// frames stopping (kennel::signs) is no such report, since an agent that
+// asks without ringing its bell stops its spinner just the same, and enter
+// there would pick an answer; the message goes back to being a draft then.
+// Typing into the tab yourself while the agent works takes the message back
+// as a draft, since what you typed and what kennel would type would end up
+// in one prompt; so does answering a bell, which may have ended the turn.
 #[derive(Default)]
 pub struct Queue {
     queued: HashMap<u64, String>,
@@ -32,6 +37,20 @@ pub enum When {
     AfterTurn,
     // The agent waits on you; it goes in once you answer and it finishes.
     AfterAnswer,
+}
+
+// What a change in an agent's status did to its queued message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heard {
+    Nothing,
+    // Its turn ended by its own report: the message goes in.
+    Due,
+    // You answered its bell or notification, which may have been the end
+    // of its turn and what you typed your next prompt: a draft again.
+    Answered,
+    // Its frames stopped, which may be the end of its turn or a question
+    // asked without a bell: a draft again.
+    WentQuiet,
 }
 
 impl When {
@@ -83,9 +102,33 @@ impl Queue {
     }
 
     // Whether the tab's queued message comes due as its agent goes from
-    // `before` to `after`: only at the end of a turn.
-    pub fn due(&self, tab: u64, before: Activity, after: Activity) -> bool {
-        before == Activity::Working && after == Activity::Idle && self.queued.contains_key(&tab)
+    // `before` to `after`: only at the end of a turn the agent `reported`
+    // itself.
+    pub fn due(&self, tab: u64, before: Activity, after: Activity, reported: bool) -> bool {
+        reported
+            && before == Activity::Working
+            && after == Activity::Idle
+            && self.queued.contains_key(&tab)
+    }
+
+    // The tab's agent went from `before` to `after`, each with where kennel
+    // read it, None when the program reported it itself (kennel::signs).
+    // Returns what that does to the queued message.
+    pub fn heard(&mut self, tab: u64, before: Told, after: Told) -> Heard {
+        let answered = before.0 == Activity::Blocked
+            && before.1.is_some_and(Source::calls)
+            && after.0 == Activity::Idle;
+        let went_quiet =
+            before.0 == Activity::Working && after == (Activity::Idle, Some(Source::Output));
+        if self.due(tab, before.0, after.0, after.1.is_none()) {
+            Heard::Due
+        } else if answered && self.take_back(tab) {
+            Heard::Answered
+        } else if went_quiet && self.take_back(tab) {
+            Heard::WentQuiet
+        } else {
+            Heard::Nothing
+        }
     }
 
     // The queued message, taken off to be typed in.
@@ -102,6 +145,10 @@ impl Queue {
         if activity != Activity::Working && !due {
             return false;
         }
+        self.take_back(tab)
+    }
+
+    fn take_back(&mut self, tab: u64) -> bool {
         let Some(text) = self.queued.remove(&tab) else {
             return false;
         };
@@ -149,12 +196,14 @@ mod tests {
         let mut q = Queue::default();
         assert!(q.set(1, "  run the tests  "));
         assert_eq!(q.queued(1), Some("run the tests"));
-        assert!(!q.due(1, Idle, Working));
-        assert!(!q.due(1, Working, Blocked));
-        assert!(!q.due(1, Blocked, Working));
-        assert!(q.due(1, Working, Idle));
+        assert!(!q.due(1, Idle, Working, true));
+        assert!(!q.due(1, Working, Blocked, true));
+        assert!(!q.due(1, Blocked, Working, true));
+        assert!(q.due(1, Working, Idle, true));
+        assert_eq!(q.heard(1, (Working, None), (Idle, None)), Heard::Due);
         assert_eq!(q.take(1).as_deref(), Some("run the tests"));
-        assert!(!q.due(1, Working, Idle));
+        assert!(!q.due(1, Working, Idle, true));
+        assert_eq!(q.heard(1, (Working, None), (Idle, None)), Heard::Nothing);
         assert_eq!(q.take(1), None);
     }
 
@@ -164,8 +213,37 @@ mod tests {
         q.set(1, "next");
         // Saying no to a permission question ends the turn straight from
         // blocked. You are at the tab then, so it waits for the next turn.
-        assert!(!q.due(1, Blocked, Idle));
+        assert!(!q.due(1, Blocked, Idle, true));
+        assert_eq!(q.heard(1, (Blocked, None), (Idle, None)), Heard::Nothing);
         assert_eq!(q.queued(1), Some("next"));
+    }
+
+    // An agent that shows a numbered allow or deny menu without ringing its
+    // bell stops its spinner, and that reads as finished. Enter there would
+    // pick the highlighted answer, so the message is never typed in.
+    #[test]
+    fn never_at_a_finish_read_from_the_frames_stopping() {
+        let mut q = Queue::default();
+        q.set(1, "next");
+        assert!(!q.due(1, Working, Idle, false));
+        assert_eq!(
+            q.heard(
+                1,
+                (Working, Some(Source::Output)),
+                (Idle, Some(Source::Output))
+            ),
+            Heard::WentQuiet
+        );
+        assert_eq!(q.queued(1), None);
+        assert_eq!(q.draft(1), Some("next"));
+        // A finish the program reports after kennel read it working is its
+        // own word, so that one goes in.
+        q.set(2, "then this");
+        assert_eq!(
+            q.heard(2, (Working, Some(Source::Output)), (Idle, None)),
+            Heard::Due
+        );
+        assert_eq!(q.queued(2), Some("then this"));
     }
 
     #[test]
@@ -179,12 +257,38 @@ mod tests {
         assert_eq!(q.queued(1), None);
         assert_eq!(q.draft(1), Some("next"));
         assert_eq!(q.text(1), "next");
-        assert!(!q.due(1, Working, Idle));
+        assert!(!q.due(1, Working, Idle, true));
         assert!(!q.typed(1, Working, false));
         // Typed just as the turn ended, before it went in.
         q.set(2, "then this");
         assert!(q.typed(2, Idle, true));
         assert_eq!(q.draft(2), Some("then this"));
+    }
+
+    #[test]
+    fn answering_a_bell_takes_it_back_so_it_is_never_stuck() {
+        let mut q = Queue::default();
+        let rang = (Blocked, Some(Source::Bell));
+        assert_eq!(q.heard(1, rang, (Idle, None)), Heard::Nothing);
+        q.set(1, "next");
+        // Ringing while it works isn't an answer.
+        assert_eq!(
+            q.heard(1, (Working, Some(Source::Output)), rang),
+            Heard::Nothing
+        );
+        assert_eq!(q.heard(1, rang, (Idle, None)), Heard::Answered);
+        assert_eq!(q.queued(1), None);
+        assert_eq!(q.draft(1), Some("next"));
+        assert_eq!(q.heard(1, rang, (Idle, None)), Heard::Nothing);
+        // A notification calls you the same way.
+        q.set(2, "next");
+        let notified = (Blocked, Some(Source::Notice));
+        assert_eq!(q.heard(2, notified, (Idle, None)), Heard::Answered);
+        // A question the program reported itself is answered with the
+        // message still queued for the end of the turn.
+        q.set(3, "next");
+        assert_eq!(q.heard(3, (Blocked, None), (Idle, None)), Heard::Nothing);
+        assert_eq!(q.queued(3), Some("next"));
     }
 
     #[test]

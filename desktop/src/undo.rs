@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kennel::signs::Told;
 use kennel::snapshots::{self, Error, Label, Options, Snapshot, Store, Taken, Why};
+use kennel::term::Activity;
 
 use crate::app::Tab;
 use crate::platform;
@@ -114,6 +116,19 @@ pub fn covers(tab: &Tab, home: &Path) -> bool {
     !tab.spec.is_shell() && tab.spec.cwd.is_dir() && snapshots::covers(&tab.spec.cwd, home)
 }
 
+// The copy a tab's status going from `before` to `now` asks for: one as
+// its agent goes to work. Read from its output (kennel::signs), a turn is
+// known only seconds after it began, so that copy is the folder while it
+// worked, not before.
+pub fn turn_copy(before: Activity, now: Told) -> Option<Why> {
+    match now {
+        (Activity::Working, _) if before == Activity::Working => None,
+        (Activity::Working, None) => Some(Why::Working),
+        (Activity::Working, Some(_)) => Some(Why::StillWorking),
+        _ => None,
+    }
+}
+
 pub fn label(tab: &Tab, why: Why) -> Label {
     Label {
         why,
@@ -172,6 +187,22 @@ mod tests {
             bytes: 0,
             skipped: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_turn_read_from_output_is_copied_as_while_it_worked() {
+        use kennel::signs::Source;
+        use kennel::term::Activity::*;
+        assert_eq!(turn_copy(Idle, (Working, None)), Some(Why::Working));
+        assert_eq!(turn_copy(Blocked, (Working, None)), Some(Why::Working));
+        assert_eq!(
+            turn_copy(Idle, (Working, Some(Source::Output))),
+            Some(Why::StillWorking)
+        );
+        // Only going to work asks for one.
+        assert_eq!(turn_copy(Working, (Working, Some(Source::Output))), None);
+        assert_eq!(turn_copy(Working, (Idle, Some(Source::Output))), None);
+        assert_eq!(turn_copy(Idle, (Blocked, Some(Source::Bell))), None);
     }
 
     #[test]
