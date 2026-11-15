@@ -299,11 +299,11 @@ impl Workspace {
             Below::NoSessions => Some(self.render_no_sessions(&t)),
             Below::Nothing => None,
         };
-        // Every session on disk once the check for agents is in, so it
-        // comes with the recent ones, including an agent's not on PATH.
-        let on_disk = self.welcome.agents.and(self.sessions.as_deref());
-        let (claude, codex) = counts(on_disk.unwrap_or_default().iter().map(|s| s.provider));
-        let found_line = found_line(claude, codex);
+        let providers = self
+            .sessions
+            .as_deref()
+            .map(|s| s.iter().map(|s| s.provider));
+        let found_line = found(self.welcome.agents.is_some(), providers);
         // A list the welcome's first frame already has arrives with its
         // chunk; one the scan brings later fades in by itself.
         let arrived = recent.is_some() || found_line.is_some();
@@ -753,6 +753,14 @@ fn counts(providers: impl Iterator<Item = Provider>) -> (usize, usize) {
     })
 }
 
+// The found line, from every session on disk once the check for agents is
+// in, so it comes with the recent ones, and counting an agent's not on
+// PATH.
+fn found(checked: bool, providers: Option<impl Iterator<Item = Provider>>) -> Option<String> {
+    let (claude, codex) = counts(providers.filter(|_| checked)?);
+    found_line(claude, codex)
+}
+
 // The found line fades in with the recent sessions, and keeps its room
 // unseen while there is nothing to say.
 fn found_opacity(found: bool, recent: f32) -> f32 {
@@ -876,7 +884,7 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Below, below, counts, found_line, found_opacity};
+    use super::{Below, below, counts, found, found_line, found_opacity};
     use kennel::provider::Provider;
 
     #[test]
@@ -907,6 +915,18 @@ mod tests {
         assert_eq!(below(false, None, true), Below::Nothing);
         assert_eq!(below(false, Some(0), false), Below::Nothing);
         assert_eq!(below(false, Some(3), true), Below::Nothing);
+    }
+
+    #[test]
+    fn the_found_line_waits_for_the_agent_check() {
+        let on_disk = || Some([Provider::Claude, Provider::Codex, Provider::Claude].into_iter());
+        assert_eq!(found(false, on_disk()), None);
+        assert_eq!(
+            found(true, on_disk()).as_deref(),
+            Some("kennel found 2 Claude and 1 Codex sessions on this computer")
+        );
+        // The scan not in yet says nothing either.
+        assert_eq!(found(true, None::<std::iter::Empty<Provider>>), None);
     }
 
     #[test]

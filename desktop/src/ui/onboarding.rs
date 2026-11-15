@@ -22,6 +22,7 @@ use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::provider::Provider;
+use kennel::state::TabSpec;
 use kennel::text::fit;
 
 use super::controls::{
@@ -175,9 +176,11 @@ impl Lesson {
         self.key_id().map(keys::key)
     }
 
-    // The ones that work on the tab you're on, and so do nothing without one.
+    // The ones that work on the tab you're on, and so do nothing without
+    // one. Who wrote a line opens without a tab and takes a pasted path or a
+    // dropped file instead.
     fn needs_tab(self) -> bool {
-        matches!(self, Lesson::Undo | Lesson::WhoWrote)
+        matches!(self, Lesson::Undo)
     }
 
     fn about(self) -> String {
@@ -434,20 +437,74 @@ fn copy_tip(new: bool, undo: bool, folder: &Path, active: Option<(TabId, &Path)>
     })
 }
 
-// The tabs whose share of the 5-hour window reached BRAKE_SHARE since the
-// frame before, with no brake of their own, and that share.
-fn crossed(before: &Frame, after: &Frame) -> Vec<(TabId, f64)> {
+// The tabs whose share of the 5-hour window is at BRAKE_SHARE or past it,
+// with no brake of their own, and that share. A tab new this frame waits
+// for the next. They are offered every frame they stay past it, so a tip
+// waiting its turn when the share got there does not cost the brake tip.
+fn past_share(before: &Frame, after: &Frame) -> Vec<(TabId, f64)> {
     after
         .order
         .iter()
+        .filter(|id| before.tabs.contains_key(id))
         .filter_map(|id| {
             let now = after.tabs.get(id).filter(|now| !now.braked)?;
             let five = now.five.filter(|five| *five >= BRAKE_SHARE)?;
-            let was = before.tabs.get(id)?.five;
-            was.is_none_or(|was| was < BRAKE_SHARE)
-                .then_some((*id, five))
+            Some((*id, five))
         })
         .collect()
+}
+
+// What ticking a lesson off did: nothing, when the list is not showing or
+// has it already; quietly, when it is in the part not showing; or in a row
+// on screen, which pops.
+#[derive(Debug, PartialEq)]
+enum Ticked {
+    No,
+    Quietly,
+    Visibly,
+}
+
+fn tick_off(o: &mut Onboarding, shown: Chapter, lesson: Lesson) -> Ticked {
+    if o.list != ListState::Showing || o.is_done(lesson.id()) {
+        return Ticked::No;
+    }
+    o.done.push(lesson.id().to_string());
+    if shown.lessons().contains(&lesson) {
+        Ticked::Visibly
+    } else {
+        Ticked::Quietly
+    }
+}
+
+// Whether what a tip says no longer holds in this frame, given whether
+// there are folders yet and whether a sleeping tab woke.
+fn tip_ended(tip: &Tip, frame: &Frame, folders: bool, woke: bool) -> bool {
+    let tab = tip
+        .tab
+        .and_then(|id| frame.tabs.get(&id).map(|seen| (id, seen)));
+    let on = |id| frame.active == Some(id);
+    match tip.kind {
+        TipKind::Waiting => tab.is_none_or(|(id, t)| on(id) || t.shape != Shape::Waiting),
+        TipKind::Finished => tab.is_none_or(|(id, t)| on(id) || !t.unseen),
+        TipKind::Asleep => woke,
+        TipKind::Folders => folders,
+        // "in this folder" only holds while you are on its tab, and the
+        // copy tip's key opens the timeline of the tab you're on.
+        TipKind::Sessions | TipKind::Copy => tab.is_none_or(|(id, _)| !on(id)),
+        TipKind::Brake => tab.is_none(),
+        // These end when what they explain is used (found_out).
+        TipKind::Switcher | TipKind::Sleep => false,
+    }
+}
+
+// Whether a tip offered goes ahead of the one waiting its turn. A tab
+// waiting on you or finished is told about only as it happens, so its tip
+// goes ahead of one that is not. The sleep and brake tips are offered again
+// each frame they still hold; the others come again the next time what
+// they explain happens.
+fn takes_place(pending: Option<&Tip>, new: &Tip) -> bool {
+    let about_now = |kind| matches!(kind, TipKind::Waiting | TipKind::Finished);
+    pending.is_none_or(|p| about_now(new.kind) && !about_now(p.kind))
 }
 
 // Enough agent tabs running at once that sleeping some is worth knowing.
@@ -558,6 +615,20 @@ struct Seen {
     agent_running: bool,
 }
 
+impl Seen {
+    // A brake on the tab counts as braked, and only an agent, never a
+    // plain shell, as an agent running.
+    fn new(spec: &TabSpec, shape: Shape, unseen: bool, running: bool, five: Option<f64>) -> Seen {
+        Seen {
+            shape,
+            unseen,
+            braked: spec.brake.is_some(),
+            five,
+            agent_running: running && !spec.is_shell(),
+        }
+    }
+}
+
 // The tabs given a brake since the frame before, from the tab menu or
 // wherever else.
 fn braked(before: &Frame, after: &Frame) -> Vec<TabId> {
@@ -613,7 +684,7 @@ fn changes(before: &Frame, after: &Frame) -> Changes {
         }
         c.woke |= was.shape == Shape::Sleeping && now.shape != Shape::Sleeping;
     }
-    for (id, share) in crossed(before, after) {
+    for (id, share) in past_share(before, after) {
         later.push(Tip {
             count: share.round() as usize,
             ..about(TipKind::Brake, id)
@@ -830,8 +901,11 @@ impl Workspace {
     // between parts leave them.
     fn rows_height(&self) -> f32 {
         let g = &self.onboarding;
-        let rows = self.shown_chapter().lessons().len() as f32 * ROW;
-        rows * (1. - g.fold.value) * g.swap.value.clamp(0., 1.)
+        open_rows(
+            self.shown_chapter().lessons().len(),
+            g.fold.value,
+            g.swap.value,
+        )
     }
 
     fn shown_chapter(&self) -> Chapter {
@@ -958,20 +1032,18 @@ impl Workspace {
     // showing is ticked without a pop, and shows ticked when its part comes.
     fn learn(&mut self, lesson: Lesson, under_overlay: bool) {
         let shown = self.shown_chapter();
-        let o = &mut self.prefs.onboarding;
-        if o.list != ListState::Showing || o.is_done(lesson.id()) {
-            return;
-        }
-        o.done.push(lesson.id().to_string());
-        self.save_prefs();
-        if !shown.lessons().contains(&lesson) {
-            return;
-        }
-        self.onboarding.echoes.remove(&lesson);
-        if under_overlay {
-            self.onboarding.held.push(lesson);
-        } else {
-            self.pop(lesson);
+        match tick_off(&mut self.prefs.onboarding, shown, lesson) {
+            Ticked::No => {}
+            Ticked::Quietly => self.save_prefs(),
+            Ticked::Visibly => {
+                self.save_prefs();
+                self.onboarding.echoes.remove(&lesson);
+                if under_overlay {
+                    self.onboarding.held.push(lesson);
+                } else {
+                    self.pop(lesson);
+                }
+            }
         }
     }
 
@@ -1006,13 +1078,8 @@ impl Workspace {
                 .tabs
                 .iter()
                 .map(|t| {
-                    let seen = Seen {
-                        shape: Shape::of(t),
-                        unseen: t.unseen,
-                        braked: t.spec.brake.is_some(),
-                        five: self.shown_shares(t.id, now).and_then(|s| s.five),
-                        agent_running: t.running() && !t.spec.is_shell(),
-                    };
+                    let five = self.shown_shares(t.id, now).and_then(|s| s.five);
+                    let seen = Seen::new(&t.spec, Shape::of(t), t.unseen, t.running(), five);
                     (t.id, seen)
                 })
                 .collect(),
@@ -1031,7 +1098,6 @@ impl Workspace {
             Some(before) => self.compare(&before, &frame, now),
             None => false,
         };
-        self.onboarding.last_frame = Some(frame);
         if self.overlay.is_none() {
             for lesson in std::mem::take(&mut self.onboarding.held) {
                 self.pop(lesson);
@@ -1040,7 +1106,8 @@ impl Workspace {
         self.sync_list(now, calm);
         let open = self.overlay.is_none() && self.sidebar_mode(window) != SidebarMode::Hidden;
         let active = self.window_active(cx);
-        self.sync_tip(now, open, active, woke, calm);
+        self.sync_tip(&frame, now, open, active, woke);
+        self.onboarding.last_frame = Some(frame);
         self.wake_for(now, cx);
         if self.onboarding.moving() {
             window.request_animation_frame();
@@ -1153,36 +1220,22 @@ impl Workspace {
     }
 
     // A tip that has something to say. The first one waiting keeps its
-    // place; each shows once ever.
+    // place, unless the new one is about a tab waiting on you or finished
+    // (takes_place); each shows once ever.
     fn offer(&mut self, tip: Tip) {
         let o = &self.prefs.onboarding;
         let g = &self.onboarding;
         let showing = g.tip.as_ref().is_some_and(|s| s.presence.shown());
-        if !o.tips || o.has_seen(tip.kind.id()) || g.pending.is_some() || showing {
+        if !o.tips || o.has_seen(tip.kind.id()) || showing || !takes_place(g.pending.as_ref(), &tip)
+        {
             return;
         }
         self.onboarding.pending = Some(tip);
     }
 
-    // Whether what a tip says is no longer true.
-    fn tip_over(&self, tip: &Tip, woke: bool) -> bool {
-        let tab = tip.tab.and_then(|id| self.kennel.by_id(id));
-        let active = self.kennel.tab().map(|t| t.id);
-        !self.prefs.onboarding.tips
-            || match tip.kind {
-                TipKind::Waiting => {
-                    tab.is_none_or(|t| Some(t.id) == active || Shape::of(t) != Shape::Waiting)
-                }
-                TipKind::Finished => tab.is_none_or(|t| Some(t.id) == active || !t.unseen),
-                TipKind::Asleep => woke,
-                TipKind::Folders => !self.kennel.folders.is_empty(),
-                // "in this folder" only holds while you are on its tab, and
-                // the copy tip's key opens the timeline of the tab you're on.
-                TipKind::Sessions | TipKind::Copy => tab.is_none_or(|t| Some(t.id) != active),
-                TipKind::Brake => tab.is_none(),
-                // These end when what they explain is used (found_out).
-                TipKind::Switcher | TipKind::Sleep => false,
-            }
+    // Whether what a tip says is no longer true, as this frame sees it.
+    fn tip_over(&self, tip: &Tip, frame: &Frame, woke: bool) -> bool {
+        !self.prefs.onboarding.tips || tip_ended(tip, frame, !self.kennel.folders.is_empty(), woke)
     }
 
     fn end_tip(&mut self, kind: TipKind) {
@@ -1289,13 +1342,14 @@ impl Workspace {
 
     // The tip on screen leaves when its reason ends or its time is up; one
     // waiting shows once nothing is in its way.
-    fn sync_tip(&mut self, now: Instant, open: bool, active: bool, woke: bool, calm: bool) {
+    fn sync_tip(&mut self, frame: &Frame, now: Instant, open: bool, active: bool, woke: bool) {
+        let calm = self.onboarding.calm;
         let over = self
             .onboarding
             .tip
             .as_ref()
             .filter(|s| s.presence.shown())
-            .map(|s| self.tip_over(&s.tip, woke));
+            .map(|s| self.tip_over(&s.tip, frame, woke));
         if let Some(shown) = &mut self.onboarding.tip
             && shown.presence.shown()
         {
@@ -1320,7 +1374,7 @@ impl Workspace {
             .onboarding
             .pending
             .as_ref()
-            .is_some_and(|tip| self.tip_over(tip, woke));
+            .is_some_and(|tip| self.tip_over(tip, frame, woke));
         if dropped {
             self.onboarding.pending = None;
         }
@@ -1414,9 +1468,8 @@ impl Workspace {
         cx.notify();
     }
 
-    // A click on a row does what its key does. Undo and who wrote a line
-    // work on the tab you're on, so with none open the click says so
-    // instead of doing nothing.
+    // A click on a row does what its key does. Undo works on the tab you're
+    // on, so with none open the click says so instead of doing nothing.
     fn clicked_lesson(&mut self, lesson: Lesson, window: &mut Window, cx: &mut Context<Workspace>) {
         if lesson.needs_tab() && self.kennel.tab().is_none() {
             self.toast(
@@ -1940,6 +1993,12 @@ impl Workspace {
 
 // The tab list's height and the height it has to show it in, as last laid
 // out.
+// How tall this many rows stand, folded by fold (1 is shut) and opened by
+// swap, the change between parts (0 is shut).
+fn open_rows(rows: usize, fold: f32, swap: f32) -> f32 {
+    rows as f32 * ROW * (1. - fold) * swap.clamp(0., 1.)
+}
+
 fn tab_list_room(scroll: &ScrollHandle) -> Option<(f32, f32)> {
     let content = scroll.bounds_for_item(0)?.size.height;
     Some((design(content), design(scroll.bounds().size.height)))
@@ -1964,11 +2023,14 @@ mod tests {
 
     use super::{
         ALL_SET_HOLD, Chapter, ECHO, Frame, Guide, Lesson, Opened, ROW, ROW_BEHIND, Seen, Shape,
-        Spring, TICK, TICK_DAMPING, TIP_NAME, Taught, Tip, TipKind, braked, changes, copy_tip,
-        crossed, crowded, row_fade, squeeze,
+        Spring, TICK, TICK_DAMPING, TIP_NAME, Taught, Ticked, Tip, TipKind, braked, changes,
+        copy_tip, crowded, open_rows, past_share, row_fade, squeeze, takes_place, tick_off,
+        tip_ended,
     };
     use crate::platform::System;
     use crate::prefs::{ListState, Onboarding, TIPS};
+    use kennel::provider::Provider;
+    use kennel::state::TabSpec;
 
     const FRAME: f32 = 1. / 60.;
 
@@ -2110,18 +2172,20 @@ mod tests {
     #[test]
     fn the_brake_tip_comes_once_a_share_reaches_twenty() {
         let at = |five: Option<f64>| frame(vec![(1, seen(five, false, true))]);
-        assert!(crossed(&at(None), &at(Some(12.))).is_empty());
-        assert_eq!(crossed(&at(Some(19.5)), &at(Some(20.))), [(1, 20.)]);
+        assert!(past_share(&at(None), &at(Some(12.))).is_empty());
+        assert!(past_share(&at(Some(12.)), &at(Some(19.5))).is_empty());
+        assert_eq!(past_share(&at(Some(19.5)), &at(Some(20.))), [(1, 20.)]);
         // The first report already past it counts too.
-        assert_eq!(crossed(&at(None), &at(Some(34.))), [(1, 34.)]);
-        // Once over, it does not come again each frame.
-        assert!(crossed(&at(Some(21.)), &at(Some(22.))).is_empty());
+        assert_eq!(past_share(&at(None), &at(Some(34.))), [(1, 34.)]);
+        // It stays offered while the share stays past it, so a tip waiting
+        // its turn when the share got there does not cost it.
+        assert_eq!(past_share(&at(Some(21.)), &at(Some(22.))), [(1, 22.)]);
         // A tab with a brake of its own needs no tip.
         let braked = frame(vec![(1, seen(Some(25.), true, true))]);
-        assert!(crossed(&at(Some(10.)), &braked).is_empty());
+        assert!(past_share(&at(Some(10.)), &braked).is_empty());
         // Nor does a tab new this frame.
         let new = frame(vec![(2, seen(Some(25.), false, true))]);
-        assert!(crossed(&at(Some(10.)), &new).is_empty());
+        assert!(past_share(&at(Some(10.)), &new).is_empty());
     }
 
     #[test]
@@ -2338,10 +2402,123 @@ mod tests {
         assert_eq!(taught(Opened::Other), Taught::default());
     }
 
+    fn spec(provider: Provider, agent: Option<&str>, brake: Option<u8>) -> TabSpec {
+        TabSpec {
+            name: None,
+            cwd: "/home/me/api".into(),
+            provider,
+            session: None,
+            folder: None,
+            above: None,
+            agent: agent.map(str::to_string),
+            note: None,
+            pinned: false,
+            screen: None,
+            brake,
+        }
+    }
+
     #[test]
-    fn only_undo_and_who_wrote_need_a_tab() {
+    fn a_tab_is_seen_braked_by_its_brake_and_running_only_as_an_agent() {
+        let seen = |spec: &TabSpec, running| Seen::new(spec, Shape::Working, false, running, None);
+        let claude = spec(Provider::Claude, None, None);
+        assert!(!seen(&claude, true).braked);
+        assert!(seen(&spec(Provider::Claude, None, Some(30)), true).braked);
+        assert!(seen(&claude, true).agent_running);
+        assert!(!seen(&claude, false).agent_running);
+        // A plain shell never counts toward the sleep tip; a custom agent,
+        // which runs as a shell tab, does.
+        assert!(!seen(&spec(Provider::Shell, None, None), true).agent_running);
+        assert!(seen(&spec(Provider::Shell, Some("aider"), None), true).agent_running);
+    }
+
+    #[test]
+    fn a_lesson_from_the_part_not_showing_ticks_without_a_pop() {
+        let mut o = Onboarding::fresh();
+        assert_eq!(
+            tick_off(&mut o, Chapter::Basics, Lesson::Undo),
+            Ticked::Quietly
+        );
+        assert!(o.is_done(Lesson::Undo.id()));
+        assert_eq!(tick_off(&mut o, Chapter::Basics, Lesson::Undo), Ticked::No);
+        assert_eq!(
+            tick_off(&mut o, Chapter::Basics, Lesson::NewTab),
+            Ticked::Visibly
+        );
+        let mut hidden = Onboarding {
+            list: ListState::Hidden,
+            ..Onboarding::fresh()
+        };
+        assert_eq!(
+            tick_off(&mut hidden, Chapter::Basics, Lesson::NewTab),
+            Ticked::No
+        );
+        assert!(hidden.done.is_empty());
+    }
+
+    #[test]
+    fn the_rows_follow_the_fold_and_the_change_between_parts() {
+        assert_eq!(open_rows(5, 0., 1.), 5. * ROW);
+        assert_eq!(open_rows(5, 1., 1.), 0.);
+        assert_eq!(open_rows(4, 0., 0.5), 2. * ROW);
+        assert_eq!(open_rows(3, 0., 0.), 0.);
+        // A spring past its end does not open the rows past their height.
+        assert_eq!(open_rows(3, 0., 1.2), 3. * ROW);
+    }
+
+    #[test]
+    fn a_tip_ends_once_what_it_says_stops_holding() {
+        let about = |kind, id| Tip {
+            tab: Some(id),
+            ..Tip::new(kind)
+        };
+        let two = frame(vec![
+            (1, seen(Some(25.), false, true)),
+            (2, shaped(Shape::Waiting, true)),
+        ]);
+        let one = frame(vec![(1, seen(Some(25.), false, true))]);
+        // The brake tip lasts as long as its tab.
+        assert!(!tip_ended(&about(TipKind::Brake, 2), &two, false, false));
+        assert!(tip_ended(&about(TipKind::Brake, 2), &one, false, false));
+        // A waiting tip ends once you are on the tab or it stops waiting.
+        assert!(!tip_ended(&about(TipKind::Waiting, 2), &two, false, false));
+        assert!(tip_ended(&about(TipKind::Waiting, 1), &two, false, false));
+        let on_two = Frame {
+            active: Some(2),
+            ..frame(vec![(2, shaped(Shape::Waiting, true))])
+        };
+        assert!(tip_ended(
+            &about(TipKind::Waiting, 2),
+            &on_two,
+            false,
+            false
+        ));
+        // "in this folder" holds only while you are on its tab.
+        assert!(!tip_ended(&about(TipKind::Sessions, 1), &one, false, false));
+        assert!(tip_ended(&about(TipKind::Copy, 2), &two, false, false));
+        assert!(tip_ended(&Tip::new(TipKind::Folders), &one, true, false));
+        assert!(!tip_ended(&Tip::new(TipKind::Folders), &one, false, false));
+        assert!(tip_ended(&Tip::new(TipKind::Asleep), &one, false, true));
+        assert!(!tip_ended(&Tip::new(TipKind::Sleep), &one, false, true));
+    }
+
+    #[test]
+    fn a_tab_waiting_on_you_goes_ahead_of_a_tip_waiting_its_turn() {
+        let sleep = Tip::new(TipKind::Sleep);
+        let waiting = Tip::new(TipKind::Waiting);
+        let finished = Tip::new(TipKind::Finished);
+        assert!(takes_place(None, &sleep));
+        assert!(!takes_place(Some(&sleep), &Tip::new(TipKind::Brake)));
+        assert!(takes_place(Some(&sleep), &waiting));
+        assert!(takes_place(Some(&Tip::new(TipKind::Brake)), &finished));
+        // Among those told as they happen, the first keeps its place.
+        assert!(!takes_place(Some(&waiting), &finished));
+    }
+
+    #[test]
+    fn only_undo_needs_a_tab() {
         let need: Vec<Lesson> = Lesson::ALL.into_iter().filter(|l| l.needs_tab()).collect();
-        assert_eq!(need, [Lesson::Undo, Lesson::WhoWrote]);
+        assert_eq!(need, [Lesson::Undo]);
     }
 
     fn shaped(shape: Shape, agent_running: bool) -> Seen {
