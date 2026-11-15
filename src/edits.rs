@@ -720,11 +720,12 @@ impl Index {
         };
         let history = self.history(&rel);
         let mut out: Vec<usize> = Vec::new();
-        for e in self
+        for (_, e) in self
             .edits
             .iter()
+            .enumerate()
             .rev()
-            .filter(|e| of_file(&history, e) && !e.carried)
+            .filter(|(n, e)| of_file(&history, *n, e) && !e.carried)
         {
             if !out.contains(&e.session) {
                 out.push(e.session);
@@ -743,7 +744,7 @@ impl Index {
         (0..self.edits.len())
             .filter(|&i| {
                 let e = &self.edits[i];
-                e.session == session && of_file(&history, e) && !e.carried
+                e.session == session && of_file(&history, i, e) && !e.carried
             })
             .collect()
     }
@@ -836,13 +837,14 @@ impl Index {
             .edits
             .iter()
             .enumerate()
-            .filter(|(_, e)| of_file(&history, e))
+            .filter(|(i, e)| of_file(&history, *i, e))
             .map(|(i, e)| (i, e.clone()))
             .collect();
+        // A read at the time of a move was before it.
         let looks: Vec<&Look> = self
             .looks
             .iter()
-            .filter(|l| at_path(&history, &l.rel, l.at))
+            .filter(|l| at_path(&history, &l.rel, (l.at, 0)))
             .collect();
         let mut views = Vec::new();
         let mut wanted: Vec<usize> = edits
@@ -897,18 +899,18 @@ impl Index {
     }
 
     // `rel` first, and the paths it had before patches moved it there, each
-    // with when it moved on from there. A path it was at twice is here
-    // twice, once for each move away.
-    fn history(&self, rel: &Path) -> Vec<(PathBuf, Option<i64>)> {
+    // with when it moved on from there: the move's time and its place
+    // here. A path it was at twice is here twice, once for each move away.
+    fn history(&self, rel: &Path) -> Vec<(PathBuf, Option<Moved>)> {
         const MOVES: usize = 16;
         let mut out = vec![(rel.to_path_buf(), None)];
         let mut i = 0;
         while i < out.len() && out.len() < MOVES {
             let (to, until) = out[i].clone();
-            for e in &self.edits {
+            for (n, e) in self.edits.iter().enumerate() {
                 let moved_here = e.moved_to.as_deref() == Some(to.as_path());
-                let step = (e.rel.clone(), Some(e.at));
-                if moved_here && until.is_none_or(|u| e.at <= u) && !out.contains(&step) {
+                let step = (e.rel.clone(), Some((e.at, n)));
+                if moved_here && until.is_none_or(|u| (e.at, n) <= u) && !out.contains(&step) {
                     out.push(step);
                 }
             }
@@ -948,23 +950,29 @@ impl Index {
     }
 }
 
-// Whether what happened at `path` at `at` happened to the file whose
+// When a file moved on from a path: the move's time, and its place in
+// `Index::edits`, which keeps a patch's files in the patch's order.
+type Moved = (i64, usize);
+
+// Whether what happened at `path` at `when` happened to the file whose
 // history this is (`Index::history`): at its path now, or at a path it had
-// before, up to the move that took it on from there.
-fn at_path(history: &[(PathBuf, Option<i64>)], path: &Path, at: i64) -> bool {
+// before, up to the move that took it on from there. `when` is a time and
+// a place in `Index::edits`, so that a file the moving patch adds at the
+// old path after it (a stub left behind) is not the moved one.
+fn at_path(history: &[(PathBuf, Option<Moved>)], path: &Path, when: Moved) -> bool {
     path == history[0].0
         || history
             .iter()
-            .any(|(p, until)| p == path && until.is_some_and(|u| at <= u))
+            .any(|(p, until)| p == path && until.is_some_and(|u| when <= u))
 }
 
-// Whether `e` is part of that history. The deletion a move makes is only
-// when the file left it: one that moved it along (to b.txt and back, say)
-// would wipe out what it held.
-fn of_file(history: &[(PathBuf, Option<i64>)], e: &Edit) -> bool {
+// Whether `e`, at `n` in `Index::edits`, is part of that history. The
+// deletion a move makes is only when the file left it: one that moved it
+// along (to b.txt and back, say) would wipe out what it held.
+fn of_file(history: &[(PathBuf, Option<Moved>)], n: usize, e: &Edit) -> bool {
     match &e.moved_to {
         Some(to) => e.rel == history[0].0 && !history.iter().any(|(p, _)| p == to),
-        None => at_path(history, &e.rel, e.at),
+        None => at_path(history, &e.rel, (e.at, n)),
     }
 }
 
@@ -3976,6 +3984,33 @@ mod tests {
                 row("to b again", E),
             ]
         );
+    }
+
+    #[test]
+    fn a_stub_left_where_a_file_moved_from_is_not_the_moved_file() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let (a, b) = (app.join("a.py"), app.join("b.py"));
+        let r = f.codex("019a-0004");
+        let add = "*** Begin Patch\n*** Add File: a.py\n+one\n+two\n*** End Patch";
+        let moved = "*** Begin Patch\n*** Update File: a.py\n*** Move to: b.py\n@@\n one\n-two\n+TWO\n*** Add File: a.py\n+from b import *\n*** End Patch";
+        let lines = [
+            codex_meta(&mut f, "019a-0004", &app),
+            codex_user(&mut f, "write it"),
+            codex_function(&mut f, "c1", "apply_patch", json!({"input": add})),
+            codex_output(&mut f, "c1", WORKED),
+            codex_user(&mut f, "move it"),
+            codex_function(&mut f, "c2", "apply_patch", json!({"input": moved})),
+            codex_output(&mut f, "c2", WORKED),
+        ];
+        append(&r, &lines);
+        fs::write(&a, "from b import *\n").unwrap();
+        fs::write(&b, "one\nTWO\n").unwrap();
+        let cache = Cache::default();
+        let index = f.build(&b, &cache);
+        assert_eq!(authors(&index, &b), [row("write it", E), row("move it", E)]);
+        let index = f.build(&a, &cache);
+        assert_eq!(authors(&index, &a), [row("move it", E)]);
     }
 
     #[test]
