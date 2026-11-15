@@ -1083,7 +1083,7 @@ impl Workspace {
             self.library_more(selected, cx);
             return;
         };
-        let had = self.kennel.with_session(&session.id).is_some();
+        let had = self.kennel.tab_for(&session).is_some();
         // Looked at again here, not taken from the shelf: the folder may be
         // back by now.
         if !had && !session.cwd.is_dir() {

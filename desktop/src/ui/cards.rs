@@ -604,7 +604,7 @@ impl Workspace {
             return;
         };
         self.welcome.selected = None;
-        if self.kennel.with_session(&session.id).is_none() && session.is_live() {
+        if self.kennel.tab_for(&session).is_none() && session.is_live() {
             self.confirm(Confirm::OpenLive(session), window, cx);
             return;
         }

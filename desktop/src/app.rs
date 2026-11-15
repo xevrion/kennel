@@ -458,6 +458,27 @@ impl Kennel {
             .position(|t| t.spec.session.as_deref() == Some(id))
     }
 
+    // The tab a session opens in instead of a second copy: the one with its
+    // id, or for claude the one that followed it through /clear to the
+    // session it continued in, which opening it would resume too.
+    pub fn tab_for(&self, session: &Session) -> Option<usize> {
+        let roots = Roots {
+            claude: session.config.clone(),
+            ..self.roots(None)
+        };
+        self.tab_following(session.provider, &session.id, &roots)
+    }
+
+    fn tab_following(&self, provider: Provider, id: &str, roots: &Roots) -> Option<usize> {
+        self.with_session(id).or_else(|| {
+            if provider != Provider::Claude {
+                return None;
+            }
+            let latest = launch::claude_latest(roots, id);
+            (latest != id).then(|| self.with_session(&latest))?
+        })
+    }
+
     pub fn state_dir(&self) -> &Path {
         &self.state_dir
     }
@@ -1049,7 +1070,12 @@ impl Kennel {
             return None;
         }
         let Closed { mut tab, title, .. } = self.closed.remove(at);
-        if let Some(index) = tab.session.as_deref().and_then(|id| self.with_session(id)) {
+        let roots = self.roots(tab.folder.as_deref()).at(&tab.cwd);
+        let open = tab
+            .session
+            .as_deref()
+            .and_then(|id| self.tab_following(tab.provider, id, &roots));
+        if let Some(index) = open {
             return Some(Reopened::Shown(index));
         }
         if tab
@@ -2192,6 +2218,39 @@ mod tests {
         };
         assert_eq!(k.tabs[index].spec.folder, None);
         assert_eq!(k.tabs.len(), 3);
+    }
+
+    #[test]
+    fn a_claude_session_from_before_a_clear_opens_in_the_tab_that_went_on_from_it() {
+        let home = tempfile::tempdir().unwrap();
+        let (old, new) = (
+            "aaaaaaaa-0000-4000-8000-000000000001",
+            "bbbbbbbb-0000-4000-8000-000000000002",
+        );
+        let dir = home.path().join(".claude/projects/-p");
+        fs::create_dir_all(&dir).unwrap();
+        let cleared = format!(
+            "{{\"type\":\"user\"}}\n{{\"type\":\"continued-in\",\"continuedInSessionId\":\"{new}\"}}\n"
+        );
+        fs::write(dir.join(format!("{old}.jsonl")), cleared).unwrap();
+        let mut k = kennel(&["a", "b"]);
+        k.home = home.path().into();
+        k.tabs[1].spec.provider = Provider::Claude;
+        k.tabs[1].spec.session = Some(new.into());
+        let mut asked = session(
+            Provider::Claude,
+            &home.path().join(".claude").to_string_lossy(),
+        );
+        asked.id = old.into();
+        assert_eq!(k.tab_for(&asked), Some(1));
+        // A codex id is only ever its own.
+        asked.provider = Provider::Codex;
+        assert_eq!(k.tab_for(&asked), None);
+        // Reopening a closed tab that had the old id shows the same tab.
+        let mut gone = spec("before the clear");
+        (gone.provider, gone.session) = (Provider::Claude, Some(old.into()));
+        closed::remember(&mut k.closed, Closed::new(gone, None));
+        assert_eq!(k.reopen(0), Some(Reopened::Shown(1)));
     }
 
     #[test]

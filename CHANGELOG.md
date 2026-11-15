@@ -195,3 +195,6 @@ The first release. Everything below is new.
   time codex starts working, not only for its first 30 seconds.
 - A new codex tab takes a session as its own only when nothing else could have started it, so
   two codex tabs in one folder, or a codex in a terminal there, no longer swap or share one.
+- Opening a Claude session from before a `/clear`, from `alt+g`, the library, `why --open` or the
+  recently closed tabs, goes to the tab that went on from it, instead of starting a second
+  claude on the same conversation.
