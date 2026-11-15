@@ -23,7 +23,8 @@ use super::sidebar::{
 };
 use super::style::px;
 use super::style::{
-    H_ICON_BUTTON, H_TAB_ROW, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt,
+    H_ICON_BUTTON, H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type,
+    TypeExt,
 };
 use super::theme::{self, Elevation, MONO_11, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, Workspace};
@@ -393,7 +394,7 @@ impl Workspace {
                 .flex_none()
                 .items_center()
                 .gap(px(S4))
-                .child(icon(GIT_BRANCH, 12., muted))
+                .child(icon(GIT_BRANCH, ICON_SM, muted))
                 .child(fit(name, branch_chars))
         });
         let path = (path_chars > 0).then(|| {
@@ -717,7 +718,7 @@ impl Workspace {
             .justify_center()
             .size(px(marks::GLYPH))
             .child(
-                icon(IconName::ChevronRight.path(), 12., t.text_muted)
+                icon(IconName::ChevronRight.path(), ICON_SM, t.text_muted)
                     .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2))),
             );
         let weight = if unseen {

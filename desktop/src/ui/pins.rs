@@ -41,7 +41,7 @@ impl Workspace {
     }
 }
 
-pub(super) const PIN_MARK: f32 = 12.;
+pub(super) const PIN_MARK: f32 = super::style::ICON_SM;
 
 // The small pin right after a pinned tab's name, filling the line up to the
 // program's mark or the active row's buttons. It stays on the active row:

@@ -15,8 +15,8 @@ use kennel::provider::Provider;
 use kennel::sessions::Session;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, bare_input, divider, hint, icon, icon_button, input_frame, key_button,
-    keycap, keycap_disabled, popover_surface, section_label, switch, tooltip,
+    Kind, Slide, TOOLTIP_DELAY, bare_input, divider, hint, icon, icon_button, input_frame,
+    key_button, keycap, keycap_disabled, popover_surface, section_label, slid, switch, tooltip,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::fx::Presence;
@@ -25,7 +25,7 @@ use super::style::px;
 use super::style::{
     H_INPUT, H_MENU_ITEM, R_SEGMENT, R_SM, S2, S4, S6, S8, S16, S20, Type, TypeExt,
 };
-use super::theme::{self, Elevation, Tokens, mono};
+use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::MoreAgents;
 use crate::app::Kennel;
@@ -1051,6 +1051,11 @@ impl Workspace {
         if !self.fx.more_list.visible() {
             dialog.more_seen = None;
         }
+        let chosen = dialog
+            .top_row(&dialog.offered(&self.kennel.agents))
+            .iter()
+            .position(|p| *p == dialog.program);
+        let slide = self.slide("new-tab-program", chosen, window, cx);
         let Some(Overlay::NewTab(dialog)) = &self.overlay else {
             return Empty.into_any_element();
         };
@@ -1123,7 +1128,7 @@ impl Workspace {
             .flex_col()
             .mt(px(S16))
             .child(label_row("Run", run_hints, &t))
-            .child(self.programs(dialog, &offered, &t, cx))
+            .child(self.programs(dialog, &offered, &slide, &t, cx))
             .child(
                 div()
                     .relative()
@@ -1187,6 +1192,7 @@ impl Workspace {
         &self,
         dialog: &NewTab,
         agents: &[Agent],
+        slide: &Slide,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
@@ -1200,22 +1206,17 @@ impl Workspace {
                 program_thumb(i, program, *program == dialog.program, there, agents, t, cx)
             })
             .collect();
-        div()
-            .grid()
-            .grid_cols(columns)
-            .p(px(S2))
+        // The segmented control's well and sliding thumb, in equal cells.
+        let well = div().grid().grid_cols(columns);
+        slid(well, cells, slide, t)
             .gap(px(S2))
             .rounded(px(R_SEGMENT))
             .bg(t.bg_inset)
             .border_1()
             .border_color(t.divider)
-            .children(cells)
     }
 }
 
-// One of the run choice's thumbs: the segmented control's look at a taller
-// size, with the program's mark. One whose command isn't installed is drawn
-// disabled and says why.
 // Under the run choice: what waking the chosen program's tab does, said
 // plainly, since only claude and codex can resume an exact session.
 fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
@@ -1243,6 +1244,9 @@ fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
         .child(text)
 }
 
+// One of the run choice's segments: the segmented control's look at a
+// taller size, with the program's mark. One whose command isn't installed
+// is drawn disabled and says why.
 fn program_thumb(
     index: usize,
     program: &Program,
@@ -1274,11 +1278,7 @@ fn program_thumb(
         .rounded(px(R_SM))
         .typ(Type::Body)
         .text_color(color)
-        .when(chosen, |el| {
-            el.bg(t.bg_elevated)
-                .shadow(t.shadow(Elevation::Raised))
-                .font_weight(FontWeight::MEDIUM)
-        })
+        .when(chosen, |el| el.font_weight(FontWeight::MEDIUM))
         .child(marks::program(&program, agents, color))
         .child(div().min_w_0().truncate().child(label))
         .when(!there, |el| {
@@ -1288,7 +1288,7 @@ fn program_thumb(
         .when(there && !chosen, |el| {
             el.cursor_pointer()
                 .hover(move |s| s.bg(hover).text_color(lit))
-                .active(move |s| s.bg(pressed))
+                .active(move |s| s.bg(pressed).text_color(lit))
         })
         .when(there, |el| {
             el.on_click(cx.listener(move |this, _, window, cx| {
@@ -1563,12 +1563,17 @@ fn worktree_section(
         (Some(_), Some(repo)) if repo.submodule => Some("That folder is a submodule"),
         (Some(_), Some(_)) => None,
     };
+    // Padded out past the column's edges, so its fill under the pointer
+    // has room around the label and the switch.
     let toggle = div()
         .id("worktree-toggle")
         .flex()
         .items_center()
         .gap(px(S8))
         .h(px(H_INPUT))
+        .px(px(S6))
+        .mx(px(-S6))
+        .rounded(px(R_SM))
         .typ(Type::Body)
         .text_color(if usable {
             t.text_primary
@@ -1581,13 +1586,13 @@ fn worktree_section(
         } else {
             keycap_disabled(&keys::key("toggle-worktree"), t)
         })
-        .child(
-            switch("worktree-switch", on, knob, t)
-                .when(!usable, |el| el.opacity(0.4).cursor_default()),
-        );
+        .child(switch("worktree-switch", on, knob, usable, t).when(!usable, |el| el.opacity(0.4)));
+    let (hover, pressed) = (t.hover, t.pressed);
     let toggle = if usable {
         toggle
             .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
             .on_click(cx.listener(|this, _, window, cx| {
                 if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
                     dialog.toggle_worktree(window, cx);

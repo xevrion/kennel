@@ -19,14 +19,17 @@ use kennel::platform;
 use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
-    Tone, badge, divider, empty_state, hint, icon, icon_button, keycap, middle, progress, tooltip,
+    TOOLTIP_DELAY, Tone, badge, divider, empty_state, hint, icon, icon_button, keycap, middle,
+    progress, tooltip,
 };
 use super::marks;
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row,
 };
 use super::style::px;
-use super::style::{H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt};
+use super::style::{
+    H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt,
+};
 use super::switcher::{fuzzy, fuzzy_marks};
 use super::theme::{self, MONO_12, Tokens};
 use super::toasts::{Act, Note};
@@ -853,7 +856,7 @@ impl Workspace {
                 .gap(px(S4))
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child(icon(IconName::Folder.path(), 12., t.text_muted))
+                .child(icon(IconName::Folder.path(), ICON_SM, t.text_muted))
                 .child(middle(&tilde(root, home), 36))
                 .into_any_element()
         });
@@ -1025,6 +1028,7 @@ impl Workspace {
         let back = (!view.direct).then(|| {
             icon_button("who-back", IconName::ArrowLeft.path(), t)
                 .tooltip(tooltip("Back to the files", Some("esc")))
+                .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.who_escape(window, cx);
                 }))
@@ -1202,15 +1206,20 @@ impl Workspace {
                             } else {
                                 format!("lines {}–{}", group.start, group.end)
                             };
-                            let hover = t.hover;
+                            let (hover, pressed) = if picked {
+                                (t.selected_hover, t.selected_pressed)
+                            } else {
+                                (t.hover, t.pressed)
+                            };
                             base.gap(px(S6))
                                 .cursor_pointer()
                                 .rounded(px(R_SM))
                                 .when(picked, |el| el.bg(t.selected))
                                 .hover(move |s| s.bg(hover))
+                                .active(move |s| s.bg(pressed))
                                 .child(
                                     marks::provider(who.resume.provider, t.text_secondary)
-                                        .size(px(12.)),
+                                        .size(px(ICON_SM)),
                                 )
                                 .child(
                                     div()
@@ -1261,7 +1270,7 @@ impl Workspace {
                             .as_ref()
                             .and_then(|w| w.prompt.clone())
                             .unwrap_or_default();
-                        base.pl(px(S12 + 12. + S6)).child(
+                        base.pl(px(S12 + ICON_SM + S6)).child(
                             div()
                                 .flex_1()
                                 .min_w_0()
@@ -1286,7 +1295,16 @@ impl Workspace {
                         } else {
                             t.text_muted
                         };
+                        // A line a session wrote picks its group; the line
+                        // asked about keeps its tint under the pointer.
+                        let (hover, pressed) = (t.hover, t.pressed);
+                        let pickable = group.who.is_some() && !asked;
                         base.when(asked, |el| el.bg(t.accent_soft))
+                            .when(pickable, |el| {
+                                el.cursor_pointer()
+                                    .hover(move |s| s.bg(hover))
+                                    .active(move |s| s.bg(pressed))
+                            })
                             .child(
                                 div()
                                     .flex_none()
@@ -1347,7 +1365,7 @@ impl Workspace {
                     1 => "1 edit".to_string(),
                     n => format!("{n} edits"),
                 };
-                let hover = t.hover;
+                let (hover, pressed) = (t.hover, t.pressed);
                 div()
                     .id(("who-session", i))
                     .flex()
@@ -1358,6 +1376,7 @@ impl Workspace {
                     .rounded(px(R_SM))
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(pressed))
                     .child(
                         div()
                             .flex()
@@ -1365,7 +1384,7 @@ impl Workspace {
                             .gap(px(S6))
                             .child(
                                 marks::provider(who.resume.provider, t.text_secondary)
-                                    .size(px(12.)),
+                                    .size(px(ICON_SM)),
                             )
                             .child(
                                 div()
@@ -1378,12 +1397,13 @@ impl Workspace {
                     )
                     .child(
                         div()
-                            .pl(px(12. + S6))
+                            .pl(px(ICON_SM + S6))
                             .typ(Type::Small)
                             .text_color(t.text_muted)
                             .child(format!("{edits} · {}", ago(who.at, now))),
                     )
                     .tooltip(tooltip("Open this session", None))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.who_open(who.clone(), &file, line, window, cx)
                     }))
@@ -1445,7 +1465,7 @@ fn reading(far: &Progress, t: &Tokens) -> AnyElement {
         .items_center()
         .justify_center()
         .gap(px(S8))
-        .child(marks::spinner(t.text_muted).size(px(16.)))
+        .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
         .child(div().typ(Type::Body).text_color(t.text_primary).child(text))
         .child(div().w(px(240.)).child(progress(fraction, Tone::Accent, t)))
         .child(

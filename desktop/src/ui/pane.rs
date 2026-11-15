@@ -16,8 +16,8 @@ use super::menu::Menu;
 use super::notes::HeaderNote;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, INSET_X, MEMORY_WORTH_SHOWING, R_SM, R_XS, S4, S6,
-    S8, S10, S12, S20, S24, Type, TypeExt, hairline,
+    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON, ICON_LG, ICON_SM, INSET_X,
+    MEMORY_WORTH_SHOWING, R_SM, R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline,
 };
 use super::tab_row::Renaming;
 use super::theme::{self, MONO_12, Tokens, UI_13};
@@ -40,7 +40,7 @@ const COPIED: Duration = Duration::from_millis(1200);
 // The width of the check and "copied". A path narrower than that says it
 // with the check alone, so the path keeps its width.
 const COPIED_W: f32 = 56.;
-const CHECK: f32 = 12.;
+const CHECK: f32 = ICON_SM;
 // The path's hover fill reaches this far past its text on either side,
 // pulled back by as much so the text stays where it was.
 const PATH_PAD: f32 = S4;
@@ -195,7 +195,7 @@ impl Workspace {
                     }))
                 })
                 .child("New output")
-                .child(icon("icons/arrow-down.svg", 12., t.text_secondary)),
+                .child(icon("icons/arrow-down.svg", ICON_SM, t.text_secondary)),
         )
     }
 
@@ -241,7 +241,7 @@ impl Workspace {
                     .group_drag_over::<ExternalPaths>("drop", |s| s.opacity(1.))
                     .typ(Type::Small)
                     .text_color(t.text_primary)
-                    .child(icon("icons/file.svg", 16., t.accent_text))
+                    .child(icon("icons/file.svg", ICON_LG, t.accent_text))
                     .child("Drop to paste paths"),
             )
     }
@@ -662,7 +662,7 @@ fn window_controls(t: &Tokens) -> Div {
             .active(move |s| s.bg(pressed))
             .window_control_area(area)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(icon(path.path(), 14., t.text_secondary))
+            .child(icon(path.path(), ICON, t.text_secondary))
     };
     div()
         .flex()

@@ -17,8 +17,8 @@ use kennel::sessions::{self, Session};
 use kennel::text::age;
 
 use super::controls::{
-    TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge, empty_state, hint, section_label, start,
-    tooltip,
+    TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge_button, empty_state, hint, section_label,
+    start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -26,7 +26,7 @@ use super::overlay::{
     picker_width, search_row, word_marks,
 };
 use super::style::px;
-use super::style::{H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S8, Type, TypeExt};
+use super::style::{H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S6, S8, Type, TypeExt};
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel, Tab};
@@ -482,23 +482,12 @@ impl Workspace {
         let busy = self.scanning || picker.searching;
         // Which way tab searches, and a click to switch for the mouse. Under
         // the pointer the badge's fill deepens, as a button's would.
-        let (scope, flip, (hover, hover_text)) = if inside {
-            (
-                badge("Inside", Tone::Accent, &t),
-                "Search titles",
-                (t.selection_ui, t.accent_text),
-            )
+        let (label, tone, flip) = if inside {
+            ("Inside", Tone::Accent, "Search titles")
         } else {
-            (
-                badge("Titles", Tone::Neutral, &t),
-                "Search inside every session",
-                (t.text_primary.opacity(0.14), t.text_primary),
-            )
+            ("Titles", Tone::Neutral, "Search inside every session")
         };
-        let scope = scope
-            .id("scope")
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover).text_color(hover_text))
+        let scope = badge_button("scope", label, tone, &t)
             .tooltip(tooltip(flip, Some("tab")))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
@@ -657,7 +646,7 @@ impl Workspace {
                 .flex_col()
                 .items_center()
                 .text_center()
-                .child(marks::spinner(t.text_muted).size(px(16.)))
+                .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
                 .child(
                     div()
                         .mt(px(S8))

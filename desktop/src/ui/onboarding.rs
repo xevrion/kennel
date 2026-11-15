@@ -30,8 +30,8 @@ use super::marks::{self, Shape};
 use super::spring::Spring;
 use super::style::px;
 use super::style::{
-    CLOSE, DROP_TOAST, H_KEYCAP, LOCATE, OPEN, R_MD, R_SM, R_XS, RISE_TOAST, S2, S4, S6, S8, S10,
-    S12, STAGGER, Type, TypeExt, design,
+    CLOSE, DROP_TOAST, H_KEYCAP, ICON, ICON_SM, LOCATE, OPEN, R_MD, R_SM, R_XS, RISE_TOAST, S2, S4,
+    S6, S8, S10, S12, STAGGER, Type, TypeExt, design,
 };
 use super::theme::{self, Elevation, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
@@ -437,12 +437,16 @@ impl Workspace {
         let lines = |chars: usize, room: f32, advance: f32| {
             (chars as f32 * advance / room.max(1.)).ceil().max(1.)
         };
-        let first = lines(line.chars().count(), width - 14. - S8 - TIP_X, BODY_ADVANCE) * 18.;
+        let first = lines(
+            line.chars().count(),
+            width - ICON - S8 - TIP_X,
+            BODY_ADVANCE,
+        ) * 18.;
         let cap = 10. + key.chars().count() as f32 * 6.6;
         let second = if key.is_empty() {
             0.
         } else {
-            let words = lines(words.len(), width - 14. - S8 - cap - S6, SMALL_ADVANCE) * 16.;
+            let words = lines(words.len(), width - ICON - S8 - cap - S6, SMALL_ADVANCE) * 16.;
             S4 + words.max(H_KEYCAP)
         };
         2. + 2. * TIP_PAD_Y + first + second + MARGIN
@@ -1053,7 +1057,7 @@ impl Workspace {
                 .gap(px(S6))
                 .h(px(ROW))
                 .px(px(S8))
-                .child(icon("icons/check.svg", 14., t.ok))
+                .child(icon("icons/check.svg", ICON, t.ok))
                 .child(
                     div()
                         .typ(Type::Label)
@@ -1072,8 +1076,8 @@ impl Workspace {
                     .border(px(1.5))
                     .border_color(t.text_muted)
                     .into_any_element(),
-                (true, None) => icon("icons/circle-check.svg", 14., t.ok).into_any_element(),
-                (true, Some((scale, opacity))) => icon("icons/circle-check.svg", 14., t.ok)
+                (true, None) => icon("icons/circle-check.svg", ICON, t.ok).into_any_element(),
+                (true, Some((scale, opacity))) => icon("icons/circle-check.svg", ICON, t.ok)
                     .opacity(opacity)
                     .with_transformation(Transformation::scale(size(scale, scale)))
                     .into_any_element(),
@@ -1119,7 +1123,7 @@ impl Workspace {
                         .flex_none()
                         .items_center()
                         .justify_center()
-                        .size(px(14.))
+                        .size(px(ICON))
                         .child(slot),
                 )
                 .child(
@@ -1210,7 +1214,7 @@ impl Workspace {
             )
             .child(div().flex_1())
             .child(
-                icon(IconName::ChevronDown.path(), 12., t.text_muted)
+                icon(IconName::ChevronDown.path(), ICON_SM, t.text_muted)
                     .with_transformation(Transformation::rotate(radians(turn))),
             )
             .child(hide)
@@ -1222,11 +1226,11 @@ impl Workspace {
             TipKind::Waiting => marks::status(Shape::Waiting, t),
             TipKind::Finished => marks::unseen(t).into_any_element(),
             TipKind::Asleep => marks::status(Shape::Sleeping, t),
-            TipKind::Folders => icon("icons/folder.svg", 14., t.text_muted).into_any_element(),
+            TipKind::Folders => icon("icons/folder.svg", ICON, t.text_muted).into_any_element(),
             TipKind::Switcher => {
-                icon(IconName::Search.path(), 14., t.text_muted).into_any_element()
+                icon(IconName::Search.path(), ICON, t.text_muted).into_any_element()
             }
-            TipKind::Sessions => icon(assets::HISTORY, 14., t.text_muted).into_any_element(),
+            TipKind::Sessions => icon(assets::HISTORY, ICON, t.text_muted).into_any_element(),
         };
         let (line, name) = tip.line();
         let bold = HighlightStyle {
@@ -1235,7 +1239,7 @@ impl Workspace {
         };
         let text = StyledText::new(line).with_highlights((name > 0).then_some((0..name, bold)));
         let (key, words) = tip.kind.hint();
-        let indent = 14. + S8;
+        let indent = ICON + S8;
         div()
             .relative()
             .flex_none()
@@ -1269,7 +1273,7 @@ impl Workspace {
                                     .flex_none()
                                     .items_center()
                                     .justify_center()
-                                    .size(px(14.))
+                                    .size(px(ICON))
                                     .mt(px(S2))
                                     .child(glyph),
                             )
@@ -1347,7 +1351,7 @@ impl Workspace {
                     this.show_getting_started(cx);
                     this.close_overlay(window, cx);
                 }))
-                .child(icon(assets::LIST_CHECKS, 14., t.text_secondary))
+                .child(icon(assets::LIST_CHECKS, ICON, t.text_secondary))
                 .child("Show getting started again"),
         )
     }

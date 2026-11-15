@@ -11,8 +11,8 @@ use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
 use super::style::px;
 use super::style::{
-    H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, R_SM, S2, S4, S6, S8, S12, Type, TypeExt, design,
-    hairline,
+    H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, ICON, ICON_SM, R_SM, S2, S4, S6, S8, S12, Type,
+    TypeExt, design, hairline,
 };
 use super::theme::{self, Elevation, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
@@ -1093,7 +1093,7 @@ impl Workspace {
                     this.open_switcher(window, cx);
                 }
             }))
-            .child(icon(IconName::Search.path(), 14., t.text_muted))
+            .child(icon(IconName::Search.path(), ICON, t.text_muted))
             .child(
                 div()
                     .flex_1()
@@ -1244,7 +1244,7 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(pressed))
-        .child(icon(chevron.path(), 12., t.text_muted))
+        .child(icon(chevron.path(), ICON_SM, t.text_muted))
         .child(format!("{count} more"))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.sidebar.scroll_page(down);

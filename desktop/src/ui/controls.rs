@@ -2,26 +2,21 @@
 // surfaces, badges and the rest. A view that needs something new adds it
 // here rather than drawing its own, so the app keeps one look.
 
-use std::time::Duration;
-
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::fx::{Laid, Rect};
 use super::style::px;
 use super::style::{
-    H_BUTTON, H_BUTTON_MD, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SECTION, H_SEGMENT, R_LG, R_MD,
-    R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12, SWITCH_H, SWITCH_KNOB, SWITCH_W, Type,
-    TypeExt, hairline,
+    H_BUTTON, H_BUTTON_MD, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SECTION, H_SEGMENT, H_SEGMENTED,
+    ICON, ICON_EMPTY, ICON_XS, R_LG, R_MD, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12,
+    SWITCH_H, SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt, design, hairline,
 };
+pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
 use crate::keys;
-
-// How long the pointer rests before a tooltip shows: most of them, then the
-// status glyphs, which people hover to read.
-pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
-pub const TOOLTIP_DELAY_STATUS: Duration = Duration::from_millis(200);
 
 // What a button is for. Primary is the one filled action of a surface;
 // Secondary sits beside it with an edge; Ghost is everything quiet; Danger
@@ -148,7 +143,7 @@ fn key_face(key: &str, color: Hsla) -> AnyElement {
     match arrow {
         Some(path) => svg()
             .path(path)
-            .size(px(10.))
+            .size(px(ICON_XS))
             .flex_none()
             .text_color(color)
             .into_any_element(),
@@ -268,6 +263,30 @@ pub fn button_with(
     focused: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
+    button_in(id, label, kind, size, focused, true, t)
+}
+
+// A button that does nothing now, like "Nothing to clear": its label dimmed,
+// and no hover, press or pointer, so it never looks like it would answer.
+pub fn button_off(
+    id: impl Into<ElementId>,
+    label: &str,
+    kind: Kind,
+    size: Size,
+    t: &Tokens,
+) -> Stateful<Div> {
+    button_in(id, label, kind, size, false, false, t)
+}
+
+fn button_in(
+    id: impl Into<ElementId>,
+    label: &str,
+    kind: Kind,
+    size: Size,
+    focused: bool,
+    enabled: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
     let (height, pad) = match size {
         Size::Lg => (H_BUTTON, S12),
         Size::Md => (H_BUTTON_MD, S10),
@@ -327,18 +346,20 @@ pub fn button_with(
         .px(px(pad))
         .rounded(px(R_SM))
         .typ(Type::BodyStrong)
-        .text_color(fg)
-        .cursor_pointer()
+        .text_color(if enabled { fg } else { t.text_disabled })
         .when_some(bg, |el, bg| el.bg(bg))
         .when_some(edge, |el, edge| el.border_1().border_color(edge))
-        .hover(move |s| {
-            let s = s.bg(hover).text_color(hover_fg);
-            match hover_edge {
-                Some(edge) => s.border_color(edge),
-                None => s,
-            }
+        .when(enabled, |el| {
+            el.cursor_pointer()
+                .hover(move |s| {
+                    let s = s.bg(hover).text_color(hover_fg);
+                    match hover_edge {
+                        Some(edge) => s.border_color(edge),
+                        None => s,
+                    }
+                })
+                .active(move |s| s.bg(pressed))
         })
-        .active(move |s| s.bg(pressed))
         .child(label.to_string())
 }
 
@@ -451,7 +472,7 @@ pub fn icon_button(
                 .group_hover(ICON_BUTTON, move |s| s.bg(hover))
                 .group_active(ICON_BUTTON, move |s| s.bg(pressed))
                 .child(
-                    icon(path, 14., t.text_secondary)
+                    icon(path, ICON, t.text_secondary)
                         .group_hover(ICON_BUTTON, move |s| s.text_color(lit)),
                 ),
         )
@@ -532,6 +553,10 @@ pub fn modal_surface(t: &Tokens) -> Div {
 // A small count or tag.
 pub fn badge(text: impl Into<SharedString>, tone: Tone, t: &Tokens) -> Div {
     let text: SharedString = text.into();
+    badge_face(tone, t).child(text)
+}
+
+fn badge_face(tone: Tone, t: &Tokens) -> Div {
     let (fill, fg) = tone.colors(t);
     div()
         .flex()
@@ -543,7 +568,36 @@ pub fn badge(text: impl Into<SharedString>, tone: Tone, t: &Tokens) -> Div {
         .bg(fill)
         .typ(Type::MonoSmall)
         .text_color(fg)
-        .child(text)
+}
+
+const BADGE: &str = "badge";
+
+// A badge that takes a click, like a palette's search scope. Hover and
+// press lay the usual fills over the tone's own, so every tone deepens the
+// same way.
+pub fn badge_button(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    tone: Tone,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let text: SharedString = text.into();
+    let (hover, pressed) = (t.hover, t.pressed);
+    badge_face(tone, t)
+        .id(id)
+        .group(BADGE)
+        .relative()
+        .cursor_pointer()
+        .child(
+            div()
+                .id("face")
+                .absolute()
+                .inset_0()
+                .rounded_full()
+                .group_hover(BADGE, move |s| s.bg(hover))
+                .group_active(BADGE, move |s| s.bg(pressed)),
+        )
+        .child(div().relative().child(text))
 }
 
 // A thin bar, `fraction` of it filled.
@@ -583,7 +637,7 @@ pub fn empty_state(
         .flex_col()
         .items_center()
         .text_center()
-        .child(icon(path, 16., t.text_muted))
+        .child(icon(path, ICON_EMPTY, t.text_muted))
         .child(
             div()
                 .mt(px(S8))
@@ -610,24 +664,109 @@ pub fn divider(vertical: bool, t: &Tokens) -> Div {
     }
 }
 
-// The segmented control: its thumbs side by side, wrapping onto more rows
-// when they run out of room.
-pub fn segmented(items: impl IntoIterator<Item = Stateful<Div>>, t: &Tokens) -> Div {
-    div()
-        .flex()
-        .flex_wrap()
-        .flex_none()
-        .min_h(px(28.))
-        .p(px(S2))
-        .gap(px(S2))
-        .rounded(px(R_SEGMENT))
-        .bg(t.bg_inset)
-        .border_1()
-        .border_color(t.divider)
-        .children(items)
+// Which segment of a segmented control is chosen, and the thumb under it:
+// `at` from Fx::thumb, None until the control has been laid out once. The
+// control tells `laid` where its segments went, and when they moved, draws
+// `me` again so the thumb follows.
+pub struct Slide {
+    pub key: &'static str,
+    pub chosen: Option<usize>,
+    pub at: Option<Rect>,
+    pub laid: Laid,
+    pub me: EntityId,
 }
 
-// One thumb. The chosen one is lifted onto the elevated surface.
+// The segmented control: its segments side by side, wrapping onto more rows
+// when they run out of room, with one thumb that glides to the chosen one.
+pub fn segmented(items: impl IntoIterator<Item = Stateful<Div>>, slide: &Slide, t: &Tokens) -> Div {
+    slid(
+        div().flex().flex_wrap().flex_none().min_h(px(H_SEGMENTED)),
+        items,
+        slide,
+        t,
+    )
+    .gap(px(S2))
+    .rounded(px(R_SEGMENT))
+    .bg(t.bg_inset)
+    .border_1()
+    .border_color(t.divider)
+}
+
+// Fills `well`, a 2 px padded box (a row, or a grid like the new tab
+// dialog's run choice), with segments and the thumb under the chosen one.
+pub fn slid(
+    well: Div,
+    items: impl IntoIterator<Item = Stateful<Div>>,
+    slide: &Slide,
+    t: &Tokens,
+) -> Div {
+    let lifted = shadowed(t.bg_elevated, t);
+    // Before the first layout there is nowhere to glide from, so the
+    // chosen segment is lifted where it stands, as the thumb would draw it.
+    let items = items.into_iter().enumerate().map(|(i, item)| {
+        if slide.at.is_none() && slide.chosen == Some(i) {
+            lifted(item)
+        } else {
+            item
+        }
+    });
+    let thumb = slide.at.map(|at| {
+        shadowed(t.bg_elevated, t)(
+            div()
+                .absolute()
+                .left(px(S2 + at.x))
+                .top(px(S2 + at.y))
+                .w(px(at.w))
+                .h(px(at.h))
+                .rounded(px(R_SM)),
+        )
+    });
+    let drawn = thumb.is_some();
+    let (key, laid, me) = (slide.key, slide.laid.clone(), slide.me);
+    well.relative()
+        .p(px(S2))
+        .children(thumb)
+        .children(items)
+        .on_children_prepainted(move |bounds, window, _| {
+            let segments = &bounds[usize::from(drawn).min(bounds.len())..];
+            let Some(first) = segments.first().map(|b| b.origin) else {
+                return;
+            };
+            let rects: Vec<Rect> = segments
+                .iter()
+                .map(|b| Rect {
+                    x: design(b.origin.x - first.x),
+                    y: design(b.origin.y - first.y),
+                    w: design(b.size.width),
+                    h: design(b.size.height),
+                })
+                .collect();
+            let mut known = laid.borrow_mut();
+            let same = known.get(key).is_some_and(|was| {
+                was.len() == rects.len() && was.iter().zip(&rects).all(|(a, b)| near(*a, *b))
+            });
+            if !same {
+                known.insert(key, rects);
+                window.on_next_frame(move |_, cx| cx.notify(me));
+            }
+        })
+}
+
+// Scrolling moves every segment by a fraction of a pixel; that is not a new
+// layout.
+fn near(a: Rect, b: Rect) -> bool {
+    let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+    close(a.x, b.x) && close(a.y, b.y) && close(a.w, b.w) && close(a.h, b.h)
+}
+
+// The chosen segment's raised surface.
+fn shadowed<E: Styled>(fill: Hsla, t: &Tokens) -> impl Fn(E) -> E {
+    let shadow = t.shadow(Elevation::Raised);
+    move |el| el.bg(fill).shadow(shadow.clone())
+}
+
+// One segment. The chosen one reads in the primary text over the thumb;
+// the others light under the pointer and deepen when pressed.
 pub fn segment(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -635,7 +774,7 @@ pub fn segment(
     chosen: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (hover, lit) = (t.hover, t.text_primary);
+    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
     div()
         .id(id)
         .flex()
@@ -648,22 +787,31 @@ pub fn segment(
         .typ(Type::Small)
         .cursor_pointer()
         .when(chosen, |el| {
-            el.bg(t.bg_elevated)
-                .shadow(t.shadow(Elevation::Raised))
-                .text_color(t.text_primary)
+            el.text_color(t.text_primary)
                 .font_weight(FontWeight::MEDIUM)
         })
         .when(!chosen, |el| {
             el.text_color(t.text_muted)
                 .hover(move |s| s.bg(hover).text_color(lit))
+                .active(move |s| s.bg(pressed).text_color(lit))
         })
         .children(mark)
         .child(label.into())
 }
 
+const SWITCH: &str = "switch";
+
 // An on/off switch. `knob` is where its knob is, 0 off to 1 on (a spring in
-// Fx::knob, or `on` as a number to just be there).
-pub fn switch(id: impl Into<ElementId>, on: bool, knob: f32, t: &Tokens) -> Stateful<Div> {
+// Fx::knob, or `on` as a number to just be there). Under the pointer its
+// track deepens, and pressed, its knob stretches towards where it will go.
+// A switch that can't be used (`enabled` false) does neither.
+pub fn switch(
+    id: impl Into<ElementId>,
+    on: bool,
+    knob: f32,
+    enabled: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
     let off_edge = BoxShadow {
         color: t.text_primary.opacity(0.3),
         offset: point(px(0.), px(0.)),
@@ -673,8 +821,13 @@ pub fn switch(id: impl Into<ElementId>, on: bool, knob: f32, t: &Tokens) -> Stat
         inset: true,
     };
     let travel = SWITCH_W - 2. * S2 - SWITCH_KNOB;
+    let knob = knob.clamp(0., 1.);
+    let (track_hover, off_hover) = (t.accent_hover, t.text_primary.opacity(0.28));
+    // Pressed, the knob is wider and travels less, so it stays in the track.
+    let pressed_at = knob * (travel - SWITCH_PRESS);
     div()
         .id(id)
+        .group(SWITCH)
         .flex()
         .flex_none()
         .items_center()
@@ -682,15 +835,25 @@ pub fn switch(id: impl Into<ElementId>, on: bool, knob: f32, t: &Tokens) -> Stat
         .h(px(SWITCH_H))
         .px(px(S2))
         .rounded_full()
-        .cursor_pointer()
         .when(on, |el| el.bg(t.accent))
         .when(!on, |el| {
             el.bg(t.text_primary.opacity(0.2)).shadow(vec![off_edge])
         })
+        .when(enabled, |el| {
+            el.cursor_pointer()
+                .hover(move |s| s.bg(if on { track_hover } else { off_hover }))
+        })
         .child(
             div()
-                .ml(px(knob.clamp(0., 1.) * travel))
-                .size(px(SWITCH_KNOB))
+                .id("knob")
+                .ml(px(knob * travel))
+                .when(enabled, |el| {
+                    el.group_active(SWITCH, move |s| {
+                        s.ml(px(pressed_at)).w(px(SWITCH_KNOB + SWITCH_PRESS))
+                    })
+                })
+                .h(px(SWITCH_KNOB))
+                .w(px(SWITCH_KNOB))
                 .rounded_full()
                 .bg(gpui_kit::white())
                 .shadow(vec![BoxShadow {
@@ -706,7 +869,7 @@ pub fn switch(id: impl Into<ElementId>, on: bool, knob: f32, t: &Tokens) -> Stat
 // A box to tick, filled with the accent once ticked. The row it sits in
 // takes the click, so its label can be clicked too.
 pub fn checkbox(on: bool, t: &Tokens) -> Div {
-    let check = icon("icons/check.svg", 10., t.accent_fg);
+    let check = icon("icons/check.svg", ICON_XS, t.accent_fg);
     div()
         .flex()
         .flex_none()
@@ -906,7 +1069,7 @@ pub fn step_button(
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
         })
-        .child(icon(path, 14., color))
+        .child(icon(path, ICON, color))
 }
 
 #[cfg(test)]

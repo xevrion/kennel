@@ -14,6 +14,7 @@ use super::branches::Branches;
 use super::cards::Welcome;
 use super::composer::Prompts;
 use super::confirm::ConfirmDialog;
+use super::controls::Slide;
 use super::editor_setting::EditorField;
 use super::forms::{AgentForm, EnvForm};
 use super::fx::Fx;
@@ -599,6 +600,30 @@ impl Workspace {
         self.motion.software || cx.reduce_motion()
     }
 
+    // The thumb of segmented control `key` this frame, heading for segment
+    // `chosen`. While it glides it asks for the next frame, and once it
+    // rests it asks for none.
+    pub(super) fn slide(
+        &mut self,
+        key: &'static str,
+        chosen: Option<usize>,
+        window: &mut Window,
+        cx: &Context<Workspace>,
+    ) -> Slide {
+        let calm = self.calm(cx);
+        let at = self.fx.thumb(key, chosen, calm);
+        if self.fx.thumbs_moving() {
+            window.request_animation_frame();
+        }
+        Slide {
+            key,
+            chosen,
+            at,
+            laid: self.fx.laid.clone(),
+            me: cx.entity_id(),
+        }
+    }
+
     // Keyboard focus goes to the active tab's terminal, or to the pane itself
     // when the tab shows a card, so Enter can wake it.
     pub(super) fn focus_active(&self, window: &mut Window, cx: &mut App) {
@@ -761,6 +786,7 @@ impl Workspace {
             self.reread_keys(cx);
         }
         self.opened += 1;
+        self.fx.forget_thumbs();
         let focus = match &overlay {
             Overlay::NewTab(dialog) => dialog.input.focus_handle(cx),
             Overlay::Picker(picker) => picker.query.focus_handle(cx),

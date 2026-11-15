@@ -13,7 +13,7 @@ use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty};
 use super::sidebar::DEFAULT_WIDTH;
 use super::style::px;
 use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, H_SECTION, INSET_X, R_SM, S2, S4, S8};
-use super::style::{S6, S16, Type, TypeExt};
+use super::style::{ICON, ICON_LG, ICON_SM, S6, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{MarkAllRead, ShowInbox};
@@ -224,7 +224,7 @@ impl Workspace {
             .h(px(H_SEARCH))
             .pl(px(16.))
             .pr(px(ROW_X))
-            .child(icon(INBOX_ICON, 16., t.text_muted))
+            .child(icon(INBOX_ICON, ICON_LG, t.text_muted))
             .child(
                 div()
                     .flex_1()
@@ -325,6 +325,9 @@ impl Workspace {
         let age = ago(now.saturating_duration_since(event.at));
         let at = format!("At {}", clock(event.wall, wall_now));
         let serial = event.serial;
+        // The row under the pointer is the selected one, so a press deepens
+        // the selected fill, as in the other palettes.
+        let pressed = t.selected_hover;
         div()
             .id(("inbox", ix))
             .relative()
@@ -338,6 +341,7 @@ impl Workspace {
             .rounded(px(R_SM))
             .cursor_pointer()
             .when(selected, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
+            .active(move |s| s.bg(pressed))
             .child(
                 div()
                     .flex()
@@ -463,7 +467,7 @@ impl Workspace {
                     .text_color(t.accent_text)
                     .group_hover("sidebar-inbox", move |s| s.bg(hover))
                     .group_active("sidebar-inbox", move |s| s.bg(pressed))
-                    .child(icon(INBOX_ICON, 14., t.accent_text))
+                    .child(icon(INBOX_ICON, ICON, t.accent_text))
                     .child(div().typ(Type::MonoSmall).child(count)),
             )
             .into_any_element()
@@ -525,13 +529,13 @@ fn footer(tally: Div, hints: impl IntoIterator<Item = AnyElement>, t: &Tokens) -
 // the asleep ring; a finish gets a check, a brake a pause.
 fn glyph(what: What, t: &Tokens) -> AnyElement {
     match what {
-        What::Finished => icon("icons/check.svg", 12., t.ok).into_any_element(),
+        What::Finished => icon("icons/check.svg", ICON_SM, t.ok).into_any_element(),
         What::Waiting => marks::status(Shape::Waiting, t),
         What::Failed => marks::status(Shape::Exited, t),
         What::Exited(0) => marks::status(Shape::Ended, t),
         What::Exited(_) => marks::status(Shape::Exited, t),
         What::Slept(_) => marks::status(Shape::Sleeping, t),
-        What::Braked { .. } => icon("icons/pause.svg", 12., t.warn).into_any_element(),
+        What::Braked { .. } => icon("icons/pause.svg", ICON_SM, t.warn).into_any_element(),
     }
 }
 

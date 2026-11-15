@@ -22,8 +22,8 @@ use kennel::sessions::Session;
 use kennel::text::{age, days_from_civil};
 
 use super::controls::{
-    Kind, Tone, accent_bar, action_hint, action_tooltip, badge, divider, empty_state, hint, icon,
-    key_button, segment, segmented, start, tooltip,
+    Kind, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge, badge_button,
+    divider, empty_state, hint, icon, key_button, segment, segmented, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -31,7 +31,9 @@ use super::overlay::{
 };
 use super::style::TypeExt;
 use super::style::px;
-use super::style::{H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S24, Type};
+use super::style::{
+    H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S24, Type,
+};
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, ThisFolder};
@@ -93,6 +95,13 @@ pub enum View {
     Projects,
     Days,
 }
+
+// The agent choice in the header, in its order.
+const AGENTS: [(Option<Provider>, &str); 3] = [
+    (None, "All"),
+    (Some(Provider::Claude), "Claude"),
+    (Some(Provider::Codex), "Codex"),
+];
 
 // One line of the list: a group's heading, a session, or the sessions a
 // project holds past its newest few. Every line is as tall as the next, so
@@ -1221,9 +1230,22 @@ impl Workspace {
         let Some(Overlay::Library(library)) = &self.overlay else {
             return Empty.into_any_element();
         };
+        let (view, agent) = (library.view, library.agent);
+        let slides = [
+            self.slide("library-view", Some(view as usize), window, cx),
+            self.slide(
+                "library-agent",
+                AGENTS.iter().position(|(a, _)| *a == agent),
+                window,
+                cx,
+            ),
+        ];
+        let Some(Overlay::Library(library)) = &self.overlay else {
+            return Empty.into_any_element();
+        };
         let busy = (scanning && !first_scan) || library.searching;
         let query = library.query(cx);
-        let header = self.library_header(library, busy, &t, cx);
+        let header = self.library_header(library, busy, &slides, &t, cx);
         let body = if let Some(detail) = detail {
             let list = uniform_list(
                 "library",
@@ -1276,18 +1298,16 @@ impl Workspace {
         &self,
         library: &Library,
         busy: bool,
+        [views_slide, agents_slide]: &[Slide; 2],
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
         let spinner = busy.then(|| marks::spinner(t.text_muted).into_any_element());
         // The scope while searching inside, a click away from titles again.
-        let (hover, hover_text) = (t.selection_ui, t.accent_text);
         let inside = library.inside.then(|| {
-            badge("Inside", Tone::Accent, t)
-                .id("library-scope")
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover).text_color(hover_text))
+            badge_button("library-scope", "Inside", Tone::Accent, t)
                 .tooltip(tooltip("Search titles", Some("tab")))
+                .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)))
                 .into_any_element()
         });
@@ -1314,10 +1334,11 @@ impl Workspace {
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
-                .child(icon(IconName::Folder.path(), 12., t.text_muted))
+                .child(icon(IconName::Folder.path(), ICON_SM, t.text_muted))
                 .child(name)
-                .child(icon("icons/close.svg", 10., t.text_muted))
+                .child(icon("icons/close.svg", ICON_SM, t.text_muted))
                 .tooltip(action_tooltip("Every project", "library-folder"))
+                .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(cx.listener(|this, _, _, cx| this.library_folder(cx)))
                 .into_any_element()
         });
@@ -1326,6 +1347,7 @@ impl Workspace {
             [(View::Projects, "Projects"), (View::Days, "By day")].map(|(v, label)| {
                 segment(("library-view", v as usize), label, None, v == view, t)
                     .tooltip(action_tooltip("By project or by day", "library-days"))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let now = matches!(&this.overlay, Some(Overlay::Library(l)) if l.view == v);
                         if !now {
@@ -1333,27 +1355,23 @@ impl Workspace {
                         }
                     }))
             }),
+            views_slide,
             t,
         );
         let agent = library.agent;
         let agents = segmented(
-            [
-                (None, "All"),
-                (Some(Provider::Claude), "Claude"),
-                (Some(Provider::Codex), "Codex"),
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(n, (a, label))| {
+            AGENTS.into_iter().enumerate().map(|(n, (a, label))| {
                 let mark = a.map(|p| {
                     marks::provider(p, t.text_muted)
-                        .size(px(12.))
+                        .size(px(ICON_SM))
                         .into_any_element()
                 });
                 segment(("library-agent", n), label, mark, a == agent, t)
                     .tooltip(action_tooltip("One agent, or every one", "library-agent"))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, _, cx| this.library_agent(Some(a), cx)))
             }),
+            agents_slide,
             t,
         );
         // Searching inside lists matches newest first, in no groups, so the
@@ -1379,7 +1397,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .items_center()
-                .child(marks::spinner(t.text_muted).size(px(16.)))
+                .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
                 .child(
                     div()
                         .mt(px(S8))
@@ -1618,7 +1636,7 @@ impl Workspace {
             .gap(px(S6))
             .typ(Type::Small)
             .text_color(t.text_muted)
-            .child(marks::provider(s.provider, t.text_muted).size(px(12.)))
+            .child(marks::provider(s.provider, t.text_muted).size(px(ICON_SM)))
             .child(agent)
             .child("·")
             .child(
@@ -1817,7 +1835,7 @@ impl Workspace {
                 blocks.push(row.into_any_element());
                 continue;
             }
-            let hover = t.hover;
+            let (hover, pressed) = (t.hover, t.pressed);
             blocks.push(
                 row.id(("library-file", n))
                     .px(px(S4))
@@ -1825,7 +1843,9 @@ impl Workspace {
                     .rounded(px(R_SM))
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(pressed))
                     .tooltip(action_tooltip("Who wrote it, line by line", "who-wrote"))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.show_who(path.clone(), None, window, cx)
                     }))

@@ -12,6 +12,7 @@ use kennel::term::Activity;
 
 use super::controls::icon;
 use super::style::px;
+use super::style::{ICON, ICON_XS};
 use super::theme::Tokens;
 use crate::app::{Status, Tab};
 use crate::assets;
@@ -141,7 +142,7 @@ pub fn unseen(t: &Tokens) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(14.))
+        .size(px(ICON))
         .child(dot(6., t.accent))
 }
 
@@ -156,7 +157,7 @@ pub fn spinner(color: Hsla) -> Svg {
     let elapsed = EPOCH.get_or_init(Instant::now).elapsed().as_millis();
     let step = elapsed / SPIN_STEP.as_millis() % SPIN_STEPS;
     let turn = Transformation::rotate(percentage(step as f32 / SPIN_STEPS as f32));
-    icon(assets::SPINNER, 10., color).with_transformation(turn)
+    icon(assets::SPINNER, ICON_XS, color).with_transformation(turn)
 }
 
 pub fn provider(provider: Provider, color: Hsla) -> Svg {
@@ -165,7 +166,7 @@ pub fn provider(provider: Provider, color: Hsla) -> Svg {
         Provider::Codex => assets::CODEX,
         Provider::Shell => assets::SHELL,
     };
-    icon(path, 14., color)
+    icon(path, ICON, color)
 }
 
 // What runs in a tab, or would in a new one, in a 14 px box like the
@@ -180,7 +181,7 @@ pub fn program(program: &Program, agents: &[Agent], color: Hsla) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(14.))
+        .size(px(ICON))
         .child(mark)
 }
 
@@ -213,5 +214,5 @@ fn agent(agent: Option<&Agent>, color: Hsla) -> AnyElement {
                 .into_any_element();
         }
     };
-    icon(path.path(), 14., color).into_any_element()
+    icon(path.path(), ICON, color).into_any_element()
 }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 
-use super::controls::{Kind, Size, bare_input, button_sized, input_frame};
+use super::controls::{Kind, Size, bare_input, button_off, button_sized, input_frame};
 use super::style::px;
 use super::theme::{Tokens, mono};
 use super::timeline::bytes;
@@ -118,11 +118,11 @@ impl Workspace {
             CopiesSize::Counted(size) => format!("Clear {}", bytes(size)),
             CopiesSize::Unknown | CopiesSize::Counting => "Clear copies".to_string(),
         };
-        let button = button_sized("clear-copies", &label, Kind::Secondary, Size::Md, t);
         if self.undo_size == CopiesSize::Counted(0) {
-            return button.opacity(0.5).into_any_element();
+            return button_off("clear-copies", &label, Kind::Secondary, Size::Md, t)
+                .into_any_element();
         }
-        button
+        button_sized("clear-copies", &label, Kind::Secondary, Size::Md, t)
             .on_click(
                 cx.listener(|this, _, window, cx| this.confirm(Confirm::ClearCopies, window, cx)),
             )

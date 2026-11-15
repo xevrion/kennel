@@ -4,16 +4,18 @@
 // asks for a frame once it has settled, and calm (reduced motion, software
 // rendering) snaps everything.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f32::consts::PI;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::Task;
 
 use super::spring::Spring;
 use super::style::{
-    DROP_MENU, ENTER, EXIT, KNOB, LOCATE, PULSE, PULSES, QUICK, QUICK_FROM, RISE, SLIDE_SUBMENU,
-    STAGGER,
+    DROP_MENU, ENTER, EXIT, KNOB, LOCATE, PULSE, PULSES, QUICK, QUICK_FROM, RISE, SLIDE,
+    SLIDE_SUBMENU, STAGGER,
 };
 
 // A tab's id, as in Tab::id.
@@ -231,6 +233,49 @@ impl ToastFx {
     }
 }
 
+// Where a segment sits in its segmented control, in design px from the
+// control's first segment.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+// Each segmented control's segments as they were laid out last frame, by
+// the control's name. The control writes it while it is painted
+// (controls::segmented) and Fx::thumb aims at it on the next render.
+pub type Laid = Rc<RefCell<HashMap<&'static str, Vec<Rect>>>>;
+
+// A segmented control's thumb, gliding from one choice to the next.
+#[derive(Clone, Copy, Debug)]
+struct Thumb {
+    x: Spring,
+    y: Spring,
+    w: Spring,
+    chosen: usize,
+}
+
+impl Thumb {
+    fn at(rect: Rect, chosen: usize) -> Thumb {
+        Thumb {
+            x: Spring::new(rect.x, SLIDE, 1.),
+            y: Spring::new(rect.y, SLIDE, 1.),
+            w: Spring::new(rect.w, SLIDE, 1.),
+            chosen,
+        }
+    }
+
+    fn springs(&mut self) -> [&mut Spring; 3] {
+        [&mut self.x, &mut self.y, &mut self.w]
+    }
+
+    fn moving(&self) -> bool {
+        !self.x.is_settled() || !self.y.is_settled() || !self.w.is_settled()
+    }
+}
+
 pub struct Fx {
     // The open dialog or palette, the open menu or popover, and the tab
     // menu's submenu beside it.
@@ -243,6 +288,10 @@ pub struct Fx {
     pub toasts: Vec<ToastFx>,
     // The settings' switches, 0 off to 1 on, by name.
     pub knobs: HashMap<&'static str, Spring>,
+    // The segmented controls' thumbs, and where their segments were laid
+    // out, by the control's name.
+    thumbs: HashMap<&'static str, Thumb>,
+    pub laid: Laid,
     // When each tab started waiting on you, while its halo plays.
     pub pulses: HashMap<TabId, Instant>,
     // The row the switcher jumped to, while its ring fades.
@@ -271,6 +320,8 @@ impl Fx {
             more_list: Presence::new(0., 0.).paced(QUICK, QUICK_FROM),
             toasts: Vec::new(),
             knobs: HashMap::new(),
+            thumbs: HashMap::new(),
+            laid: Laid::default(),
             pulses: HashMap::new(),
             locate: None,
             welcome: None,
@@ -301,6 +352,11 @@ impl Fx {
         for knob in self.knobs.values_mut() {
             knob.step(dt);
         }
+        for thumb in self.thumbs.values_mut() {
+            for spring in thumb.springs() {
+                spring.step(dt);
+            }
+        }
         let halo = self.halo_for();
         self.pulses.retain(|_, at| now.duration_since(*at) < halo);
         self.locate = self
@@ -322,6 +378,7 @@ impl Fx {
             || self.recent.moving()
             || self.toasts.iter().any(ToastFx::moving)
             || self.knobs.values().any(|knob| !knob.is_settled())
+            || self.thumbs_moving()
             || !self.pulses.is_empty()
             || self.locate.is_some()
             || self.welcome.is_some()
@@ -349,6 +406,50 @@ impl Fx {
             knob.snap();
         }
         knob.value
+    }
+
+    // Where segmented control `key`'s thumb is drawn, heading for segment
+    // `chosen`. None until the control has been laid out once, or with
+    // nothing chosen: then the chosen segment is lifted where it stands.
+    pub fn thumb(&mut self, key: &'static str, chosen: Option<usize>, calm: bool) -> Option<Rect> {
+        let chosen = chosen?;
+        let target = *self.laid.borrow().get(key)?.get(chosen)?;
+        let thumb = self
+            .thumbs
+            .entry(key)
+            .or_insert_with(|| Thumb::at(target, chosen));
+        // A new choice glides there. The same choice laid out anew (a wider
+        // window, a label turning medium) is just there, unless the thumb
+        // is still on its way, when it bends towards the new place.
+        let glide = thumb.chosen != chosen || thumb.moving();
+        thumb.chosen = chosen;
+        for (spring, to) in thumb
+            .springs()
+            .into_iter()
+            .zip([target.x, target.y, target.w])
+        {
+            spring.set_target(to);
+            if calm || !glide {
+                spring.snap();
+            }
+        }
+        Some(Rect {
+            x: thumb.x.value,
+            y: thumb.y.value,
+            w: thumb.w.value,
+            h: target.h,
+        })
+    }
+
+    pub fn thumbs_moving(&self) -> bool {
+        self.thumbs.values().any(Thumb::moving)
+    }
+
+    // A surface opening lays its controls out afresh, so their thumbs start
+    // where they are, not where another surface's were.
+    pub fn forget_thumbs(&mut self) {
+        self.thumbs.clear();
+        self.laid.borrow_mut().clear();
     }
 
     // The tab started waiting on you: its halo plays once.
@@ -481,6 +582,65 @@ mod tests {
         }
         assert!(!fx.moving());
         assert_eq!(fx.knob("notify", true, false), 1.);
+    }
+
+    fn lay(fx: &Fx, key: &'static str, widths: &[f32]) {
+        let mut x = 0.;
+        let rects = widths
+            .iter()
+            .map(|&w| {
+                let rect = Rect {
+                    x,
+                    y: 0.,
+                    w,
+                    h: 24.,
+                };
+                x += w + 2.;
+                rect
+            })
+            .collect();
+        fx.laid.borrow_mut().insert(key, rects);
+    }
+
+    #[test]
+    fn a_thumb_glides_only_when_the_choice_changes() {
+        let mut fx = Fx::new();
+        let now = Instant::now();
+        // Not laid out yet: the chosen segment lifts itself.
+        assert_eq!(fx.thumb("mode", Some(0), false), None);
+        lay(&fx, "mode", &[60., 40., 50.]);
+        assert_eq!(fx.thumb("mode", Some(0), false).unwrap().x, 0.);
+        assert!(!fx.moving());
+        // A new choice: it sets off, then rests on the segment.
+        let first = fx.thumb("mode", Some(2), false).unwrap();
+        assert_eq!((first.x, first.w), (0., 60.));
+        assert!(fx.moving());
+        fx.step(FRAME, now, false);
+        let between = fx.thumb("mode", Some(2), false).unwrap();
+        assert!(between.x > 0. && between.x < 104., "{between:?}");
+        for _ in 0..60 {
+            fx.step(FRAME, now, false);
+        }
+        assert!(!fx.moving());
+        assert_eq!(
+            fx.thumb("mode", Some(2), false),
+            Some(Rect {
+                x: 104.,
+                y: 0.,
+                w: 50.,
+                h: 24.
+            })
+        );
+        // Laid out anew under the same choice: there at once.
+        lay(&fx, "mode", &[70., 40., 50.]);
+        assert_eq!(fx.thumb("mode", Some(2), false).unwrap().x, 114.);
+        assert!(!fx.moving());
+        // Calm snaps a new choice too, and nothing chosen draws no thumb.
+        assert_eq!(fx.thumb("mode", Some(1), true).unwrap().x, 72.);
+        assert!(!fx.moving());
+        assert_eq!(fx.thumb("mode", None, false), None);
+        fx.forget_thumbs();
+        assert_eq!(fx.thumb("mode", Some(1), false), None);
     }
 
     #[test]

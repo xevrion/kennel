@@ -11,7 +11,7 @@ use super::controls::{TOOLTIP_DELAY, icon, tooltip};
 use super::marks;
 use super::sidebar::ROW_X;
 use super::style::px;
-use super::style::{S2, S4, S8, S12, Type, TypeExt};
+use super::style::{ICON, S2, S4, S8, S12, Type, TypeExt};
 use super::tab_row::{Renaming, rename_input};
 use super::theme::{self, Tokens};
 use super::workspace::{SidebarMode, Workspace};
@@ -134,7 +134,7 @@ impl Workspace {
                 .items_start()
                 .gap(px(S8))
                 // Centered on the first line of the note.
-                .child(div().pt(px(S2)).child(icon(NOTE, 14., t.text_muted)))
+                .child(div().pt(px(S2)).child(icon(NOTE, ICON, t.text_muted)))
                 .child(
                     div()
                         .id("card-note")

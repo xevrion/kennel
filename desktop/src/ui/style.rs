@@ -99,8 +99,22 @@ pub const H_TOAST: f32 = 44.;
 pub const SWITCH_W: f32 = 32.;
 pub const SWITCH_H: f32 = 18.;
 pub const SWITCH_KNOB: f32 = 14.;
+// How much wider the knob grows while the switch is pressed.
+pub const SWITCH_PRESS: f32 = 2.;
 // Where a row's text starts, everywhere a row meets an edge.
 pub const INSET_X: f32 = 12.;
+
+// Icon sizes, one per context. ICON in buttons, rows, menus, fields and
+// segments. ICON_SM for chevrons, the close on a chip or a toast, and marks
+// beside small text. ICON_XS inside a keycap, a checkbox or a status glyph,
+// like the spinner's arc. ICON_LG leading
+// a 48 px header or a toast, and the spinner while a list loads. ICON_EMPTY
+// over an empty state's title.
+pub const ICON: f32 = 14.;
+pub const ICON_SM: f32 = 12.;
+pub const ICON_XS: f32 = 10.;
+pub const ICON_LG: f32 = 16.;
+pub const ICON_EMPTY: f32 = 20.;
 
 // A tab's memory is worth a place on its row from this much on.
 pub const MEMORY_WORTH_SHOWING: u64 = 300 * 1024 * 1024;
@@ -121,6 +135,15 @@ pub const KNOB: f32 = 0.16;
 // lands and only finishes arriving after.
 pub const QUICK: f32 = 0.16;
 pub const QUICK_FROM: f32 = 0.6;
+// A segmented control's thumb gliding to a new choice.
+pub const SLIDE: f32 = 0.22;
+// Hover and press fills change in the frame the pointer arrives or presses,
+// on every control alike: gpui draws them with no transition, and a fade on
+// each would ask for frames whenever the pointer moved. What the pointer
+// does wait for is a tooltip: most of them, then the status glyphs, which
+// people hover to read.
+pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
+pub const TOOLTIP_DELAY_STATUS: Duration = Duration::from_millis(200);
 // How far a dialog or toast starts below its place, how far a toast sinks on
 // its way out, and how far above its place a new sidebar row starts.
 pub const RISE_DIALOG: f32 = 6.;

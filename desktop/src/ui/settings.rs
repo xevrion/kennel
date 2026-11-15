@@ -10,8 +10,9 @@ use kennel::agents::{self, Agent, Program};
 use kennel::paths::tilde;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state, focus_ring,
-    hint, icon, icon_button, input_frame, row, segment, segmented, step_button, switch, tooltip,
+    Kind, Size, Slide, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state,
+    focus_ring, hint, icon, icon_button, input_frame, row, segment, segmented, step_button, switch,
+    tooltip,
 };
 use super::forms::prose;
 use super::key_changer::{self, KeyChanger, KeyLine};
@@ -19,8 +20,8 @@ use super::marks;
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_SEGMENTED, H_SETTING_ROW, R_MD, R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16,
-    S24, Type, TypeExt, design,
+    H_BUTTON_MD, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_SM, ICON_XS, R_MD, R_SEGMENT, R_SM, S2, S4,
+    S6, S8, S10, S12, S16, S24, Type, TypeExt, design,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Tokens};
@@ -1153,7 +1154,7 @@ impl Workspace {
                     .h(px(NAV_ROW))
                     // Less its edge.
                     .px(px(S12 - 1.))
-                    .child(icon("icons/search.svg", 14., t.text_muted))
+                    .child(icon("icons/search.svg", ICON, t.text_muted))
                     .child(
                         div()
                             .flex_1()
@@ -1428,7 +1429,7 @@ impl Workspace {
                     .id("agents-file")
                     .flex()
                     .items_center()
-                    .child(icon("icons/info.svg", 14., t.text_muted))
+                    .child(icon("icons/info.svg", ICON, t.text_muted))
                     .tooltip(tooltip(
                         format!("Saved in {file}. Edits there show up here"),
                         None,
@@ -1449,16 +1450,27 @@ impl Workspace {
         let calm = self.calm(cx);
         let knob = |this: &mut Workspace, name: &'static str, on: bool| {
             let at = this.fx.knob(name, on, calm);
-            switch(("switch", name_index(name)), on, at, t)
+            switch(("switch", name_index(name)), on, at, true, t)
                 .on_click(cx.listener(move |this, _, window, cx| this.flip(name, window, cx)))
                 .into_any_element()
         };
         match setting {
-            Setting::Mode => mode_control(self.prefs.theme, t, cx),
+            Setting::Mode => {
+                let chosen = MODES.iter().position(|(m, _)| *m == self.prefs.theme);
+                let slide = self.slide("mode", chosen, window, cx);
+                mode_control(self.prefs.theme, &slide, t, cx)
+            }
             Setting::Accent => self.accent_control(window, t, cx),
             Setting::InterfaceSize => self.interface_control(t, cx),
             Setting::FontSize => self.font_control(t, cx),
-            Setting::NewTabsRun => self.programs_control(t, cx),
+            Setting::NewTabsRun => {
+                let default = self.default_program();
+                let chosen = Program::all(&self.kennel.agents)
+                    .iter()
+                    .position(|p| *p == default);
+                let slide = self.slide("program", chosen, window, cx);
+                self.programs_control(&slide, t, cx)
+            }
             Setting::Sidebar => {
                 let shown = self.sidebar_mode(window) != SidebarMode::Hidden;
                 knob(self, "sidebar", shown)
@@ -1499,93 +1511,121 @@ impl Workspace {
                 let on = self.prefs.keep_screens;
                 knob(self, "keep-screens", on)
             }
-            Setting::OptionAsMeta => segmented(
-                OptionAsMeta::ALL.map(|option| {
-                    segment(
-                        ("option-as-meta", option as usize),
-                        option.label(),
-                        None,
-                        option == self.prefs.option_as_meta,
-                        t,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.prefs.option_as_meta = option;
-                        cx.set_global(option);
-                        this.save_prefs();
-                        cx.notify();
-                    }))
-                }),
-                t,
-            )
-            .into_any_element(),
-            Setting::SleepIdle => segmented(
-                SleepAfter::ALL.map(|after| {
-                    segment(
-                        ("sleep-idle", after as usize),
-                        after.label(),
-                        None,
-                        after == self.prefs.sleep_idle,
-                        t,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.prefs.sleep_idle = after;
-                        this.save_prefs();
-                        this.sync_meter(cx);
-                        cx.notify();
-                    }))
-                }),
-                t,
-            )
-            .into_any_element(),
-            Setting::AwayBrake => segmented(
-                std::iter::once(None)
-                    .chain(brake::AWAY_CHOICES.map(Some))
-                    .enumerate()
-                    .map(|(i, at)| {
-                        let label = match at {
-                            Some(at) => format!("{at}%"),
-                            None => "Off".into(),
-                        };
+            Setting::OptionAsMeta => {
+                let now = self.prefs.option_as_meta;
+                let chosen = OptionAsMeta::ALL.iter().position(|o| *o == now);
+                let slide = self.slide("option-as-meta", chosen, window, cx);
+                segmented(
+                    OptionAsMeta::ALL.map(|option| {
                         segment(
-                            ("away-brake", i),
-                            label,
+                            ("option-as-meta", option as usize),
+                            option.label(),
                             None,
-                            at == self.prefs.away_brake,
+                            option == self.prefs.option_as_meta,
                             t,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.prefs.away_brake = at;
+                            this.prefs.option_as_meta = option;
+                            cx.set_global(option);
                             this.save_prefs();
-                            this.check_brakes(cx);
                             cx.notify();
                         }))
                     }),
-                t,
-            )
-            .into_any_element(),
-            Setting::AwayAfter => segmented(
-                prefs::AWAY_AFTER.map(|minutes| {
-                    let label = match minutes {
-                        60 => "1 hour".to_string(),
-                        m if m % 60 == 0 => format!("{} hours", m / 60),
-                        m => format!("{m} min"),
-                    };
-                    segment(
-                        ("away-after", minutes as usize),
-                        label,
-                        None,
-                        minutes == self.prefs.away_after,
-                        t,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.prefs.away_after = minutes;
-                        this.save_prefs();
-                        cx.notify();
-                    }))
-                }),
-                t,
-            )
-            .into_any_element(),
+                    &slide,
+                    t,
+                )
+                .into_any_element()
+            }
+            Setting::SleepIdle => {
+                let now = self.prefs.sleep_idle;
+                let chosen = SleepAfter::ALL.iter().position(|a| *a == now);
+                let slide = self.slide("sleep-idle", chosen, window, cx);
+                segmented(
+                    SleepAfter::ALL.map(|after| {
+                        segment(
+                            ("sleep-idle", after as usize),
+                            after.label(),
+                            None,
+                            after == self.prefs.sleep_idle,
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.prefs.sleep_idle = after;
+                            this.save_prefs();
+                            this.sync_meter(cx);
+                            cx.notify();
+                        }))
+                    }),
+                    &slide,
+                    t,
+                )
+                .into_any_element()
+            }
+            Setting::AwayBrake => {
+                let now = self.prefs.away_brake;
+                let chosen = std::iter::once(None)
+                    .chain(brake::AWAY_CHOICES.map(Some))
+                    .position(|at| at == now);
+                let slide = self.slide("away-brake", chosen, window, cx);
+                segmented(
+                    std::iter::once(None)
+                        .chain(brake::AWAY_CHOICES.map(Some))
+                        .enumerate()
+                        .map(|(i, at)| {
+                            let label = match at {
+                                Some(at) => format!("{at}%"),
+                                None => "Off".into(),
+                            };
+                            segment(
+                                ("away-brake", i),
+                                label,
+                                None,
+                                at == self.prefs.away_brake,
+                                t,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.prefs.away_brake = at;
+                                    this.save_prefs();
+                                    this.check_brakes(cx);
+                                    cx.notify();
+                                },
+                            ))
+                        }),
+                    &slide,
+                    t,
+                )
+                .into_any_element()
+            }
+            Setting::AwayAfter => {
+                let now = self.prefs.away_after;
+                let chosen = prefs::AWAY_AFTER.iter().position(|m| *m == now);
+                let slide = self.slide("away-after", chosen, window, cx);
+                segmented(
+                    prefs::AWAY_AFTER.map(|minutes| {
+                        let label = match minutes {
+                            60 => "1 hour".to_string(),
+                            m if m % 60 == 0 => format!("{} hours", m / 60),
+                            m => format!("{m} min"),
+                        };
+                        segment(
+                            ("away-after", minutes as usize),
+                            label,
+                            None,
+                            minutes == self.prefs.away_after,
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.prefs.away_after = minutes;
+                            this.save_prefs();
+                            cx.notify();
+                        }))
+                    }),
+                    &slide,
+                    t,
+                )
+                .into_any_element()
+            }
             Setting::GettingStarted => self.getting_started_control(t, cx),
             Setting::Tips => {
                 let on = self.prefs.onboarding.tips;
@@ -1600,24 +1640,30 @@ impl Workspace {
                 let on = self.prefs.undo;
                 knob(self, "undo", on)
             }
-            Setting::UndoCap => segmented(
-                UndoCap::ALL.map(|cap| {
-                    segment(
-                        ("undo-cap", cap as usize),
-                        cap.label(),
-                        None,
-                        cap == self.prefs.undo_cap,
-                        t,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.prefs.undo_cap = cap;
-                        this.save_prefs();
-                        cx.notify();
-                    }))
-                }),
-                t,
-            )
-            .into_any_element(),
+            Setting::UndoCap => {
+                let now = self.prefs.undo_cap;
+                let chosen = UndoCap::ALL.iter().position(|c| *c == now);
+                let slide = self.slide("undo-cap", chosen, window, cx);
+                segmented(
+                    UndoCap::ALL.map(|cap| {
+                        segment(
+                            ("undo-cap", cap as usize),
+                            cap.label(),
+                            None,
+                            cap == self.prefs.undo_cap,
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.prefs.undo_cap = cap;
+                            this.save_prefs();
+                            cx.notify();
+                        }))
+                    }),
+                    &slide,
+                    t,
+                )
+                .into_any_element()
+            }
             Setting::UndoExclude => self.exclude_control(window, t, cx),
             Setting::UndoCovers => self.clear_copies_control(t, cx),
             Setting::DarkThemes | Setting::LightThemes | Setting::Agents | Setting::Keys => {
@@ -1830,7 +1876,12 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn programs_control(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+    fn programs_control(
+        &self,
+        slide: &Slide,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
         let default = self.default_program();
         let agents = &self.kennel.agents;
         let programs: Vec<Stateful<Div>> = Program::all(agents)
@@ -1857,7 +1908,7 @@ impl Workspace {
             })
             .collect();
         // Wraps onto more rows once your agents make it wider than the room.
-        segmented(programs, t)
+        segmented(programs, slide, t)
             .max_w(px(PROGRAMS))
             .into_any_element()
     }
@@ -2009,7 +2060,7 @@ impl Workspace {
         let own = chip(
             "agent-own",
             "Your own…".into(),
-            Some(div().child(icon(IconName::Plus.path(), 12., t.text_secondary))),
+            Some(div().child(icon(IconName::Plus.path(), ICON_SM, t.text_secondary))),
             t,
         )
         .on_click(cx.listener(|this, _, window, cx| this.open_agent_form(window, cx)));
@@ -2109,17 +2160,23 @@ fn name_index(name: &str) -> usize {
         .unwrap_or(usize::MAX)
 }
 
-fn mode_control(mode: ThemeChoice, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
-    let modes = [
-        (ThemeChoice::System, assets::MONITOR),
-        (ThemeChoice::Light, "icons/sun.svg"),
-        (ThemeChoice::Dark, "icons/moon.svg"),
-    ];
+const MODES: [(ThemeChoice, &str); 3] = [
+    (ThemeChoice::System, assets::MONITOR),
+    (ThemeChoice::Light, "icons/sun.svg"),
+    (ThemeChoice::Dark, "icons/moon.svg"),
+];
+
+fn mode_control(
+    mode: ThemeChoice,
+    slide: &Slide,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
     segmented(
-        modes.map(|(choice, path)| {
+        MODES.map(|(choice, path)| {
             let chosen = choice == mode;
             let color = if chosen { t.text_primary } else { t.text_muted };
-            let mark = icon(path, 14., color).into_any_element();
+            let mark = icon(path, ICON, color).into_any_element();
             segment(
                 ("mode", choice as usize),
                 choice.label(),
@@ -2132,6 +2189,7 @@ fn mode_control(mode: ThemeChoice, t: &Tokens, cx: &mut Context<Workspace>) -> A
                 this.apply_theme(window, cx);
             }))
         }),
+        slide,
         t,
     )
     .into_any_element()
@@ -2301,7 +2359,7 @@ fn theme_card(
                     .size(px(16.))
                     .rounded_full()
                     .bg(t.accent)
-                    .child(icon("icons/check.svg", 10., t.accent_fg)),
+                    .child(icon("icons/check.svg", ICON_XS, t.accent_fg)),
             )
         })
         .when(cursor && !chosen, |el| el.child(focus_ring(R_MD, t)))

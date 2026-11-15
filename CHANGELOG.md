@@ -103,6 +103,18 @@ The first release. Everything below is new.
   fade in and out instead of popping, already mostly there in the frame the key lands. Menus
   and the usage popover drop a few pixels into place, and the tab menu's submenu slides out
   of it. Nothing moves once they are open, and with reduced motion they come and go at once.
+- A segmented choice (theme mode, new tabs run, the library's views and agents, the new tab
+  dialog's run choice) slides its raised thumb to what you pick, and snaps there with reduce
+  motion on.
+- More of what you click answers a press: switches deepen under the pointer and stretch their
+  knob while pressed, and segments, inbox, timeline and "who wrote this" rows, session cards,
+  toast actions and their close button, the search scope badges and the new tab dialog's
+  worktree row all darken as you press them. A button that can't be used now, like "Nothing to
+  clear", no longer lights up under the pointer, and the tooltips in the library and "who
+  wrote this" wait as long as every other one before they show.
+- Icons keep one size for each kind of place: 14 px in buttons, rows and fields, 12 px for
+  chevrons and beside small text, 16 px leading a header or a toast, and 20 px over an empty
+  list.
 - Reading back while claude redraws its whole screen keeps your place: when a program clears the
   scrollback and prints the same lines again, the view goes back to them instead of to the end.
 - Clean copy: text copied from a tab has no spaces at the ends of its lines, and from a claude tab

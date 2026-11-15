@@ -304,6 +304,14 @@ checked 2026-10-20)
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.
+- [ ] Check round 2 of motion and states on the real screen, in a dark and a
+      light theme: the segmented thumbs gliding (settings, library, new tab
+      run choice, also wrapped onto two rows), the switch's press stretch,
+      the press fills on rows, badges and toasts, and the new icon sizes
+      (empty states at 20 px). Still open from the survey: the palettes',
+      menus' and find bar's icon sizes (overlay.rs, menu.rs, usage.rs,
+      terminal/find.rs) and the new tab dialog's folder and "More agents"
+      lists, left to the branch adding presence there.
 - [ ] Leftovers from the revamp review: gruvbox light's accent reads weak.
       (Done: the key sheet has a scrollbar; the picker footer's count was
       already in mono.)

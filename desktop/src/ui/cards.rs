@@ -16,7 +16,7 @@ use super::marks::{self, Shape};
 use super::settings::Section;
 use super::style::px;
 use super::style::{
-    H_LIST_ROW, R_LG, R_MD, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, S32, Type, TypeExt,
+    H_LIST_ROW, ICON_SM, R_LG, R_MD, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, S32, Type, TypeExt,
 };
 use super::theme::{self, Elevation, MONO_12, Tokens};
 use super::workspace::{SidebarMode, Workspace};
@@ -679,7 +679,7 @@ fn agent_badge(name: &'static str, found: Option<bool>, t: &Tokens) -> Div {
         Some(true) => {
             badge(name, Tone::Ok, t)
                 .gap(px(S4))
-                .child(icon("icons/check.svg", 12., t.ok_text))
+                .child(icon("icons/check.svg", ICON_SM, t.ok_text))
         }
         Some(false) => badge(format!("{name} not found"), Tone::Neutral, t),
         None => badge(name, Tone::Neutral, t),

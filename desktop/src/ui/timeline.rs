@@ -24,7 +24,7 @@ use super::controls::{
 };
 use super::style::px;
 use super::style::{H_SEARCH, INSET_X, R_MD, R_SM, S2, S4, S6, S8, S12, S16, Type};
-use super::style::{S10, TypeExt};
+use super::style::{ICON_LG, ICON_SM, S10, TypeExt};
 use super::theme::{self, MONO_12, Tokens};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -551,7 +551,7 @@ impl Workspace {
             .gap(px(S10))
             .h(px(H_SEARCH))
             .px(px(S16))
-            .child(icon(ICON, 16., t.text_muted))
+            .child(icon(ICON, ICON_LG, t.text_muted))
             .child(
                 div()
                     .flex_none()
@@ -1077,7 +1077,11 @@ fn moment_row(
         let color = if deleted { t.danger_text } else { t.text_muted };
         tally = tally.child(div().text_color(color).child(text));
     }
-    let (hover, pressed) = (t.hover, t.pressed);
+    let (hover, pressed) = if selected {
+        (t.selected_hover, t.selected_pressed)
+    } else {
+        (t.hover, t.pressed)
+    };
     div()
         .id(("moment", ix))
         .relative()
@@ -1093,7 +1097,7 @@ fn moment_row(
         .when(selected, |el| {
             el.bg(t.selected).child(accent_bar(MOMENT_ROW, t))
         })
-        .when(!selected, |el| el.hover(move |s| s.bg(hover)))
+        .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(pressed))
         .child(
             div()
@@ -1108,7 +1112,7 @@ fn moment_row(
                         .child(clock(at, now)),
                 )
                 .when(restore_point, |el| {
-                    el.child(icon(super::timeline::ICON, 12., t.text_muted))
+                    el.child(icon(super::timeline::ICON, ICON_SM, t.text_muted))
                 })
                 .child(div().flex_1())
                 .child(
@@ -1156,7 +1160,7 @@ fn file_row(
     } else {
         t.text_muted
     };
-    let hover = t.hover;
+    let (hover, pressed) = (t.hover, t.pressed);
     div()
         .id(("since", ix))
         .flex()
@@ -1169,6 +1173,7 @@ fn file_row(
         .when(pickable, |el| {
             el.cursor_pointer()
                 .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(Overlay::Timeline(timeline)) = &mut this.overlay {
                         if !timeline.picked.remove(&owned) {
