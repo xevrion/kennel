@@ -159,11 +159,11 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
             );
             for &seen in &index.touchers(&file) {
                 let session = &index.sessions()[seen].session;
-                let title = text::fit(&mask_secrets(&session.title), PROMPT);
                 eprintln!(
-                    "  {:<6} {}  \"{title}\"",
+                    "  {:<6} {}  \"{}\"",
                     session.provider.label(),
-                    session.id
+                    text::visible(&session.id),
+                    quoted(&session.title)
                 );
             }
             Outcome::Done(ExitCode::FAILURE)
@@ -189,16 +189,24 @@ fn print(index: &Index, file: &Path, home: &Path, spans: &[Span]) {
         let when = ago(edit.at, now);
         let prompt = index
             .prompt(edit)
-            .map(|p| format!("  \"{}\"", text::fit(&mask_secrets(p), PROMPT)))
+            .map(|p| format!("  \"{}\"", quoted(p)))
             .unwrap_or_default();
         println!(
             "  {lines}  {:<6} {:>8}  {:<7} {}{prompt}",
             session.provider.label(),
             when,
             span.confidence.label(),
-            session.id,
+            text::visible(&session.id),
         );
     }
+}
+
+// A prompt or a session title as `why` prints it: secrets masked, cut to
+// fit, and any escape or other control character shown as `^[` and so on
+// (text::visible), so text from a transcript can't write the clipboard or
+// retitle the terminal it is printed in, as `log` does.
+fn quoted(text: &str) -> String {
+    text::fit(&text::visible(&mask_secrets(text)), PROMPT)
 }
 
 fn as_json(index: &Index, file: &Path, lines: Option<Lines>, spans: &[Span]) -> Value {
@@ -315,6 +323,19 @@ mod tests {
 
     fn ask(line: &str) -> Result<Option<Ask>, String> {
         parse(line.split_whitespace().map(String::from))
+    }
+
+    // OSC 52 writes the clipboard, OSC 0 retitles the window, and \x9b is
+    // the one-byte CSI.
+    #[test]
+    fn prompts_and_titles_print_with_no_escapes_left() {
+        let prompt = "fix it\x1b]52;c;cm0gLXJmIH4=\x07 then \x1b]0;owned\x07 and \u{9b}2J";
+        let shown = quoted(prompt);
+        assert!(!shown.chars().any(char::is_control), "{shown:?}");
+        assert_eq!(
+            shown,
+            r"fix it^[]52;c;cm0gLXJmIH4=^G then ^[]0;owned^G and \x9b2J"
+        );
     }
 
     #[test]

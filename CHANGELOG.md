@@ -134,7 +134,9 @@ The first release. Everything below is new.
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that
   wrote it, and on text several sessions wrote it opens none and lists the sessions that
-  edited the file. `--json` is for editors.
+  edited the file. `--json` is for editors. An escape or other control character in a prompt
+  or session title prints as `^[` and so on, so it can't write your clipboard or retitle
+  the terminal.
 - `kennel-desktop log [FOLDER]` lists what your Claude and Codex sessions did in a project,
   newest first like `git log`: each thing you asked, the files its answer changed and every
   command it ran, whole, the agents it started included. `--since 2d` and `--file F` narrow
