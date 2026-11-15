@@ -267,6 +267,11 @@ The first release. Everything below is new.
   space evenly and box drawing lines meet without seams.
 - "340 lines up" over a terminal you scrolled back is a smaller round pill, like the badges
   elsewhere.
+- At most two toasts show at once, besides the offer to continue cut-off turns, and a toast's
+  action, like Undo, is a quiet button that fills under the pointer instead of an underlined
+  link. A new toast sends passing word away before a toast with an Undo or an error, and
+  hovering a toast with an action shows its whole text. Mistakes in keys.json fit the two:
+  every warning in one, then the first error, counting any others.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.

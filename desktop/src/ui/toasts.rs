@@ -8,15 +8,17 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::snapshots::Restored;
 
-use super::controls::{TOOLTIP_DELAY, icon, keyable, ring, ringed, tooltip};
+use super::controls::{
+    Kind, Size, TOOLTIP_DELAY, button_off, button_sized, icon, keyable, ring, tooltip,
+};
 use super::forms::{PATH_CHARS, prose};
 use super::fx::{Presence, ToastFx};
 use super::spring::Spring;
 use super::style::design;
 use super::style::px;
 use super::style::{
-    DROP_TOAST, H_TOAST, ICON_LG, ICON_SM, R_MD, R_XS, RISE, RISE_TOAST, S2, S6, S8, S10, S12,
-    Type, TypeExt,
+    DROP_TOAST, H_BUTTON_MD, H_TOAST, ICON_LG, ICON_SM, R_MD, RISE, RISE_TOAST, S2, S6, S8, S10,
+    S12, Type,
 };
 use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
@@ -24,17 +26,15 @@ use super::workspace::Workspace;
 const SHOW_FOR: Duration = Duration::from_secs(4);
 // Errors say what went wrong and where, which takes longer to read.
 const SHOW_ERROR_FOR: Duration = Duration::from_secs(12);
-// Toasts on screen at once; a fourth sends the oldest on its way, unless
-// that one stays (pushed_out).
-const MOST: usize = 3;
+// Ordinary toasts on screen at once; a third sends one on its way
+// (pushed_out). The offer to continue, which stays, doesn't count against
+// them. Two keep the corner from becoming a feed.
+pub(super) const MOST: usize = 2;
 // Hovering a toast shows its close button; its insides follow the group.
 const TOAST: &str = "toast";
 const CLOSE_GROUP: &str = "toast-close";
 // The round close button on a toast's corner.
 const CLOSE: f32 = 20.;
-// A lead line longer than this may be cut short beside an action; the
-// tooltip then holds the whole text.
-const LEAD_CHARS: usize = 18;
 // How long an error's "copy" reads "copied" once clicked.
 const COPIED: Duration = Duration::from_millis(1200);
 
@@ -116,19 +116,38 @@ impl Toast {
     fn stays(&self) -> bool {
         matches!(self.act, Some(Act::Continue(_)))
     }
+
+    // A toast with an action (an Undo may be the only way back) or an error
+    // is the last a newer toast sends away, so passing word never takes
+    // its place.
+    fn holds(&self) -> bool {
+        self.act.is_some() || self.note == Note::Error
+    }
 }
 
-// With more than MOST showing, oldest first, the one a new toast sends on
-// its way: the oldest that doesn't stay. `showing` is each one's serial
-// and whether it stays.
-fn pushed_out(showing: &[(u64, bool)]) -> Option<u64> {
-    if showing.len() <= MOST {
+// What pushed_out needs to know of a toast on screen.
+#[derive(Clone, Copy)]
+struct Showing {
+    serial: u64,
+    stays: bool,
+    holds: bool,
+}
+
+// With more than MOST ordinary toasts showing, oldest first, the one a new
+// toast sends on its way: the oldest that neither stays nor holds, or if
+// every one holds, the oldest that doesn't stay. The new toast is last and
+// is never the one, or it would flash in and straight out again.
+fn pushed_out(showing: &[Showing]) -> Option<u64> {
+    let ordinary: Vec<&Showing> = showing.iter().filter(|s| !s.stays).collect();
+    if ordinary.len() <= MOST {
         return None;
     }
-    showing
+    let older = &ordinary[..ordinary.len() - 1];
+    older
         .iter()
-        .find(|(_, stays)| !stays)
-        .map(|(serial, _)| *serial)
+        .find(|s| !s.holds)
+        .or(older.first())
+        .map(|s| s.serial)
 }
 
 // The stack, oldest first, so the newest sits at the bottom where the eye
@@ -192,12 +211,16 @@ impl Workspace {
             presence,
             slot: None,
         });
-        let showing: Vec<(u64, bool)> = self
+        let showing: Vec<Showing> = self
             .toasts
             .list
             .iter()
             .filter(|t| !t.leaving)
-            .map(|t| (t.serial, t.stays()))
+            .map(|t| Showing {
+                serial: t.serial,
+                stays: t.stays(),
+                holds: t.holds(),
+            })
             .collect();
         if let Some(serial) = pushed_out(&showing) {
             self.dismiss_toast(serial, cx);
@@ -444,57 +467,43 @@ fn render_toast(
     // An error with nothing else to offer offers its own text.
     let copies = error && toast.act.is_none();
     let has_action = toast.act.is_some() || copies;
-    // A shortened path, or a lead cut short beside the action, shows whole
-    // in the tooltip.
-    let shortened = toast.text.split(' ').any(|word| {
-        (word.starts_with("~/") || word.starts_with('/')) && word.chars().count() > PATH_CHARS
-    }) || (has_action && first.chars().count() > LEAD_CHARS);
-    // Pressed, an action reads in the primary text: accent_pressed is a
-    // fill, and nothing checks it as text on the toast.
-    let (accent, pressed_text) = (t.accent_text, t.text_primary);
-    let action_look = |label: &'static str| {
-        div()
-            .id("toast-act")
-            .flex_none()
-            .flex()
-            .items_center()
-            .h(px(18.))
-            .typ(Type::Small)
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(accent)
-            .child(label)
+    // A shortened path shows whole in the tooltip, and so does any toast
+    // with an action: beside the button even a short lead can be cut off
+    // when the sidebar is narrow.
+    let shortened = has_action
+        || toast.text.split(' ').any(|word| {
+            (word.starts_with("~/") || word.starts_with('/')) && word.chars().count() > PATH_CHARS
+        });
+    // The action is a quiet button, as a native notification's is, with a
+    // fill under the pointer instead of an underline. It is centered on the
+    // first line and hangs over the padding, so it doesn't make the toast
+    // taller, and its right edge pulls in so its label sits near the inset.
+    let hang = px(-(H_BUTTON_MD - Type::Body.metrics().1) / 2.);
+    let action_look = |label: &'static str, enabled: bool| {
+        let button = if enabled {
+            button_sized("toast-act", label, Kind::Ghost, Size::Md, t)
+        } else {
+            button_off("toast-act", label, Kind::Ghost, Size::Md, t)
+        };
+        button.my(hang).mr(px(-S6))
     };
     let action = if let Some(act) = &toast.act {
-        Some(
-            ringed(action_look(act.label()), Role::Button, act.label(), t)
-                .rounded(px(R_XS))
-                .cursor_pointer()
-                .hover(|s| s.underline())
-                .active(move |s| s.text_color(pressed_text))
-                .when(!toast.leaving, |el| {
-                    el.on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.act(serial, window, cx);
-                    }))
-                }),
-        )
+        Some(action_look(act.label(), true).when(!toast.leaving, |el| {
+            el.on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.act(serial, window, cx);
+            }))
+        }))
     } else if copies && toast.copied.is_some() {
         // Done: said in place, in the quieter text color, for a moment.
-        Some(action_look("Copied").text_color(t.text_secondary))
+        Some(action_look("Copied", false).text_color(t.text_secondary))
     } else if copies {
-        Some(
-            ringed(action_look("Copy"), Role::Button, "Copy", t)
-                .rounded(px(R_XS))
-                .cursor_pointer()
-                .hover(|s| s.underline())
-                .active(move |s| s.text_color(pressed_text))
-                .when(!toast.leaving, |el| {
-                    el.on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.copy_toast(serial, cx);
-                    }))
-                }),
-        )
+        Some(action_look("Copy", true).when(!toast.leaving, |el| {
+            el.on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.copy_toast(serial, cx);
+            }))
+        }))
     } else {
         None
     };
@@ -661,23 +670,66 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 
 #[cfg(test)]
 mod tests {
-    use super::{pushed_out, split};
+    use super::{Showing, pushed_out, split};
+
+    fn showing(list: &[(u64, bool, bool)]) -> Vec<Showing> {
+        list.iter()
+            .map(|&(serial, stays, holds)| Showing {
+                serial,
+                stays,
+                holds,
+            })
+            .collect()
+    }
 
     #[test]
     fn newer_toasts_never_push_out_the_offer_to_continue() {
-        assert_eq!(pushed_out(&[(1, false), (2, false), (3, false)]), None);
+        let out = |list: &[(u64, bool, bool)]| pushed_out(&showing(list));
+        assert_eq!(out(&[(1, false, false), (2, false, false)]), None);
         assert_eq!(
-            pushed_out(&[(1, false), (2, false), (3, false), (4, false)]),
+            out(&[(1, false, false), (2, false, false), (3, false, false)]),
             Some(1)
         );
-        // The offer is oldest: the next one goes instead, however many come.
+        // The offer doesn't take a slot: two more fit beside it.
         assert_eq!(
-            pushed_out(&[(1, true), (2, false), (3, false), (4, false)]),
-            Some(2)
+            out(&[(1, true, false), (2, false, false), (3, false, false)]),
+            None
         );
         assert_eq!(
-            pushed_out(&[(1, true), (3, false), (4, false), (5, false)]),
-            Some(3)
+            out(&[
+                (1, true, false),
+                (2, false, false),
+                (3, false, false),
+                (4, false, false)
+            ]),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn passing_word_goes_before_an_undo_or_an_error() {
+        let out = |list: &[(u64, bool, bool)]| pushed_out(&showing(list));
+        // A restore's Undo, then "Copied", then a third: "Copied" goes.
+        assert_eq!(
+            out(&[(1, false, true), (2, false, false), (3, false, false)]),
+            Some(2)
+        );
+        // An Undo up when keys.json has a warning then an error: the
+        // warning goes, the error stays.
+        assert_eq!(
+            out(&[(1, false, true), (2, false, false), (3, false, true)]),
+            Some(2)
+        );
+        // When every one holds, the oldest goes.
+        assert_eq!(
+            out(&[(1, false, true), (2, false, true), (3, false, true)]),
+            Some(1)
+        );
+        // Passing word that comes while two hold sends the older of those
+        // away, never itself.
+        assert_eq!(
+            out(&[(1, false, true), (2, false, true), (3, false, false)]),
+            Some(1)
         );
     }
 

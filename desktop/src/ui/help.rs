@@ -11,6 +11,7 @@ use super::controls::{
 use super::style::px;
 use super::style::{ICON, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S20, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
+use super::toasts;
 use super::workspace::Workspace;
 use crate::keymap_file::{self, Problem};
 use crate::terminal::link_click;
@@ -752,7 +753,7 @@ impl Workspace {
         let Some(reread) = keys::reread(cx) else {
             return;
         };
-        // Only three toasts show at once, and the mistakes matter more than
+        // Only two toasts show at once, and the mistakes matter more than
         // word that the file was read.
         if !reread.problems.iter().any(|p| p.error) {
             let file = keymap_file::FILE;
@@ -780,24 +781,16 @@ impl Workspace {
 }
 
 // The toasts that tell what is wrong in keys.json, as (error, text), never
-// more than the three that show at once, or the first would be gone as the
-// last arrives: two errors, the second counting any others, then every
-// warning in one.
+// more than the toasts that show at once, or the first would be gone as the
+// last arrives: every warning in one, then the errors, the last counting
+// any others. The errors come last so they are the newest: if another
+// toast leaves only one slot, a newer toast sends the warning away first
+// (toasts::pushed_out), and the user still learns the keys weren't
+// applied.
 fn problem_toasts(problems: &[Problem]) -> Vec<(bool, String)> {
-    const ERRORS: usize = 2;
     let (errors, warnings): (Vec<&Problem>, Vec<&Problem>) = problems.iter().partition(|p| p.error);
-    let mut toasts: Vec<(bool, String)> = errors
-        .iter()
-        .take(ERRORS)
-        .map(|p| (true, p.text.clone()))
-        .collect();
-    let more = errors.len().saturating_sub(ERRORS);
-    if let Some((_, last)) = toasts.last_mut()
-        && more > 0
-    {
-        let mistakes = if more == 1 { "mistake" } else { "mistakes" };
-        last.push_str(&format!(" (and {more} more {mistakes})"));
-    }
+    let room = toasts::MOST - usize::from(!warnings.is_empty());
+    let mut toasts: Vec<(bool, String)> = Vec::new();
     if let Some(first) = warnings.first() {
         let text = match warnings.len() {
             1 => first.text.clone(),
@@ -805,6 +798,14 @@ fn problem_toasts(problems: &[Problem]) -> Vec<(bool, String)> {
             n => format!("{} ({} more notes like it)", first.text, n - 1),
         };
         toasts.push((false, text));
+    }
+    toasts.extend(errors.iter().take(room).map(|p| (true, p.text.clone())));
+    let more = errors.len().saturating_sub(room);
+    if let Some((true, last)) = toasts.last_mut()
+        && more > 0
+    {
+        let mistakes = if more == 1 { "mistake" } else { "mistakes" };
+        last.push_str(&format!(" (and {more} more {mistakes})"));
     }
     toasts
 }
@@ -1073,8 +1074,8 @@ mod tests {
         assert_eq!(keys_of("Jump to a tab"), ["ctrl+1–2", "alt+3", "ctrl+4–9"]);
     }
 
-    // Three errors and two warnings fit the three toasts that show at once,
-    // the first error among them.
+    // Three errors and two warnings fit the two toasts that show at once,
+    // the first error among them and newest, so it outlasts the warning.
     #[test]
     fn mistakes_in_keys_json_fit_the_toasts_on_screen() {
         let problem = |error, text: &str| Problem {
@@ -1091,9 +1092,8 @@ mod tests {
         assert_eq!(
             toasts,
             [
-                (true, "e1".to_string()),
-                (true, "e2 (and 1 more mistake)".to_string()),
                 (false, "w1 (1 more note like it)".to_string()),
+                (true, "e1 (and 2 more mistakes)".to_string()),
             ]
         );
         let toasts = problem_toasts(&[problem(true, "e1"), problem(true, "e2")]);
