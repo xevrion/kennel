@@ -354,7 +354,7 @@ impl TerminalView {
                 }
                 None => {
                     self.lookups.left();
-                    return Under::Known(Some((Target::Url(link.url.clone()), link)));
+                    return Under::Known(url_target(&link.url).map(|target| (target, link)));
                 }
             },
             None => self.screen.find_at(col, row, |text| {
@@ -813,6 +813,13 @@ fn link_spot(url: &str, system: platform::System) -> Option<Spot> {
     })
 }
 
+// A link link_spot found no file in opens as a URL, unless it is a
+// file:// one that names no path, which opens nothing
+// (file_links::is_file_url).
+fn url_target(url: &str) -> Option<Target> {
+    (!file_links::is_file_url(url)).then(|| Target::Url(url.to_string()))
+}
+
 // What a click on a file does, for its card; nothing for an image or a
 // pasted one, whose card is the picture.
 fn card_says(setting: &str, target: &Target) -> String {
@@ -956,7 +963,7 @@ mod tests {
     // Not super::*: gpui's own test attribute would come with it.
     use super::{
         CLICK_WAIT, Click, Images, Job, Lookups, Path, Place, Spot, Target, card_says, card_text,
-        image_spots, link_spot, on_own_thread, resolve_file,
+        image_spots, link_spot, on_own_thread, resolve_file, url_target,
     };
     use crate::platform::System;
     use std::time::{Duration, Instant};
@@ -1245,6 +1252,28 @@ mod tests {
         for url in ["https://kennel.dev", "mailto:x", "vscode://file/x"] {
             assert_eq!(link_spot(url, System::Linux), None, "{url}");
         }
+    }
+
+    // On Windows the system would open file://host/ as that computer's
+    // shares and sign in to it with your login.
+    #[test]
+    fn a_file_link_that_names_no_file_opens_nothing() {
+        for url in [
+            "file://attacker.example/",
+            "file://attacker.example",
+            "FILE://attacker.example/",
+            "file:///",
+            "file://",
+        ] {
+            for system in [System::Linux, System::Mac, System::Windows] {
+                assert_eq!(link_spot(url, system), None, "{url}");
+            }
+            assert_eq!(url_target(url), None, "{url}");
+        }
+        assert_eq!(
+            url_target("https://kennel.dev"),
+            Some(Target::Url("https://kennel.dev".into()))
+        );
     }
 
     #[test]

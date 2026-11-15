@@ -220,8 +220,10 @@ The first release. Everything below is new.
   `CODEX_HOME`, since claude and codex would read a relative one from each tab's folder.
 - A link to a `file://` address in a tab opens like a file path does, in your editor (or
   shown in its folder when no editor is found), and its card names the file, since the
-  link's text may say something else. A link to a folder opens nothing. It is never handed
-  to the system to open, which for a script or an app would run it.
+  link's text may say something else. A link to a folder, or to no file at all
+  (`file://host/`, `file:///`), opens nothing. It is never handed to the system to open,
+  which for a script or an app would run it, and on Windows would sign in to another
+  computer named in it.
 - A file a link names opens in a terminal editor with its name handed to the editor as it
   is, never typed into a shell, so a name made to look like a command can't run one. On
   Windows, where it is typed, and for files dropped on a tab, the name is quoted the way

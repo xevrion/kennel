@@ -98,6 +98,17 @@ pub fn resolve(path: &str, cwd: &Path, home: &Path) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+const FILE_SCHEME: &str = "file://";
+
+// Whether a link is to a file:// address, in any case. One that
+// path_of_url finds no path in is never handed to the system instead: on
+// Windows file://server/ opens that computer's shares in Explorer, which
+// signs in to it with your login.
+pub fn is_file_url(url: &str) -> bool {
+    url.get(..FILE_SCHEME.len())
+        .is_some_and(|s| s.eq_ignore_ascii_case(FILE_SCHEME))
+}
+
 // The path a file:// URL names, decoded: a program's hyperlink to a file
 // opens as that path does, never through the desktop, which would run a
 // script or an app.
@@ -106,12 +117,14 @@ pub fn resolve(path: &str, cwd: &Path, home: &Path) -> Option<PathBuf> {
 // `ls --hyperlink` names this one. On Windows (`windows`), file:///C:/x is
 // C:/x, and a computer other than localhost is a share on it:
 // file://server/share/x is \\server\share\x.
+//
+// None for a file:// URL that names no path (file:///, file://host,
+// file://host/): such a link must open nothing at all (see is_file_url).
 pub fn path_of_url(url: &str, windows: bool) -> Option<String> {
-    let scheme = "file://";
-    let rest = url
-        .get(..scheme.len())
-        .filter(|s| s.eq_ignore_ascii_case(scheme))
-        .map(|_| &url[scheme.len()..])?;
+    if !is_file_url(url) {
+        return None;
+    }
+    let rest = &url[FILE_SCHEME.len()..];
     let rest = rest.split(['?', '#']).next().unwrap_or_default();
     let slash = rest.find('/')?;
     let (host, path) = rest.split_at(slash);
