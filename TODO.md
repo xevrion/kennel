@@ -418,6 +418,13 @@ checked 2026-10-20)
       bring the window up. On niri this relies on
       `debug { honor-xdg-activation-with-invalid-serial }` in the niri
       config; without it the window stays where it is.
+- [ ] Check on the real screen, with a real claude: searching inside finds what a
+      running session just wrote, a session started while the picker or library is
+      open is searched, and the library narrowed to a project before it is grouped
+      keeps its rows without blinking. A second "waiting on you" right after you
+      answered, from the tab or from the inbox, notifies. The past-the-cap counts
+      ("3 of the newest 1145 sessions said it") are tested only on generated sessions.
+      Linux and Windows still need `scripts/check.sh --all` for these changes.
 - [ ] Unfolding a folder: its tabs start stacked under the header for a
       moment. Clip them below the header if it bothers.
 - [x] **Drag a folder anywhere in the sidebar** (M, bug, 37df588): dropping a folder
