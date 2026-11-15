@@ -163,15 +163,30 @@ impl TerminalView {
         mods: Modifiers,
         last: &mut Option<Resolved>,
     ) -> Option<(Target, Link)> {
-        if let Some(link) = self.screen.link_at(col, row) {
-            return Some((Target::Url(link.url.clone()), link));
-        }
-        let (spot, spans) = self.screen.find_at(col, row, |text| {
-            file_links::find(text)
-                .into_iter()
-                .map(|f| (f.start, f.end, f.spot))
-                .collect()
-        })?;
+        // A file:// link opens as the path it names, with a card that says
+        // which file: a hyperlink's text needn't be its target, and the
+        // desktop would run a script or an app it was handed.
+        let mut url = String::new();
+        let (spot, spans) = match self.screen.link_at(col, row) {
+            Some(link) => match file_links::path_of_url(&link.url) {
+                Some(path) => {
+                    url = link.url;
+                    let spot = Spot::File {
+                        path,
+                        line: None,
+                        col: None,
+                    };
+                    (spot, link.spans)
+                }
+                None => return Some((Target::Url(link.url.clone()), link)),
+            },
+            None => self.screen.find_at(col, row, |text| {
+                file_links::find(text)
+                    .into_iter()
+                    .map(|f| (f.start, f.end, f.spot))
+                    .collect()
+            })?,
+        };
         if let Spot::File {
             path, line: None, ..
         } = &spot
@@ -189,13 +204,7 @@ impl TerminalView {
                 target
             }
         }?;
-        Some((
-            target,
-            Link {
-                url: String::new(),
-                spans,
-            },
-        ))
+        Some((target, Link { url, spans }))
     }
 
     // The screen changed; what is under the pointer is looked at again.
@@ -273,6 +282,10 @@ impl TerminalView {
         if let Target::File(place) = &card.target {
             let plan = open_file::plan_here(&open_file::setting(cx), place);
             card.says = open_file::describe(&plan, place);
+            // A hyperlink's text may say anything; the card names the file.
+            if self.hover_link.as_ref().is_some_and(|l| !l.url.is_empty()) {
+                card.says = format!("{}: {}", card.says, place.path.display());
+            }
         }
         if let Some(source) = self.links.source(&card.target) {
             // A pasted image that wasn't saved before may be by now.

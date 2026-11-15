@@ -98,6 +98,48 @@ pub fn resolve(path: &str, cwd: &Path, home: &Path) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+// The path a file:// URL names, decoded, whatever computer it names: a
+// program's hyperlink to a file opens as that path does, never through the
+// desktop, which would run a script or an app.
+pub fn path_of_url(url: &str) -> Option<String> {
+    let scheme = "file://";
+    let rest = url
+        .get(..scheme.len())
+        .filter(|s| s.eq_ignore_ascii_case(scheme))
+        .map(|_| &url[scheme.len()..])?;
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    let path = &rest[rest.find('/')?..];
+    if path == "/" {
+        return None;
+    }
+    String::from_utf8(percent_decoded(path)).ok()
+}
+
+// %XX as the byte it stands for; a % without two hex digits after it stays.
+fn percent_decoded(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 fn path_char(c: char) -> bool {
     c.is_alphanumeric() || "/._-~+@".contains(c)
 }
@@ -350,5 +392,44 @@ mod tests {
         );
         assert_eq!(resolve("src", dir.path(), home), None);
         assert_eq!(resolve("src/nope.rs", dir.path(), home), None);
+    }
+
+    #[test]
+    fn file_urls_name_the_path_they_point_at() {
+        let path = |url| path_of_url(url);
+        assert_eq!(
+            path("file:///tmp/x.command").as_deref(),
+            Some("/tmp/x.command")
+        );
+        assert_eq!(path("FILE:///tmp/x.rs").as_deref(), Some("/tmp/x.rs"));
+        // ls --hyperlink names the computer.
+        assert_eq!(
+            path("file://mac.local/Users/me/a.png").as_deref(),
+            Some("/Users/me/a.png")
+        );
+        assert_eq!(
+            path("file://localhost/etc/hosts").as_deref(),
+            Some("/etc/hosts")
+        );
+        assert_eq!(
+            path("file:///tmp/My%20Shots/%E6%97%A5.png").as_deref(),
+            Some("/tmp/My Shots/日.png")
+        );
+        assert_eq!(
+            path("file:///tmp/a%23b.rs#top").as_deref(),
+            Some("/tmp/a#b.rs")
+        );
+        assert_eq!(path("file:///tmp/%zz%2").as_deref(), Some("/tmp/%zz%2"));
+        for not in [
+            "https://kennel.dev",
+            "file://",
+            "file://host",
+            "file:///",
+            "file:///%FF",
+            "mailto:x",
+            "日本語のリンク",
+        ] {
+            assert_eq!(path(not), None, "{not}");
+        }
     }
 }
