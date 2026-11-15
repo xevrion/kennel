@@ -25,7 +25,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Can I see who wrote a line from my editor?",
-        a: "kennel-desktop lsp is a language server: hover a line to see the session that wrote it and what you had asked, and open that session in kennel from the code lens. It is tested by scripted sessions over pipes on a Mac, not yet in an editor. kennel-desktop why FILE:LINE --json gives the same answer to scripts.",
+        a: "kennel-desktop lsp is a language server: hover a line to see the session that wrote it and what you had asked, or \"unknown\" when kennel isn't sure, and open that session in kennel from the code lens. It is tested by scripted sessions over pipes on a Mac, not yet in an editor. kennel-desktop why FILE:LINE --json gives the same answer to scripts.",
     },
     {
         q: "Can I see what my Claude and Codex sessions did in a project?",
@@ -37,7 +37,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Can the brake stop a tab before the window runs out?",
-        a: "It says when your 5-hour window runs out at this pace. Two settings, off unless you turn them on, keep the end of the window for the tab you're in and stop a tab whose agent fails the same call the same way in 8 turns in a row. Those two are tested on hand-written transcripts and the forecast only in unit tests, not yet on a running agent.",
+        a: "It says when your 5-hour window runs out at this pace, once the percentage has grown at least 3 points, if that is before it resets. It only says so; it never stops a tab. Two settings, off unless you turn them on, do stop tabs: one keeps the end of the window for the tab you're in, and one stops a tab whose agent fails the same call the same way in 8 turns in a row with nothing else between, never one that sleeps between tries. Those two are tested on hand-written transcripts and the forecast only in unit tests, not yet on a running agent.",
     },
     {
         q: "Which agents does it work with?",
