@@ -2,6 +2,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -53,6 +54,8 @@ const TABS: &[u8] = b"tabs\n";
 const EVENTS: &[u8] = b"events\n";
 // Every tab's line, however many tabs and however long their names.
 const LONGEST_TABS: u64 = 16 << 20;
+// The longest a caller may take to read them, megabytes and all.
+const TABS_WAIT: Duration = Duration::from_secs(5);
 // Each caller is heard on a thread of its own, at most this many at once,
 // so one slow to ask or to take the answer holds up nobody else, and a
 // script asking for the tabs over and over can't pile up their copies.
@@ -372,7 +375,10 @@ fn hear(mut stream: Stream, ring: &async_channel::Sender<Ring>, shown: &Board) {
 // Every tab, on one line. Said from here, so a window side busy drawing
 // never holds up a script. The line can be megabytes, written on the
 // caller's own thread (hear), so one slow to take it keeps nobody else
-// from ringing.
+// from ringing. A write gives up only when the caller takes nothing for
+// WAIT, so one taking a little at a time would keep its place for good;
+// a watch shuts the stream after TABS_WAIT, which ends the write wherever
+// it is.
 fn answer_tabs(stream: Stream, board: &Board) {
     let line = match board.tabs() {
         Some(tabs) => [
@@ -383,9 +389,17 @@ fn answer_tabs(stream: Stream, board: &Board) {
         .concat(),
         None => [REFUSED, STARTING.as_bytes(), b"\n"].concat(),
     };
-    let mut stream = stream;
+    let stream = Arc::new(stream);
     let _ = stream.set_write_timeout(Some(WAIT));
-    let _ = stream.write_all(&line);
+    let (written, done) = mpsc::channel::<()>();
+    let watched = stream.clone();
+    thread::spawn(move || {
+        if done.recv_timeout(TABS_WAIT) == Err(RecvTimeoutError::Timeout) {
+            let _ = watched.shutdown(Shutdown::Both);
+        }
+    });
+    let _ = (&*stream).write_all(&line);
+    drop(written);
 }
 
 // The yes and every tab, then each change as it comes, on a thread of its
@@ -1039,6 +1053,28 @@ mod tests {
         assert_eq!(tabs(tmp.path()), Ok(all));
         assert!(asked.elapsed() < WAIT / 2, "waited on the slow caller");
         drop(slow);
+    }
+
+    // Taking a little at a time, never waiting long enough for one write
+    // to give up: the answer still ends, so the caller's place comes back.
+    #[test]
+    fn a_caller_taking_the_tabs_a_trickle_at_a_time_is_cut_off() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        let all = vec![shown(1, &"x".repeat(4 << 20), api::State::Awake)];
+        bell.board.publish(all, 0);
+        let mut slow = ipc::connect(&socket(tmp.path())).unwrap();
+        slow.write_all(TABS).unwrap();
+        let _ = slow.set_read_timeout(Some(WAIT));
+        let asked = std::time::Instant::now();
+        let mut buf = [0; 1024];
+        while asked.elapsed() < TABS_WAIT + WAIT {
+            match slow.read(&mut buf) {
+                Ok(n) if n > 0 => thread::sleep(Duration::from_millis(50)),
+                _ => return,
+            }
+        }
+        panic!("still answering after {:?}", asked.elapsed());
     }
 
     // As `nc -N` or a script calling shutdown(SHUT_WR) does. On Windows a
