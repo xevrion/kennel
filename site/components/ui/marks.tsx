@@ -6,13 +6,14 @@ import { BRAILLE, useTick } from "@/lib/ticker";
 // (desktop/src/ui/marks.rs). They are the brand's alphabet: use them for
 // state, never as decoration, and always with their meaning.
 //
-//   working  a turning arc, lamplight      the agent is busy
-//   waiting  a ring around a dot, porch     it needs you
-//   running  a solid dot, pilot             a process runs (a shell, a build)
-//   asleep   a hollow ring, smoke           stopped, memory given back
+//   working  twelve spokes stepping round, lamplight   the agent is busy
+//   waiting  a ring around a dot, porch               it needs you
+//   running  a solid dot, muted gray                  a process runs (a shell, a build)
+//   asleep   a hollow ring, smoke                     stopped, memory given back
 //
-// Inside a drawing of the app the marks use the app's colors. On the page
-// itself (tone="page") a running dot is lamplight: green belongs to the app.
+// Only the waiting mark is in a strong color, as in the app. Inside a drawing
+// of the app a running dot is app-muted, the app's muted text; on the page
+// itself (tone="page") it is ash, the page's.
 
 export type Status = "working" | "waiting" | "running" | "asleep";
 export type Agent = "claude" | "codex" | "shell";
@@ -28,6 +29,23 @@ export const statusLabel: Record<Status, string> = {
 };
 
 const SIZES = { sm: 10, md: 12, lg: 16, xl: 22 } as const;
+
+// The app's spinner, spoke by spoke: from (x1, y1) to (x2, y2) in a 20 unit
+// box, and how much of the color each keeps.
+const SPOKES = [
+  [10, 4.5, 10, 1, 1],
+  [7.25, 5.24, 5.5, 2.21, 0.93],
+  [5.24, 7.25, 2.21, 5.5, 0.86],
+  [4.5, 10, 1, 10, 0.8],
+  [5.24, 12.75, 2.21, 14.5, 0.73],
+  [7.25, 14.76, 5.5, 17.79, 0.66],
+  [10, 15.5, 10, 19, 0.59],
+  [12.75, 14.76, 14.5, 17.79, 0.52],
+  [14.76, 12.75, 17.79, 14.5, 0.45],
+  [15.5, 10, 19, 10, 0.39],
+  [14.76, 7.25, 17.79, 5.5, 0.32],
+  [12.75, 5.24, 14.5, 2.21, 0.25],
+] as const;
 
 export function StatusMark({
   status,
@@ -56,13 +74,24 @@ export function StatusMark({
       aria-hidden={label ? undefined : true}
     >
       {status === "working" && (
-        <svg viewBox="0 0 10 10" className="spin size-full text-lamp" fill="none">
-          <path d="M5 .75A4.25 4.25 0 1 1 .75 5" stroke="currentColor" strokeWidth={stroke * (10 / px)} strokeLinecap="round" />
+        // desktop/assets/icons/spinner.svg: the leading spoke at the top, the
+        // ones behind it fading. `.spin` turns it a spoke at a time.
+        <svg
+          viewBox="0 0 20 20"
+          className="spin size-full text-lamp"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+        >
+          {SPOKES.map(([x1, y1, x2, y2, o]) => (
+            <path key={`${x1},${y1}`} d={`M${x1} ${y1}L${x2} ${y2}`} strokeOpacity={o} />
+          ))}
         </svg>
       )}
       {status === "running" && (
         <span
-          className={`rounded-full ${tone === "page" ? "bg-lamp" : "bg-pilot"}`}
+          className={`rounded-full ${tone === "page" ? "bg-ash" : "bg-app-muted"}`}
           style={{ width: px * 0.56, height: px * 0.56 }}
         />
       )}

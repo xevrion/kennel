@@ -44,7 +44,7 @@ stops.
 | `RiseLines`, `Reveal` | the two entrances (see Motion). Elements inside `lines` need a `key`. |
 | `Button`, `ButtonLink` | `kind`: porch / pane / quiet; `size`: md (36) / lg (44); `hotkey="d"` shows the keycap and binds the key; `trail={<Arrow />}` nudges 2 px on hover |
 | `Key`, `Keys` | keycaps: `<Keys keys="alt+shift+z" />`, `tone="porch"` inside a porch button |
-| `StatusMark` | working / waiting / running / asleep at sm 10, md 12, lg 16, xl 22; `halo` on waiting; `tone="page"` outside app drawings (running turns lamplight) |
+| `StatusMark` | working / waiting / running / asleep at sm 10, md 12, lg 16, xl 22; `halo` on waiting; `tone="page"` outside app drawings (running turns ash; in app drawings it is `app-muted`, as the app's running dot is gray) |
 | `Braille` | the braille spinner from the shared ticker, `active` from `useVisible` |
 | `AgentGlyph` | claude / codex / shell glyphs |
 | `AppWindow` | the frame every app drawing lives in; `glow={{x,y}}` puts porchlight under it |
@@ -178,7 +178,8 @@ Tailwind: `ease-(--ease-wake)`, `duration-(--dur-wake)`.
   note are the cue.
 - **Scripted demos** loop only while visible (`useVisible`) and pause
   when hidden; timers live in one place and are cleared on pause.
-- **Spinners**: CSS `.spin` (0.9 s) for the arc, `Braille` (80 ms, shared
+- **Spinners**: CSS `.spin` (0.9 s in 12 steps, a spoke every 75 ms as
+  the app's) for the working mark's twelve spokes, `Braille` (80 ms, shared
   ticker) for text spinners, inside `<Live>`.
 
 ### Reduced motion

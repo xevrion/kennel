@@ -454,7 +454,8 @@ textarea:focus-visible {
 }
 
 .spin {
-  animation: spin 0.9s linear infinite;
+  /* A spoke every 75 ms, as the app's spinner steps (style.rs SPIN_STEP). */
+  animation: spin 0.9s steps(12) infinite;
 }
 @keyframes spin {
   to {
