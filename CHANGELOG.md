@@ -137,6 +137,12 @@ The first release. Everything below is new.
   scrollback.
 - Undo's copies are readable only by you on Linux and macOS, since they can include files git
   doesn't track; a store an earlier build left readable is closed the next time it is used.
+- Searching inside always lists the newest sessions that said it, however long an older one
+  takes to read, and finds what a running session said since the search before, reading only
+  what it added. It keeps each session's text once, so it takes about half the memory, and
+  keeps 256 MB of text at most: past that it searches the newest sessions that fit, a new
+  session takes the place of the oldest one kept, and the count says so ("3 of the newest
+  1145 sessions said it").
 - While another app is in front, the sidebar's spinners hold still and the open tab draws its
   output four times a second, so a window you aren't using costs little battery; it catches
   up the moment you come back.

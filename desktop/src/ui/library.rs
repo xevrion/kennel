@@ -17,7 +17,7 @@ use kennel::facts::{self, Facts};
 use kennel::git::Checkout;
 use kennel::paths::tilde;
 use kennel::provider::Provider;
-use kennel::search::{self, Hit, Index};
+use kennel::search::{self, End, Hit, Index};
 use kennel::sessions::Session;
 use kennel::text::{age, days_from_civil};
 
@@ -30,6 +30,7 @@ use super::marks::{self, Shape};
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, word_marks,
 };
+use super::picker;
 use super::style::TypeExt;
 use super::style::px;
 use super::style::{
@@ -324,7 +325,7 @@ pub struct Library {
     hits: HashMap<usize, Hit>,
     index: Arc<Index>,
     searching: bool,
-    more: bool,
+    end: End,
     search: Option<Task<()>>,
     wants: Arc<Mutex<Wants>>,
     reader: Option<Task<()>>,
@@ -378,7 +379,7 @@ impl Library {
             hits: HashMap::new(),
             index: Arc::default(),
             searching: false,
-            more: false,
+            end: End::All,
             search: None,
             wants: Arc::default(),
             reader: None,
@@ -885,7 +886,7 @@ impl Workspace {
             library.searching = false;
             library.lines.clear();
             library.hits.clear();
-            library.more = false;
+            library.end = End::All;
             library.select(0);
             return;
         }
@@ -912,7 +913,7 @@ impl Workspace {
                 if let Some(Overlay::Library(library)) = &mut this.overlay {
                     library.lines.clear();
                     library.hits.clear();
-                    library.more = false;
+                    library.end = End::All;
                 }
                 cx.notify();
             });
@@ -925,11 +926,11 @@ impl Workspace {
                     cx.notify();
                 });
             }
-            let more = work.await;
+            let end = work.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(Overlay::Library(library)) = &mut this.overlay {
                     library.searching = false;
-                    library.more = more;
+                    library.end = end;
                 }
                 cx.notify();
             });
@@ -1435,7 +1436,7 @@ impl Workspace {
                 (
                     inside_icon,
                     format!("Nothing said matches “{query}”"),
-                    "Tool output and thinking are left out".into(),
+                    picker::searched(library.end),
                 )
             } else if !query.is_empty() {
                 let line = if narrowed {
@@ -1912,10 +1913,12 @@ impl Workspace {
         let count = if self.sessions.is_none() || library.lines.is_empty() {
             String::new()
         } else if library.inside {
-            let more = if library.more { "+" } else { "" };
-            match sessions {
-                1 if !library.more => "1 session said it".into(),
-                n => format!("{n}{more} sessions said it"),
+            match (library.end, sessions) {
+                (End::More, n) => format!("{n}+ sessions said it"),
+                (End::Newest(of), 1) => format!("1 of the newest {of} sessions said it"),
+                (End::Newest(of), n) => format!("{n} of the newest {of} sessions said it"),
+                (End::All, 1) => "1 session said it".into(),
+                (End::All, n) => format!("{n} sessions said it"),
             }
         } else if narrowed {
             format!("{sessions} of {}", count_sessions(list.len()))

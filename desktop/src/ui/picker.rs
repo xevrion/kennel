@@ -12,7 +12,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
-use kennel::search::{self, Hit, Index};
+use kennel::search::{self, End, Hit, Index};
 use kennel::sessions::{self, Session};
 use kennel::text::age;
 
@@ -90,8 +90,9 @@ pub struct Picker {
     // The session to highlight again when the search under way finds it,
     // after the list was read again under the same query.
     keep: Option<String>,
-    // More sessions matched than are listed.
-    more: bool,
+    // How the last search inside ended: more sessions may have matched
+    // than are listed, or only the newest could be searched.
+    end: End,
     search: Option<Task<()>>,
     _changes: Subscription,
 }
@@ -115,7 +116,7 @@ impl Picker {
             index: Arc::default(),
             searching: false,
             keep: None,
-            more: false,
+            end: End::All,
             search: None,
             _changes: changes,
         }
@@ -169,7 +170,7 @@ impl Picker {
     fn clear_hits(&mut self) {
         self.matches.clear();
         self.hits.clear();
-        self.more = false;
+        self.end = End::All;
         self.select(0);
     }
 
@@ -224,6 +225,16 @@ fn first_selectable(items: &[Item], at: usize) -> usize {
         return at;
     }
     items.iter().position(|i| i.selectable()).unwrap_or(0)
+}
+
+// What a search inside that found nothing left out, under its title.
+pub(super) fn searched(end: End) -> String {
+    match end {
+        End::Newest(0) => "The newest session is too big to search in memory".into(),
+        End::Newest(1) => "Only the newest session fits in memory to search".into(),
+        End::Newest(n) => format!("Only the newest {n} sessions fit in memory to search"),
+        _ => "Tool output and thinking are left out".into(),
+    }
 }
 
 // Each batch goes in among the rows by its place in the list, newest first.
@@ -410,11 +421,11 @@ impl Workspace {
                     cx.notify();
                 });
             }
-            let more = work.await;
+            let end = work.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(Overlay::Picker(picker)) = &mut this.overlay {
                     picker.searching = false;
-                    picker.more = more;
+                    picker.end = end;
                 }
                 cx.notify();
             });
@@ -605,12 +616,13 @@ impl Workspace {
         let of = |want: fn(&Item) -> bool| picker.matches.iter().filter(|i| want(i)).count();
         let closed = of(|i| matches!(i, Item::Closed(_)));
         let sessions = of(|i| matches!(i, Item::Session(_)));
-        let sessions = if picker.more {
-            format!("{sessions}+ sessions")
-        } else if sessions == 1 {
-            "1 session".into()
-        } else {
-            format!("{sessions} sessions")
+        let sessions = match (picker.end, sessions) {
+            (End::More, n) => format!("{n}+ sessions"),
+            // A match came from a session searched, so `of` is at least 1.
+            (End::Newest(1), _) => "1 in the newest session".into(),
+            (End::Newest(of), n) => format!("{n} in the newest {of} sessions"),
+            (End::All, 1) => "1 session".into(),
+            (End::All, n) => format!("{n} sessions"),
         };
         if closed > 0 {
             format!("{closed} closed · {sessions}")
@@ -624,6 +636,10 @@ impl Workspace {
     fn picker_empty(&self, query: &str, t: &Tokens) -> AnyElement {
         let inside = matches!(&self.overlay, Some(Overlay::Picker(p)) if p.inside);
         let searching = matches!(&self.overlay, Some(Overlay::Picker(p)) if p.searching);
+        let end = match &self.overlay {
+            Some(Overlay::Picker(p)) => p.end,
+            _ => End::All,
+        };
         let query = query.trim();
         let busy = |what: String| {
             div()
@@ -670,7 +686,7 @@ impl Workspace {
             busy(format!("Searching {count} sessions…"))
         } else if inside {
             let title = format!("Nothing said matches “{query}”");
-            let line = "Tool output and thinking are left out";
+            let line = searched(end);
             empty_state(inside_icon, title, line, t).into_any_element()
         } else if query.is_empty() {
             let line = "Sessions from Claude and Codex show up here";
