@@ -107,6 +107,9 @@ impl Workspace {
                 }
             }
             "picker" => self.open_picker(window, cx),
+            // The session library as its key opens it, to see a sheet's
+            // width and the quick scrim behind it.
+            "library" => self.open_library(&crate::actions::OpenLibrary, window, cx),
             "query" => {
                 if let Some(Overlay::Picker(picker)) = &self.overlay {
                     let query = picker.query.clone();

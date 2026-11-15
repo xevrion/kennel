@@ -397,13 +397,29 @@ checked 2026-10-20)
       run choice, also wrapped onto two rows and in a bordered well), the
       switch's press stretch, the press fills on rows, badges and toasts,
       the new tab dialog's worktree row fill reaching past its column, and
-      the new icon sizes (empty states at 20 px), plus CPU at rest with
+      the new icon sizes (empty states at 24 px), plus CPU at rest with
       settings open. Still open from the survey: the icon sizes in the
-      palette search row (overlay.rs, 16 px), the menu chevron (menu.rs),
-      the usage popover's pause and chevron (usage.rs), the find bar
-      (terminal/find.rs), and the new tab dialog's folder list, "More
+      palette search row (overlay.rs, 16 px), the usage popover's pause and
+      chevron (usage.rs), and the new tab dialog's folder list, "More
       agents" list and its button (new_tab.rs), each moved to a style.rs
       icon size.
+- [ ] Check the design token changes on a real screen (none of it has been
+      seen yet), in kennel's own theme, a light theme and a high-contrast
+      one, at interface sizes 1.0 and 1.5, on a Mac, a Windows PC at 100,
+      125 and 150% and GNOME. `KENNEL_DEMO` steps that show each:
+      `quit` and `settings` (the dialog scrim, now 32% in the dark),
+      `picker`, `help`, `inbox`, `library` and `timeline` (the lighter
+      quick scrim and the three widths: 480, 640, 960), `menu` (softer
+      popover shadow, plain-width separator, 12 px submenu arrow),
+      `finished` (the unseen dot in lamplight on kennel's theme), `locate`
+      (the ring in the text color, a whole number of pixels thick), `busy`
+      and `blocked` (gray running dots beside the amber ring), and
+      `toast=...` (12 px padding, the second sentence's line height).
+      Things to judge: whether the 0.32 / 0.18 scrims and the shorter dark
+      shadows still lift a dialog off the window; whether the settings
+      nav's 11 px corner meets the sheet's edge; whether the library still
+      fits its columns at 960 px; and whether the new tab dialog's folder
+      list at 12 px mono and its 480 px width still fit.
 - [ ] Check resizing on the real screen (TESTING.md 30): drag the window's
       edge for a few seconds with claude busy in the open tab and two more
       claude tabs awake, and look for copies of its screen in the
