@@ -6,6 +6,9 @@ use std::os::fd::AsRawFd;
 pub use crate::platform::unix::{
     Stream, address, close, connect, listen, path_bytes, path_from_bytes,
 };
+// Only the holder spike asks these so far.
+#[cfg_attr(not(feature = "holder"), allow(unused_imports))]
+pub use crate::platform::unix::private_place;
 
 pub fn same_user(stream: &Stream) -> bool {
     // SAFETY: an all-zero ucred is valid, and getsockopt writes at most

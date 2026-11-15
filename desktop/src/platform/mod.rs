@@ -12,7 +12,7 @@
 //!
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|
-//! | ipc: the doorbell a second launch rings | a unix socket in the state folder, answering only its user (`SO_PEERCRED`) | the same, in $TMPDIR when the folder's path is too long for one (`getpeereid`) | a named pipe for this user and state folder, closed to other machines and users |
+//! | ipc: the doorbell a second launch rings | a unix socket in the state folder, answering only its user (`SO_PEERCRED`) | the same, in the per-user temporary folder (confstr, never `$TMPDIR`) when the folder's path is too long for one (`getpeereid`) | a named pipe for this user and state folder, closed to other machines and users |
 //! | process: groups, stopping them, the status line command, a process's folder, a tab's tree | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup | the same, dying with the parent through a watcher, libproc, the hangup | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it |
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use, whether it is busy, kennel's own CPU time | `/proc`, PSS, `getrusage` | libproc, the physical footprint, `getrusage` | the tab's job object and Toolhelp, the private working set, `GetProcessTimes` |
@@ -86,11 +86,16 @@ compile_error!(
 // - `same_user(stream)`: whether the caller runs as the user kennel runs
 //   as. kennel hears nobody else, before reading a word: a request can
 //   quit every tab, open tabs, say what a tab's usage is, and
-//   `kennel-desktop tabs` tells what your tabs are doing (api.rs).
+//   `kennel-desktop tabs` tells what your tabs are doing (api.rs). The
+//   holder answers nobody else either, since it starts any program it is
+//   asked to (holder/serve.rs).
 // - `still_there(stream)`: whether the other end is still connected, asked
 //   at once without sending or reading anything, for an `events` caller
 //   that has closed its sending side (doorbell.rs, send_events).
 // - `path_bytes` and `path_from_bytes`: how a folder's path crosses the wire.
+// - `private_place(address)`: whether only this user can reach `address`
+//   and nobody else can put a socket there. The holder won't listen
+//   anywhere else.
 // - Ringing hands the running kennel the right to bring its window to the
 //   front, where the system asks for that (Windows).
 pub use imp::ipc;
@@ -327,8 +332,8 @@ const MAC_SOCKET_ROOM: usize = 103;
 
 // The macOS doorbell: `desktop.sock` in the state folder, as on Linux,
 // unless that path is too long for a socket (a deep KENNEL_STATE_DIR), and
-// then one named for the user and the folder in $TMPDIR, which macOS keeps
-// per user and short. If even that is too long the folder's path stays, and
+// then one named for the user and the folder in the temporary folder macOS
+// keeps per user and short (`tmp`, from confstr, not $TMPDIR). If even that is too long the folder's path stays, and
 // kennel runs without a doorbell rather than somewhere shared.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn mac_socket(dir: &Path, tmp: Option<&Path>, uid: u32) -> PathBuf {

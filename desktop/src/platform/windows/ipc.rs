@@ -750,6 +750,13 @@ pub fn still_there(stream: &Stream) -> bool {
     peeked != 0
 }
 
+// A pipe is in no folder; its ACL and FILE_FLAG_FIRST_PIPE_INSTANCE keep
+// it to this user (see the top of this file).
+#[cfg_attr(not(feature = "holder"), allow(dead_code))]
+pub fn private_place(_: &Path) -> bool {
+    true
+}
+
 // Windows lets only the program you are using bring a window to the front,
 // and a second launch is that program, so it hands the right to the running
 // kennel before asking it to show its window. A status line run has no such

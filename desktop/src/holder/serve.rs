@@ -37,6 +37,7 @@ const QUEUE: usize = 256;
 const REQUEST_WAIT: Duration = Duration::from_secs(2);
 // A client that stops reading is let go after this, so its writer ends.
 const WRITE_WAIT: Duration = Duration::from_secs(10);
+const NOT_YOURS: &str = "this holder answers only the user it runs as";
 
 struct Tab {
     // None once the program has ended.
@@ -131,11 +132,22 @@ impl Drop for Server {
 // holds it, which a client that started a holder at the same moment as
 // another finds out this way.
 pub fn serve(state_dir: &Path) -> io::Result<Option<Server>> {
+    serve_for(state_dir, ipc::same_user)
+}
+
+// `yours` says whether a caller runs as this user. Anyone else is refused
+// before the holder reads a word, since it starts whatever it is asked to.
+fn serve_for(state_dir: &Path, yours: fn(&Stream) -> bool) -> io::Result<Option<Server>> {
     let folder = super::folder(state_dir)?;
     let Some(lock) = state::lock(&folder)? else {
         return Ok(None);
     };
     let address = super::address(state_dir);
+    // The socket is only as safe as its folder: in one others can open,
+    // they could connect to it, or put their own there for the app to talk to.
+    if !ipc::private_place(&address) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     let listener = ipc::listen(&address).ok_or(io::ErrorKind::AddrNotAvailable)?;
     let (done, finished) = mpsc::channel();
     let shared = Arc::new(Shared {
@@ -154,6 +166,11 @@ pub fn serve(state_dir: &Path) -> io::Result<Option<Server>> {
             let Ok(stream) = stream else {
                 continue;
             };
+            if !yours(&stream) {
+                let _ = stream.set_write_timeout(Some(REQUEST_WAIT));
+                let _ = write_frame(&stream, &Frame::new(Kind::Refused, NOT_YOURS));
+                continue;
+            }
             let shared = shared.clone();
             thread::spawn(move || answer(&shared, stream));
         }
@@ -586,6 +603,36 @@ mod tests {
         holder.wait();
         drop(holder);
         wait_for(|| !memory::alive(pid));
+    }
+
+    #[test]
+    fn another_user_is_refused_and_nothing_starts() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Another user can't be had in a test, so the holder is told every
+        // caller is one.
+        let _holder = serve_for(tmp.path(), |_| false).unwrap().unwrap();
+        let ran = tmp.path().join("ran");
+        let spawn = Spawn {
+            id: "t1".into(),
+            program: "sh".into(),
+            args: vec!["-c".into(), format!("echo > '{}'", ran.display())],
+            cwd: tmp.path().to_path_buf(),
+            env: Vec::new(),
+            size: Size::default(),
+        };
+        assert_eq!(client::spawn(tmp.path(), &spawn), Err(NOT_YOURS.into()));
+        assert_eq!(client::list(tmp.path()), Err(NOT_YOURS.into()));
+        assert_eq!(client::quit(tmp.path()), Err(NOT_YOURS.into()));
+        thread::sleep(Duration::from_millis(200));
+        assert!(!ran.exists());
+        assert!(client::running(tmp.path()));
+    }
+
+    #[test]
+    fn the_holder_listens_where_only_you_can_reach_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let _holder = serve(tmp.path()).unwrap().unwrap();
+        assert!(ipc::private_place(&super::super::address(tmp.path())));
     }
 
     #[test]

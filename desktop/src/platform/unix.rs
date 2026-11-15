@@ -208,6 +208,19 @@ pub fn close(address: &Path) {
     let _ = fs::remove_file(address);
 }
 
+// Whether the folder the socket is in is yours and closed to everyone
+// else, so nobody else can connect to it or put a socket of their own there.
+#[cfg_attr(not(feature = "holder"), allow(dead_code))]
+pub fn private_place(address: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Some(folder) = address.parent() else {
+        return false;
+    };
+    // SAFETY: getuid only reads the process's own user id.
+    let uid = unsafe { libc::getuid() };
+    fs::metadata(folder).is_ok_and(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0)
+}
+
 // A path is bytes here, and crosses the socket as they are.
 pub fn path_bytes(path: &Path) -> &[u8] {
     path.as_os_str().as_bytes()
@@ -284,5 +297,35 @@ mod tests {
         thread::spawn(move || done.send(wait_tab(&mut *child, pid)));
         // Stopped for good, this would never answer.
         assert_eq!(code.recv_timeout(Duration::from_secs(10)), Ok(7));
+    }
+
+    #[test]
+    fn a_socket_is_private_only_in_a_folder_closed_to_others() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let socket = tmp.path().join("desktop.sock");
+        let mode = |mode| fs::set_permissions(tmp.path(), fs::Permissions::from_mode(mode));
+        mode(0o700).unwrap();
+        assert!(private_place(&socket));
+        // Such as `/tmp`, or a folder a group shares.
+        for open in [0o755, 0o770, 0o1777] {
+            mode(open).unwrap();
+            assert!(!private_place(&socket), "{open:o}");
+        }
+        assert!(!private_place(
+            &tmp.path().join("gone").join("desktop.sock")
+        ));
+        assert!(!private_place(Path::new("desktop.sock")));
+        mode(0o700).unwrap();
+    }
+
+    #[test]
+    fn the_doorbell_hears_its_own_user() {
+        let tmp = tempfile::tempdir().unwrap();
+        let address = tmp.path().join("desktop.sock");
+        let listener = listen(&address).unwrap();
+        let _caller = connect(&address).unwrap();
+        let (heard, _) = listener.accept().unwrap();
+        assert!(super::super::ipc::same_user(&heard));
     }
 }

@@ -129,10 +129,15 @@ the old screen ended.
 - The holder answers only its own user. On Linux the socket sits in
   `STATE/holder/`, mode 0700, so nobody else can reach it. On macOS the same,
   or in the per-user temporary folder when the state folder's path is too
-  long for a socket, as the doorbell does. On Windows the named pipe carries
-  the doorbell's ACL: this user, this machine.
-- Before shipping, the holder should also check the caller's user id
-  (`getpeereid`, `SO_PEERCRED`, the pipe client's token) as a second lock.
+  long for a socket, as the doorbell does. That folder is the one macOS
+  names through `confstr`, never a `$TMPDIR` from the environment, which
+  could name `/tmp`. The holder won't listen in a folder that isn't yours
+  or that others can open. On Windows the named pipe carries the doorbell's
+  ACL: this user, this machine.
+- As a second lock, the holder asks the socket who called (`SO_PEERCRED`,
+  `getpeereid`) and refuses anyone else before reading their request. On
+  Windows it doesn't check the pipe client's token yet and rests on the
+  pipe's ACL alone.
 - Anything running as you can attach and type into your agents. That is no
   more than it can do already (attach a debugger to them, write to their
   folders), and it is why the holder listens on nothing but a local socket.
