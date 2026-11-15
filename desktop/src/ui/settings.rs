@@ -21,8 +21,8 @@ use super::marks;
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_SM, ICON_XS, R_MD, R_SEGMENT, R_SM, S2, S4,
-    S6, S8, S10, S12, S16, S24, Type, TypeExt, design,
+    H_BUTTON_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, H_SHEET, ICON, ICON_SM, ICON_XS, R_LG,
+    R_MD, R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Tokens};
@@ -38,11 +38,12 @@ use crate::prefs::{
 
 // The sheet: a nav down the left, the settings scrolling on the right.
 const NAV: f32 = 184.;
-const SHEET: f32 = 880.;
-const SHEET_HEIGHT: f32 = 720.;
-const NAV_ROW: f32 = 28.;
-// The dialog's corner (overlay.rs) less its 1 px edge: the nav's own.
-const CORNER: f32 = R_MD - 1.;
+const SHEET: f32 = W_SHEET;
+const SHEET_HEIGHT: f32 = H_SHEET;
+const NAV_ROW: f32 = H_MENU_ITEM;
+// The sheet's corner (controls::modal_surface) less its 1 px edge: the
+// nav's own, so its fill meets the sheet's edge with no corner poking out.
+const CORNER: f32 = R_LG - 1.;
 // How far down the pane an empty filter's note sits.
 const EMPTY_TOP: f32 = 120.;
 // Theme cards: as many of this width as fit side by side, and how tall the
@@ -1188,8 +1189,7 @@ impl Workspace {
         let nav_rows = Section::ALL.map(|section| {
             let selected = !empty && section == current;
             let found = present.contains(&section);
-            row(("settings-nav", section as usize), selected, &t)
-                .h(px(NAV_ROW))
+            row(("settings-nav", section as usize), selected, NAV_ROW, &t)
                 .px(px(S12))
                 .typ(if selected {
                     Type::BodyStrong

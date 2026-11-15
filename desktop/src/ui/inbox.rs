@@ -224,7 +224,7 @@ impl Workspace {
             .items_center()
             .gap(px(MARK_GAP))
             .h(px(H_SEARCH))
-            .pl(px(16.))
+            .pl(px(S16))
             .pr(px(ROW_X))
             .child(icon(INBOX_ICON, ICON_LG, t.text_muted))
             .child(

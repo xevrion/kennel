@@ -24,7 +24,7 @@ use super::sidebar::{
 use super::style::px;
 use super::style::{
     H_ICON_BUTTON, H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type,
-    TypeExt,
+    TypeExt, stroke,
 };
 use super::theme::{self, Elevation, MONO_11, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, Workspace};
@@ -490,7 +490,7 @@ impl Workspace {
                 .absolute()
                 .inset_0()
                 .rounded(px(R_SM))
-                .border(px(1.5))
+                .border(stroke(1.5))
                 .border_color(t.accent.opacity(alpha))
         });
         div()

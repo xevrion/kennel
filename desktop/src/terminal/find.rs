@@ -23,7 +23,7 @@ use crate::ui::controls::{
 };
 use crate::ui::motion::{self, Fade};
 use crate::ui::style::px;
-use crate::ui::style::{H_ICON_BUTTON, S8, S12, Type, TypeExt};
+use crate::ui::style::{H_ICON_BUTTON, ICON, S8, S12, Type, TypeExt};
 use crate::ui::theme;
 
 pub const FIND_CONTEXT: &str = "Find";
@@ -376,7 +376,7 @@ impl TerminalView {
                     .items_center()
                     .justify_center()
                     .size(px(H_ICON_BUTTON + 4.))
-                    .child(icon(path, 14., t.text_disabled));
+                    .child(icon(path, ICON, t.text_disabled));
             }
             icon_button(id, path, &t)
                 .tooltip(tooltip(label, Some(keys)))
@@ -430,7 +430,7 @@ impl TerminalView {
                     .w(px(FIELD))
                     .h(px(28.))
                     .px(px(S8))
-                    .child(icon(IconName::Search.path(), 14., t.text_muted))
+                    .child(icon(IconName::Search.path(), ICON, t.text_muted))
                     .child(
                         div()
                             .flex_1()

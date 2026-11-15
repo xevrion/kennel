@@ -35,7 +35,7 @@ use super::style::TypeExt;
 use super::style::px;
 use super::style::{
     H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S10, S12, S16, S24,
-    Type,
+    Type, W_SHEET,
 };
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -51,7 +51,7 @@ use crate::platform::{self, LocalTime};
 // is in view or selected, off the UI thread, and kept in memory (Shelf).
 
 // The page's width and height at most, and where it sits (overlay.rs).
-pub(super) const WIDTH: f32 = 1040.;
+pub(super) const WIDTH: f32 = W_SHEET;
 pub(super) const TOP: f32 = 0.06;
 const HEIGHT: f32 = 780.;
 // Room left under it, as overlay.rs leaves under any modal.

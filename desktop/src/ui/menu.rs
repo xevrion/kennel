@@ -11,7 +11,7 @@ use kennel::text::fit;
 use super::branches::Branches;
 use super::controls::{icon, keycap, keycap_disabled, popover_surface};
 use super::style::px;
-use super::style::{H_MENU_ITEM, R_SM, S4, S8, Type, TypeExt};
+use super::style::{H_MENU_ITEM, ICON, ICON_SM, R_SM, S4, S8, Type, TypeExt, hairline};
 use super::tab_row::Renaming;
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -1218,7 +1218,7 @@ fn draw_line(
         return div()
             .my(px(S4))
             .mx(px(-S4))
-            .h(px(1.))
+            .h(hairline())
             .bg(t.divider)
             .into_any_element();
     };
@@ -1252,7 +1252,7 @@ fn draw_line(
         .typ(Type::Body)
         .text_color(text)
         .when(lit && line.enabled, |el| el.bg(fill))
-        .child(icon(item.icon(), 14., if lit { text } else { mark }))
+        .child(icon(item.icon(), ICON, if lit { text } else { mark }))
         .child(
             div()
                 .flex_1()
@@ -1269,7 +1269,7 @@ fn draw_line(
             })
         })
         .when(item.opens_sub(), |el| {
-            el.child(icon("icons/chevron-right.svg", 14., t.text_muted))
+            el.child(icon("icons/chevron-right.svg", ICON_SM, t.text_muted))
         });
     let Some(cx) = cx.filter(|_| line.enabled) else {
         return el.into_any_element();

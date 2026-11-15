@@ -28,7 +28,7 @@ use super::overlay::{
 };
 use super::style::px;
 use super::style::{
-    H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt,
+    H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt, W_SHEET,
 };
 use super::switcher::{fuzzy, fuzzy_marks};
 use super::theme::{self, MONO_12, Tokens};
@@ -47,7 +47,7 @@ use crate::why;
 // (Workspace::who_cache) so the next lookup reads only what changed.
 
 // The page's width and height at most, and where it sits (overlay.rs).
-pub(super) const WIDTH: f32 = 980.;
+pub(super) const WIDTH: f32 = W_SHEET;
 pub(super) const TOP: f32 = 0.06;
 const HEIGHT: f32 = 760.;
 const BOTTOM: f32 = 32.;
@@ -977,9 +977,8 @@ impl Workspace {
                 };
                 let pressed = t.selected_hover;
                 Some(
-                    super::controls::row(("who-file", ix), selected, &t)
+                    super::controls::row(("who-file", ix), selected, FILE_ROW, &t)
                         .w_full()
-                        .h(px(FILE_ROW))
                         .px(px(INSET_X))
                         .gap(px(MARK_GAP))
                         .active(move |s| s.bg(pressed))

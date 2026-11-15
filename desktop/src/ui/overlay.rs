@@ -12,7 +12,8 @@ use super::fx::Presence;
 use super::library;
 use super::style::px;
 use super::style::{
-    H_SEARCH, INSET_X, QUICK, QUICK_FROM, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt,
+    H_SEARCH, H_SHEET, INSET_X, QUICK, QUICK_FROM, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt,
+    W_DIALOG, W_PALETTE, W_SHEET,
 };
 use super::theme::{self, Tokens};
 use super::timeline;
@@ -131,15 +132,14 @@ impl Kind {
 
     fn frame(self) -> Frame {
         let (width, top) = match self {
-            Kind::Picker => (680., 0.12),
-            Kind::Switcher | Kind::Inbox => (560., 0.12),
-            Kind::Help => (880., 0.1),
-            Kind::NewTab => (520., 0.18),
-            Kind::Confirm => (440., 0.22),
-            Kind::Agent | Kind::Env => (480., 0.18),
-            Kind::Settings | Kind::Menu | Kind::Usage => (880., 0.07),
+            Kind::Picker | Kind::Switcher | Kind::Inbox => (W_PALETTE, 0.12),
+            Kind::Help => (W_SHEET, 0.1),
+            Kind::NewTab => (W_DIALOG, 0.18),
+            Kind::Confirm => (W_DIALOG, 0.22),
+            Kind::Agent | Kind::Env => (W_DIALOG, 0.18),
+            Kind::Settings | Kind::Menu | Kind::Usage => (W_SHEET, 0.07),
             Kind::Library => (library::WIDTH, library::TOP),
-            Kind::PickUp => (480., 0.18),
+            Kind::PickUp => (W_DIALOG, 0.18),
             Kind::Who => (who_wrote::WIDTH, who_wrote::TOP),
             Kind::Timeline => (timeline::WIDTH, timeline::TOP),
         };
@@ -334,7 +334,7 @@ impl Workspace {
             .flex_none()
             .w(modal_width(frame.width, window))
             .max_h(room)
-            .when(frame.sheet, |el| el.h(px(720.).min(size.height * 0.86)))
+            .when(frame.sheet, |el| el.h(px(H_SHEET).min(size.height * 0.86)))
             .child(content)
             // On its way out its own controls take no hover and no clicks,
             // so a second click cannot act on a dialog that has closed.

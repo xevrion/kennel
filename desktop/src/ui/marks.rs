@@ -13,7 +13,7 @@ use kennel::term::Activity;
 
 use super::controls::icon;
 use super::style::px;
-use super::style::{ICON, ICON_XS};
+use super::style::{ICON, ICON_XS, stroke};
 use super::theme::Tokens;
 use crate::app::{Status, Tab};
 use crate::assets;
@@ -146,7 +146,7 @@ fn ring(size: f32, color: Hsla) -> Div {
         .flex_none()
         .size(px(size))
         .rounded_full()
-        .border(px(1.5))
+        .border(stroke(1.5))
         .border_color(color)
 }
 

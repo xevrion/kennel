@@ -24,7 +24,7 @@ use super::controls::{
 };
 use super::style::px;
 use super::style::{H_SEARCH, INSET_X, R_MD, R_SM, S2, S4, S6, S8, S12, S16, Type};
-use super::style::{ICON_LG, ICON_SM, S10, TypeExt};
+use super::style::{ICON_LG, ICON_SM, S10, TypeExt, W_SHEET};
 use super::theme::{self, MONO_12, Tokens};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -33,7 +33,7 @@ use crate::clock::clock;
 use crate::procs;
 use crate::undo;
 
-pub const WIDTH: f32 = 860.;
+pub const WIDTH: f32 = W_SHEET;
 pub const TOP: f32 = 0.08;
 pub const ICON: &str = "icons/undo-2.svg";
 // The column of copies, and how tall both columns are.

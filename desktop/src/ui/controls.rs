@@ -163,7 +163,7 @@ fn cap(combo: &str, border: Option<Hsla>, fill: Option<Hsla>, text: Hsla) -> Div
         .items_center()
         .gap(px(S4))
         .h(px(H_KEYCAP))
-        .px(px(5.))
+        .px(px(S4))
         .rounded(px(R_XS))
         .when_some(border, |el, border| el.border_1().border_color(border))
         .when_some(fill, |el, fill| el.bg(fill))
@@ -428,7 +428,8 @@ pub fn accent_bar(row_height: f32, t: &Tokens) -> Div {
         .bg(t.accent)
 }
 
-// The 2 px keyboard focus ring, 2 px outside the element it surrounds.
+// The keyboard focus ring: a 2 px ring with a 2 px gap between it and the
+// element it surrounds, so it sits 4 px out.
 pub fn focus_ring(radius: f32, t: &Tokens) -> Div {
     div()
         .absolute()
@@ -478,9 +479,10 @@ pub fn icon_button(
         )
 }
 
-// A list row: the base of menu items, palette rows and settings nav. Pair
-// it with accent_bar for the keyboard cursor.
-pub fn row(id: impl Into<ElementId>, selected: bool, t: &Tokens) -> Stateful<Div> {
+// A list row, `height` tall (H_ROW unless the list has its own): the base
+// of palette rows, file lists and the settings nav. Pair it with accent_bar
+// for the keyboard cursor.
+pub fn row(id: impl Into<ElementId>, selected: bool, height: f32, t: &Tokens) -> Stateful<Div> {
     let hover = if selected { t.selected_hover } else { t.hover };
     // A press deepens the fill, one step past the hover the pointer has
     // already brought.
@@ -496,7 +498,7 @@ pub fn row(id: impl Into<ElementId>, selected: bool, t: &Tokens) -> Stateful<Div
         .flex_none()
         .items_center()
         .gap(px(S8))
-        .h(px(32.))
+        .h(px(height))
         .px(px(S8))
         .rounded(px(R_SM))
         .cursor_pointer()
@@ -640,7 +642,7 @@ pub fn empty_state(
         .child(icon(path, ICON_EMPTY, t.text_muted))
         .child(
             div()
-                .mt(px(S8))
+                .mt(px(S12))
                 .typ(Type::Body)
                 .text_color(t.text_primary)
                 .child(title),

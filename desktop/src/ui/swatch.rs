@@ -9,8 +9,8 @@ use gpui_kit::*;
 
 use super::color::hex;
 use super::palettes::Palette;
-use super::style::R_SM;
 use super::style::px;
+use super::style::{R_SM, hairline};
 use super::theme::Tokens;
 
 // The 8 normal ANSI colors side by side, edge to edge.
@@ -137,7 +137,7 @@ pub fn mini_window(p: &Palette, t: &Tokens, width: f32, height: f32) -> Div {
                 .flex_1()
                 .min_h_0()
                 .child(sidebar)
-                .child(div().flex_none().w(px(1.)).h_full().bg(t.divider))
+                .child(div().flex_none().w(hairline()).h_full().bg(t.divider))
                 .child(pane),
         )
         .child(ansi_strip(p, 4.))

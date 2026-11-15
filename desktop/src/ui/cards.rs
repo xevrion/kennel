@@ -533,9 +533,8 @@ impl Workspace {
         let rows = list.into_iter().enumerate().map(|(i, session)| {
             let selected = self.welcome.selected == Some(i);
             let path = tilde(&session.cwd, &self.kennel.home);
-            row(("recent", i), selected, t)
+            row(("recent", i), selected, H_LIST_ROW, t)
                 .w_full()
-                .h(px(H_LIST_ROW))
                 .px(px(S12))
                 .gap(px(S10))
                 .when(selected, |el| el.child(accent_bar(H_LIST_ROW, t)))

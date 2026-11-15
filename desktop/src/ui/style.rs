@@ -46,10 +46,33 @@ pub fn hairline() -> Pixels {
     gpui_kit::px(1.)
 }
 
+// The screen's device pixels per logical pixel (2 on a Retina screen, 1.25
+// on a Windows screen at 125%), kept beside SCALE for stroke. Set with the
+// rem size, as the window renders.
+static DEVICE: AtomicU32 = AtomicU32::new(f32::to_bits(1.));
+
+fn device() -> f32 {
+    f32::from_bits(DEVICE.load(Ordering::Relaxed))
+}
+
+// A ring or an edge thicker than a hairline, like a status ring's 1.5 px:
+// a whole number of device pixels, at least one, so it draws the same width
+// all the way round instead of blurring where it falls between pixels.
+pub fn stroke(design: f32) -> Pixels {
+    gpui_kit::px(stroke_at(design, scale(), device()))
+}
+
+// The same in logical pixels, from the interface size and the device scale.
+fn stroke_at(design: f32, scale: f32, device: f32) -> f32 {
+    let device = if device > 0. { device } else { 1. };
+    (design * scale * device).round().max(1.) / device
+}
+
 // GPUI's own sizes in rems, gpui-component's input line height among them,
 // grow with the rest. Set by the window's root view as it renders, before
 // anything in it is laid out.
 pub fn fit_rem(window: &mut Window) {
+    DEVICE.store(window.scale_factor().to_bits(), Ordering::Relaxed);
     window.set_rem_size(px(16.));
 }
 
@@ -94,6 +117,8 @@ pub const H_HIT_ROW: f32 = 54.;
 pub const H_MENU_ITEM: f32 = 28.;
 pub const H_SETTING_ROW: f32 = 52.;
 pub const H_SECTION: f32 = 28.;
+// A list row's height in controls::row, unless the caller passes its own.
+pub const H_ROW: f32 = 32.;
 pub const H_PANE_HEADER: f32 = 40.;
 pub const H_TOAST: f32 = 44.;
 pub const SWITCH_W: f32 = 32.;
@@ -103,6 +128,14 @@ pub const SWITCH_KNOB: f32 = 14.;
 pub const SWITCH_PRESS: f32 = 2.;
 // Where a row's text starts, everywhere a row meets an edge.
 pub const INSET_X: f32 = 12.;
+// Overlay widths, three in all: dialogs (confirm, an agent, environment,
+// pick up, new tab); the palettes (picker, switcher, inbox); and the sheets
+// (help, settings, timeline, who wrote this, the library). A sheet is also
+// at most H_SHEET tall.
+pub const W_DIALOG: f32 = 480.;
+pub const W_PALETTE: f32 = 640.;
+pub const W_SHEET: f32 = 960.;
+pub const H_SHEET: f32 = 720.;
 
 // Icon sizes, one per context. ICON in buttons, rows, menus, fields and
 // segments. ICON_SM for chevrons, the close on a chip or a toast, and marks
@@ -114,7 +147,7 @@ pub const ICON: f32 = 14.;
 pub const ICON_SM: f32 = 12.;
 pub const ICON_XS: f32 = 10.;
 pub const ICON_LG: f32 = 16.;
-pub const ICON_EMPTY: f32 = 20.;
+pub const ICON_EMPTY: f32 = 24.;
 
 // A tab's memory is worth a place on its row from this much on.
 pub const MEMORY_WORTH_SHOWING: u64 = 300 * 1024 * 1024;
@@ -240,7 +273,28 @@ impl<E: Styled> TypeExt for E {}
 
 #[cfg(test)]
 mod tests {
-    use super::{FontWeight, Type};
+    use super::{FontWeight, Type, stroke_at};
+
+    #[test]
+    fn a_stroke_is_a_whole_number_of_device_pixels() {
+        // 1.5 at 1x rounds to 2, at 2x it is 3 device pixels, and at 125%
+        // it is 2 device pixels: 1.6 logical.
+        assert_eq!(stroke_at(1.5, 1., 1.), 2.);
+        assert_eq!(stroke_at(1.5, 1., 2.), 1.5);
+        assert!((stroke_at(1.5, 1., 1.25) - 1.6).abs() < 1e-6);
+        // Never thinner than one device pixel, even at the smallest size.
+        assert_eq!(stroke_at(0.2, 0.8, 1.), 1.);
+        assert_eq!(stroke_at(0.2, 0.8, 2.), 0.5);
+        // The interface size scales it before it is rounded.
+        assert_eq!(stroke_at(1.5, 1.5, 1.), 2.);
+        assert_eq!(stroke_at(1.5, 1.5, 2.), 2.5);
+        for device in [1., 1.25, 1.5, 1.75, 2., 3.] {
+            for scale in [0.8, 0.9, 1., 1.1, 1.25, 1.5] {
+                let px = stroke_at(1.5, scale, device) * device;
+                assert!((px - px.round()).abs() < 1e-4, "{scale} at {device}");
+            }
+        }
+    }
 
     // A file that sizes things with px and forgets style's would stay the
     // same size while everything around it scales, so each one says which

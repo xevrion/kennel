@@ -34,7 +34,7 @@ use super::spring::Spring;
 use super::style::px;
 use super::style::{
     CLOSE, DROP_TOAST, H_KEYCAP, ICON, ICON_SM, LOCATE, OPEN, R_MD, R_SM, R_XS, RISE_TOAST, S2, S4,
-    S6, S8, S10, S12, STAGGER, Type, TypeExt, design,
+    S6, S8, S10, S12, STAGGER, Type, TypeExt, design, stroke,
 };
 use super::theme::{self, Elevation, Tokens};
 use super::timeline::ICON as TIMELINE_ICON;
@@ -1579,7 +1579,7 @@ impl Workspace {
                 (false, _) => div()
                     .size(px(10.))
                     .rounded_full()
-                    .border(px(1.5))
+                    .border(stroke(1.5))
                     .border_color(t.text_muted)
                     .into_any_element(),
                 (true, None) => icon("icons/circle-check.svg", ICON, t.ok).into_any_element(),
@@ -1607,7 +1607,7 @@ impl Workspace {
                     .right(px(-out))
                     .bottom(px(-out))
                     .rounded(px(R_XS + out))
-                    .border(px(1.5))
+                    .border(stroke(1.5))
                     .border_color(t.accent.opacity(alpha))
             });
             let (hover, pressed) = (t.hover, t.pressed);

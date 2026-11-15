@@ -188,8 +188,12 @@ The first release. Everything below is new.
   and the tooltips in the library and "who wrote this" wait as long as every other one before
   they show.
 - Icons keep one size for each kind of place: 14 px in buttons, rows and fields, 12 px for
-  chevrons and beside small text, 16 px leading a header or a toast, and 20 px over an empty
-  list.
+  chevrons and beside small text, 16 px leading a header or a toast, and 24 px over an empty
+  list, with more room before its title. A menu's submenu arrow is 12 px like every chevron.
+- Dialogs, palettes and sheets come in three widths: 480 px for dialogs, 640 px for the
+  palettes and the inbox, and 960 px for help, settings, the library, undo's timeline and
+  "Who wrote this?". Status rings and the ring on a row you jumped to are a whole number of
+  screen pixels thick, so they look the same all the way round at any scale.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.

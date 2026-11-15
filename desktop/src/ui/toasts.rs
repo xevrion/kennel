@@ -15,7 +15,8 @@ use super::spring::Spring;
 use super::style::design;
 use super::style::px;
 use super::style::{
-    DROP_TOAST, H_TOAST, ICON_LG, ICON_SM, R_MD, RISE, RISE_TOAST, S2, S6, S8, S10, Type, TypeExt,
+    DROP_TOAST, H_TOAST, ICON_LG, ICON_SM, R_MD, RISE, RISE_TOAST, S2, S6, S8, S10, S12, Type,
+    TypeExt,
 };
 use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
@@ -542,7 +543,7 @@ fn render_toast(
         .items_start()
         .gap(px(S10))
         .min_h(px(H_TOAST))
-        .px(px(14.))
+        .px(px(S12))
         .py(px(S10))
         .rounded(px(R_MD))
         .bg(t.bg_elevated)
