@@ -126,9 +126,8 @@ The first release. Everything below is new.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that
-  wrote it, asking first, as `alt+g` does, when another terminal is probably still writing
-  it, and on text several sessions wrote it opens none and lists the sessions that edited the
-  file. `--json` is for editors.
+  wrote it, and on text several sessions wrote it opens none and lists the sessions that
+  edited the file. `--json` is for editors.
 - "Who wrote this?" (`alt+shift+y`, a right click on a file path in a tab, or a file in the
   library): find a file in the project, and see its lines grouped by the session that wrote
   them, with when, how sure kennel is and what you had asked. Pick one and its session opens
