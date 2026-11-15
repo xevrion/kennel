@@ -211,3 +211,6 @@ The first release. Everything below is new.
 - After the basics, getting started goes on to undo, who wrote a line and the brake, three
   more items that tick off as you use them. A list you finished in an earlier build stays
   finished.
+- One-time tips when kennel keeps its first copy of a folder, when a tab has used a fifth of
+  your 5-hour window, and when three agents are running at once. Each shows once, like the
+  other tips, and Settings › Tabs turns them all off.

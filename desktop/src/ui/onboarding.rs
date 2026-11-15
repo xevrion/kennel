@@ -12,6 +12,8 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ops::Range;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -34,6 +36,7 @@ use super::style::{
     S6, S8, S10, S12, STAGGER, Type, TypeExt, design,
 };
 use super::theme::{self, Elevation, Tokens};
+use super::timeline::ICON as TIMELINE_ICON;
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{
     Help, NeedsYou, NewTab, NextTab, OpenSession, PrevTab, SelectTab, ShowTimeline, ShowUsage,
@@ -70,6 +73,10 @@ const FOLDER_TABS: usize = 5;
 const SWITCHER_TABS: usize = 6;
 const STEPS: usize = 4;
 const STEPS_WITHIN: Duration = Duration::from_secs(6);
+// The brake tip comes once a tab has used this share of the 5-hour window;
+// the sleep tip once this many agent tabs run at the same time.
+const BRAKE_SHARE: f64 = 20.;
+const SLEEP_TABS: usize = 3;
 
 // The list: its header and rows, its padding, and the room around it.
 const ROW: f32 = 28.;
@@ -272,17 +279,23 @@ enum TipKind {
     Folders,
     Switcher,
     Sessions,
+    Copy,
+    Brake,
+    Sleep,
 }
 
 impl TipKind {
     #[cfg(debug_assertions)]
-    const ALL: [TipKind; 6] = [
+    const ALL: [TipKind; 9] = [
         TipKind::Waiting,
         TipKind::Finished,
         TipKind::Asleep,
         TipKind::Folders,
         TipKind::Switcher,
         TipKind::Sessions,
+        TipKind::Copy,
+        TipKind::Brake,
+        TipKind::Sleep,
     ];
 
     // As prefs::TIPS has them.
@@ -294,25 +307,79 @@ impl TipKind {
             TipKind::Folders => "folders",
             TipKind::Switcher => "switcher",
             TipKind::Sessions => "sessions",
+            TipKind::Copy => "copy",
+            TipKind::Brake => "brake",
+            TipKind::Sleep => "sleep",
         }
     }
 
-    // The key it teaches, "" when keys.json took it away, and what the key
-    // does.
-    fn hint(self) -> (String, &'static str) {
+    // The key it teaches and what the key does. The key is "" when
+    // keys.json took it away, and then the line goes; a tip with no key to
+    // teach (None) has its words alone.
+    fn hint(self) -> (Option<String>, String) {
         let (id, does) = match self {
-            TipKind::Waiting | TipKind::Finished => ("needs-you", "goes there"),
-            TipKind::Asleep => ("wake-tab", "wakes one where it was"),
-            TipKind::Folders => ("new-folder", "makes one, then drag tabs in"),
-            TipKind::Switcher => ("quick-switch", "then type part of its name"),
-            TipKind::Sessions => ("open-session", "reopens one"),
+            TipKind::Waiting | TipKind::Finished => ("needs-you", "goes there".into()),
+            TipKind::Asleep => ("wake-tab", "wakes one where it was".into()),
+            TipKind::Folders => ("new-folder", "makes one, then drag tabs in".into()),
+            TipKind::Switcher => ("quick-switch", "then type part of its name".into()),
+            TipKind::Sessions => ("open-session", "reopens one".into()),
+            TipKind::Copy => (
+                "timeline",
+                "shows what changed since and brings files back".into(),
+            ),
+            TipKind::Sleep => (
+                "sleep-tab",
+                keys::fill("frees its memory[, and {wake-tab} wakes it where it was]"),
+            ),
+            TipKind::Brake => {
+                let words = "Right-click it and pick Set a brake to stop it at a share you choose";
+                return (None, words.into());
+            }
         };
-        (keys::key(id), does)
+        (Some(keys::key(id)), does)
     }
 }
 
-// A tip and what it is about: a tab for waiting and finished, and for
-// sessions the new tab and how many earlier sessions its folder has.
+// The copy tip, for the first copy undo keeps of a folder, while undo is
+// on, named by the folder's last part.
+fn copy_tip(new: bool, undo: bool, folder: &Path) -> Option<Tip> {
+    if !new || !undo {
+        return None;
+    }
+    let name = folder.file_name().map_or_else(
+        || folder.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    Some(Tip {
+        name: fit(&name, TIP_NAME),
+        ..Tip::new(TipKind::Copy)
+    })
+}
+
+// The tabs whose share of the 5-hour window reached BRAKE_SHARE since the
+// frame before, with no brake of their own, and that share.
+fn crossed(before: &Frame, after: &Frame) -> Vec<(TabId, f64)> {
+    after
+        .tabs
+        .iter()
+        .filter(|(_, now)| !now.braked)
+        .filter_map(|(id, now)| {
+            let five = now.five.filter(|five| *five >= BRAKE_SHARE)?;
+            let was = before.tabs.get(id)?.five;
+            was.is_none_or(|was| was < BRAKE_SHARE)
+                .then_some((*id, five))
+        })
+        .collect()
+}
+
+// Enough agent tabs running at once that sleeping some is worth knowing.
+fn crowded(frame: &Frame) -> bool {
+    frame.tabs.values().filter(|s| s.agent_running).count() >= SLEEP_TABS
+}
+
+// A tip and what it is about: a tab for waiting, finished and the brake's
+// share, a folder for the copy, and for sessions the new tab and how many
+// earlier sessions its folder has.
 #[derive(Clone, Debug)]
 struct Tip {
     kind: TipKind,
@@ -339,9 +406,9 @@ impl Tip {
         }
     }
 
-    // The first line, and how many of its leading bytes are a tab's name,
-    // which is set a step bolder.
-    fn line(&self) -> (String, usize) {
+    // The first line, and the bytes of it that name a tab or a folder,
+    // which are set a step bolder.
+    fn line(&self) -> (String, Range<usize>) {
         let name = self.name.len();
         let text = match self.kind {
             TipKind::Waiting => format!("{} is waiting on you", self.name),
@@ -353,11 +420,20 @@ impl Tip {
                 1 => format!("1 earlier {} session in this folder", self.name),
                 n => format!("{n} earlier {} sessions in this folder", self.name),
             },
+            TipKind::Copy => format!("kennel kept a copy of {}", self.name),
+            // A share is an estimate, as on the tab's row.
+            TipKind::Brake => format!(
+                "{} has used ~{}% of your 5-hour window",
+                self.name, self.count
+            ),
+            TipKind::Sleep => "Tabs you're not using can sleep".into(),
         };
-        match self.kind {
-            TipKind::Waiting | TipKind::Finished => (text, name),
-            _ => (text, 0),
-        }
+        let bold = match self.kind {
+            TipKind::Waiting | TipKind::Finished | TipKind::Brake => 0..name,
+            TipKind::Copy => text.len() - name..text.len(),
+            _ => 0..0,
+        };
+        (text, bold)
     }
 }
 
@@ -390,12 +466,16 @@ struct Frame {
     new_tab_open: bool,
 }
 
-// One tab as a frame saw it.
+// One tab as a frame saw it: its mark, whether it has a brake, its share of
+// the 5-hour window as its row shows it, and whether it is an agent that is
+// running.
 #[derive(Clone, Copy)]
 struct Seen {
     shape: Shape,
     unseen: bool,
     braked: bool,
+    five: Option<f64>,
+    agent_running: bool,
 }
 
 // The tabs given a brake since the frame before, from the tab menu or
@@ -590,12 +670,14 @@ impl Workspace {
             width - ICON - S8 - TIP_X,
             BODY_ADVANCE,
         ) * 18.;
-        let cap = 10. + key.chars().count() as f32 * 6.6;
-        let second = if key.is_empty() {
-            0.
-        } else {
-            let words = lines(words.len(), width - ICON - S8 - cap - S6, SMALL_ADVANCE) * 16.;
-            S4 + words.max(H_KEYCAP)
+        let second = match key {
+            Some(key) if key.is_empty() => 0.,
+            Some(key) => {
+                let cap = 10. + key.chars().count() as f32 * 6.6;
+                let room = width - ICON - S8 - cap - S6;
+                S4 + (lines(words.len(), room, SMALL_ADVANCE) * 16.).max(H_KEYCAP)
+            }
+            None => S4 + lines(words.len(), width - ICON - S8, SMALL_ADVANCE) * 16.,
         };
         2. + 2. * TIP_PAD_Y + first + second + MARGIN
     }
@@ -632,7 +714,10 @@ impl Workspace {
             Overlay::Help => self.learn(Lesson::Keys, true),
             Overlay::Switcher(_) => self.end_tip(TipKind::Switcher),
             // Before any copy is kept the timeline says when one will be.
-            Overlay::Timeline(_) => self.learn(Lesson::Undo, true),
+            Overlay::Timeline(_) => {
+                self.learn(Lesson::Undo, true);
+                self.found_out(TipKind::Copy);
+            }
             Overlay::Who(_) => self.learn(Lesson::WhoWrote, true),
             Overlay::Usage => self.learn(Lesson::Brake, true),
             _ => {}
@@ -737,6 +822,7 @@ impl Workspace {
     }
 
     fn frame(&self) -> Frame {
+        let now = crate::usage::now();
         Frame {
             active: self.kennel.tab().map(|t| t.id),
             tabs: self
@@ -748,6 +834,8 @@ impl Workspace {
                         shape: Shape::of(t),
                         unseen: t.unseen,
                         braked: t.spec.brake.is_some(),
+                        five: self.shown_shares(t.id, now).and_then(|s| s.five),
+                        agent_running: t.running() && !t.spec.is_shell(),
                     };
                     (t.id, seen)
                 })
@@ -809,12 +897,25 @@ impl Workspace {
             self.echo(lesson, now);
             self.onboarding.pointer = None;
         }
+        // A brake set, wherever from, is what the brake tip asks for.
         if !braked(before, after).is_empty() {
             let under = self.overlay.is_some();
             self.learn(Lesson::Brake, under);
+            self.found_out(TipKind::Brake);
         }
-        let mut woke = false;
+        let (mut woke, mut slept) = (false, false);
         let mut offers = Vec::new();
+        for (id, share) in crossed(before, after) {
+            if let Some(tab) = self.kennel.by_id(id) {
+                offers.push(Tip {
+                    count: share.round() as usize,
+                    ..Tip::about(TipKind::Brake, id, tab.name())
+                });
+            }
+        }
+        if crowded(after) {
+            offers.push(Tip::new(TipKind::Sleep));
+        }
         for tab in &self.kennel.tabs {
             let Some(&Seen {
                 shape: was,
@@ -834,6 +935,7 @@ impl Workspace {
             }
             if shape == Shape::Sleeping && was != Shape::Sleeping {
                 offers.push(Tip::new(TipKind::Asleep));
+                slept = true;
             }
             woke |= was == Shape::Sleeping && shape != Shape::Sleeping;
         }
@@ -857,7 +959,24 @@ impl Workspace {
         for tip in offers {
             self.offer(tip);
         }
+        // Once a tab has slept, sleeping needs no tip.
+        if slept {
+            self.found_out(TipKind::Sleep);
+        }
         woke
+    }
+
+    // What a tip says was found another way: it goes, and never comes.
+    fn found_out(&mut self, kind: TipKind) {
+        self.end_tip(kind);
+        self.read_tip(kind);
+    }
+
+    // Undo kept a copy (copies.rs): the first one gets a tip.
+    pub(super) fn onboarding_kept(&mut self, new: bool, folder: &Path) {
+        if let Some(tip) = copy_tip(new, self.prefs.undo, folder) {
+            self.offer(tip);
+        }
     }
 
     fn earlier_sessions(&self, tab: &crate::app::Tab) -> Option<Tip> {
@@ -908,7 +1027,9 @@ impl Workspace {
                 TipKind::Folders => !self.kennel.folders.is_empty(),
                 // "in this folder" only holds while you are on its tab.
                 TipKind::Sessions => tab.is_none_or(|t| Some(t.id) != active),
-                TipKind::Switcher => false,
+                TipKind::Brake => tab.is_none(),
+                // These end when what they explain is used (found_out).
+                TipKind::Switcher | TipKind::Copy | TipKind::Sleep => false,
             }
     }
 
@@ -1429,15 +1550,36 @@ impl Workspace {
                 icon(IconName::Search.path(), ICON, t.text_muted).into_any_element()
             }
             TipKind::Sessions => icon(assets::HISTORY, ICON, t.text_muted).into_any_element(),
+            TipKind::Copy => icon(TIMELINE_ICON, ICON, t.text_muted).into_any_element(),
+            TipKind::Brake => icon("icons/pause.svg", ICON, t.text_muted).into_any_element(),
+            TipKind::Sleep => marks::status(Shape::Sleeping, t),
         };
         let (line, name) = tip.line();
         let bold = HighlightStyle {
             font_weight: Some(FontWeight::MEDIUM),
             ..Default::default()
         };
-        let text = StyledText::new(line).with_highlights((name > 0).then_some((0..name, bold)));
+        let text =
+            StyledText::new(line).with_highlights((!name.is_empty()).then_some((name, bold)));
         let (key, words) = tip.kind.hint();
         let indent = ICON + S8;
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .mt(px(1.))
+            .typ(Type::Small)
+            .text_color(t.text_muted)
+            .child(words);
+        // A key and what it does, like controls::hint, with room for the
+        // words to wrap in a narrow sidebar; words with no key to teach
+        // under the same indent; and with the key taken away by keys.json,
+        // nothing, so the tip is its first line alone.
+        let second = match key {
+            Some(key) if key.is_empty() => None,
+            Some(key) => Some(div().child(keycap(&key, t)).child(words)),
+            None => Some(div().child(words)),
+        };
+        let second = second.map(|row| row.flex().items_start().gap(px(S6)).pl(px(indent)));
         div()
             .relative()
             .flex_none()
@@ -1484,28 +1626,7 @@ impl Workspace {
                                     .child(text),
                             ),
                     )
-                    // A key and what it does, like controls::hint, with
-                    // room for the words to wrap in a narrow sidebar. With
-                    // no key for it, the tip is its first line alone.
-                    .when(!key.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .flex()
-                                .items_start()
-                                .gap(px(S6))
-                                .pl(px(indent))
-                                .child(keycap(&key, t))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .mt(px(1.))
-                                        .typ(Type::Small)
-                                        .text_color(t.text_muted)
-                                        .child(words),
-                                ),
-                        )
-                    })
+                    .children(second)
                     .child(
                         div().absolute().top(px(S4)).right(px(S4)).child(
                             icon_button("tip-close", IconName::Close.path(), t)
@@ -1638,6 +1759,19 @@ impl Workspace {
                         count: 3,
                         ..Tip::new(kind)
                     },
+                    // The tab's share as the share step set it, else the
+                    // share the tip comes at.
+                    (TipKind::Brake, Some(tab)) => {
+                        let share = self.shown_shares(tab.id, crate::usage::now());
+                        let five = share.and_then(|s| s.five).unwrap_or(BRAKE_SHARE);
+                        Tip {
+                            count: five.round() as usize,
+                            ..Tip::about(kind, tab.id, tab.name())
+                        }
+                    }
+                    (TipKind::Copy, Some(tab)) => {
+                        copy_tip(true, true, &tab.spec.cwd).unwrap_or(Tip::new(kind))
+                    }
                     _ => Tip::new(kind),
                 };
                 let calm = self.onboarding.calm;
@@ -1679,9 +1813,12 @@ fn squeeze(squeezed: bool, content: f32, room: f32, rows: usize) -> bool {
 mod tests {
     use std::time::Instant;
 
+    use std::path::Path;
+
     use super::{
         Chapter, ECHO, Frame, Guide, Lesson, ROW, ROW_BEHIND, Seen, Shape, Spring, TICK,
-        TICK_DAMPING, TIP_NAME, Tip, TipKind, braked, row_fade, squeeze,
+        TICK_DAMPING, TIP_NAME, Tip, TipKind, braked, copy_tip, crossed, crowded, row_fade,
+        squeeze,
     };
     use crate::platform::System;
     use crate::prefs::{ListState, Onboarding, TIPS};
@@ -1706,15 +1843,141 @@ mod tests {
         let waiting = Tip::about(TipKind::Waiting, 1, "rate limiter".into());
         assert_eq!(
             waiting.line(),
-            ("rate limiter is waiting on you".into(), 12)
+            ("rate limiter is waiting on you".into(), 0..12)
         );
         let finished = Tip::about(TipKind::Finished, 2, "api tests".into());
-        assert_eq!(finished.line(), ("api tests finished".into(), 9));
+        assert_eq!(finished.line(), ("api tests finished".into(), 0..9));
         let long = Tip::about(TipKind::Finished, 1, "a".repeat(40));
         assert!(long.name.chars().count() <= TIP_NAME);
-        // Every tip has an id the prefs know, so a veteran never sees it.
+        let copy = copy_tip(true, true, Path::new("/home/me/api")).unwrap();
+        let (line, bold) = copy.line();
+        assert_eq!(line, "kennel kept a copy of api");
+        assert_eq!(&line[bold], "api");
+        let brake = Tip {
+            count: 21,
+            ..Tip::about(TipKind::Brake, 3, "rate limiter".into())
+        };
+        assert_eq!(
+            brake.line(),
+            (
+                "rate limiter has used ~21% of your 5-hour window".into(),
+                0..12
+            )
+        );
+        assert_eq!(
+            Tip::new(TipKind::Sleep).line(),
+            ("Tabs you're not using can sleep".into(), 0..0)
+        );
+        assert_eq!(
+            TipKind::Sleep.hint(),
+            (
+                Some("alt+z".into()),
+                "frees its memory, and enter wakes it where it was".into()
+            )
+        );
+        assert_eq!(
+            TipKind::Copy.hint(),
+            (
+                Some("alt+shift+u".into()),
+                "shows what changed since and brings files back".into()
+            )
+        );
+    }
+
+    #[test]
+    fn every_tip_has_an_id_the_prefs_know() {
+        // So a veteran never sees it.
         assert!(TipKind::ALL.iter().all(|k| TIPS.contains(&k.id())));
         assert_eq!(TipKind::ALL.len(), TIPS.len());
+        for kind in TipKind::ALL {
+            if let (Some(_), _) = kind.hint() {
+                assert!(!kind.hint().1.is_empty(), "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tip_without_a_key_keeps_its_words() {
+        // The brake tip teaches the tab menu, not a key: its words stay
+        // whatever keys.json says.
+        let (key, words) = TipKind::Brake.hint();
+        assert_eq!(key, None);
+        assert!(words.starts_with("Right-click it and pick Set a brake"));
+        // A tip whose key keys.json took away has "" for it, and its line
+        // goes; the sleep tip's second key goes with its clause.
+        crate::keys::set_for_test("wake-tab", &[]);
+        assert_eq!(TipKind::Sleep.hint().1, "frees its memory");
+        crate::keys::set_for_test("sleep-tab", &[]);
+        assert_eq!(TipKind::Sleep.hint().0, Some(String::new()));
+    }
+
+    #[test]
+    fn the_copy_tip_waits_for_a_real_copy() {
+        let folder = Path::new("/home/me/api");
+        // A copy that matched the last one, or undo turned off: no tip.
+        assert!(copy_tip(false, true, folder).is_none());
+        assert!(copy_tip(true, false, folder).is_none());
+        let tip = copy_tip(true, true, folder).unwrap();
+        assert_eq!((tip.kind, tip.name.as_str()), (TipKind::Copy, "api"));
+        let long = format!("/home/me/{}", "b".repeat(40));
+        assert!(
+            copy_tip(true, true, Path::new(&long))
+                .unwrap()
+                .name
+                .chars()
+                .count()
+                <= TIP_NAME
+        );
+    }
+
+    fn seen(five: Option<f64>, braked: bool, agent_running: bool) -> Seen {
+        Seen {
+            shape: Shape::Working,
+            unseen: false,
+            braked,
+            five,
+            agent_running,
+        }
+    }
+
+    fn frame(tabs: Vec<(u64, Seen)>) -> Frame {
+        Frame {
+            active: Some(1),
+            tabs: tabs.into_iter().collect(),
+            new_tab_open: false,
+        }
+    }
+
+    #[test]
+    fn the_brake_tip_comes_once_a_share_reaches_twenty() {
+        let at = |five: Option<f64>| frame(vec![(1, seen(five, false, true))]);
+        assert!(crossed(&at(None), &at(Some(12.))).is_empty());
+        assert_eq!(crossed(&at(Some(19.5)), &at(Some(20.))), [(1, 20.)]);
+        // The first report already past it counts too.
+        assert_eq!(crossed(&at(None), &at(Some(34.))), [(1, 34.)]);
+        // Once over, it does not come again each frame.
+        assert!(crossed(&at(Some(21.)), &at(Some(22.))).is_empty());
+        // A tab with a brake of its own needs no tip.
+        let braked = frame(vec![(1, seen(Some(25.), true, true))]);
+        assert!(crossed(&at(Some(10.)), &braked).is_empty());
+        // Nor does a tab new this frame.
+        let new = frame(vec![(2, seen(Some(25.), false, true))]);
+        assert!(crossed(&at(Some(10.)), &new).is_empty());
+    }
+
+    #[test]
+    fn the_sleep_tip_needs_three_running_agents() {
+        let tabs = |running: &[bool]| {
+            frame(
+                (1..)
+                    .zip(running)
+                    .map(|(id, &r)| (id, seen(None, false, r)))
+                    .collect(),
+            )
+        };
+        assert!(!crowded(&tabs(&[true, true])));
+        assert!(!crowded(&tabs(&[true, true, false, false])));
+        assert!(crowded(&tabs(&[true, true, true])));
     }
 
     #[test]
@@ -1792,15 +2055,12 @@ mod tests {
 
     #[test]
     fn a_brake_set_from_the_menu_ticks_set_a_brake() {
-        let seen = |braked| Seen {
-            shape: Shape::Working,
-            unseen: false,
-            braked,
-        };
-        let frame = |tabs: &[(u64, bool)]| Frame {
-            active: Some(1),
-            tabs: tabs.iter().map(|&(id, b)| (id, seen(b))).collect(),
-            new_tab_open: false,
+        let frame = |tabs: &[(u64, bool)]| {
+            frame(
+                tabs.iter()
+                    .map(|&(id, b)| (id, seen(None, b, true)))
+                    .collect(),
+            )
         };
         let before = frame(&[(1, false), (2, true)]);
         assert_eq!(braked(&before, &frame(&[(1, true), (2, true)])), [1]);

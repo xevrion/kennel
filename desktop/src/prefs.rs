@@ -274,8 +274,8 @@ fn lenient_list<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Lis
 }
 
 // The one-time tips, by the ids `seen` keeps.
-pub const TIPS: [&str; 6] = [
-    "waiting", "finished", "asleep", "folders", "switcher", "sessions",
+pub const TIPS: [&str; 9] = [
+    "waiting", "finished", "asleep", "folders", "switcher", "sessions", "copy", "brake", "sleep",
 ];
 
 // What someone new to kennel has learned so far: the getting started list
@@ -1053,6 +1053,30 @@ mod tests {
         assert_eq!(old.list, ListState::Finished);
         assert_eq!(old.done.len(), 5);
         assert!(old.has_seen("waiting") && !old.has_seen("copy"));
+    }
+
+    // A file from before onboarding gets none of the tips, the ones added
+    // since included; one that has onboarding sees each new tip once.
+    #[test]
+    fn a_file_from_before_onboarding_shows_no_new_tip() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join(FILE), r#"{"theme":"dark"}"#).unwrap();
+        let old = load(tmp.path()).0.onboarding;
+        for id in ["copy", "brake", "sleep"] {
+            assert!(old.has_seen(id), "{id}");
+        }
+        fs::write(
+            tmp.path().join(FILE),
+            r#"{"onboarding": {"list": "finished", "seen": ["waiting", "finished", "asleep",
+                "folders", "switcher", "sessions"]}}"#,
+        )
+        .unwrap();
+        let since = load(tmp.path()).0.onboarding;
+        assert!(
+            ["copy", "brake", "sleep"]
+                .iter()
+                .all(|id| !since.has_seen(id))
+        );
     }
 
     #[test]

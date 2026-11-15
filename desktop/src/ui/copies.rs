@@ -117,9 +117,13 @@ impl Workspace {
         match kept.result {
             Ok(taken) => {
                 self.keeper.failing.remove(&kept.folder);
-                if matches!(taken, Taken::New(_)) {
+                let new = matches!(taken, Taken::New(_));
+                // The first copy kept gets a tip; the next frame shows it.
+                self.onboarding_kept(new, &kept.folder);
+                if new {
                     self.undo_size = CopiesSize::Unknown;
                     self.timeline_heard(&kept.folder, cx);
+                    cx.notify();
                 }
             }
             Err(err) => {
