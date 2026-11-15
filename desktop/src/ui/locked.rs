@@ -3,6 +3,7 @@ use gpui_kit::*;
 
 use super::controls::{Kind, key_button};
 use super::style::px;
+use super::style::{Type, TypeExt};
 use super::theme;
 use crate::prefs::Prefs;
 
@@ -52,8 +53,7 @@ impl Render for Locked {
             .p(px(24.))
             .bg(t.bg_pane)
             .font_family(cx.theme().font_family.clone())
-            .text_size(px(13.))
-            .line_height(px(18.))
+            .typ(Type::Body)
             .text_color(t.text_primary)
             .child(
                 div()

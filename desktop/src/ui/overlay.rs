@@ -364,8 +364,8 @@ impl Workspace {
     }
 }
 
-// The palette's top: a search icon, the query at 15 px, and whatever the
-// palette shows on the right (a spinner, the search's scope).
+// The palette's top: a search icon, the query in Type::Search, and whatever
+// the palette shows on the right (a spinner, the search's scope).
 pub(super) fn search_row(
     query: &Entity<InputState>,
     right: impl IntoIterator<Item = AnyElement>,
@@ -380,7 +380,10 @@ pub(super) fn search_row(
         .pl(px(SEARCH_X))
         .pr(px(ROW_X))
         .child(icon(IconName::Search.path(), SEARCH_ICON, t.text_muted))
-        .child(div().flex_1().min_w_0().child(bare_input(query, 15., 20.)))
+        .child(div().flex_1().min_w_0().child({
+            let (size, line, _) = Type::Search.metrics();
+            bare_input(query, size, line)
+        }))
         .child(
             div()
                 .flex()

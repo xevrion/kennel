@@ -2365,7 +2365,7 @@ fn setting_row(
                 )
                 // Keys named in it are drawn as keycaps.
                 .when(!description.is_empty(), |el| {
-                    el.child(prose(&description, Type::Small, t.text_muted, t))
+                    el.child(prose(&description, Type::Prose, t.text_muted, t))
                 }),
         )
         .child(control)

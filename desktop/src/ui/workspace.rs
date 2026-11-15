@@ -34,8 +34,8 @@ use super::screens::Screens;
 use super::selection::Selection;
 use super::settings::SettingsPage;
 use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
-use super::style::design;
 use super::style::px;
+use super::style::{Type, TypeExt, design};
 use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::theme;
@@ -897,8 +897,7 @@ impl Render for Workspace {
             .overflow_hidden()
             .bg(t.bg_pane)
             .font_family(cx.theme().font_family.clone())
-            .text_size(px(13.))
-            .line_height(px(18.))
+            .typ(Type::Body)
             .text_color(t.text_primary)
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<ResizeSidebar>, _, cx| {

@@ -370,7 +370,7 @@ impl Workspace {
                     .appearance(false)
                     .px_0()
                     .py_0()
-                    .text_size(px(13.)),
+                    .typ(Type::Body),
             );
         let remove = queued.then(|| {
             button_sized("composer-remove", "Remove", Kind::Ghost, Size::Md, &t).on_click(

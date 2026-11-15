@@ -566,7 +566,7 @@ fn render_toast(
                 .flex_col()
                 .gap(px(S2))
                 .child(lead)
-                .children(rest.map(|rest| prose(rest, Type::Small, t.text_secondary, t))),
+                .children(rest.map(|rest| prose(rest, Type::Prose, t.text_secondary, t))),
         )
         .children(action)
         .child(close)

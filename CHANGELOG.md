@@ -202,6 +202,9 @@ The first release. Everything below is new.
   are in the text color, and the dot for a turn you haven't seen is in the working color. A
   running tab's dot is gray instead of green, and a live session in the picker says "Live" in
   gray.
+- Text that wraps, like a setting's description, a toast's second sentence and the line under
+  a dialog's title, has more room between its lines. The new tab dialog's folders are set in
+  the same mono size as every other path.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.

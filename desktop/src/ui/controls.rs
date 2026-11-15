@@ -411,7 +411,7 @@ pub fn dialog_description(text: impl Into<SharedString>, t: &Tokens) -> Div {
     let text: SharedString = text.into();
     div()
         .mt(px(S6))
-        .typ(Type::Small)
+        .typ(Type::Prose)
         .text_color(t.text_muted)
         .child(text)
 }

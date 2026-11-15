@@ -211,8 +211,13 @@ pub enum Type {
     Body,
     // The active row, button labels, the chosen segment.
     BodyStrong,
-    // Descriptions, hints, tooltips, footers.
+    // Hints, tooltips, footers: one line.
     Small,
+    // Text that wraps (a setting's description, a toast's second sentence,
+    // the line under a dialog's title): Small's size with room between lines.
+    Prose,
+    // What you type in a palette's search row.
+    Search,
     // Section labels, never uppercase.
     Label,
     // Paths, ages, memory, counts, commands.
@@ -231,6 +236,8 @@ impl Type {
             Type::Body => (13., 18., FontWeight::NORMAL),
             Type::BodyStrong => (13., 18., FontWeight::MEDIUM),
             Type::Small => (12., 16., FontWeight::NORMAL),
+            Type::Prose => (12., 18., FontWeight::NORMAL),
+            Type::Search => (15., 20., FontWeight::NORMAL),
             Type::Label => (11., 14., FontWeight::MEDIUM),
             Type::Mono => (12., 16., FontWeight::NORMAL),
             Type::MonoSmall => (11., 14., FontWeight::MEDIUM),
@@ -330,6 +337,8 @@ mod tests {
             Type::Body,
             Type::BodyStrong,
             Type::Small,
+            Type::Prose,
+            Type::Search,
             Type::Label,
             Type::Mono,
             Type::MonoSmall,

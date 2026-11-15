@@ -631,8 +631,7 @@ fn list_row(row: Row, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> 
         .h(px(H_MENU_ITEM))
         .px(px(S6))
         .rounded(px(R_SM))
-        .font_family(mono())
-        .text_size(px(13.))
+        .typ(Type::Mono)
         .text_color(if selected {
             t.text_primary
         } else {
@@ -1239,7 +1238,7 @@ fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
     };
     div()
         .mt(px(S6))
-        .typ(Type::Small)
+        .typ(Type::Prose)
         .text_color(t.text_muted)
         .child(text)
 }
