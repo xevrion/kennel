@@ -170,8 +170,8 @@ runs the bridge, named instead of `kennel-desktop statusline`.
   unchanged. Closing a tab never deletes a transcript.
 - **Keep systems apart in the platform modules.** Anything that differs
   between Linux, macOS and Windows lives in `src/platform/` (the core
-  library's) or `desktop/src/platform/`, behind an item every system provides with
-  the same signature. No `cfg(target_os)`, `cfg(windows)` or `cfg(unix)`
+  library's) or `desktop/src/platform/`, behind an item every system
+  provides with the same signature. No `cfg(target_os)`, `cfg(windows)` or `cfg(unix)`
   anywhere else, except the tray backend choice in `desktop/src/tray/mod.rs`.
   A rule only one system follows but that is plain logic (PATHEXT, the file
   names Windows refuses) is a function in `mod.rs` that takes its inputs as

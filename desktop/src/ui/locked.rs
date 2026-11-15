@@ -69,7 +69,7 @@ impl Render for Locked {
                     .text_center()
                     .text_color(t.text_secondary)
                     .child(
-                        "An older kennel or another kennel window has your tabs open. \
+                        "kennel's old terminal UI or another kennel window has your tabs open. \
                          Close it, then open kennel again.",
                     ),
             )

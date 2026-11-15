@@ -74,7 +74,7 @@ editors (kennel-desktop why --help says more).
 
 Closing the window leaves running tabs running (a switch in settings); open
 kennel again to see them, alt+q or ctrl+shift+q to quit. Only one kennel runs
-at a time, an older kennel included.";
+at a time, kennel's old terminal UI included.";
 
 // How long `quit` waits for kennel to be gone before saying it is.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
@@ -365,12 +365,12 @@ fn quit(force: bool) -> ExitCode {
             eprintln!("kennel-desktop: the running kennel said: {why}");
             ExitCode::FAILURE
         }
-        // The lock is held and nothing listens: an older kennel, or a
+        // The lock is held and nothing listens: kennel's old terminal UI, or a
         // kennel-desktop that could not open its socket.
         Answer::Nobody => {
             eprintln!(
                 "kennel-desktop: kennel is running but does not listen for commands. \
-                 if it is an older kennel, quit it there"
+                 if it is kennel's old terminal UI, quit it there"
             );
             ExitCode::FAILURE
         }
