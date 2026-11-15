@@ -28,7 +28,7 @@ export const FAQ: { q: string; a: string }[] = [
         a: "kennel-desktop lsp is a language server: hover a line to see the session that wrote it and what you had asked, and open that session in kennel from the code lens. It is tested by scripted sessions over pipes on a Mac, not yet in an editor. kennel-desktop why FILE:LINE --json gives the same answer to scripts.",
     },
     {
-        q: "Can I see everything the agents did in a project?",
+        q: "Can I see what my Claude and Codex sessions did in a project?",
         a: "kennel-desktop log lists it newest first, like git log: each thing you asked, the files its answer changed and every command it ran. --since and --file narrow it, and --json is for scripts. Tried only on a Mac so far.",
     },
     {
