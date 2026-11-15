@@ -317,6 +317,7 @@ impl Workspace {
             return;
         }
         self.attention.seen_tab(self.kennel.tabs[index].id);
+        self.shown.seen(self.kennel.tabs[index].id);
         // Tab switches move focus without the window losing it, so the
         // programs hear about it from kennel.
         if let Some(view) = before {

@@ -202,6 +202,7 @@ impl Workspace {
         self.show(index, window, cx);
         // Already on it, show changes nothing, but you have looked now.
         self.attention.seen_tab(id);
+        self.shown.seen(id);
         self.fx.locate = Some((id, Instant::now()));
     }
 

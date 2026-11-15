@@ -81,27 +81,46 @@ pub struct Shown {
 }
 
 // A tab's last notification: the server's id for it (0 while the server has
-// not answered, or once it is gone), when it was sent and what it said.
+// not answered, or once it is gone), when it was sent, what it said, and
+// whether you have looked at the tab since.
 struct Last {
     id: u32,
     at: Instant,
     news: News,
+    seen: bool,
 }
 
 impl Shown {
     // Whether the tab may notify now, and if so the notification to replace
     // (0 for none). Only the same news is held back for the gap: "finished"
-    // right after "waiting on you" is new, and must not be lost. Saying yes
-    // starts the gap, before the server answers, so a quick second event
-    // cannot slip in.
+    // right after "waiting on you" is new, and must not be lost, and so is
+    // anything after you looked at the tab. Saying yes starts the gap,
+    // before the server answers, so a quick second event cannot slip in.
     pub fn claim(&mut self, tab: u64, news: News, now: Instant) -> Option<u32> {
         let id = match self.tabs.get(&tab) {
-            Some(last) if last.news == news && now.duration_since(last.at) < GAP => return None,
+            Some(last) if !last.seen && last.news == news && now.duration_since(last.at) < GAP => {
+                return None;
+            }
             Some(last) => last.id,
             None => 0,
         };
-        self.tabs.insert(tab, Last { id, at: now, news });
+        let last = Last {
+            id,
+            at: now,
+            news,
+            seen: false,
+        };
+        self.tabs.insert(tab, last);
         Some(id)
+    }
+
+    // You looked at the tab, so what it says next is news even within the
+    // gap: an agent that asks again right after you answered it. Its
+    // notification on screen is still the one the next replaces.
+    pub fn seen(&mut self, tab: u64) {
+        if let Some(last) = self.tabs.get_mut(&tab) {
+            last.seen = true;
+        }
     }
 
     // The server's id for the tab's notification, once it answers.
@@ -162,6 +181,26 @@ mod tests {
         assert_eq!(shown.claim(1, News::Finished, soon), Some(42));
         assert_eq!(shown.claim(1, News::Waiting, soon), Some(42));
         assert_eq!(shown.claim(1, News::Waiting, soon), None);
+    }
+
+    #[test]
+    fn asking_again_right_after_you_answered_notifies() {
+        let mut shown = Shown::default();
+        let now = Instant::now();
+        assert_eq!(shown.claim(1, News::Waiting, now), Some(0));
+        shown.shown(1, 42);
+        // Another tab waiting at the same moment is its own news.
+        assert_eq!(shown.claim(2, News::Waiting, now), Some(0));
+        // You go to the tab, answer, and leave; it asks the next question.
+        shown.seen(1);
+        let soon = now + Duration::from_secs(4);
+        assert_eq!(shown.claim(1, News::Waiting, soon), Some(42));
+        // Asked again while you were still away, it is a repeat.
+        let sooner = soon + Duration::from_secs(1);
+        assert_eq!(shown.claim(1, News::Waiting, sooner), None);
+        // Looking at a tab that never notified changes nothing.
+        shown.seen(3);
+        assert_eq!(shown.claim(3, News::Waiting, sooner), Some(0));
     }
 
     #[test]

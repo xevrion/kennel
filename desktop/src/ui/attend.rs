@@ -73,6 +73,7 @@ impl Workspace {
         }
         if let Some(id) = self.kennel.tab().map(|t| t.id) {
             self.attention.seen_tab(id);
+            self.shown.seen(id);
         }
         cx.notify();
     }
