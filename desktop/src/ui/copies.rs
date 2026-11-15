@@ -16,7 +16,7 @@ use super::toasts::{Act, Note};
 use super::undo_setting::CopiesSize;
 use super::workspace::Workspace;
 use crate::app::Tab;
-use crate::undo::{self, EVERY, Job, Kept};
+use crate::undo::{self, EVERY, Kept};
 
 impl Workspace {
     pub(super) fn listen_for_copies(
@@ -35,29 +35,10 @@ impl Workspace {
     // Asks for a copy of the tab's folder, if it is an agent's and undo is
     // on. The keeper takes it on its own thread.
     pub(super) fn keep_copy(&mut self, id: u64, why: Why) {
-        if let Some(job) = self.copy_job(id, why) {
+        let tab = self.kennel.by_id(id);
+        if let Some(job) = tab.and_then(|tab| undo::job(&self.prefs, tab, &self.kennel.home, why)) {
             self.keeper.keep(job);
         }
-    }
-
-    // The copy of the tab's folder to ask for, if undo keeps one. A
-    // starting tab's agent waits for it (start in tabs.rs).
-    pub(super) fn copy_job(&self, id: u64, why: Why) -> Option<Job> {
-        if !self.prefs.undo {
-            return None;
-        }
-        let tab = self.kennel.by_id(id)?;
-        if !undo::covers(tab, &self.kennel.home) {
-            return None;
-        }
-        Some(Job {
-            tab: id,
-            folder: tab.spec.cwd.clone(),
-            label: undo::label(tab, why),
-            options: self.prefs.undo_options(),
-            asked: Instant::now(),
-            holds: false,
-        })
     }
 
     // A tab's status changed (`now`, with where kennel read it): going to
@@ -122,8 +103,8 @@ impl Workspace {
     }
 
     fn copied(&mut self, kept: Kept, cx: &mut Context<Workspace>) {
-        for id in self.keeper.released(&kept) {
-            self.start_held(id, cx);
+        for (id, cleared) in undo::finished(&mut self.keeper, &mut self.kennel.tabs, &kept) {
+            self.start_held(id, cleared, cx);
         }
         // A tab still waiting says what it waits behind now (render_holding).
         if self.kennel.tabs.iter().any(Tab::holding) {

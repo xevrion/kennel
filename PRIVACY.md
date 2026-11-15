@@ -37,7 +37,9 @@ users already. In it:
   it, until its agent runs.
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
   was doing.
-- `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.
+- `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back, with what
+  `tabs.json` keeps of each. A new session closed while it still waited for undo's first copy
+  keeps the task you typed for it there too, so reopening it starts it with that task.
 - `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
   when kennel last ran, the day it last offered to pick up your sessions, the name of the
   agent you last opened a tab with (for the new tab dialog's row), the brake for while

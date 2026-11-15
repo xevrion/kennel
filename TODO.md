@@ -39,12 +39,24 @@ The three:
    times, symlinks without developer mode, macOS NFC and NFD names); a
    symlink swapped in on purpose during a restore; the 100k-file numbers
    measured by someone other than the builder. The wait for the first copy:
-   its pane on a real screen (KENNEL_DEMO `hold=long`), a held `enter` and
-   "Start now" in a real window, X11's repeats; `in_background` built and
-   its test run on Linux, and built for Windows (`scripts/check.sh --all`,
-   `desktop/packaging/windows/build.sh clippy`); a copy already running in
-   the background when a tab starts to wait behind it stays there until it
-   ends.
+   its pane on a real screen (KENNEL_DEMO `hold`, `hold=long`,
+   `hold-start`), with what it says behind another folder's copy, before
+   the README describes it; a held `enter` and "Start now" in a real
+   window, X11's repeats; in a real window, that waking a waiting tab
+   again, opening its session from the library or picking it from a toast
+   leaves it waiting, and that the agent gets the keys only if they were
+   still on the waiting pane (start and wake in ui/tabs.rs have no test
+   of their own); `in_background` built and its test run on Linux, and
+   built for Windows (`scripts/check.sh --all`,
+   `desktop/packaging/windows/build.sh clippy`), then the full disk and
+   case-blind undo tests on Linux; a copy already running in the
+   background when a tab starts to wait behind it stays there until it
+   ends. The window's wiring for it (the keystroke interceptor, the key up
+   listener, running what undo clears) is held only by a test that reads
+   the source, since no test here can open a gpui window. Not from undo:
+   with `CLAUDE_CONFIG_DIR` and `CODEX_HOME` pointed at empty folders,
+   three `app::tests` about finding claude and codex sessions fail; they
+   should make their own.
    A timeline per tab says what changed
    since each snapshot; restore one file, a folder or everything, and the
    restore can be undone too. Precise "take back only this agent's edits"

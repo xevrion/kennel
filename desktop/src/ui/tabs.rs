@@ -9,7 +9,6 @@ use kennel::agents::Program;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::signs::Listen;
-use kennel::snapshots::Why;
 use kennel::state::{NotRun, TabSpec};
 use kennel::term::{Activity, Screen};
 use kennel::text::fit;
@@ -85,21 +84,22 @@ impl Workspace {
         // the copy has every file its first turn might delete or change.
         // Started alongside the copy, it lost files: about 340 of 20,004 an
         // agent was already deleting, in a debug run. Waiting costs little:
-        // a folder copied before is only read for what changed, 5 to 300 ms
+        // a folder copied before is only read for what changed, 5 to 400 ms
         // for 200 to 19,000 files (the snapshot bench, on a Mac), and the tab
         // says "Starting" for that long anyway. Only a big folder's very
-        // first copy takes seconds (9 s for 18,700 files); then the pane
+        // first copy takes seconds (7 to 13 s for 18,700 files); then the pane
         // says what it waits for, with "Start now" (render_holding in
         // pane.rs). `spawn` takes only a launch undo cleared (undo::Cleared),
         // which `begin` hands back when there is no copy to wait for, so
-        // running the program before calling `begin` doesn't build. That
-        // `begin` gets the tab's real copy job is up to this call.
-        let copy = self.copy_job(id, Why::Started);
+        // running the program before calling `begin` doesn't build, and
+        // `begin` decides from the settings whether a copy comes first.
         let new = fresh.then_some(NotRun { task });
+        let tab = &mut self.kennel.tabs[index];
         match undo::begin(
             &mut self.keeper,
-            &mut self.kennel.tabs[index],
-            copy,
+            tab,
+            &self.prefs,
+            &self.kennel.home,
             launch,
             new,
         ) {
@@ -125,11 +125,13 @@ impl Workspace {
 
     // Its copy is whole, or you started it anyway: the agent that waited
     // for it runs.
-    pub(super) fn start_held(&mut self, id: u64, cx: &mut Context<Workspace>) {
+    pub(super) fn start_held(
+        &mut self,
+        id: u64,
+        cleared: undo::Cleared,
+        cx: &mut Context<Workspace>,
+    ) {
         let Some(index) = self.kennel.index_of(id) else {
-            return;
-        };
-        let Some(cleared) = undo::let_go(&mut self.kennel.tabs[index]) else {
             return;
         };
         let held = self.take_waiting_screen(id);
@@ -156,11 +158,13 @@ impl Workspace {
     // it is from after the agent started. Not before the button shows.
     pub(super) fn start_now(&mut self, id: u64, cx: &mut Context<Workspace>) {
         let now = Instant::now();
-        if !(self.kennel.by_id(id)).is_some_and(|tab| offers_start_now(&tab.status, now)) {
+        let tab = self.kennel.by_id_mut(id);
+        let Some(tab) = tab.filter(|tab| offers_start_now(&tab.status, now)) else {
             return;
+        };
+        if let Some(cleared) = undo::start_now(&mut self.keeper, tab) {
+            self.start_held(id, cleared, cx);
         }
-        self.keeper.rush(id);
-        self.start_held(id, cx);
     }
 
     // A copy that takes more than a moment: the pane then says what the
@@ -513,7 +517,7 @@ impl Workspace {
         self.keep_screen(id, cx);
         self.drop_held_screen(id, cx);
         if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.awake()) {
-            undo::stop(&mut self.keeper, tab);
+            tab.stop();
             self.prompts_stopped(id, false, cx);
             self.resume_stopped(id, cx);
             self.sync_awake(cx);
@@ -541,7 +545,7 @@ impl Workspace {
             let Some(mut tab) = self.kennel.remove(id) else {
                 continue;
             };
-            undo::stop(&mut self.keeper, &mut tab);
+            tab.stop();
             self.prompts_stopped(id, true, cx);
             self.resume_stopped(id, cx);
             self.brake_forget(id);
@@ -954,7 +958,83 @@ mod tests {
         Status::Holding {
             launch: Box::new(launch),
             since,
+            _ticket: crate::undo::Ticket::detached(),
         }
+    }
+
+    // The text from `call` to the end of the call, or of the block that
+    // follows it (a `for` or `match` over what it gives back).
+    fn span<'a>(text: &'a str, call: &str) -> &'a str {
+        let start = text.find(call).unwrap_or_else(|| panic!("no {call}"));
+        let rest = &text[start..];
+        let mut depth = 0;
+        for (at, c) in rest.char_indices() {
+            match c {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                _ => {}
+            }
+            let next = rest[at + 1..].trim_start().chars().next();
+            let ends = match c {
+                ';' | '}' => true,
+                ')' => next != Some('{'),
+                _ => false,
+            };
+            if depth == 0 && ends && at > call.len() {
+                return &rest[..=at];
+            }
+        }
+        rest
+    }
+
+    // The lines that hook the wait for undo's first copy into gpui, which
+    // no test can drive without a window: every key going down and up
+    // reaches the wake key, and what undo clears runs. The decisions
+    // themselves are undo's (begin, finished, start_now) and tested there.
+    #[test]
+    fn the_window_hands_undo_every_key_and_runs_what_it_clears() {
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let read = |name: &str| std::fs::read_to_string(ui.join(name)).unwrap();
+        let wiring = [
+            (
+                "workspace.rs",
+                "intercept_keystrokes(",
+                "wake_key.went_down(key)",
+            ),
+            ("workspace.rs", ".capture_key_up(", "wake_key.went_up("),
+            (
+                "tabs.rs",
+                "match undo::begin(",
+                "Some(cleared) => self.spawn(index, cleared",
+            ),
+            (
+                "copies.rs",
+                "in undo::finished(",
+                "self.start_held(id, cleared, cx)",
+            ),
+            (
+                "tabs.rs",
+                "undo::start_now(",
+                "self.start_held(id, cleared, cx)",
+            ),
+            // Stopping the tab drops its undo::Ticket, which gives up its copy.
+            ("tabs.rs", "pub(super) fn sleep(", "tab.stop();"),
+        ];
+        for (file, call, then) in wiring {
+            let text = read(file);
+            let found = span(&text, call);
+            assert!(
+                found.contains(then),
+                "{file}: {call} no longer leads to {then}"
+            );
+        }
+        let tabs = read("tabs.rs");
+        let held = &tabs[tabs.find("fn start_held(").unwrap()..];
+        let held = &held[..held.find("\n    }\n").unwrap()];
+        assert!(
+            held.contains("self.spawn(index, cleared"),
+            "start_held runs nothing"
+        );
     }
 
     #[test]

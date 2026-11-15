@@ -177,9 +177,9 @@ The first release. Everything below is new.
 - An agent tab that starts or wakes runs its agent only once undo's copy of the folder is
   whole, so the copy has every file the agent's first turn deletes or changes. A folder copied
   before takes a fraction of a second; a big folder's very first copy takes seconds, at the
-  usual priority, and after 1.5 s the tab says what it waits for, with "Start now" (`enter`)
-  to start the agent anyway. A new session put to sleep while it waits, or left waiting when
-  kennel quits, starts new with the task typed for it when you wake it.
+  usual priority, and after 1.5 s "Start now" (`enter`) starts the agent anyway. A new session
+  put to sleep while it waits, or left waiting when kennel quits, starts new with the task
+  typed for it when you wake it.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that

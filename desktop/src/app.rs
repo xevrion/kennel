@@ -47,10 +47,18 @@ impl Run {
 pub enum Status {
     Running(Run),
     // Its program waits to start until undo's copy of the folder is whole
-    // (undo.rs, ui/tabs.rs): the command line ready to run, and since when.
-    Holding { launch: Box<Launch>, since: Instant },
+    // (undo.rs, ui/tabs.rs): the command line ready to run, since when,
+    // and its place in the copies' queue, given up when this status goes.
+    Holding {
+        launch: Box<Launch>,
+        since: Instant,
+        _ticket: crate::undo::Ticket,
+    },
     Sleeping,
-    Exited { code: u32, last_lines: Vec<String> },
+    Exited {
+        code: u32,
+        last_lines: Vec<String>,
+    },
     Failed(String),
 }
 
@@ -238,8 +246,9 @@ impl Tab {
         self.running() || self.holding()
     }
 
-    // A held tab's launch, to run now (undo::let_go, which clears it for
-    // start_held in ui/tabs.rs). It reads as asleep until the program is in.
+    // A held tab's launch, to run now (undo::finished and undo::start_now,
+    // which clear it for start_held in ui/tabs.rs). It reads as asleep until
+    // the program is in.
     pub fn let_go(&mut self) -> Option<Launch> {
         if !self.holding() {
             return None;
@@ -277,7 +286,8 @@ impl Tab {
         }
     }
 
-    // Dropping the terminal view drops its pty, which kills the child.
+    // Dropping the terminal view drops its pty, which kills the child. A
+    // tab waiting for undo's copy gives up its place (undo::Ticket).
     pub fn stop(&mut self) {
         self.status = Status::Sleeping;
         self.slept = None;
@@ -2527,6 +2537,9 @@ mod tests {
         tab.session = Some("s1".into());
         tab.folder = Some(work.clone());
         tab.screen = Some("abc".into());
+        // A new session closed while it waited for undo's first copy.
+        let task = Some("fix the login test".to_string());
+        tab.not_run = Some(kennel::state::NotRun { task: task.clone() });
         k.insert(tab.clone(), Some("fix the parser".into()));
         // The saved screen is deleted on close, so its name isn't kept.
         tab.screen = None;
@@ -2541,6 +2554,7 @@ mod tests {
             panic!("not reopened");
         };
         assert_eq!(k.tabs[index].spec, tab);
+        assert_eq!(k.tabs[index].starts_new(false, None), (true, task));
         assert_eq!(k.tabs[index].title.as_deref(), Some("fix the parser"));
         assert_eq!(k.active, index);
         assert!(k.closed.is_empty());

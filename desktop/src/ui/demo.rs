@@ -1016,6 +1016,7 @@ impl Workspace {
                     tab.status = Status::Holding {
                         launch: Box::new(shell),
                         since,
+                        _ticket: crate::undo::Ticket::detached(),
                     };
                 }
                 self.focus_active(window, cx);
