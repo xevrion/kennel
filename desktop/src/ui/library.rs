@@ -207,6 +207,28 @@ impl Shelf {
         self.projects.get(cwd).map_or(cwd, PathBuf::as_path)
     }
 
+    // Takes in the projects worked out for new folders. A list narrowed to
+    // a folder before its project was known is narrowed to that project
+    // now, or none of its sessions would be left. Returns whether the
+    // narrowed list gained or lost a folder, so a search over it starts
+    // again only then.
+    fn learn(&mut self, found: Vec<(PathBuf, PathBuf)>, folder: &mut Option<PathBuf>) -> bool {
+        let Some(narrowed) = folder else {
+            self.projects.extend(found);
+            return false;
+        };
+        let cwds: Vec<PathBuf> = found.iter().map(|(cwd, _)| cwd.clone()).collect();
+        let within = |shelf: &Shelf, narrowed: &Path| -> Vec<bool> {
+            cwds.iter().map(|c| shelf.project(c) == narrowed).collect()
+        };
+        let was = within(self, narrowed);
+        self.projects.extend(found);
+        if let Some(project) = self.projects.get(narrowed.as_path()) {
+            *narrowed = project.clone();
+        }
+        within(self, narrowed) != was
+    }
+
     fn facts(&self, s: &Session) -> Option<&Facts> {
         match self.get(s)? {
             Known::Read(facts) => Some(facts),
@@ -807,13 +829,16 @@ impl Workspace {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.shelf.projects.extend(found);
                 let Some(Overlay::Library(library)) = &mut this.overlay else {
+                    this.shelf.projects.extend(found);
                     return;
                 };
+                let moved = this.shelf.learn(found, &mut library.folder);
                 library.finding = None;
-                // Matches found inside are listed without groups.
-                if !library.inside {
+                // Matches found inside are listed without groups, but a
+                // search narrowed to a project starts over when the project
+                // turns out to have other folders.
+                if !library.inside || moved {
                     this.refilter_library(cx);
                 }
                 cx.notify();
@@ -1915,6 +1940,8 @@ impl Workspace {
         } else if library.inside {
             match (library.end, sessions) {
                 (End::More, n) => format!("{n}+ sessions said it"),
+                // A match came from a session searched, so `of` is at least 1.
+                (End::Newest(1), _) => "Only the newest session fit, and it said it".into(),
                 (End::Newest(of), 1) => format!("1 of the newest {of} sessions said it"),
                 (End::Newest(of), n) => format!("{n} of the newest {of} sessions said it"),
                 (End::All, 1) => "1 session said it".into(),
@@ -2345,6 +2372,8 @@ mod tests {
         Known, Line, ROW_READ_CAP, SHELVED, Shelf, View, Want, arrange, count_sessions, day_title,
         length, project_of, short_file, stamp, stepped, whole_title, within, worked,
     };
+    use std::path::PathBuf;
+
     use crate::platform::LocalTime;
     use kennel::facts::Facts;
     use kennel::provider::Provider;
@@ -2459,6 +2488,31 @@ mod tests {
             Some("src/ui")
         );
         assert_eq!(within(&worktree, &repo, &home).as_deref(), Some("fix"));
+    }
+
+    #[test]
+    fn narrowing_to_a_folder_before_its_project_is_known_keeps_its_sessions() {
+        let mut shelf = Shelf::default();
+        let (repo, sub) = (PathBuf::from("/w/repo"), PathBuf::from("/w/repo/sub"));
+        // This project, pressed while the folder's project is still worked out.
+        let mut folder = Some(shelf.project(&sub).to_path_buf());
+        assert_eq!(folder.as_ref(), Some(&sub));
+        let found = vec![(sub.clone(), repo.clone()), (repo.clone(), repo.clone())];
+        assert!(shelf.learn(found, &mut folder));
+        assert_eq!(folder.as_ref(), Some(&repo));
+        assert_eq!(shelf.project(&sub), repo);
+
+        // A folder narrowed to once its project was known stays as it is,
+        // and a search over it goes on while folders elsewhere are learned.
+        let other = PathBuf::from("/w/other");
+        let mut folder = Some(other.clone());
+        assert!(!shelf.learn(Vec::new(), &mut folder));
+        let elsewhere = PathBuf::from("/w/elsewhere");
+        assert!(!shelf.learn(vec![(elsewhere.clone(), elsewhere)], &mut folder));
+        assert_eq!(folder, Some(other.clone()));
+        // One that turns out to be in it starts the search again.
+        let inner = PathBuf::from("/w/other/inner");
+        assert!(shelf.learn(vec![(inner, other)], &mut folder));
     }
 
     #[test]
