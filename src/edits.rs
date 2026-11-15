@@ -394,6 +394,10 @@ struct View {
 #[derive(Default)]
 pub struct Cache {
     reads: Mutex<HashMap<PathBuf, Cached>>,
+    // Transcripts that tripped a bug in their reader, by size and modified
+    // time: left out until they change, not read (and the panic printed)
+    // on every lookup.
+    broken: Mutex<HashMap<PathBuf, (u64, SystemTime)>>,
     // Transcripts read from disk so far, for telling a cached lookup apart.
     misses: AtomicUsize,
 }
@@ -417,6 +421,11 @@ impl Cache {
     fn read(&self, t: &Transcript, scope: &Scope) -> Option<Arc<Read>> {
         let meta = fs::metadata(&t.path).ok()?;
         let (size, modified) = (meta.len(), meta.modified().ok()?);
+        let broken = self.broken.lock().unwrap_or_else(PoisonError::into_inner);
+        if broken.get(&t.path) == Some(&(size, modified)) {
+            return None;
+        }
+        drop(broken);
         let earlier = {
             let mut reads = self.reads.lock().unwrap_or_else(PoisonError::into_inner);
             match reads.get(&t.path) {
@@ -447,6 +456,24 @@ impl Cache {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(t.path.clone(), cached);
         Some(read)
+    }
+
+    // `path`'s reader panicked on it as it is now.
+    fn broke(&self, path: &Path) {
+        let Some((size, modified)) = fs::metadata(path)
+            .ok()
+            .and_then(|m| Some((m.len(), m.modified().ok()?)))
+        else {
+            return;
+        };
+        self.reads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(path);
+        self.broken
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.to_path_buf(), (size, modified));
     }
 }
 
@@ -993,6 +1020,7 @@ fn read_all(
                         if cfg!(test) {
                             panic::resume_unwind(e)
                         }
+                        cache.broke(&transcripts[i].path);
                         None
                     });
                     out.lock().unwrap_or_else(PoisonError::into_inner)[i] = read;
@@ -4722,6 +4750,39 @@ mod tests {
         assert!(patch_of(&hunk(2)).is_some());
         assert!(patch_of(&hunk(0)).is_none());
         assert!(patch_of(&hunk(3)).is_none());
+    }
+
+    #[test]
+    fn a_transcript_its_reader_broke_on_is_left_out_until_it_changes() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("a.txt");
+        let s = f.claude(&app, "adad-0001");
+        let lines = [
+            prompt(&mut f, &app, "write it"),
+            call(
+                &mut f,
+                &app,
+                "w1",
+                "Write",
+                json!({"file_path": file, "content": "one\n"}),
+            ),
+            result(&mut f, "w1", created(&file, "one\n"), false),
+        ];
+        append(&s, &lines);
+        fs::write(&file, "one\n").unwrap();
+        let cache = Cache::default();
+        f.build(&file, &cache);
+        assert_eq!(cache.misses(), 1);
+        cache.broke(&s);
+        let index = f.build(&file, &cache);
+        assert_eq!(cache.misses(), 1);
+        assert_eq!(authors(&index, &file), [row("-", U)]);
+        let more = prompt(&mut f, &app, "thanks");
+        append(&s, &[more]);
+        let index = f.build(&file, &cache);
+        assert_eq!(cache.misses(), 2);
+        assert_eq!(authors(&index, &file), [row("write it", E)]);
     }
 
     #[test]
