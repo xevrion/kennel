@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::paths::folder_name;
-use crate::state::{self, TabSpec};
+use crate::state::{self, TabSpec, Trouble};
 
 // Tabs closed lately, so one can come back exactly as it was: the same name,
 // folder, path, program and session. Closing never deletes a transcript, so
@@ -59,12 +59,12 @@ struct Disk {
 
 // A missing file is nothing closed. A broken one is moved aside like a
 // broken tabs.json, with a message that says where it went.
-pub fn load(dir: &Path) -> (Vec<Closed>, Option<String>) {
+pub fn load(dir: &Path) -> (Vec<Closed>, Option<Trouble>) {
     let path = dir.join(FILE);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return (Vec::new(), None),
-        Err(err) => return (Vec::new(), Some(state::quarantine(&path, &err.to_string()))),
+    let text = match state::read(&path) {
+        Ok(Some(text)) => text,
+        Ok(None) => return (Vec::new(), None),
+        Err(trouble) => return (Vec::new(), Some(trouble)),
     };
     match serde_json::from_str::<Disk>(&text) {
         Ok(mut disk) => {
@@ -179,7 +179,7 @@ mod tests {
         fs::write(tmp.path().join(FILE), "{ nope").unwrap();
         let (list, msg) = load(tmp.path());
         assert!(list.is_empty());
-        assert!(msg.unwrap().contains("closed.json.bad"));
+        assert!(msg.unwrap().text.contains("closed.json.bad"));
         assert!(tmp.path().join("closed.json.bad").exists());
     }
 

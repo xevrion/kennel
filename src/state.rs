@@ -113,17 +113,59 @@ fn resolve_dir(kennel: Option<OsString>, system: impl FnOnce() -> PathBuf) -> Pa
     }
 }
 
-pub fn load(dir: &Path) -> (State, Option<String>) {
+// Why one of kennel's files could not be loaded, for the warning. With
+// `unread` the file is still where it was and kennel never read it, so
+// nothing may be saved over it until kennel starts again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trouble {
+    pub text: String,
+    pub unread: bool,
+}
+
+pub fn load(dir: &Path) -> (State, Option<Trouble>) {
     let path = dir.join(FILE);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return (State::default(), None),
-        Err(err) => return (State::default(), Some(quarantine(&path, &err.to_string()))),
+    let text = match read(&path) {
+        Ok(Some(text)) => text,
+        Ok(None) => return (State::default(), None),
+        Err(trouble) => return (State::default(), Some(trouble)),
     };
     match parse(&text) {
         Ok(state) => (state, None),
         Err(reason) => (State::default(), Some(quarantine(&path, &reason))),
     }
+}
+
+// One of kennel's files as text, without the byte order mark some Windows
+// editors put first; None when there is no file. Text that isn't UTF-8 is
+// broken and moved aside like bad JSON. Any other error, a disk that
+// failed for a moment or a file another program holds open, leaves the
+// file where it is, since it may read fine next time.
+pub fn read(path: &Path) -> Result<Option<String>, Trouble> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(match text.strip_prefix('\u{feff}') {
+            Some(rest) => rest.to_string(),
+            None => text,
+        })),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) if err.kind() == io::ErrorKind::InvalidData => {
+            Err(quarantine(path, &err.to_string()))
+        }
+        Err(err) => Err(Trouble {
+            text: format!(
+                "Could not read {}: {err}. kennel leaves it as it is and saves nothing over \
+                 it until it starts again",
+                name_of(path)
+            ),
+            unread: true,
+        }),
+    }
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into(),
+    )
 }
 
 // tabs.json as it is, for a command that only looks (`kennel-desktop why`):
@@ -159,21 +201,28 @@ fn parse(text: &str) -> Result<State, String> {
 // The warning leads with the file's name and says why after a colon, so
 // the desktop app shows the name as the toast's heading; where the file went
 // says the rest of its path.
-pub(crate) fn quarantine(path: &Path, reason: &str) -> String {
+//
+// A file that can't be moved aside stays unread: saving would put the only
+// copy under a new file.
+pub fn quarantine(path: &Path, reason: &str) -> Trouble {
     let bad = bad_path(path);
-    let name = path.file_name().map_or_else(
-        || path.display().to_string(),
-        |n| n.to_string_lossy().into(),
-    );
+    let name = name_of(path);
     match fs::rename(path, &bad) {
-        Ok(()) => format!(
-            "Could not load {name}: {reason}. Moved it to {}",
-            bad.display()
-        ),
-        Err(err) => format!(
-            "Could not load {}: {reason}. Could not move it aside either ({err})",
-            path.display()
-        ),
+        Ok(()) => Trouble {
+            text: format!(
+                "Could not load {name}: {reason}. Moved it to {}",
+                bad.display()
+            ),
+            unread: false,
+        },
+        Err(err) => Trouble {
+            text: format!(
+                "Could not load {name}: {reason}. Could not move it aside either ({err}), so \
+                 kennel saves nothing over {} until it starts again",
+                path.display()
+            ),
+            unread: true,
+        },
     }
 }
 
@@ -446,10 +495,49 @@ mod tests {
         let (state, msg) = load(tmp.path());
         assert_eq!(state, State::default());
         let msg = msg.unwrap();
+        assert!(!msg.unread);
+        let msg = msg.text;
         assert!(msg.contains("tabs.json.bad"), "{msg}");
         assert_eq!(entries(tmp.path()), ["tabs.json.bad"]);
         let kept = fs::read_to_string(tmp.path().join("tabs.json.bad")).unwrap();
         assert_eq!(kept, "{ not json");
+    }
+
+    // A read that fails for another reason (here tabs.json is a folder) may
+    // work next time, so the file stays and nothing is saved over it.
+    #[test]
+    fn a_file_that_cannot_be_read_stays_where_it_is_unread() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join(FILE)).unwrap();
+        let (state, trouble) = load(tmp.path());
+        assert_eq!(state, State::default());
+        let trouble = trouble.unwrap();
+        assert!(trouble.unread, "{trouble:?}");
+        assert!(trouble.text.starts_with("Could not read tabs.json: "));
+        assert!(
+            trouble.text.contains("saves nothing over it"),
+            "{trouble:?}"
+        );
+        assert_eq!(entries(tmp.path()), [FILE]);
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_is_moved_aside() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join(FILE), b"{\"version\": 1, \xff}").unwrap();
+        let (state, trouble) = load(tmp.path());
+        assert_eq!(state, State::default());
+        assert!(!trouble.unwrap().unread);
+        assert_eq!(entries(tmp.path()), ["tabs.json.bad"]);
+    }
+
+    #[test]
+    fn a_byte_order_mark_from_a_windows_editor_costs_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        save(tmp.path(), &sample()).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        fs::write(tmp.path().join(FILE), format!("\u{feff}{text}")).unwrap();
+        assert_eq!(load(tmp.path()), (sample(), None));
     }
 
     #[test]
@@ -465,7 +553,7 @@ mod tests {
         assert_eq!(names[0], "tabs.json.bad");
         let stamp = names[1].strip_prefix("tabs.json.bad.").unwrap();
         assert!(stamp.parse::<u64>().unwrap() > 1_700_000_000);
-        assert!(msg.unwrap().contains(&names[1]));
+        assert!(msg.unwrap().text.contains(&names[1]));
         assert_eq!(
             fs::read_to_string(tmp.path().join("tabs.json.bad")).unwrap(),
             "older"
@@ -494,7 +582,7 @@ mod tests {
         .unwrap();
         let (state, msg) = load(tmp.path());
         assert_eq!(state, State::default());
-        assert!(msg.unwrap().contains("unknown version 2"));
+        assert!(msg.unwrap().text.contains("unknown version 2"));
         assert_eq!(entries(tmp.path()), ["tabs.json.bad"]);
     }
 

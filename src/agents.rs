@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::platform;
 use crate::provider::Provider;
-use crate::state;
+use crate::state::{self, Trouble};
 
 const FILE: &str = "agents.json";
 const NAME_CHARS: usize = 24;
@@ -84,12 +84,12 @@ pub fn find<'a>(agents: &'a [Agent], name: &str) -> Option<&'a Agent> {
 
 // A missing file is no agents. A broken one is moved aside like a broken
 // tabs.json, so saving from the settings page never writes over your edit.
-pub fn load(dir: &Path) -> (Vec<Agent>, Option<String>) {
+pub fn load(dir: &Path) -> (Vec<Agent>, Option<Trouble>) {
     let path = dir.join(FILE);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return (Vec::new(), None),
-        Err(err) => return (Vec::new(), Some(state::quarantine(&path, &err.to_string()))),
+    let text = match state::read(&path) {
+        Ok(Some(text)) => text,
+        Ok(None) => return (Vec::new(), None),
+        Err(trouble) => return (Vec::new(), Some(trouble)),
     };
     match serde_json::from_str::<Disk>(&text) {
         Ok(disk) => (disk.agents, None),
@@ -443,7 +443,7 @@ mod tests {
         fs::write(tmp.path().join(FILE), "{ nope").unwrap();
         let (agents, msg) = load(tmp.path());
         assert!(agents.is_empty());
-        assert!(msg.unwrap().contains("agents.json.bad"));
+        assert!(msg.unwrap().text.contains("agents.json.bad"));
         assert!(tmp.path().join("agents.json.bad").exists());
     }
 

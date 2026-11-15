@@ -134,3 +134,7 @@ The first release. Everything below is new.
   (`.rpm`), and a one-line install: `curl -fsSL https://getkennel.dev/install.sh | sh`.
 - On Windows, tabs run on kennel's own copy of ConPTY, beside the app, instead of
   the older one Windows ships.
+- When `tabs.json`, `closed.json` or `agents.json` can't be read for a moment (a failing
+  disk, or another program holding the file), kennel leaves it where it is and saves nothing
+  over it until it starts again, and says so. Only a file that really is broken is moved
+  aside to `.bad`.

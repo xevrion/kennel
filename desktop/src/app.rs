@@ -261,6 +261,10 @@ pub struct Kennel {
     pub home: PathBuf,
     pub default_dir: PathBuf,
     pub grid: GridSize,
+    // Files that are there but could not be read this run, so saving would
+    // write over what kennel never saw (see kennel::state::Trouble).
+    tabs_unread: bool,
+    closed_unread: bool,
     state_dir: PathBuf,
     next_id: u64,
 }
@@ -284,6 +288,8 @@ impl Kennel {
             home,
             default_dir,
             grid: GridSize::default(),
+            tabs_unread: warning.as_ref().is_some_and(|t| t.unread),
+            closed_unread: closed_warning.as_ref().is_some_and(|t| t.unread),
             state_dir,
             next_id: 0,
         };
@@ -301,6 +307,7 @@ impl Kennel {
             .into_iter()
             .chain(agents_warning)
             .chain(closed_warning)
+            .map(|t| t.text)
             .collect();
         (kennel, (!warnings.is_empty()).then(|| warnings.join("\n")))
     }
@@ -354,15 +361,18 @@ impl Kennel {
     // agents.json may have been edited by hand since kennel read it. A
     // broken edit is moved aside and the list kennel last knew is written
     // back, so tabs keep their agents; the message says where the edit went.
+    // A file that could not be read at all stays as it is.
     pub fn reload_agents(&mut self) -> Option<String> {
         match agents::load(&self.state_dir) {
             (agents, None) => {
                 self.agents = agents;
                 None
             }
-            (_, Some(warning)) => {
-                let _ = agents::save(&self.state_dir, &self.agents);
-                Some(warning)
+            (_, Some(trouble)) => {
+                if !trouble.unread {
+                    let _ = agents::save(&self.state_dir, &self.agents);
+                }
+                Some(trouble.text)
             }
         }
     }
@@ -426,7 +436,11 @@ impl Kennel {
         &self.state_dir
     }
 
+    // Does nothing while tabs.json is unread: the warning at start said so.
     pub fn save(&self) -> io::Result<()> {
+        if self.tabs_unread {
+            return Ok(());
+        }
         let state = State {
             active: self.active,
             tabs: self.tabs.iter().map(|t| t.spec.clone()).collect(),
@@ -985,6 +999,9 @@ impl Kennel {
     }
 
     pub fn save_closed(&self) -> io::Result<()> {
+        if self.closed_unread {
+            return Ok(());
+        }
         closed::save(&self.state_dir, &self.closed)
     }
 
@@ -2219,6 +2236,45 @@ mod tests {
         let warning = warning.unwrap();
         for file in ["tabs.json.bad", "agents.json.bad", "closed.json.bad"] {
             assert!(warning.contains(file), "{warning}");
+        }
+    }
+
+    // Here each file is a folder, which can't be read; a disk that failed
+    // for a moment or a file another program holds open is the same.
+    #[test]
+    fn files_that_could_not_be_read_are_never_saved_over() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        let files = ["tabs.json", "agents.json", "closed.json"];
+        for file in files {
+            fs::create_dir(dir.join(file)).unwrap();
+        }
+        let (mut k, warning) = Kennel::load(dir.clone(), "/home/me".into(), "/".into());
+        let warning = warning.unwrap();
+        assert_eq!(
+            warning.matches("saves nothing over it").count(),
+            3,
+            "{warning}"
+        );
+        k.insert(spec("new"), None);
+        k.save().unwrap();
+        let tab = k.remove(k.tabs[0].id).unwrap();
+        k.remember_closed(&tab).unwrap();
+        let agent = Agent {
+            name: "mine".into(),
+            command: "mine".into(),
+            resume: None,
+            mark: None,
+        };
+        assert!(k.add_agent(agent).is_err());
+        let mut names: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["agents.json", "closed.json", "tabs.json"]);
+        for file in files {
+            assert!(dir.join(file).is_dir(), "{file}");
         }
     }
 }
