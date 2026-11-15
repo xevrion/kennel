@@ -49,6 +49,9 @@ pub struct Session {
     // Run by a program, not typed in: `claude -p`, the agent SDKs, `codex
     // exec`. Read from what the CLI records about how it was started.
     pub headless: bool,
+    // The CLI version it started with, as its transcript names it (see
+    // formats.rs).
+    pub version: Option<String>,
 }
 
 impl Session {
@@ -332,11 +335,11 @@ fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
 
 fn read_session(t: &Transcript) -> Option<Session> {
     let mut file = File::open(&t.path).ok()?;
-    let (id, cwd, title, started) = match t.provider {
+    let (id, cwd, title, started, version) = match t.provider {
         Provider::Claude => {
             let id = t.path.file_stem()?.to_str()?.to_string();
-            let (cwd, title, entrypoint) = claude(&mut file)?;
-            (id, cwd, title, entrypoint)
+            let (cwd, title, entrypoint, version) = claude(&mut file)?;
+            (id, cwd, title, entrypoint, version)
         }
         _ => codex(&mut file)?,
     };
@@ -349,6 +352,7 @@ fn read_session(t: &Transcript) -> Option<Session> {
         config: t.config.clone(),
         path: t.path.clone(),
         headless: started.as_deref().is_some_and(headless),
+        version,
     })
 }
 
@@ -405,6 +409,7 @@ struct ClaudeRecord {
     custom_title: Option<String>,
     ai_title: Option<String>,
     entrypoint: Option<String>,
+    version: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -428,11 +433,14 @@ pub(crate) struct Block {
     pub(crate) text: Option<String>,
 }
 
-// The folder, the title and the entrypoint.
-fn claude(file: &mut File) -> Option<(String, String, Option<String>)> {
+// The folder, the title, the entrypoint and the version.
+type ClaudeHead = (String, String, Option<String>, Option<String>);
+
+fn claude(file: &mut File) -> Option<ClaudeHead> {
     let mut cwd = None;
     let mut prompt = None;
     let mut entrypoint = None;
+    let mut version = None;
     let mut head = Titles::default();
     let read = read_head(file, |line| {
         head.take(line);
@@ -443,6 +451,9 @@ fn claude(file: &mut File) -> Option<(String, String, Option<String>)> {
             }
             if entrypoint.is_none() {
                 entrypoint = r.entrypoint.clone();
+            }
+            if version.is_none() {
+                version = r.version.clone();
             }
             if prompt.is_none() {
                 prompt = user_prompt(r);
@@ -477,7 +488,7 @@ fn claude(file: &mut File) -> Option<(String, String, Option<String>)> {
         return None;
     }
     let title = titles.custom.or(titles.ai).or(prompt).unwrap_or_default();
-    Some((cwd?, title, entrypoint))
+    Some((cwd?, title, entrypoint, version))
 }
 
 // Whether the start of a record cut short is a prompt you typed. A flag
@@ -551,12 +562,16 @@ pub(crate) struct CodexPayload {
     cwd: Option<String>,
     pub(crate) message: Option<String>,
     originator: Option<String>,
+    cli_version: Option<String>,
 }
 
-// The id, the folder, the title and the originator.
-fn codex(file: &mut File) -> Option<(String, String, String, Option<String>)> {
+// The id, the folder, the title, the originator and the version.
+type CodexHead = (String, String, String, Option<String>, Option<String>);
+
+fn codex(file: &mut File) -> Option<CodexHead> {
     let mut meta = None;
     let mut originator = None;
+    let mut version = None;
     let mut prompt = None;
     read_head(file, |line| {
         if prompt.is_some() {
@@ -576,6 +591,7 @@ fn codex(file: &mut File) -> Option<(String, String, String, Option<String>)> {
         match (r.kind.as_str(), r.payload.kind.as_deref()) {
             ("session_meta", _) => {
                 originator = r.payload.originator;
+                version = r.payload.cli_version;
                 meta = r.payload.id.zip(r.payload.cwd);
             }
             ("event_msg", Some("user_message")) => {
@@ -586,7 +602,7 @@ fn codex(file: &mut File) -> Option<(String, String, String, Option<String>)> {
         prompt.is_some()
     });
     let (id, cwd) = meta?;
-    Some((id, cwd, prompt?, originator))
+    Some((id, cwd, prompt?, originator, version))
 }
 
 // What read_head saw: every line but a skipped one (`whole`), and the start

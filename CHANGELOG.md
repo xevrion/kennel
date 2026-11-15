@@ -194,6 +194,11 @@ The first release. Everything below is new.
   Codex patch moved keeps who wrote its lines at its new path. Session titles and the
   library skip the summary a compacted conversation starts with, and the usage shares skip
   token counts they can't read.
+- A session from a claude or codex version kennel wasn't checked on (claude 1.0 to 2.1, codex
+  0.30 to 0.60, built in) whose edits or token counts are often in a shape kennel doesn't know
+  is left unread rather than half read: `why`, "Who wrote this?" and `lsp` say `unknown`
+  for every line it wrote and why ("claude 3.0.1 transcripts aren't fully read yet"), and the
+  brake gets no share for its tab instead of one too low, while the reserve still holds it.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.

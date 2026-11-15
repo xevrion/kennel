@@ -74,7 +74,8 @@ did. Three things stand on that, with no hooks and nothing installed into your a
   session that wrote each line, when, and what you had asked it. Pick it and that exact session
   opens in a tab with "Why did you write src/app.rs:42?" typed in (from the command line, add
   `--open`). It works on code written before kennel was installed, and says unknown rather than
-  guess. `--json` is for editors, and `kennel-desktop lsp` is a language server that gives the
+  guess, as it does for a session from a claude or codex version whose transcripts it can't
+  fully read. `--json` is for editors, and `kennel-desktop lsp` is a language server that gives the
   same answer as a hover on the line; so far it is tested by scripted sessions over pipes on a
   Mac, not yet in an editor.
   `kennel-desktop log` lists what every session did in a project, newest first, like
@@ -82,7 +83,9 @@ did. Three things stand on that, with no hooks and nothing installed into your a
 - **Brake the tab eating your limit** (the tab menu). Every claude and codex tab shows its share
   of your 5-hour and weekly use, worked out from the token counts in its own session file.
   Set a brake on a tab ("stop at 20% of my window"), or one for while you're away, and kennel
-  stops that tab at its share: esc first, then sleep. Waking it resumes the same session. It
+  stops that tab at its share: esc first, then sleep. Waking it resumes the same session. A
+  session from a version whose token counts kennel can't fully read gets no share, rather
+  than a low one. It
   looks ahead too: the meter says when the window runs out at this pace, and two settings, off
   unless you turn them on, keep the end of the window for the tab you're in and stop an agent
   failing the same call over and over. Those two are tested on hand-written transcripts, not

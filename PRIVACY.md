@@ -109,6 +109,9 @@ belong to Claude and Codex.
   quits, so the next lookup is quicker. `kennel-desktop why` reads kennel's own `tabs.json`
   for the second accounts your folders point to, and changes nothing in it. All of it
   happens locally and in memory; nothing is stored or sent anywhere.
+- **The claude or codex version each transcript names**, read with its edits and token
+  counts, to tell a format kennel was checked on from a newer one. The range it was checked on
+  is built into kennel; it looks nothing up, and the version is kept in memory only.
 - **The same, for `kennel-desktop log` and `kennel-desktop lsp`.** `log` reads the edits,
   prompts and commands your sessions and the agents they started recorded in a project (and
   `tabs.json` for second accounts, as `why` does) and prints them. `lsp`, which your editor

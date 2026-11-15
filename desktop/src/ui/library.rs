@@ -2417,6 +2417,7 @@ mod tests {
             config: "/home/me/.claude".into(),
             path: format!("/home/me/.claude/projects/x/{id}.jsonl").into(),
             headless: false,
+            version: None,
         }
     }
 

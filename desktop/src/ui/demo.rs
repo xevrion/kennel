@@ -1202,5 +1202,6 @@ fn fake_session() -> Session {
         config: "/tmp/.claude".into(),
         path: "/tmp/.claude/projects/-tmp/00000000-0000-4000-8000-000000000000.jsonl".into(),
         headless: false,
+        version: None,
     }
 }

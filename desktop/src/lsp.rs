@@ -756,6 +756,12 @@ fn project_in(dir: &Path) -> PathBuf {
 // it, "unknown" when kennel isn't sure enough to name one.
 fn said(index: &Index, origin: &Origin, home: &Path, now: SystemTime) -> Option<String> {
     let edit = &index.edits()[origin.edit?];
+    if let Some(unread) = origin.edit.and_then(|i| index.unread_of(i)) {
+        return Some(format!(
+            "kennel: unknown. {}, so kennel won't say which session wrote this.",
+            unread.message()
+        ));
+    }
     if !why::sure(origin.confidence) {
         return Some(
             "kennel: unknown. More than one session wrote this text, so kennel won't guess which."

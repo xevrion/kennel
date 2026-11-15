@@ -146,6 +146,10 @@ pub struct Watch {
     pace: HashMap<PathBuf, (i64, i64)>,
     // The reports that pace is worked out from, by account.
     seen: HashMap<PathBuf, Pace>,
+    // Tabs with no share because kennel can't fully read their sessions'
+    // token counts, with why ("claude 3.0.1 transcripts aren't fully read
+    // yet"). The reserve still holds them, from the account's percentage.
+    pub unread: HashMap<u64, String>,
 }
 
 impl Default for Watch {
@@ -167,6 +171,7 @@ impl Default for Watch {
             loops: HashMap::new(),
             pace: HashMap::new(),
             seen: HashMap::new(),
+            unread: HashMap::new(),
         }
     }
 }
@@ -255,14 +260,18 @@ fn sooner(running: Option<Duration>, want: Duration) -> bool {
 // many turns so far.
 type Looping = (u64, u32);
 
+// One tab as read: its id, the weight of its sessions in the window, the
+// loop its session is in, if asked and any, and why it has no weight when
+// kennel can't fully read its sessions' token counts (formats.rs).
+type TabRead = (u64, Option<f64>, Option<Looping>, Option<String>);
+
 // What it found: the weight of every session of the account in the
-// window, each tab's with the loop its session is in, if asked and any,
-// and for Codex the newest rate limits.
+// window, each tab's, and for Codex the newest rate limits.
 struct Found {
     root: PathBuf,
     provider: Provider,
     total: f64,
-    tabs: Vec<(u64, f64, Option<Looping>)>,
+    tabs: Vec<TabRead>,
     rate_limits: Option<(i64, Value)>,
 }
 
@@ -389,6 +398,7 @@ impl Workspace {
         self.watch.stopping.remove(&id);
         self.watch.ran.remove(&id);
         self.watch.loops.remove(&id);
+        self.watch.unread.remove(&id);
     }
 
     // The tab menu's brake, or none.
@@ -648,13 +658,17 @@ impl Workspace {
         }
         let mut shares = Vec::new();
         let mut paces = Vec::new();
+        let mut unreads = Vec::new();
         for f in &found {
             let limits = self.account_limits(f.provider, &f.root);
             let (_, used, until) = window(limits, span.name(), span.length(), now);
             let fresh = limits.is_some_and(|l| now - l.as_of <= FRESH);
-            for &(id, spent, _) in &f.tabs {
-                let share = used.and_then(|used| share::share(spent, f.total, used));
-                shares.push((id, share, fresh, until));
+            for (id, spent, _, unread) in &f.tabs {
+                let share = spent
+                    .zip(used)
+                    .and_then(|(s, used)| share::share(s, f.total, used));
+                shares.push((*id, share, fresh, until));
+                unreads.push((*id, unread.clone()));
             }
             if span == Span::Five {
                 let working = self.kennel.tabs.iter().any(|tab| {
@@ -676,6 +690,13 @@ impl Workspace {
             }
         }
         let mut changed = false;
+        for (id, unread) in unreads {
+            let before = match &unread {
+                Some(why) => self.watch.unread.insert(id, why.clone()),
+                None => self.watch.unread.remove(&id),
+            };
+            changed |= before != unread;
+        }
         // An account not read this time has no tab running, so no pace.
         if span == Span::Five {
             let before = self.watch.pace.len();
@@ -697,7 +718,7 @@ impl Workspace {
             self.watch.loops = found
                 .iter()
                 .flat_map(|f| f.tabs.iter())
-                .filter_map(|&(id, _, looped)| Some((id, looped?)))
+                .filter_map(|&(id, _, looped, _)| Some((id, looped?)))
                 .collect();
         }
         // Tabs of accounts not read this time keep what they had.
@@ -916,6 +937,9 @@ impl Workspace {
             });
         }
         let at = tab.spec.brake?;
+        if let Some(why) = self.watch.unread.get(&tab.id) {
+            return Some(format!("Brake at {at}% can't measure this tab: {why}"));
+        }
         let share = self.shown_shares(tab.id, now);
         match share {
             Some(s) if s.fresh && s.five.is_some() => Some(format!("Brake at {at}%")),
@@ -1064,10 +1088,19 @@ fn read(
                     if paths.is_empty() {
                         return None;
                     }
-                    let mut spent = 0.;
+                    let mut spent = Some(0.);
+                    let mut unread = None;
                     for path in &paths {
                         book.read(path, now);
-                        spent += book.spent_by(path, ask.start);
+                        // One session kennel can't fully read leaves the
+                        // tab with no share: part of it would be a guess.
+                        match book.unread_by(path) {
+                            Some(u) => {
+                                spent = None;
+                                unread.get_or_insert(u.message());
+                            }
+                            None => spent = spent.map(|s| s + book.spent_by(path, ask.start)),
+                        }
                     }
                     let looped = now_on.filter(|_| ask.loops.contains(id)).and_then(|path| {
                         let session = calls.entry(path.clone()).or_default();
@@ -1076,7 +1109,7 @@ fn read(
                         current.insert(path.clone());
                         run.map(|run| (run_id(&path, run.began), run.calls))
                     });
-                    Some((*id, spent, looped))
+                    Some((*id, spent, looped, unread))
                 })
                 .collect();
             Found {
@@ -1233,10 +1266,28 @@ mod tests {
         let found = read(&books, &calls, vec![ask(&[new])], now);
         assert_eq!(
             (found[0].total, &found[0].tabs[..]),
-            (1000., &[(7, 100., None)][..])
+            (1000., &[(7, Some(100.), None, None)][..])
         );
         let found = read(&books, &calls, vec![ask(&[old, new])], now);
-        assert_eq!(found[0].tabs, [(7, 400., None)]);
+        assert_eq!(found[0].tabs, [(7, Some(400.), None, None)]);
+
+        // A session from a newer claude whose token counts are in a shape
+        // kennel doesn't know: no share for the tab, and why.
+        let newer = "5e550000-0000-4000-8000-0000000000a3";
+        let odd = |id: &str| {
+            format!(
+                r#"{{"type":"assistant","version":"3.0.0","timestamp":"{}","message":{{"id":"{id}","usage":{{"tokens":{{"in":5}}}}}}}}"#,
+                stamp(now - 10)
+            ) + "\n"
+        };
+        std::fs::write(
+            project.join(format!("{newer}.jsonl")),
+            odd("m4") + &odd("m5"),
+        )
+        .unwrap();
+        let found = read(&books, &calls, vec![ask(&[new, newer])], now);
+        let why = "claude 3.0.0 transcripts aren't fully read yet".to_string();
+        assert_eq!(found[0].tabs, [(7, None, None, Some(why))]);
     }
 
     #[test]

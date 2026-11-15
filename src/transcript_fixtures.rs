@@ -12,6 +12,7 @@ use std::sync::atomic::AtomicBool;
 
 use crate::edits::{Cache, Confidence, Index};
 use crate::facts;
+use crate::formats;
 use crate::handoff;
 use crate::launch::Roots;
 use crate::provider::Provider;
@@ -200,6 +201,8 @@ fn crlf_line_ends_read_like_plain_ones() {
 #[test]
 fn an_unknown_line_is_skipped_not_guessed() {
     let h = Home::new();
+    // From a version kennel was checked on, so each odd line is skipped on
+    // its own; from a newer one the session would be left unread.
     h.claude("c1a0-0002", &h.fixture("claude/unknown-lines.jsonl"));
     // The last line is a person's: the only call that wrote it used a tool
     // kennel doesn't know.
@@ -576,6 +579,156 @@ fn codex_usage_skips_repeats_and_counts_it_cannot_read() {
     assert_eq!(limits["primary"]["used_percent"], 25.0);
 }
 
+// The fixture's bytes with the CLI version it names swapped for `version`,
+// one kennel was checked on.
+fn as_version(bytes: &[u8], from: &str, version: &str) -> Vec<u8> {
+    let quoted = |v: &str| format!("\"{v}\"");
+    replace(bytes, quoted(from).as_bytes(), quoted(version).as_bytes())
+}
+
+#[test]
+fn a_newer_claude_whose_edits_kennel_cant_read_says_unknown_not_a_guess() {
+    let h = Home::new();
+    let text = h.fixture("claude/newer-format.jsonl");
+    h.claude("c1a0-0009", &text);
+    h.write("config.py", "limit = 20\nname = 'web'\n");
+    let found = sessions::scan(&h.roots());
+    assert_eq!(found[0].version.as_deref(), Some("3.0.0"));
+    let index = h.index("config.py", &Cache::default());
+    // The write and the second edit are read; the first edit's input and
+    // the second's patch are in shapes kennel doesn't know.
+    assert_eq!(index.edits().len(), 2);
+    let unread = index.sessions()[0].unread.as_ref().unwrap();
+    assert_eq!(
+        unread.message(),
+        "claude 3.0.0 transcripts aren't fully read yet"
+    );
+    assert_eq!((unread.tally.known, unread.tally.unknown), (3, 2));
+    assert_eq!(
+        authors(&index, &h.root.join("config.py")),
+        rows(&[("-", U), ("raise the limit", U)])
+    );
+    assert_eq!(index.unread_sessions().len(), 1);
+
+    // The same records from a version kennel was checked on are read one
+    // by one, what it can't read skipped: the second edit's own text puts
+    // it on the written copy, exactly.
+    let h = Home::new();
+    let text = h.fixture("claude/newer-format.jsonl");
+    h.claude("c1a0-0009", &as_version(&text, "3.0.0", "2.1.3"));
+    h.write("config.py", "limit = 20\nname = 'web'\n");
+    let index = h.index("config.py", &Cache::default());
+    assert!(index.sessions()[0].unread.is_none());
+    assert_eq!(
+        authors(&index, &h.root.join("config.py")),
+        rows(&[("-", U), ("raise the limit", E)])
+    );
+}
+
+#[test]
+fn a_newer_codex_whose_patches_kennel_cant_read_says_unknown_not_a_guess() {
+    let h = Home::new();
+    let text = h.fixture("codex/newer-format.jsonl");
+    h.codex("c9", &text);
+    h.write("notes.txt", "one\nTWO\n");
+    let index = h.index("notes.txt", &Cache::default());
+    let unread = index.sessions()[0].unread.as_ref().unwrap();
+    assert_eq!(
+        unread.message(),
+        "codex 9.0.0 transcripts aren't fully read yet"
+    );
+    assert_eq!(
+        authors(&index, &h.root.join("notes.txt")),
+        rows(&[("make the notes", U), ("-", U)])
+    );
+
+    let h = Home::new();
+    let text = h.fixture("codex/newer-format.jsonl");
+    h.codex("c9", &as_version(&text, "9.0.0", "0.60.0"));
+    h.write("notes.txt", "one\nTWO\n");
+    let index = h.index("notes.txt", &Cache::default());
+    assert!(index.sessions()[0].unread.is_none());
+    assert_eq!(
+        authors(&index, &h.root.join("notes.txt")),
+        rows(&[("make the notes", E), ("-", U)])
+    );
+}
+
+#[test]
+fn a_newer_cli_whose_token_counts_kennel_cant_read_has_no_share() {
+    let now = at("2026-10-01T12:00:00Z");
+    for (provider, name, newer, checked) in [
+        (
+            Provider::Claude,
+            "claude/newer-format.jsonl",
+            "3.0.0",
+            "2.1.3",
+        ),
+        (
+            Provider::Codex,
+            "codex/newer-format.jsonl",
+            "9.0.0",
+            "0.60.0",
+        ),
+    ] {
+        let h = Home::new();
+        let text = h.fixture(name);
+        let (path, root) = match provider {
+            Provider::Codex => (h.codex("c9", &text), h.home.path().join(".codex")),
+            _ => (h.claude("c1a0-0009", &text), h.home.path().join(".claude")),
+        };
+        let mut book = Book::new(provider);
+        book.refresh(&root, 0, now);
+        let unread = book.unread_by(&path).unwrap();
+        assert_eq!(unread.version.as_deref(), Some(newer));
+        assert_eq!(unread.what, "usage");
+
+        fs::write(&path, as_version(&text, newer, checked)).unwrap();
+        let mut book = Book::new(provider);
+        book.refresh(&root, 0, now);
+        assert_eq!(book.unread_by(&path), None);
+    }
+}
+
+#[test]
+fn the_versions_kennel_says_it_checked_are_the_ones_in_the_fixtures() {
+    let mut seen: Vec<(Provider, (u32, u32))> = Vec::new();
+    for (provider, dir, key) in [
+        (Provider::Claude, "claude", br#""version":""#.as_slice()),
+        (Provider::Codex, "codex", br#""cli_version":""#.as_slice()),
+    ] {
+        for entry in fs::read_dir(Path::new(FIXTURES).join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            // Made on purpose from a version past the range.
+            if path.file_stem().is_some_and(|s| s == "newer-format") {
+                continue;
+            }
+            let bytes = fs::read(&path).unwrap();
+            for line in bytes.split(|b| *b == b'\n') {
+                let Some(at) = memchr::memmem::find(line, key) else {
+                    continue;
+                };
+                let rest = &line[at + key.len()..];
+                let end = memchr::memchr(b'"', rest).unwrap();
+                let version = std::str::from_utf8(&rest[..end]).unwrap();
+                seen.push((provider, formats::major_minor(version).unwrap()));
+            }
+        }
+    }
+    for (provider, (oldest, newest)) in [
+        (Provider::Claude, formats::CLAUDE),
+        (Provider::Codex, formats::CODEX),
+    ] {
+        let versions: Vec<(u32, u32)> = seen
+            .iter()
+            .filter(|(p, _)| *p == provider)
+            .map(|(_, v)| *v)
+            .collect();
+        assert_eq!(versions.iter().min(), formats::major_minor(oldest).as_ref());
+        assert_eq!(versions.iter().max(), formats::major_minor(newest).as_ref());
+    }
+}
+
 // Every reader, on one transcript, to the end.
 fn read_everything(h: &Home, provider: Provider, path: &Path, file: &str) {
     sessions::scan(&h.roots());
@@ -613,10 +766,12 @@ fn no_transcript_cut_short_or_garbled_makes_a_reader_panic() {
         (Provider::Claude, "claude/bad-bytes.jsonl", "summary.md"),
         (Provider::Claude, "claude/amended.jsonl", "config.toml"),
         (Provider::Claude, "claude/subagent.jsonl", "helpers.py"),
+        (Provider::Claude, "claude/newer-format.jsonl", "config.py"),
         (Provider::Codex, "codex/custom-tool-call.jsonl", "cli.py"),
         (Provider::Codex, "codex/function-call.jsonl", "server.js"),
         (Provider::Codex, "codex/events.jsonl", "items.txt"),
         (Provider::Codex, "codex/oldest-format.jsonl", "early.txt"),
+        (Provider::Codex, "codex/newer-format.jsonl", "notes.txt"),
     ];
     for (provider, name, file) in fixtures {
         let h = Home::new();

@@ -1629,6 +1629,7 @@ mod tests {
             config: config.into(),
             path: "/".into(),
             headless: false,
+            version: None,
         }
     }
 

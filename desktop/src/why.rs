@@ -153,8 +153,16 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
     match wanted(&index, &spans) {
         Some(resume) => Outcome::Open(resume),
         None if spans.iter().any(|s| s.edit.is_some()) => {
+            let unread = spans
+                .iter()
+                .find_map(|s| s.edit)
+                .and_then(|i| index.unread_of(i));
+            let why = match unread {
+                Some(unread) => unread.message(),
+                None => "several sessions wrote that text".to_string(),
+            };
             eprintln!(
-                "several sessions wrote that text, so kennel won't guess which to open. These edited {}, newest first:",
+                "{why}, so kennel won't guess which to open. These edited {}, newest first:",
                 paths::tilde(&file, &home)
             );
             for &seen in &index.touchers(&file) {
@@ -179,6 +187,7 @@ fn print(index: &Index, file: &Path, home: &Path, spans: &[Span]) {
     let now = SystemTime::now();
     let width = spans.iter().map(|s| range(s).len()).max().unwrap_or(0);
     println!("{}", paths::tilde(file, home));
+    print_unread(index);
     for span in spans {
         let lines = format!("{:>width$}", range(span));
         let Some(edit) = span.edit.map(|i| &index.edits()[i]) else {
@@ -209,6 +218,39 @@ fn quoted(text: &str) -> String {
     text::fit(&text::visible(&mask_secrets(text)), PROMPT)
 }
 
+// The sessions kennel won't answer for, before the answer: what they wrote
+// shows as unknown, and this says why.
+fn print_unread(index: &Index) {
+    for seen in index.unread_sessions() {
+        let Some(unread) = &seen.unread else { continue };
+        println!(
+            "  note: {}, so the lines session {} wrote show as unknown ({})",
+            unread.message(),
+            seen.session.id,
+            unread.detail()
+        );
+    }
+}
+
+// The same for --json.
+fn unread_json(index: &Index) -> Value {
+    let sessions: Vec<Value> = index
+        .unread_sessions()
+        .into_iter()
+        .filter_map(|seen| {
+            let unread = seen.unread.as_ref()?;
+            Some(json!({
+                "agent": seen.session.provider.label(),
+                "session": seen.session.id,
+                "version": unread.version,
+                "message": unread.message(),
+                "detail": unread.detail(),
+            }))
+        })
+        .collect();
+    json!(sessions)
+}
+
 fn as_json(index: &Index, file: &Path, lines: Option<Lines>, spans: &[Span]) -> Value {
     let spans: Vec<Value> = spans
         .iter()
@@ -236,6 +278,7 @@ fn as_json(index: &Index, file: &Path, lines: Option<Lines>, spans: &[Span]) -> 
         "lines": lines.map(|(a, b)| [a, b]),
         "sessions": index.sessions().len(),
         "edits": index.edits().len(),
+        "unread": unread_json(index),
         "spans": spans,
     })
 }

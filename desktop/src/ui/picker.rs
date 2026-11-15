@@ -1796,6 +1796,7 @@ mod tests {
             config: "/home/me/.claude".into(),
             path: format!("/home/me/.claude/projects/api/{id}.jsonl").into(),
             headless: false,
+            version: None,
         }
     }
 

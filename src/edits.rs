@@ -40,6 +40,7 @@ use serde_json::Value;
 use similar::{Algorithm, DiffTag};
 
 use crate::facts::SHELLS;
+use crate::formats::{self, Tally, Unread};
 use crate::git::Checkout;
 use crate::launch::Roots;
 use crate::provider::Provider;
@@ -66,7 +67,9 @@ pub enum Confidence {
     // The edit's text matches, but its place had to be guessed, or the line
     // was reformatted since.
     Likely,
-    // Several sessions wrote the same text, or nothing kennel can see did.
+    // Several sessions wrote the same text, or nothing kennel can see did,
+    // or the session that did is one whose transcripts kennel can't fully
+    // read (formats.rs).
     Unknown,
 }
 
@@ -88,6 +91,10 @@ pub struct Seen {
     pub transcripts: usize,
     // Oldest first, with when, in unix milliseconds.
     prompts: Vec<(i64, String)>,
+    // Set when its transcripts are in a format kennel wasn't checked on
+    // and too many of their edit records were in shapes it doesn't know:
+    // then every line it wrote is unknown.
+    pub unread: Option<Unread>,
 }
 
 impl Seen {
@@ -364,6 +371,10 @@ struct Read {
     // The first record's time: when an agent's transcript began, which is
     // when the session started it.
     started: Option<i64>,
+    // The CLI version its records name, the latest one read, and how many
+    // of its edit records were in a shape the reader knows (formats.rs).
+    version: Option<String>,
+    tally: Tally,
 }
 
 // Where in a transcript a line is, to read it again on its own.
@@ -600,13 +611,22 @@ impl Index {
                 session,
                 transcripts: 0,
                 prompts: Vec::new(),
+                unread: None,
             })
             .collect();
         let mut edits = Vec::new();
         let mut looks = Vec::new();
+        // Each session's tally over its own transcript and its agents', and
+        // the version they name: the session's own, else an agent's.
+        let mut tallies = vec![(Tally::default(), None::<&str>); sessions.len()];
         for (j, (t, read)) in transcripts.iter().zip(&reads).enumerate() {
             let Some(read) = read else { continue };
             sessions[t.session].transcripts += 1;
+            let (tally, version) = &mut tallies[t.session];
+            tally.add(read.tally);
+            if t.own || version.is_none() {
+                *version = read.version.as_deref().or(*version);
+            }
             if t.own {
                 sessions[t.session].prompts = read.prompts.clone();
             }
@@ -624,6 +644,10 @@ impl Index {
                 transcript: j,
                 ..l.clone()
             }));
+        }
+        for (seen, (tally, version)) in sessions.iter_mut().zip(tallies) {
+            let version = version.or(seen.session.version.as_deref());
+            seen.unread = formats::unread(seen.session.provider, version, tally, "edit");
         }
         let mut index = Index {
             scope,
@@ -685,7 +709,7 @@ impl Index {
     pub fn fingerprint(&self) -> u64 {
         let mut h = DefaultHasher::new();
         for s in &self.sessions {
-            (&s.session.id, &s.session.path).hash(&mut h);
+            (&s.session.id, &s.session.path, &s.unread).hash(&mut h);
         }
         for t in &self.transcripts {
             (&t.path, t.session).hash(&mut h);
@@ -843,8 +867,27 @@ impl Index {
         let mut found = origins(&focus.edits, &focus.views, &focus.top, &current);
         for o in &mut found {
             o.edit = o.edit.map(|i| focus.global[i]);
+            if o.edit.and_then(|i| self.unread_of(i)).is_some() {
+                o.confidence = Confidence::Unknown;
+            }
         }
         found
+    }
+
+    // Why kennel can't fully read the transcripts of the session that made
+    // `edit`, if it can't: what it says of that session is never more than
+    // unknown, and what says so names this instead of "several sessions".
+    pub fn unread_of(&self, edit: usize) -> Option<&Unread> {
+        self.sessions[self.edits[edit].session].unread.as_ref()
+    }
+
+    // The sessions in the project whose transcripts kennel can't fully
+    // read, for saying so beside an answer.
+    pub fn unread_sessions(&self) -> Vec<&Seen> {
+        self.sessions
+            .iter()
+            .filter(|s| s.unread.is_some())
+            .collect()
     }
 
     // The edits to `rel`, oldest first, by their index here, each with the
@@ -1208,11 +1251,19 @@ impl ClaudeReader {
         if self.read.started.is_none() {
             Arc::make_mut(&mut self.read).started = stamp(line);
         }
+        // A session resumed after an update names the newer version from
+        // then on.
+        if let Some(version) = formats::version_in(line, formats::CLAUDE_KEY)
+            && self.read.version.as_deref() != Some(version.as_str())
+        {
+            Arc::make_mut(&mut self.read).version = Some(version);
+        }
         if find.tool_use.find(line).is_some() {
             let wanted =
                 find.tools.iter().any(|t| t.find(line).is_some()) || find.read.find(line).is_some();
             if wanted && scope.mentions(line) {
-                claude_calls(line, scope, &mut self.pending);
+                let tally = &mut Arc::make_mut(&mut self.read).tally;
+                claude_calls(line, scope, &mut self.pending, tally);
             }
             if find.bash.find(line).is_some() {
                 bash_calls(line, &mut self.commands);
@@ -1300,26 +1351,44 @@ struct OneEdit {
     replace_all: Option<bool>,
 }
 
-fn claude_calls(line: &[u8], scope: &Scope, pending: &mut HashMap<String, Pending>) {
+// The edit and whole-file read calls on `line`, waiting for their results.
+// An edit call kennel can't read (no id, an input in another shape, no file
+// named) counts in `tally` as unknown, and so does a line of calls that
+// isn't the shape kennel knows at all.
+fn claude_calls(
+    line: &[u8],
+    scope: &Scope,
+    pending: &mut HashMap<String, Pending>,
+    tally: &mut Tally,
+) {
     let Ok(call) = serde_json::from_slice::<ClaudeCall>(line) else {
+        tally.unknown += 1;
         return;
     };
     let at = call.at();
     let cwd = call.cwd.map(PathBuf::from);
     let Some(Blocks(parts)) = call.message.and_then(|m| m.content) else {
+        tally.unknown += 1;
         return;
     };
     for part in parts {
-        let (Some("tool_use"), Some(id), Some(name), Some(input)) =
-            (part.kind.as_deref(), part.id, part.name, part.input)
-        else {
+        if part.kind.as_deref() != Some("tool_use") {
+            continue;
+        }
+        let edits = part
+            .name
+            .as_deref()
+            .is_some_and(|n| EDIT_TOOLS.contains(&n));
+        let (Some(id), Some(name), Some(input)) = (part.id, part.name, part.input) else {
+            tally.unknown += usize::from(edits);
             continue;
         };
         let reads = name == "Read";
-        if !reads && !EDIT_TOOLS.contains(&name.as_str()) {
+        if !reads && !edits {
             continue;
         }
         let Ok(input) = serde_json::from_value::<EditInput>(input) else {
+            tally.unknown += usize::from(edits);
             continue;
         };
         let named = input
@@ -1327,11 +1396,13 @@ fn claude_calls(line: &[u8], scope: &Scope, pending: &mut HashMap<String, Pendin
             .as_deref()
             .or(input.notebook_path.as_deref());
         let Some(file) = named.and_then(|p| absolute(p, cwd.as_deref())) else {
+            tally.unknown += usize::from(edits);
             continue;
         };
         let Some((top, rel)) = scope.place(&file) else {
             continue;
         };
+        tally.known += usize::from(edits);
         // A read of a whole file is a copy of it, as the agent saw it just
         // before its next edit.
         let whole = input.limit.is_none()
@@ -1466,12 +1537,14 @@ fn claude_results(
     read: &mut Read,
 ) {
     let Ok(r) = serde_json::from_slice::<ClaudeResult<Outcome>>(line) else {
+        read.tally.unknown += 1;
         return;
     };
     let failed = r.tool_use_result.failed;
     let mut outcome = r.tool_use_result.value;
     let logged = r.timestamp.as_deref().and_then(parse_iso_ms);
     let Some(Blocks(parts)) = r.message.and_then(|m| m.content) else {
+        read.tally.unknown += 1;
         return;
     };
     let results: Vec<ResultPart> = parts
@@ -1516,8 +1589,18 @@ fn claude_results(
         } else {
             None
         };
-        if let Some(edit) = claude_edit(id, call, at, mine, spot) {
-            read.edits.push(edit);
+        // A patch logged in a shape kennel doesn't know still leaves the
+        // edit's own text to match by, but says the format may have moved.
+        let odd = mine
+            .as_ref()
+            .is_some_and(|o| o.structured_patch.is_some() && o.patch().is_none());
+        match claude_edit(id, call, at, mine, spot) {
+            Some(edit) => {
+                read.edits.push(edit);
+                read.tally.known += usize::from(!odd);
+                read.tally.unknown += usize::from(odd);
+            }
+            None => read.tally.unknown += 1,
         }
     }
 }
@@ -1928,11 +2011,13 @@ struct CodexFind {
     end: Finder<'static>,
     begin: Finder<'static>,
     output: Finder<'static>,
+    meta: Finder<'static>,
 }
 
 impl CodexFind {
     fn new() -> CodexFind {
         CodexFind {
+            meta: Finder::new(br#""session_meta""#),
             user: Finder::new(br#""user_message""#),
             turn: Finder::new(br#""turn_context""#),
             end: Finder::new(br#""patch_apply_end""#),
@@ -1962,16 +2047,32 @@ impl CodexReader {
         let at = stamp(line).or(self.latest);
         self.latest = at;
         let find = &self.find;
+        if find.meta.find(line).is_some()
+            && let Some(version) = formats::version_in(line, formats::CODEX_KEY)
+        {
+            self.read.version = Some(version);
+        }
+        let ends = find.end.find(line).is_some();
+        let applied = ends
+            .then(|| codex_applied(line, &self.cwd, scope, at))
+            .flatten();
+        if ends {
+            let tally = &mut self.read.tally;
+            match applied {
+                Some(_) => tally.known += 1,
+                None if patch_end(line) => tally.unknown += 1,
+                None => {}
+            }
+        }
         // Each look is only a guess at what the line is; one whose record
         // turns out to be something else goes on to the next.
-        if find.end.find(line).is_some()
-            && let Some((call, edits)) = codex_applied(line, &self.cwd, scope, at)
-        {
+        if let Some((call, edits)) = applied {
             self.ended.insert(call);
             self.read.edits.extend(edits);
         } else if find.begin.find(line).is_some()
             && let Some((call, edits)) = codex_call(line, &self.cwd, scope, at)
         {
+            self.read.tally.known += 1;
             self.pending.insert(call, edits);
         } else if find.output.find(line).is_some() && !self.pending.is_empty() {
             if let Ok(r) = serde_json::from_slice::<CodexLine>(line)
@@ -2142,6 +2243,17 @@ fn codex_applied(
         files.push(patch);
     }
     Some((call.clone(), codex_edits(&call, files, cwd, scope, at)))
+}
+
+// Whether a line codex_applied could not read is a patch_apply_end event
+// all the same: one in a shape kennel doesn't know. The word unquoted is
+// only ever a field's name or value, so a line that isn't JSON kennel can
+// read at all counts too.
+fn patch_end(line: &[u8]) -> bool {
+    match serde_json::from_slice::<CodexLine>(line) {
+        Ok(r) => r.kind == "event_msg" && r.payload.kind.as_deref() == Some("patch_apply_end"),
+        Err(_) => true,
+    }
 }
 
 // A patch sent as a tool call: apply_patch itself, or a shell command that

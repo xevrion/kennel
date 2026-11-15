@@ -26,6 +26,7 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
+use crate::formats::{self, Tally, Unread};
 use crate::provider::Provider;
 use crate::text::parse_iso;
 
@@ -131,6 +132,10 @@ struct Ledger {
     last_total: Option<u64>,
     // Codex: the newest rate limits it carried, with their time.
     rate_limits: Option<(i64, Value)>,
+    // The CLI version its records name, the latest read, and how many of
+    // its token counts were in a shape kennel knows (formats.rs).
+    version: Option<String>,
+    tally: Tally,
 }
 
 // Every transcript read for one account (one CLAUDE_CONFIG_DIR or
@@ -233,6 +238,26 @@ impl Book {
             .sum()
     }
 
+    // Set when the session's token counts are in a format kennel wasn't
+    // checked on and too many of them were in shapes it doesn't know: its
+    // share would be a guess, so there is none. Over the same files as
+    // spent_by; the version is the transcript's own, else an agent's.
+    pub fn unread_by(&self, transcript: &Path) -> Option<Unread> {
+        let own = transcript.with_extension("");
+        let mut tally = Tally::default();
+        let mut version = None;
+        for (path, l) in &self.files {
+            if path != transcript && !path.starts_with(&own) {
+                continue;
+            }
+            tally.add(l.tally);
+            if path == transcript || version.is_none() {
+                version = l.version.as_deref().or(version);
+            }
+        }
+        formats::unread(self.provider, version, tally, "usage")
+    }
+
     // Codex: the newest rate limits any of the account's sessions carried,
     // with their time, as Codex wrote them.
     pub fn rate_limits(&self) -> Option<(i64, &Value)> {
@@ -301,16 +326,27 @@ fn claude_line(
     {
         return;
     }
+    if let Some(version) = formats::version_in(line, formats::CLAUDE_KEY) {
+        ledger.version = Some(version);
+    }
+    // A count kennel can't read is skipped, and counted as unknown, which
+    // past a point leaves the session with no share (unread_by).
     let Ok(record) = serde_json::from_slice::<ClaudeLine>(line) else {
+        ledger.tally.unknown += 1;
         return;
     };
+    if record.kind != "assistant" {
+        return;
+    }
     let (Some(message), Some(at)) = (
-        record.message.filter(|_| record.kind == "assistant"),
+        record.message,
         record.timestamp.as_deref().and_then(parse_iso),
     ) else {
+        ledger.tally.unknown += 1;
         return;
     };
     let (Some(id), Some(usage)) = (message.id, message.usage) else {
+        ledger.tally.unknown += 1;
         return;
     };
     let tokens = Tokens {
@@ -319,6 +355,13 @@ fn claude_line(
         cache_read: usage.cache_read_input_tokens,
         output: usage.output_tokens,
     };
+    // Counts under names kennel doesn't know read as none at all, which no
+    // call really costs.
+    if tokens == Tokens::default() {
+        ledger.tally.unknown += 1;
+    } else {
+        ledger.tally.known += 1;
+    }
     if let Some((index, before, model)) = ledger.messages.get_mut(&id) {
         *before = before.max(tokens);
         ledger.spends[*index].weight = weight(Provider::Claude, model, *before);
@@ -393,16 +436,23 @@ impl CodexUsage {
 }
 
 fn codex_line(line: &[u8], keep_from: i64, ledger: &mut Ledger) {
+    if memmem::find(line, b"\"session_meta\"").is_some()
+        && let Some(version) = formats::version_in(line, formats::CODEX_KEY)
+    {
+        ledger.version = Some(version);
+    }
     if memmem::find(line, b"\"token_count\"").is_none() {
         return;
     }
     let Ok(record) = serde_json::from_slice::<CodexLine>(line) else {
+        ledger.tally.unknown += 1;
         return;
     };
     let (Some(payload), Some(at)) = (
         record.payload,
         record.timestamp.as_deref().and_then(parse_iso),
     ) else {
+        ledger.tally.unknown += 1;
         return;
     };
     if payload.kind.as_deref() != Some("token_count") {
@@ -425,12 +475,18 @@ fn codex_line(line: &[u8], keep_from: i64, ledger: &mut Ledger) {
     // call told again, so the line counts for nothing, as one kennel can't
     // read at all.
     if total == Some(0) {
+        ledger.tally.unknown += 1;
         return;
     }
     // The same totals again is the same call told twice.
     if total.is_some() && total == ledger.last_total {
         return;
     }
+    if total.is_none() && info.last_token_usage.is_none() {
+        ledger.tally.unknown += 1;
+        return;
+    }
+    ledger.tally.known += 1;
     let before = ledger.last_total;
     if total.is_some() {
         ledger.last_total = total;

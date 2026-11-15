@@ -100,6 +100,8 @@ struct Group {
     who: Option<Who>,
     confidence: Confidence,
     several: bool,
+    // Written by a session kennel can't fully read: why, in its place.
+    unread: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -115,6 +117,9 @@ pub struct Found {
     touchers: Vec<Toucher>,
     sessions: usize,
     took: Duration,
+    // Why some sessions' lines show as unsure: "claude 3.0.1 transcripts
+    // aren't fully read yet", once for each.
+    unread: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -458,12 +463,17 @@ fn look_up(
         .into_iter()
         .map(|span| {
             let sure = span.confidence != Confidence::Unknown;
+            let unread = span
+                .edit
+                .and_then(|i| index.unread_of(i))
+                .map(|u| u.message());
             Group {
                 start: span.start,
                 end: span.end,
                 who: span.edit.filter(|_| sure).map(|i| who(&index, i)),
                 confidence: span.confidence,
-                several: span.edit.is_some() && !sure,
+                several: span.edit.is_some() && !sure && unread.is_none(),
+                unread,
             }
         })
         .collect();
@@ -480,12 +490,20 @@ fn look_up(
             })
         })
         .collect();
+    let mut unread: Vec<String> = index
+        .unread_sessions()
+        .into_iter()
+        .filter_map(|s| Some(s.unread.as_ref()?.message()))
+        .collect();
+    unread.sort();
+    unread.dedup();
     Ok(Found {
         lines,
         groups,
         touchers,
         sessions: index.sessions().len(),
         took: started.elapsed(),
+        unread,
     })
 }
 
@@ -1260,10 +1278,13 @@ impl Workspace {
                                 }))
                         }
                         None => {
-                            let text = if group.several {
-                                "Several sessions wrote the same text, so kennel won't guess"
-                            } else {
-                                "Not from a session kennel can see"
+                            let text = match &group.unread {
+                                Some(why) => format!("{why}, so kennel won't guess"),
+                                None if group.several => {
+                                    "Several sessions wrote the same text, so kennel won't guess"
+                                        .into()
+                                }
+                                None => "Not from a session kennel can see".into(),
                             };
                             base.child(div().typ(Type::Small).text_color(t.text_muted).child(text))
                         }
@@ -1422,6 +1443,18 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child("None that kennel can see")
         });
+        // A wrong answer is worse than none: a session kennel can't fully
+        // read shows as unsure, and this says why.
+        let unread = found.unread.iter().map(|why| {
+            div()
+                .px(px(S8))
+                .pb(px(S8))
+                .typ(Type::Small)
+                .text_color(t.warn_text)
+                .child(format!(
+                    "{why}, so the lines its sessions wrote show as unsure"
+                ))
+        });
         div()
             .relative()
             .flex_none()
@@ -1437,6 +1470,7 @@ impl Workspace {
                     .p(px(S8))
                     .overflow_y_scroll()
                     .track_scroll(&look.side)
+                    .children(unread)
                     .child(
                         div()
                             .px(px(S8))
@@ -1644,6 +1678,7 @@ mod tests {
                     who: None,
                     confidence: Confidence::Unknown,
                     several: false,
+                    unread: None,
                 },
                 Group {
                     start: 2,
@@ -1651,11 +1686,13 @@ mod tests {
                     who: Some(who),
                     confidence: Confidence::Exact,
                     several: false,
+                    unread: None,
                 },
             ],
             touchers: Vec::new(),
             sessions: 1,
             took: Duration::ZERO,
+            unread: Vec::new(),
         };
         assert_eq!(
             rows(&found),

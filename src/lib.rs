@@ -13,6 +13,7 @@ pub mod edits;
 pub mod facts;
 pub mod file_links;
 pub mod folders;
+pub mod formats;
 pub mod git;
 pub mod handoff;
 pub mod hints;

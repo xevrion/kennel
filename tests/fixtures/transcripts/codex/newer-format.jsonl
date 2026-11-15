@@ -1,0 +1,8 @@
+{"timestamp":"2026-10-01T10:00:00.000Z","type":"session_meta","payload":{"id":"019a0000-0000-7000-8000-000000000009","timestamp":"2026-10-01T10:00:00.000Z","cwd":"@ROOT@","originator":"codex_cli_rs","cli_version":"9.0.0","source":"cli"}}
+{"timestamp":"2026-10-01T10:00:01.000Z","type":"event_msg","payload":{"type":"user_message","message":"make the notes","images":[]}}
+{"timestamp":"2026-10-01T10:00:02.000Z","type":"event_msg","payload":{"type":"patch_apply_end","call_id":"call_n1","stdout":"","stderr":"","success":true,"changes":{"@ROOT@/notes.txt":{"type":"add","content":"one\ntwo\n"}}}}
+{"timestamp":"2026-10-01T10:00:03.000Z","type":"event_msg","payload":{"type":"token_count","info":{"usage":{"prompt":1000,"completion":50}},"rate_limits":null}}
+{"timestamp":"2026-10-01T10:01:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"change two","images":[]}}
+{"timestamp":"2026-10-01T10:01:01.000Z","type":"event_msg","payload":{"type":"patch_apply_end","call_id":"call_n2","success":true,"changes":[{"path":"@ROOT@/notes.txt","kind":"edit","diff":"@@ -2 +2 @@\n-two\n+TWO\n"}]}}
+{"timestamp":"2026-10-01T10:01:02.000Z","type":"event_msg","payload":{"type":"patch_apply_end","call_id":"call_n3","success":true,"changes":{"@ROOT@/notes.txt":{"type":"modify","diff":"@@ -2 +2 @@\n-two\n+TWO\n"}}}}
+{"timestamp":"2026-10-01T10:01:03.000Z","type":"event_msg","payload":{"type":"token_count","info":{"usage":{"prompt":2000,"completion":70}},"rate_limits":null}}

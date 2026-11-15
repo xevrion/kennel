@@ -302,6 +302,15 @@ checked 2026-10-20)
 
 ## Next up
 
+- [ ] **Transcripts kennel hasn't checked, the rest**: edits.rs and share.rs
+      count the records they can't read and leave a session from a version
+      past `formats::CLAUDE` / `CODEX` unread (why, Who wrote this?, lsp,
+      the brake). Left: the same for the session library's facts.rs and for
+      `log`; a "Transcripts read: claude 1.0 to 2.1, codex 0.30 to 0.60" line
+      in settings; fixtures from real claude and codex releases between and
+      past those (the range is only as wide as the fixtures), moving the
+      range when they pass; and timing the extra version look on a large
+      real history.
 - [ ] **Files kennel couldn't read, on Linux and Windows**: a broken or unreadable
       `tabs.json`, `closed.json`, `agents.json` or `desktop.json` is never saved over,
       settings are saved off the window's thread, and a byte order mark reads fine.

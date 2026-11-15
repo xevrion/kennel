@@ -244,6 +244,7 @@ impl Resume {
             config: self.config.clone(),
             path: found.map(|s| s.path).unwrap_or_default(),
             headless: false,
+            version: None,
         }
     }
 }
