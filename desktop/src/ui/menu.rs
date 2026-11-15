@@ -1123,9 +1123,12 @@ impl Workspace {
         }
         let t = theme::tokens(cx).clone();
         let opacity = self.fx.popover.opacity();
+        let offset = px(self.fx.popover.offset());
         let drawn = match self.popover_out.as_ref()? {
+            // Where it was last drawn, even if it closed before it had
+            // dropped all the way into place.
             Leaving::Menu(look) => anchored()
-                .position(look.position)
+                .position(point(look.position.x, look.position.y + offset))
                 .snap_to_window_with_margin(px(8.))
                 .child(draw_menu(look, &t, None))
                 .into_any_element(),

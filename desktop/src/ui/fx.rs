@@ -44,6 +44,9 @@ pub struct Presence {
     away: Spring,
     rise: f32,
     drop: f32,
+    // Px it is drawn at while it fades out in place (drop 0): where it was
+    // when it closed, so it does not jump back to its rest first.
+    held: f32,
     shown: bool,
     // How quick the fade in and the rise are, and the opacity it starts at
     // when it appears from nothing (see paced).
@@ -59,6 +62,7 @@ impl Presence {
             away: Spring::new(0., RISE, 1.),
             rise,
             drop,
+            held: 0.,
             shown: false,
             enter: ENTER,
             travel: RISE,
@@ -84,7 +88,13 @@ impl Presence {
             self.opacity = Spring::new(self.from, self.enter, 1.);
         } else if !self.shown {
             self.measure_from(self.rise);
+            // Opened again while it fades out: its first frame is still at
+            // least as visible as one from nothing.
+            if self.opacity.value < self.from {
+                self.opacity = Spring::new(self.from, self.enter, 1.);
+            }
         }
+        self.held = 0.;
         self.shown = true;
         self.opacity.set_response(self.enter, 1.);
         self.opacity.set_target(1.);
@@ -98,6 +108,8 @@ impl Presence {
 
     pub fn hide(&mut self, calm: bool) {
         if self.shown {
+            // With nowhere to sink to, it stays where it was drawn.
+            self.held = if self.drop == 0. { self.offset() } else { 0. };
             self.measure_from(self.drop);
         }
         self.shown = false;
@@ -156,8 +168,11 @@ impl Presence {
 
     // Px below its resting place.
     pub fn offset(&self) -> f32 {
-        let distance = if self.shown { self.rise } else { self.drop };
-        self.away.value * distance
+        if self.shown {
+            self.away.value * self.rise
+        } else {
+            self.held + self.away.value * self.drop
+        }
     }
 
     pub fn shown(&self) -> bool {
@@ -371,6 +386,15 @@ impl Fx {
             copied: None,
             new_output: Presence::new(NEW_OUTPUT_RISE, 0.),
         }
+    }
+
+    // Something new opens in the overlay's place: the submenu and lists the
+    // last menu or dialog left open or fading belong to it, not to this one.
+    pub fn forget_lists(&mut self) {
+        let fresh = Fx::new();
+        self.submenu = fresh.submenu;
+        self.folder_list = fresh.folder_list;
+        self.more_list = fresh.more_list;
     }
 
     // Moves everything on by `dt` seconds (the sidebar's clock, so both
@@ -879,14 +903,33 @@ mod tests {
             highest = p.offset();
         }
         assert_eq!(p.offset(), 0.);
-        // Closed halfway down, it fades from where it was drawn.
+        // Closed partway down, it fades right where it was drawn.
         p.hide(true);
         p.show(false);
         p.step(FRAME);
+        let at = p.offset();
+        assert!(at < -0.5, "{at}");
         p.hide(false);
-        assert!(p.offset().is_finite() && p.offset() <= 0.);
-        settle(&mut p);
+        assert_eq!(p.offset(), at);
+        while p.moving() {
+            p.step(FRAME);
+            assert_eq!(p.offset(), at);
+        }
         assert!(!p.visible());
+        // The submenu, closed on its way out of the menu, the same.
+        let mut sub = Presence::new(SLIDE_SUBMENU, 0.).paced(QUICK, QUICK_FROM);
+        sub.show(false);
+        sub.step(FRAME);
+        let at = sub.offset();
+        assert!(at > 0.5, "{at}");
+        sub.hide(false);
+        sub.step(FRAME);
+        assert_eq!(sub.offset(), at);
+        // Opened again from there, it carries on into place.
+        sub.show(false);
+        assert!((sub.offset() - at).abs() < 1e-4, "{}", sub.offset());
+        settle(&mut sub);
+        assert_eq!(sub.offset(), 0.);
     }
 
     #[test]
@@ -916,39 +959,90 @@ mod tests {
         assert_eq!((p.opacity(), p.offset()), (1., 0.));
     }
 
+    // One of Fx's presences, picked out of it.
+    type Of = fn(&mut Fx) -> &mut Presence;
+
+    // Steps it until it rests, checking that Fx asks for a frame on every
+    // one it moves in: what only asks when it turns (the new tab dialog's
+    // lists, the usage popover) would freeze otherwise. Seconds it took.
+    fn played(fx: &mut Fx, of: Of, name: &str) -> f32 {
+        let now = Instant::now();
+        let mut t = 0.;
+        while of(fx).moving() {
+            assert!(fx.moving(), "{name} moves without asking for a frame");
+            assert!(t < 2., "{name} never settles");
+            fx.step(FRAME, now, false);
+            t += FRAME;
+        }
+        assert!(!fx.moving(), "{name} asks for frames at rest");
+        t
+    }
+
     #[test]
     fn the_quick_surfaces_settle_and_then_ask_for_no_frames() {
+        let surfaces: [(&str, Of); 7] = [
+            ("overlay", |fx| &mut fx.overlay),
+            ("popover", |fx| &mut fx.popover),
+            ("submenu", |fx| &mut fx.submenu),
+            ("folder_list", |fx| &mut fx.folder_list),
+            ("more_list", |fx| &mut fx.more_list),
+            ("recent", |fx| &mut fx.recent),
+            ("new_output", |fx| &mut fx.new_output),
+        ];
+        for (name, of) in surfaces {
+            let mut fx = Fx::new();
+            assert!(!fx.moving());
+            of(&mut fx).show(false);
+            let came = played(&mut fx, of, name);
+            assert!(came < 0.6, "{name} {came}");
+            assert_eq!(of(&mut fx).opacity(), 1.);
+            of(&mut fx).hide(false);
+            let went = played(&mut fx, of, name);
+            assert!(went < 0.3, "{name} {went}");
+            assert!(!of(&mut fx).visible());
+        }
+    }
+
+    #[test]
+    fn opened_again_while_it_fades_out_it_comes_back_mostly_there() {
+        let mut p = Presence::new(-DROP_MENU, 0.).paced(QUICK, QUICK_FROM);
+        p.show(true);
+        p.hide(false);
+        while p.opacity() > 0.2 {
+            p.step(FRAME);
+        }
+        assert!(p.visible());
+        p.show(false);
+        assert!(p.opacity() >= QUICK_FROM, "{}", p.opacity());
+        // Never dimmer than that on its way back.
+        while p.moving() {
+            p.step(FRAME);
+            assert!(p.opacity() >= QUICK_FROM);
+        }
+        assert_eq!(p.opacity(), 1.);
+        // Reopened while still brighter than that, it carries on from there.
+        p.hide(false);
+        p.step(FRAME);
+        let bright = p.opacity();
+        assert!(bright > QUICK_FROM && bright < 1.);
+        p.show(false);
+        assert_eq!(p.opacity(), bright);
+    }
+
+    #[test]
+    fn a_new_menu_or_dialog_starts_its_lists_from_nothing() {
         let mut fx = Fx::new();
-        let now = Instant::now();
+        fx.submenu.show(true);
+        fx.folder_list.show(true);
+        fx.more_list.show(false);
+        fx.forget_lists();
+        for p in [fx.submenu, fx.folder_list, fx.more_list] {
+            assert!(!p.visible() && !p.shown());
+        }
         assert!(!fx.moving());
-        for p in [
-            &mut fx.overlay,
-            &mut fx.popover,
-            &mut fx.submenu,
-            &mut fx.folder_list,
-            &mut fx.more_list,
-        ] {
-            p.show(false);
-        }
-        assert!(fx.moving());
-        let mut t = 0.;
-        while fx.moving() && t < 2. {
-            fx.step(FRAME, now, false);
-            t += FRAME;
-        }
-        assert!(t < 0.6, "{t}");
-        fx.step(FRAME, now, false);
-        assert!(!fx.moving());
-        for p in [&mut fx.popover, &mut fx.submenu, &mut fx.folder_list] {
-            p.hide(false);
-        }
-        let mut t = 0.;
-        while fx.moving() && t < 2. {
-            fx.step(FRAME, now, false);
-            t += FRAME;
-        }
-        assert!(t < 0.3, "{t}");
-        assert!(!fx.popover.visible() && fx.more_list.visible());
+        // Opened on its first frame, a list fades in rather than popping.
+        fx.folder_list.show(false);
+        assert_eq!(fx.folder_list.opacity(), QUICK_FROM);
     }
 
     #[test]

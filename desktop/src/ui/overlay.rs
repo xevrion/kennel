@@ -180,6 +180,7 @@ impl Workspace {
             None => self.fx.overlay.shown() && self.fx.overlay.opacity() > 0.,
         };
         self.leaving = None;
+        self.fx.forget_lists();
         let fresh = match Kind::of(next).pace() {
             Pace::Popover => return,
             _ if over_modal => {

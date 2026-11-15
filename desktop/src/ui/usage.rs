@@ -343,12 +343,11 @@ impl Workspace {
             .p(px(S16))
             .gap(px(S16))
             .children(sections);
-        // Fading out, it is drawn faded from outside (render_popover_exit).
+        // Fading out, it is drawn faded from outside (render_popover_exit),
+        // still where it was when it closed.
         let presence = self.fx.popover;
-        let (fading, offset) = match live {
-            true => (presence.moving(), presence.offset()),
-            false => (false, 0.),
-        };
+        let fading = live && presence.moving();
+        let offset = presence.offset();
         let popover = if live {
             popover
                 .when(fading, |el| el.opacity(presence.opacity()))
