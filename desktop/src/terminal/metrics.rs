@@ -115,11 +115,16 @@ impl Metrics {
         let ascent = text.ascent(id, font.size);
         // The font reports descent as a negative offset from the baseline.
         let descent = -text.descent(id, font.size);
-        let cell_w = text
+        let advance = text
             .advance(id, font.size, 'm')
             .map_or(font.size * 0.6, |advance| advance.width);
-        // The font's own height, so box drawing glyphs meet from row to row.
         let scale = window.scale_factor();
+        // Whole device pixels, as native terminals lay out their cells: a
+        // fractional width at 125% or 150% would start columns on uneven
+        // pixels and leave seams between box drawing glyphs. Shaping forces
+        // each glyph to this width (element.rs shape), so glyphs follow.
+        let cell_w = on_pixels(advance, scale);
+        // The font's own height, so box drawing glyphs meet from row to row.
         let line_h = ((ascent + descent) * scale).round() / scale;
         Metrics {
             cell_w,
@@ -138,6 +143,12 @@ impl Metrics {
             fit(size.height - px(PAD_Y * 2.), self.line_h, GRID_MIN_ROWS),
         )
     }
+}
+
+// A length rounded to a whole number of device pixels, at least one, back in
+// logical pixels. The one pixel is the screen's, never scaled.
+fn on_pixels(length: Pixels, scale: f32) -> Pixels {
+    (length * scale).round().max(gpui_kit::px(1.)) / scale
 }
 
 // Where the grid was last painted, for turning pointer positions into cells
@@ -228,6 +239,20 @@ mod tests {
             first_installed(&["JetBrains Mono"], || panic!("asked")),
             "JetBrains Mono"
         );
+    }
+
+    #[test]
+    fn cells_are_a_whole_number_of_screen_pixels_wide() {
+        let device = |cell: Pixels, scale: f32| f32::from(cell) * scale;
+        // A 7.8 px advance at 125% is 9.75 screen pixels; the cell takes 10.
+        for scale in [1., 1.25, 1.5, 2.] {
+            let cell = on_pixels(gpui_kit::px(7.8), scale);
+            let wide = device(cell, scale);
+            assert!((wide - wide.round()).abs() < 1e-4, "{scale}: {wide}");
+            assert!((f32::from(cell) - 7.8).abs() <= 0.5 / scale + 1e-4);
+        }
+        assert_eq!(on_pixels(gpui_kit::px(7.8), 1.25), gpui_kit::px(8.));
+        assert_eq!(on_pixels(gpui_kit::px(0.1), 1.), gpui_kit::px(1.));
     }
 
     #[test]
