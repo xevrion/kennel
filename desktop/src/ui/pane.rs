@@ -329,6 +329,7 @@ impl Workspace {
                     usage,
                     copied,
                     note,
+                    front: self.front,
                 };
                 el.child(tab_heading(tab, &self.kennel.home, place, t, cx))
                     .children(self.queue_mark(tab, t, cx))
@@ -492,6 +493,9 @@ struct Place {
     copied: bool,
     // The tab's note, beside its name; it gives way after the path.
     note: Option<HeaderNote>,
+    // The window is in front; behind another app the name goes quieter, as
+    // a native title does.
+    front: bool,
 }
 
 // Name, path, status and memory on one line, in `room`. The path gives way
@@ -512,6 +516,7 @@ fn tab_heading(
         usage,
         copied,
         note,
+        front,
     } = place;
     let id = tab.id;
     let name = tab.name();
@@ -556,7 +561,11 @@ fn tab_heading(
         .max_w(px(NAME_MAX))
         .truncate()
         .typ(Type::BodyStrong)
-        .text_color(t.text_primary)
+        .text_color(if front {
+            t.text_primary
+        } else {
+            t.text_secondary
+        })
         .tooltip(action_tooltip("Double-click to rename", "rename-tab"))
         .tooltip_show_delay(TOOLTIP_DELAY)
         .on_mouse_down(
