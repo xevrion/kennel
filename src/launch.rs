@@ -207,7 +207,10 @@ pub fn for_tab(
         None if fresh => start(spec.provider, &spec.cwd),
         None => {
             let roots = Roots::new(home, vars).at(&spec.cwd);
-            resume(spec.provider, &spec.cwd, spec.session.as_deref(), &roots)
+            match fork_pending(spec, &roots) {
+                Some(launch) => (launch, spec.session.clone()),
+                None => resume(spec.provider, &spec.cwd, spec.session.as_deref(), &roots),
+            }
         }
     };
     launch.env.extend(vars.iter().cloned());
@@ -297,6 +300,21 @@ pub fn fork(from: &str, id: &str, cwd: &Path) -> Option<Launch> {
     }
     let args = ["--resume", from, "--fork-session", "--session-id", id];
     Some(launch("claude", &args, cwd))
+}
+
+// A forked claude tab whose fork has no transcript of its own yet starts
+// as a copy of the original again, under the id the tab already has.
+// Resuming that id instead would start an empty session under it.
+pub fn fork_pending(spec: &TabSpec, roots: &Roots) -> Option<Launch> {
+    let from = spec.forked_from.as_deref()?;
+    let id = spec.session.as_deref()?;
+    if spec.provider != Provider::Claude || spec.agent.is_some() {
+        return None;
+    }
+    if claude_transcript(roots, id).is_some() {
+        return None;
+    }
+    fork(from, id, &spec.cwd)
 }
 
 pub fn resume(
@@ -586,6 +604,7 @@ mod tests {
             pinned: false,
             screen: None,
             brake: None,
+            forked_from: None,
         }
     }
 
@@ -900,6 +919,50 @@ mod tests {
         // Nothing that could pass for an option or a path goes on the line.
         assert!(fork("--help", &id, Path::new("/w")).is_none());
         assert!(fork(A, "../x", Path::new("/w")).is_none());
+    }
+
+    #[test]
+    fn a_fork_without_its_own_transcript_forks_again_after_a_restart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let cwd = home.join("w");
+        fs::create_dir_all(&cwd).unwrap();
+        // Named, so the test never reads kennel's own environment.
+        let claude = home.join("claude");
+        let vars = [(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            claude.display().to_string(),
+        )];
+        let id = fork_id();
+        let mut spec = spec(&cwd, None);
+        spec.provider = Provider::Claude;
+        spec.session = Some(id.clone());
+        spec.forked_from = Some(A.into());
+        // What a later kennel reads back from tabs.json.
+        let json = serde_json::to_string(&spec).unwrap();
+        let spec: TabSpec = serde_json::from_str(&json).unwrap();
+        assert_eq!(spec.forked_from.as_deref(), Some(A));
+
+        let (launch, session) = for_tab(&spec, &[], &vars, home, false).unwrap();
+        let fork = ["--resume", A, "--fork-session", "--session-id", id.as_str()];
+        assert_eq!(launch.args, fork);
+        assert_eq!(session.as_deref(), Some(id.as_str()));
+        // A new session in the tab is not a fork.
+        let (launch, _) = for_tab(&spec, &[], &vars, home, true).unwrap();
+        assert!(!launch.args.iter().any(|a| a == "--fork-session"));
+
+        // Once claude has written the fork, the tab resumes it like any other.
+        let project = claude.join("projects").join("-w");
+        fs::create_dir_all(&project).unwrap();
+        fs::write(project.join(format!("{id}.jsonl")), "{}\n").unwrap();
+        let (launch, _) = for_tab(&spec, &[], &vars, home, false).unwrap();
+        assert_eq!(launch.args, ["--resume", id.as_str()]);
+
+        // An older tabs.json, without the field, loads as no fork.
+        let old = json.replace(&format!(",\"forked_from\":\"{A}\""), "");
+        assert!(!old.contains("forked_from"));
+        let spec: TabSpec = serde_json::from_str(&old).unwrap();
+        assert_eq!(spec.forked_from, None);
     }
 
     #[test]

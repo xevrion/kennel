@@ -53,6 +53,12 @@ pub struct TabSpec {
         deserialize_with = "lenient_percent"
     )]
     pub brake: Option<u8>,
+    // The claude session this tab's session was forked from. Kept until
+    // claude has written the fork's own transcript, so a tab that quits or
+    // closes before that forks again instead of starting empty under the
+    // fork's id (see launch::fork_pending).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_from: Option<String>,
 }
 
 // A percent from 1 to 100, or None for anything else, so a hand-edited
@@ -441,6 +447,7 @@ mod tests {
                     pinned: false,
                     screen: None,
                     brake: None,
+                    forked_from: None,
                 },
                 TabSpec {
                     name: None,
@@ -454,6 +461,7 @@ mod tests {
                     pinned: false,
                     screen: None,
                     brake: None,
+                    forked_from: None,
                 },
             ],
             folders: Vec::new(),

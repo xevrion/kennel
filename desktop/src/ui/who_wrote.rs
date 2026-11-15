@@ -1542,6 +1542,7 @@ mod tests {
             pinned: false,
             screen: None,
             brake: None,
+            forked_from: None,
         };
         k.insert(spec("aaaa"), None);
         k.insert(spec("bbbb"), None);

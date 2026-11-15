@@ -4,8 +4,6 @@ use std::time::Instant;
 use futures_lite::StreamExt;
 use gpui_kit::*;
 use kennel::agents::Program;
-use kennel::launch;
-use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::signs::Listen;
@@ -18,7 +16,7 @@ use super::menu::Menu;
 use super::theme;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
-use crate::app::{Confirm, Reopened, Run, Status, tidy_note};
+use crate::app::{Confirm, ForkCheck, Reopened, Run, Status};
 use crate::attention::What;
 use crate::doorbell::Open;
 use crate::keys;
@@ -504,6 +502,7 @@ impl Workspace {
             pinned: false,
             screen: None,
             brake: None,
+            forked_from: None,
         };
         self.add(spec, window, cx);
     }
@@ -538,6 +537,7 @@ impl Workspace {
             pinned: false,
             screen: None,
             brake: None,
+            forked_from: None,
         };
         self.add(spec, window, cx);
     }
@@ -587,6 +587,7 @@ impl Workspace {
             pinned: false,
             screen: None,
             brake: None,
+            forked_from: None,
         };
         self.report_blur(cx);
         let listed = self.kennel.closed.len();
@@ -633,29 +634,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if session.provider != Provider::Claude || !launch::is_session_id(&session.id) {
-            self.toast("Only claude sessions can be forked".into(), false, cx);
-            return;
+        match self.kennel.fork_check(&session) {
+            ForkCheck::Refuse(why) => self.toast(why, false, cx),
+            ForkCheck::Ask => self.confirm(Confirm::ForkLive(session), window, cx),
+            ForkCheck::Go => {
+                self.close_overlay(window, cx);
+                self.fork(&session, window, cx);
+                self.locate_active();
+            }
         }
-        if !session.cwd.is_dir() {
-            let folder = tilde(&session.cwd, &self.kennel.home);
-            self.toast(format!("{folder} isn't there any more"), false, cx);
-            return;
-        }
-        if self.kennel.tab_for(&session).is_none() && session.is_live() {
-            self.confirm(Confirm::ForkLive(session), window, cx);
-            return;
-        }
-        self.close_overlay(window, cx);
-        self.fork(&session, window, cx);
-        self.locate_active();
     }
 
-    // A claude session forked into a new tab: a copy of the conversation so
-    // far that goes its own way. Its id is picked here, so the tab resumes
-    // the fork and never the original (launch::fork), and its note says
-    // where it came from. The new tab goes where opening the session would
-    // put it, so it runs with the same account.
+    // A claude session forked into a new tab (Kennel::fork), started at
+    // once.
     pub(super) fn fork(
         &mut self,
         session: &Session,
@@ -665,22 +656,8 @@ impl Workspace {
         self.onboarding_reopened();
         let first = self.kennel.tabs.is_empty();
         let wanted = self.new_folder_for_tab();
-        let spec = TabSpec {
-            name: None,
-            cwd: session.cwd.clone(),
-            provider: Provider::Claude,
-            session: Some(launch::fork_id()),
-            folder: self.kennel.folder_for(session, wanted),
-            above: None,
-            agent: None,
-            note: tidy_note(&format!("Forked from {}", self.kennel.label(session))),
-            pinned: false,
-            screen: None,
-            brake: None,
-        };
         self.report_blur(cx);
-        let index = self.kennel.insert(spec, Some(session.title.clone()));
-        self.kennel.tabs[index].fork = Some(session.id.clone());
+        let index = self.kennel.fork(session, wanted);
         self.start(index, false, window, cx);
         self.read_branches(cx);
         if first && let Some(tab) = self.kennel.tab() {

@@ -127,6 +127,7 @@ mod tests {
                 pinned: false,
                 screen: None,
                 brake: None,
+                forked_from: None,
             };
             kennel.insert(spec, None);
         }

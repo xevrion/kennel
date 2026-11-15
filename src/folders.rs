@@ -591,6 +591,7 @@ mod tests {
             pinned: false,
             screen: None,
             brake: None,
+            forked_from: None,
         }
     }
 

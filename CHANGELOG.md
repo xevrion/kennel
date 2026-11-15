@@ -18,9 +18,10 @@ The first release. Everything below is new.
   session's first prompt and last four messages show as plain lines, read from the start
   and the last 2 MB of its transcript.
 - In the picker and the library, `alt+shift+b` forks a claude session into a new tab
-  (`claude --resume <id> --fork-session` under an id kennel picks, so the tab resumes the
-  fork after a restart), asking first when another terminal is probably still writing it;
-  `alt+shift+c` copies a session's id and `alt+shift+p` its transcript's path.
+  (`claude --resume <id> --fork-session --session-id <new id>`), asking first when another
+  terminal is probably still writing it; until claude has written the fork, waking its tab
+  forks again instead of starting an empty session. `alt+shift+c` copies a session's id and
+  `alt+shift+p` its transcript's path.
 - The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
   with what the selected one did (its first prompt, where it stopped, the files it changed
   and the commands it ran; a block you pasted into a prompt reads as `[pasted text]`, in

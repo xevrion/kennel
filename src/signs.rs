@@ -798,6 +798,7 @@ mod tests {
             pinned: false,
             screen: None,
             brake: None,
+            forked_from: None,
         };
         assert_eq!(Listen::of(&spec(Provider::Claude, None)), Listen::Reports);
         assert_eq!(Listen::of(&spec(Provider::Codex, None)), Listen::Reports);

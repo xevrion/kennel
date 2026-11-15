@@ -1359,14 +1359,17 @@ fn filter(list: &[Session], kennel: &Kennel, query: &str) -> Vec<Item> {
 mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
-    use super::{Item, Who, filter, first_selectable, preview_lines, session_of, stepped};
+    use super::{
+        Item, PREVIEWS_KEPT, Previews, Who, filter, first_selectable, preview_lines, session_of,
+        stepped,
+    };
     use crate::app::Kennel;
     use kennel::closed::{self, Closed};
     use kennel::facts::{Preview, Said};
     use kennel::provider::Provider;
     use kennel::sessions::Session;
     use kennel::state::TabSpec;
-    use std::time::SystemTime;
+    use std::time::{Duration, SystemTime};
 
     fn said(user: bool, text: &str) -> Said {
         Said {
@@ -1410,6 +1413,38 @@ mod tests {
     }
 
     #[test]
+    fn a_preview_is_read_again_once_its_session_was_written_to() {
+        let mut previews = Previews::default();
+        let s = session("s1", "fix the parser");
+        assert!(previews.get(&s).is_none(), "not read yet");
+        let preview = Preview {
+            first: Some("fix the parser".into()),
+            last: vec![said(false, "Done.")],
+        };
+        previews.put(s.path.clone(), s.modified, Some(preview.clone()));
+        assert_eq!(previews.get(&s), Some(Some(&preview)));
+
+        // Written to since it was read: read it again.
+        let later = Session {
+            modified: s.modified + Duration::from_secs(1),
+            ..s.clone()
+        };
+        assert!(previews.get(&later).is_none());
+
+        // One that couldn't be read is not read again until it changes.
+        previews.put(later.path.clone(), later.modified, None);
+        assert_eq!(previews.get(&later), Some(None));
+        assert!(previews.get(&s).is_none());
+
+        // Full, it starts over rather than growing.
+        for i in 0..PREVIEWS_KEPT {
+            let other = session(&format!("x{i}"), "");
+            previews.put(other.path, s.modified, None);
+        }
+        assert!(previews.read.len() <= PREVIEWS_KEPT);
+    }
+
+    #[test]
     fn a_closed_tab_previews_the_session_it_ran() {
         let missing = "/nonexistent/kennel-state".into();
         let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
@@ -1426,6 +1461,7 @@ mod tests {
             pinned: false,
             screen: None,
             brake: None,
+            forked_from: None,
         };
         closed::remember(&mut k.closed, Closed::new(tab.clone(), None));
         let found = session_of(Item::Closed(0), &list, &k).map(|s| s.id.as_str());
@@ -1472,6 +1508,7 @@ mod tests {
             pinned: false,
             screen: None,
             brake: None,
+            forked_from: None,
         };
         let title = Some("fix the parser".into());
         closed::remember(&mut k.closed, Closed::new(tab, title));

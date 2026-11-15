@@ -165,10 +165,6 @@ pub struct Tab {
     // The row's line for a turn cut off when kennel last stopped, until
     // the agent works again.
     pub cut_off: Option<String>,
-    // A fork's original session: until claude has written the fork's own
-    // transcript, the tab starts as a copy of that one (launch::fork). Only
-    // for this run.
-    pub fork: Option<String>,
     discovery: Option<Discovery>,
     title_due: Option<Instant>,
 }
@@ -190,7 +186,6 @@ impl Tab {
             unpin_before: None,
             asked: None,
             cut_off: None,
-            fork: None,
             discovery: None,
             title_due: None,
         }
@@ -277,6 +272,16 @@ pub enum Confirm {
     RemoveWorktree { top: PathBuf, main: PathBuf },
     // Every copy kept for undo, from the settings.
     ClearCopies,
+}
+
+// What forking a session needs first (Kennel::fork_check).
+#[derive(Debug, PartialEq, Eq)]
+pub enum ForkCheck {
+    Go,
+    // Another terminal is probably still writing it.
+    Ask,
+    // It can't be forked, and this says why.
+    Refuse(String),
 }
 
 // The tabs, which one is active, and the start folder, without drawing or
@@ -1178,8 +1183,11 @@ impl Kennel {
             return None;
         }
         let vars = folders::env_of(&self.folders, tab.spec.folder.as_deref(), &home);
-        if let Some(launch) = fork_launch(tab, &vars, &home, fresh) {
-            return Some(launch);
+        // A fork whose own transcript is there, or a new session in its
+        // tab, is no longer a fork: it resumes like any other tab.
+        let roots = Roots::new(&home, &vars).at(&cwd);
+        if fresh || launch::fork_pending(&tab.spec, &roots).is_none() {
+            tab.spec.forked_from = None;
         }
         match launch::for_tab(&tab.spec, &self.agents, &vars, &home, fresh) {
             Ok((launch, session)) => {
@@ -1286,6 +1294,47 @@ impl Kennel {
         self.with_session(&session.id)
             .and_then(|i| self.tabs[i].spec.name.as_deref())
             .unwrap_or(&session.title)
+    }
+
+    // Whether a session can be forked now. One another terminal is
+    // probably still writing asks first, as opening it would; one whose
+    // own tab is in kennel doesn't, since only the original is read.
+    pub fn fork_check(&self, session: &Session) -> ForkCheck {
+        if session.provider != Provider::Claude || !launch::is_session_id(&session.id) {
+            return ForkCheck::Refuse("Only claude sessions can be forked".into());
+        }
+        if !session.cwd.is_dir() {
+            let folder = tilde(&session.cwd, &self.home);
+            return ForkCheck::Refuse(format!("{folder} isn't there any more"));
+        }
+        if self.tab_for(session).is_none() && session.is_live() {
+            return ForkCheck::Ask;
+        }
+        ForkCheck::Go
+    }
+
+    // A claude session forked into a new tab, which becomes active: a copy
+    // of the conversation so far that goes its own way. Its id is picked
+    // here and the original is kept in tabs.json until the fork has a
+    // transcript, so the tab resumes the fork and never the original, and
+    // never an empty session (launch::fork_pending). It goes where opening
+    // the session would put it, so it runs with the same account.
+    pub fn fork(&mut self, session: &Session, wanted: Option<String>) -> usize {
+        let spec = TabSpec {
+            name: None,
+            cwd: session.cwd.clone(),
+            provider: Provider::Claude,
+            session: Some(launch::fork_id()),
+            folder: self.folder_for(session, wanted),
+            above: None,
+            agent: None,
+            note: tidy_note(&format!("Forked from {}", self.label(session))),
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: Some(session.id.clone()),
+        };
+        self.insert(spec, Some(session.title.clone()))
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -1396,30 +1445,6 @@ pub fn tidy_note(text: &str) -> Option<String> {
     let line: String = words.join(" ").chars().take(NOTE_MAX).collect();
     let line = line.trim_end();
     (!line.is_empty()).then(|| line.to_string())
-}
-
-// A forked claude tab's first start: a copy of the original under the id
-// the tab already has. Once claude has written the fork's own transcript,
-// or the tab starts a new session instead, the tab resumes like any other.
-fn fork_launch(
-    tab: &mut Tab,
-    vars: &[(String, String)],
-    home: &Path,
-    fresh: bool,
-) -> Option<Launch> {
-    let from = tab.fork.clone()?;
-    let claude = tab.spec.provider == Provider::Claude && tab.spec.agent.is_none();
-    let id = tab.spec.session.clone().filter(|_| claude && !fresh);
-    let roots = Roots::new(home, vars).at(&tab.spec.cwd);
-    let launch = id
-        .filter(|id| launch::claude_transcript(&roots, id).is_none())
-        .and_then(|id| launch::fork(&from, &id, &tab.spec.cwd));
-    let Some(mut launch) = launch else {
-        tab.fork = None;
-        return None;
-    };
-    launch.env.extend(vars.iter().cloned());
-    Some(launch)
 }
 
 // The tab order after taking the tab out and putting it in `group`: before
@@ -1556,6 +1581,7 @@ mod tests {
             pinned: false,
             screen: None,
             brake: None,
+            forked_from: None,
         }
     }
 
@@ -1572,45 +1598,123 @@ mod tests {
         }
     }
 
+    const FROM: &str = "0b5c8f9e-1111-4222-8333-444455556666";
+
+    // A claude session in a folder that is there, last written an hour ago.
+    fn forkable(cwd: &Path, config: &Path) -> Session {
+        Session {
+            id: FROM.into(),
+            cwd: cwd.into(),
+            title: "fix the parser".into(),
+            modified: SystemTime::now() - Duration::from_secs(3600),
+            ..session(Provider::Claude, &config.to_string_lossy())
+        }
+    }
+
     #[test]
-    fn a_fork_starts_as_a_copy_until_its_own_transcript_is_there() {
+    fn a_fork_gets_its_own_id_and_keeps_its_origin_until_it_is_written() {
         let tmp = tempfile::tempdir().unwrap();
-        let claude = tmp.path().join("claude");
-        let vars = [(
+        let claude = tmp.path().join("claude-work");
+        let mut k = kennel(&["other"]);
+        let work = k.new_folder("work");
+        let mut env = BTreeMap::new();
+        env.insert(
             "CLAUDE_CONFIG_DIR".to_string(),
             claude.display().to_string(),
-        )];
-        let from = "0b5c8f9e-1111-4222-8333-444455556666";
-        let id = launch::fork_id();
-        let mut spec = spec("fork");
-        spec.provider = Provider::Claude;
-        spec.session = Some(id.clone());
-        let mut tab = Tab::new(1, spec);
-        tab.fork = Some(from.into());
-        let launch = fork_launch(&mut tab, &vars, tmp.path(), false).unwrap();
-        let args = [
+        );
+        k.set_folder_env(&work, env);
+        let s = forkable(tmp.path(), &claude);
+
+        let index = k.fork(&s, None);
+        assert_eq!(k.active, index);
+        let tab = &k.tabs[index];
+        let id = tab.spec.session.clone().unwrap();
+        assert!(launch::is_session_id(&id) && id != FROM, "{id}");
+        assert_eq!(tab.spec.forked_from.as_deref(), Some(FROM));
+        assert_eq!(tab.spec.provider, Provider::Claude);
+        assert_eq!(tab.spec.cwd, tmp.path());
+        // In the folder whose account has the session, so claude finds it.
+        assert_eq!(tab.spec.folder.as_deref(), Some(work.as_str()));
+        assert_eq!(tab.spec.note.as_deref(), Some("Forked from fix the parser"));
+        assert_eq!(tab.title.as_deref(), Some("fix the parser"));
+
+        // Started, it is a copy of the original under its own id, with the
+        // folder's account.
+        let fork = [
             "--resume",
-            from,
+            FROM,
             "--fork-session",
             "--session-id",
             id.as_str(),
         ];
-        assert_eq!(launch.args, args);
-        assert!(launch.env.contains(&vars[0]), "in its folder's account");
-        // Woken again before claude wrote anything: a copy again.
-        assert!(fork_launch(&mut tab, &vars, tmp.path(), false).is_some());
+        let launch = k.launch(index, false).unwrap();
+        assert_eq!(launch.args, fork);
+        let var = (
+            "CLAUDE_CONFIG_DIR".to_string(),
+            claude.display().to_string(),
+        );
+        assert!(launch.env.contains(&var), "{:?}", launch.env);
+        // Started again before claude wrote anything: a copy again.
+        assert_eq!(k.launch(index, false).unwrap().args, fork);
+        assert_eq!(k.tabs[index].spec.forked_from.as_deref(), Some(FROM));
 
-        // Once the fork has a transcript of its own, it resumes that.
-        let project = claude.join("projects").join("-home-me-fork");
+        // Once claude has written the fork, the tab resumes it and forgets
+        // the original.
+        let project = claude.join("projects").join("-tmp-x");
         fs::create_dir_all(&project).unwrap();
         fs::write(project.join(format!("{id}.jsonl")), "{}\n").unwrap();
-        assert!(fork_launch(&mut tab, &vars, tmp.path(), false).is_none());
-        assert_eq!(tab.fork, None);
+        assert_eq!(
+            k.launch(index, false).unwrap().args,
+            ["--resume", id.as_str()]
+        );
+        assert_eq!(k.tabs[index].spec.forked_from, None);
 
-        // A new session in the tab is not a fork either.
-        tab.fork = Some(from.into());
-        assert!(fork_launch(&mut tab, &vars, tmp.path(), true).is_none());
-        assert_eq!(tab.fork, None);
+        // A new session in a fork's tab is not a fork.
+        let index = k.fork(&s, None);
+        let launch = k.launch(index, true).unwrap();
+        assert!(!launch.args.iter().any(|a| a == "--fork-session"));
+        assert_eq!(k.tabs[index].spec.forked_from, None);
+    }
+
+    #[test]
+    fn forking_asks_first_only_when_another_terminal_may_be_writing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut k = kennel(&[]);
+        let config = k.roots(None).claude;
+        let s = forkable(tmp.path(), &config);
+        assert_eq!(k.fork_check(&s), ForkCheck::Go);
+
+        let live = Session {
+            modified: SystemTime::now(),
+            ..s.clone()
+        };
+        assert_eq!(k.fork_check(&live), ForkCheck::Ask);
+        // Its own tab is here: only the original is read, so no question.
+        let mut mine = spec("mine");
+        mine.provider = Provider::Claude;
+        mine.session = Some(FROM.into());
+        k.insert(mine, None);
+        assert_eq!(k.fork_check(&live), ForkCheck::Go);
+
+        let refused = |s: &Session| match k.fork_check(s) {
+            ForkCheck::Refuse(why) => why,
+            other => panic!("{other:?}"),
+        };
+        let gone = Session {
+            cwd: tmp.path().join("gone"),
+            ..s.clone()
+        };
+        assert!(refused(&gone).ends_with("gone isn't there any more"));
+        let codex = Session {
+            provider: Provider::Codex,
+            ..s.clone()
+        };
+        assert_eq!(refused(&codex), "Only claude sessions can be forked");
+        let odd = Session {
+            id: "--help".into(),
+            ..s
+        };
+        assert_eq!(refused(&odd), "Only claude sessions can be forked");
     }
 
     #[test]

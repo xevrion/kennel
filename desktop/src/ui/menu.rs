@@ -1382,6 +1382,7 @@ mod tests {
             pinned: false,
             screen: None,
             brake: None,
+            forked_from: None,
         };
         kennel.insert(shell, None);
         let id = kennel.tabs[0].id;

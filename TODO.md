@@ -566,8 +566,10 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       report or another terminal without hunting for its file.
 - [x] **Fork a session into a new tab** (M): Try a second approach from the
       same point without losing the first. Claude only. Left: a try with a
-      real claude on the owner's screen (the fork resumes under kennel's id
-      after a restart, and its title catches up). Codex sessions are not
+      real claude on the owner's screen: that claude takes `--session-id`
+      with `--fork-session`, that a fork quit before its first message
+      forks again after a restart, that one with a message resumes under
+      kennel's id, and that its title catches up. Codex sessions are not
       forked yet.
 - [ ] **Exact resume for more agents** (L): opencode, gemini and others wake
       into their own session, not just the latest one in the folder.

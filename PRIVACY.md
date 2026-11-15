@@ -24,8 +24,9 @@ Everything kennel stores is in one folder on your machine:
 `KENNEL_STATE_DIR` moves it anywhere else. In it:
 
 - `tabs.json`: each tab's name, folder and place in the sidebar, program, session id, note,
-  its brake if you set one, and the name of the file that holds its last screen; and your
-  folders, with the folder each one sits in.
+  its brake if you set one, the name of the file that holds its last screen, and for a
+  forked tab whose fork claude hasn't written yet, the id of the session it was forked from;
+  and your folders, with the folder each one sits in.
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
   was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.
@@ -75,7 +76,8 @@ belong to Claude and Codex.
   The picker's preview reads the highlighted session's first prompt and last few messages
   (the start of its transcript and its last 2 MB) and keeps them in memory only until the
   picker closes. Copying a session's id or transcript path puts only that on your
-  clipboard, and forking one starts claude on it; kennel writes nothing of either.
+  clipboard, and forking one starts claude on it; kennel writes nothing of either, other
+  than the original's id in `tabs.json` until the fork has a transcript.
 - **The files in your project, and the edits in your transcripts**, for
   `kennel-desktop why` and "Who wrote this?": they read the file you ask about, the edits
   and file reads your sessions made in that project (and the prompts you typed in them), and
