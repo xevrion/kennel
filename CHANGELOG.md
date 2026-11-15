@@ -170,8 +170,12 @@ The first release. Everything below is new.
   the terminal.
 - `kennel-desktop why --was FILE:LINE` shows what sessions took out at those lines that the
   file no longer has: the lines, where they were, the agent, when, what you had asked it and
-  how sure kennel is (`exact`, `likely` or `unknown`, as for `why`). "Who wrote this?" lists
-  the same under "Removed here", and a click opens the session that took them out.
+  how sure kennel is (`exact`, `likely` or `unknown`, as for `why`). Lines with others put in
+  their place show as changed, at the lines put in, which are followed one by one through
+  later edits. In an edit you changed before accepting it, what you took out isn't the
+  agent's, and what it took out is at most `likely`. "Who wrote this?" lists the same under
+  "Removed or changed here", worked out in the same replay as who wrote each line, and a
+  click opens the session that took them out.
 - `kennel-desktop log [FOLDER]` lists what your Claude and Codex sessions did in a project,
   newest first like `git log`: each thing you asked, the files its answer changed and every
   command it ran, whole, the agents it started included. `--since 2d` and `--file F` narrow
@@ -203,6 +207,8 @@ The first release. Everything below is new.
   is left unread rather than half read: `why`, "Who wrote this?" and `lsp` say `unknown`
   for every line it wrote and why ("claude 3.0.1 transcripts aren't fully read yet"), and the
   brake gets no share for its tab instead of one too low, while the reserve still holds it.
+  An edit counts once, its call and its outcome together, and claude's own messages for an
+  API error, which count no tokens, don't count toward leaving a session unread.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.

@@ -104,7 +104,7 @@ belong to Claude and Codex.
   `kennel-desktop why` and "Who wrote this?": they read the file you ask about, the edits
   and file reads your sessions made in that project (and the prompts you typed in them), and
   your git worktree list, and match them up to say which session wrote each line, and
-  (`why --was`, "Removed here") which lines a session took out, printed or shown as the
+  (`why --was`, "Removed or changed here") which lines a session took out, printed or shown as the
   transcript recorded them, with anything that looks like a key masked.
   "Who wrote this?" also lists the names of the open tab's project files (leaving out what
   git ignores) to find one by, and keeps what the transcripts said in memory until kennel

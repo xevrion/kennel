@@ -80,7 +80,7 @@ did. Three things stand on that, with no hooks and nothing installed into your a
   Mac, not yet in an editor.
   `why --was src/app.rs:42` shows what agents took out there instead, the lines a deleted
   guard clause held included, with the session and prompt behind each, and "Who wrote this?"
-  lists them under "Removed here".
+  lists them under "Removed or changed here".
   `kennel-desktop log` lists what every session did in a project, newest first, like
   `git log`.
 - **Brake the tab eating your limit** (the tab menu). Every claude and codex tab shows its share

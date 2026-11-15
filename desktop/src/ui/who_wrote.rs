@@ -470,13 +470,9 @@ fn look_up(
     // read, and the lines shown have to be the ones the answer is for.
     let text = fs::read(file).map_err(|err| format!("Couldn't read {}: {err}", file.display()))?;
     let text = String::from_utf8_lossy(&text);
-    // What the transcripts hold of this file is read again once, for both
-    // who wrote its lines and what was taken out of it.
-    let focus = index.focus(file);
-    let origins = match &focus {
-        Some(focus) => index.origins_by(focus, &text),
-        None => index.origins_in(file, &text),
-    };
+    // Who wrote its lines and what was taken out of it come from one replay
+    // of its edits.
+    let (origins, gone) = index.both_in(file, &text);
     let lines: Vec<String> = text.lines().map(|l| l.replace('\t', "    ")).collect();
     let groups = index
         .spans(&origins, None)
@@ -517,7 +513,6 @@ fn look_up(
         .collect();
     unread.sort();
     unread.dedup();
-    let gone = focus.map_or_else(Vec::new, |focus| index.gone_by(&focus, &text));
     let removed = gone
         .into_iter()
         .map(|gone| Removed {
@@ -1516,7 +1511,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    // "Removed here": what sessions took out at the line asked about (or
+    // "Removed or changed here": what sessions took out at the line asked about (or
     // anywhere in the file, without one) that the file no longer has,
     // newest first. None when there is nothing.
     fn who_removed(
@@ -1535,8 +1530,8 @@ impl Workspace {
         }
         let now = SystemTime::now();
         let label = match look.line {
-            Some(_) => "Removed here",
-            None => "Removed from this file",
+            Some(_) => "Removed or changed here",
+            None => "Removed or changed in this file",
         };
         let rows = shown.into_iter().enumerate().map(|(i, removed)| {
             let gone = &removed.gone;
@@ -1546,9 +1541,11 @@ impl Workspace {
             };
             let first = gone.lines.iter().find(|l| !l.trim().is_empty());
             let first = first.map(|l| fit(&mask_secrets(l.trim()), REMOVED_CHARS));
-            let place = match gone.put_in {
-                0 => format!("above line {}", gone.line),
-                _ => format!("at line {}", gone.line),
+            // Lines with others put in their place were changed, not only
+            // taken out.
+            let (verb, place) = match gone.put.first() {
+                None => ("removed", format!("above line {}", gone.line)),
+                Some(first) => ("changed", format!("at line {first}")),
             };
             let row = div()
                 .id(("who-removed", i))
@@ -1564,13 +1561,13 @@ impl Workspace {
                         div()
                             .typ(Type::Body)
                             .text_color(t.text_primary)
-                            .child(format!("{count} {place}")),
+                            .child(format!("{count} {verb} {place}")),
                     )
                     .child(
                         div()
                             .typ(Type::Small)
                             .text_color(t.text_muted)
-                            .child("kennel isn't sure which session took them out"),
+                            .child(format!("kennel isn't sure which session {verb} them")),
                     )
                     .children(
                         first.map(|l| div().typ(Type::Mono).text_color(t.text_muted).child(l)),
@@ -1600,7 +1597,7 @@ impl Workspace {
                                 .truncate()
                                 .typ(Type::Body)
                                 .text_color(t.text_primary)
-                                .child(format!("{agent} removed {count} {place}")),
+                                .child(format!("{agent} {verb} {count} {place}")),
                         ),
                 )
                 .child(

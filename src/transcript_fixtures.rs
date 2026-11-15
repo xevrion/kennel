@@ -579,6 +579,31 @@ fn codex_usage_skips_repeats_and_counts_it_cannot_read() {
     assert_eq!(limits["primary"]["used_percent"], 25.0);
 }
 
+#[test]
+fn claudes_own_error_messages_count_neither_way_toward_the_share() {
+    let message = |id: &str, model: &str, input: u64, output: u64, second: u32| {
+        format!(
+            r#"{{"cwd":"/p","sessionId":"c1a0-0011","version":"3.0.0","type":"assistant","message":{{"id":"{id}","model":"{model}","role":"assistant","content":[{{"type":"text","text":"API Error: overloaded"}}],"usage":{{"input_tokens":{input},"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":{output}}}}},"timestamp":"2026-10-01T10:00:{second:02}.000Z"}}"#
+        )
+    };
+    let now = at("2026-10-01T12:00:00Z");
+    // A session from a newer claude with one real call and three of
+    // claude's own messages for errors, which count nothing.
+    for (model, unread) in [("<synthetic>", false), ("claude-sonnet-4-5", true)] {
+        let mut text = message("msg_1", "claude-sonnet-4-5", 100, 10, 1) + "\n";
+        for n in 2..5 {
+            text += &(message(&format!("msg_{n}"), model, 0, 0, n) + "\n");
+        }
+        let h = Home::new();
+        let path = h.claude("c1a0-0011", text.as_bytes());
+        let mut book = Book::new(Provider::Claude);
+        book.refresh(&h.home.path().join(".claude"), 0, now);
+        // The same counts of nothing from a real model are counts kennel
+        // can't read.
+        assert_eq!(book.unread_by(&path).is_some(), unread, "{model}");
+    }
+}
+
 // The fixture's bytes with the CLI version it names swapped for `version`,
 // one kennel was checked on.
 fn as_version(bytes: &[u8], from: &str, version: &str) -> Vec<u8> {
@@ -603,7 +628,9 @@ fn a_newer_claude_whose_edits_kennel_cant_read_says_unknown_not_a_guess() {
         unread.message(),
         "claude 3.0.0 transcripts aren't fully read yet"
     );
-    assert_eq!((unread.tally.known, unread.tally.unknown), (3, 2));
+    // Each edit counts once, its call and its outcome together: the write
+    // is read, and the two others are not.
+    assert_eq!((unread.tally.known, unread.tally.unknown), (1, 2));
     assert_eq!(
         authors(&index, &h.root.join("config.py")),
         rows(&[("-", U), ("raise the limit", U)])
@@ -732,7 +759,8 @@ fn the_versions_kennel_says_it_checked_are_the_ones_in_the_fixtures() {
 }
 
 // What edits took out of `file`, newest first: the prompt, the lines, the
-// line they were above now, how many were put in their place, and how sure.
+// line they were above now, how many put in their place are still there,
+// and how sure.
 fn gone_rows(index: &Index, file: &Path) -> Vec<(String, Vec<String>, usize, usize, Confidence)> {
     index
         .gone(file)
@@ -740,7 +768,13 @@ fn gone_rows(index: &Index, file: &Path) -> Vec<(String, Vec<String>, usize, usi
         .into_iter()
         .map(|g| {
             let prompt = index.prompt(&index.edits()[g.edit]).unwrap_or("?");
-            (prompt.to_string(), g.lines, g.line, g.put_in, g.confidence)
+            (
+                prompt.to_string(),
+                g.lines,
+                g.line,
+                g.put.len(),
+                g.confidence,
+            )
         })
         .collect()
 }

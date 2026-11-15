@@ -864,7 +864,11 @@ impl Index {
     // The origins of `text`, a copy of the file `focus` is for.
     pub fn origins_by(&self, focus: &Focus, text: &str) -> Vec<Origin> {
         let current = lines_of(text.lines(), None);
-        let mut found = origins(&focus.edits, &focus.views, &focus.top, &current);
+        let found = origins(&focus.edits, &focus.views, &focus.top, &current, None);
+        self.global_origins(focus, found)
+    }
+
+    fn global_origins(&self, focus: &Focus, mut found: Vec<Origin>) -> Vec<Origin> {
         for o in &mut found {
             o.edit = o.edit.map(|i| focus.global[i]);
             if o.edit.and_then(|i| self.unread_of(i)).is_some() {
@@ -883,23 +887,37 @@ impl Index {
 
     // The same for `text`, a copy of `file` read once (see origins_in).
     pub fn gone_in(&self, file: &Path, text: &str) -> Vec<Gone> {
+        self.both_in(file, text).1
+    }
+
+    // The origins of `text`, a copy of `file`, and what edits took out of
+    // it, from one replay of its edits.
+    pub fn both_in(&self, file: &Path, text: &str) -> (Vec<Origin>, Vec<Gone>) {
         match self.focus(file) {
-            Some(focus) => self.gone_by(&focus, text),
-            None => Vec::new(),
+            Some(focus) => self.both_by(&focus, text),
+            None => (vec![Origin::NONE; text.lines().count()], Vec::new()),
         }
     }
 
     // The same, from what `focus` read of the transcripts.
-    pub fn gone_by(&self, focus: &Focus, text: &str) -> Vec<Gone> {
+    pub fn both_by(&self, focus: &Focus, text: &str) -> (Vec<Origin>, Vec<Gone>) {
         let current = lines_of(text.lines(), None);
-        let mut found = gones(&focus.edits, &focus.views, &focus.top, &current);
-        for g in &mut found {
+        let mut track = Tracker::default();
+        let found = origins(
+            &focus.edits,
+            &focus.views,
+            &focus.top,
+            &current,
+            Some(&mut track),
+        );
+        let mut gone = gones(&focus.edits, track, &current);
+        for g in &mut gone {
             g.edit = focus.global[g.edit];
             if self.unread_of(g.edit).is_some() {
                 g.confidence = Confidence::Unknown;
             }
         }
-        found
+        (self.global_origins(focus, found), gone)
     }
 
     // Why kennel can't fully read the transcripts of the session that made
@@ -1203,6 +1221,7 @@ impl Reader {
                 pending: HashMap::new(),
                 worked: Vec::new(),
                 ended: HashSet::new(),
+                counted: HashSet::new(),
                 latest: None,
             }))),
             Provider::Shell => None,
@@ -1625,14 +1644,14 @@ fn claude_results(
         let odd = mine
             .as_ref()
             .is_some_and(|o| o.structured_patch.is_some() && o.patch().is_none());
-        match claude_edit(id, call, at, mine, spot) {
-            Some(edit) => {
-                read.edits.push(edit);
-                read.tally.known += usize::from(!odd);
-                read.tally.unknown += usize::from(odd);
-            }
-            None => read.tally.unknown += 1,
+        // The call counted as one read (claude_calls); an outcome kennel
+        // can't read makes it one it couldn't, so each edit counts once.
+        let edit = claude_edit(id, call, at, mine, spot);
+        if odd || edit.is_none() {
+            read.tally.known = read.tally.known.saturating_sub(1);
+            read.tally.unknown += 1;
         }
+        read.edits.extend(edit);
     }
 }
 
@@ -2068,6 +2087,9 @@ struct CodexReader {
     // event, which says exactly what changed, covers the same call.
     worked: Vec<(String, Vec<Edit>)>,
     ended: HashSet<String>,
+    // The calls counted as read in the tally, so a patch's call and its
+    // outcome count once between them.
+    counted: HashSet<String>,
     // The time of the latest record, for one written without its own.
     latest: Option<i64>,
 }
@@ -2087,11 +2109,25 @@ impl CodexReader {
         let applied = ends
             .then(|| codex_applied(line, &self.cwd, scope, at))
             .flatten();
+        // A patch counts once, whether kennel read its call, its outcome or
+        // both; an outcome it can't read makes the call it ends one kennel
+        // couldn't read either.
         if ends {
             let tally = &mut self.read.tally;
-            match applied {
-                Some(_) => tally.known += 1,
-                None if patch_end(line) => tally.unknown += 1,
+            match &applied {
+                Some((call, _)) => {
+                    if self.counted.insert(call.clone()) {
+                        tally.known += 1;
+                    }
+                }
+                None if patch_end(line) => {
+                    if let Some(call) = loose_call_id(line)
+                        && self.counted.remove(&call)
+                    {
+                        tally.known = tally.known.saturating_sub(1);
+                    }
+                    tally.unknown += 1;
+                }
                 None => {}
             }
         }
@@ -2103,7 +2139,9 @@ impl CodexReader {
         } else if find.begin.find(line).is_some()
             && let Some((call, edits)) = codex_call(line, &self.cwd, scope, at)
         {
-            self.read.tally.known += 1;
+            if self.counted.insert(call.clone()) {
+                self.read.tally.known += 1;
+            }
             self.pending.insert(call, edits);
         } else if find.output.find(line).is_some() && !self.pending.is_empty() {
             if let Ok(r) = serde_json::from_slice::<CodexLine>(line)
@@ -2285,6 +2323,13 @@ fn patch_end(line: &[u8]) -> bool {
         Ok(r) => r.kind == "event_msg" && r.payload.kind.as_deref() == Some("patch_apply_end"),
         Err(_) => true,
     }
+}
+
+// The call a record in a shape kennel doesn't know names, if it still
+// reads as JSON with the call where Codex has always put it.
+fn loose_call_id(line: &[u8]) -> Option<String> {
+    let v: Value = serde_json::from_slice(line).ok()?;
+    Some(v.pointer("/payload/call_id")?.as_str()?.to_string())
 }
 
 // A patch sent as a tool call: apply_patch itself, or a shell command that
@@ -2690,7 +2735,15 @@ fn fragment(old: &str, new: &str) -> Hunk {
 
 // --- Where each line came from ---
 
-fn origins(edits: &[Edit], views: &[View], top: &Path, current: &[Line]) -> Vec<Origin> {
+// With `track`, this checkout's own replay also follows what each edit
+// took out (see `gones`), so one replay answers both.
+fn origins(
+    edits: &[Edit],
+    views: &[View],
+    top: &Path,
+    current: &[Line],
+    mut track: Option<&mut Tracker>,
+) -> Vec<Origin> {
     let mut result = vec![Origin::NONE; current.len()];
     // Each checkout's edits replay on their own: worktrees hold different
     // copies of the file until they are merged. This checkout's first.
@@ -2729,7 +2782,15 @@ fn origins(edits: &[Edit], views: &[View], top: &Path, current: &[Line]) -> Vec<
     let mut known: Vec<(i64, Vec<Line>)> = Vec::new();
     for (t, steps) in groups {
         let own = t == top;
-        let replayed = replay(edits, &steps, &known, None);
+        let tracked = track.as_deref_mut().filter(|_| own);
+        let tracking = tracked.is_some();
+        let replayed = replay(edits, &steps, &known, tracked);
+        if tracking && let Some(track) = track.as_deref_mut() {
+            match &replayed.state {
+                Some(state) => track.moved(state, current),
+                None => track.taken.clear(),
+            }
+        }
         known.extend(replayed.copies);
         known.sort_by_key(|(at, _)| *at);
         thin(&mut known);
@@ -3283,29 +3344,31 @@ fn diff(old: &[Line], new: &[Line]) -> Vec<DiffOp> {
 pub struct Gone {
     pub edit: usize,
     pub lines: Vec<String>,
-    // How many lines the edit put in their place.
-    pub put_in: usize,
+    // The lines of the file now, from 1, that the edit put in their place
+    // and that are still there as it wrote them, in order. Lines put in
+    // between them later aren't among them.
+    pub put: Vec<usize>,
     // The line of the file now, from 1, that they were just above: the
     // first of those put in their place, if any. One past the last line
     // when they were at the end.
     pub line: usize,
     // Exact: a patch with line numbers on Claude's own copy of the file,
-    // with the lines on both sides of the place unchanged since. Likely:
-    // its place was found by text (a Codex patch, an edit matched by its
-    // old text, a file written whole), or the lines around it changed
-    // since. Unknown: the session's transcripts aren't fully read.
+    // with the lines on both sides of the place, and those put in it,
+    // unchanged since. Likely: its place was found by text (a Codex patch,
+    // an edit matched by its old text, a file written whole), the edit was
+    // one you changed before it was applied, or the lines around it
+    // changed since. Unknown: the session's transcripts aren't fully read.
     pub confidence: Confidence,
 }
 
 impl Gone {
     // Whether it was at lines `from` to `to` (from 1): among the lines put
-    // in its place, or right above or below the place, when none were.
+    // in its place, or right above or below the place, when none are left.
     pub fn near(&self, from: usize, to: usize) -> bool {
-        let (first, last) = match self.put_in {
-            0 => (self.line.saturating_sub(1), self.line),
-            n => (self.line, self.line + n - 1),
-        };
-        first <= to && from <= last
+        if self.put.is_empty() {
+            return self.line.saturating_sub(1) <= to && from <= self.line;
+        }
+        self.put.iter().any(|&n| from <= n && n <= to)
     }
 }
 
@@ -3319,7 +3382,9 @@ struct Tracker {
 struct Taken {
     edit: usize,
     lines: Vec<String>,
-    put_in: usize,
+    // The copy's lines, from 0, that the edit put in their place, while
+    // they are as it wrote them (see `Gone::put`).
+    put: Vec<usize>,
     // Before the copy's line `at`, from 0.
     at: usize,
     confidence: Confidence,
@@ -3359,13 +3424,23 @@ impl Tracker {
         }
     }
 
-    // Each place, where it is after `ops`, no longer sure once a line on
-    // either side of it changed.
+    // Each place, and the lines put in it, where they are after `ops`. A
+    // place is no longer sure once a line on either side of it changed, or
+    // one of those put in it did, or others went in between them.
     fn shift(&mut self, ops: &[DiffOp]) {
         for t in &mut self.taken {
             let (at, kept) = follow(ops, t.at);
             t.at = at;
-            if !kept && t.confidence == Confidence::Exact {
+            let had = t.put.len();
+            t.put.retain_mut(|n| match kept_at(ops, *n) {
+                Some(now) => {
+                    *n = now;
+                    true
+                }
+                None => false,
+            });
+            let together = t.put.windows(2).all(|w| w[1] == w[0] + 1);
+            if (!kept || t.put.len() < had || !together) && t.confidence == Confidence::Exact {
                 t.confidence = Confidence::Likely;
             }
         }
@@ -3374,7 +3449,9 @@ impl Tracker {
     // Edit `i` made `new` of `old`: what it took out is followed from here.
     // Lines its session put in for the same prompt are left out (an agent
     // reworking what it just wrote takes nothing away), and so are blank
-    // ones. What it wrote for an earlier prompt counts.
+    // ones. What it wrote for an earlier prompt counts. In an edit you
+    // changed before it was applied, a line the text Claude sent still has
+    // was taken out by you, not by it.
     fn edited(&mut self, edits: &[Edit], i: usize, old: &[Line], new: &[Line]) {
         let ops = diff(old, new);
         self.shift(&ops);
@@ -3385,6 +3462,7 @@ impl Tracker {
         let sure = e.change == Change::Patch
             && !e.fragment
             && e.before.is_some()
+            && e.amended.is_none()
             && e.hunks.iter().all(|h| h.at.is_some() && h.seek.is_none());
         let confidence = if sure {
             Confidence::Exact
@@ -3396,7 +3474,9 @@ impl Tracker {
             if !matches!(tag, DiffTag::Delete | DiffTag::Replace) {
                 continue;
             }
-            let lines = &old[from];
+            let lines: Vec<&Line> = (old[from].iter())
+                .filter(|l| e.amended.is_none() || !proposed(e, &l.text))
+                .collect();
             let ask = |b: usize| (edits[b].session, edits[b].prompt);
             let own = lines.iter().all(|l| l.by.is_some_and(|b| ask(b) == ask(i)));
             if own || lines.iter().all(|l| trivial(&l.text)) {
@@ -3405,7 +3485,7 @@ impl Tracker {
             self.taken.push(Taken {
                 edit: i,
                 lines: lines.iter().map(|l| l.text.to_string()).collect(),
-                put_in: to.len(),
+                put: to.clone().collect(),
                 at: to.start,
                 confidence,
             });
@@ -3442,27 +3522,20 @@ fn follow(ops: &[DiffOp], at: usize) -> (usize, bool) {
     (end, above_kept)
 }
 
+// Where line `n` of the old copy is in the new one, by the diff `ops`
+// between them, when it was kept as it was.
+fn kept_at(ops: &[DiffOp], n: usize) -> Option<usize> {
+    ops.iter().find_map(|op| {
+        let (tag, old, new) = op.as_tag_tuple();
+        (tag == DiffTag::Equal && old.contains(&n)).then(|| new.start + n - old.start)
+    })
+}
+
 // What edits to the file took out that is not in it now, newest first,
-// from replaying this checkout's edits (worktrees' edits merged in are
-// not followed). `edit` in each is an index into `edits`.
-fn gones(edits: &[Edit], views: &[View], top: &Path, current: &[Line]) -> Vec<Gone> {
-    let mut steps: Vec<(i64, Step)> = (0..edits.len())
-        .filter(|&i| edits[i].top == top)
-        .map(|i| (edits[i].at, Step::Edit(i)))
-        .chain(
-            views
-                .iter()
-                .filter(|v| v.top == top)
-                .map(|v| (v.at, Step::View(v))),
-        )
-        .collect();
-    steps.sort_by_key(|(at, _)| *at);
-    let mut track = Tracker::default();
-    let replayed = replay(edits, &steps, &[], Some(&mut track));
-    let Some(state) = replayed.state else {
-        return Vec::new();
-    };
-    track.moved(&state, current);
+// from what `track` followed through this checkout's own replay in
+// `origins` (worktrees' edits merged in are not followed). `edit` in each
+// is an index into `edits`.
+fn gones(edits: &[Edit], track: Tracker, current: &[Line]) -> Vec<Gone> {
     // Lines put back, or moved elsewhere in the file, aren't gone.
     let kept: Vec<u64> = (current.iter())
         .filter(|l| !trivial(&l.text))
@@ -3481,12 +3554,16 @@ fn gones(edits: &[Edit], views: &[View], top: &Path, current: &[Line]) -> Vec<Go
         .map(|t| Gone {
             edit: t.edit,
             lines: t.lines,
-            put_in: t.put_in,
+            put: t.put.iter().map(|n| n + 1).collect(),
             line: t.at.min(current.len()) + 1,
             confidence: t.confidence,
         })
         .collect();
     out.sort_by_key(|g| std::cmp::Reverse((edits[g.edit].at, g.edit)));
+    // The same lines taken out at the same place again, after they were
+    // put back, are missing now because of the newest edit that took them.
+    let mut seen: HashSet<(Vec<u64>, usize)> = HashSet::new();
+    out.retain(|g| seen.insert((keys(&g.lines), g.line)));
     out
 }
 
@@ -5782,6 +5859,359 @@ mod tests {
         let index = f.build(&file, &cache);
         assert_eq!(cache.misses(), 2);
         assert_eq!(authors(&index, &file), [row("write it", E)]);
+    }
+
+    // What edits took out of `file`, newest first: the prompt, the lines,
+    // the lines put in their place now, and how sure.
+    fn gone_of(index: &Index, file: &Path) -> Vec<(String, Vec<String>, Vec<usize>, Confidence)> {
+        (index.gone(file).unwrap().into_iter())
+            .map(|g| {
+                let who = index.prompt(&index.edits()[g.edit]).unwrap_or("?");
+                (who.to_string(), g.lines, g.put, g.confidence)
+            })
+            .collect()
+    }
+
+    fn strings(lines: &[&str]) -> Vec<String> {
+        lines.iter().map(|l| l.to_string()).collect()
+    }
+
+    // Claude writes `v1` whole for "write it", then makes it `v2` with an
+    // Edit from `old` to `new` for `ask`, whose outcome is `patch`.
+    fn written_then_edited(
+        f: &mut Fixture,
+        file: &Path,
+        v1: &str,
+        ask: &str,
+        (old, new): (&str, &str),
+        patch: Value,
+    ) -> Vec<Value> {
+        let app = file.parent().unwrap().to_path_buf();
+        let edit = json!({"file_path": file, "old_string": old, "new_string": new});
+        vec![
+            prompt(f, &app, "write it"),
+            call(
+                f,
+                &app,
+                "w1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(f, "w1", created(file, v1), false),
+            prompt(f, &app, ask),
+            call(f, &app, "e1", "Edit", edit),
+            result(f, "e1", patch, false),
+        ]
+    }
+
+    #[test]
+    fn a_line_you_took_out_of_an_edit_before_it_was_applied_is_not_the_agents() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("config.toml");
+        let v1 = "name = 1\ntimeout = 30\nretries = 5\nport = 1\n";
+        // Claude only changed the timeout; you also took out the retries.
+        let v2 = "name = 1\ntimeout = 60\nport = 1\n";
+        let mut patch = outcome(&file, v1, v2);
+        patch["userModified"] = json!(true);
+        let change = ("timeout = 30\nretries = 5", "timeout = 60\nretries = 5");
+        let lines = written_then_edited(&mut f, &file, v1, "bump it", change, patch);
+        append(&f.claude(&app, "cdcd-0201"), &lines);
+        fs::write(&file, v2).unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(
+            gone_of(&index, &file),
+            [(
+                "bump it".to_string(),
+                strings(&["timeout = 30"]),
+                vec![2],
+                L
+            )]
+        );
+    }
+
+    #[test]
+    fn the_lines_put_in_a_place_are_followed_one_by_one() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("a.py");
+        let v1 = "head()\nold_one()\ntail()\n";
+        let v2 = "head()\nnew_a()\nnew_b()\ntail()\n";
+        let v3 = "head()\nnew_a()\nx1()\nx2()\nx3()\nnew_b()\ntail()\n";
+        let change = ("old_one()", "new_a()\nnew_b()");
+        let mut lines = written_then_edited(
+            &mut f,
+            &file,
+            v1,
+            "split it",
+            change,
+            outcome(&file, v1, v2),
+        );
+        let between = json!({"file_path": file, "old_string": "new_a()", "new_string": "new_a()\nx1()\nx2()\nx3()"});
+        lines.extend([
+            prompt(&mut f, &app, "add the steps"),
+            call(&mut f, &app, "e2", "Edit", between),
+            result(&mut f, "e2", outcome(&file, v2, v3), false),
+        ]);
+        append(&f.claude(&app, "cdcd-0202"), &lines);
+        fs::write(&file, v3).unwrap();
+        let index = f.build(&file, &Cache::default());
+        // Lines went in between those put in its place, so the place is
+        // only likely; the ones written later aren't among them.
+        assert_eq!(
+            gone_of(&index, &file),
+            [(
+                "split it".to_string(),
+                strings(&["old_one()"]),
+                vec![2, 6],
+                L
+            )]
+        );
+        let gone = &index.gone(&file).unwrap()[0];
+        assert!(gone.near(6, 6) && gone.near(2, 2));
+        assert!(!gone.near(3, 5) && !gone.near(7, 7));
+    }
+
+    #[test]
+    fn lines_taken_out_again_after_they_were_put_back_show_once() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("b.py");
+        let v1 = "a()\ncheck_auth()\nb()\n";
+        let v2 = "a()\nb()\n";
+        let change = ("a()\ncheck_auth()", "a()");
+        let mut lines = written_then_edited(
+            &mut f,
+            &file,
+            v1,
+            "drop auth",
+            change,
+            outcome(&file, v1, v2),
+        );
+        // You put it back; the next edit's copy of the file has it.
+        let again =
+            json!({"file_path": file, "old_string": "a()\ncheck_auth()", "new_string": "a()"});
+        lines.extend([
+            prompt(&mut f, &app, "clean up"),
+            call(&mut f, &app, "e2", "Edit", again),
+            result(&mut f, "e2", outcome(&file, v1, v2), false),
+        ]);
+        append(&f.claude(&app, "cdcd-0203"), &lines);
+        fs::write(&file, v2).unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(
+            gone_of(&index, &file),
+            [(
+                "clean up".to_string(),
+                strings(&["check_auth()"]),
+                vec![],
+                E
+            )]
+        );
+    }
+
+    #[test]
+    fn what_git_takes_out_is_not_a_sessions_but_a_scripts_is() {
+        for (command, gone) in [("git merge feature", false), ("python3 trim.py", true)] {
+            let mut f = Fixture::new();
+            let app = f.dir("app");
+            let file = app.join("list.txt");
+            let v1 = "alpha\nbeta\ngamma\n";
+            let diff = json!({"stdout": "", "bashEditDiff": {"files": [{
+                "filePath": file,
+                "hunks": [{"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 2,
+                    "lines": [" alpha", "-beta", " gamma"]}],
+            }], "moreFiles": 0}});
+            let lines = [
+                prompt(&mut f, &app, "write it"),
+                call(
+                    &mut f,
+                    &app,
+                    "w1",
+                    "Write",
+                    json!({"file_path": file, "content": v1}),
+                ),
+                result(&mut f, "w1", created(&file, v1), false),
+                prompt(&mut f, &app, "run it"),
+                call(&mut f, &app, "b1", "Bash", json!({"command": command})),
+                result(&mut f, "b1", diff, false),
+            ];
+            append(&f.claude(&app, "cdcd-0204"), &lines);
+            fs::write(&file, "alpha\ngamma\n").unwrap();
+            let index = f.build(&file, &Cache::default());
+            let rows = gone_of(&index, &file);
+            assert_eq!(rows.len(), usize::from(gone), "{command}");
+            if gone {
+                assert_eq!(rows[0].0, "run it");
+                assert_eq!(rows[0].1, strings(&["beta"]));
+            }
+        }
+    }
+
+    #[test]
+    fn reworking_what_the_same_prompt_wrote_or_a_blank_line_takes_nothing_out() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("c.py");
+        let v1 = "keep()\ntmp()\n\nold()\n";
+        let v2 = "keep()\n\nold()\n";
+        let v3 = "keep()\nold()\n";
+        let v4 = "keep()\n";
+        let edit =
+            |old: &str, new: &str| json!({"file_path": file, "old_string": old, "new_string": new});
+        let lines = [
+            prompt(&mut f, &app, "write it"),
+            call(
+                &mut f,
+                &app,
+                "w1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "w1", created(&file, v1), false),
+            // The same prompt takes out a line it wrote.
+            call(&mut f, &app, "e1", "Edit", edit("keep()\ntmp()", "keep()")),
+            result(&mut f, "e1", outcome(&file, v1, v2), false),
+            prompt(&mut f, &app, "tidy"),
+            call(
+                &mut f,
+                &app,
+                "e2",
+                "Edit",
+                edit("keep()\n\nold()", "keep()\nold()"),
+            ),
+            result(&mut f, "e2", outcome(&file, v2, v3), false),
+            prompt(&mut f, &app, "drop old"),
+            call(&mut f, &app, "e3", "Edit", edit("keep()\nold()", "keep()")),
+            result(&mut f, "e3", outcome(&file, v3, v4), false),
+        ];
+        append(&f.claude(&app, "cdcd-0205"), &lines);
+        fs::write(&file, v4).unwrap();
+        let index = f.build(&file, &Cache::default());
+        // What an earlier prompt wrote counts.
+        assert_eq!(
+            gone_of(&index, &file),
+            [("drop old".to_string(), strings(&["old()"]), vec![], E)]
+        );
+    }
+
+    #[test]
+    fn lines_a_file_written_whole_took_out_are_found() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("d.py");
+        let v1 = "one()\ntwo()\nthree()\n";
+        let v2 = "one()\nthree()\n";
+        let rewrote = json!({"type": "update", "filePath": file, "content": v2, "structuredPatch": [], "originalFile": v1});
+        let lines = [
+            prompt(&mut f, &app, "write it"),
+            call(
+                &mut f,
+                &app,
+                "w1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "w1", created(&file, v1), false),
+            prompt(&mut f, &app, "rewrite it"),
+            call(
+                &mut f,
+                &app,
+                "w2",
+                "Write",
+                json!({"file_path": file, "content": v2}),
+            ),
+            result(&mut f, "w2", rewrote, false),
+        ];
+        append(&f.claude(&app, "cdcd-0206"), &lines);
+        fs::write(&file, v2).unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(
+            gone_of(&index, &file),
+            [("rewrite it".to_string(), strings(&["two()"]), vec![], L)]
+        );
+    }
+
+    #[test]
+    fn outcomes_in_a_shape_kennel_doesnt_know_count_toward_leaving_a_session_unread() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("e.py");
+        let edit = |old: &str| json!({"file_path": file, "old_string": old, "new_string": "x"});
+        let lines = [
+            prompt(&mut f, &app, "change it"),
+            call(&mut f, &app, "e1", "Edit", edit("a")),
+            // A result whose message holds no content kennel can read, and
+            // one that isn't the shape of a result at all.
+            json!({"type": "user", "timestamp": f.tick(), "message": {"role": "user"},
+                "result": {"type": "tool_result", "tool_use_id": "e1"}}),
+            call(&mut f, &app, "e2", "Edit", edit("b")),
+            json!({"type": "user", "timestamp": f.tick(), "message": 5,
+                "result": {"type": "tool_result", "tool_use_id": "e2"}}),
+        ];
+        append(&f.claude(&app, "cdcd-0207"), &lines);
+        fs::write(&file, "x\n").unwrap();
+        let index = f.build(&file, &Cache::default());
+        let unread = index.sessions()[0].unread.as_ref().unwrap();
+        assert_eq!((unread.tally.known, unread.tally.unknown), (2, 2));
+    }
+
+    #[test]
+    fn a_session_kennel_read_no_edit_of_is_named_beside_every_file() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("f.py");
+        let odd = json!({"target": {"path": file}, "find": "a", "replace": "b"});
+        let lines = [
+            prompt(&mut f, &app, "change it"),
+            call(&mut f, &app, "e1", "Edit", odd.clone()),
+            call(&mut f, &app, "e2", "Edit", odd),
+        ];
+        append(&f.claude(&app, "cdcd-0208"), &lines);
+        fs::write(&file, "a\n").unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert!(index.edits().is_empty());
+        // kennel can't tell which files it edited, so it says so for any.
+        assert_eq!(index.unread_near(&file).len(), 1);
+        assert_eq!(index.unread_near(&app.join("other.py")).len(), 1);
+    }
+
+    #[test]
+    fn a_codex_patch_counts_once_for_its_call_and_its_outcome() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("g.txt");
+        let abs = text_of(&file);
+        let r = f.codex("019a-eeee");
+        let patch = |f: &mut Fixture, id: &str| {
+            let body = format!("*** Begin Patch\n*** Add File: {abs}\n+one\n*** End Patch");
+            codex_function(f, id, "apply_patch", json!({"input": body}))
+        };
+        // An outcome in a shape kennel doesn't know: changes as a list.
+        let odd = |f: &mut Fixture, id: &str| {
+            json!({"timestamp": f.tick(), "type": "event_msg", "payload": {
+                "type": "patch_apply_end", "call_id": id, "success": true,
+                "changes": [{"path": abs, "kind": "add"}],
+            }})
+        };
+        let lines = [
+            codex_meta(&mut f, "019a-eeee", &app),
+            codex_user(&mut f, "make it"),
+            patch(&mut f, "c1"),
+            codex_applied_event(
+                &mut f,
+                "c1",
+                json!({abs.clone(): {"type": "add", "content": "one\n"}}),
+            ),
+            patch(&mut f, "c2"),
+            odd(&mut f, "c2"),
+            odd(&mut f, "c3"),
+        ];
+        append(&r, &lines);
+        fs::write(&file, "one\n").unwrap();
+        let index = f.build(&file, &Cache::default());
+        let unread = index.sessions()[0].unread.as_ref().unwrap();
+        assert_eq!((unread.tally.known, unread.tally.unknown), (1, 2));
     }
 
     #[test]

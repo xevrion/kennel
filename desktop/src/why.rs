@@ -133,8 +133,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
     let roots = accounts(&home);
     let cache = Cache::default();
     let index = Index::build(&roots, &file, &cache);
-    let origins = match index.origins(&file) {
-        Ok(origins) => origins,
+    // Read once: the answer is for these lines, whatever an agent writes to
+    // the file meanwhile.
+    let text = match std::fs::read(&file) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(err) => {
             eprintln!(
                 "kennel-desktop why: could not read {}: {err}",
@@ -143,19 +145,18 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
             return Outcome::Done(ExitCode::FAILURE);
         }
     };
+    let count = text.lines().count();
     if let Some((from, _)) = ask.lines
-        && from > origins.len()
+        && from > count
     {
-        eprintln!(
-            "kennel-desktop why: {} has {} lines",
-            file.display(),
-            origins.len()
-        );
+        eprintln!("kennel-desktop why: {} has {count} lines", file.display());
         return Outcome::Done(ExitCode::FAILURE);
     }
     if ask.was {
-        return was(&index, &file, &home, &ask);
+        let gone = index.gone_in(&file, &text);
+        return was(&index, &file, &home, &ask, gone, count);
     }
+    let origins = index.origins_in(&file, &text);
     let spans = index.spans(&origins, ask.lines);
     if ask.json {
         println!("{}", as_json(&index, &file, ask.lines, &spans));
@@ -168,10 +169,11 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
     match wanted(&index, &spans) {
         Some(resume) => Outcome::Open(resume),
         None if spans.iter().any(|s| s.edit.is_some()) => {
-            let unread = spans
-                .iter()
-                .find_map(|s| s.edit)
-                .and_then(|i| index.unread_of(i));
+            // Any span from a session kennel can't fully read says so, not
+            // only the first.
+            let unread = (spans.iter())
+                .filter_map(|s| s.edit)
+                .find_map(|i| index.unread_of(i));
             let why = match unread {
                 Some(unread) => unread.message(),
                 None => "several sessions wrote that text".to_string(),
@@ -248,17 +250,15 @@ fn print_unread(index: &Index, file: &Path) {
 }
 
 // `--was`: what sessions took out at the lines asked about, newest first.
-fn was(index: &Index, file: &Path, home: &Path, ask: &Ask) -> Outcome {
-    let gone = match index.gone(file) {
-        Ok(gone) => gone,
-        Err(err) => {
-            eprintln!(
-                "kennel-desktop why: could not read {}: {err}",
-                file.display()
-            );
-            return Outcome::Done(ExitCode::FAILURE);
-        }
-    };
+// `gone` is what edits took out of `file`, whose text has `count` lines.
+fn was(
+    index: &Index,
+    file: &Path,
+    home: &Path,
+    ask: &Ask,
+    gone: Vec<Gone>,
+    count: usize,
+) -> Outcome {
     let gone: Vec<Gone> = gone
         .into_iter()
         .filter(|g| ask.lines.is_none_or(|(from, to)| g.near(from, to)))
@@ -266,14 +266,25 @@ fn was(index: &Index, file: &Path, home: &Path, ask: &Ask) -> Outcome {
     if ask.json {
         println!("{}", gone_json(index, file, ask.lines, &gone));
     } else {
-        print_gone(index, file, home, &gone);
+        print_gone(index, file, home, &gone, count);
     }
     if !ask.open {
         return Outcome::Done(ExitCode::SUCCESS);
     }
-    // The newest that kennel is sure enough of to name its session.
-    match gone.iter().find(|g| g.confidence != Confidence::Unknown) {
-        Some(g) => Outcome::Open(resume(index, g.edit)),
+    // The newest that kennel is sure enough of to name its session, saying
+    // so when newer ones came first.
+    match gone
+        .iter()
+        .position(|g| g.confidence != Confidence::Unknown)
+    {
+        Some(n) => {
+            if n > 0 {
+                eprintln!(
+                    "kennel isn't sure which session made the newest changes there, so it opens the newest one it is sure of"
+                );
+            }
+            Outcome::Open(resume(index, gone[n].edit))
+        }
         None if !gone.is_empty() => {
             eprintln!("kennel isn't sure which session took those lines out, so it opens none");
             Outcome::Done(ExitCode::FAILURE)
@@ -285,19 +296,33 @@ fn was(index: &Index, file: &Path, home: &Path, ask: &Ask) -> Outcome {
     }
 }
 
-// "above 12", "12-13" (the lines put in their place), "at the end".
+// "above 12", "at the end", or the lines put in their place: "12-13", or
+// "12, 16-17" when others went in between them since.
 fn gone_place(g: &Gone, lines: usize) -> String {
-    match g.put_in {
-        0 if g.line > lines => "at the end".to_string(),
-        0 => format!("above {}", g.line),
-        1 => g.line.to_string(),
-        n => format!("{}-{}", g.line, g.line + n - 1),
+    if g.put.is_empty() {
+        return match g.line > lines {
+            true => "at the end".to_string(),
+            false => format!("above {}", g.line),
+        };
     }
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for &n in &g.put {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == n => *last = n,
+            _ => runs.push((n, n)),
+        }
+    }
+    let runs: Vec<String> = (runs.iter())
+        .map(|&(a, b)| match a == b {
+            true => a.to_string(),
+            false => format!("{a}-{b}"),
+        })
+        .collect();
+    runs.join(", ")
 }
 
-fn print_gone(index: &Index, file: &Path, home: &Path, gone: &[Gone]) {
+fn print_gone(index: &Index, file: &Path, home: &Path, gone: &[Gone], lines: usize) {
     let now = SystemTime::now();
-    let lines = std::fs::read_to_string(file).map_or(0, |t| t.lines().count());
     println!("{}", paths::tilde(file, home));
     print_unread(index, file);
     if gone.is_empty() {
@@ -315,9 +340,15 @@ fn print_gone(index: &Index, file: &Path, home: &Path, gone: &[Gone]) {
             .prompt(edit)
             .map(|p| format!("  \"{}\"", text::fit(&mask_secrets(p), PROMPT)))
             .unwrap_or_default();
+        // With lines put in their place, they were changed, not only
+        // taken out.
+        let verb = match g.put.is_empty() {
+            true => "took out",
+            false => "changed",
+        };
         let taken = match g.lines.len() {
-            1 => "took out 1 line".to_string(),
-            n => format!("took out {n} lines"),
+            1 => format!("{verb} 1 line"),
+            n => format!("{verb} {n} lines"),
         };
         println!(
             "  {:>width$}  {:<6} {:>8}  {:<7} {}  {taken}{prompt}",
@@ -348,7 +379,7 @@ fn gone_json(index: &Index, file: &Path, lines: Option<Lines>, gone: &[Gone]) ->
             let session = &index.sessions()[edit.session].session;
             json!({
                 "line": g.line,
-                "put_in": g.put_in,
+                "put_in": g.put,
                 "confidence": g.confidence.label(),
                 "text": g.lines.iter().map(|l| mask_line(l)).collect::<Vec<_>>(),
                 "agent": session.provider.label(),
@@ -529,17 +560,18 @@ mod tests {
 
     #[test]
     fn where_lines_were_taken_out_reads_plainly() {
-        let gone = |line, put_in| Gone {
+        let gone = |line, put: &[usize]| Gone {
             edit: 0,
             lines: vec!["x".into()],
-            put_in,
+            put: put.to_vec(),
             line,
             confidence: Confidence::Exact,
         };
-        assert_eq!(gone_place(&gone(4, 0), 10), "above 4");
-        assert_eq!(gone_place(&gone(11, 0), 10), "at the end");
-        assert_eq!(gone_place(&gone(4, 1), 10), "4");
-        assert_eq!(gone_place(&gone(4, 3), 10), "4-6");
+        assert_eq!(gone_place(&gone(4, &[]), 10), "above 4");
+        assert_eq!(gone_place(&gone(11, &[]), 10), "at the end");
+        assert_eq!(gone_place(&gone(4, &[4]), 10), "4");
+        assert_eq!(gone_place(&gone(4, &[4, 5, 6]), 10), "4-6");
+        assert_eq!(gone_place(&gone(2, &[2, 6, 7]), 10), "2, 6-7");
     }
 
     #[test]

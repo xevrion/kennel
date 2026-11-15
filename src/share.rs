@@ -277,6 +277,9 @@ fn sum_since(spends: &[Spend], from: i64) -> f64 {
         .sum()
 }
 
+// The model named on the messages claude writes without calling one.
+const CLAUDE_OWN: &str = "<synthetic>";
+
 #[derive(Deserialize)]
 struct ClaudeLine {
     #[serde(rename = "type")]
@@ -345,6 +348,12 @@ fn claude_line(
         ledger.tally.unknown += 1;
         return;
     };
+    // What claude writes itself for an API error or no response names this
+    // model and counts nothing, as no call was made: it is neither a count
+    // kennel can read nor one it can't.
+    if message.model == CLAUDE_OWN {
+        return;
+    }
     let (Some(id), Some(usage)) = (message.id, message.usage) else {
         ledger.tally.unknown += 1;
         return;

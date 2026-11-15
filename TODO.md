@@ -309,16 +309,21 @@ checked 2026-10-20)
       `log`; a "Transcripts read: claude 1.0 to 2.1, codex 0.30 to 0.60" line
       in settings; fixtures from real claude and codex releases between and
       past those (the range is only as wide as the fixtures), moving the
-      range when they pass; and timing the extra version look on a large
-      real history.
-- [ ] **What used to be here, the rest**: `why --was` and "Removed here" in
-      Who wrote this? are built and tested on hand-written transcripts
-      (`edits::gones`). Left: "Restore these lines", putting a removed hunk
-      back through restore.rs with a BeforeRestore copy first, previewed in
-      the timeline, offered only while the lines around it still match; a
-      look at it on a real screen; following removals in a worktree's edits
-      merged into the clone; and timing it on a long real history (it
-      replays the file's edits once more per lookup).
+      range when they pass; timing the extra version look on a large
+      real history; and a format so changed that the finders match nothing,
+      which the tally can't see: it stays at 0 of 0, the session reads as one
+      that edited nothing, and its lines show as "not from a session kennel
+      can see" (a version past the range with no edit record at all, in a
+      transcript that names the file, could say unknown instead).
+- [ ] **What used to be here, the rest**: `why --was` and "Removed or
+      changed here" in Who wrote this? are built and tested on hand-written
+      transcripts (`edits::gones`). Left: "Restore these lines", putting a
+      removed hunk back through restore.rs with a BeforeRestore copy first,
+      previewed in the timeline, offered only while the lines around it
+      still match; a look at it on a real screen; following removals in a
+      worktree's edits merged into the clone; and timing it on a long real
+      history (it follows them in the same replay as who wrote each line,
+      timed so far only on generated transcripts).
 - [ ] **Files kennel couldn't read, on Linux and Windows**: a broken or unreadable
       `tabs.json`, `closed.json`, `agents.json` or `desktop.json` is never saved over,
       settings are saved off the window's thread, and a byte order mark reads fine.
