@@ -474,8 +474,6 @@ impl Workspace {
     }
 }
 
-// "3 new · 12 earlier", with the digits in mono like the picker's count
-// (ux-spec PA3); the footer is the only place the inbox says how many.
 // The inbox with nothing in it: what will be, and the key that goes to the
 // tab that needs you.
 fn empty_line() -> String {
@@ -485,6 +483,8 @@ fn empty_line() -> String {
     )
 }
 
+// "3 new · 12 earlier", with the digits in mono like the picker's count
+// (ux-spec PA3); the footer is the only place the inbox says how many.
 fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
     let count = |n: usize, word: &'static str| {
         div()

@@ -186,6 +186,7 @@ fresh.
     settings in kennel, not your sessions). The welcome says how many
     Claude and Codex sessions it found. "Getting started" at the bottom of the sidebar ticks
     off its five items as you use their keys, says "All set", then shows "Safety nets" with
-    undo, who wrote a line and the brake. The first time an agent in a project folder starts
-    working, a tip says kennel kept a copy of that folder. Does anything get in your way?
+    undo, who wrote a line and the brake; set a brake from a tab's menu to tick the last.
+    The first time an agent in the tab you're on starts working in a project folder, a tip
+    says kennel kept a copy of that folder. Does anything get in your way?
 35. Anything else that looks off, feels slow, or surprised you.

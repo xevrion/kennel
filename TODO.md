@@ -337,8 +337,10 @@ checked 2026-10-20)
       welcome counts the sessions kennel found, the list goes on to a second part
       (undo, who wrote a line, the brake), three more tips (first copy, a fifth of
       the 5-hour window, three agents running), and empty lists name their key.
-      Still to do: screenshots of each in a dark and a light theme, and a try on
-      a real screen on each system.
+- [ ] **First run on a real screen**: screenshots of the welcome, getting
+      started (both parts) and each tip in a dark and a light theme, a try on
+      each system, and the found line and the brake and sleep tips in a narrow
+      sidebar.
 - [x] **Tray icon on every OS** (Linux landed 2026-10-18; the Windows notification
       area and the macOS menu bar landed the same day, c47e88b; the menu bar is still
       to be tried in depth on a Mac): show kennel, the tabs waiting on you, new tab,

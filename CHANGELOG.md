@@ -205,12 +205,11 @@ The first release. Everything below is new.
   shown in its folder when no editor is found), and its card names the file, since the
   link's text may say something else. A link to a folder opens nothing. It is never handed
   to the system to open, which for a script or an app would run it.
-- Empty session lists and the inbox say what fills them and which key starts.
-- The welcome says how many Claude and Codex sessions kennel found on this computer, and
-  with none yet, that they show up there once you've worked in one.
-- After the basics, getting started goes on to undo, who wrote a line and the brake, three
-  more items that tick off as you use them. A list you finished in an earlier build stays
-  finished.
-- One-time tips when kennel keeps its first copy of a folder, when a tab has used a fifth of
-  your 5-hour window, and when three agents are running at once. Each shows once, like the
-  other tips, and Settings › Tabs turns them all off.
+- A first run that shows you around: a welcome that says how many Claude and Codex sessions
+  kennel found on this computer and reopens the newest with `enter`, a getting started list
+  at the bottom of the sidebar that ticks off the basic keys as you use them and then undo,
+  who wrote a line and setting a brake, and one-time tips the first time you meet something
+  (a status mark, sleeping, folders, the switcher, earlier sessions in a folder, the first
+  copy undo keeps, a tab's share of your 5-hour window, three agents running at once). Each
+  tip shows once, and Settings › Tabs turns them off. Empty session lists and the inbox say
+  what fills them and which key starts.
