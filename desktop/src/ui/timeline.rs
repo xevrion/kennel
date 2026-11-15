@@ -916,7 +916,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
         let t = theme::tokens(cx).clone();
-        let Some(Overlay::Timeline(timeline)) = &self.overlay else {
+        let Some(Overlay::Timeline(timeline)) = self.listed_overlay() else {
             return Vec::new();
         };
         let Some(moment) = timeline.moment() else {
@@ -961,7 +961,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
         let t = theme::tokens(cx).clone();
-        let Some(Overlay::Timeline(timeline)) = &self.overlay else {
+        let Some(Overlay::Timeline(timeline)) = self.listed_overlay() else {
             return Vec::new();
         };
         let plan = match &timeline.preview {

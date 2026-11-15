@@ -172,6 +172,8 @@ impl Workspace {
             self.overlay = Some(Overlay::Switcher(switcher));
             return;
         };
+        // Back in its place first, so it fades as esc would take it.
+        self.overlay = Some(Overlay::Switcher(switcher));
         self.close_overlay(window, cx);
         let index = match row {
             Row::Tab(index) => Some(index),
@@ -306,7 +308,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
         let t = theme::tokens(cx).clone();
-        let Some(Overlay::Switcher(switcher)) = &self.overlay else {
+        let Some(Overlay::Switcher(switcher)) = self.listed_overlay() else {
             return Vec::new();
         };
         let row_width = switcher_width(window) - px(2. * (LIST_PAD + INSET_X));

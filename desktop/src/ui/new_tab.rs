@@ -19,6 +19,7 @@ use super::controls::{
     keycap, keycap_disabled, popover_surface, section_label, switch, tooltip,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
+use super::fx::Presence;
 use super::marks;
 use super::style::px;
 use super::style::{
@@ -88,10 +89,15 @@ pub struct NewTab {
     pub fourth: Option<String>,
     // The "More agents" list while it is open.
     more: Option<More>,
+    // Each list as last drawn open, so it can fade out once it closes
+    // (fx.folder_list, fx.more_list).
+    listed_seen: Option<Listed>,
+    more_seen: Option<More>,
 }
 
 // The agents past the run choice's row: a filter field, which has the keys
 // while the list is open, and the highlighted row.
+#[derive(Clone)]
 struct More {
     query: Entity<InputState>,
     selected: usize,
@@ -101,6 +107,7 @@ struct More {
 
 // The folder list under the field: subfolders tab completed, or the recent
 // folders, for the text it was made for.
+#[derive(Clone)]
 struct Listed {
     text: String,
     names: Vec<String>,
@@ -178,6 +185,8 @@ impl NewTab {
             task: super::task::input(window, cx),
             fourth: None,
             more: None,
+            listed_seen: None,
+            more_seen: None,
         }
     }
 
@@ -199,9 +208,13 @@ impl NewTab {
 
     // The others that the filter leaves.
     fn matching<'a>(&self, offered: &'a [Agent], cx: &App) -> Vec<&'a Agent> {
-        let query = self
-            .more
-            .as_ref()
+        self.left_by(self.more.as_ref(), offered, cx)
+    }
+
+    // The others that the filter of `more` leaves: the open list's, or the
+    // one fading out after it closed.
+    fn left_by<'a>(&self, more: Option<&More>, offered: &'a [Agent], cx: &App) -> Vec<&'a Agent> {
+        let query = more
             .map(|more| more.query.read(cx).value().to_string())
             .unwrap_or_default();
         self.others(offered)
@@ -537,6 +550,14 @@ impl NewTab {
                 )
             })
     }
+}
+
+// The folder list or "More agents" as it comes and goes: faded while it
+// moves, and once `open` is false covered, so a click on its rows cannot
+// act on a list that has closed.
+fn fading(list: Div, open: bool, presence: Presence) -> Div {
+    list.when(presence.moving(), |el| el.opacity(presence.opacity()))
+        .when(!open, |el| el.child(div().absolute().inset_0().occlude()))
 }
 
 // The fourth tile's agent: the one picked last while it is still on offer,
@@ -1010,6 +1031,26 @@ impl Workspace {
         }
         dialog.refilter_more(cx);
         let knob = self.fx.knob("worktree", dialog.worktree, calm);
+        // Either list fades in as it opens and out as it closes, drawn as it
+        // last looked open while it goes.
+        let listing = dialog.listed(cx).is_some();
+        if listing {
+            dialog.listed_seen = dialog.listed.clone();
+        }
+        if dialog.more.is_some() {
+            dialog.more_seen = dialog.more.clone();
+        }
+        let turned = self.fx.folder_list.turn(listing, calm)
+            | self.fx.more_list.turn(dialog.more.is_some(), calm);
+        if turned {
+            window.request_animation_frame();
+        }
+        if !self.fx.folder_list.visible() {
+            dialog.listed_seen = None;
+        }
+        if !self.fx.more_list.visible() {
+            dialog.more_seen = None;
+        }
         let Some(Overlay::NewTab(dialog)) = &self.overlay else {
             return Empty.into_any_element();
         };
@@ -1018,8 +1059,10 @@ impl Workspace {
         let sessions = self.sessions.as_deref().unwrap_or_default();
         let used = |text: &str| folder_use(&expand_home(text, &home), &self.kennel, sessions);
         let list = dialog
-            .listed(cx)
-            .map(|listed| dialog.render_list(listed, used, &t, cx));
+            .listed_seen
+            .as_ref()
+            .map(|listed| dialog.render_list(listed, used, &t, cx))
+            .map(|list| fading(list, listing, self.fx.folder_list));
         let browse = icon_button("browse", IconName::FolderOpen.path(), &t)
             .mr(px(-S6))
             .tooltip(tooltip("Choose a folder", None))
@@ -1071,9 +1114,10 @@ impl Workspace {
             })
             .child(hint("up+down", "Switch", &t));
         let more = dialog
-            .more
+            .more_seen
             .as_ref()
-            .map(|more| dialog.render_more(more, &offered, &t, cx));
+            .map(|more| dialog.render_more(more, &offered, &t, cx))
+            .map(|list| fading(list, dialog.more.is_some(), self.fx.more_list));
         let run = div()
             .flex()
             .flex_col()
@@ -1330,7 +1374,7 @@ impl NewTab {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
-        let matching = self.matching(offered, cx);
+        let matching = self.left_by(Some(more), offered, cx);
         let first = more.selected.saturating_sub(MORE_ROWS - 1);
         let rest = matching.len().saturating_sub(first + MORE_ROWS);
         let rows = matching

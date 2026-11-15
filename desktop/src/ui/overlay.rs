@@ -11,7 +11,9 @@ use super::controls::{bare_input, divider, icon, modal_surface};
 use super::fx::Presence;
 use super::library;
 use super::style::px;
-use super::style::{H_SEARCH, INSET_X, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt};
+use super::style::{
+    H_SEARCH, INSET_X, QUICK, QUICK_FROM, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt,
+};
 use super::theme::{self, Tokens};
 use super::timeline;
 use super::who_wrote;
@@ -68,9 +70,10 @@ enum Kind {
 // How an overlay comes and goes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pace {
-    // Opened by a key, a hundred times a day: there in the frame the key
-    // lands, gone the same way.
-    Instant,
+    // Opened by a key, a hundred times a day: mostly there in the frame the
+    // key lands and fully there a moment later, with the scrim. They fade
+    // in place and leave as quickly as dialogs do.
+    Quick,
     // Dialogs fade in while rising into place and fade out where they are,
     // the scrim with them.
     Dialog,
@@ -114,8 +117,8 @@ impl Kind {
             | Kind::Help
             | Kind::Inbox
             | Kind::Library
-            | Kind::Who => Pace::Instant,
-            Kind::Timeline => Pace::Instant,
+            | Kind::Who
+            | Kind::Timeline => Pace::Quick,
             Kind::NewTab
             | Kind::Confirm
             | Kind::Settings
@@ -165,8 +168,10 @@ pub(super) fn switcher_width(window: &Window) -> Pixels {
 
 impl Workspace {
     // `next` is about to open in place of what is open now. Over a scrim
-    // already up nothing moves; a dialog on its own rises in; the one still
-    // fading out goes at once.
+    // already up nothing moves; a dialog on its own rises in, and a palette
+    // fades in where it is; the one still fading out goes at once, though a
+    // palette opened again over its own fade carries on from how visible
+    // that fade had left it.
     pub(super) fn present(&mut self, next: &Overlay, cx: &App) {
         let calm = self.calm(cx);
         let over_modal = match &self.overlay {
@@ -175,22 +180,29 @@ impl Workspace {
             None => self.fx.overlay.shown() && self.fx.overlay.opacity() > 0.,
         };
         self.leaving = None;
-        match Kind::of(next).pace() {
-            Pace::Dialog if !over_modal => {
-                self.fx.overlay = Presence::new(RISE_DIALOG, 0.);
-                self.fx.overlay.show(calm);
+        let fresh = match Kind::of(next).pace() {
+            Pace::Popover => return,
+            _ if over_modal => {
+                self.fx.overlay.show(true);
+                return;
             }
-            Pace::Popover => {}
-            _ => self.fx.overlay.show(true),
-        }
+            Pace::Dialog => Presence::new(RISE_DIALOG, 0.),
+            Pace::Quick => {
+                let from = QUICK_FROM.max(self.fx.overlay.opacity());
+                Presence::new(0., 0.).paced(QUICK, from)
+            }
+        };
+        self.fx.overlay = fresh;
+        self.fx.overlay.show(calm);
     }
 
-    // The open overlay closes. A dialog stays drawn while it fades, taking
-    // no clicks and no keys; the rest go at once.
+    // The open overlay closes. A dialog or palette stays drawn while it
+    // fades, taking no clicks and no keys; a menu or popover fades its own
+    // way (render_popover_exit).
     pub(super) fn dismiss(&mut self, cx: &App) {
         let calm = self.calm(cx);
         match self.overlay.take() {
-            Some(open) if Kind::of(&open).pace() == Pace::Dialog => {
+            Some(open) if Kind::of(&open).pace() != Pace::Popover => {
                 self.fx.overlay.hide(calm);
                 if self.fx.overlay.visible() {
                     self.leaving = Some(open);
@@ -198,6 +210,13 @@ impl Workspace {
             }
             _ => self.fx.overlay.hide(true),
         }
+    }
+
+    // The overlay a palette's list lays out rows for: the open one, or the
+    // one fading out, which render_leaving has put back in `leaving` by the
+    // time the list asks.
+    pub(super) fn listed_overlay(&self) -> Option<&Overlay> {
+        self.overlay.as_ref().or(self.leaving.as_ref())
     }
 
     // A dialog taken out to act on goes the way esc would take it: back in
@@ -504,7 +523,35 @@ pub(super) fn join(mut marks: Vec<Range<usize>>) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{digit_runs, join, word_marks};
+    use super::{Kind, Pace, digit_runs, join, word_marks};
+
+    #[test]
+    fn palettes_fade_in_quickly_and_dialogs_rise() {
+        let palettes = [
+            Kind::Picker,
+            Kind::Switcher,
+            Kind::Help,
+            Kind::Inbox,
+            Kind::Library,
+            Kind::Who,
+            Kind::Timeline,
+        ];
+        assert!(palettes.iter().all(|k| k.pace() == Pace::Quick));
+        let dialogs = [
+            Kind::NewTab,
+            Kind::Confirm,
+            Kind::Settings,
+            Kind::Agent,
+            Kind::Env,
+            Kind::PickUp,
+        ];
+        assert!(dialogs.iter().all(|k| k.pace() == Pace::Dialog));
+        assert!(
+            [Kind::Menu, Kind::Usage]
+                .iter()
+                .all(|k| k.pace() == Pace::Popover)
+        );
+    }
 
     #[test]
     fn counts_split_into_digits_and_words() {

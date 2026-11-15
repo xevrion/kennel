@@ -239,17 +239,21 @@ impl Workspace {
         }
     }
 
-    // Opens at once; it only fades on the way out (render_popover_exit).
+    // Mostly there in its first frame, dropping the last few px into place
+    // like a menu; it fades on the way out (render_popover_exit).
     pub(super) fn render_usage(
         &mut self,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         if !matches!(self.overlay, Some(Overlay::Usage)) {
             return Empty.into_any_element();
         }
-        self.fx.popover.show(true);
+        let calm = self.calm(cx);
+        if self.fx.popover.turn(true, calm) {
+            window.request_animation_frame();
+        }
         self.popover_out = Some(Leaving::Usage);
         let popover = self.usage_popover(&t, true, cx);
         div()
@@ -339,8 +343,15 @@ impl Workspace {
             .p(px(S16))
             .gap(px(S16))
             .children(sections);
+        // Fading out, it is drawn faded from outside (render_popover_exit).
+        let presence = self.fx.popover;
+        let (fading, offset) = match live {
+            true => (presence.moving(), presence.offset()),
+            false => (false, 0.),
+        };
         let popover = if live {
             popover
+                .when(fading, |el| el.opacity(presence.opacity()))
                 .id("usage")
                 .key_context(OVERLAY)
                 .track_focus(&self.overlay_focus)
@@ -353,7 +364,7 @@ impl Workspace {
         // Top left, just under the header, whether it was the awake count
         // or alt+l that opened it.
         anchored()
-            .position(point(px(AT.0), px(AT.1)))
+            .position(point(px(AT.0), px(AT.1 + offset)))
             .snap_to_window_with_margin(px(8.))
             .child(popover)
             .into_any_element()

@@ -115,12 +115,22 @@ pub const ENTER: f32 = 0.2;
 pub const RISE: f32 = 0.24;
 pub const EXIT: f32 = 0.1;
 pub const KNOB: f32 = 0.16;
+// What a key or a click opens a hundred times a day (the palettes, menus,
+// the find bar, the new tab dialog's lists) comes in quicker than a dialog,
+// and starts already this visible, so it is there in the frame the key
+// lands and only finishes arriving after.
+pub const QUICK: f32 = 0.16;
+pub const QUICK_FROM: f32 = 0.6;
 // How far a dialog or toast starts below its place, how far a toast sinks on
 // its way out, and how far above its place a new sidebar row starts.
 pub const RISE_DIALOG: f32 = 6.;
 pub const RISE_TOAST: f32 = 8.;
 pub const DROP_TOAST: f32 = 4.;
 pub const EASE_IN: f32 = 6.;
+// How far above its place a menu or popover starts, dropping into it, and
+// how far toward the menu a submenu starts, sliding out of it.
+pub const DROP_MENU: f32 = 3.;
+pub const SLIDE_SUBMENU: f32 = 4.;
 // The halo when a tab starts waiting on you: PULSES beats of PULSE each.
 pub const PULSE: Duration = Duration::from_millis(700);
 pub const PULSES: u32 = 2;

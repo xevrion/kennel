@@ -430,6 +430,8 @@ impl Workspace {
         let list = self.sessions.as_deref().unwrap_or_default();
         let session = match picker.selected() {
             Some(Item::Closed(at)) => {
+                // Back in its place first, so it fades as esc would take it.
+                self.overlay = Some(Overlay::Picker(picker));
                 self.close_overlay(window, cx);
                 self.reopen_closed(at, window, cx);
                 self.locate_active();
@@ -449,6 +451,7 @@ impl Workspace {
             self.confirm(Confirm::OpenLive(session), window, cx);
             return;
         }
+        self.overlay = Some(Overlay::Picker(picker));
         self.close_overlay(window, cx);
         self.open(&session, window, cx);
         self.locate_active();
@@ -697,7 +700,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
         let t = theme::tokens(cx).clone();
-        let Some(Overlay::Picker(picker)) = &self.overlay else {
+        let Some(Overlay::Picker(picker)) = self.listed_overlay() else {
             return Vec::new();
         };
         let list = self.sessions.as_deref().unwrap_or_default();

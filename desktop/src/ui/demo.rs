@@ -387,7 +387,8 @@ impl Workspace {
                 }
             }
             // find=QUERY opens the active terminal's find bar with QUERY typed
-            // (underscores for spaces); find-older steps up a match.
+            // (underscores for spaces); find-older steps up a match, and
+            // find-close closes it as esc would, to catch its fade.
             "find" => {
                 if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
                     let query = arg.replace('_', " ");
@@ -397,6 +398,11 @@ impl Workspace {
             "find-older" => {
                 if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
                     view.update(cx, |view, cx| view.step_find(true, cx));
+                }
+            }
+            "find-close" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    view.update(cx, |view, cx| view.demo_close_find(window, cx));
                 }
             }
             "busy" => self.demo_activity(),

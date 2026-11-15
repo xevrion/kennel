@@ -1459,7 +1459,7 @@ impl Workspace {
             library.visible = range.clone();
         }
         self.want_facts(cx);
-        let Some(Overlay::Library(library)) = &self.overlay else {
+        let Some(Overlay::Library(library)) = self.listed_overlay() else {
             return Vec::new();
         };
         let list = self.sessions.as_deref().unwrap_or_default();

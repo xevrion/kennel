@@ -943,7 +943,7 @@ impl Workspace {
     ) -> Vec<AnyElement> {
         let t = theme::tokens(cx).clone();
         let home = self.kennel.home.clone();
-        let Some(Overlay::Who(view)) = &self.overlay else {
+        let Some(Overlay::Who(view)) = self.listed_overlay() else {
             return Vec::new();
         };
         let pasted = usize::from(view.pasted.is_some());
@@ -1152,7 +1152,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
         let t = theme::tokens(cx).clone();
-        let Some(Overlay::Who(view)) = &self.overlay else {
+        let Some(Overlay::Who(view)) = self.listed_overlay() else {
             return Vec::new();
         };
         let Some(look) = &view.look else {

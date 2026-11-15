@@ -89,6 +89,11 @@ The first release. Everything below is new.
 - While another app is in front, the sidebar's spinners hold still and the open tab draws its
   output four times a second, so a window you aren't using costs little battery; it catches
   up the moment you come back.
+- The palettes (sessions, the quick switcher, keys, the inbox, the library, "Who wrote this?"
+  and undo's timeline), the find bar and the new tab dialog's folder and "More agents" lists
+  fade in and out instead of popping, already mostly there in the frame the key lands. Menus
+  and the usage popover drop a few pixels into place, and the tab menu's submenu slides out
+  of it. Nothing moves once they are open, and with reduced motion they come and go at once.
 - Reading back while claude redraws its whole screen keeps your place: when a program clears the
   scrollback and prints the same lines again, the view goes back to them instead of to the end.
 - Clean copy: text copied from a tab has no spaces at the ends of its lines, and from a claude tab

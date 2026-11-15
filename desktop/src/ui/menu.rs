@@ -427,6 +427,9 @@ pub struct Menu {
     sub_bounds: SubBounds,
     crossing: Option<usize>,
     _rest: Task<()>,
+    // The submenu as last drawn open, and which one it was, so it can fade
+    // out once it closes (render_menu).
+    sub_last: Option<(Item, usize, Vec<Line>)>,
 }
 
 // Where the open submenu was drawn, noted after layout (draw_menu).
@@ -469,6 +472,7 @@ impl Menu {
             sub_bounds: Rc::default(),
             crossing: None,
             _rest: Task::ready(()),
+            sub_last: None,
         }
     }
 
@@ -636,9 +640,22 @@ pub(super) struct MenuLook {
     position: Point<Pixels>,
     lines: Vec<Line>,
     // The submenu, beside the line that opened it.
-    sub: Option<(usize, Vec<Line>)>,
+    sub: Option<SubLook>,
     // The submenu opens to the left when there is no room on the right.
     flip: bool,
+}
+
+#[derive(Clone)]
+struct SubLook {
+    // The line it opened from.
+    at: usize,
+    lines: Vec<Line>,
+    // False while it fades out after closing: then it takes nothing and
+    // the line it came from is no longer lit.
+    open: bool,
+    // Its fade, and how many px toward the menu it is drawn (fx.submenu).
+    opacity: f32,
+    offset: f32,
 }
 
 #[derive(Clone)]
@@ -948,14 +965,17 @@ impl Workspace {
         )
     }
 
-    // Opens at once where it was asked for; it only fades on the way out
-    // (render_popover_exit).
+    // Opens where it was asked for, mostly there in its first frame and
+    // dropping the last few px into place; it fades on the way out
+    // (render_popover_exit). Its submenu fades and slides out of it, and
+    // fades where it is once it closes.
     pub(super) fn render_menu(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
+        let calm = self.calm(cx);
         let Some(Overlay::Menu(menu)) = &self.overlay else {
             return Empty.into_any_element();
         };
@@ -984,15 +1004,23 @@ impl Workspace {
             .flatten();
         let sub_bounds = menu.sub_bounds.clone();
         let room = window.viewport_size().width - menu.position.x;
+        let sub_of = menu.sub_of;
+        let position = menu.position;
+        self.fx.popover.turn(true, calm);
+        let sub = self.submenu_look(sub.map(|(at, lines)| (sub_of, at, lines)), calm);
+        if self.fx.popover.moving() || self.fx.submenu.moving() {
+            window.request_animation_frame();
+        }
         let look = MenuLook {
-            position: menu.position,
+            position,
             lines: main,
             sub,
             flip: room < px(MENU_WIDTH + SUB_WIDTH + 16.),
         };
-        self.fx.popover.show(true);
         self.popover_out = Some(Leaving::Menu(look.clone()));
+        let presence = self.fx.popover;
         let menu = draw_menu(&look, &t, Some((cx, sub_bounds)))
+            .when(presence.moving(), |el| el.opacity(presence.opacity()))
             .id("menu")
             .key_context(format!("{OVERLAY} {MENU}").as_str())
             .track_focus(&self.overlay_focus)
@@ -1025,11 +1053,53 @@ impl Workspace {
             }))
             .child(deferred(
                 anchored()
-                    .position(look.position)
+                    .position(point(
+                        look.position.x,
+                        look.position.y + px(presence.offset()),
+                    ))
                     .snap_to_window_with_margin(px(8.))
                     .child(menu),
             ))
             .into_any_element()
+    }
+
+    // The submenu to draw beside the menu: the open one, `open` (which one,
+    // the line it came from, its lines), or the one that just closed while
+    // it fades. A different submenu opening starts its own way in.
+    fn submenu_look(
+        &mut self,
+        open: Option<(Item, usize, Vec<Line>)>,
+        calm: bool,
+    ) -> Option<SubLook> {
+        let Some(Overlay::Menu(menu)) = &mut self.overlay else {
+            return None;
+        };
+        let presence = &mut self.fx.submenu;
+        let is_open = open.is_some();
+        match &open {
+            Some((of, ..)) if menu.sub_last.as_ref().map(|(was, ..)| was) != Some(of) => {
+                presence.renew(calm);
+            }
+            Some(_) => {
+                presence.turn(true, calm);
+            }
+            None => {
+                presence.turn(false, calm);
+            }
+        }
+        if open.is_some() {
+            menu.sub_last = open;
+        } else if !presence.visible() {
+            menu.sub_last = None;
+        }
+        let (_, at, lines) = menu.sub_last.clone()?;
+        Some(SubLook {
+            at,
+            lines,
+            open: is_open,
+            opacity: presence.opacity(),
+            offset: presence.offset(),
+        })
     }
 
     // A menu or the usage popover that just closed, fading out. It takes no
@@ -1081,16 +1151,16 @@ fn draw_menu(
     live: Option<(&mut Context<Workspace>, SubBounds)>,
 ) -> Div {
     let (mut cx, sub_bounds) = live.unzip();
-    let opened = look.sub.as_ref().map(|(at, _)| *at);
+    let opened = look.sub.as_ref().filter(|sub| sub.open).map(|sub| sub.at);
     let main: Vec<AnyElement> = look
         .lines
         .iter()
         .enumerate()
         .map(|(i, line)| draw_line(i, line, false, opened, t, cx.as_deref_mut()))
         .collect();
-    let sub = look.sub.as_ref().map(|(at, lines)| {
+    let sub = look.sub.as_ref().map(|sub| {
         // Lined up so its first folder sits level with "move to".
-        let top: f32 = look.lines[..*at]
+        let top: f32 = look.lines[..sub.at]
             .iter()
             .map(|l| {
                 if l.item.is_some() {
@@ -1100,17 +1170,26 @@ fn draw_menu(
                 }
             })
             .sum();
-        let rows: Vec<AnyElement> = lines
+        let rows: Vec<AnyElement> = sub
+            .lines
             .iter()
             .enumerate()
-            .map(|(i, line)| draw_line(i, line, true, None, t, cx.as_deref_mut()))
+            .map(|(i, line)| {
+                let cx = cx.as_deref_mut().filter(|_| sub.open);
+                draw_line(i, line, true, None, t, cx)
+            })
             .collect();
-        let surface = popover_surface(t).min_w(px(SUB_WIDTH)).children(rows);
+        let surface = popover_surface(t)
+            .min_w(px(SUB_WIDTH))
+            .when(sub.opacity < 1., |el| el.opacity(sub.opacity))
+            .children(rows);
+        // On its way in it is drawn `offset` px over toward the menu.
+        let overlap = px(-S4 - sub.offset);
         let place = div().absolute().top(px(top));
         if look.flip {
-            place.right(relative(1.)).mr(px(-S4)).child(surface)
+            place.right(relative(1.)).mr(overlap).child(surface)
         } else {
-            place.left(relative(1.)).ml(px(-S4)).child(surface)
+            place.left(relative(1.)).ml(overlap).child(surface)
         }
     });
     div()
