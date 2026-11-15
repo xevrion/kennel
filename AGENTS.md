@@ -59,6 +59,7 @@ desktop/             the desktop app (GPUI), where new features go
 site/                the website (Next.js, bun): `bun dev` there; it copies the app's
                      colors, status marks and icons, so change both together
 scripts/bench.sh     memory, CPU and startup numbers for the README
+scripts/soak.sh      hours of stand-in agents (soak-agent.sh); fails if kennel grows. For Linux and macOS
 scripts/check.sh     every check a pull request needs; --all adds Windows and macOS
 scripts/check-macos.sh  cargo check for macOS, on Linux
 scripts/icons.sh     the app icon's PNGs, kennel.ico and the macOS and Windows tray icons

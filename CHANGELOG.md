@@ -64,6 +64,8 @@ The first release. Everything below is new.
   by their program, never by their name. It shows the readings kennel already takes for the
   sidebar, so it starts no reading of its own. It passes its tests but has not been tried on a
   screen yet.
+- `scripts/soak.sh`, for running kennel for hours with stand-in agents and failing the run if
+  kennel grows. Only its self-test and dry run have run so far, on macOS; no full soak yet.
 - Desktop notifications, a tray icon with the tabs that need you, and quit from anywhere.
 - Every agent CLI you have, found for you: the new tab dialog offers each of the 30 agent CLIs
   kennel knows that is on your PATH, and says what waking its tab does (claude and codex resume

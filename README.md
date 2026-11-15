@@ -320,6 +320,9 @@ How these were measured, what they leave out, and how to run the same script aga
 app are in the [full guide](desktop/README.md#numbers). Settings › About has a card for the
 same kinds of numbers for your own kennel and tabs, which copies them as a Markdown table; it
 passes its tests but has not been tried on a screen yet.
+[`scripts/soak.sh`](scripts/soak.sh) is for running kennel for hours with stand-in agents and
+checking it stays the same size. Only its self-test and dry run have run so far, so there are no
+soak numbers yet.
 
 ## Run locally
 

@@ -191,6 +191,12 @@ The repo goes public when every box here is ticked.
       there, and an Intel Mac.
 - [ ] Linux: the leftovers below that need the real screen (drag and drop on Wayland,
       a notification click raising the window, the awake-count popover).
+- [ ] **A full soak on Linux and macOS** (S): `scripts/soak.sh` for 8 hours with 10
+      stand-in tabs and the window in the background, on each, and fix what it finds
+      (suspects: screens.rs and images.rs caches, find hits, the search index,
+      scrollback, sleep freeing its grid). Only the self-test and the dry run have run
+      (macOS, 2026-11-15); the script's Linux side has never run. The chart and the
+      numbers go in the README once both pass.
 - [ ] Settings › About › Footprint on a real screen on each system: the figures fill in,
       CPU shows after 5 seconds (and "Measuring…", never "Unknown", when the window
       comes back), a tab opened since the last reading says "Reading…", "Copy as
@@ -898,5 +904,7 @@ Kept from the original PRD, so new ideas stay small:
       tabs take the size when shown; the timing tested with a stand-in in a
       real terminal that logs each size it hears. Left: see "Check resizing
       on the real screen" under Next up
-- [x] Settings › About shows kennel's footprint and copies it as Markdown (the
-      card on a real screen is in the launch checklist)
+- [x] Settings › About shows kennel's footprint and copies it as Markdown;
+      scripts/soak.sh and its stand-in agent check kennel stays the same size
+      for hours (the full runs and the card on a real screen are in the launch
+      checklist)
