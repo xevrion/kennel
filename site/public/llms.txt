@@ -2,20 +2,20 @@
 
 > kennel is a free, open-source desktop app that keeps every coding agent you run (Claude Code, Codex and 30 more agent CLIs) in one window, and resumes Claude Code and Codex sessions by their exact id after a restart.
 
-kennel is a native desktop app (Rust, drawn on the GPU, no browser inside) with a sidebar of named tabs. Each tab runs the real `claude`, `codex`, a shell or any other agent CLI, exactly as it ships. Close the window, reboot or crash, and every tab comes back in the same folder; Claude Code and Codex tabs resume their exact session with `claude --resume <id>` or `codex resume <id>`.
+kennel is a native desktop app (Rust, drawn on the GPU, no browser inside) with a sidebar of named tabs. Each tab runs the real `claude`, `codex`, a shell or any other agent CLI, exactly as it ships. Quit, reboot or crash, and every tab comes back in the same folder; Claude Code and Codex tabs resume their exact session with `claude --resume <id>` or `codex resume <id>`. A turn an agent was in the middle of when kennel stopped is cut off; its session is kept, so you can ask again there.
 
 kennel knows what every agent did, and can take it back: it reads every Claude Code and Codex session on the computer, with no hooks.
 
 ## What it does
 
-- Undo what an agent did (alt+shift+u): before an agent tab works, kennel keeps a copy of the tab's folder in its own store, so after an rm -rf, a git reset --hard or an emptied file it shows what changed, previews the restore and brings the files back; the restore can be undone too. Covers the files under the tab's folder that git doesn't ignore, up to 50 MB each; not databases or anything outside the folder.
+- Undo what an agent did (alt+shift+u): before an agent tab works, kennel keeps a copy of the tab's folder in its own store, so after an rm -rf, a git reset --hard or an emptied file it shows what changed, previews the restore and brings the files back; the restore can be undone too. Covers the files under the tab's folder that git's ignore rules don't exclude, read even in a folder that isn't a repository (node_modules, .venv and __pycache__ are left out unless you change that), up to 50 MB each; not databases or anything outside the folder.
 - Ask who wrote a line (alt+shift+y, or `kennel-desktop why FILE:LINE`): names the Claude Code or Codex session that wrote each line, when, and what was asked, from the session files on disk, and opens that exact session with the question typed in. Says unknown when it isn't sure; `--json` for editors.
-- Brake the tab eating your limit: each tab's share of the 5-hour and weekly use, from its own session's token counts, and a brake per tab or for while you're away that stops the tab at its share (esc, then sleep; waking resumes the same session).
+- Brake the tab eating your limit: each Claude Code and Codex tab's share of the 5-hour and weekly use, from its own session's token counts, and a brake per tab or for while you're away that stops the tab at its share (esc, then sleep; waking resumes the same session).
 - Lists every Claude Code and Codex session on the computer, from any terminal and any date (alt+g), and searches inside them: what you said and what the agent answered.
 - Session library (alt+shift+g): every session by project or by day, with its first prompt, where it stopped, the files it changed and the commands it ran.
-- A status mark on every tab: working, waiting on you, running or asleep, read from what the CLIs report themselves (no hooks).
+- A status mark on Claude Code and Codex tabs: working, waiting on you or finished, read from what those two CLIs report themselves (no hooks). The other presets' tabs show awake, asleep, exited or couldn't start.
 - Tabs sleep: an idle tab stops its process and frees its memory, then wakes into the same session when you press enter.
-- Desktop notifications and a tray icon for the tabs waiting on you; alt+u jumps to the one that has waited longest.
+- Desktop notifications and a tray icon for the tabs waiting on you (notifications tested on Linux; on macOS and Windows in testing); alt+u jumps to the one that has waited longest.
 - Claude and Codex plan limits in view, and "continue" typed into stopped tabs when a limit resets.
 - Folders with their own environment (for example two accounts side by side), git branches and worktrees, 33 themes (one of them true black), and every key can be changed.
 
@@ -24,9 +24,10 @@ kennel knows what every agent did, and can take it back: it reads every Claude C
 - Free and open source, MIT license. No account, no telemetry, no server; kennel's own code opens no network connections.
 - Never writes to ~/.claude or ~/.codex, installs no hooks or plugins, and never reads your Claude or Codex login.
 - Claude Code keeps its sessions in ~/.claude/projects (one folder per project path); Codex keeps them in ~/.codex/sessions (by date).
-- About 160 MB of memory for kennel and five tabs; about 1 second to the first window (measured on one laptop).
-- Platforms: Linux, macOS (Apple silicon and Intel) and Windows. Install: `curl -fsSL https://getkennel.dev/install.sh | sh` on Linux and macOS, `irm https://getkennel.dev/install.ps1 | iex` in PowerShell on Windows.
-- Works with Claude Code and Codex (exact resume by session id) and 30 more agent CLIs, offered automatically when installed: opencode, gemini, grok, agy (Google Antigravity), cursor, copilot, kimi, amp, droid, kilo, crush, qwen, pi, omp, devin, hermes, goose, cline, openhands, kiro, codewhale, openclaude, qoder, vibe, auggie, command-code, maki, fx, rovodev and aider. Those continue their latest session in the folder where their CLI supports it, or start fresh. Any other CLI can be added.
+- About 160 MB of memory for kennel and five shell tabs (each agent CLI, such as claude, is its own process on top); about 1 second to the first window (measured on one Linux laptop).
+- Platforms: Linux, macOS (Apple silicon; Intel in testing) and Windows. Undo, who wrote a line and the brake are tested on Linux so far; on macOS and Windows they are in testing.
+- Keys named here are the Linux defaults. On macOS they are cmd keys (shift+cmd+u undo, cmd+y who wrote a line, cmd+o any session, cmd+u the tab waiting longest), and on Windows kennel stays off alt (ctrl+shift+backspace, ctrl+shift+j, ctrl+shift+p, ctrl+shift+y). The key sheet in the app lists them: alt+/ on Linux, cmd+/ on macOS, f1 on Windows. Install: `curl -fsSL https://getkennel.dev/install.sh | sh` on Linux and macOS, `irm https://getkennel.dev/install.ps1 | iex` in PowerShell on Windows.
+- Works with Claude Code and Codex (exact resume by session id) and 30 more agent CLIs, offered automatically when installed: opencode, gemini, grok, agy (Google Antigravity), cursor, copilot, kimi, amp, droid, kilo, crush, qwen, pi, omp, devin, hermes, goose, cline, openhands, kiro, codewhale, openclaude, qoder, vibe, auggie, command-code, maki, fx, rovodev and aider. Those continue their latest session where their CLI has a flag for it, or start fresh. Any other CLI can be added.
 
 ## Links
 

@@ -11,7 +11,7 @@ export function NeedsYou() {
         head={
           <BandHead
             title={["Know which one", "needs you."]}
-            lede="Every tab shows when its agent is working, done or waiting on you."
+            lede="Claude and Codex tabs show when they're working, done or waiting on you."
           />
         }
       />

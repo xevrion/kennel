@@ -216,7 +216,8 @@ export function PageKeys() {
         </ul>
 
         <p className="t-small -mx-1.5 mt-1.5 border-t border-rule px-[18px] pt-3 pb-2 text-smoke">
-          Every key can be changed in keys.json.
+          These are the Linux keys. On a Mac they&rsquo;re cmd keys, and Windows stays off alt; the
+          app&rsquo;s key sheet shows yours, and every key can be changed.
         </p>
       </div>
     </dialog>

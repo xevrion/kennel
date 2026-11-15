@@ -17,7 +17,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "What can undo bring back?",
-        a: "Files in the tab's folder that git doesn't ignore, up to 50 MB each. Not databases, and nothing outside the folder.",
+        a: "Files in the tab's folder that git's ignore rules don't exclude (read even in a folder that isn't a repository), up to 50 MB each; node_modules, .venv and __pycache__ are left out unless you change that. Not databases, and nothing outside the folder. The first copy of a big folder can miss files an agent is already deleting.",
     },
     {
         q: "How does kennel know which agent wrote a line?",
@@ -33,7 +33,11 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Is there a kennel app for Windows and macOS?",
-        a: "Linux, macOS and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell.",
+        a: "Linux, macOS and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. Undo, who wrote a line and the brake are tested on Linux so far; on macOS and Windows they're in testing.",
+    },
+    {
+        q: "Are the keys the same on macOS and Windows?",
+        a: "No. This page shows the Linux keys. On a Mac they're cmd keys (cmd+o opens a session, shift+cmd+u undoes), and on Windows kennel stays off alt (ctrl+shift+p, ctrl+shift+backspace). The key sheet in the app shows yours, and every key can be changed.",
     },
     {
         q: "Is it free? Do I need an account?",

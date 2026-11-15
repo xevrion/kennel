@@ -387,11 +387,10 @@ marked "may improve"; keep it true.
 
 ### 03 Restarts (`sections/restart.tsx`, package B)
 
-- **Heading**: `Pull the plug. / Lose nothing.` Lede (two paragraphs):
-  "**kennel writes each tab's session id to disk the moment it changes**,
-  so even a `kill -9` loses nothing." / "When it opens again every tab is
-  there, asleep, and the one you were on picks up its exact session with
-  `claude --resume`."
+- **Heading**: `Pull the plug. / Keep every session.` Lede: "Quit, reboot
+  or kill -9 it. Every tab comes back, and Claude and Codex resume their
+  exact session. A turn that was running stops; ask again in the same
+  session."
 - **Drawing** (rebuild of `plug-demo.tsx`): a compact `AppWindow`
   (sidebar of 6 tabs + footer "3 awake · ... MB") with its power cord
   hanging from the window's bottom edge to a plug in a wall socket under
@@ -506,7 +505,7 @@ marked "may improve"; keep it true.
 ### 08 Numbers (`sections/numbers.tsx`)
 
 - Four stats in dashed cells across the rails (2 x 2 on phones): `~1 s`
-  "to the first window", `160 MB` "for kennel and five tabs", `0` "hooks
+  "to the first window", `160 MB` "for kennel and five shell tabs", `0` "hooks
   in your agents", `~1 %` "of one core when idle" (the two "~1" never
   touch). Each cell has a small isometric drawing over its number: the
   window off its footprint, a memory stick, an agent's block with a

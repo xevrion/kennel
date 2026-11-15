@@ -10,7 +10,7 @@ import { REPO, SECTIONS } from "@/lib/sections";
 // four, and corner to corner in the 2 x 2.
 const NUMBERS = [
   { value: "~1", unit: "s", label: "to the first window" },
-  { value: "160", unit: "MB", label: "for kennel and five tabs" },
+  { value: "160", unit: "MB", label: "for kennel and five shell tabs" },
   { value: "0", label: "hooks in your agents" },
   // 0.6 to 1.2 % across the README's runs.
   { value: "~1", unit: "%", label: "of one core when idle" },

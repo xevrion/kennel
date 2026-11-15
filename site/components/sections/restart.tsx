@@ -12,8 +12,8 @@ export function Restart() {
       <Unplugged
         head={
           <BandHead
-            title={["Pull the plug.", "Lose nothing."]}
-            lede="Close it, reboot or kill -9 it. Every tab comes back, and Claude and Codex resume their exact session."
+            title={["Pull the plug.", "Keep every session."]}
+            lede="Quit, reboot or kill -9 it. Every tab comes back, and Claude and Codex resume their exact session. A turn that was running stops; ask again in the same session."
           />
         }
       />

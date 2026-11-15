@@ -282,11 +282,11 @@ nothing moves.
 
 Plain, short, true. Outcome first. Words a twelve-year-old knows.
 
-- **Lead with what you get**: "Pull the plug. Lose nothing." not "Robust
+- **Lead with what you get**: "Pull the plug. Keep every session." not "Robust
   session persistence".
 - **Short sentences.** One idea each. Cut every word that isn't working.
 - **Concrete over clever**: real ids, real keys, real numbers.
-  `claude --resume 0f4f834e`, `alt+g`, `about 160 MB with five tabs`.
+  `claude --resume 0f4f834e`, `alt+g`, `about 160 MB with five shell tabs`.
 - **Every claim is true and checkable.** Numbers say how they were
   measured. A system is named only once kennel has run on it; one that
   hasn't is "in testing", never "available" or "coming soon".
