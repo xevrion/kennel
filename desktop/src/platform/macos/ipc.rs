@@ -37,14 +37,10 @@ pub fn still_there(stream: &Stream) -> bool {
     sent == 0
 }
 
-// Only ever the folder confstr names, which is yours alone. A TMPDIR from
-// the environment could name a folder others can open (`/tmp`), where they
-// could reach the socket or put their own in its place.
 pub fn address(dir: &Path) -> PathBuf {
-    let tmp = user_temp_dir();
     // SAFETY: getuid only reads the process's own user id.
     let uid = unsafe { libc::getuid() };
-    crate::platform::mac_socket(dir, tmp.as_deref(), uid)
+    crate::platform::mac_address(dir, user_temp_dir(), uid)
 }
 
 // The per-user folder launchd sets TMPDIR from, asked for directly: a launch

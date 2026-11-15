@@ -83,18 +83,23 @@ compile_error!(
 //   `io::Result<Stream>` per caller. `close(address)` clears it again on the
 //   way out.
 // - `connect(address)`: None when nobody listens.
-// - `same_user(stream)`: whether the caller runs as the user kennel runs
-//   as. kennel hears nobody else, before reading a word: a request can
-//   quit every tab, open tabs, say what a tab's usage is, and
-//   `kennel-desktop tabs` tells what your tabs are doing (api.rs). The
-//   holder answers nobody else either, since it starts any program it is
-//   asked to (holder/serve.rs).
+// - `same_user(stream)`: whether the other end runs as the user kennel
+//   runs as: on a stream the doorbell or the holder accepted, the caller;
+//   on one the app connected to the holder, the holder. kennel hears
+//   nobody else, before reading a word: a request can quit every tab, open
+//   tabs, say what a tab's usage is, and `kennel-desktop tabs` tells what
+//   your tabs are doing (api.rs). The holder answers nobody else, since it
+//   starts any program it is asked to (holder/serve.rs), and the app tells
+//   nobody else a tab's program, environment or keys (holder/client.rs).
 // - `still_there(stream)`: whether the other end is still connected, asked
 //   at once without sending or reading anything, for an `events` caller
 //   that has closed its sending side (doorbell.rs, send_events).
 // - `path_bytes` and `path_from_bytes`: how a folder's path crosses the wire.
-// - `private_place(address)`: whether only this user can reach `address`
-//   and nobody else can put a socket there. The holder won't listen
+// - `private_place(address)`: whether the folder `address` is in is this
+//   user's and closed to everyone else, so nobody else can connect to the
+//   socket. It says nothing of the folders above: someone who can write to
+//   one of those can swap the folder for one of theirs, which only
+//   `same_user` on the app's side catches. The holder won't listen
 //   anywhere else.
 // - Ringing hands the running kennel the right to bring its window to the
 //   front, where the system asks for that (Windows).
@@ -330,13 +335,24 @@ pub(crate) fn pipe_name(user: &str, dir: &Path) -> PathBuf {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const MAC_SOCKET_ROOM: usize = 103;
 
-// The macOS doorbell: `desktop.sock` in the state folder, as on Linux,
-// unless that path is too long for a socket (a deep KENNEL_STATE_DIR), and
-// then one named for the user and the folder in the temporary folder macOS
-// keeps per user and short (`tmp`, from confstr, not $TMPDIR). If even that is too long the folder's path stays, and
-// kennel runs without a doorbell rather than somewhere shared.
+// The macOS doorbell's address (macos/ipc.rs), given the per-user
+// temporary folder confstr names, None when it won't say. Never a TMPDIR
+// from the environment, which could name a folder others can open
+// (`/tmp`), where they could reach the socket or put their own in its
+// place; so with no answer from confstr the socket stays in the state
+// folder.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) fn mac_socket(dir: &Path, tmp: Option<&Path>, uid: u32) -> PathBuf {
+pub(crate) fn mac_address(dir: &Path, confstr: Option<PathBuf>, uid: u32) -> PathBuf {
+    mac_socket(dir, confstr.as_deref(), uid)
+}
+
+// `desktop.sock` in the state folder, as on Linux, unless that path is too
+// long for a socket (a deep KENNEL_STATE_DIR), and then one named for the
+// user and the folder in `tmp`, which macOS keeps per user and short. If
+// even that is too long the folder's path stays, and kennel runs without a
+// doorbell rather than somewhere shared.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mac_socket(dir: &Path, tmp: Option<&Path>, uid: u32) -> PathBuf {
     let inside = dir.join("desktop.sock");
     let fits = |path: &Path| path.as_os_str().len() <= MAC_SOCKET_ROOM;
     if fits(&inside) {
@@ -674,6 +690,21 @@ mod tests {
         let edge = PathBuf::from(format!("/{}", "a".repeat(103 - "/desktop.sock".len() - 1)));
         assert_eq!(edge.join("desktop.sock").as_os_str().len(), 103);
         assert_eq!(mac_socket(&edge, Some(tmp), 1), edge.join("desktop.sock"));
+    }
+
+    #[test]
+    fn a_mac_socket_never_moves_to_a_tmpdir_from_the_environment() {
+        let deep = PathBuf::from(format!(
+            "/Users/me/{}/kennel",
+            "very-long-folder/".repeat(6)
+        ));
+        let tmp = PathBuf::from("/var/folders/x1/abcdefgh/T");
+        assert_eq!(
+            mac_address(&deep, Some(tmp.clone()), 501).parent(),
+            Some(tmp.as_path())
+        );
+        // Tests on a Mac run with launchd's TMPDIR set, which would fit.
+        assert_eq!(mac_address(&deep, None, 501), deep.join("desktop.sock"));
     }
 
     #[test]

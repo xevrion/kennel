@@ -20,12 +20,27 @@ const ANSWER_WAIT: Duration = Duration::from_secs(5);
 // How long a holder just started gets to start listening.
 const START_WAIT: Duration = Duration::from_secs(5);
 
-fn connect(state_dir: &Path) -> Result<Stream, String> {
-    ipc::connect(&super::address(state_dir)).ok_or_else(|| "no holder is running".into())
+const NOT_OURS: &str = "what listens at the holder's address runs as another user";
+
+// Says whether what answered at the holder's address runs as this user:
+// `ipc::same_user`, which tests swap for one that says no.
+type Ours = fn(&Stream) -> bool;
+
+// Only a holder running as this user is told anything. Someone who can
+// write to the state folder can move `holder/` aside and listen in a
+// folder of their own at the same address, and a client that trusted the
+// address would hand them each tab's program, environment and keystrokes.
+fn connect(state_dir: &Path, ours: Ours) -> Result<Stream, String> {
+    let stream = ipc::connect(&super::address(state_dir))
+        .ok_or_else(|| "no holder is running".to_string())?;
+    if !ours(&stream) {
+        return Err(NOT_OURS.into());
+    }
+    Ok(stream)
 }
 
-fn ask(state_dir: &Path, request: &Frame) -> Result<Frame, String> {
-    let stream = connect(state_dir)?;
+fn ask(state_dir: &Path, request: &Frame, ours: Ours) -> Result<Frame, String> {
+    let stream = connect(state_dir, ours)?;
     let _ = stream.set_read_timeout(Some(ANSWER_WAIT));
     let _ = stream.set_write_timeout(Some(ANSWER_WAIT));
     write_frame(&stream, request).map_err(|e| format!("could not ask the holder: {e}"))?;
@@ -36,8 +51,10 @@ fn ask(state_dir: &Path, request: &Frame) -> Result<Frame, String> {
     }
 }
 
+// Only tests ask this by itself; ensure_as asks it with its own check.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn running(state_dir: &Path) -> bool {
-    ipc::connect(&super::address(state_dir)).is_some()
+    connect(state_dir, ipc::same_user).is_ok()
 }
 
 // Starts this kennel's holder unless one runs, apart from this process so
@@ -45,8 +62,17 @@ pub fn running(state_dir: &Path) -> bool {
 // a loop with a short sleep, as a start is; nothing waits like this once
 // the holder is up.
 pub fn ensure(state_dir: &Path) -> Result<(), String> {
-    if running(state_dir) {
-        return Ok(());
+    ensure_as(state_dir, ipc::same_user)
+}
+
+// Another user's socket at the address is never taken for a holder. A
+// real one could not start there either (holder/serve.rs), so this says
+// why at once.
+fn ensure_as(state_dir: &Path, ours: Ours) -> Result<(), String> {
+    match connect(state_dir, ours) {
+        Ok(_) => return Ok(()),
+        Err(e) if e == NOT_OURS => return Err(e),
+        Err(_) => {}
     }
     let exe = process::exe_path().ok_or("could not find kennel-desktop to start the holder")?;
     let mut command = Command::new(exe);
@@ -59,7 +85,7 @@ pub fn ensure(state_dir: &Path) -> Result<(), String> {
     process::spawn_detached(&mut command)
         .map_err(|e| format!("could not start the holder: {e}"))?;
     let started = Instant::now();
-    while !running(state_dir) {
+    while connect(state_dir, ours).is_err() {
         if started.elapsed() > START_WAIT {
             return Err("the holder did not start".into());
         }
@@ -69,19 +95,29 @@ pub fn ensure(state_dir: &Path) -> Result<(), String> {
 }
 
 pub fn spawn(state_dir: &Path, spawn: &Spawn) -> Result<(), String> {
-    ask(state_dir, &Frame::json(Kind::Spawn, spawn)).map(drop)
+    ask(state_dir, &Frame::json(Kind::Spawn, spawn), ipc::same_user).map(drop)
 }
 
 pub fn list(state_dir: &Path) -> Result<Listing, String> {
-    ask(state_dir, &Frame::new(Kind::List, Vec::new()))?.read_json()
+    ask(
+        state_dir,
+        &Frame::new(Kind::List, Vec::new()),
+        ipc::same_user,
+    )?
+    .read_json()
 }
 
 pub fn kill(state_dir: &Path, id: &str) -> Result<(), String> {
-    ask(state_dir, &Frame::new(Kind::Kill, id)).map(drop)
+    ask(state_dir, &Frame::new(Kind::Kill, id), ipc::same_user).map(drop)
 }
 
 pub fn quit(state_dir: &Path) -> Result<(), String> {
-    ask(state_dir, &Frame::new(Kind::Quit, Vec::new())).map(drop)
+    ask(
+        state_dir,
+        &Frame::new(Kind::Quit, Vec::new()),
+        ipc::same_user,
+    )
+    .map(drop)
 }
 
 // A tab the holder runs, attached: what pty::Pty is for a tab kennel runs
@@ -122,7 +158,17 @@ pub fn attach(
     since: u64,
     size: Option<Size>,
 ) -> Result<(Held, Receiver<PtyEvent>), String> {
-    let stream = connect(state_dir)?;
+    attach_as(state_dir, id, since, size, ipc::same_user)
+}
+
+fn attach_as(
+    state_dir: &Path,
+    id: &str,
+    since: u64,
+    size: Option<Size>,
+    ours: Ours,
+) -> Result<(Held, Receiver<PtyEvent>), String> {
+    let stream = connect(state_dir, ours)?;
     let _ = stream.set_read_timeout(Some(ANSWER_WAIT));
     let _ = stream.set_write_timeout(Some(ANSWER_WAIT));
     let request = Attach {
@@ -166,4 +212,67 @@ pub fn attach(
         }
     });
     Ok((Held { stream, attached }, received))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    // Something listening at the holder's address that passes on the first
+    // frame each caller sends, or None for a caller that says nothing.
+    fn impostor(state_dir: &Path) -> mpsc::Receiver<Option<Vec<u8>>> {
+        super::super::folder(state_dir).unwrap();
+        let listener = ipc::listen(&super::super::address(state_dir)).unwrap();
+        let (heard, hearing) = mpsc::channel();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else {
+                    continue;
+                };
+                let _ = stream.set_read_timeout(Some(ANSWER_WAIT));
+                let frame = read_frame(&stream).ok().flatten();
+                if heard.send(frame.map(|frame| frame.body)).is_err() {
+                    break;
+                }
+            }
+        });
+        hearing
+    }
+
+    #[test]
+    fn a_holder_running_as_someone_else_is_told_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let heard = impostor(tmp.path());
+        let spawn = Frame::json(
+            Kind::Spawn,
+            &Spawn {
+                id: "t1".into(),
+                program: "sh".into(),
+                args: Vec::new(),
+                cwd: tmp.path().to_path_buf(),
+                env: vec![("API_KEY".into(), "secret".into())],
+                size: Size::default(),
+            },
+        );
+        // Another user can't be had in a test, so the client is told the
+        // socket's owner is one.
+        let theirs: Ours = |_| false;
+        assert_eq!(ask(tmp.path(), &spawn, theirs), Err(NOT_OURS.into()));
+        assert_eq!(
+            attach_as(tmp.path(), "t1", 0, None, theirs).err(),
+            Some(NOT_OURS.into())
+        );
+        assert_eq!(ensure_as(tmp.path(), theirs), Err(NOT_OURS.into()));
+        for _ in 0..3 {
+            let wait = Duration::from_secs(10);
+            assert_eq!(heard.recv_timeout(wait), Ok(None));
+        }
+        // Taken for a holder, the same socket would have had the spawn,
+        // its environment included.
+        let _ = ask(tmp.path(), &spawn, |_| true);
+        let told = heard.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(String::from_utf8_lossy(&told.unwrap()).contains("secret"));
+    }
 }

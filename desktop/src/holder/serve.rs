@@ -132,19 +132,25 @@ impl Drop for Server {
 // holds it, which a client that started a holder at the same moment as
 // another finds out this way.
 pub fn serve(state_dir: &Path) -> io::Result<Option<Server>> {
-    serve_for(state_dir, ipc::same_user)
+    serve_for(state_dir, super::address(state_dir), ipc::same_user)
 }
 
 // `yours` says whether a caller runs as this user. Anyone else is refused
 // before the holder reads a word, since it starts whatever it is asked to.
-fn serve_for(state_dir: &Path, yours: fn(&Stream) -> bool) -> io::Result<Option<Server>> {
+// `address` is where to listen, which tests move.
+fn serve_for(
+    state_dir: &Path,
+    address: PathBuf,
+    yours: fn(&Stream) -> bool,
+) -> io::Result<Option<Server>> {
     let folder = super::folder(state_dir)?;
     let Some(lock) = state::lock(&folder)? else {
         return Ok(None);
     };
-    let address = super::address(state_dir);
-    // The socket is only as safe as its folder: in one others can open,
-    // they could connect to it, or put their own there for the app to talk to.
+    // In a folder others can open, they could connect to the socket. It
+    // does not stop someone who can write to a folder above it from
+    // swapping that folder for theirs, which is why the app checks who
+    // answers too (holder/client.rs).
     if !ipc::private_place(&address) {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -610,7 +616,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         // Another user can't be had in a test, so the holder is told every
         // caller is one.
-        let _holder = serve_for(tmp.path(), |_| false).unwrap().unwrap();
+        let address = super::super::address(tmp.path());
+        let _holder = serve_for(tmp.path(), address, |_| false).unwrap().unwrap();
         let ran = tmp.path().join("ran");
         let spawn = Spawn {
             id: "t1".into(),
@@ -633,6 +640,21 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let _holder = serve(tmp.path()).unwrap().unwrap();
         assert!(ipc::private_place(&super::super::address(tmp.path())));
+    }
+
+    #[test]
+    fn the_holder_wont_listen_in_a_folder_others_can_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = tmp.path().join("open");
+        std::fs::create_dir(&open).unwrap();
+        kennel::platform::set_file_mode(&open, 0o755).unwrap();
+        let address = open.join("holder.sock");
+        let refused = serve_for(tmp.path(), address.clone(), ipc::same_user).err();
+        assert_eq!(
+            refused.map(|e| e.kind()),
+            Some(io::ErrorKind::PermissionDenied)
+        );
+        assert!(!address.exists());
     }
 
     #[test]

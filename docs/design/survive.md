@@ -132,12 +132,20 @@ the old screen ended.
   long for a socket, as the doorbell does. That folder is the one macOS
   names through `confstr`, never a `$TMPDIR` from the environment, which
   could name `/tmp`. The holder won't listen in a folder that isn't yours
-  or that others can open. On Windows the named pipe carries the doorbell's
-  ACL: this user, this machine.
+  or that others can open. That closes the socket to others, but it does
+  not stop someone who can write to the state folder from moving
+  `holder/` aside and listening in a folder of their own at the same
+  address. On Windows the named pipe carries the doorbell's ACL: this
+  user, this machine.
 - As a second lock, the holder asks the socket who called (`SO_PEERCRED`,
   `getpeereid`) and refuses anyone else before reading their request. On
   Windows it doesn't check the pipe client's token yet and rests on the
   pipe's ACL alone.
+- The app checks the other way too: before it sends anything it asks the
+  socket which user the holder runs as, the same way, and tells anyone
+  else nothing, so a swapped folder never gets a tab's program,
+  environment or keys. On Windows the app already turns away a pipe
+  another user made.
 - Anything running as you can attach and type into your agents. That is no
   more than it can do already (attach a debugger to them, write to their
   folders), and it is why the holder listens on nothing but a local socket.

@@ -691,7 +691,8 @@ pub fn close(address: &Path) {
 // would not do: under it anyone can open the pipe to read, and while such
 // a caller can't send a request, it takes one of the doorbell's places
 // for WAIT each time it connects, enough to keep this user's own rings
-// answered "busy".
+// answered "busy". On the app's side, `connect` has already turned away a
+// pipe another user made.
 pub fn same_user(_: &Stream) -> bool {
     true
 }
