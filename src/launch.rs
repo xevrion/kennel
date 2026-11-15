@@ -332,28 +332,24 @@ pub fn claude_latest(roots: &Roots, id: &str) -> String {
 
 // The session a codex tab started in `cwd` at `since` writes, once there is
 // no doubt which it is. Nothing but the folder and the time ties a rollout
-// to a tab, so the tabs still looking in one folder share the rollouts out
-// by start order: this one takes a rollout that began after it started and
-// before `next` did (the next of those tabs to start, if any), and only
-// when it is the single unclaimed one there, since another could be from a
-// codex in a terminal. A wrong id would resume someone else's conversation
-// in this tab; none starts a new one and says so.
+// to a tab, so it takes the one unclaimed rollout in its folder that began
+// after it started, and none while there are two: the other could be
+// another tab's or a terminal's, and which began first says nothing, since
+// each codex writes its start time a varying moment after it launches. The
+// caller asks only once this tab's codex has been at work (app.rs,
+// `look_again`), since before its first prompt codex may have written no
+// rollout, and the one there would be someone else's. A wrong id would
+// resume someone else's conversation in this tab; none starts a new one and
+// says so.
 pub fn discover_codex(
     roots: &Roots,
     cwd: &Path,
     since: SystemTime,
     taken: &[String],
-    next: Option<SystemTime>,
 ) -> Option<String> {
     let cutoff = since
         .checked_sub(Duration::from_secs(2))
         .unwrap_or(UNIX_EPOCH);
-    // This tab's stretch ends right when the next tab started, to the
-    // millisecond: codex writes its start time a moment after it launches,
-    // so with tabs a second or two apart this tab's rollout can begin just
-    // before the next one's start. The next tab's stretch reaches back over
-    // it too, and takes nothing there until this tab has.
-    let until = next.map(iso_utc_millis);
     // Day dirs use the local date; starting two UTC days back covers any offset.
     let first = since
         .checked_sub(Duration::from_secs(2 * 86_400))
@@ -369,7 +365,6 @@ pub fn discover_codex(
         .filter(|path| is_rollout(path) && modified(path).is_some_and(|t| t >= cutoff))
         .filter_map(|path| session_meta(&path))
         .filter(|meta| meta.timestamp >= started)
-        .filter(|meta| until.as_ref().is_none_or(|until| meta.timestamp < *until))
         .filter(|meta| !taken.contains(&meta.id) && platform::same_path(&meta.cwd, cwd))
         .collect();
     match found.as_slice() {
@@ -531,14 +526,6 @@ fn iso_utc(t: SystemTime) -> String {
     )
 }
 
-// Written the way codex writes its start time, so the two sort alike.
-fn iso_utc_millis(t: SystemTime) -> String {
-    let millis = t
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.subsec_millis());
-    format!("{}.{millis:03}Z", iso_utc(t))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -564,7 +551,7 @@ mod tests {
     }
 
     fn discover_codex(home: &Path, cwd: &Path, t: SystemTime, taken: &[String]) -> Option<String> {
-        super::discover_codex(&Roots::home(home), cwd, t, taken, None)
+        super::discover_codex(&Roots::home(home), cwd, t, taken)
     }
 
     fn spec(cwd: &Path, agent: Option<&str>) -> TabSpec {
@@ -1072,56 +1059,22 @@ mod tests {
         let now = SystemTime::now();
         let since = now - Duration::from_secs(60);
         let at = |secs| format!("{}.000Z", iso_utc(since + Duration::from_secs(secs)));
-        let find = |since, taken: &[&str], next| {
+        let find = |since, taken: &[&str]| {
             let taken: Vec<String> = taken.iter().map(|s| s.to_string()).collect();
-            super::discover_codex(&Roots::home(home.path()), work.path(), since, &taken, next)
+            super::discover_codex(&Roots::home(home.path()), work.path(), since, &taken)
         };
         // Started in this folder after the tab did, in another terminal or
         // another tab: either could be this tab's.
         write_rollout(home.path(), utc_date(now), C, work.path(), &at(2));
         write_rollout(home.path(), utc_date(now), D, work.path(), &at(9));
-        assert_eq!(find(since, &[], None), None);
-        assert_eq!(find(since, &[D], None).as_deref(), Some(C));
-        // Another codex tab in the folder, still looking, started 7 s later: each
-        // takes the one that began in its own stretch, whichever looks first.
+        assert_eq!(find(since, &[]), None);
+        assert_eq!(find(since, &[D]).as_deref(), Some(C));
+        // Another codex tab started 7 s later: it sees only D, which began
+        // after it, and the earlier tab waits until that one has taken D.
         let other = since + Duration::from_secs(7);
-        assert_eq!(find(since, &[], Some(other)).as_deref(), Some(C));
-        assert_eq!(find(other, &[], None).as_deref(), Some(D));
-        assert_eq!(find(other, &[D], None), None);
-    }
-
-    #[test]
-    fn codex_tabs_a_moment_apart_each_take_their_own_rollout() {
-        let home = TempDir::new().unwrap();
-        let work = TempDir::new().unwrap();
-        let now = SystemTime::now();
-        let since = now - Duration::from_secs(60);
-        let ms = |millis| since + Duration::from_millis(millis);
-        let find = |since, taken: &[&str], next| {
-            let taken: Vec<String> = taken.iter().map(|s| s.to_string()).collect();
-            super::discover_codex(&Roots::home(home.path()), work.path(), since, &taken, next)
-        };
-        // The second tab started 1.2 s after the first, and the first one's
-        // codex wrote its start time 0.1 s before that.
-        let later = ms(1_200);
-        write_rollout(
-            home.path(),
-            utc_date(now),
-            C,
-            work.path(),
-            &iso_utc_millis(ms(1_100)),
-        );
-        write_rollout(
-            home.path(),
-            utc_date(now),
-            D,
-            work.path(),
-            &iso_utc_millis(ms(1_500)),
-        );
-        assert_eq!(find(since, &[], Some(later)).as_deref(), Some(C));
-        // The second tab waits until the first has taken its own.
-        assert_eq!(find(later, &[], None), None);
-        assert_eq!(find(later, &[C], None).as_deref(), Some(D));
+        assert_eq!(find(other, &[]).as_deref(), Some(D));
+        assert_eq!(find(other, &[D]), None);
+        assert_eq!(find(since, &[D]).as_deref(), Some(C));
     }
 
     #[test]
@@ -1151,10 +1104,8 @@ mod tests {
         assert_eq!(iso_utc(t), "2026-10-16T09:09:05");
         assert!("2026-10-16T09:09:05.188Z" >= iso_utc(t).as_str());
         assert!("2026-10-16T09:09:04.999Z" < iso_utc(t).as_str());
-        let t = t + Duration::from_millis(188);
-        assert_eq!(iso_utc_millis(t), "2026-10-16T09:09:05.188Z");
-        assert!("2026-10-16T09:09:05.187Z" < iso_utc_millis(t).as_str());
-        assert!("2026-10-16T09:09:05.188Z" >= iso_utc_millis(t).as_str());
+        // A start time written with no fraction sorts with the same second.
+        assert!("2026-10-16T09:09:05Z" >= iso_utc(t).as_str());
     }
 
     #[test]

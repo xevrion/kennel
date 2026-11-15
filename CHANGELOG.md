@@ -183,7 +183,8 @@ The first release. Everything below is new.
 - An empty `keys.json` says so, and changing a key in settings keeps a line of `keys.json`
   that kennel can't read (a typo, or a key only a newer kennel knows) as you wrote it, so
   it's still there to fix.
-- A codex tab whose session kennel never learned wakes into a new session and says so, and
-  goes on looking for its session each time codex starts working.
+- A new codex tab learns its session once codex has started working, and only when no other
+  session that began in its folder since the tab opened could be it. One whose session
+  kennel never learned wakes into a new session and says so.
 - The folder dialog asks for a full path (`~/` works) for `CLAUDE_CONFIG_DIR` and
   `CODEX_HOME`, since claude and codex would read a relative one from each tab's folder.

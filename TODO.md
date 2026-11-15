@@ -301,12 +301,13 @@ checked 2026-10-20)
       startup warning for an unreadable `desktop.json`, a size key held down with no
       stall, and the last setting changed before quitting still there after a restart.
 - [ ] **Resume fixes, left to try for real** (the unit tests pass on a Mac):
-      two new codex tabs in one folder with a real codex, which checks that a
-      rollout's start time is when codex started and not its first prompt (the
-      tabs share rollouts out by start order, `launch::discover_codex`; if it
-      is the first prompt's, a prompt typed first in the earlier tab can hand
-      its session to the later one, and waking that tab runs two codex on one
-      session), before 0.1.0 ships; on a
+      new codex tabs with a real codex, which checks that codex has written
+      its rollout 2 s after kennel first sees it working (a tab looks only
+      from then, `Discovery` in `desktop/src/app.rs`, and takes the one
+      unclaimed rollout in its folder that began after it started,
+      `launch::discover_codex`; if codex writes it later, the one there can
+      be a terminal's or another tab's, and waking the tab runs two codex on
+      one session), before 0.1.0 ships; on a
       real Windows PC, a task with `&` or `"` for an npm claude or codex, and
       the editor variables tabs leave out; `why --open` against a running
       kennel on a real screen (the ask first dialog, the many-sessions list);
@@ -317,10 +318,13 @@ checked 2026-10-20)
       `ui/task.rs`) have unit tests on a Mac only. Run
       `desktop/packaging/windows/build.sh clippy` on Linux, then give each its
       line in CHANGELOG.md under 0.1.0.
-- [ ] **Codex tabs that close before learning their session**: a later tab
-      in the same folder that closes before claiming its rollout leaves that
-      rollout unclaimed, so a tab started before it sees two and learns
-      neither; it starts a new session on its next wake and says so. Telling
+- [ ] **Codex tabs that can't tell their session from another**: a tab
+      learns none while a second unclaimed rollout in its folder began after
+      it started, so it starts a new session on its next wake and says so.
+      That happens to two codex tabs opened a few seconds apart in
+      one folder whose codex both wrote a rollout, to a tab whose folder has a
+      codex in a terminal started after it, and to a tab started before a
+      later one in its folder that closed before claiming its rollout. Telling
       them apart needs which process has which rollout open, on each system.
 - [ ] **Tasks for an npm claude or codex on Windows refuse too much**: any
       `(` or `)` leaves the task out, so plain ones like "rename foo() to

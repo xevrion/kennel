@@ -51,9 +51,11 @@ pub enum Status {
 }
 
 // Codex picks its own session id, so a new codex tab looks for the rollout
-// file it writes for a while after launch, and again each time codex starts
-// working until it is found: codex can sit on a sign-in or trust question
-// longer than that, and write nothing before the first prompt.
+// file it writes for a while each time codex starts working, until it is
+// found. Not before: codex may write nothing before the first prompt, and a
+// tab with no rollout of its own would take the one rollout there, another
+// tab's or a terminal's (launch::discover_codex). The first look comes
+// DISCOVER_EVERY after the work began, so codex has had time to write it.
 pub struct Discovery {
     since: SystemTime,
     until: Instant,
@@ -61,6 +63,14 @@ pub struct Discovery {
 }
 
 impl Discovery {
+    fn new(since: SystemTime, now: Instant) -> Discovery {
+        Discovery {
+            since,
+            until: now,
+            next: now,
+        }
+    }
+
     fn looking(&self) -> bool {
         self.next < self.until
     }
@@ -223,12 +233,9 @@ impl Tab {
         self.quiet_since = now;
         self.slept = None;
         self.title_due = Some(now);
+        // It looks once codex is at work (look_again), not before.
         if self.spec.provider == Provider::Codex && self.spec.session.is_none() {
-            self.discovery = Some(Discovery {
-                since: SystemTime::now(),
-                until: now + DISCOVER_FOR,
-                next: now + DISCOVER_EVERY,
-            });
+            self.discovery = Some(Discovery::new(SystemTime::now(), now));
         }
     }
 
@@ -1199,8 +1206,8 @@ impl Kennel {
         true
     }
 
-    // A codex tab that stopped looking for its session before finding it
-    // looks again once codex is at work, which is when it writes one.
+    // A codex tab with no session yet looks for it once codex is at work,
+    // which is when it has written one (see Discovery).
     // Returns whether it does, so the caller schedules the look.
     pub fn look_again(&mut self, id: u64, now: Instant) -> bool {
         let Some(tab) = self
@@ -1262,14 +1269,6 @@ impl Kennel {
             .iter()
             .filter_map(|t| t.spec.session.clone())
             .collect();
-        let looking = self
-            .tabs
-            .iter()
-            .filter_map(|t| {
-                let d = t.discovery.as_ref()?;
-                Some((t.id, t.spec.cwd.clone(), d.since))
-            })
-            .collect();
         let roots: Vec<Roots> = self
             .tabs
             .iter()
@@ -1303,11 +1302,7 @@ impl Kennel {
                 });
             }
         }
-        Lookups {
-            taken,
-            looking,
-            jobs,
-        }
+        Lookups { taken, jobs }
     }
 
     // Returns whether a session id changed, which needs a save. A tab whose
@@ -1403,13 +1398,6 @@ pub struct Lookups {
     // Every session id kennel already has, so two codex tabs never claim
     // the same rollout.
     taken: Vec<String>,
-    // The running codex tabs that have no session yet: each one's folder and
-    // when it started, which says which rollouts are whose
-    // (launch::discover_codex). A tab that stopped looking for now stays in,
-    // since a rollout that began after it started may still be its own, so
-    // a tab started before it never takes that one. A tab only ever waits on
-    // tabs that started after it, so no two wait on each other.
-    looking: Vec<(u64, PathBuf, SystemTime)>,
     jobs: Vec<Job>,
 }
 
@@ -1447,25 +1435,12 @@ impl Lookups {
             let roots = &job.roots;
             let mut session = None;
             let mut discovered = false;
-            if let Some(since) = job.codex {
-                // The next tab after this one to start in its folder, in
-                // start order with ties broken by id, so no two tabs ever
-                // wait on each other.
-                let next = self
-                    .looking
-                    .iter()
-                    .filter(|(tab, cwd, at)| {
-                        (*at, *tab) > (since, job.tab) && kennel::platform::same_path(cwd, &job.cwd)
-                    })
-                    .map(|(_, _, at)| *at)
-                    .min();
-                if let Some(id) = launch::discover_codex(roots, &job.cwd, since, &self.taken, next)
-                {
-                    self.taken.push(id.clone());
-                    self.looking.retain(|(tab, _, _)| *tab != job.tab);
-                    session = Some(id);
-                    discovered = true;
-                }
+            if let Some(since) = job.codex
+                && let Some(id) = launch::discover_codex(roots, &job.cwd, since, &self.taken)
+            {
+                self.taken.push(id.clone());
+                session = Some(id);
+                discovered = true;
             }
             if job.follow
                 && let Some(id) = &job.session
@@ -2415,144 +2390,158 @@ mod tests {
         .unwrap();
     }
 
+    // Half a second into a second ten minutes ago: rollouts carry whole
+    // seconds (see rollout), so no tab's start ties with a rollout's.
+    fn ten_minutes_ago() -> SystemTime {
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        SystemTime::UNIX_EPOCH
+            + Duration::from_secs(now.unwrap().as_secs() - 600)
+            + Duration::from_millis(500)
+    }
+
+    // Tab `i` becomes a new codex tab in `cwd`, started at `since`.
+    fn new_codex(k: &mut Kennel, i: usize, cwd: &Path, since: SystemTime) {
+        let tab = &mut k.tabs[i];
+        tab.spec.provider = Provider::Codex;
+        tab.spec.cwd = cwd.into();
+        tab.discovery = Some(Discovery::new(since, Instant::now()));
+    }
+
+    // The codex in tab `i` starts working at `now`.
+    fn codex_works(k: &mut Kennel, i: usize, now: Instant) {
+        let id = k.tabs[i].id;
+        k.set_activity(id, Activity::Working);
+        assert!(k.look_again(id, now));
+    }
+
+    // The looks due at `now`, learned, and each tab's session after them.
+    fn look(k: &mut Kennel, now: Instant) -> Vec<Option<String>> {
+        let found = k.due(now).look_up();
+        k.learn(found, now);
+        k.tabs.iter().map(|t| t.spec.session.clone()).collect()
+    }
+
     #[test]
-    fn two_new_codex_tabs_in_one_folder_never_take_each_others_session() {
+    fn a_codex_tab_takes_no_session_before_its_codex_has_worked() {
         let home = tempfile::tempdir().unwrap();
         let work = tempfile::tempdir().unwrap();
-        let mut k = kennel(&["a", "b"]);
-        k.home = home.path().into();
-        let start = Instant::now();
-        let since = SystemTime::now() - Duration::from_secs(60);
-        for (i, tab) in k.tabs.iter_mut().enumerate() {
-            tab.spec.provider = Provider::Codex;
-            tab.spec.cwd = work.path().into();
-            tab.discovery = Some(Discovery {
-                since: since + Duration::from_secs(10 * i as u64),
-                until: start + DISCOVER_FOR,
-                next: start,
-            });
-        }
-        // Each tab takes the rollout that began between its start and the
-        // next one's, in the same look, so neither waits on the other.
-        let (first, second) = (
-            "019a0000-0000-7000-8000-000000000001",
-            "019a0000-0000-7000-8000-000000000002",
-        );
+        let since = ten_minutes_ago();
         let at = |secs| since + Duration::from_secs(secs);
-        rollout(home.path(), second, work.path(), at(20));
-        rollout(home.path(), first, work.path(), at(3));
-        let found = k.due(start).look_up();
-        let ids: Vec<_> = found.iter().map(|f| f.session.as_deref()).collect();
-        assert_eq!(ids, [Some(first), Some(second)]);
-        assert!(found.iter().all(|f| f.discovered));
-
-        // A later tab that stopped looking for now, say while codex asks
-        // about trust or sign-in, still owns what began after it started:
-        // the earlier tab never takes that, only what began before it.
-        let (third, fourth) = (
-            "019a0000-0000-7000-8000-000000000003",
-            "019a0000-0000-7000-8000-000000000004",
+        let mut k = kennel(&["a"]);
+        k.home = home.path().into();
+        new_codex(&mut k, 0, work.path(), since);
+        // A codex in a terminal in the same folder begins after the tab did,
+        // before the tab's own codex has written anything.
+        let terminal = "019a0000-0000-7000-8000-00000000c001";
+        rollout(home.path(), terminal, work.path(), at(5));
+        let start = Instant::now();
+        let looks = |k: &mut Kennel, at| k.due(at).jobs.iter().any(|j| j.codex.is_some());
+        assert!(!looks(&mut k, start + DISCOVER_FOR), "no look before work");
+        // Once it works its own rollout is there too, and it can't tell
+        // which is its own.
+        codex_works(&mut k, 0, start);
+        rollout(
+            home.path(),
+            "019a0000-0000-7000-8000-00000000c002",
+            work.path(),
+            at(30),
         );
-        let mut k = kennel(&["looking", "idle"]);
-        k.home = home.path().into();
-        for (i, tab) in k.tabs.iter_mut().enumerate() {
-            tab.spec.provider = Provider::Codex;
-            tab.spec.cwd = work.path().into();
-            tab.discovery = Some(Discovery {
-                since: at(30 + 10 * i as u64),
-                until: start + if i == 0 { DISCOVER_FOR } else { Duration::ZERO },
-                next: start,
-            });
-        }
-        rollout(home.path(), third, work.path(), at(45));
-        let found = k.due(start).look_up();
-        assert_eq!(found.len(), 1, "the idle tab is not looked up");
-        assert_eq!(found[0].session, None, "the idle tab's rollout");
-        rollout(home.path(), fourth, work.path(), at(33));
-        let found = k.due(start + DISCOVER_EVERY).look_up();
-        assert_eq!(found[0].session.as_deref(), Some(fourth));
+        assert_eq!(look(&mut k, start + DISCOVER_EVERY), [None]);
+    }
 
-        // And an earlier tab that stopped looking holds up no tab after it.
-        let fifth = "019a0000-0000-7000-8000-000000000005";
-        let mut k = kennel(&["idle", "new"]);
-        k.home = home.path().into();
-        for (i, tab) in k.tabs.iter_mut().enumerate() {
-            tab.spec.provider = Provider::Codex;
-            tab.spec.cwd = work.path().into();
-            tab.discovery = Some(Discovery {
-                since: at(48 + 4 * i as u64),
-                until: start + if i == 0 { Duration::ZERO } else { DISCOVER_FOR },
-                next: start,
-            });
+    #[test]
+    fn a_later_codex_tab_never_takes_an_earlier_ones_slow_rollout() {
+        let home = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let base = ten_minutes_ago();
+        let start = Instant::now();
+        let soon = start + DISCOVER_EVERY;
+        for (n, first_written) in [true, false].into_iter().enumerate() {
+            let mut k = kennel(&["a", "b"]);
+            k.home = home.path().into();
+            let since = base + Duration::from_secs(100 * n as u64);
+            let at = |ms| since + Duration::from_millis(ms);
+            new_codex(&mut k, 0, work.path(), since);
+            new_codex(&mut k, 1, work.path(), at(1_000));
+            let first = format!("019a0000-0000-7000-8000-00000000{n}b01");
+            let second = format!("019a0000-0000-7000-8000-00000000{n}b02");
+            // The first tab's codex wrote its start time only after the
+            // second tab began, and the second tab's codex works first.
+            if first_written {
+                rollout(home.path(), &first, work.path(), at(1_500));
+            }
+            codex_works(&mut k, 1, start);
+            rollout(home.path(), &second, work.path(), at(3_000));
+            let sessions = look(&mut k, soon);
+            if first_written {
+                // Both are there and either could be the second tab's.
+                assert_eq!(sessions, [None, None]);
+                codex_works(&mut k, 0, soon);
+                assert_eq!(look(&mut k, soon + DISCOVER_EVERY), [None, None]);
+            } else {
+                // The first tab's codex had written nothing: the one there
+                // is the second tab's, and the first finds its own later.
+                assert_eq!(sessions, [None, Some(second.clone())]);
+                rollout(home.path(), &first, work.path(), at(9_000));
+                codex_works(&mut k, 0, soon);
+                let sessions = look(&mut k, soon + DISCOVER_EVERY);
+                assert_eq!(sessions, [Some(first), Some(second)]);
+            }
         }
-        rollout(home.path(), fifth, work.path(), at(55));
-        let found = k.due(start).look_up();
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].session.as_deref(), Some(fifth));
     }
 
     #[test]
     fn codex_tabs_opened_seconds_apart_in_one_folder_each_find_their_session() {
         let home = tempfile::tempdir().unwrap();
         let work = tempfile::tempdir().unwrap();
-        // Tabs start half a second into a second, and rollouts carry whole
-        // seconds (see rollout), so no start time ties with a rollout's.
-        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-        let since = SystemTime::UNIX_EPOCH
-            + Duration::from_secs(now.unwrap().as_secs() - 600)
-            + Duration::from_millis(500);
+        let since = ten_minutes_ago();
         let at = |secs| since + Duration::from_secs(secs);
-        for (n, gap) in [1u64, 2, 3].into_iter().enumerate() {
-            let mut k = kennel(&["a", "b"]);
-            k.home = home.path().into();
-            let start = Instant::now();
-            let base = at(100 * n as u64);
-            for (i, tab) in k.tabs.iter_mut().enumerate() {
-                tab.spec.provider = Provider::Codex;
-                tab.spec.cwd = work.path().into();
-                tab.discovery = Some(Discovery {
-                    since: base + Duration::from_secs(gap * i as u64),
-                    until: start + DISCOVER_FOR,
-                    next: start,
-                });
-            }
-            // Each codex writes its start time half a second after its tab
-            // began, so the first one's lands in the 2 s before the second
-            // tab started, which the second tab's stretch reaches back over.
-            let first = format!("019a0000-0000-7000-8000-00000000{n}a01");
-            let second = format!("019a0000-0000-7000-8000-00000000{n}a02");
-            let begun = |secs| base + Duration::from_secs(secs);
-            rollout(home.path(), &first, work.path(), begun(1));
-            rollout(home.path(), &second, work.path(), begun(gap + 1));
-            let found = k.due(start).look_up();
-            let ids: Vec<_> = found.iter().map(|f| f.session.clone()).collect();
-            assert_eq!(ids, [Some(first), Some(second)], "{gap} s apart");
-        }
+        let mut k = kennel(&["a", "b"]);
+        k.home = home.path().into();
+        new_codex(&mut k, 0, work.path(), since);
+        new_codex(&mut k, 1, work.path(), at(5));
+        let first = "019a0000-0000-7000-8000-000000000d01";
+        let second = "019a0000-0000-7000-8000-000000000d02";
+        rollout(home.path(), first, work.path(), at(1));
+        rollout(home.path(), second, work.path(), at(6));
+        let start = Instant::now();
+        codex_works(&mut k, 0, start);
+        codex_works(&mut k, 1, start);
+        // The first tab sees both and waits; the second sees only its own,
+        // so the first finds its own in the look after.
+        let soon = start + DISCOVER_EVERY;
+        let (first, second) = (Some(first.to_string()), Some(second.to_string()));
+        assert_eq!(look(&mut k, soon), [None, second.clone()]);
+        assert_eq!(look(&mut k, soon + DISCOVER_EVERY), [first, second]);
     }
 
     #[test]
-    fn a_codex_tab_that_gave_up_on_its_session_looks_again_once_codex_works() {
+    fn a_codex_tab_looks_for_its_session_each_time_codex_works() {
         let mut k = kennel(&["a"]);
         let id = k.tabs[0].id;
         k.tabs[0].spec.provider = Provider::Codex;
         let start = Instant::now();
-        k.tabs[0].discovery = Some(Discovery {
-            since: SystemTime::now(),
-            until: start + DISCOVER_FOR,
-            next: start + DISCOVER_EVERY,
-        });
-        // Its window passes with nothing found: no more looks are due.
+        k.tabs[0].discovery = Some(Discovery::new(SystemTime::now(), start));
+        assert!(!k.tabs[0].discovery.as_ref().unwrap().looking());
+        assert_eq!(k.deadline(), None, "nothing ticks before codex works");
+        assert!(!k.look_again(id, start), "only once codex is at work");
+        k.set_activity(id, Activity::Working);
+        assert!(k.look_again(id, start));
+        assert!(!k.look_again(id, start), "already looking");
+        let codex = |k: &mut Kennel, at| k.due(at).jobs.iter().any(|j| j.codex.is_some());
+        assert!(
+            !codex(&mut k, start),
+            "the first look waits for the rollout"
+        );
+        assert!(codex(&mut k, start + DISCOVER_EVERY));
+        let soon = start + DISCOVER_EVERY + Duration::from_secs(1);
+        assert!(!codex(&mut k, soon), "one look per interval");
+        // Its window passes with nothing found, and the next work starts
+        // another.
         let late = start + DISCOVER_FOR;
         k.due(late);
         assert!(!k.tabs[0].discovery.as_ref().unwrap().looking());
-        assert!(!k.look_again(id, late), "only once codex is at work");
-        k.set_activity(id, Activity::Working);
         assert!(k.look_again(id, late));
-        assert!(!k.look_again(id, late), "already looking");
-        let codex = |k: &mut Kennel, at| k.due(at).jobs.iter().any(|j| j.codex.is_some());
-        assert!(codex(&mut k, late + DISCOVER_EVERY));
-        let soon = late + DISCOVER_EVERY + Duration::from_secs(1);
-        assert!(!codex(&mut k, soon), "one look per interval");
     }
 
     #[test]
