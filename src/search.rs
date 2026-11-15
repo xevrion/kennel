@@ -132,7 +132,15 @@ impl Doc {
     fn append(&mut self, Messages { text, turns }: Messages) {
         let base = self.folded.len();
         let folded = fold(&text);
-        self.capitals.resize((base + text.len()).div_ceil(64), 0);
+        // Reading on adds to a doc whose buffers are exactly full, and
+        // growing them the usual way could double each one; size() counts
+        // what they take, so grow them by what is added and no more.
+        let words = (base + text.len()).div_ceil(64);
+        self.capitals
+            .reserve_exact(words.saturating_sub(self.capitals.len()));
+        self.capitals.resize(words, 0);
+        self.turns.reserve_exact(turns.len());
+        self.folded.reserve_exact(folded.len());
         for ((at, was), now) in text.char_indices().zip(folded.chars()) {
             if was == now {
                 continue;
@@ -158,12 +166,15 @@ impl Doc {
         };
         let cut = self.turns[first].0;
         self.folded.drain(..cut);
+        self.folded.shrink_to_fit();
         self.turns.drain(..first);
+        self.turns.shrink_to_fit();
         for turn in &mut self.turns {
             turn.0 -= cut;
         }
         let gone = self.lowered.partition_point(|&(at, _)| at < cut);
         self.lowered.drain(..gone);
+        self.lowered.shrink_to_fit();
         for letter in &mut self.lowered {
             letter.0 -= cut;
         }
@@ -181,12 +192,13 @@ impl Doc {
         self.capitals = capitals;
     }
 
-    // About the bytes it holds, to keep the Index within its cap.
+    // About the bytes it takes, to keep the Index within its cap. By
+    // capacity, since that is what the memory is.
     fn size(&self) -> usize {
-        self.folded.len()
-            + self.capitals.len() * 8
-            + self.lowered.len() * size_of::<(usize, char)>()
-            + self.turns.len() * size_of::<(usize, bool)>()
+        self.folded.capacity()
+            + self.capitals.capacity() * 8
+            + self.lowered.capacity() * size_of::<(usize, char)>()
+            + self.turns.capacity() * size_of::<(usize, bool)>()
     }
 
     // The text at `range` of `folded` as it was written.
@@ -1208,6 +1220,31 @@ mod tests {
         let fresh = Doc::read_last(Provider::Claude, &path, &stop, FILE_CAP, cap).unwrap();
         assert_eq!(messages(&doc), messages(&fresh));
         assert_eq!(messages(&doc)[0].1, "Message 043 ÉCOLE Straße DONE");
+        assert_eq!(doc.size(), fresh.size());
+    }
+
+    #[test]
+    fn a_growing_session_is_counted_for_the_memory_it_takes() {
+        let dir = tempfile::tempdir().unwrap();
+        let line = |i: usize| said(&format!("Message {i:03} ÉCOLE Straße DONE"));
+        let path = write(dir.path(), "s.jsonl", &[line(0)]);
+        let stop = AtomicBool::new(false);
+        let mut doc = Doc::default();
+        let (_, mut to) = doc
+            .read_on(Provider::Claude, &path, 0, &stop, FILE_CAP, TEXT_CAP)
+            .unwrap();
+        // Each read on starts from a copy of what was kept, as Index does.
+        for i in 1..30 {
+            append(&path, &line(i));
+            let mut next = doc.clone();
+            (_, to) = next
+                .read_on(Provider::Claude, &path, to, &stop, FILE_CAP, TEXT_CAP)
+                .unwrap();
+            doc = next;
+        }
+        assert_eq!(doc.folded.capacity(), doc.folded.len());
+        assert_eq!(doc.turns.capacity(), doc.turns.len());
+        let fresh = Doc::read_last(Provider::Claude, &path, &stop, FILE_CAP, TEXT_CAP).unwrap();
         assert_eq!(doc.size(), fresh.size());
     }
 
