@@ -401,14 +401,17 @@ pub(super) fn palette_list(
     )
 }
 
-// What the list says when it has nothing to list, in place of it.
+// What the list says when it has nothing to list, in place of it, in a
+// space of a fixed height.
+const EMPTY_HEIGHT: f32 = 120.;
+
 pub(super) fn palette_empty(content: impl IntoElement, t: &Tokens) -> Div {
     div().flex_none().child(divider(false, t)).child(
         div()
             .flex()
             .items_center()
             .justify_center()
-            .h(px(120.))
+            .h(px(EMPTY_HEIGHT))
             .px(px(ROW_X))
             .child(content),
     )
@@ -523,7 +526,8 @@ pub(super) fn join(mut marks: Vec<Range<usize>>) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Pace, digit_runs, join, word_marks};
+    use super::super::style::{H_KEYCAP, ICON_EMPTY, S2, S8, S12, Type};
+    use super::{EMPTY_HEIGHT, Kind, Pace, digit_runs, join, word_marks};
 
     #[test]
     fn palettes_fade_in_quickly_and_dialogs_rise() {
@@ -551,6 +555,16 @@ mod tests {
                 .iter()
                 .all(|k| k.pace() == Pace::Popover)
         );
+    }
+
+    // The tallest a palette's empty state gets is the switcher's with no
+    // tabs: controls::empty_state's icon, title and line, then a row with a
+    // keycap 12 px below. It has to fit the fixed space with room to spare.
+    #[test]
+    fn the_tallest_empty_state_fits_a_palette() {
+        let line = |role: Type| role.metrics().1;
+        let tallest = ICON_EMPTY + S8 + line(Type::Body) + S2 + line(Type::Small) + S12 + H_KEYCAP;
+        assert!(tallest + 2. * S12 <= EMPTY_HEIGHT, "{tallest}");
     }
 
     #[test]

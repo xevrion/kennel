@@ -243,10 +243,51 @@ pub struct Rect {
     pub h: f32,
 }
 
+// Which segmented control a thumb belongs to. Each one is drawn by exactly
+// one control (a test in this file checks the views): two controls under
+// one key would each record their own layout every paint, and the thumb
+// would ask for frames forever.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum SlideKey {
+    Mode,
+    Program,
+    OptionAsMeta,
+    SleepIdle,
+    AwayBrake,
+    AwayAfter,
+    UndoCap,
+    LibraryView,
+    LibraryAgent,
+    NewTabProgram,
+}
+
 // Each segmented control's segments as they were laid out last frame, by
-// the control's name. The control writes it while it is painted
-// (controls::segmented) and Fx::thumb aims at it on the next render.
-pub type Laid = Rc<RefCell<HashMap<&'static str, Vec<Rect>>>>;
+// the control's key. The control writes it while it is painted
+// (controls::slid, through `landed`) and Fx::thumb aims at it on the next
+// render.
+pub type Laid = Rc<RefCell<HashMap<SlideKey, Vec<Rect>>>>;
+
+// Records where control `key`'s segments landed this paint. True when they
+// moved, so the control must draw once more for its thumb to follow; the
+// same layout again, or one off by a scroll's fraction of a pixel, is false,
+// so a settled control asks for nothing.
+pub fn landed(laid: &Laid, key: SlideKey, rects: Vec<Rect>) -> bool {
+    let mut known = laid.borrow_mut();
+    let same = known.get(&key).is_some_and(|was| {
+        was.len() == rects.len() && was.iter().zip(&rects).all(|(a, b)| near(*a, *b))
+    });
+    if !same {
+        known.insert(key, rects);
+    }
+    !same
+}
+
+// Scrolling moves every segment by a fraction of a pixel; that is not a new
+// layout.
+fn near(a: Rect, b: Rect) -> bool {
+    let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+    close(a.x, b.x) && close(a.y, b.y) && close(a.w, b.w) && close(a.h, b.h)
+}
 
 // A segmented control's thumb, gliding from one choice to the next.
 #[derive(Clone, Copy, Debug)]
@@ -290,7 +331,7 @@ pub struct Fx {
     pub knobs: HashMap<&'static str, Spring>,
     // The segmented controls' thumbs, and where their segments were laid
     // out, by the control's name.
-    thumbs: HashMap<&'static str, Thumb>,
+    thumbs: HashMap<SlideKey, Thumb>,
     pub laid: Laid,
     // When each tab started waiting on you, while its halo plays.
     pub pulses: HashMap<TabId, Instant>,
@@ -411,9 +452,9 @@ impl Fx {
     // Where segmented control `key`'s thumb is drawn, heading for segment
     // `chosen`. None until the control has been laid out once, or with
     // nothing chosen: then the chosen segment is lifted where it stands.
-    pub fn thumb(&mut self, key: &'static str, chosen: Option<usize>, calm: bool) -> Option<Rect> {
+    pub fn thumb(&mut self, key: SlideKey, chosen: Option<usize>, calm: bool) -> Option<Rect> {
         let chosen = chosen?;
-        let target = *self.laid.borrow().get(key)?.get(chosen)?;
+        let target = *self.laid.borrow().get(&key)?.get(chosen)?;
         let thumb = self
             .thumbs
             .entry(key)
@@ -584,9 +625,10 @@ mod tests {
         assert_eq!(fx.knob("notify", true, false), 1.);
     }
 
-    fn lay(fx: &Fx, key: &'static str, widths: &[f32]) {
+    // Segments of these widths side by side, 2 px apart.
+    fn row(widths: &[f32]) -> Vec<Rect> {
         let mut x = 0.;
-        let rects = widths
+        widths
             .iter()
             .map(|&w| {
                 let rect = Rect {
@@ -598,8 +640,108 @@ mod tests {
                 x += w + 2.;
                 rect
             })
-            .collect();
-        fx.laid.borrow_mut().insert(key, rects);
+            .collect()
+    }
+
+    fn lay(fx: &Fx, key: SlideKey, widths: &[f32]) {
+        fx.laid.borrow_mut().insert(key, row(widths));
+    }
+
+    // One frame the way the views run it: render asks for the thumb and for
+    // a frame while it moves (Workspace::slide), paint records the layout
+    // and asks for one more when it moved (controls::slid). True when the
+    // frame asked for another.
+    fn frame(fx: &mut Fx, chosen: usize, widths: &[f32], now: Instant) -> bool {
+        fx.thumb(SlideKey::Mode, Some(chosen), false);
+        let gliding = fx.thumbs_moving();
+        let moved = landed(&fx.laid, SlideKey::Mode, row(widths));
+        fx.step(FRAME, now, false);
+        gliding || moved
+    }
+
+    #[test]
+    fn a_settled_segmented_control_asks_for_no_frames() {
+        let mut fx = Fx::new();
+        let now = Instant::now();
+        let widths = [60., 40., 50.];
+        // The first paint lays it out, and one more draws the thumb there.
+        assert!(frame(&mut fx, 0, &widths, now));
+        assert!(!frame(&mut fx, 0, &widths, now));
+        // A new choice glides for a while, then the frames stop.
+        let mut asked = 0;
+        while frame(&mut fx, 2, &widths, now) {
+            asked += 1;
+            assert!(asked < 60, "still asking for frames after {asked}");
+        }
+        assert!(asked > 1);
+        assert!(!fx.moving());
+        // At rest it stays quiet, even when a scroll nudges every segment
+        // by a fraction of a pixel.
+        let nudged = [60.004, 40., 50.];
+        for _ in 0..30 {
+            assert!(!frame(&mut fx, 2, &widths, now));
+            assert!(!frame(&mut fx, 2, &nudged, now));
+        }
+        // A real relayout asks for exactly one frame, to draw the thumb
+        // where it went.
+        assert!(frame(&mut fx, 2, &[70., 40., 50.], now));
+        assert!(!frame(&mut fx, 2, &[70., 40., 50.], now));
+    }
+
+    // Two controls under one key would overwrite each other's layout every
+    // paint and never settle, so every key is drawn by exactly one call in
+    // the views.
+    #[test]
+    fn each_segmented_control_has_a_key_of_its_own() {
+        // A new key fails to compile here until it is listed below too.
+        let _listed = |key: SlideKey| match key {
+            SlideKey::Mode
+            | SlideKey::Program
+            | SlideKey::OptionAsMeta
+            | SlideKey::SleepIdle
+            | SlideKey::AwayBrake
+            | SlideKey::AwayAfter
+            | SlideKey::UndoCap
+            | SlideKey::LibraryView
+            | SlideKey::LibraryAgent
+            | SlideKey::NewTabProgram => (),
+        };
+        let keys = [
+            SlideKey::Mode,
+            SlideKey::Program,
+            SlideKey::OptionAsMeta,
+            SlideKey::SleepIdle,
+            SlideKey::AwayBrake,
+            SlideKey::AwayAfter,
+            SlideKey::UndoCap,
+            SlideKey::LibraryView,
+            SlideKey::LibraryAgent,
+            SlideKey::NewTabProgram,
+        ];
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let mut texts = Vec::new();
+        for entry in std::fs::read_dir(&ui).unwrap() {
+            let path = entry.unwrap().path();
+            if path.file_name().is_some_and(|name| name != "fx.rs") {
+                texts.push(std::fs::read_to_string(&path).unwrap());
+            }
+        }
+        for key in keys {
+            let pattern = format!("SlideKey::{key:?}");
+            // Whole words only, so Program doesn't count NewTabProgram.
+            let uses: usize = texts
+                .iter()
+                .map(|t| {
+                    t.match_indices(&pattern)
+                        .filter(|(at, _)| {
+                            !t[at + pattern.len()..]
+                                .starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                        })
+                        .count()
+                })
+                .sum();
+            assert_eq!(uses, 1, "{pattern} is used {uses} times in the views");
+        }
     }
 
     #[test]
@@ -607,23 +749,23 @@ mod tests {
         let mut fx = Fx::new();
         let now = Instant::now();
         // Not laid out yet: the chosen segment lifts itself.
-        assert_eq!(fx.thumb("mode", Some(0), false), None);
-        lay(&fx, "mode", &[60., 40., 50.]);
-        assert_eq!(fx.thumb("mode", Some(0), false).unwrap().x, 0.);
+        assert_eq!(fx.thumb(SlideKey::Mode, Some(0), false), None);
+        lay(&fx, SlideKey::Mode, &[60., 40., 50.]);
+        assert_eq!(fx.thumb(SlideKey::Mode, Some(0), false).unwrap().x, 0.);
         assert!(!fx.moving());
         // A new choice: it sets off, then rests on the segment.
-        let first = fx.thumb("mode", Some(2), false).unwrap();
+        let first = fx.thumb(SlideKey::Mode, Some(2), false).unwrap();
         assert_eq!((first.x, first.w), (0., 60.));
         assert!(fx.moving());
         fx.step(FRAME, now, false);
-        let between = fx.thumb("mode", Some(2), false).unwrap();
+        let between = fx.thumb(SlideKey::Mode, Some(2), false).unwrap();
         assert!(between.x > 0. && between.x < 104., "{between:?}");
         for _ in 0..60 {
             fx.step(FRAME, now, false);
         }
         assert!(!fx.moving());
         assert_eq!(
-            fx.thumb("mode", Some(2), false),
+            fx.thumb(SlideKey::Mode, Some(2), false),
             Some(Rect {
                 x: 104.,
                 y: 0.,
@@ -632,15 +774,15 @@ mod tests {
             })
         );
         // Laid out anew under the same choice: there at once.
-        lay(&fx, "mode", &[70., 40., 50.]);
-        assert_eq!(fx.thumb("mode", Some(2), false).unwrap().x, 114.);
+        lay(&fx, SlideKey::Mode, &[70., 40., 50.]);
+        assert_eq!(fx.thumb(SlideKey::Mode, Some(2), false).unwrap().x, 114.);
         assert!(!fx.moving());
         // Calm snaps a new choice too, and nothing chosen draws no thumb.
-        assert_eq!(fx.thumb("mode", Some(1), true).unwrap().x, 72.);
+        assert_eq!(fx.thumb(SlideKey::Mode, Some(1), true).unwrap().x, 72.);
         assert!(!fx.moving());
-        assert_eq!(fx.thumb("mode", None, false), None);
+        assert_eq!(fx.thumb(SlideKey::Mode, None, false), None);
         fx.forget_thumbs();
-        assert_eq!(fx.thumb("mode", Some(1), false), None);
+        assert_eq!(fx.thumb(SlideKey::Mode, Some(1), false), None);
     }
 
     #[test]

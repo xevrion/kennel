@@ -106,12 +106,13 @@ The first release. Everything below is new.
 - A segmented choice (theme mode, new tabs run, the library's views and agents, the new tab
   dialog's run choice) slides its raised thumb to what you pick, and snaps there with reduce
   motion on.
-- More of what you click answers a press: switches deepen under the pointer and stretch their
-  knob while pressed, and segments, inbox, timeline and "who wrote this" rows, session cards,
-  toast actions and their close button, the search scope badges and the new tab dialog's
-  worktree row all darken as you press them. A button that can't be used now, like "Nothing to
-  clear", no longer lights up under the pointer, and the tooltips in the library and "who
-  wrote this" wait as long as every other one before they show.
+- More of what you click answers a press: a switch changes shade under the pointer and
+  stretches its knob while you press it, then the knob travels when you let go, and segments,
+  inbox, timeline and "who wrote this" rows, session cards, toast actions and their close
+  button, the search scope badges and the new tab dialog's worktree row all show a press. A
+  button that can't be used now, like "Nothing to clear", no longer changes under the pointer,
+  and the tooltips in the library and "who wrote this" wait as long as every other one before
+  they show.
 - Icons keep one size for each kind of place: 14 px in buttons, rows and fields, 12 px for
   chevrons and beside small text, 16 px leading a header or a toast, and 20 px over an empty
   list.

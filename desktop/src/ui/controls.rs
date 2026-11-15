@@ -7,7 +7,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::fx::{Laid, Rect};
+use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
     H_BUTTON, H_BUTTON_MD, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SECTION, H_SEGMENT, H_SEGMENTED,
@@ -573,8 +573,8 @@ fn badge_face(tone: Tone, t: &Tokens) -> Div {
 const BADGE: &str = "badge";
 
 // A badge that takes a click, like a palette's search scope. Hover and
-// press lay the usual fills over the tone's own, so every tone deepens the
-// same way.
+// press lay the usual fills over the tone's own, so every tone answers the
+// pointer the same way.
 pub fn badge_button(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
@@ -664,12 +664,13 @@ pub fn divider(vertical: bool, t: &Tokens) -> Div {
     }
 }
 
-// Which segment of a segmented control is chosen, and the thumb under it:
+// Which segment of a segmented control is chosen, and the thumb under it.
+// `key` is the control's own (fx::SlideKey says why it can't be shared);
 // `at` from Fx::thumb, None until the control has been laid out once. The
 // control tells `laid` where its segments went, and when they moved, draws
 // `me` again so the thumb follows.
 pub struct Slide {
-    pub key: &'static str,
+    pub key: SlideKey,
     pub chosen: Option<usize>,
     pub at: Option<Rect>,
     pub laid: Laid,
@@ -741,22 +742,10 @@ pub fn slid(
                     h: design(b.size.height),
                 })
                 .collect();
-            let mut known = laid.borrow_mut();
-            let same = known.get(key).is_some_and(|was| {
-                was.len() == rects.len() && was.iter().zip(&rects).all(|(a, b)| near(*a, *b))
-            });
-            if !same {
-                known.insert(key, rects);
+            if fx::landed(&laid, key, rects) {
                 window.on_next_frame(move |_, cx| cx.notify(me));
             }
         })
-}
-
-// Scrolling moves every segment by a fraction of a pixel; that is not a new
-// layout.
-fn near(a: Rect, b: Rect) -> bool {
-    let close = |a: f32, b: f32| (a - b).abs() < 0.01;
-    close(a.x, b.x) && close(a.y, b.y) && close(a.w, b.w) && close(a.h, b.h)
 }
 
 // The chosen segment's raised surface.
@@ -766,7 +755,7 @@ fn shadowed<E: Styled>(fill: Hsla, t: &Tokens) -> impl Fn(E) -> E {
 }
 
 // One segment. The chosen one reads in the primary text over the thumb;
-// the others light under the pointer and deepen when pressed.
+// the others show a fill under the pointer and a stronger one when pressed.
 pub fn segment(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -803,7 +792,8 @@ const SWITCH: &str = "switch";
 
 // An on/off switch. `knob` is where its knob is, 0 off to 1 on (a spring in
 // Fx::knob, or `on` as a number to just be there). Under the pointer its
-// track deepens, and pressed, its knob stretches towards where it will go.
+// track changes shade, and pressed, its knob stretches towards where it
+// will go; it travels there when the press lets go.
 // A switch that can't be used (`enabled` false) does neither.
 pub fn switch(
     id: impl Into<ElementId>,
@@ -813,7 +803,7 @@ pub fn switch(
     t: &Tokens,
 ) -> Stateful<Div> {
     let off_edge = BoxShadow {
-        color: t.text_primary.opacity(0.3),
+        color: t.switch_off_edge,
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
         // An edge, as thin as the borders.
@@ -822,7 +812,7 @@ pub fn switch(
     };
     let travel = SWITCH_W - 2. * S2 - SWITCH_KNOB;
     let knob = knob.clamp(0., 1.);
-    let (track_hover, off_hover) = (t.accent_hover, t.text_primary.opacity(0.28));
+    let (track_hover, off_hover) = (t.accent_hover, t.switch_off_hover);
     // Pressed, the knob is wider and travels less, so it stays in the track.
     let pressed_at = knob * (travel - SWITCH_PRESS);
     div()
@@ -836,9 +826,7 @@ pub fn switch(
         .px(px(S2))
         .rounded_full()
         .when(on, |el| el.bg(t.accent))
-        .when(!on, |el| {
-            el.bg(t.text_primary.opacity(0.2)).shadow(vec![off_edge])
-        })
+        .when(!on, |el| el.bg(t.switch_off).shadow(vec![off_edge]))
         .when(enabled, |el| {
             el.cursor_pointer()
                 .hover(move |s| s.bg(if on { track_hover } else { off_hover }))

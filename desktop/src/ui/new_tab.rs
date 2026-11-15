@@ -19,7 +19,7 @@ use super::controls::{
     key_button, keycap, keycap_disabled, popover_surface, section_label, slid, switch, tooltip,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
-use super::fx::Presence;
+use super::fx::{Presence, SlideKey};
 use super::marks;
 use super::style::px;
 use super::style::{
@@ -1055,7 +1055,7 @@ impl Workspace {
             .top_row(&dialog.offered(&self.kennel.agents))
             .iter()
             .position(|p| *p == dialog.program);
-        let slide = self.slide("new-tab-program", chosen, window, cx);
+        let slide = self.slide(SlideKey::NewTabProgram, chosen, window, cx);
         let Some(Overlay::NewTab(dialog)) = &self.overlay else {
             return Empty.into_any_element();
         };
@@ -1564,7 +1564,10 @@ fn worktree_section(
         (Some(_), Some(_)) => None,
     };
     // Padded out past the column's edges, so its fill under the pointer
-    // has room around the label and the switch.
+    // has room around the label and the switch while the label stays in
+    // line with the fields above. The 6 px it pulls out sits inside
+    // dialog_body's 20 px padding, and nothing between clips, so the fill
+    // is never cut off.
     let toggle = div()
         .id("worktree-toggle")
         .flex()

@@ -17,7 +17,7 @@ use super::confirm::ConfirmDialog;
 use super::controls::Slide;
 use super::editor_setting::EditorField;
 use super::forms::{AgentForm, EnvForm};
-use super::fx::Fx;
+use super::fx::{Fx, SlideKey};
 use super::inbox::Inbox;
 use super::library::{Library, Shelf};
 use super::marks::{SPIN_STEP, Shape};
@@ -605,7 +605,7 @@ impl Workspace {
     // rests it asks for none.
     pub(super) fn slide(
         &mut self,
-        key: &'static str,
+        key: SlideKey,
         chosen: Option<usize>,
         window: &mut Window,
         cx: &Context<Workspace>,

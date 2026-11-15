@@ -69,7 +69,7 @@ A new install opens on a welcome that lists your newest Claude and Codex session
 
 Settings › Appearance has 33 themes, 22 dark and 11 light, with a dark pick and a light pick that follow your desktop (or stay on one), and an accent of your own if you want one. A test checks every theme's text, marks and selection for contrast. kennel's own theme comes first, then kennel black: true black (`#000000`) behind the window, the sidebar and the terminal, for OLED screens, with kennel's amber for what waits on you, warm white for work going on, and its green and red. Menus and dialogs sit one step above the black so their edges show, and a hairline sets the sidebar apart.
 
-Things move only while they change: a segmented choice slides its thumb to what you pick, a switch's knob travels and stretches while you press it, and buttons, rows, segments and badges light under the pointer and darken as you press them. With the system's reduce motion setting on, or when kennel draws without a GPU, they snap into place instead.
+Things move only while they change: a segmented choice slides its thumb to what you pick, a switch's knob stretches while you press it and travels when you let go, and buttons, rows, segments and badges show a fill under the pointer and a stronger one as you press them. With the system's reduce motion setting on, or when kennel draws without a GPU, the thumb and the knob snap into place instead.
 
 ## Keys
 

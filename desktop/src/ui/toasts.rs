@@ -409,7 +409,9 @@ fn render_toast(
     let shortened = toast.text.split(' ').any(|word| {
         (word.starts_with("~/") || word.starts_with('/')) && word.chars().count() > PATH_CHARS
     }) || (has_action && first.chars().count() > LEAD_CHARS);
-    let (accent, accent_pressed) = (t.accent_text, t.accent_pressed);
+    // Pressed, an action reads in the primary text: accent_pressed is a
+    // fill, and nothing checks it as text on the toast.
+    let (accent, pressed_text) = (t.accent_text, t.text_primary);
     let action_look = |label: &'static str| {
         div()
             .id("toast-act")
@@ -427,7 +429,7 @@ fn render_toast(
             action_look(act.label())
                 .cursor_pointer()
                 .hover(|s| s.underline())
-                .active(move |s| s.text_color(accent_pressed))
+                .active(move |s| s.text_color(pressed_text))
                 .when(!toast.leaving, |el| {
                     el.on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
@@ -443,7 +445,7 @@ fn render_toast(
             action_look("Copy")
                 .cursor_pointer()
                 .hover(|s| s.underline())
-                .active(move |s| s.text_color(accent_pressed))
+                .active(move |s| s.text_color(pressed_text))
                 .when(!toast.leaving, |el| {
                     el.on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();

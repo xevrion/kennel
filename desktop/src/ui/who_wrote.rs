@@ -1295,14 +1295,15 @@ impl Workspace {
                         } else {
                             t.text_muted
                         };
-                        // A line a session wrote picks its group; the line
-                        // asked about keeps its tint under the pointer.
+                        // A line a session wrote picks its group, the line
+                        // asked about too; that one shows the pointer but
+                        // keeps its tint under it.
                         let (hover, pressed) = (t.hover, t.pressed);
-                        let pickable = group.who.is_some() && !asked;
+                        let pickable = group.who.is_some();
                         base.when(asked, |el| el.bg(t.accent_soft))
-                            .when(pickable, |el| {
-                                el.cursor_pointer()
-                                    .hover(move |s| s.bg(hover))
+                            .when(pickable, |el| el.cursor_pointer())
+                            .when(pickable && !asked, |el| {
+                                el.hover(move |s| s.bg(hover))
                                     .active(move |s| s.bg(pressed))
                             })
                             .child(

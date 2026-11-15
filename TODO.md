@@ -306,12 +306,16 @@ checked 2026-10-20)
       tab redraws.
 - [ ] Check round 2 of motion and states on the real screen, in a dark and a
       light theme: the segmented thumbs gliding (settings, library, new tab
-      run choice, also wrapped onto two rows), the switch's press stretch,
-      the press fills on rows, badges and toasts, and the new icon sizes
-      (empty states at 20 px). Still open from the survey: the palettes',
-      menus' and find bar's icon sizes (overlay.rs, menu.rs, usage.rs,
-      terminal/find.rs) and the new tab dialog's folder and "More agents"
-      lists, left to the branch adding presence there.
+      run choice, also wrapped onto two rows and in a bordered well), the
+      switch's press stretch, the press fills on rows, badges and toasts,
+      the new tab dialog's worktree row fill reaching past its column, and
+      the new icon sizes (empty states at 20 px), plus CPU at rest with
+      settings open. Still open from the survey: the icon sizes in the
+      palette search row (overlay.rs, 16 px), the menu chevron (menu.rs),
+      the usage popover's pause and chevron (usage.rs), the find bar
+      (terminal/find.rs), and the new tab dialog's folder list, "More
+      agents" list and its button (new_tab.rs), each moved to a style.rs
+      icon size.
 - [ ] Leftovers from the revamp review: gruvbox light's accent reads weak.
       (Done: the key sheet has a scrollbar; the picker footer's count was
       already in mono.)

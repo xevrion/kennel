@@ -15,6 +15,7 @@ use super::controls::{
     tooltip,
 };
 use super::forms::prose;
+use super::fx::SlideKey;
 use super::key_changer::{self, KeyChanger, KeyLine};
 use super::marks;
 use super::palettes::{self, PALETTES, Palette};
@@ -1457,7 +1458,7 @@ impl Workspace {
         match setting {
             Setting::Mode => {
                 let chosen = MODES.iter().position(|(m, _)| *m == self.prefs.theme);
-                let slide = self.slide("mode", chosen, window, cx);
+                let slide = self.slide(SlideKey::Mode, chosen, window, cx);
                 mode_control(self.prefs.theme, &slide, t, cx)
             }
             Setting::Accent => self.accent_control(window, t, cx),
@@ -1468,7 +1469,7 @@ impl Workspace {
                 let chosen = Program::all(&self.kennel.agents)
                     .iter()
                     .position(|p| *p == default);
-                let slide = self.slide("program", chosen, window, cx);
+                let slide = self.slide(SlideKey::Program, chosen, window, cx);
                 self.programs_control(&slide, t, cx)
             }
             Setting::Sidebar => {
@@ -1514,7 +1515,7 @@ impl Workspace {
             Setting::OptionAsMeta => {
                 let now = self.prefs.option_as_meta;
                 let chosen = OptionAsMeta::ALL.iter().position(|o| *o == now);
-                let slide = self.slide("option-as-meta", chosen, window, cx);
+                let slide = self.slide(SlideKey::OptionAsMeta, chosen, window, cx);
                 segmented(
                     OptionAsMeta::ALL.map(|option| {
                         segment(
@@ -1539,7 +1540,7 @@ impl Workspace {
             Setting::SleepIdle => {
                 let now = self.prefs.sleep_idle;
                 let chosen = SleepAfter::ALL.iter().position(|a| *a == now);
-                let slide = self.slide("sleep-idle", chosen, window, cx);
+                let slide = self.slide(SlideKey::SleepIdle, chosen, window, cx);
                 segmented(
                     SleepAfter::ALL.map(|after| {
                         segment(
@@ -1566,7 +1567,7 @@ impl Workspace {
                 let chosen = std::iter::once(None)
                     .chain(brake::AWAY_CHOICES.map(Some))
                     .position(|at| at == now);
-                let slide = self.slide("away-brake", chosen, window, cx);
+                let slide = self.slide(SlideKey::AwayBrake, chosen, window, cx);
                 segmented(
                     std::iter::once(None)
                         .chain(brake::AWAY_CHOICES.map(Some))
@@ -1600,7 +1601,7 @@ impl Workspace {
             Setting::AwayAfter => {
                 let now = self.prefs.away_after;
                 let chosen = prefs::AWAY_AFTER.iter().position(|m| *m == now);
-                let slide = self.slide("away-after", chosen, window, cx);
+                let slide = self.slide(SlideKey::AwayAfter, chosen, window, cx);
                 segmented(
                     prefs::AWAY_AFTER.map(|minutes| {
                         let label = match minutes {
@@ -1643,7 +1644,7 @@ impl Workspace {
             Setting::UndoCap => {
                 let now = self.prefs.undo_cap;
                 let chosen = UndoCap::ALL.iter().position(|c| *c == now);
-                let slide = self.slide("undo-cap", chosen, window, cx);
+                let slide = self.slide(SlideKey::UndoCap, chosen, window, cx);
                 segmented(
                     UndoCap::ALL.map(|cap| {
                         segment(

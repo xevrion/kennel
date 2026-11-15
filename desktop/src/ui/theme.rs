@@ -76,6 +76,10 @@ pub struct Tokens {
     pub selection_ui: Hsla,
     pub scrollbar_thumb: Hsla,
     pub scrollbar_thumb_hover: Hsla,
+    // An off switch's track, under the pointer, and its edge.
+    pub switch_off: Hsla,
+    pub switch_off_hover: Hsla,
+    pub switch_off_edge: Hsla,
     // Black in dark themes, the theme's own ink in light ones.
     pub shadow: Hsla,
     pub terminal: TerminalColors,
@@ -533,6 +537,9 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         selection_ui: accent.opacity(pick(0.30, 0.22)),
         scrollbar_thumb: a(0.14, 0.18),
         scrollbar_thumb_hover: a(0.24, 0.30),
+        switch_off: text_primary.opacity(0.2),
+        switch_off_hover: text_primary.opacity(0.28),
+        switch_off_edge: text_primary.opacity(0.3),
         shadow: if dark {
             black()
         } else {

@@ -25,6 +25,7 @@ use super::controls::{
     Kind, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge, badge_button,
     divider, empty_state, hint, icon, key_button, segment, segmented, start, tooltip,
 };
+use super::fx::SlideKey;
 use super::marks::{self, Shape};
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, word_marks,
@@ -1232,9 +1233,9 @@ impl Workspace {
         };
         let (view, agent) = (library.view, library.agent);
         let slides = [
-            self.slide("library-view", Some(view as usize), window, cx),
+            self.slide(SlideKey::LibraryView, Some(view as usize), window, cx),
             self.slide(
-                "library-agent",
+                SlideKey::LibraryAgent,
                 AGENTS.iter().position(|(a, _)| *a == agent),
                 window,
                 cx,
