@@ -51,11 +51,19 @@ pub enum Status {
 }
 
 // Codex picks its own session id, so a new codex tab looks for the rollout
-// file it writes for a while after launch.
+// file it writes for a while after launch, and again each time codex starts
+// working until it is found: codex can sit on a sign-in or trust question
+// longer than that, and write nothing before the first prompt.
 pub struct Discovery {
     since: SystemTime,
     until: Instant,
     next: Instant,
+}
+
+impl Discovery {
+    fn looking(&self) -> bool {
+        self.next < self.until
+    }
 }
 
 // A tab kennel put to sleep for sitting idle, so its card can say why.
@@ -174,8 +182,7 @@ impl Tab {
     }
 
     // Whether waking brings back this same session. A codex tab learns its
-    // id only after codex writes it; woken before that, it would resume
-    // whichever session was last.
+    // id only after codex writes it; woken before that, it starts a new one.
     pub fn resumable(&self) -> bool {
         self.spec.provider != Provider::Codex || self.spec.session.is_some()
     }
@@ -1165,6 +1172,25 @@ impl Kennel {
         true
     }
 
+    // A codex tab that stopped looking for its session before finding it
+    // looks again once codex is at work, which is when it writes one.
+    // Returns whether it does, so the caller schedules the look.
+    pub fn look_again(&mut self, id: u64, now: Instant) -> bool {
+        let Some(tab) = self
+            .by_id_mut(id)
+            .filter(|t| t.activity == Activity::Working)
+        else {
+            return false;
+        };
+        match &mut tab.discovery {
+            Some(d) if !d.looking() => {
+                (d.until, d.next) = (now + DISCOVER_FOR, now + DISCOVER_EVERY);
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub fn exited(&mut self, id: u64, code: u32, last_lines: Vec<String>) {
         if let Some(tab) = self.by_id_mut(id) {
             tab.stop();
@@ -1192,7 +1218,10 @@ impl Kennel {
     pub fn deadline(&self) -> Option<Instant> {
         self.tabs
             .iter()
-            .flat_map(|t| [t.title_due, t.discovery.as_ref().map(|d| d.next)])
+            .flat_map(|t| {
+                let codex = t.discovery.as_ref().filter(|d| d.looking());
+                [t.title_due, codex.map(|d| d.next)]
+            })
             .flatten()
             .min()
     }
@@ -1218,13 +1247,14 @@ impl Kennel {
             if title {
                 tab.title_due = live.then(|| now + TITLE_EVERY);
             }
-            let codex = tab.discovery.as_mut().filter(|d| d.next <= now).map(|d| {
-                d.next = now + DISCOVER_EVERY;
-                d.since
-            });
-            if tab.discovery.as_ref().is_some_and(|d| now >= d.until) {
-                tab.discovery = None;
-            }
+            let codex = tab
+                .discovery
+                .as_mut()
+                .filter(|d| d.looking() && d.next <= now)
+                .map(|d| {
+                    d.next = now + DISCOVER_EVERY;
+                    d.since
+                });
             if title || codex.is_some() {
                 jobs.push(Job {
                     tab: tab.id,
@@ -2267,6 +2297,31 @@ mod tests {
         assert!(!k.tabs[0].resumable());
         k.tabs[0].spec.session = Some("019a".into());
         assert!(k.tabs[0].resumable());
+    }
+
+    #[test]
+    fn a_codex_tab_that_gave_up_on_its_session_looks_again_once_codex_works() {
+        let mut k = kennel(&["a"]);
+        let id = k.tabs[0].id;
+        k.tabs[0].spec.provider = Provider::Codex;
+        let start = Instant::now();
+        k.tabs[0].discovery = Some(Discovery {
+            since: SystemTime::now(),
+            until: start + DISCOVER_FOR,
+            next: start + DISCOVER_EVERY,
+        });
+        // Its window passes with nothing found: no more looks are due.
+        let late = start + DISCOVER_FOR;
+        k.due(late);
+        assert!(!k.tabs[0].discovery.as_ref().unwrap().looking());
+        assert!(!k.look_again(id, late), "only once codex is at work");
+        k.set_activity(id, Activity::Working);
+        assert!(k.look_again(id, late));
+        assert!(!k.look_again(id, late), "already looking");
+        let codex = |k: &mut Kennel, at| k.due(at).jobs.iter().any(|j| j.codex.is_some());
+        assert!(codex(&mut k, late + DISCOVER_EVERY));
+        let soon = late + DISCOVER_EVERY + Duration::from_secs(1);
+        assert!(!codex(&mut k, soon), "one look per interval");
     }
 
     #[test]

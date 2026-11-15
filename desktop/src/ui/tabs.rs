@@ -41,6 +41,14 @@ impl Workspace {
             self.screen_to_hold(index)
         };
         self.drop_screen(index, cx);
+        // A codex tab that never learned its session starts a new one
+        // (launch::resume), and says so.
+        let lost = !fresh
+            && self
+                .kennel
+                .tabs
+                .get(index)
+                .is_some_and(|t| t.spec.agent.is_none() && !t.resumable());
         let Some(mut launch) = self.kennel.launch(index, fresh) else {
             self.next_task = None;
             if let Some(tab) = self.kennel.tabs.get(index)
@@ -84,6 +92,10 @@ impl Workspace {
                 }
                 // The folder as it was before the agent could touch it.
                 self.keep_copy(id, Why::Started);
+                if lost {
+                    let text = "kennel never learned which Codex session this tab had, so it started a new one.[ {open-session} lists the earlier ones.]";
+                    self.toast(keys::fill(text), false, cx);
+                }
             }
             Err(err) => {
                 tab.status = Status::Failed(err);
@@ -135,6 +147,9 @@ impl Workspace {
                         _ => self.announce(id, news, cx),
                     }
                     self.attend_news(id, news, cx);
+                }
+                if self.kennel.look_again(id, Instant::now()) {
+                    self.schedule_tick(cx);
                 }
                 if let Some(before) = before {
                     self.prompts_heard(id, before, after, cx);
@@ -442,12 +457,7 @@ impl Workspace {
                 if let Some(view) = before {
                     view.read(cx).report_focus(false);
                 }
-                // A codex tab that never learned its session id has nothing
-                // to resume, and `codex resume --last` would pick up another
-                // session from that folder, maybe one open in another tab.
-                let spec = &self.kennel.tabs[index].spec;
-                let fresh = spec.provider == Provider::Codex && spec.session.is_none();
-                self.start(index, fresh, window, cx);
+                self.start(index, false, window, cx);
             }
             Some(Reopened::Shown(index)) => {
                 let name = fit(&self.kennel.tabs[index].name(), 24);

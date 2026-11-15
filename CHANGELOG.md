@@ -190,3 +190,6 @@ The first release. Everything below is new.
   up and sending the output to a file.
 - A Claude session whose first prompt held more than 2 MB of pasted images is listed, in the
   folder it began in, even when it has no title yet.
+- A codex tab that never learned its session wakes into a new session and says so, instead of
+  the folder's latest, which could be another tab's. It goes on looking for its session each
+  time codex starts working, not only for its first 30 seconds.

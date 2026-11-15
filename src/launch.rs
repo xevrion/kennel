@@ -296,8 +296,10 @@ pub fn resume(
             (launch("claude", &[flag, &latest], cwd), Some(latest))
         }
         (Provider::Codex, Some(id)) => (launch("codex", &["resume", id], cwd), Some(id.into())),
-        // codex filters --last by the working directory unless --all is passed.
-        (Provider::Codex, None) => (launch("codex", &["resume", "--last"], cwd), None),
+        // A codex tab that never learned its id starts a new session, not
+        // `codex resume --last`: the folder's latest can be another tab's,
+        // or one open in a terminal, and two codex on one session both
+        // write it.
         _ => start(provider, cwd),
     }
 }
@@ -902,11 +904,19 @@ mod tests {
             ("codex", &["resume".to_string(), A.to_string()][..])
         );
         assert_eq!(id.as_deref(), Some(A));
-        let (launch, id) = resume(Provider::Codex, cwd, None, home.path());
-        assert_eq!(launch.args, ["resume", "--last"]);
-        assert_eq!(id, None);
         let (launch, id) = start(Provider::Codex, cwd);
         assert!(launch.args.is_empty());
+        assert_eq!(id, None);
+    }
+
+    #[test]
+    fn a_codex_tab_with_no_session_id_starts_a_new_session_not_the_folders_last() {
+        let home = TempDir::new().unwrap();
+        let mut tab = spec(Path::new("/w"), None);
+        tab.provider = Provider::Codex;
+        let (launch, id) = for_tab(&tab, &[], &[], home.path(), false).unwrap();
+        assert_eq!(launch.program, "codex");
+        assert!(launch.args.is_empty(), "{:?}", launch.args);
         assert_eq!(id, None);
     }
 
