@@ -264,6 +264,16 @@ fn main() -> ExitCode {
         eprintln!("kennel-desktop: {err}");
         return ExitCode::FAILURE;
     }
+    // A profiling run against the state folder of a kennel that is running
+    // would only bring that kennel's window up; say so and leave it be.
+    if lock.is_none() && profile::on() {
+        console::attach_parent_console();
+        eprintln!(
+            "kennel-desktop: kennel is running with this state folder; \
+             profile with KENNEL_STATE_DIR set to a throwaway folder"
+        );
+        return ExitCode::FAILURE;
+    }
     if lock.is_none() {
         let ask = match &resume {
             Some(resume) => Ring::Session(resume.clone()),
