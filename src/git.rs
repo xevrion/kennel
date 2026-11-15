@@ -457,7 +457,9 @@ mod tests {
     #[test]
     fn worktrees_are_made_and_removed_by_git() {
         let tmp = tempfile::tempdir().unwrap();
-        let repo = tmp.path().join("api");
+        // The real path, since git reports one and the temporary folder on a Mac is
+        // under /var, a link to /private/var.
+        let repo = tmp.path().canonicalize().unwrap().join("api");
         fs::create_dir(&repo).unwrap();
         let sh = |dir: &Path, args: &[&str]| {
             Command::new("git")

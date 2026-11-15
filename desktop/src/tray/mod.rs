@@ -497,7 +497,9 @@ mod tests {
         for (_, _, pixels) in plain.iter().chain(&attention) {
             assert!(
                 pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .all(|p| p[3] == 0 || p[..3] == [0, 0, 0])
             );
         }

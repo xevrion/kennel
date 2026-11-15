@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn the_still_running_text_says_how_to_quit_without_a_tray() {
         let key = Some("ctrl+shift+q");
-        assert!(still_running(2, true, key).ends_with("or quit from the tray"));
+        assert!(still_running(2, true, key).ends_with(&format!("or quit from the {TRAY}")));
         assert!(still_running(2, false, key).ends_with("ctrl+shift+q to quit"));
         // keys.json took the key away: the sidebar's button is left.
         assert!(still_running(2, false, None).ends_with("quit from its sidebar"));

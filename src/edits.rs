@@ -2241,7 +2241,7 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
                     }
                     placed
                 };
-                let mut placed = state.as_mut().is_some_and(&change);
+                let mut placed = state.as_mut().is_some_and(change);
                 if !placed
                     && e.before.is_none()
                     && !e.carried

@@ -428,7 +428,7 @@ pub fn decode(bytes: &[u8], fit: Fit) -> Loaded {
     }
     let mut pixels = image.into_rgba8();
     // GPUI draws BGRA.
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     Ok(Picture {
@@ -467,7 +467,7 @@ fn svg(bytes: &[u8], side: u32) -> Loaded {
     );
     let mut data = pixmap.take();
     // Premultiplied RGBA to the straight BGRA GPUI draws.
-    for pixel in data.chunks_exact_mut(4) {
+    for pixel in data.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
         let a = f32::from(pixel[3]) / 255.;
         if a > 0. {

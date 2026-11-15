@@ -26,7 +26,7 @@ use crate::actions::{
     ThisFolder, ToggleSidebar, ToggleWorktree, WakeTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
-use crate::platform::{self, System};
+use crate::platform::System;
 use crate::terminal::{CopySelection, FIND_CONTEXT, KEY_CONTEXT, OpenFind, Paste};
 use crate::ui::quicklook::{CloseLook, LOOK_CONTEXT, LookAtImages};
 
@@ -1079,8 +1079,15 @@ thread_local! {
     // GPUI runs on one thread, and the keys are read wherever something is
     // drawn, so they live here rather than in a GPUI global every caller
     // would need the App for.
-    static LIVE: RefCell<Live> = RefCell::new(Live::new(platform::SYSTEM));
+    static LIVE: RefCell<Live> = RefCell::new(Live::new(LIVE_SYSTEM));
 }
+
+// Tests read Linux's keys on every system, so the labels they expect are the
+// same wherever they run; each system's own defaults have tests of their own.
+#[cfg(not(test))]
+const LIVE_SYSTEM: System = crate::platform::SYSTEM;
+#[cfg(test)]
+const LIVE_SYSTEM: System = System::Linux;
 
 // Gives `id` these keys, as keys.json would, for a test on this thread.
 #[cfg(test)]

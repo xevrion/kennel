@@ -595,7 +595,7 @@ mod tests {
         let gone = for_tab(&spec(Path::new("/w"), Some("x")), &agents, &[], home, true);
         assert!(gone.unwrap_err().starts_with("There is no agent called x"));
         let shell = for_tab(&spec(Path::new("/w"), None), &agents, &[], home, true).unwrap();
-        assert!(shell.0.args.is_empty());
+        assert_eq!(shell.0.args, platform::default_shell().1);
     }
 
     fn write_claude(home: &Path, id: &str, lines: &[String]) {
