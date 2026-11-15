@@ -569,7 +569,9 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         },
         accent_fg,
         accent_soft: accent.opacity(pick(0.16, 0.12)),
-        focus_ring: accent.opacity(pick(0.60, 0.55)),
+        // Solid, so the ring that says where the keys are reads at 3:1 on
+        // every surface a control sits on, input wells included.
+        focus_ring: ensure(accent, &[chrome, pane, elevated, inset], 3., dark),
         working,
         marker,
         unseen,
@@ -747,6 +749,32 @@ mod tests {
                 continue;
             }
             assert!((0.012..=0.06).contains(&step), "{}: {step:.3}", p.id);
+        }
+    }
+
+    // The keyboard's ring goes around controls on the chrome, the pane,
+    // dialogs and input wells, and has to stand out at 3:1 from each, in
+    // every theme and with every accent of the theme's own. Around a filled
+    // accent button, which the ring's own color would melt into, a gap in
+    // the button's text color comes between them (controls::ring), so that
+    // gap has to stand out from the fill too.
+    #[test]
+    fn the_focus_ring_shows_on_every_surface_in_every_theme() {
+        let accents = [None]
+            .into_iter()
+            .chain(AccentChoice::ALL.iter().copied().map(Some));
+        for accent in accents {
+            for p in PALETTES {
+                let t = derive(p, accent);
+                let id = p.id;
+                assert!(t.focus_ring.a >= 1., "{id}: the ring is see-through");
+                for s in [t.bg_chrome, t.bg_pane, t.bg_elevated, t.bg_inset] {
+                    let ratio = contrast(t.focus_ring, s);
+                    assert!(ratio >= 3. - 1e-3, "{id} {accent:?}: ring {ratio:.2} < 3");
+                }
+                let ratio = contrast(t.accent_fg, t.accent);
+                assert!(ratio >= 3., "{id} {accent:?}: gap on accent {ratio:.2}");
+            }
         }
     }
 
