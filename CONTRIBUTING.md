@@ -12,7 +12,7 @@ in [TODO.md](TODO.md) before proposing a bigger feature.
 - [Testing without a screen](#testing-without-a-screen)
 - [Using AI tools](#using-ai-tools)
 - [Pull requests and review](#pull-requests-and-review)
-- [Contributor agreement](#contributor-agreement)
+- [License](#license)
 
 [AGENTS.md](AGENTS.md) has the layout of the code, the rules and the things
 that bite. It is written for coding agents and is just as useful to people:
@@ -244,21 +244,12 @@ applies everywhere in the project. Questions go to
 [Discussions](https://github.com/xevrion/kennel/discussions); security
 problems go privately, as [SECURITY.md](SECURITY.md) says.
 
-## Contributor agreement
+## License
 
-kennel is MIT licensed. So that the project can keep making licensing
-decisions as one owner (for example offering it under another license
-later), each contribution comes with this agreement:
-
-> By submitting a contribution to kennel, I confirm that I wrote it or
-> otherwise have the right to submit it, and I grant Yash Bavadiya and
-> anyone who receives kennel from him a perpetual, worldwide, non-exclusive,
-> royalty-free, irrevocable license to use, copy, modify, distribute,
-> sublicense and relicense my contribution, under the MIT license or any
-> other license. I keep the copyright to my contribution.
-
-Opening a pull request means you agree to it. If you can't, say so in the
-pull request and we'll talk.
+kennel is MIT licensed, and so is what you contribute: opening a pull
+request means you wrote the change or have the right to submit it, and that
+it can be shared under the [MIT license](LICENSE) like the rest of kennel.
+You keep the copyright to your contribution.
 
 ## Releasing
 

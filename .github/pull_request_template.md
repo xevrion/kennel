@@ -33,8 +33,7 @@ From [CONTRIBUTING.md](https://github.com/xevrion/kennel/blob/main/CONTRIBUTING.
       description myself. Agent used: <!-- none, or which one -->
 - [ ] Screenshot attached, if anything visual changed
 
-## Contributor agreement
+## License
 
-- [ ] I agree to the [contributor agreement](https://github.com/xevrion/kennel/blob/main/CONTRIBUTING.md#contributor-agreement): I wrote
-      this or have the right to submit it, and I grant Yash Bavadiya the license it describes.
-      I keep the copyright to my contribution.
+- [ ] I wrote this or have the right to submit it, and it can be shared under kennel's
+      [MIT license](https://github.com/xevrion/kennel/blob/main/LICENSE).

@@ -288,7 +288,7 @@ Always build from `desktop/`, where `rust-toolchain.toml` picks the Rust version
 
 Bug reports, fixes and small features are welcome. kennel stays small on purpose, so open an
 issue before a bigger change. See [CONTRIBUTING.md](CONTRIBUTING.md) for the build, the
-checks, and the contributor agreement, and [SECURITY.md](SECURITY.md) to report a security
+checks and the rules, and [SECURITY.md](SECURITY.md) to report a security
 problem privately. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Built with
