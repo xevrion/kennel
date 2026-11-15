@@ -460,16 +460,26 @@ pub fn env_of(folders: &[Folder], folder: Option<&str>, home: &Path) -> Vec<(Str
 
 // Every claude and codex account kennel's tabs use: kennel's own, then the
 // ones folders point to with their variables, each once.
-pub fn accounts(folders: &[Folder], home: &Path) -> Vec<Roots> {
+pub fn accounts(folders: &[Folder], tabs: &[&TabSpec], home: &Path) -> Vec<Roots> {
     let mut out = vec![Roots::new(home, &[])];
-    for folder in folders {
-        let env = env_of(folders, Some(&folder.id), home);
-        if env.is_empty() {
-            continue;
-        }
-        let roots = Roots::new(home, &env);
+    let mut add = |roots: Roots| {
         if !out.contains(&roots) {
             out.push(roots);
+        }
+    };
+    for folder in folders {
+        let env = env_of(folders, Some(&folder.id), home);
+        if !env.is_empty() {
+            add(Roots::new(home, &env));
+        }
+    }
+    // A relative account, from kennel's own environment or a hand-edited
+    // tabs.json, is one per tab folder, as claude and codex read it there
+    // (Roots::at).
+    for tab in tabs {
+        let roots = Roots::new(home, &env_of(folders, tab.folder.as_deref(), home));
+        if roots.claude.is_relative() || roots.codex.is_relative() {
+            add(roots.at(&tab.cwd));
         }
     }
     out
@@ -625,10 +635,37 @@ mod tests {
         let mut again = folders[0].clone();
         again.id = "again".into();
         let folders = [folders[0].clone(), again, folders[1].clone()];
-        let accounts = accounts(&folders, home);
+        let accounts = accounts(&folders, &[], home);
         assert_eq!(accounts.len(), 2);
         assert_eq!(accounts[1].claude, Path::new("/home/me/.claude-work"));
         assert_eq!(accounts[1].codex, Path::new("/home/me/.codex-work"));
+    }
+
+    #[test]
+    fn a_relative_account_is_one_per_tab_folder() {
+        // As a tabs.json edited by hand can have it; the dialog refuses one.
+        let mut local = folder("local");
+        local.env.insert("CODEX_HOME".into(), ".codex-local".into());
+        local
+            .env
+            .insert("CLAUDE_CONFIG_DIR".into(), "/srv/claude".into());
+        let home = Path::new("/home/me");
+        let mut a = tab("a", Some("local"));
+        a.cwd = "/p/a".into();
+        let mut b = tab("b", Some("local"));
+        b.cwd = "/p/b".into();
+        let again = a.clone();
+        let accounts = accounts(&[local], &[&a, &b, &again], home);
+        let codex: Vec<&Path> = accounts.iter().map(|r| r.codex.as_path()).collect();
+        assert!(codex.contains(&Path::new("/p/a/.codex-local")));
+        assert!(codex.contains(&Path::new("/p/b/.codex-local")));
+        assert_eq!(accounts.len(), 4, "{codex:?}");
+        assert!(
+            accounts
+                .iter()
+                .skip(2)
+                .all(|r| r.claude == Path::new("/srv/claude"))
+        );
     }
 
     fn layout(tabs: &[TabSpec]) -> Vec<String> {
@@ -883,7 +920,7 @@ mod tests {
         assert!(vars.contains(&("A".into(), "inner".into())));
         assert_eq!(env_of(&folders, Some("work"), home).len(), 2);
         // One account, however many folders lead to it.
-        assert_eq!(accounts(&folders, home).len(), 2);
+        assert_eq!(accounts(&folders, &[], home).len(), 2);
     }
 
     fn moved(folders: &mut Vec<Folder>, tabs: &mut Vec<TabSpec>, id: &str, at: FolderAt) {

@@ -121,7 +121,9 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
     // The account kennel's own environment names, and any second account a
     // folder in kennel points to, read from its tabs.json without changing
     // it.
-    let roots = folders::accounts(&state::peek(&state::dir()).folders, &home);
+    let state = state::peek(&state::dir());
+    let tabs: Vec<_> = state.tabs.iter().collect();
+    let roots = folders::accounts(&state.folders, &tabs, &home);
     let cache = Cache::default();
     let index = Index::build(&roots, &file, &cache);
     let origins = match index.origins(&file) {
