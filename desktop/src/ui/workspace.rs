@@ -342,7 +342,7 @@ impl Workspace {
         }
         workspace.say_key_problems(keys::take_problems(), cx);
         // Read before any tab starts, as the first report rewrites it.
-        let left = kennel::state::take_mid_turn(workspace.kennel.state_dir());
+        let left = workspace.kennel.take_mid_turn();
         match open {
             Some(open) => workspace.open_dir(open, window, cx),
             None if !workspace.kennel.tabs.is_empty() => {
@@ -351,7 +351,10 @@ impl Workspace {
             None => {}
         }
         workspace.schedule_tick(cx);
-        workspace.prune_screens(cx);
+        // With no tabs loaded, every saved screen would look unnamed.
+        if workspace.kennel.tabs_loaded() {
+            workspace.prune_screens(cx);
+        }
         workspace.finish_restores(cx);
         workspace.focus_active(window, cx);
         workspace.offer_pick_up(cx);

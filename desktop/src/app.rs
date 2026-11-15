@@ -294,6 +294,9 @@ pub struct Kennel {
     // Files that are there but could not be read this run, so saving would
     // write over what kennel never saw (see kennel::state::Trouble).
     tabs_unread: bool,
+    // tabs.json was read and parsed: not unread, and not moved aside to
+    // tabs.json.bad (see tabs_loaded).
+    tabs_loaded: bool,
     closed_unread: bool,
     // desktop.json's, which main reads (prefs::load) and Workspace saves.
     pub prefs_unread: bool,
@@ -321,6 +324,7 @@ impl Kennel {
             default_dir,
             grid: GridSize::default(),
             tabs_unread: warning.as_ref().is_some_and(|t| t.unread),
+            tabs_loaded: warning.is_none(),
             closed_unread: closed_warning.as_ref().is_some_and(|t| t.unread),
             prefs_unread: false,
             state_dir,
@@ -489,6 +493,22 @@ impl Kennel {
 
     pub fn state_dir(&self) -> &Path {
         &self.state_dir
+    }
+
+    // Whether this run knows the tabs tabs.json names. Until it does, the
+    // saved screens and mid-turn.json are left alone, as they belong to
+    // those tabs (Workspace::new).
+    pub fn tabs_loaded(&self) -> bool {
+        self.tabs_loaded
+    }
+
+    // What the last run left mid-turn, taken only once the tabs it names
+    // loaded, so a tabs.json put back by hand can still be offered them.
+    pub fn take_mid_turn(&self) -> Vec<state::MidTurn> {
+        if !self.tabs_loaded {
+            return Vec::new();
+        }
+        state::take_mid_turn(&self.state_dir)
     }
 
     // Does nothing while tabs.json is unread: the warning at start said so.
@@ -2646,6 +2666,38 @@ mod tests {
         for file in ["tabs.json.bad", "agents.json.bad", "closed.json.bad"] {
             assert!(warning.contains(file), "{warning}");
         }
+    }
+
+    // A tabs.json that is a folder can't be read; one that doesn't parse
+    // is moved aside. Either way the turns it cut off wait for its tabs.
+    #[test]
+    fn turns_cut_off_are_kept_until_the_tabs_that_ran_them_load() {
+        let turn = state::MidTurn {
+            provider: Provider::Claude,
+            session: "s1".into(),
+            waiting: false,
+        };
+        for broken in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().to_path_buf();
+            if broken {
+                fs::write(dir.join("tabs.json"), "{ nope").unwrap();
+            } else {
+                fs::create_dir(dir.join("tabs.json")).unwrap();
+            }
+            state::save_mid_turn(&dir, std::slice::from_ref(&turn)).unwrap();
+            let (k, _) = Kennel::load(dir.clone(), "/home/me".into(), "/".into());
+            assert!(!k.tabs_loaded());
+            assert!(k.take_mid_turn().is_empty());
+            assert!(dir.join("mid-turn.json").is_file(), "broken: {broken}");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        state::save_mid_turn(&dir, std::slice::from_ref(&turn)).unwrap();
+        let (k, _) = Kennel::load(dir.clone(), "/home/me".into(), "/".into());
+        assert!(k.tabs_loaded());
+        assert_eq!(k.take_mid_turn(), [turn]);
+        assert!(!dir.join("mid-turn.json").exists());
     }
 
     // Here each file is a folder, which can't be read; a disk that failed
