@@ -128,6 +128,10 @@ The first release. Everything below is new.
   points to included); `--open` wakes that session in a tab so you can ask the agent that
   wrote it, and on text several sessions wrote it opens none and lists the sessions that
   edited the file. `--json` is for editors.
+- `kennel-desktop log [FOLDER]` lists what your Claude and Codex sessions did in a project,
+  newest first like `git log`: each thing you asked, the files its answer changed and every
+  command it ran, whole, the agents it started included. `--since 2d` and `--file F` narrow
+  it, and `--json` is for scripts.
 - "Who wrote this?" (`alt+shift+y`, a right click on a file path in a tab, or a file in the
   library): find a file in the project, and see its lines grouped by the session that wrote
   them, with when, how sure kennel is and what you had asked. Pick one and its session opens

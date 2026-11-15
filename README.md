@@ -75,6 +75,8 @@ did. Three things stand on that, with no hooks and nothing installed into your a
   opens in a tab with "Why did you write src/app.rs:42?" typed in (from the command line, add
   `--open`). It works on code written before kennel was installed, and says unknown rather than
   guess. `--json` is for editors.
+  `kennel-desktop log` lists what every session did in a project, newest first, like
+  `git log`.
 - **Brake the tab eating your limit** (the tab menu). Every claude and codex tab shows its share
   of your 5-hour and weekly use, worked out from the token counts in its own session file.
   Set a brake on a tab ("stop at 20% of my window"), or one for while you're away, and kennel

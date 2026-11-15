@@ -967,3 +967,7 @@ Kept from the original PRD, so new ideas stay small:
       scripts/soak.sh and its stand-in agent check kennel stays the same size
       for hours (the full runs and the card on a real screen are in the launch
       checklist)
+- [x] `kennel-desktop log [FOLDER] [--since] [--file] [--json]`: what every
+      session did in a project, newest first like `git log`, with every
+      command whole, its agents' too; tested on a Mac with written
+      transcripts. Left: Linux and Windows, and real histories

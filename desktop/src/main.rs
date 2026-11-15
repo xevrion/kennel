@@ -14,6 +14,7 @@ mod doorbell;
 mod images;
 mod keymap_file;
 mod keys;
+mod log;
 mod notify;
 mod open_file;
 mod platform;
@@ -57,6 +58,7 @@ usage: kennel-desktop [DIR]
        kennel-desktop open [DIR] [--claude | --codex | --shell] [--name NAME]
        kennel-desktop quit [--force]
        kennel-desktop why FILE[:LINE[-END]] [--open] [--json]
+       kennel-desktop log [FOLDER] [--since TIME] [--file FILE] [--json]
 
 DIR is where new tabs start (default: the current folder). With kennel already
 running, `kennel-desktop DIR` opens a new tab there instead.
@@ -71,6 +73,10 @@ first, as alt+q does; --force stops them without asking.
 why says which claude or codex session wrote those lines of FILE, when, and
 what you had asked it; --open opens that session in a tab, and --json is for
 editors (kennel-desktop why --help says more).
+
+log lists what the claude and codex sessions did in FOLDER's project, newest
+first: each thing you asked, the files its answer changed and every command it
+ran (kennel-desktop log --help says more).
 
 Closing the window leaves running tabs running (a switch in settings); open
 kennel again to see them, alt+q or ctrl+shift+q to quit. Only one kennel runs
@@ -153,6 +159,10 @@ fn main() -> ExitCode {
     // takes no lock, and must be quick.
     if std::env::args().nth(1).as_deref() == Some(statusline::ARG) {
         return statusline::run();
+    }
+    if std::env::args().nth(1).as_deref() == Some(log::ARG) {
+        console::attach_parent_console();
+        return log::main(std::env::args().skip(2));
     }
     // Startup is timed from here to the window's first frame, for the
     // footprint card in settings. It reads the clock and starts no thread.

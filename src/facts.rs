@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::provider::Provider;
 use crate::search::Texts;
 use crate::sessions::typed;
-use crate::text::{parse_iso, unpasted};
+use crate::text::{parse_iso_ms, unpasted};
 
 // What one session did, for the session library: how long it went on, what
 // you asked first, its last few messages, the files it changed and the
@@ -83,6 +83,32 @@ pub struct Said {
     pub text: String,
 }
 
+// Every command one transcript ran, for `kennel-desktop log`, which must
+// never leave one out: the whole file is read however big it is, and each
+// command is kept whole, each time it ran.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Commands {
+    // The first record's time, in unix milliseconds.
+    pub started: Option<i64>,
+    // Oldest first.
+    pub ran: Vec<Ran>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ran {
+    // The time of the record it was in, or of the last record before it
+    // that had one, in unix milliseconds; None before any record had one.
+    pub at: Option<i64>,
+    // As the agent wrote it, every line of it.
+    pub what: String,
+    // Run by an agent the session started, in the session's own transcript
+    // (older Claude Code logged them there).
+    pub agent: bool,
+    // Typed into a command that was still running (Codex's write_stdin),
+    // rather than started.
+    pub typed: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Count {
     pub what: String,
@@ -93,6 +119,21 @@ pub struct Count {
 // a whole one.
 pub fn read(provider: Provider, path: &Path, stop: &AtomicBool) -> Option<Facts> {
     read_capped(provider, path, stop, FILE_CAP)
+}
+
+// Every command in the transcript at `path` (see Commands). None when
+// `stop` was set first or the file could not be read to its end.
+pub fn commands(provider: Provider, path: &Path, stop: &AtomicBool) -> Option<Commands> {
+    let file = File::open(path).ok()?;
+    let mut reader = Reader::new(provider);
+    reader.every = Some(Vec::new());
+    if !reader.feed(BufReader::with_capacity(256 * 1024, file), stop, false) {
+        return None;
+    }
+    Some(Commands {
+        started: reader.first,
+        ran: reader.every.take().unwrap_or_default(),
+    })
 }
 
 fn read_capped(provider: Provider, path: &Path, stop: &AtomicBool, cap: u64) -> Option<Facts> {
@@ -124,9 +165,17 @@ struct Reader {
     last: VecDeque<Said>,
     files: Tally,
     commands: Tally,
+    // Every command, when `commands` asked for them.
+    every: Option<Vec<Ran>>,
     // The latest record's time so far, which the next one's gap is
     // measured from.
     latest: Option<i64>,
+    // The time of the record being read, or of the last one before it that
+    // had one, and the first record's, in milliseconds.
+    now: Option<i64>,
+    first: Option<i64>,
+    // The record being read is an agent's (Claude's isSidechain).
+    sidechain: bool,
     find: Finders,
 }
 
@@ -152,7 +201,11 @@ impl Reader {
             last: VecDeque::new(),
             files: Tally::default(),
             commands: Tally::default(),
+            every: None,
             latest: None,
+            now: None,
+            first: None,
+            sidechain: false,
             find: Finders {
                 stamp: Finder::new(STAMP),
                 user: Finder::new(br#""type":"user""#),
@@ -186,7 +239,9 @@ impl Reader {
                 Err(_) => return false,
             }
             if let Some(at) = self.stamp(&line) {
-                self.time(at, head);
+                self.now = Some(at);
+                self.first.get_or_insert(at);
+                self.time(at.div_euclid(1000), head);
             }
             match self.provider {
                 Provider::Claude => self.claude(&line, head),
@@ -206,7 +261,7 @@ impl Reader {
         let at = self.find.stamp.find(line)? + STAMP.len();
         let rest = &line[at..];
         let end = memchr::memchr(b'"', rest)?;
-        parse_iso(std::str::from_utf8(&rest[..end]).ok()?)
+        parse_iso_ms(std::str::from_utf8(&rest[..end]).ok()?)
     }
 
     fn time(&mut self, at: i64, head: bool) {
@@ -280,19 +335,34 @@ impl Reader {
             let Ok(r) = serde_json::from_slice::<ClaudeAssistant>(line) else {
                 return;
             };
-            if r.kind.as_deref() != Some("assistant") || r.is_sidechain {
+            // An agent's records are its own, except for the commands it
+            // ran, which `commands` keeps too.
+            if r.kind.as_deref() != Some("assistant") || (r.is_sidechain && self.every.is_none()) {
                 return;
             }
             let Some(Parts(parts)) = r.message.and_then(|m| m.content) else {
                 return;
             };
+            self.sidechain = r.is_sidechain;
             let mut text = Vec::new();
             for part in parts {
                 match part.kind.as_deref() {
                     Some("text") => text.extend(part.text),
+                    Some("tool_use") if self.sidechain => {
+                        if part.name.as_deref() == Some("Bash")
+                            && let Some(command) =
+                                part.input.as_ref().and_then(|i| i["command"].as_str())
+                        {
+                            self.command(command);
+                        }
+                    }
                     Some("tool_use") => self.claude_tool(part.name.as_deref(), part.input),
                     _ => {}
                 }
+            }
+            if self.sidechain {
+                self.sidechain = false;
+                return;
             }
             self.said(false, &text.join(" "), head);
         }
@@ -316,7 +386,7 @@ impl Reader {
             }
             Some("Bash") => {
                 if let Some(command) = field("command") {
-                    self.commands.add(&clip(command, COMMAND_CHARS));
+                    self.command(command);
                 }
             }
             _ => {}
@@ -359,6 +429,17 @@ impl Reader {
             Some("custom_tool_call") if name == "apply_patch" => {
                 if let Some(patch) = call.input {
                     self.patch(&patch);
+                }
+            }
+            // What it typed into a command still running, such as a shell
+            // or a prompt asking "are you sure?".
+            Some("function_call") if name == "write_stdin" && self.every.is_some() => {
+                let chars = call
+                    .arguments
+                    .and_then(|a| serde_json::from_str::<CodexArgs>(&a).ok())
+                    .and_then(|args| args.chars);
+                if let Some(chars) = chars {
+                    self.ran(&chars, true);
                 }
             }
             Some("function_call") if name == "apply_patch" || SHELLS.contains(&name) => {
@@ -411,7 +492,27 @@ impl Reader {
         if script.trim_start().starts_with("apply_patch") || script.contains("*** Begin Patch") {
             self.patch(script);
         } else {
-            self.commands.add(&clip(script, COMMAND_CHARS));
+            self.command(script);
+        }
+    }
+
+    fn command(&mut self, command: &str) {
+        self.ran(command, false);
+        if !self.sidechain {
+            self.commands.add(&clip(command, COMMAND_CHARS));
+        }
+    }
+
+    fn ran(&mut self, command: &str, typed: bool) {
+        if let Some(every) = &mut self.every
+            && !command.trim().is_empty()
+        {
+            every.push(Ran {
+                at: self.now,
+                what: command.trim_end().to_string(),
+                agent: self.sidechain,
+                typed,
+            });
         }
     }
 
@@ -629,6 +730,7 @@ struct CodexArgs {
     command: Option<Value>,
     cmd: Option<String>,
     input: Option<String>,
+    chars: Option<String>,
 }
 
 #[cfg(test)]
@@ -639,6 +741,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::text::parse_iso;
 
     fn write(dir: &Path, name: &str, lines: &[Value]) -> PathBuf {
         let path = dir.join(name);
@@ -725,6 +828,85 @@ mod tests {
         assert_eq!(f.started, parse_iso("2026-10-17T10:00:00Z"));
         assert_eq!(f.ended, parse_iso("2026-10-17T11:05:00Z"));
         assert!(!f.partial);
+    }
+
+    fn every(provider: Provider, path: &Path) -> Commands {
+        commands(provider, path, &AtomicBool::new(false)).unwrap()
+    }
+
+    #[test]
+    fn every_command_run_is_kept_whole_in_order_with_its_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), "s.jsonl", &claude_fixture());
+        let c = every(Provider::Claude, &path);
+        let ran: Vec<(Option<i64>, &str, bool)> = c
+            .ran
+            .iter()
+            .map(|r| (r.at, r.what.as_str(), r.agent))
+            .collect();
+        let at = |t: &str| parse_iso_ms(t);
+        // Its lines as written, an agent's `rm -rf sub` from the same
+        // transcript, and a command run twice there twice.
+        assert_eq!(
+            ran,
+            [
+                (at("2026-10-17T10:01:00.000Z"), "cargo test\n  login", false),
+                (at("2026-10-17T10:03:00.000Z"), "rm -rf sub", true),
+                (at("2026-10-17T11:05:00.000Z"), "git status", false),
+                (at("2026-10-17T11:05:00.000Z"), "cargo test login", false),
+            ]
+        );
+        assert_eq!(c.started, at("2026-10-17T10:00:00.000Z"));
+        // The library's facts still leave the agent's command to it.
+        assert_eq!(
+            whats(&facts(Provider::Claude, &path).commands),
+            [("cargo test login", 2), ("git status", 1)]
+        );
+    }
+
+    #[test]
+    fn no_command_is_left_out_however_many_or_long() {
+        let dir = tempfile::tempdir().unwrap();
+        let long = format!("{} && rm -rf build", "echo a ".repeat(100));
+        let mut lines = vec![
+            json!({"type": "assistant", "timestamp": "2026-10-17T10:00:00.000Z",
+            "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": long}}]}}),
+        ];
+        // Records with no time of their own take the last one's.
+        lines.extend((0..KEEP * 2).map(|i| {
+            json!({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "Bash", "input": {"command": format!("cat f{i}")}}]}})
+        }));
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let c = every(Provider::Claude, &path);
+        assert_eq!(c.ran.len(), 1 + KEEP * 2);
+        assert_eq!(c.ran[0].what, long);
+        assert!(
+            c.ran
+                .iter()
+                .all(|r| r.at == parse_iso_ms("2026-10-17T10:00:00.000Z"))
+        );
+    }
+
+    #[test]
+    fn what_codex_types_into_a_running_command_is_kept_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let call = |name: &str, args: Value| {
+            json!({"timestamp": "2026-10-17T10:01:00Z", "type": "response_item",
+                "payload": {"type": "function_call", "name": name, "arguments": args.to_string()}})
+        };
+        let lines = [
+            call("exec_command", json!({"cmd": "bash"})),
+            call(
+                "write_stdin",
+                json!({"session_id": 1, "chars": "rm -rf target\n"}),
+            ),
+            call("write_stdin", json!({"session_id": 1, "chars": ""})),
+        ];
+        let path = write(dir.path(), "rollout-x.jsonl", &lines);
+        let c = every(Provider::Codex, &path);
+        let ran: Vec<(&str, bool)> = c.ran.iter().map(|r| (r.what.as_str(), r.typed)).collect();
+        assert_eq!(ran, [("bash", false), ("rm -rf target", true)]);
     }
 
     #[test]

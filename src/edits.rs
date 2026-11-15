@@ -91,6 +91,14 @@ pub struct Seen {
     prompts: Vec<(i64, String)>,
 }
 
+impl Seen {
+    // What you typed in it, oldest first, with when, in unix milliseconds;
+    // an edit's `prompt` counts in this.
+    pub fn prompts(&self) -> &[(i64, String)] {
+        &self.prompts
+    }
+}
+
 // One change to a file: lines taken out and lines put in their place.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hunk {
@@ -151,6 +159,14 @@ pub struct Edit {
     // The time its prompt is looked up by.
     asked: i64,
     before: Option<Before>,
+}
+
+impl Edit {
+    // Brought in by git through one of the session's commands: others' work,
+    // not the session's own.
+    pub fn carried(&self) -> bool {
+        self.carried
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -604,6 +620,18 @@ impl Index {
     // project.
     pub fn place(&self, file: &Path) -> Option<(PathBuf, PathBuf)> {
         self.scope.place(file)
+    }
+
+    // Whether `dir` is the project, one of its worktrees, or a folder in
+    // them: a session started there worked on the project, while one
+    // started in a folder that holds it may have worked on anything.
+    pub fn holds(&self, dir: &Path) -> bool {
+        self.scope.tops.iter().any(|t| dir.starts_with(t)) || self.scope.place(dir).is_some()
+    }
+
+    // The project's clone and the worktrees of it that are still there.
+    pub fn tops(&self) -> &[PathBuf] {
+        &self.scope.tops
     }
 
     // The sessions that edited `file` (in any worktree), the latest to do

@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kennel::edits::{Cache, Confidence, Index, Span};
-use kennel::launch;
+use kennel::launch::{self, Roots};
 use kennel::text::{self, mask_secrets};
 use kennel::{folders, paths, platform, state};
 use serde_json::{Value, json};
@@ -118,12 +118,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
         return Outcome::Done(ExitCode::FAILURE);
     }
     let file = platform::canonical(&file);
-    // The account kennel's own environment names, and any second account a
-    // folder in kennel points to, read from its tabs.json without changing
-    // it.
-    let state = state::peek(&state::dir());
-    let tabs: Vec<_> = state.tabs.iter().collect();
-    let roots = folders::accounts(&state.folders, &tabs, &home);
+    let roots = accounts(&home);
     let cache = Cache::default();
     let index = Index::build(&roots, &file, &cache);
     let origins = match index.origins(&file) {
@@ -191,10 +186,7 @@ fn print(index: &Index, file: &Path, home: &Path, spans: &[Span]) {
             continue;
         };
         let session = &index.sessions()[edit.session].session;
-        let when = match text::age(time(edit.at), now).as_str() {
-            "now" => "just now".to_string(),
-            age => format!("{age} ago"),
-        };
+        let when = ago(edit.at, now);
         let prompt = index
             .prompt(edit)
             .map(|p| format!("  \"{}\"", text::fit(&mask_secrets(p), PROMPT)))
@@ -243,14 +235,35 @@ fn as_json(index: &Index, file: &Path, lines: Option<Lines>, spans: &[Span]) -> 
 // The session to open: the one that wrote the first line asked about, or
 // else the latest one to write any of them.
 fn wanted(index: &Index, spans: &[Span]) -> Option<Resume> {
-    let session = &index.sessions()[index.edits()[pick(spans)?].session].session;
-    Some(Resume {
+    Some(resume(index, pick(spans)?))
+}
+
+// The account kennel's own environment names, and any second account a
+// folder in kennel points to, read from its tabs.json without changing it.
+pub(crate) fn accounts(home: &Path) -> Vec<Roots> {
+    let state = state::peek(&state::dir());
+    let tabs: Vec<_> = state.tabs.iter().collect();
+    folders::accounts(&state.folders, &tabs, home)
+}
+
+// The session that made edit `edit`, as the doorbell opens it.
+pub(crate) fn resume(index: &Index, edit: usize) -> Resume {
+    let session = &index.sessions()[index.edits()[edit].session].session;
+    Resume {
         provider: session.provider,
         id: session.id.clone(),
         title: session.title.clone(),
         config: session.config.clone(),
         dir: session.cwd.clone(),
-    })
+    }
+}
+
+// "just now", "5m ago", "2d ago".
+pub(crate) fn ago(ms: i64, now: SystemTime) -> String {
+    match text::age(time(ms), now).as_str() {
+        "now" => "just now".to_string(),
+        age => format!("{age} ago"),
+    }
 }
 
 // The edit that `wanted` opens the session of. Never the one kennel shows
@@ -272,11 +285,11 @@ fn range(span: &Span) -> String {
     }
 }
 
-fn time(ms: i64) -> SystemTime {
+pub(crate) fn time(ms: i64) -> SystemTime {
     UNIX_EPOCH + Duration::from_millis(ms.max(0) as u64)
 }
 
-fn iso(ms: i64) -> String {
+pub(crate) fn iso(ms: i64) -> String {
     let secs = ms.div_euclid(1000);
     let (y, m, d) = text::civil_from_days(secs.div_euclid(86_400));
     let s = secs.rem_euclid(86_400);

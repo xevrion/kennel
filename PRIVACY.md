@@ -80,6 +80,9 @@ belong to Claude and Codex.
   quits, so the next lookup is quicker. `kennel-desktop why` reads kennel's own `tabs.json`
   for the second accounts your folders point to, and changes nothing in it. All of it
   happens locally and in memory; nothing is stored or sent anywhere.
+- **The same, for `kennel-desktop log`.** It reads the edits, prompts and commands your
+  sessions and the agents they started recorded in a project (and `tabs.json` for second
+  accounts, as `why` does) and prints them.
 - **The end of a claude tab's transcript**, its last megabyte at most: when the tab starts
   waiting on you, for the tool call it waits on (the command, the file, the address or the
   question, with anything that looks like a key, a token or a password masked by its

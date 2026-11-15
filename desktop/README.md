@@ -53,6 +53,21 @@ Inside kennel the same answer is a key away, with the session a click away: see 
 
 On Windows these work from PowerShell, cmd and Git Bash alike. `kennel-desktop.exe` has no console window of its own, so in PowerShell and cmd its lines appear after the next prompt; press enter for a fresh one. Those two don't wait for it either, so the exit code of `quit` never reaches `%ERRORLEVEL%` or `$LASTEXITCODE`: run it from a batch file or Git Bash, or in PowerShell as `Start-Process -Wait -PassThru kennel-desktop quit`. A second launch, from a terminal or the Start menu, brings the running kennel's window to the front.
 
+### What the agents did here
+
+```sh
+kennel-desktop log                       # this folder's project, newest first
+kennel-desktop log ~/Coding/api --since 2d
+kennel-desktop log --file src/app.rs     # only the changes to one file
+kennel-desktop log --since 2026-11-01 --json
+```
+
+`log` lists what your Claude and Codex sessions did in a project, newest first, the way `git log` lists commits. Each entry is one thing you asked a session: the agent, the session id, when you asked and what, the files its answer changed (with lines added and removed, or "written" for a file it wrote whole, or "deleted") and the commands it ran, in the order it ran them. Prompts that changed nothing and ran nothing are left out. It finds the sessions and edits the way `why` does, so worktrees, agents a session started and a second account count the same, and what git brought in through a session's commands is not counted as its own.
+
+Every command is listed whole, however long, and however many a session ran, from transcripts of any size. Those an agent the session started ran show as `agent $ ...`, and what Codex typed into a command still running as `typed: ...`. A session started in the project (or in the folder asked about, for a folder inside it) lists all of its commands. Any other, such as one started in your home folder, lists the commands from answers that changed files listed here and any command that names the folder by its path; its entry says where it was started, since the rest of its commands may have run anywhere. A session resumed into a new id lists each command once. A transcript kennel could not read is named at the top, so you know its commands are missing.
+
+`--since` takes `90m`, `6h`, `2d`, `1w` or a day (`2026-11-01`, from midnight on your clock). `--file` lists only the edits to that file, which may be gone by now, with the commands from the same answers and any command that names the file. A relative `--file` is from the folder given, or from the current folder without one. Prompts and commands that hold something like a key or a token show it as `[secret]`, in the text and the JSON alike. `log` has so far been tried only on a Mac.
+
 ## Closing the window
 
 Closing the window while tabs are running, from the compositor or from kennel's own close button, closes only the window: the agents keep working, finished and waiting notifications still come, and one notification says kennel is still running. Open kennel again from the app menu or a terminal, or click any kennel notification, and the window comes back exactly as it was, scrollback and all. Dialogs and the find bar close with the window. `alt+q` or `ctrl+shift+q` quits for real and stops every tab, asking first while tabs run.
