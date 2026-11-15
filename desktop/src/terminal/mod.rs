@@ -16,7 +16,7 @@ mod spots;
 pub use find::{FIND_CONTEXT, OpenFind};
 pub use input::{link_click, link_held};
 pub use metrics::{family, pick_family};
-pub use spots::{LinkContext, Target};
+pub use spots::{CLICK_WAIT, LinkContext, Target, on_own_thread};
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};

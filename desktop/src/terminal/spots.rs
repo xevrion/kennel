@@ -113,7 +113,7 @@ enum Under {
 // more. The lookup is then given up (see start_lookup) and the path counts
 // as not there until the pointer comes back to it or it is clicked again,
 // which looks again.
-const CLICK_WAIT: Duration = Duration::from_secs(5);
+pub const CLICK_WAIT: Duration = Duration::from_secs(5);
 
 // The paths under the pointer that kennel looks up on disk, away from the
 // UI thread: on a network share that went away a stat can hang for
@@ -127,11 +127,12 @@ pub(super) struct Lookups {
     kept: Option<Option<Target>>,
     // One lookup at a time, and the path to look up after it. Dropping a
     // lookup's task doesn't stop a stat that has started, so if every path
-    // hovered on a dead share started its own, they would hold gpui's
-    // background threads until none were left for anything else. One that
-    // hangs is given up after CLICK_WAIT, so a dead share holds at most one
-    // more thread every five seconds, and only while you keep pointing at
-    // or clicking its paths.
+    // hovered on a dead share started its own, they would pile up threads.
+    // One that hangs is given up after CLICK_WAIT, so a dead share holds at
+    // most one more thread every five seconds, and only while you keep
+    // pointing at or clicking its paths. Those are threads of their own
+    // (on_own_thread), never gpui's few background ones, which the rest of
+    // kennel needs.
     running: Option<Job>,
     next: Option<Job>,
     // A click on a path still being looked up, and when it came.
@@ -412,9 +413,11 @@ impl TerminalView {
         // counts as nothing there, so one stat that never returns can't keep
         // every path in the tab from being looked up (see Lookups::running).
         self.lookup = Some(cx.spawn(async move |this, cx| {
-            let disk = cx
-                .background_executor()
-                .spawn(async move { resolve_file(spot, &folders, &home) });
+            let disk = async move {
+                on_own_thread(move || resolve_file(spot, &folders, &home))
+                    .await
+                    .flatten()
+            };
             let timer = cx.background_executor().timer(CLICK_WAIT);
             let target = futures_lite::future::or(disk, async move {
                 timer.await;
@@ -456,19 +459,6 @@ impl TerminalView {
     pub(super) fn stale_hover(&self) {
         if let Some(memo) = self.hover_memo.borrow_mut().as_mut() {
             memo.fresh = false;
-        }
-    }
-
-    // A spot as something to open, if it is: a path has to be a file, from
-    // the folder the program is in now or the one the tab started in. This
-    // one waits for the disk, for Quick Look's list, which you asked for.
-    fn resolve(&self, spot: Spot) -> Option<Target> {
-        match spot {
-            Spot::Pasted(n) => self.links.claude.is_some().then_some(Target::Pasted(n)),
-            file => {
-                let now = self.pty.pid().and_then(process::cwd);
-                resolve_file(file, &self.folders(now), &self.links.home)
-            }
         }
     }
 
@@ -554,31 +544,18 @@ impl TerminalView {
         }
     }
 
-    // Every image the tab's output names, scrollback included, in the
-    // order they appear, each once: image files that are there, and in a
-    // claude tab the pasted ones. Not those on another computer, which
-    // nobody clicked.
-    pub fn images(&self) -> Vec<Target> {
+    // Every image the tab's output names, scrollback included, still to be
+    // looked up on disk, which Quick Look does off the UI thread
+    // (Workspace::look_at): a path on a share that went away can hang.
+    pub fn images(&self) -> Images {
         let windows = platform::SYSTEM == platform::System::Windows;
-        let mut found: Vec<Target> = Vec::new();
-        for line in self.screen.all_lines() {
-            let text: Vec<char> = line.chars().collect();
-            for spot in file_links::find(&text) {
-                let worth = match &spot.spot {
-                    Spot::File { path, line, .. } => {
-                        line.is_none()
-                            && file_links::is_image(Path::new(path))
-                            && !file_links::on_another_computer(path, windows)
-                    }
-                    Spot::Pasted(_) => true,
-                };
-                let target = worth.then(|| self.resolve(spot.spot)).flatten();
-                if let Some(target) = target.filter(|t| !found.contains(t)) {
-                    found.push(target);
-                }
-            }
+        let now = self.pty.pid().and_then(process::cwd);
+        Images {
+            spots: image_spots(&self.screen.all_lines(), windows),
+            folders: self.folders(now),
+            home: self.links.home.clone(),
+            pasted: self.links.claude.is_some(),
         }
-        found
     }
 
     // Debug builds: the middle of the first visible cell where `text`
@@ -756,6 +733,75 @@ fn resolve_file(spot: Spot, folders: &[PathBuf], home: &Path) -> Option<Target> 
     }))
 }
 
+// Runs `work` on a thread of its own and answers when it is done, or None
+// if it panicked. A stat on a share that went away can hang for minutes,
+// and gpui has only about one background thread per core: a few such
+// stats there would leave none for session lookups, search or saving
+// settings.
+pub fn on_own_thread<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> impl Future<Output = Option<T>> {
+    let (send, answer) = async_channel::bounded(1);
+    let _ = std::thread::Builder::new()
+        .name("kennel-disk".into())
+        .spawn(move || {
+            let _ = send.send_blocking(work());
+        });
+    async move { answer.recv().await.ok() }
+}
+
+// The images a tab's output names (TerminalView::images), before the disk
+// has said which are there.
+pub struct Images {
+    spots: Vec<Spot>,
+    folders: Vec<PathBuf>,
+    home: PathBuf,
+    // A claude tab, whose "[Image #2]" can be shown.
+    pasted: bool,
+}
+
+impl Images {
+    // The image files that are there and, in a claude tab, the pasted
+    // ones, in the order the output names them. This waits for the disk.
+    pub fn look_up(self) -> Vec<Target> {
+        let mut found: Vec<Target> = Vec::new();
+        for spot in self.spots {
+            let target = match spot {
+                Spot::Pasted(n) => self.pasted.then_some(Target::Pasted(n)),
+                file => resolve_file(file, &self.folders, &self.home),
+            };
+            if let Some(target) = target.filter(|t| !found.contains(t)) {
+                found.push(target);
+            }
+        }
+        found
+    }
+}
+
+// The image paths with no line and the pasted images in `lines`, each
+// once. Not those on another computer, which nobody clicked. Only reads
+// the text, so the UI thread can call it.
+fn image_spots(lines: &[String], windows: bool) -> Vec<Spot> {
+    let mut spots: Vec<Spot> = Vec::new();
+    for line in lines {
+        let text: Vec<char> = line.chars().collect();
+        for spot in file_links::find(&text) {
+            let worth = match &spot.spot {
+                Spot::File { path, line, .. } => {
+                    line.is_none()
+                        && file_links::is_image(Path::new(path))
+                        && !file_links::on_another_computer(path, windows)
+                }
+                Spot::Pasted(_) => true,
+            };
+            if worth && !spots.contains(&spot.spot) {
+                spots.push(spot.spot);
+            }
+        }
+    }
+    spots
+}
+
 // A hyperlink to a file:// address as the path it names, with no line, so
 // it opens like a bare file name; any other link opens as a URL.
 fn link_spot(url: &str, system: platform::System) -> Option<Spot> {
@@ -909,11 +955,60 @@ fn thumb_card(
 mod tests {
     // Not super::*: gpui's own test attribute would come with it.
     use super::{
-        CLICK_WAIT, Click, Job, Lookups, Path, Place, Spot, Target, card_says, card_text,
-        link_spot, resolve_file,
+        CLICK_WAIT, Click, Images, Job, Lookups, Path, Place, Spot, Target, card_says, card_text,
+        image_spots, link_spot, on_own_thread, resolve_file,
     };
     use crate::platform::System;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn quick_look_reads_the_images_from_the_text_and_asks_the_disk_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = [
+            "made shot.png and logo.png at src/main.rs:3".to_string(),
+            "again shot.png, pasted [Image #2], see //server/share/far.png".to_string(),
+        ];
+        // Reading the text finds the files before they exist: it never
+        // looks at the disk, so the UI thread can do it.
+        let spots = image_spots(&lines, true);
+        let names: Vec<_> = spots
+            .iter()
+            .map(|s| match s {
+                Spot::File { path, .. } => path.clone(),
+                Spot::Pasted(n) => format!("#{n}"),
+            })
+            .collect();
+        assert_eq!(names, ["shot.png", "logo.png", "#2"]);
+        std::fs::write(dir.path().join("shot.png"), "").unwrap();
+        let images = |pasted| Images {
+            spots: spots.clone(),
+            folders: vec![dir.path().to_path_buf()],
+            home: "/nowhere".into(),
+            pasted,
+        };
+        let shot = Target::Image(dir.path().join("shot.png"));
+        assert_eq!(images(true).look_up(), [shot.clone(), Target::Pasted(2)]);
+        assert_eq!(images(false).look_up(), [shot]);
+    }
+
+    #[test]
+    fn a_stat_that_never_returns_holds_a_thread_of_its_own_and_not_one_of_the_pool() {
+        // Far more stuck lookups than gpui has background threads.
+        let stuck = 4 * std::thread::available_parallelism().map_or(8, |n| n.get());
+        let (release, hang) = async_channel::unbounded::<()>();
+        let waiting: Vec<_> = (0..stuck)
+            .map(|_| {
+                let hang = hang.clone();
+                on_own_thread(move || hang.recv_blocking())
+            })
+            .collect();
+        let answer = futures_lite::future::block_on(on_own_thread(|| 42));
+        assert_eq!(answer, Some(42));
+        drop(release);
+        for wait in waiting {
+            assert!(futures_lite::future::block_on(wait).is_some());
+        }
+    }
 
     // A path with a line, as claude prints it, written in `dir`.
     fn job(dir: &Path, path: &str) -> Job {

@@ -487,8 +487,9 @@ checked 2026-10-20)
       Windows: `file:///C:/...` links, and links to a share (`file://server/share/...`),
       which only a click may look up, never hovering; then
       `desktop/packaging/windows/build.sh clippy`. On Linux: `scripts/check.sh`
-      on Rust 1.95. Still on the UI thread: Quick Look's list of a tab's images,
-      which reads the disk when you open it.
+      on Rust 1.95. Try on the real screen: Quick Look's list of a tab's
+      images, now asked of the disk off the UI thread (the clicked image
+      shows first, the others join it; alt+shift+i opens once the disk answers).
 
 ## Roadmap
 

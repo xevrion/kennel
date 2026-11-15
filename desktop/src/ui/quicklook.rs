@@ -28,7 +28,7 @@ use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::images::{self, Fit, Loaded, Picture};
 use crate::open_file::{self, How};
-use crate::terminal::{LinkContext, Target, TerminalView};
+use crate::terminal::{CLICK_WAIT, LinkContext, Target, TerminalView, on_own_thread};
 
 pub const LOOK_CONTEXT: &str = "QuickLook";
 
@@ -72,8 +72,26 @@ pub struct QuickLook {
     frame: Instant,
     // The image a click opened it on; None for alt+shift+i.
     clicked: Option<Target>,
+    // The disk saying which of the tab's other images are there (look_at).
+    _found: Option<Task<()>>,
     // The read of the transcript that drops pasted images it doesn't have.
     _saved: Option<Task<()>>,
+}
+
+// The images to step through and the one shown: `on`, put last if the
+// output doesn't name it (or it isn't there any more), or the newest.
+fn place(mut items: Vec<Target>, on: Option<Target>) -> Option<(Vec<Target>, usize)> {
+    let at = match on {
+        Some(on) => match items.iter().position(|t| *t == on) {
+            Some(at) => at,
+            None => {
+                items.push(on);
+                items.len() - 1
+            }
+        },
+        None => items.len().checked_sub(1)?,
+    };
+    Some((items, at))
 }
 
 impl QuickLook {
@@ -234,7 +252,10 @@ impl Workspace {
     }
 
     // Opens on `target`, or on the newest image when None, with every
-    // image of the tab to step through.
+    // image of the tab to step through. Which of the images the output
+    // names are there is asked of the disk off the UI thread, since a path
+    // on a share that went away can hang: a click shows its image at once
+    // and the others join it when the disk answers.
     fn look_at(
         &mut self,
         view: &Entity<TerminalView>,
@@ -242,25 +263,96 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let (mut items, links) = {
+        let (images, links) = {
             let view = view.read(cx);
             (view.images(), view.links().clone())
         };
-        let clicked = target.clone();
-        let at = match target {
-            Some(target) => match items.iter().position(|t| *t == target) {
-                Some(at) => at,
-                None => {
-                    items.push(target);
-                    items.len() - 1
+        let clicked = target.is_some();
+        if let Some(target) = target {
+            self.show_look(
+                links.clone(),
+                vec![target.clone()],
+                0,
+                Some(target),
+                window,
+                cx,
+            );
+        }
+        let found = cx.spawn(async move |this, cx| {
+            let disk = on_own_thread(move || images.look_up());
+            let timer = cx.background_executor().timer(CLICK_WAIT);
+            let found = futures_lite::future::or(disk, async move {
+                timer.await;
+                None
+            })
+            .await;
+            let _ = this.update(cx, |this, cx| {
+                if clicked {
+                    this.add_found(found.unwrap_or_default(), cx);
+                } else {
+                    this.open_found(found, links, cx);
                 }
-            },
-            None if items.is_empty() => {
-                self.toast("No images in this tab's output yet".into(), false, cx);
-                return;
-            }
-            None => items.len() - 1,
+            });
+        });
+        match &mut self.look {
+            Some(look) if clicked => look._found = Some(found),
+            _ => found.detach(),
+        }
+    }
+
+    // The disk answered for a quick look a click opened: the tab's other
+    // images join the one clicked.
+    fn add_found(&mut self, found: Vec<Target>, cx: &mut Context<Workspace>) {
+        let Some(look) = &mut self.look else {
+            return;
         };
+        let current = look.current().clone();
+        if let Some((items, at)) = place(found, Some(current)) {
+            look.items = items;
+            look.at = at;
+        }
+        self.keep_saved_pasted(cx);
+        cx.notify();
+    }
+
+    // The disk answered for alt+shift+i: the quick look opens on the
+    // newest image, unless one opened meanwhile.
+    fn open_found(
+        &mut self,
+        found: Option<Vec<Target>>,
+        links: LinkContext,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.look.is_some() || self.overlay.is_some() {
+            return;
+        }
+        let Some(found) = found else {
+            self.toast(
+                "The disk didn't answer for this tab's images".into(),
+                true,
+                cx,
+            );
+            return;
+        };
+        let Some((items, at)) = place(found, None) else {
+            self.toast("No images in this tab's output yet".into(), false, cx);
+            return;
+        };
+        self.if_shown(cx, move |this, window, cx| {
+            this.show_look(links, items, at, None, window, cx);
+            this.keep_saved_pasted(cx);
+        });
+    }
+
+    fn show_look(
+        &mut self,
+        links: LinkContext,
+        items: Vec<Target>,
+        at: usize,
+        clicked: Option<Target>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let mut presence = Presence::new(RISE_DIALOG, 0.);
         presence.show(self.calm(cx));
         let look = QuickLook {
@@ -271,12 +363,12 @@ impl Workspace {
             presence,
             frame: Instant::now(),
             clicked,
+            _found: None,
             _saved: None,
         };
         window.focus(&look.focus, cx);
         self.look = Some(look);
         self.load_look(cx);
-        self.keep_saved_pasted(cx);
         cx.notify();
     }
 
