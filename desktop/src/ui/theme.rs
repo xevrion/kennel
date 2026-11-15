@@ -4,7 +4,9 @@ use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::*;
 use kennel::term::{Colors, Rgb};
 
-use super::color::{best_on, black, chroma, contrast, ensure, hex, hue_dist, mix, oklab, white};
+use super::color::{
+    best_on, black, chroma, contrast, ensure, hex, hue_dist, mix, oklab, over, white,
+};
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
 use crate::assets::Installed;
@@ -69,6 +71,12 @@ pub struct Tokens {
     pub warn: Hsla,
     pub warn_text: Hsla,
     pub warn_soft: Hsla,
+    // The warm wash on a sidebar row that waits on you, kept below hover.
+    pub warn_wash: Hsla,
+    // The text of the waiting timer's pill (warn_soft) on a sidebar row:
+    // warn_text, pushed further where the row's own fills under the pill
+    // would leave it short.
+    pub warn_pill_text: Hsla,
     pub danger: Hsla,
     pub danger_text: Hsla,
     pub danger_soft: Hsla,
@@ -460,6 +468,21 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     let (ok, ok_text, ok_soft) = status(p.ok);
     let (warn, warn_text, warn_soft) = status(p.warn);
     let (danger, danger_text, danger_soft) = status(p.danger);
+    // A waiting row's wash is lighter on dark, where the pale warn lifts
+    // the row more than it warms it.
+    let warn_wash = warn.opacity(pick(0.04, 0.06));
+    let (hover, selected_hover) = (a(0.06, 0.05), a(0.15, 0.15));
+    let picked_hover = accent.opacity(pick(0.15, 0.12));
+    // Every fill a waiting row can have under the pill: plain, washed and
+    // hovered, open and hovered, picked and hovered.
+    let pill_on = [
+        chrome,
+        over(hover, over(warn_wash, chrome)),
+        over(selected_hover, chrome),
+        over(picked_hover, chrome),
+    ]
+    .map(|row| over(warn_soft, row));
+    let warn_pill_text = ensure(warn_text, &pill_on, 4.5, dark);
     // White or the background on a danger fill, black when neither reads.
     let danger_fg = match best_on(danger, &[white(), bg]) {
         fg if contrast(fg, danger) >= 4.5 => fg,
@@ -556,19 +579,21 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         warn,
         warn_text,
         warn_soft,
+        warn_wash,
+        warn_pill_text,
         danger,
         danger_text,
         danger_soft,
         danger_fg,
         asleep_text: ensure(mix(chrome, fg, 0.55), &[chrome], 3., dark),
         asleep_muted: ensure(mix(chrome, text_muted, 0.6), &[chrome], 2.5, dark),
-        hover: a(0.06, 0.05),
+        hover,
         pressed: a(0.10, 0.08),
         selected: a(0.11, 0.12),
-        selected_hover: a(0.15, 0.15),
+        selected_hover,
         selected_pressed: a(0.20, 0.19),
         picked: accent.opacity(pick(0.10, 0.08)),
-        picked_hover: accent.opacity(pick(0.15, 0.12)),
+        picked_hover,
         picked_edge: accent.opacity(pick(0.45, 0.50)),
         selection_ui: accent.opacity(pick(0.30, 0.22)),
         scrollbar_thumb: a(0.14, 0.18),
@@ -684,6 +709,26 @@ mod tests {
             for (what, under) in [("chrome", t.bg_chrome), ("open row", open)] {
                 let ratio = contrast(over(t.picked_edge, under), under);
                 assert!(ratio > 1.5, "{id}: picked_edge on {what} {ratio:.2}");
+                // With the window in the background the edge is
+                // border_strong and the open row's bar text_muted
+                // (tab_row.rs), and both still show.
+                let ratio = contrast(over(t.border_strong, under), under);
+                assert!(ratio > 1.3, "{id}: background edge on {what} {ratio:.2}");
+                let ratio = contrast(t.text_muted, under);
+                assert!(ratio >= 3., "{id}: background bar on {what} {ratio:.2}");
+            }
+            // The waiting timer's pill reads on every row it can sit on:
+            // a waiting row's warm wash, hovered, the open row (hovered,
+            // its strongest fill) and a picked one.
+            let washed = over(t.warn_wash, t.bg_chrome);
+            for (what, under) in [
+                ("waiting row", washed),
+                ("hovered row", over(t.hover, washed)),
+                ("open row", over(t.selected_hover, t.bg_chrome)),
+                ("picked row", over(t.picked_hover, t.bg_chrome)),
+            ] {
+                let ratio = contrast(t.warn_pill_text, over(t.warn_soft, under));
+                assert!(ratio >= 4.5, "{id}: waiting pill on {what} {ratio:.2}");
             }
         }
     }

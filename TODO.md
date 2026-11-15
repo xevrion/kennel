@@ -434,6 +434,22 @@ checked 2026-10-20)
       kennel dark's accent (amber today, lamplight proposed) and kennel
       light's (Catppuccin violet today, ink proposed); the marker and the
       unseen dot already keep off amber without them.
+- [ ] Check the sidebar changes on a real screen (none of it has been seen
+      yet), in kennel's own theme, a light theme and a high-contrast one:
+      that moving between tabs no longer shifts the open row's name (it
+      stays regular weight), that the open row's sleep and close show only
+      under the pointer and its name doesn't move when they do, that a
+      row's second line (branch, path, memory, "queued", share, timer)
+      sits on one baseline in 12 px mono, and how the amber waiting pill
+      looks beside the ring (`blocked=1`, `busy`). With `background` (and
+      `select=1`): the open row's bar in gray, picked rows' edge in
+      border_strong, the header's name and buttons in gray; and for real,
+      that clicking another app does the same and coming back undoes it.
+      Dragging the header's empty part and the "kennel" moves the window
+      on a Mac, on GNOME and KDE, and on Windows with its own caption,
+      where the header's buttons and awake count must still take clicks.
+      The awake count's digits and word on one baseline. The settings
+      nav's picked section in regular weight (`settings`).
 - [ ] Check resizing on the real screen (TESTING.md 30): drag the window's
       edge for a few seconds with claude busy in the open tab and two more
       claude tabs awake, and look for copies of its screen in the

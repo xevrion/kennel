@@ -211,6 +211,11 @@ The first release. Everything below is new.
 - Dragging the empty part of the sidebar's header, or the "kennel" in it, moves the window,
   as a title bar does. While another app is in front, that name and the header's buttons
   turn gray.
+- The open tab's name keeps its weight, so it no longer shifts as you move between tabs, and
+  its sleep and close buttons show only under the pointer, like every other row's. The picked
+  section in settings keeps its weight too. Everything on a row's second line is one size,
+  so it lines up along one baseline, and how long a tab has waited on you is an amber pill. While another
+  app is in front, the bar beside the open row and the edge of picked rows turn gray.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.

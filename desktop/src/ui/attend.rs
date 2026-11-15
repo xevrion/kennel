@@ -3,10 +3,10 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui_kit::*;
 use kennel::term::Activity;
 
-use super::controls::{TOOLTIP_DELAY, tooltip};
+use super::controls::{TOOLTIP_DELAY, Tone, badge, tooltip};
 use super::style::px;
-use super::style::{S8, Type, TypeExt};
-use super::theme::{MONO_11, Tokens};
+use super::style::{R_XS, S4, S8, Type, TypeExt};
+use super::theme::{MONO_11, MONO_12, Tokens};
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::Tab;
@@ -178,10 +178,11 @@ impl Workspace {
         });
     }
 
-    // The quiet time at the end of a row's second line: how long the agent
-    // has waited on you, in the warn color, or how long it has worked. The
-    // tooltip says since when. Comes with the px it takes, gap and all, so
-    // the path can give way to it.
+    // The time at the end of a row's second line: how long the agent has
+    // waited on you, as an amber pill (with the ring, the only amber on the
+    // row), or how long it has worked, as plain text in the path's size.
+    // The tooltip says since when. Comes with the px it takes, gap and all,
+    // so the path can give way to it.
     pub(super) fn row_timer(
         &self,
         tab: &Tab,
@@ -193,11 +194,9 @@ impl Workspace {
         }
         let now = Instant::now();
         let label = attention::timer(tab.activity, now.saturating_duration_since(tab.changed))?;
-        let width = px(MONO_11 * label.chars().count() as f32 + S8);
-        let (color, doing) = match tab.activity {
-            Activity::Blocked => (t.warn_text, "Waiting on you"),
-            _ => (muted, "Working"),
-        };
+        let chars = label.chars().count() as f32;
+        let waiting = matches!(tab.activity, Activity::Blocked);
+        let doing = if waiting { "Waiting on you" } else { "Working" };
         // Worked out only when the tooltip shows: rows redraw with every
         // spinner step while an agent works.
         let changed = tab.changed;
@@ -206,15 +205,26 @@ impl Workspace {
             let since = clock(wall_of(changed, now, wall_now), wall_now);
             tooltip(format!("{doing} since {since}"), None)(window, cx)
         };
-        let timer = div()
+        let (face, width) = if waiting {
+            // As tall as the path's line, so the row's height and baselines
+            // stay.
+            let (_, line, _) = Type::Mono.metrics();
+            let pill = badge(label, Tone::Warn, t)
+                .text_color(t.warn_pill_text)
+                .h(px(line))
+                .px(px(S4))
+                .rounded(px(R_XS));
+            (pill, px(MONO_11 * chars + 2. * S4 + S8))
+        } else {
+            let text = div().typ(Type::Mono).text_color(muted).child(label);
+            (text, px(MONO_12 * chars + S8))
+        };
+        let timer = face
             .id(("row-timer", tab.id))
             .flex_none()
             .ml(px(S8))
-            .typ(Type::MonoSmall)
-            .text_color(color)
             .tooltip(tip)
-            .tooltip_show_delay(TOOLTIP_DELAY)
-            .child(label);
+            .tooltip_show_delay(TOOLTIP_DELAY);
         Some((timer, width))
     }
 }

@@ -1189,13 +1189,11 @@ impl Workspace {
         let nav_rows = Section::ALL.map(|section| {
             let selected = !empty && section == current;
             let found = present.contains(&section);
+            // The picked section keeps its weight, like the sidebar's open
+            // row: its fill and bar say it, and the label doesn't shift.
             row(("settings-nav", section as usize), selected, NAV_ROW, &t)
                 .px(px(S12))
-                .typ(if selected {
-                    Type::BodyStrong
-                } else {
-                    Type::Body
-                })
+                .typ(Type::Body)
                 .text_color(if found {
                     t.text_primary
                 } else {

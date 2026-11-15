@@ -26,7 +26,7 @@ use super::style::{
     H_ICON_BUTTON, H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type,
     TypeExt, stroke,
 };
-use super::theme::{self, Elevation, MONO_11, MONO_12, Tokens, UI_13};
+use super::theme::{self, Elevation, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
 use crate::app::{Status, Tab};
@@ -320,10 +320,9 @@ impl Workspace {
         let group: SharedString = format!("row-{id}").into();
         // The active row is opaque: it is drawn over the rows it passes
         // while it glides to a new place. A tab waiting on you gets a warm
-        // wash, unless it is the one you are on. Lighter on dark, where the
-        // pale warn lifts the row more than it warms it: kept below hover,
-        // so it never reads as a second selection.
-        let wash = t.warn.opacity(if t.dark { 0.04 } else { 0.06 });
+        // wash, unless it is the one you are on, kept below hover so it
+        // never reads as a second selection.
+        let wash = t.warn_wash;
         // A picked row is tinted and edged in the accent; the open one keeps
         // its own fill and bar under the edge. The lifted copy is drawn as
         // the row it was.
@@ -357,21 +356,17 @@ impl Workspace {
             .memory(tab, cx)
             .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
             .map(procs::size);
-        let memory_room = memory
-            .as_ref()
-            .map_or(px(0.), |m| px(MONO_11) * m.len() as f32 + px(S8));
+        // Everything on the second line is the path's size, so it all sits
+        // on one baseline.
+        let room_of = |m: &String| px(MONO_12) * m.chars().count() as f32 + px(S8);
+        let memory_room = memory.as_ref().map_or(px(0.), room_of);
         // "queued" or a limit stop (composer.rs) sits after it.
         let prompt = self.prompt_row_mark(tab);
         // Then its share of the 5-hour window once that is worth a look,
         // or that its brake stopped it (brake.rs).
         let share = self.share_row_mark(tab);
         let marks = [prompt.as_ref(), share.as_ref().map(|(m, _)| m)];
-        let memory_room = memory_room
-            + marks
-                .into_iter()
-                .flatten()
-                .map(|m| px(MONO_11) * m.len() as f32 + px(S8))
-                .sum::<Pixels>();
+        let memory_room = memory_room + marks.into_iter().flatten().map(room_of).sum::<Pixels>();
         // The list's side padding, the row's own and the second line's indent.
         let row_room =
             px(self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2));
@@ -420,10 +415,11 @@ impl Workspace {
         // The field gets the whole line; the actions would cover its end.
         let actions = (!lifted && renaming.is_none() && !self.sidebar.peek)
             .then(|| self.row_actions(tab, active, hover, group.clone(), &t, cx));
-        // The active row always shows its actions, so its first line makes
-        // room for them: the name ends in an ellipsis before them, and the
-        // provider mark they would cover is left out. The room stays while
-        // ctrl swaps them for the row's number, so the name doesn't move.
+        // The active row's actions show only while you point at it, like
+        // every row's, but its first line keeps their room: the name ends in
+        // an ellipsis before them, and the provider mark they would cover is
+        // left out, so nothing moves when the pointer comes. The room stays
+        // while ctrl swaps them for the row's number too.
         let reserved = (active && !lifted && renaming.is_none()).then(|| {
             let buttons = if tab.running() || matches!(tab.status, Status::Sleeping) {
                 2.
@@ -442,8 +438,8 @@ impl Workspace {
             false => name_room,
         };
         let name = match renaming {
-            Some(input) => rename_input(input, Type::Body, name_weight(tab, active), &t),
-            None => name_label(tab, active, text, name_room),
+            Some(input) => rename_input(input, Type::Body, name_weight(tab), &t),
+            None => name_label(tab, text, name_room),
         };
         // Finished while you were elsewhere: the unseen pip takes the
         // provider mark's place.
@@ -475,6 +471,14 @@ impl Workspace {
             .tooltip(tooltip(Shape::explain(tab), None))
             .tooltip_show_delay(TOOLTIP_DELAY_STATUS)
             .child(marks::status_with(shape, halo, &t));
+        // While another app is in front the marks that say where you are
+        // go gray, as a native list's selection does; the fills stay.
+        let front = self.front;
+        let (bar, picked_edge) = if front {
+            (t.marker, t.picked_edge)
+        } else {
+            (t.text_muted, t.border_strong)
+        };
         // Drawn over the row, so the content stays where it is.
         let edge = picked.then(|| {
             div()
@@ -482,7 +486,7 @@ impl Workspace {
                 .inset_0()
                 .rounded(px(R_SM))
                 .border_1()
-                .border_color(t.picked_edge)
+                .border_color(picked_edge)
         });
         // The ring on a row the switcher just jumped to.
         let located = self.fx.located(id, now).map(|alpha| {
@@ -513,7 +517,7 @@ impl Workspace {
                 el.hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(pressed))
             })
-            .when(active, |el| el.child(accent_bar(H_TAB_ROW, &t)))
+            .when(active, |el| el.child(accent_bar(H_TAB_ROW, &t).bg(bar)))
             .child(
                 div()
                     .flex()
@@ -546,17 +550,12 @@ impl Workspace {
                             .children(path)
                             .children(note),
                     )
-                    .children(
-                        memory.map(|m| div().flex_none().ml(px(S8)).typ(Type::MonoSmall).child(m)),
-                    )
-                    .children(
-                        prompt.map(|m| div().flex_none().ml(px(S8)).typ(Type::MonoSmall).child(m)),
-                    )
+                    .children(memory.map(|m| div().flex_none().ml(px(S8)).child(m)))
+                    .children(prompt.map(|m| div().flex_none().ml(px(S8)).child(m)))
                     .children(share.map(|(m, braked)| {
                         div()
                             .flex_none()
                             .ml(px(S8))
-                            .typ(Type::MonoSmall)
                             .when(braked, |el| el.text_color(t.warn_text))
                             .child(m)
                     }))
@@ -570,7 +569,7 @@ impl Workspace {
     }
 
     // Sleep or wake, and close, over the right of the row while you point
-    // at it or it is the active one. A fade from the row's hovered fill
+    // at it, the active one too. A fade from the row's hovered fill
     // keeps the text under them from showing through.
     fn row_actions(
         &self,
@@ -623,12 +622,9 @@ impl Workspace {
             .rounded(px(R_SM))
             // The active row keeps room for them, so nothing shows through
             // and they need no fade.
-            .when(!active, |el| {
-                el.pl(px(S20))
-                    .bg(fade(hover))
-                    .invisible()
-                    .group_hover(group, |s| s.visible())
-            })
+            .when(!active, |el| el.pl(px(S20)).bg(fade(hover)))
+            .invisible()
+            .group_hover(group, |s| s.visible())
             .children(toggle)
             .child(close)
     }
@@ -857,20 +853,20 @@ fn summary(tabs: &[&Tab]) -> Option<Shape> {
     .find(|s| shapes.contains(s))
 }
 
-// Weight carries the hierarchy: unseen above active above the rest.
-fn name_weight(tab: &Tab, active: bool) -> FontWeight {
+// Only news changes the weight: a turn you haven't seen is semibold. The
+// open row says so with its fill and bar, so its name keeps its width and
+// doesn't shift when you move to it.
+fn name_weight(tab: &Tab) -> FontWeight {
     if tab.unseen {
         FontWeight::SEMIBOLD
-    } else if active {
-        FontWeight::MEDIUM
     } else {
         FontWeight::NORMAL
     }
 }
 
 // The full name shows in a tooltip, but only for names likely cut short.
-fn name_label(tab: &Tab, active: bool, color: Hsla, room: Pixels) -> AnyElement {
-    let weight = name_weight(tab, active);
+fn name_label(tab: &Tab, color: Hsla, room: Pixels) -> AnyElement {
+    let weight = name_weight(tab);
     let name = tab.name();
     let clipped = px(UI_13) * name.chars().count() as f32 > room;
     div()
