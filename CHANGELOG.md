@@ -184,12 +184,6 @@ The first release. Everything below is new.
 - An empty `keys.json` says so, and changing a key in settings keeps a line of `keys.json`
   that kennel can't read (a typo, or a key only a newer kennel knows) as you wrote it, so
   it's still there to fix.
-- On every system, a kennel started from an editor's terminal keeps that editor's variables
-  out of its tabs: claude in a tab doesn't send its diffs to the editor, and git doesn't ask
-  the editor for a password it can't give once the editor is closed.
-- On Windows, a task for a claude or codex installed with npm that has any of `"` `%` `&` `|`
-  `<` `>` `^` `(` `)` or a line break in it is left out with a note, so you type it in the
-  tab: cmd, which runs npm's launchers, would change it on the way.
 - A codex tab whose session kennel never learned wakes into a new session and says so, and
   goes on looking for its session each time codex starts working.
 - The folder dialog asks for a full path (`~/` works) for `CLAUDE_CONFIG_DIR` and

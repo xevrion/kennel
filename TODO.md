@@ -308,6 +308,21 @@ checked 2026-10-20)
       the editor variables tabs leave out; `why --open` against a running
       kennel on a real screen (the ask first dialog, the many-sessions list);
       `scripts/check.sh` with Rust 1.95 on Linux.
+- [ ] **Resume fixes, not built for Windows yet**: the editor's variables
+      tabs leave out (`launch::outer`, `src/platform/windows.rs`) and the task
+      left out for an npm claude or codex (`platform::cmd_mangles`,
+      `ui/task.rs`) have unit tests on a Mac only. Run
+      `desktop/packaging/windows/build.sh clippy` on Linux, then give each its
+      line in CHANGELOG.md under 0.1.0.
+- [ ] **Codex tabs that close before learning their session**: a later tab
+      in the same folder that closes before claiming its rollout leaves that
+      rollout unclaimed, so a tab started before it sees two and learns
+      neither; it starts a new session on its next wake and says so. Telling
+      them apart needs which process has which rollout open, on each system.
+- [ ] **Tasks for an npm claude or codex on Windows refuse too much**: any
+      `(` or `)` leaves the task out, so plain ones like "rename foo() to
+      bar" have to be typed in the tab. Quoting for cmd's own rules would let
+      them through.
 - [x] **Onboarding and interaction polish** (landed 2026-10-18): a first-run welcome
       that reopens your newest session, a "getting started" list that ticks
       itself off, one-time tips, keys that light up when you use the mouse,
