@@ -311,6 +311,14 @@ checked 2026-10-20)
       past those (the range is only as wide as the fixtures), moving the
       range when they pass; and timing the extra version look on a large
       real history.
+- [ ] **What used to be here, the rest**: `why --was` and "Removed here" in
+      Who wrote this? are built and tested on hand-written transcripts
+      (`edits::gones`). Left: "Restore these lines", putting a removed hunk
+      back through restore.rs with a BeforeRestore copy first, previewed in
+      the timeline, offered only while the lines around it still match; a
+      look at it on a real screen; following removals in a worktree's edits
+      merged into the clone; and timing it on a long real history (it
+      replays the file's edits once more per lookup).
 - [ ] **Files kennel couldn't read, on Linux and Windows**: a broken or unreadable
       `tabs.json`, `closed.json`, `agents.json` or `desktop.json` is never saved over,
       settings are saved off the window's thread, and a byte order mark reads fine.

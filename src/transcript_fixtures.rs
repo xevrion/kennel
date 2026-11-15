@@ -608,7 +608,9 @@ fn a_newer_claude_whose_edits_kennel_cant_read_says_unknown_not_a_guess() {
         authors(&index, &h.root.join("config.py")),
         rows(&[("-", U), ("raise the limit", U)])
     );
-    assert_eq!(index.unread_sessions().len(), 1);
+    assert_eq!(index.unread_near(&h.root.join("config.py")).len(), 1);
+    // A file it didn't touch says nothing of it.
+    assert!(index.unread_near(&h.root.join("other.py")).is_empty());
 
     // The same records from a version kennel was checked on are read one
     // by one, what it can't read skipped: the second edit's own text puts
@@ -729,12 +731,105 @@ fn the_versions_kennel_says_it_checked_are_the_ones_in_the_fixtures() {
     }
 }
 
+// What edits took out of `file`, newest first: the prompt, the lines, the
+// line they were above now, how many were put in their place, and how sure.
+fn gone_rows(index: &Index, file: &Path) -> Vec<(String, Vec<String>, usize, usize, Confidence)> {
+    index
+        .gone(file)
+        .unwrap()
+        .into_iter()
+        .map(|g| {
+            let prompt = index.prompt(&index.edits()[g.edit]).unwrap_or("?");
+            (prompt.to_string(), g.lines, g.line, g.put_in, g.confidence)
+        })
+        .collect()
+}
+
+fn texts(lines: &[&str]) -> Vec<String> {
+    lines.iter().map(|l| l.to_string()).collect()
+}
+
+const RETRY: &str = "def fetch(url):\n    # Fetch with retries.\n    for attempt in range(5):\n        try:\n            return get(url)\n        except Timeout:\n            pass\n";
+
+#[test]
+fn lines_an_agent_deleted_are_found_where_they_were() {
+    let h = Home::new();
+    h.claude("c1a0-0010", &h.fixture("claude/deletes.jsonl"));
+    let file = h.write("retry.py", RETRY);
+    let index = h.index("retry.py", &Cache::default());
+    let guard = texts(&["        if attempt > 3:", "            raise TooMany(url)"]);
+    // Above the `try:` it was above, which the comment put in later moved
+    // down a line; the lines on both sides are as they were, so exact.
+    assert_eq!(
+        gone_rows(&index, &file),
+        [("simplify retry logic".to_string(), guard.clone(), 4, 0, E)]
+    );
+    let gone = &index.gone(&file).unwrap()[0];
+    assert!(gone.near(3, 3) && gone.near(4, 4) && gone.near(1, 10));
+    assert!(!gone.near(2, 2) && !gone.near(5, 5));
+    // Put back by hand, or moved elsewhere, they are not gone.
+    let back = RETRY.replace(
+        "        try:\n",
+        "        if attempt > 3:\n            raise TooMany(url)\n        try:\n",
+    );
+    h.write("retry.py", &back);
+    assert!(gone_rows(&index, &file).is_empty());
+    let moved = format!("{RETRY}if attempt > 3:\n    raise TooMany(url)\n");
+    h.write("retry.py", &moved);
+    assert!(gone_rows(&index, &file).is_empty());
+    // A line you changed beside the place leaves it only likely.
+    let near = RETRY.replace("        try:", "        try:  # once");
+    h.write("retry.py", &near);
+    assert_eq!(
+        gone_rows(&index, &file),
+        [("simplify retry logic".to_string(), guard, 4, 0, L)]
+    );
+}
+
+#[test]
+fn lines_a_codex_patch_deleted_are_found_by_its_text() {
+    let h = Home::new();
+    h.codex("c10", &h.fixture("codex/deletes.jsonl"));
+    let file = h.write("list.txt", "alpha\ndelta\n");
+    let index = h.index("list.txt", &Cache::default());
+    // The patch has no line numbers, so its place is only likely. Its own
+    // lines, from an earlier prompt, count.
+    assert_eq!(
+        gone_rows(&index, &file),
+        [(
+            "trim the list".to_string(),
+            texts(&["beta", "gamma"]),
+            2,
+            0,
+            L
+        )]
+    );
+}
+
+#[test]
+fn what_a_session_kennel_cant_read_took_out_is_unknown() {
+    let h = Home::new();
+    let text = as_version(&h.fixture("claude/deletes.jsonl"), "2.1.3", "3.0.0");
+    // Two records in a shape kennel doesn't know, from a newer claude.
+    let odd = r#"{"cwd":"@ROOT@","version":"3.0.0","type":"assistant","message":{"content":{"type":"tool_use","name":"Edit"}},"timestamp":"2026-10-01T10:02:00.000Z"}"#;
+    let odd = odd.replace("@ROOT@", &h.root.to_string_lossy());
+    let text = [text, format!("{odd}\n{odd}\n").into_bytes()].concat();
+    h.claude("c1a0-0010", &text);
+    let file = h.write("retry.py", RETRY);
+    let index = h.index("retry.py", &Cache::default());
+    assert!(index.sessions()[0].unread.is_some());
+    let rows = gone_rows(&index, &file);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].4, U);
+}
+
 // Every reader, on one transcript, to the end.
 fn read_everything(h: &Home, provider: Provider, path: &Path, file: &str) {
     sessions::scan(&h.roots());
     let index = h.index(file, &Cache::default());
     let origins = index.origins_in(&h.root.join(file), "one\ntwo\nthree\n");
     index.spans(&origins, None);
+    index.gone_in(&h.root.join(file), "one\ntwo\nthree\n");
     for s in 0..index.sessions().len() {
         index.touched(s);
     }
@@ -772,6 +867,8 @@ fn no_transcript_cut_short_or_garbled_makes_a_reader_panic() {
         (Provider::Codex, "codex/events.jsonl", "items.txt"),
         (Provider::Codex, "codex/oldest-format.jsonl", "early.txt"),
         (Provider::Codex, "codex/newer-format.jsonl", "notes.txt"),
+        (Provider::Claude, "claude/deletes.jsonl", "retry.py"),
+        (Provider::Codex, "codex/deletes.jsonl", "list.txt"),
     ];
     for (provider, name, file) in fixtures {
         let h = Home::new();

@@ -103,7 +103,9 @@ belong to Claude and Codex.
 - **The files in your project, and the edits in your transcripts**, for
   `kennel-desktop why` and "Who wrote this?": they read the file you ask about, the edits
   and file reads your sessions made in that project (and the prompts you typed in them), and
-  your git worktree list, and match them up to say which session wrote each line.
+  your git worktree list, and match them up to say which session wrote each line, and
+  (`why --was`, "Removed here") which lines a session took out, printed or shown as the
+  transcript recorded them, with anything that looks like a key masked.
   "Who wrote this?" also lists the names of the open tab's project files (leaving out what
   git ignores) to find one by, and keeps what the transcripts said in memory until kennel
   quits, so the next lookup is quicker. `kennel-desktop why` reads kennel's own `tabs.json`

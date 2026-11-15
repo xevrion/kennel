@@ -11,7 +11,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::edits::{Cache, Confidence, Index, Progress};
+use kennel::edits::{Cache, Confidence, Gone, Index, Progress};
 use kennel::git::Checkout;
 use kennel::launch::Roots;
 use kennel::paths::{expand_home, tilde};
@@ -68,6 +68,10 @@ const FILES_MOST: usize = 50_000;
 const FILE_BYTES: u64 = 4 * 1024 * 1024;
 // Characters of a prompt on its line.
 const PROMPT: usize = 160;
+// What sessions took out, shown beside the lines at most, and the
+// characters of the first line of each.
+const REMOVED_SHOWN: usize = 20;
+const REMOVED_CHARS: usize = 36;
 // A word found in a file's name counts this much more than in its folders.
 const NAME_BONUS: i32 = 4;
 // A tab woken for the question gets this long after its first output, so
@@ -110,6 +114,14 @@ struct Toucher {
     edits: usize,
 }
 
+// Lines a session took out of the file that it no longer has (Gone): the
+// session, unless kennel isn't sure which, and where they were.
+#[derive(Clone, Debug)]
+struct Removed {
+    who: Option<Who>,
+    gone: Gone,
+}
+
 // What one lookup found.
 pub struct Found {
     lines: Vec<String>,
@@ -120,6 +132,8 @@ pub struct Found {
     // Why some sessions' lines show as unsure: "claude 3.0.1 transcripts
     // aren't fully read yet", once for each.
     unread: Vec<String>,
+    // Newest first.
+    removed: Vec<Removed>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -456,7 +470,13 @@ fn look_up(
     // read, and the lines shown have to be the ones the answer is for.
     let text = fs::read(file).map_err(|err| format!("Couldn't read {}: {err}", file.display()))?;
     let text = String::from_utf8_lossy(&text);
-    let origins = index.origins_in(file, &text);
+    // What the transcripts hold of this file is read again once, for both
+    // who wrote its lines and what was taken out of it.
+    let focus = index.focus(file);
+    let origins = match &focus {
+        Some(focus) => index.origins_by(focus, &text),
+        None => index.origins_in(file, &text),
+    };
     let lines: Vec<String> = text.lines().map(|l| l.replace('\t', "    ")).collect();
     let groups = index
         .spans(&origins, None)
@@ -491,12 +511,20 @@ fn look_up(
         })
         .collect();
     let mut unread: Vec<String> = index
-        .unread_sessions()
+        .unread_near(file)
         .into_iter()
         .filter_map(|s| Some(s.unread.as_ref()?.message()))
         .collect();
     unread.sort();
     unread.dedup();
+    let gone = focus.map_or_else(Vec::new, |focus| index.gone_by(&focus, &text));
+    let removed = gone
+        .into_iter()
+        .map(|gone| Removed {
+            who: (gone.confidence != Confidence::Unknown).then(|| who(&index, gone.edit)),
+            gone,
+        })
+        .collect();
     Ok(Found {
         lines,
         groups,
@@ -504,6 +532,7 @@ fn look_up(
         sessions: index.sessions().len(),
         took: started.elapsed(),
         unread,
+        removed,
     })
 }
 
@@ -1480,10 +1509,141 @@ impl Workspace {
                             .child("Sessions that worked on this file"),
                     )
                     .children(rows)
-                    .children(empty),
+                    .children(empty)
+                    .children(self.who_removed(found, look, t, cx)),
             )
             .vertical_scrollbar(&look.side)
             .into_any_element()
+    }
+
+    // "Removed here": what sessions took out at the line asked about (or
+    // anywhere in the file, without one) that the file no longer has,
+    // newest first. None when there is nothing.
+    fn who_removed(
+        &self,
+        found: &Found,
+        look: &Look,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Option<AnyElement> {
+        let shown: Vec<&Removed> = (found.removed.iter())
+            .filter(|r| look.line.is_none_or(|n| r.gone.near(n, n)))
+            .take(REMOVED_SHOWN)
+            .collect();
+        if shown.is_empty() {
+            return None;
+        }
+        let now = SystemTime::now();
+        let label = match look.line {
+            Some(_) => "Removed here",
+            None => "Removed from this file",
+        };
+        let rows = shown.into_iter().enumerate().map(|(i, removed)| {
+            let gone = &removed.gone;
+            let count = match gone.lines.len() {
+                1 => "1 line".to_string(),
+                n => format!("{n} lines"),
+            };
+            let first = gone.lines.iter().find(|l| !l.trim().is_empty());
+            let first = first.map(|l| fit(&mask_secrets(l.trim()), REMOVED_CHARS));
+            let place = match gone.put_in {
+                0 => format!("above line {}", gone.line),
+                _ => format!("at line {}", gone.line),
+            };
+            let row = div()
+                .id(("who-removed", i))
+                .flex()
+                .flex_col()
+                .gap(px(S2))
+                .px(px(S8))
+                .py(px(S6))
+                .rounded(px(R_SM));
+            let Some(who) = removed.who.clone() else {
+                return row
+                    .child(
+                        div()
+                            .typ(Type::Body)
+                            .text_color(t.text_primary)
+                            .child(format!("{count} {place}")),
+                    )
+                    .child(
+                        div()
+                            .typ(Type::Small)
+                            .text_color(t.text_muted)
+                            .child("kennel isn't sure which session took them out"),
+                    )
+                    .children(
+                        first.map(|l| div().typ(Type::Mono).text_color(t.text_muted).child(l)),
+                    )
+                    .into_any_element();
+            };
+            let file = look.file.clone();
+            let (hover, pressed) = (t.hover, t.pressed);
+            let agent = who.resume.provider.label();
+            let prompt = who.prompt.clone();
+            let when = ago(who.at, now);
+            row.cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(S6))
+                        .child(
+                            marks::provider(who.resume.provider, t.text_secondary)
+                                .size(px(ICON_SM)),
+                        )
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .typ(Type::Body)
+                                .text_color(t.text_primary)
+                                .child(format!("{agent} removed {count} {place}")),
+                        ),
+                )
+                .child(
+                    div()
+                        .pl(px(ICON_SM + S6))
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child(match &prompt {
+                            Some(p) => format!("{when} · {} · \"{p}\"", sure(gone.confidence)),
+                            None => format!("{when} · {}", sure(gone.confidence)),
+                        }),
+                )
+                .children(first.map(|l| {
+                    div()
+                        .pl(px(ICON_SM + S6))
+                        .truncate()
+                        .typ(Type::Mono)
+                        .text_color(t.text_muted)
+                        .child(format!("- {l}"))
+                }))
+                .tooltip(tooltip("Open this session", None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.who_open(who.clone(), &file, None, window, cx)
+                }))
+                .into_any_element()
+        });
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .pt(px(S12))
+                .child(
+                    div()
+                        .px(px(S8))
+                        .pb(px(S6))
+                        .typ(Type::Label)
+                        .text_color(t.text_muted)
+                        .child(label),
+                )
+                .children(rows)
+                .into_any_element(),
+        )
     }
 }
 
@@ -1693,6 +1853,7 @@ mod tests {
             sessions: 1,
             took: Duration::ZERO,
             unread: Vec::new(),
+            removed: Vec::new(),
         };
         assert_eq!(
             rows(&found),

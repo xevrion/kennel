@@ -168,6 +168,10 @@ The first release. Everything below is new.
   edited the file. `--json` is for editors. An escape or other control character in a prompt
   or session title prints as `^[` and so on, so it can't write your clipboard or retitle
   the terminal.
+- `kennel-desktop why --was FILE:LINE` shows what sessions took out at those lines that the
+  file no longer has: the lines, where they were, the agent, when, what you had asked it and
+  how sure kennel is (`exact`, `likely` or `unknown`, as for `why`). "Who wrote this?" lists
+  the same under "Removed here", and a click opens the session that took them out.
 - `kennel-desktop log [FOLDER]` lists what your Claude and Codex sessions did in a project,
   newest first like `git log`: each thing you asked, the files its answer changed and every
   command it ran, whole, the agents it started included. `--since 2d` and `--file F` narrow

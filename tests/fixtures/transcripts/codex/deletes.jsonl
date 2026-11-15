@@ -1,0 +1,7 @@
+{"timestamp":"2026-10-01T10:00:00.000Z","type":"session_meta","payload":{"id":"019a0000-0000-7000-8000-000000000010","timestamp":"2026-10-01T10:00:00.000Z","cwd":"@ROOT@","originator":"codex_cli_rs","cli_version":"0.60.0","source":"cli"}}
+{"timestamp":"2026-10-01T10:00:01.000Z","type":"event_msg","payload":{"type":"user_message","message":"make the list","images":[]}}
+{"timestamp":"2026-10-01T10:00:02.000Z","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"call_l1","name":"apply_patch","input":"*** Begin Patch\n*** Add File: list.txt\n+alpha\n+beta\n+gamma\n+delta\n*** End Patch\n"}}
+{"timestamp":"2026-10-01T10:00:02.500Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_l1","output":"{\"output\":\"Success. Updated the following files:\\nA list.txt\\n\",\"metadata\":{\"exit_code\":0,\"duration_seconds\":0.0}}"}}
+{"timestamp":"2026-10-01T10:01:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"trim the list","images":[]}}
+{"timestamp":"2026-10-01T10:01:01.000Z","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"call_l2","name":"apply_patch","input":"*** Begin Patch\n*** Update File: list.txt\n@@\n alpha\n-beta\n-gamma\n delta\n*** End Patch\n"}}
+{"timestamp":"2026-10-01T10:01:01.500Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_l2","output":"{\"output\":\"Success. Updated the following files:\\nM list.txt\\n\",\"metadata\":{\"exit_code\":0,\"duration_seconds\":0.0}}"}}

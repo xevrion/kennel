@@ -37,7 +37,7 @@ use memchr::memmem::{self, Finder};
 use serde::Deserialize;
 use serde::de::{self, DeserializeOwned, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
-use similar::{Algorithm, DiffTag};
+use similar::{Algorithm, DiffOp, DiffTag};
 
 use crate::facts::SHELLS;
 use crate::formats::{self, Tally, Unread};
@@ -874,6 +874,34 @@ impl Index {
         found
     }
 
+    // What edits took out of `file` that it no longer has, newest first,
+    // read from disk now.
+    pub fn gone(&self, file: &Path) -> io::Result<Vec<Gone>> {
+        let text = fs::read(file)?;
+        Ok(self.gone_in(file, &String::from_utf8_lossy(&text)))
+    }
+
+    // The same for `text`, a copy of `file` read once (see origins_in).
+    pub fn gone_in(&self, file: &Path, text: &str) -> Vec<Gone> {
+        match self.focus(file) {
+            Some(focus) => self.gone_by(&focus, text),
+            None => Vec::new(),
+        }
+    }
+
+    // The same, from what `focus` read of the transcripts.
+    pub fn gone_by(&self, focus: &Focus, text: &str) -> Vec<Gone> {
+        let current = lines_of(text.lines(), None);
+        let mut found = gones(&focus.edits, &focus.views, &focus.top, &current);
+        for g in &mut found {
+            g.edit = focus.global[g.edit];
+            if self.unread_of(g.edit).is_some() {
+                g.confidence = Confidence::Unknown;
+            }
+        }
+        found
+    }
+
     // Why kennel can't fully read the transcripts of the session that made
     // `edit`, if it can't: what it says of that session is never more than
     // unknown, and what says so names this instead of "several sessions".
@@ -881,12 +909,15 @@ impl Index {
         self.sessions[self.edits[edit].session].unread.as_ref()
     }
 
-    // The sessions in the project whose transcripts kennel can't fully
-    // read, for saying so beside an answer.
-    pub fn unread_sessions(&self) -> Vec<&Seen> {
-        self.sessions
-            .iter()
-            .filter(|s| s.unread.is_some())
+    // The sessions whose transcripts kennel can't fully read that may have
+    // changed `file`, for saying so beside an answer about it: those with
+    // an edit to it kennel did read, and those it read none of at all.
+    pub fn unread_near(&self, file: &Path) -> Vec<&Seen> {
+        let touchers = self.touchers(file);
+        (self.sessions.iter().enumerate())
+            .filter(|(_, s)| s.unread.is_some())
+            .filter(|(n, _)| touchers.contains(n) || !self.edits.iter().any(|e| e.session == *n))
+            .map(|(_, s)| s)
             .collect()
     }
 
@@ -2698,7 +2729,7 @@ fn origins(edits: &[Edit], views: &[View], top: &Path, current: &[Line]) -> Vec<
     let mut known: Vec<(i64, Vec<Line>)> = Vec::new();
     for (t, steps) in groups {
         let own = t == top;
-        let replayed = replay(edits, &steps, &known);
+        let replayed = replay(edits, &steps, &known, None);
         known.extend(replayed.copies);
         known.sort_by_key(|(at, _)| *at);
         thin(&mut known);
@@ -2787,7 +2818,14 @@ fn borrow(
         })
 }
 
-fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> Replayed {
+// With `track`, also follows the lines each edit took out to where they
+// would be after every later step (see `gones`).
+fn replay(
+    edits: &[Edit],
+    steps: &[(i64, Step)],
+    known: &[(i64, Vec<Line>)],
+    mut track: Option<&mut Tracker>,
+) -> Replayed {
     let mut state: Option<Vec<Line>> = None;
     // Each transcript's copy of the file right after its last edit, which
     // is the copy before its next one unless the transcript says otherwise.
@@ -2801,6 +2839,11 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
             copies.push((last, s.clone()));
         }
         last = Some(*at);
+        // The copy before this step, and the one the edit was put in on
+        // when that was this replay's own: what it took out is only known
+        // then, not on a borrowed copy.
+        let before = track.as_ref().and_then(|_| state.clone());
+        let mut base: Option<Vec<Line>> = None;
         let i = match step {
             Step::Edit(i) => *i,
             // The file as the agent read it: what it is, whoever changed it.
@@ -2812,13 +2855,18 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
                 };
                 chains.insert(view.transcript, synced.clone());
                 state = Some(synced);
+                if let Some(track) = track.as_deref_mut() {
+                    track.step(edits, before, None, state.as_deref());
+                }
                 continue;
             }
         };
         let e = &edits[i];
+        let tracking = track.is_some();
         match e.change {
             Change::Deleted => state = None,
             Change::Whole => {
+                base = before.clone();
                 let new = lines_of(
                     e.hunks
                         .iter()
@@ -2838,6 +2886,9 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
                 // exactly where it did.
                 let mut placed =
                     !e.swaps.is_empty() && state.as_mut().is_some_and(|s| swap_in(s, &e.swaps, i));
+                if placed {
+                    base = before.clone();
+                }
                 if !placed
                     && !e.swaps.is_empty()
                     && let Some(copy) = borrow(known, *at, |c| swap_in(c, &e.swaps, i))
@@ -2882,7 +2933,11 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
                     }
                     placed
                 };
+                let rebased = tracking.then(|| state.clone()).flatten();
                 let mut placed = state.as_mut().is_some_and(change);
+                if placed {
+                    base = rebased;
+                }
                 if !placed
                     && e.before.is_none()
                     && !e.carried
@@ -2901,6 +2956,10 @@ fn replay(edits: &[Edit], steps: &[(i64, Step)], known: &[(i64, Vec<Line>)]) -> 
                     chains.insert(e.transcript, s.clone());
                 }
             }
+        }
+        if let Some(track) = track.as_deref_mut() {
+            let edited = base.map(|base| (i, base));
+            track.step(edits, before, edited, state.as_deref());
         }
     }
     if let (Some((at, _)), Some(s)) = (steps.last(), &state) {
@@ -3199,6 +3258,235 @@ fn same(old: &[Line], new: &[Line]) -> Vec<(usize, usize, ())> {
             out.extend(old.zip(new).map(|(i, j)| (i, j, ())));
         }
     }
+    out
+}
+
+// The steps from `old` to `new`, by a line diff of their keys, as `same`
+// finds them: what was kept, taken out, put in or put in place of others.
+fn diff(old: &[Line], new: &[Line]) -> Vec<DiffOp> {
+    let a: Vec<u64> = old.iter().map(|l| l.key).collect();
+    let b: Vec<u64> = new.iter().map(|l| l.key).collect();
+    if a == b {
+        let all = DiffOp::Equal {
+            old_index: 0,
+            new_index: 0,
+            len: a.len(),
+        };
+        return if a.is_empty() { Vec::new() } else { vec![all] };
+    }
+    let deadline = std::time::Instant::now() + DIFF_TIME;
+    similar::capture_diff_slices_deadline(Algorithm::Myers, &a, &b, Some(deadline))
+}
+
+// Lines an edit took out that the file no longer has, and where they were.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gone {
+    pub edit: usize,
+    pub lines: Vec<String>,
+    // How many lines the edit put in their place.
+    pub put_in: usize,
+    // The line of the file now, from 1, that they were just above: the
+    // first of those put in their place, if any. One past the last line
+    // when they were at the end.
+    pub line: usize,
+    // Exact: a patch with line numbers on Claude's own copy of the file,
+    // with the lines on both sides of the place unchanged since. Likely:
+    // its place was found by text (a Codex patch, an edit matched by its
+    // old text, a file written whole), or the lines around it changed
+    // since. Unknown: the session's transcripts aren't fully read.
+    pub confidence: Confidence,
+}
+
+impl Gone {
+    // Whether it was at lines `from` to `to` (from 1): among the lines put
+    // in its place, or right above or below the place, when none were.
+    pub fn near(&self, from: usize, to: usize) -> bool {
+        let (first, last) = match self.put_in {
+            0 => (self.line.saturating_sub(1), self.line),
+            n => (self.line, self.line + n - 1),
+        };
+        first <= to && from <= last
+    }
+}
+
+// Lines edits took out, as a replay goes, each at its place in the copy
+// being replayed now (see `gones`).
+#[derive(Default)]
+struct Tracker {
+    taken: Vec<Taken>,
+}
+
+struct Taken {
+    edit: usize,
+    lines: Vec<String>,
+    put_in: usize,
+    // Before the copy's line `at`, from 0.
+    at: usize,
+    confidence: Confidence,
+}
+
+impl Tracker {
+    // One step of the replay, from `before` to `after`. `edited` is the
+    // edit and the copy it was put in on, when it went in on this
+    // replay's own copy; any other change only moves what is followed.
+    fn step(
+        &mut self,
+        edits: &[Edit],
+        before: Option<Vec<Line>>,
+        edited: Option<(usize, Vec<Line>)>,
+        after: Option<&[Line]>,
+    ) {
+        let Some(after) = after else {
+            // Deleted: what it held went with it.
+            self.taken.clear();
+            return;
+        };
+        match (before, edited) {
+            (before, Some((i, base))) => {
+                if let Some(before) = before {
+                    self.moved(&before, &base);
+                }
+                self.edited(edits, i, &base, after);
+            }
+            (Some(before), None) => self.moved(&before, after),
+            (None, None) => self.taken.clear(),
+        }
+    }
+
+    fn moved(&mut self, old: &[Line], new: &[Line]) {
+        if !self.taken.is_empty() {
+            self.shift(&diff(old, new));
+        }
+    }
+
+    // Each place, where it is after `ops`, no longer sure once a line on
+    // either side of it changed.
+    fn shift(&mut self, ops: &[DiffOp]) {
+        for t in &mut self.taken {
+            let (at, kept) = follow(ops, t.at);
+            t.at = at;
+            if !kept && t.confidence == Confidence::Exact {
+                t.confidence = Confidence::Likely;
+            }
+        }
+    }
+
+    // Edit `i` made `new` of `old`: what it took out is followed from here.
+    // Lines its session put in for the same prompt are left out (an agent
+    // reworking what it just wrote takes nothing away), and so are blank
+    // ones. What it wrote for an earlier prompt counts.
+    fn edited(&mut self, edits: &[Edit], i: usize, old: &[Line], new: &[Line]) {
+        let ops = diff(old, new);
+        self.shift(&ops);
+        let e = &edits[i];
+        if e.carried {
+            return;
+        }
+        let sure = e.change == Change::Patch
+            && !e.fragment
+            && e.before.is_some()
+            && e.hunks.iter().all(|h| h.at.is_some() && h.seek.is_none());
+        let confidence = if sure {
+            Confidence::Exact
+        } else {
+            Confidence::Likely
+        };
+        for op in &ops {
+            let (tag, from, to) = op.as_tag_tuple();
+            if !matches!(tag, DiffTag::Delete | DiffTag::Replace) {
+                continue;
+            }
+            let lines = &old[from];
+            let ask = |b: usize| (edits[b].session, edits[b].prompt);
+            let own = lines.iter().all(|l| l.by.is_some_and(|b| ask(b) == ask(i)));
+            if own || lines.iter().all(|l| trivial(&l.text)) {
+                continue;
+            }
+            self.taken.push(Taken {
+                edit: i,
+                lines: lines.iter().map(|l| l.text.to_string()).collect(),
+                put_in: to.len(),
+                at: to.start,
+                confidence,
+            });
+        }
+    }
+}
+
+// Where the place before line `at` of the old copy is in the new one, by
+// the diff `ops` between them, and whether the lines on both sides of it
+// are still beside it. A place inside lines that were taken out or
+// replaced goes to where they were.
+fn follow(ops: &[DiffOp], at: usize) -> (usize, bool) {
+    // Whether the line above the place was kept: the top has none to lose.
+    let mut above_kept = true;
+    let mut end = 0;
+    for op in ops {
+        let (tag, old, new) = op.as_tag_tuple();
+        end = new.end;
+        if tag == DiffTag::Equal {
+            if old.start < at && at < old.end {
+                return (new.start + at - old.start, true);
+            }
+            if old.start == at && !old.is_empty() {
+                return (new.start, above_kept);
+            }
+            above_kept = true;
+            continue;
+        }
+        if old.start <= at && at < old.end.max(old.start + 1) {
+            return (new.start, false);
+        }
+        above_kept = false;
+    }
+    (end, above_kept)
+}
+
+// What edits to the file took out that is not in it now, newest first,
+// from replaying this checkout's edits (worktrees' edits merged in are
+// not followed). `edit` in each is an index into `edits`.
+fn gones(edits: &[Edit], views: &[View], top: &Path, current: &[Line]) -> Vec<Gone> {
+    let mut steps: Vec<(i64, Step)> = (0..edits.len())
+        .filter(|&i| edits[i].top == top)
+        .map(|i| (edits[i].at, Step::Edit(i)))
+        .chain(
+            views
+                .iter()
+                .filter(|v| v.top == top)
+                .map(|v| (v.at, Step::View(v))),
+        )
+        .collect();
+    steps.sort_by_key(|(at, _)| *at);
+    let mut track = Tracker::default();
+    let replayed = replay(edits, &steps, &[], Some(&mut track));
+    let Some(state) = replayed.state else {
+        return Vec::new();
+    };
+    track.moved(&state, current);
+    // Lines put back, or moved elsewhere in the file, aren't gone.
+    let kept: Vec<u64> = (current.iter())
+        .filter(|l| !trivial(&l.text))
+        .map(|l| l.key)
+        .collect();
+    let mut out: Vec<Gone> = track
+        .taken
+        .into_iter()
+        .filter(|t| {
+            let run: Vec<u64> = (t.lines.iter())
+                .filter(|l| !trivial(l))
+                .map(|l| key(l))
+                .collect();
+            !run.is_empty() && !kept.windows(run.len()).any(|w| w == run.as_slice())
+        })
+        .map(|t| Gone {
+            edit: t.edit,
+            lines: t.lines,
+            put_in: t.put_in,
+            line: t.at.min(current.len()) + 1,
+            confidence: t.confidence,
+        })
+        .collect();
+    out.sort_by_key(|g| std::cmp::Reverse((edits[g.edit].at, g.edit)));
     out
 }
 
@@ -5075,6 +5363,28 @@ mod tests {
         // Unless it is one the chunk takes out, which would change what it
         // does: then kennel can't tell where it went.
         assert_eq!(placed(&["a", "b"], "@@\n a\n-b\n-"), None);
+    }
+
+    #[test]
+    fn a_place_between_lines_follows_the_lines_around_it() {
+        let copy = |texts: &[&str]| lines_of(texts.iter().copied(), None);
+        let old = copy(&["a", "b", "c", "d"]);
+        // Two lines put in at the top: every place moves down two, and the
+        // top itself is now beside lines that weren't there.
+        let ops = diff(&old, &copy(&["x", "y", "a", "b", "c", "d"]));
+        assert_eq!(follow(&ops, 2), (4, true));
+        assert_eq!(follow(&ops, 4), (6, true));
+        assert_eq!(follow(&ops, 0), (0, false));
+        // `b` changed: the places on either side of it stay, but loose.
+        let ops = diff(&old, &copy(&["a", "B", "c", "d"]));
+        assert_eq!(follow(&ops, 1), (1, false));
+        assert_eq!(follow(&ops, 2), (2, false));
+        assert_eq!(follow(&ops, 3), (3, true));
+        // `b` and `c` taken out: a place between them goes to where they
+        // were.
+        let ops = diff(&old, &copy(&["a", "d"]));
+        assert_eq!(follow(&ops, 2), (1, false));
+        assert_eq!(follow(&ops, 4), (2, true));
     }
 
     #[test]

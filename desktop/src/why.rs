@@ -2,13 +2,14 @@
 // when, and what you had asked it, read from the Claude and Codex
 // transcripts on this machine (kennel::edits). `--open` wakes that session
 // in a tab, so you can ask the agent that wrote the code, with its memory;
-// `--json` is the same for editors.
+// `--json` is the same for editors. `--was` says instead what sessions
+// took out there that the file no longer has.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kennel::edits::{Cache, Confidence, Index, Span};
+use kennel::edits::{Cache, Confidence, Gone, Index, Span};
 use kennel::launch::{self, Roots};
 use kennel::text::{self, mask_secrets};
 use kennel::{folders, paths, platform, state};
@@ -22,6 +23,10 @@ pub const ARG: &str = "why";
 type Lines = (usize, usize);
 // Characters of a prompt on one line of output.
 const PROMPT: usize = 72;
+// Lines of what was taken out shown under each, at most, and the
+// characters of each.
+const TAKEN: usize = 12;
+const TAKEN_CHARS: usize = 120;
 
 #[derive(Debug, PartialEq)]
 struct Ask {
@@ -30,6 +35,7 @@ struct Ask {
     lines: Option<Lines>,
     open: bool,
     json: bool,
+    was: bool,
 }
 
 pub enum Outcome {
@@ -39,25 +45,30 @@ pub enum Outcome {
 }
 
 pub const USAGE: &str = "\
-usage: kennel-desktop why FILE[:LINE[-END]] [--open] [--json]
+usage: kennel-desktop why FILE[:LINE[-END]] [--was] [--open] [--json]
 
 Which claude or codex session wrote those lines of FILE (all of it without a
 line), read from the sessions on this machine: the lines, the agent, when,
 what you had asked it, how sure kennel is, and the session's id. Lines no
 session kennel can see explains are a person's, or another tool's.
 
+--was    what sessions took out at those lines (anywhere in FILE without a
+         line) that it no longer has: the lines, where they were, the agent,
+         when, what you had asked it and how sure kennel is
 --open   open the session that wrote the first of those lines in a tab of
          the running kennel (or the tab that has it), or start kennel with it;
-         none when several sessions wrote that text
+         none when several sessions wrote that text. With --was, the session
+         that took out the newest of them
 --json   the same as JSON, for editors";
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> {
-    let (mut file, mut open, mut json) = (None, false, false);
+    let (mut file, mut open, mut json, mut was) = (None, false, false, false);
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--open" => open = true,
             "--json" => json = true,
+            "--was" => was = true,
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
             _ if file.is_some() => return Err("one file at a time".into()),
             _ => file = Some(arg),
@@ -70,6 +81,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> 
         lines,
         open,
         json,
+        was,
     }))
 }
 
@@ -141,6 +153,9 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
         );
         return Outcome::Done(ExitCode::FAILURE);
     }
+    if ask.was {
+        return was(&index, &file, &home, &ask);
+    }
     let spans = index.spans(&origins, ask.lines);
     if ask.json {
         println!("{}", as_json(&index, &file, ask.lines, &spans));
@@ -187,7 +202,7 @@ fn print(index: &Index, file: &Path, home: &Path, spans: &[Span]) {
     let now = SystemTime::now();
     let width = spans.iter().map(|s| range(s).len()).max().unwrap_or(0);
     println!("{}", paths::tilde(file, home));
-    print_unread(index);
+    print_unread(index, file);
     for span in spans {
         let lines = format!("{:>width$}", range(span));
         let Some(edit) = span.edit.map(|i| &index.edits()[i]) else {
@@ -220,11 +235,11 @@ fn quoted(text: &str) -> String {
 
 // The sessions kennel won't answer for, before the answer: what they wrote
 // shows as unknown, and this says why.
-fn print_unread(index: &Index) {
-    for seen in index.unread_sessions() {
+fn print_unread(index: &Index, file: &Path) {
+    for seen in index.unread_near(file) {
         let Some(unread) = &seen.unread else { continue };
         println!(
-            "  note: {}, so the lines session {} wrote show as unknown ({})",
+            "  note: {}, so what session {} did here shows as unknown ({})",
             unread.message(),
             seen.session.id,
             unread.detail()
@@ -232,10 +247,141 @@ fn print_unread(index: &Index) {
     }
 }
 
+// `--was`: what sessions took out at the lines asked about, newest first.
+fn was(index: &Index, file: &Path, home: &Path, ask: &Ask) -> Outcome {
+    let gone = match index.gone(file) {
+        Ok(gone) => gone,
+        Err(err) => {
+            eprintln!(
+                "kennel-desktop why: could not read {}: {err}",
+                file.display()
+            );
+            return Outcome::Done(ExitCode::FAILURE);
+        }
+    };
+    let gone: Vec<Gone> = gone
+        .into_iter()
+        .filter(|g| ask.lines.is_none_or(|(from, to)| g.near(from, to)))
+        .collect();
+    if ask.json {
+        println!("{}", gone_json(index, file, ask.lines, &gone));
+    } else {
+        print_gone(index, file, home, &gone);
+    }
+    if !ask.open {
+        return Outcome::Done(ExitCode::SUCCESS);
+    }
+    // The newest that kennel is sure enough of to name its session.
+    match gone.iter().find(|g| g.confidence != Confidence::Unknown) {
+        Some(g) => Outcome::Open(resume(index, g.edit)),
+        None if !gone.is_empty() => {
+            eprintln!("kennel isn't sure which session took those lines out, so it opens none");
+            Outcome::Done(ExitCode::FAILURE)
+        }
+        None => {
+            eprintln!("no session kennel can see took lines out there, so there is none to open");
+            Outcome::Done(ExitCode::FAILURE)
+        }
+    }
+}
+
+// "above 12", "12-13" (the lines put in their place), "at the end".
+fn gone_place(g: &Gone, lines: usize) -> String {
+    match g.put_in {
+        0 if g.line > lines => "at the end".to_string(),
+        0 => format!("above {}", g.line),
+        1 => g.line.to_string(),
+        n => format!("{}-{}", g.line, g.line + n - 1),
+    }
+}
+
+fn print_gone(index: &Index, file: &Path, home: &Path, gone: &[Gone]) {
+    let now = SystemTime::now();
+    let lines = std::fs::read_to_string(file).map_or(0, |t| t.lines().count());
+    println!("{}", paths::tilde(file, home));
+    print_unread(index, file);
+    if gone.is_empty() {
+        println!("  nothing a session kennel can see took out there is missing now");
+        return;
+    }
+    let width = (gone.iter())
+        .map(|g| gone_place(g, lines).len())
+        .max()
+        .unwrap_or(0);
+    for g in gone {
+        let edit = &index.edits()[g.edit];
+        let session = &index.sessions()[edit.session].session;
+        let prompt = index
+            .prompt(edit)
+            .map(|p| format!("  \"{}\"", text::fit(&mask_secrets(p), PROMPT)))
+            .unwrap_or_default();
+        let taken = match g.lines.len() {
+            1 => "took out 1 line".to_string(),
+            n => format!("took out {n} lines"),
+        };
+        println!(
+            "  {:>width$}  {:<6} {:>8}  {:<7} {}  {taken}{prompt}",
+            gone_place(g, lines),
+            session.provider.label(),
+            ago(edit.at, now),
+            g.confidence.label(),
+            session.id,
+        );
+        for line in g.lines.iter().take(TAKEN) {
+            println!(
+                "  {:width$}  - {}",
+                "",
+                text::fit(&mask_line(line), TAKEN_CHARS)
+            );
+        }
+        if g.lines.len() > TAKEN {
+            println!("  {:width$}  … {} more", "", g.lines.len() - TAKEN);
+        }
+    }
+}
+
+fn gone_json(index: &Index, file: &Path, lines: Option<Lines>, gone: &[Gone]) -> Value {
+    let removed: Vec<Value> = gone
+        .iter()
+        .map(|g| {
+            let edit = &index.edits()[g.edit];
+            let session = &index.sessions()[edit.session].session;
+            json!({
+                "line": g.line,
+                "put_in": g.put_in,
+                "confidence": g.confidence.label(),
+                "text": g.lines.iter().map(|l| mask_line(l)).collect::<Vec<_>>(),
+                "agent": session.provider.label(),
+                "session": session.id,
+                "title": mask_secrets(&session.title),
+                "cwd": session.cwd,
+                "at": iso(edit.at),
+                "prompt": index.prompt(edit).map(mask_secrets),
+            })
+        })
+        .collect();
+    json!({
+        "file": file,
+        "lines": lines.map(|(a, b)| [a, b]),
+        "sessions": index.sessions().len(),
+        "edits": index.edits().len(),
+        "unread": unread_json(index, file),
+        "removed": removed,
+    })
+}
+
+// A line of code taken out, with anything in it that looks like a key, a
+// token or a password masked, as in a prompt, and its indent kept.
+fn mask_line(line: &str) -> String {
+    let body = line.trim_start();
+    let indent = &line[..line.len() - body.len()];
+    format!("{indent}{}", mask_secrets(body))
+}
+
 // The same for --json.
-fn unread_json(index: &Index) -> Value {
+fn unread_json(index: &Index, file: &Path) -> Value {
     let sessions: Vec<Value> = index
-        .unread_sessions()
+        .unread_near(file)
         .into_iter()
         .filter_map(|seen| {
             let unread = seen.unread.as_ref()?;
@@ -278,7 +424,7 @@ fn as_json(index: &Index, file: &Path, lines: Option<Lines>, spans: &[Span]) -> 
         "lines": lines.map(|(a, b)| [a, b]),
         "sessions": index.sessions().len(),
         "edits": index.edits().len(),
-        "unread": unread_json(index),
+        "unread": unread_json(index, file),
         "spans": spans,
     })
 }
@@ -382,13 +528,30 @@ mod tests {
     }
 
     #[test]
+    fn where_lines_were_taken_out_reads_plainly() {
+        let gone = |line, put_in| Gone {
+            edit: 0,
+            lines: vec!["x".into()],
+            put_in,
+            line,
+            confidence: Confidence::Exact,
+        };
+        assert_eq!(gone_place(&gone(4, 0), 10), "above 4");
+        assert_eq!(gone_place(&gone(11, 0), 10), "at the end");
+        assert_eq!(gone_place(&gone(4, 1), 10), "4");
+        assert_eq!(gone_place(&gone(4, 3), 10), "4-6");
+    }
+
+    #[test]
     fn files_and_line_ranges_are_read() {
         let a = ask("src/app.rs:12-30 --open").unwrap().unwrap();
         assert_eq!(a.file, PathBuf::from("src/app.rs"));
         assert_eq!(a.lines, Some((12, 30)));
-        assert!(a.open && !a.json);
+        assert!(a.open && !a.json && !a.was);
         let b = ask("--json src/app.rs:7").unwrap().unwrap();
         assert_eq!((b.lines, b.json), (Some((7, 7)), true));
+        let c = ask("--was src/app.rs:7 --json").unwrap().unwrap();
+        assert_eq!((c.lines, c.was, c.json), (Some((7, 7)), true, true));
         assert_eq!(
             ask("notes:draft.md").unwrap().unwrap().file,
             PathBuf::from("notes:draft.md")
