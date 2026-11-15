@@ -420,11 +420,13 @@ fn codex_line(line: &[u8], keep_from: i64, ledger: &mut Ledger) {
     let Some(info) = payload.info else {
         return;
     };
-    // A total of nothing says nothing, and two of them are not one call.
-    let total = info
-        .total_token_usage
-        .map(|u| u.total_tokens)
-        .filter(|t| *t > 0);
+    let total = info.total_token_usage.map(|u| u.total_tokens);
+    // A total written as null (read as 0) can't tell this line from the same
+    // call told again, so the line counts for nothing, as one kennel can't
+    // read at all.
+    if total == Some(0) {
+        return;
+    }
     // The same totals again is the same call told twice.
     if total.is_some() && total == ledger.last_total {
         return;
@@ -724,6 +726,26 @@ mod tests {
         book.refresh(tmp.path(), 0, NOON);
         // Calls from before any window are not kept.
         assert_eq!(book.spent(0), 1.);
+    }
+
+    #[test]
+    fn a_codex_total_written_as_null_counts_for_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("sessions/2026/10/20/rollout-x.jsonl");
+        let unread =
+            |at| codex(at, 0, 50, 1.).replacen("\"total_tokens\":0", "\"total_tokens\":null", 1);
+        append(
+            &file,
+            &[
+                codex(NOON, 100, 100, 1.),
+                unread(NOON + 1),
+                unread(NOON + 2),
+                codex(NOON + 3, 250, 150, 3.),
+            ],
+        );
+        let mut book = Book::new(Provider::Codex);
+        book.refresh(tmp.path(), 0, NOON);
+        assert_eq!(book.spent(0), 250.);
     }
 
     #[test]
