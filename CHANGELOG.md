@@ -208,3 +208,6 @@ The first release. Everything below is new.
 - Empty session lists and the inbox say what fills them and which key starts.
 - The welcome says how many Claude and Codex sessions kennel found on this computer, and
   with none yet, that they show up there once you've worked in one.
+- After the basics, getting started goes on to undo, who wrote a line and the brake, three
+  more items that tick off as you use them. A list you finished in an earlier build stays
+  finished.

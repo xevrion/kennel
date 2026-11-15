@@ -195,9 +195,8 @@ impl Workspace {
             }
             "settings" => self.open_settings(window, cx),
             // The getting started list and the tips; see onboarding_demo.
-            "fresh" | "learn" | "learn-all" | "tip" | "echo" | "corner-fold" | "corner-hide" => {
-                self.onboarding_demo(name, arg, cx)
-            }
+            "fresh" | "chapter" | "learn" | "learn-all" | "tip" | "echo" | "corner-fold"
+            | "corner-hide" => self.onboarding_demo(name, arg, cx),
             "zoom" => {
                 if let Ok(size) = arg.parse() {
                     self.set_font_size(size, cx);

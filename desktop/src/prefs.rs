@@ -323,6 +323,14 @@ impl Onboarding {
         }
     }
 
+    // The list shown again from its first part, both parts unticked; the
+    // tips seen stay seen.
+    pub fn start_over(&mut self) {
+        self.list = ListState::Showing;
+        self.done.clear();
+        self.folded = false;
+    }
+
     pub fn is_done(&self, id: &str) -> bool {
         self.done.iter().any(|d| d == id)
     }
@@ -1027,6 +1035,24 @@ mod tests {
         assert_eq!(newer.theme_light, "paper-2030");
         assert_eq!(newer.accent, None);
         assert_eq!(newer.font_size, 16.);
+    }
+
+    // A list an earlier kennel finished, with only the five basics it had,
+    // stays finished: the safety nets never come up uninvited.
+    #[test]
+    fn a_finished_list_from_before_chapter_two_stays_finished() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(
+            tmp.path().join(FILE),
+            r#"{"onboarding": {"list": "finished", "folded": false,
+                "done": ["new-tab", "sessions", "next", "needs-you", "keys"],
+                "tips": true, "seen": ["waiting"]}}"#,
+        )
+        .unwrap();
+        let old = load(tmp.path()).0.onboarding;
+        assert_eq!(old.list, ListState::Finished);
+        assert_eq!(old.done.len(), 5);
+        assert!(old.has_seen("waiting") && !old.has_seen("copy"));
     }
 
     #[test]
