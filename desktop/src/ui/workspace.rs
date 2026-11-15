@@ -209,6 +209,10 @@ pub struct Workspace {
     window: Option<WindowHandle<Workspace>>,
     title: String,
     window_size: Size<Pixels>,
+    // Whether the window is in front, as it said when this render began:
+    // asking its handle fails while it draws. The sidebar's marks go quiet
+    // while another app is in front.
+    pub(super) front: bool,
     ticker: Option<Task<()>>,
     looking: Option<Task<()>>,
     spin: Option<Task<()>>,
@@ -321,6 +325,7 @@ impl Workspace {
             window: None,
             title: String::new(),
             window_size: window.bounds().size,
+            front: true,
             ticker: None,
             looking: None,
             spin: None,
@@ -865,6 +870,8 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         super::style::fit_rem(window);
+        self.front = window.is_window_active()
+            && !super::demo::BACKGROUND.load(std::sync::atomic::Ordering::Relaxed);
         self.update_title(window);
         self.keep_selection(window, cx);
         self.sidebar.forget_finished_drag(cx);

@@ -5,8 +5,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    TOOLTIP_DELAY, accent_bar, action_tooltip, divider, empty_state, hint, icon, icon_button,
-    section_label, tooltip,
+    TOOLTIP_DELAY, accent_bar, action_tooltip, divider, empty_state, hint, icon,
+    icon_button_tinted, section_label, tooltip,
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty};
@@ -414,8 +414,15 @@ impl Workspace {
                 this.open_inbox(window, cx);
             }
         });
+        // Quieter while the window is in the background, like the header's
+        // other buttons; news keeps its color.
+        let rest = if self.front {
+            t.text_secondary
+        } else {
+            t.text_muted
+        };
         if unread == 0 {
-            return icon_button("sidebar-inbox", INBOX_ICON, t)
+            return icon_button_tinted("sidebar-inbox", INBOX_ICON, rest, t)
                 .tooltip(action_tooltip("Inbox", "inbox"))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_click(open)
@@ -431,7 +438,7 @@ impl Workspace {
                 .size(px(6.))
                 .rounded_full()
                 .bg(t.accent);
-            return icon_button("sidebar-inbox", INBOX_ICON, t)
+            return icon_button_tinted("sidebar-inbox", INBOX_ICON, rest, t)
                 .relative()
                 .child(dot)
                 .tooltip(action_tooltip(what, "inbox"))

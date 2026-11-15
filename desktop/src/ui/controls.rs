@@ -448,6 +448,17 @@ pub fn icon_button(
     path: impl Into<SharedString>,
     t: &Tokens,
 ) -> Stateful<Div> {
+    icon_button_tinted(id, path, t.text_secondary, t)
+}
+
+// The same with the icon in `rest` until the pointer comes, like the
+// sidebar header's in text_muted while the window is in the background.
+pub fn icon_button_tinted(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    rest: Hsla,
+    t: &Tokens,
+) -> Stateful<Div> {
     let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
     div()
         .id(id)
@@ -472,10 +483,7 @@ pub fn icon_button(
                 .rounded(px(R_SM))
                 .group_hover(ICON_BUTTON, move |s| s.bg(hover))
                 .group_active(ICON_BUTTON, move |s| s.bg(pressed))
-                .child(
-                    icon(path, ICON, t.text_secondary)
-                        .group_hover(ICON_BUTTON, move |s| s.text_color(lit)),
-                ),
+                .child(icon(path, ICON, rest).group_hover(ICON_BUTTON, move |s| s.text_color(lit))),
         )
 }
 

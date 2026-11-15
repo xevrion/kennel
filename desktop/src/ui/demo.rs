@@ -16,6 +16,8 @@ use crate::prefs::{AccentChoice, ThemeChoice};
 
 // The drop-over step's switch, read by the pane.
 pub static DROP_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// The background step's switch, read by the workspace as it renders.
+pub static BACKGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // Set by drag-over-folder: the sidebar keeps a drag no pointer is making.
 pub static HOLD_DRAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -633,6 +635,9 @@ impl Workspace {
             // drop-over draws the pane as if files were dragged over it,
             // which a headless compositor can't do for real.
             "drop-over" => DROP_OVER.store(true, std::sync::atomic::Ordering::Relaxed),
+            // background draws the window as if another app were in front:
+            // the sidebar's open row bar, picked edges and header go quiet.
+            "background" => BACKGROUND.store(true, std::sync::atomic::Ordering::Relaxed),
             // Closes the open overlay the way esc does, so a dialog fades out.
             "dismiss" => self.close_overlay(window, cx),
             // Answers the open confirm dialog, as y and n do.

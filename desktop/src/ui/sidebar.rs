@@ -6,7 +6,9 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{TOOLTIP_DELAY, action_tooltip, icon, icon_button, keycap, last_key_tooltip};
+use super::controls::{
+    TOOLTIP_DELAY, action_tooltip, icon, icon_button, icon_button_tinted, keycap, last_key_tooltip,
+};
 use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
 use super::style::px;
@@ -737,6 +739,12 @@ impl Workspace {
         let awake = self.kennel.running_count();
         let total = self.kennel.tabs.len();
         let scrolled = self.sidebar.scroll.offset().y < px(0.);
+        // Quieter while another app is in front, as a native title bar is.
+        let (wordmark, buttons) = if self.front {
+            (t.text_primary, t.text_secondary)
+        } else {
+            (t.text_muted, t.text_muted)
+        };
         div()
             .flex()
             .flex_none()
@@ -748,9 +756,9 @@ impl Workspace {
             .border_b_1()
             .border_color(if scrolled { t.divider } else { t.bg_chrome })
             .child(
-                div()
+                drag_area("sidebar-wordmark")
                     .typ(Type::BodyStrong)
-                    .text_color(t.text_primary)
+                    .text_color(wordmark)
                     .child("kennel"),
             )
             // While tabs are selected, how many takes the awake count's place.
@@ -788,16 +796,24 @@ impl Workspace {
                                 this.open_usage(window, cx);
                             }
                         }))
-                        .child(div().typ(Type::Mono).child(awake.to_string()))
-                        .when(self.sidebar.width >= AWAKE_WORD_FROM, |el| {
-                            el.child("awake")
-                        }),
+                        // The mono digits and the word share a baseline,
+                        // though their faces sit differently in the line.
+                        .child(
+                            div()
+                                .flex()
+                                .items_baseline()
+                                .gap(px(S4))
+                                .child(div().typ(Type::Mono).child(awake.to_string()))
+                                .when(self.sidebar.width >= AWAKE_WORD_FROM, |el| {
+                                    el.child("awake")
+                                }),
+                        ),
                 )
             })
-            .child(div().flex_1())
+            .child(drag_area("sidebar-drag").flex_1().h_full())
             .child(self.render_inbox_button(t, cx))
             .child(
-                icon_button("sidebar-new-folder", assets::FOLDER_PLUS, t)
+                icon_button_tinted("sidebar-new-folder", assets::FOLDER_PLUS, buttons, t)
                     .tooltip(action_tooltip("New folder", "new-folder"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -807,7 +823,7 @@ impl Workspace {
                     })),
             )
             .child(
-                icon_button("sidebar-new", IconName::Plus.path(), t)
+                icon_button_tinted("sidebar-new", IconName::Plus.path(), buttons, t)
                     .tooltip(action_tooltip("New tab", "new-tab"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -817,7 +833,7 @@ impl Workspace {
                     })),
             )
             .child(
-                icon_button("sidebar-hide", IconName::PanelLeftClose.path(), t)
+                icon_button_tinted("sidebar-hide", IconName::PanelLeftClose.path(), buttons, t)
                     .tooltip(action_tooltip("Hide sidebar", "toggle-sidebar"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(false, cx))),
@@ -1207,6 +1223,16 @@ fn line_below(row: &Placed) -> Pixels {
 // folder instead of inside it.
 fn upper_third(row: &Placed, middle: Pixels) -> bool {
     middle < row.top + row.height / 3.
+}
+
+// The header's empty part moves the window, as a title bar does. Only the
+// parts with nothing to click: on Windows the system takes every press in
+// a drag area, so one under the buttons would swallow their clicks there.
+fn drag_area(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .window_control_area(WindowControlArea::Drag)
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
 }
 
 fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
