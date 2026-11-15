@@ -35,7 +35,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, PROCESS_VM_READ,
 };
 
-use crate::platform::tree;
+use crate::platform::{Running, tree};
 
 // A handle kennel opened, closed when dropped.
 pub(super) struct Handle(HANDLE);
@@ -325,15 +325,55 @@ pub(super) fn tree_of(pid: u32) -> Option<(Arc<Job>, bool)> {
 // parameters CurrentDirectory.DosPath, a UNICODE_STRING (length in bytes,
 // then the address of its UTF-16 text). Not in Microsoft's documented
 // structures, but the same since Windows XP x64; debuggers and process
-// explorers read it the same way.
+// explorers read it the same way. CommandLine, another UNICODE_STRING, sits
+// in the same parameters.
 const PEB_PARAMETERS: usize = 0x20;
 const PARAMETERS_CURRENT_DIRECTORY: usize = 0x38;
+const PARAMETERS_COMMAND_LINE: usize = 0x70;
 const STRING_BUFFER: usize = 8;
 
 // PowerShell keeps its location to itself and leaves the process's folder
 // where it started, so in a PowerShell tab this is the tab's folder, as if
 // unknown; cmd and Git Bash move it.
 pub fn cwd(pid: u32) -> Option<PathBuf> {
+    let wide = parameter_text(pid, PARAMETERS_CURRENT_DIRECTORY)?;
+    // NTFS allows names that aren't valid UTF-16, so the text is kept as
+    // Windows gave it.
+    let path = PathBuf::from(OsString::from_wide(&wide));
+    Some(kennel::platform::canonical(&path))
+}
+
+// The processes running now, from a Toolhelp snapshot. Only one that may
+// be a claude or codex by its name (platform::may_run_agent) has its
+// command line and folder read, from its PEB; other users' processes
+// refuse that, and are left without them.
+pub fn running() -> Option<Vec<Running>> {
+    let rows = super::memory::snapshot();
+    if rows.is_empty() {
+        return None;
+    }
+    let running = rows
+        .into_iter()
+        .map(|row| {
+            let agent = crate::platform::may_run_agent(&row.name);
+            Running {
+                pid: row.pid,
+                ppid: row.ppid,
+                args: agent
+                    .then(|| parameter_text(row.pid, PARAMETERS_COMMAND_LINE))
+                    .flatten()
+                    .map(|wide| crate::platform::windows_args(&String::from_utf16_lossy(&wide))),
+                cwd: agent.then(|| cwd(row.pid)).flatten(),
+                name: row.name,
+            }
+        })
+        .collect();
+    Some(running)
+}
+
+// A UNICODE_STRING `at` bytes into a process's ProcessParameters, as
+// UTF-16.
+fn parameter_text(pid: u32, at: usize) -> Option<Vec<u16>> {
     // The offsets above are a 64-bit process's.
     if mem::size_of::<usize>() != 8 {
         return None;
@@ -362,17 +402,14 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
         return None;
     }
     let parameters: usize = read(&process, peb + PEB_PARAMETERS)?;
-    let folder = parameters + PARAMETERS_CURRENT_DIRECTORY;
-    let length: u16 = read(&process, folder)?;
-    let text: usize = read(&process, folder + STRING_BUFFER)?;
+    let string = parameters + at;
+    let length: u16 = read(&process, string)?;
+    let text: usize = read(&process, string + STRING_BUFFER)?;
     let mut wide = vec![0u16; usize::from(length) / 2];
     if wide.is_empty() || text == 0 || !read_into(&process, text, &mut wide) {
         return None;
     }
-    // NTFS allows names that aren't valid UTF-16, so the text is kept as
-    // Windows gave it.
-    let path = PathBuf::from(OsString::from_wide(&wide));
-    Some(kennel::platform::canonical(&path))
+    Some(wide)
 }
 
 // A plain value from another process's memory.

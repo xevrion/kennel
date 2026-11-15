@@ -37,7 +37,7 @@ use super::style::{
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{CopySessionId, CopyTranscriptPath, ForkSession, HandOffSession};
-use crate::app::{Confirm, Kennel, Status, Tab};
+use crate::app::{Kennel, Status, Tab};
 use crate::keys;
 
 const ROW: f32 = H_LIST_ROW;
@@ -771,17 +771,11 @@ impl Workspace {
             self.overlay = Some(Overlay::Picker(picker));
             return;
         };
-        // Probably still open in another terminal: two writers corrupt it.
-        if self.kennel.tab_for(&session).is_none() && session.is_live() {
-            // Back in its place, so the confirm takes over its scrim.
-            self.overlay = Some(Overlay::Picker(picker));
-            self.confirm(Confirm::OpenLive(session), window, cx);
-            return;
-        }
         self.overlay = Some(Overlay::Picker(picker));
         self.close_overlay(window, cx);
-        self.open(&session, window, cx);
-        self.locate_active();
+        let then =
+            |this: &mut Workspace, _: &mut Window, _: &mut Context<Workspace>| this.locate_active();
+        self.open_looked(session, Some(Box::new(then)), window, cx);
     }
 
     // To the tab that printed the line, with its find bar open on the match,

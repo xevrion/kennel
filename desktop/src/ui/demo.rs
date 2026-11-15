@@ -208,6 +208,21 @@ impl Workspace {
             // made-up brief and that place picked (a label such as
             // claude_in_Work picks an account).
             "hand-off" => self.demo_hand_off(&arg.replace('_', " "), window, cx),
+            // Two sessions running outside kennel in the sidebar, one at work
+            // and one done; "elsewhere-open" asks about the one at work.
+            "elsewhere" => {
+                self.elsewhere.show(fake_elsewhere());
+                cx.notify();
+            }
+            "elsewhere-open" => {
+                let holder = crate::platform::Holder::Folder(crate::platform::Holding {
+                    pid: 4312,
+                    tab: None,
+                    terminal: Some("term".into()),
+                    cwd: None,
+                });
+                self.confirm(Confirm::OpenElsewhere(fake_session(), holder), window, cx);
+            }
             "rename" => {
                 if let Some(id) = active {
                     self.start_rename(Renaming::Tab(id), window, cx);
@@ -1221,6 +1236,26 @@ impl Workspace {
             tab.unseen = true;
         }
     }
+}
+
+fn fake_elsewhere() -> Vec<super::elsewhere::Seen> {
+    let codex = Session {
+        provider: Provider::Codex,
+        id: "019a0000-0000-7000-8000-000000000000".into(),
+        title: "write the release notes".into(),
+        modified: SystemTime::now() - std::time::Duration::from_secs(300),
+        ..fake_session()
+    };
+    vec![
+        super::elsewhere::Seen {
+            session: fake_session(),
+            turn: Some(kennel::turn::Turn::Working),
+        },
+        super::elsewhere::Seen {
+            session: codex,
+            turn: Some(kennel::turn::Turn::Done),
+        },
+    ]
 }
 
 fn fake_session() -> Session {

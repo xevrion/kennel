@@ -3,9 +3,13 @@
 //! binary that was replaced while kennel ran and the folder a process is in.
 
 use std::env;
+use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{self, Command};
+
+use crate::platform::Running;
 
 #[cfg(test)]
 pub use crate::platform::unix::make_executable;
@@ -60,6 +64,47 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
+// The user's own processes, from /proc: each one's owner from its folder
+// there, its parent and name from `status`, its command line from
+// `cmdline` (just its new name, for a program that renamed itself).
+pub fn running() -> Option<Vec<Running>> {
+    // SAFETY: getuid only returns a number.
+    let uid = unsafe { libc::getuid() };
+    let dir = fs::read_dir("/proc").ok()?;
+    let running = dir
+        .flatten()
+        .filter_map(|entry| {
+            let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+            if entry.metadata().ok()?.uid() != uid {
+                return None;
+            }
+            let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+            let field = |key: &str| {
+                status
+                    .lines()
+                    .find_map(|line| line.strip_prefix(key))
+                    .map(str::trim)
+            };
+            let name = field("Name:")?.to_string();
+            let ppid = field("PPid:")?.parse().ok()?;
+            let args = fs::read(format!("/proc/{pid}/cmdline")).ok().map(|line| {
+                line.split(|&b| b == 0)
+                    .filter(|arg| !arg.is_empty())
+                    .map(|arg| String::from_utf8_lossy(arg).into_owned())
+                    .collect()
+            });
+            Some(Running {
+                pid,
+                ppid,
+                name,
+                args,
+                cwd: cwd(pid),
+            })
+        })
+        .collect();
+    Some(running)
+}
+
 // Linux gives each thread a nice value of its own, and setpriority with a
 // who of 0 sets the calling thread's. The I/O scheduler follows it. Only a
 // privileged thread may lower its nice value again, so the work runs on a
@@ -107,5 +152,18 @@ mod tests {
     fn our_own_folder_reads_back() {
         let here = std::env::current_dir().unwrap();
         assert_eq!(super::cwd(std::process::id()), Some(here));
+    }
+
+    #[test]
+    fn our_own_process_is_listed_with_its_command_line_and_folder() {
+        let running = super::running().unwrap();
+        let me = running
+            .iter()
+            .find(|p| p.pid == std::process::id())
+            .unwrap();
+        let args: Vec<String> = std::env::args().filter(|a| !a.is_empty()).collect();
+        assert_eq!(me.args.as_ref(), Some(&args));
+        assert_eq!(me.cwd, Some(std::env::current_dir().unwrap()));
+        assert_eq!(me.ppid, std::os::unix::process::parent_id());
     }
 }

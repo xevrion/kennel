@@ -487,6 +487,10 @@ pub struct Prefs {
     // Whether kennel offers, once a day as it starts, the sessions worked
     // in since yesterday that no tab has (ui/pick_up.rs).
     pub pick_up: bool,
+    // Whether the sidebar lists the sessions running outside kennel, under
+    // "Elsewhere" (ui/elsewhere.rs), and whether that group is open.
+    pub elsewhere: bool,
+    pub elsewhere_open: bool,
     // When kennel last ran, as unix seconds: written with every save, read
     // at start. None until the first save, so a first run offers nothing.
     pub last_run: Option<u64>,
@@ -602,6 +606,8 @@ impl Default for Prefs {
             plain_click: true,
             option_as_meta: OptionAsMeta::Off,
             pick_up: true,
+            elsewhere: true,
+            elsewhere_open: true,
             last_run: None,
             picked_up_on: None,
             away_brake: None,
@@ -916,6 +922,8 @@ mod tests {
             keep_awake: false,
             editor: "zed {file}:{line}".into(),
             pick_up: false,
+            elsewhere: false,
+            elsewhere_open: false,
             last_run: Some(1_792_108_800),
             picked_up_on: Some(20_744),
             ..Prefs::default()
@@ -942,6 +950,9 @@ mod tests {
         assert!(load(tmp.path()).0.plain_click);
         // Nor offers yesterday's sessions before it knows when it last ran.
         assert!(load(tmp.path()).0.pick_up);
+        // The sessions running elsewhere show, in an open group.
+        assert!(load(tmp.path()).0.elsewhere);
+        assert!(load(tmp.path()).0.elsewhere_open);
         assert_eq!(load(tmp.path()).0.last_run, None);
         assert_eq!(load(tmp.path()).0.picked_up_on, None);
         // Nor brakes anything while you're away.

@@ -190,6 +190,12 @@ impl Watch {
             Span::Week => &mut self.week,
         }
     }
+
+    // Every session a tab ran while kennel was up, for telling them from
+    // the ones running elsewhere (elsewhere.rs).
+    pub(super) fn ran_sessions(&self) -> impl Iterator<Item = &str> {
+        self.ran.values().flatten().map(String::as_str)
+    }
 }
 
 // What one account's read is asked for: its folder, where the window
@@ -279,6 +285,11 @@ impl Workspace {
     // A key or a click in kennel: you are here.
     pub(super) fn saw_input(&mut self) {
         self.watch.input_at = Instant::now();
+    }
+
+    // Whether you pressed a key or a button since `at`.
+    pub(super) fn input_since(&self, at: Instant) -> bool {
+        self.watch.input_at > at
     }
 
     // Whether you count as away, for the away brake.

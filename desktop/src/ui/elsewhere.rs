@@ -1,0 +1,1304 @@
+//! Claude and Codex sessions running outside kennel: in another terminal or
+//! an editor, written to in the last few minutes, that no tab has. The
+//! sidebar lists them dimmed under "Elsewhere", at its foot, with what their
+//! transcripts say they are doing (kennel::turn). A click opens one in a tab
+//! on its exact session, but only once the processes running now show
+//! nothing else has it open (platform::holder): when a claude or codex may
+//! have it, or kennel can't tell, it asks first and says which process.
+//! The picker, the library, the welcome, "Who wrote this?" and a session
+//! asked for from outside the window (`why --open`, Workspace::open_asked)
+//! open sessions the same way (open_looked).
+//! They are read again when the memory meter reads (meter.rs), while the
+//! sidebar is drawn, never on a timer of their own, and kept in memory only.
+
+use std::f32::consts::FRAC_PI_2;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use gpui_kit::assets::IconNamed;
+use gpui_kit::component::IconName;
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use kennel::git::Checkout;
+use kennel::launch::Roots;
+use kennel::paths::tilde;
+use kennel::provider::Provider;
+use kennel::sessions::{self, Session};
+use kennel::text::{fit, short_path};
+use kennel::turn::{self, Turn};
+
+use super::controls::{TOOLTIP_DELAY, Tone, badge, icon, tooltip};
+use super::marks;
+use super::motion::{CLOSE, Enter, OPEN};
+use super::sidebar::{FOLDER_ROW, LIST_LEFT, LIST_RIGHT, ROW, ROW_GAP, ROW_X};
+use super::style::px;
+use super::style::{R_SM, S6, S8, Type, TypeExt};
+use super::tab_row::{LINE_2, PAD_RIGHT};
+use super::theme::{MONO_11, MONO_12, Tokens};
+use super::usage::UsageState;
+use super::workspace::Workspace;
+use crate::app::Confirm;
+use crate::platform::{self, Holder, Holding, OwnTabs};
+
+// Written this recently, a session may still be open somewhere else.
+const RECENT: Duration = Duration::from_secs(10 * 60);
+// The meter reads every few seconds; the sessions are read again at most
+// this often, since each read stats every transcript.
+const EVERY: Duration = Duration::from_secs(20);
+// A tab closed this soon before its session was last written was the one
+// writing it: the program writes a last line or two as it stops.
+const CLOSE_SLACK: Duration = Duration::from_secs(60);
+// The space above the group, as between the sidebar's own groups.
+const GROUP_GAP: f32 = S8;
+// The group's chevron, among the folders' in motion.rs: no folder id has
+// a space in it.
+pub(super) const CHEVRON: &str = "elsewhere group";
+
+// A session seen running elsewhere, and what its transcript says it does.
+#[derive(Clone)]
+pub struct Seen {
+    pub session: Session,
+    pub turn: Option<Turn>,
+}
+
+#[derive(Default)]
+pub struct Elsewhere {
+    // Newest first.
+    pub seen: Vec<Seen>,
+    reading: bool,
+    read_at: Option<Instant>,
+    // Counts the clicks that look through the processes: only the newest
+    // one's answer opens or asks, since you clicked past the others.
+    checks: u64,
+    // Whether the sidebar was drawn at the last frame: hidden, nothing is
+    // read.
+    drawn: bool,
+}
+
+impl Elsewhere {
+    // The next read goes ahead whenever it was last read: the window just
+    // came back, or the setting just came on.
+    pub fn read_soon(&mut self) {
+        self.read_at = None;
+    }
+
+    // Called with each frame's layout. Shown again, the sessions catch up
+    // at the meter's next read.
+    pub fn drawn(&mut self, drawn: bool) {
+        if drawn && !self.drawn {
+            self.read_soon();
+        }
+        self.drawn = drawn;
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn show(&mut self, seen: Vec<Seen>) {
+        self.seen = seen;
+        // Held off for an hour, so a read in the empty test home leaves
+        // them up for the screenshot.
+        self.read_at = Some(Instant::now() + Duration::from_secs(3600));
+    }
+}
+
+// The sessions kennel has, or had a moment ago, so they are never listed
+// as elsewhere.
+#[derive(Default)]
+struct Owners {
+    // Every session a tab runs or ran since kennel started.
+    sessions: Vec<String>,
+    // claude and codex tabs at work whose session kennel can't be sure of:
+    // codex says it only after it starts, and a claude tab moves on to a
+    // new one (after /clear, say) that only its status line reports. A
+    // session in the same folder may be theirs.
+    unknown: Vec<(Provider, PathBuf)>,
+    // Tabs closed lately: the session, and when its tab closed.
+    closed: Vec<(String, SystemTime)>,
+}
+
+impl Owners {
+    // `same` compares two folders: kennel::platform::same_path off the UI
+    // thread, which follows links, and same_folder_text on it, which reads
+    // no disk.
+    fn have(&self, s: &Session, same: impl Fn(&Path, &Path) -> bool) -> bool {
+        self.sessions.contains(&s.id)
+            || self
+                .unknown
+                .iter()
+                .any(|(provider, cwd)| *provider == s.provider && same(cwd, &s.cwd))
+            || self
+                .closed
+                .iter()
+                .any(|(id, at)| *id == s.id && *at + CLOSE_SLACK >= s.modified)
+    }
+}
+
+// The sessions written since `now - RECENT` that are worth a row: typed in
+// (not `claude -p` or an SDK's), in a folder that is still there, and not
+// kennel's own. The ones a tab runs are left out by their file names, so
+// their transcripts are never read.
+fn look(accounts: &[Roots], owners: &Owners, now: SystemTime) -> Vec<Seen> {
+    let since = now.checked_sub(RECENT).unwrap_or(SystemTime::UNIX_EPOCH);
+    let mut found = sessions::scan_since_without(accounts, since, &owners.sessions);
+    found.retain(|s| !s.headless && !owners.have(s, kennel::platform::same_path) && s.cwd.is_dir());
+    found
+        .into_iter()
+        .map(|session| Seen {
+            turn: turn::turn(&session, now),
+            session,
+        })
+        .collect()
+}
+
+// What a read that came back leaves on screen: nothing with the setting
+// off (it may have gone off while the read was out), and none a tab took
+// in the meantime.
+fn keep(seen: Vec<Seen>, on: bool, owners: &Owners) -> Vec<Seen> {
+    if !on {
+        return Vec::new();
+    }
+    seen.into_iter()
+        .filter(|s| !owners.have(&s.session, kennel::platform::same_folder_text))
+        .collect()
+}
+
+// OwnTabs from each running tab's id and first process. A report from
+// before that process started (the tab slept and woke, or a claude was
+// started again in it) may name a session it no longer has, so it is left
+// out, and that tab's claude counts by its command line and folder alone.
+fn own_tabs_of(
+    kennel: u32,
+    running: impl IntoIterator<Item = (u64, u32)>,
+    usage: &UsageState,
+) -> OwnTabs {
+    let on = running
+        .into_iter()
+        .filter_map(|(tab, pid)| Some((pid, usage.reported_since(tab, pid)?.to_string())))
+        .collect();
+    OwnTabs { kennel, on }
+}
+
+// The session as of now: the read it came from may be seconds old. Off
+// the UI thread, as a stat on a network folder can stall.
+pub(super) fn fresh(mut session: Session) -> Session {
+    if let Ok(at) = fs::metadata(&session.path).and_then(|m| m.modified()) {
+        session.modified = at;
+    }
+    session
+}
+
+fn program(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Codex => "codex",
+        _ => "claude",
+    }
+}
+
+// Who has the session open, from the processes running now. Off the UI
+// thread: it reads every process's command line, and the Git folders of
+// the claudes running in other folders.
+fn holder_of(session: &Session, tabs: &OwnTabs) -> Holder {
+    holder_among(platform::process::running().as_deref(), tabs, session)
+}
+
+fn holder_among(
+    running: Option<&[platform::Running]>,
+    tabs: &OwnTabs,
+    session: &Session,
+) -> Holder {
+    // claude's /resume may list the sessions of the repository's other
+    // worktrees too, so a claude in one of them may have it. The session's
+    // own is read only once there is a claude in another folder.
+    let repo = |dir: &Path| Checkout::find(dir).map(|c| c.common_dir());
+    let home = std::cell::OnceCell::new();
+    platform::holder(
+        running,
+        tabs,
+        program(session.provider),
+        &session.id,
+        &session.cwd,
+        kennel::platform::same_path,
+        |cwd| {
+            let home = home.get_or_init(|| repo(&session.cwd));
+            home.is_some() && repo(cwd) == *home
+        },
+    )
+}
+
+// Leaves out the sessions another claude or codex may have open, for what
+// opens sessions without asking one by one (pick_up.rs, which brings them
+// back in tabs), from `running` (platform::process::running()). Off the UI
+// thread, like holder_of.
+pub(super) fn keep_free(
+    sessions: &mut Vec<Session>,
+    running: Option<&[platform::Running]>,
+    tabs: &OwnTabs,
+) {
+    sessions.retain(|s| holder_among(running, tabs, s) == Holder::Free);
+}
+
+// What runs once a checked session opened without a question.
+pub(super) type Then = Box<dyn FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
+
+// What the look through the processes found for a click at `clicked`.
+struct Checked {
+    session: Session,
+    holder: Holder,
+    // Whether its folder is still there.
+    there: bool,
+    clicked: Instant,
+    // Which click it was (Elsewhere::checks).
+    check: u64,
+}
+
+// What opening a session comes to, once the processes are read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Step {
+    Open,
+    // Ask first, saying what may have it open (who_may_hold). Free when
+    // nothing seems to but it was written moments ago, by something kennel
+    // doesn't know.
+    Ask(Holder),
+    // One of kennel's own tabs has it, the one with this first process:
+    // show that tab and leave the session there. A tab that only may have
+    // it is asked about like any other program.
+    InTab(u32),
+    // Its folder went while kennel looked.
+    Gone,
+    // You went on (typed, clicked, opened a dialog) while kennel looked:
+    // opening or asking now would take the keys from what you are doing.
+    Later,
+}
+
+fn step(holder: Holder, live: bool, folder_there: bool, moved_on: bool) -> Step {
+    match holder {
+        Holder::Named(Holding { tab: Some(tab), .. }) => Step::InTab(tab),
+        _ if !folder_there => Step::Gone,
+        _ if moved_on => Step::Later,
+        Holder::Free if !live => Step::Open,
+        holder => Step::Ask(holder),
+    }
+}
+
+// What a look that came back comes to, with `latest` the newest click's
+// check, `open_in` the tab that has the session now
+// (Kennel::with_session) and `moved_on` whether you went on since the
+// click. None when there is nothing to do: a later click replaced this
+// one, or a tab took the session while kennel looked.
+fn settle(checked: &Checked, latest: u64, open_in: Option<usize>, moved_on: bool) -> Option<Step> {
+    if checked.check != latest || open_in.is_some() {
+        return None;
+    }
+    let live = checked.session.is_live();
+    Some(step(checked.holder.clone(), live, checked.there, moved_on))
+}
+
+// "process 4312 in a terminal's name", "process 4312 in one of kennel's
+// tabs", or without the terminal where it isn't known.
+fn process(h: &Holding) -> String {
+    match &h.terminal {
+        _ if h.tab.is_some() => format!("process {} in one of kennel's tabs", h.pid),
+        Some(terminal) => format!("process {} in {terminal}", h.pid),
+        None => format!("process {}", h.pid),
+    }
+}
+
+// The dialog's first sentence: what may have the session open.
+pub(super) fn who_may_hold(holder: &Holder, session: &Session, home: &Path) -> String {
+    let name = program(session.provider);
+    let folder = tilde(&session.cwd, home);
+    let switches = match session.provider {
+        Provider::Codex => "/new or /resume",
+        _ => "/clear or /resume",
+    };
+    match holder {
+        Holder::Named(h) => format!("{name} has it open now, as {}.", process(h)),
+        Holder::Folder(h) => format!(
+            "A {name} in {folder} ({}) may have it open: after {switches}, its command line \
+             no longer says which session it has.",
+            process(h)
+        ),
+        Holder::Reach(h) => {
+            let there = h
+                .cwd
+                .as_deref()
+                .map_or(String::new(), |cwd| tilde(cwd, home));
+            match session.provider {
+                Provider::Codex => format!(
+                    "A codex in {there} ({}) may have it open: codex's /resume can offer \
+                     sessions from every folder.",
+                    process(h)
+                ),
+                _ => format!(
+                    "A claude in {there} ({}), another worktree of the same Git repository, \
+                     may have it open: claude's /resume may list that repository's sessions.",
+                    process(h)
+                ),
+            }
+        }
+        Holder::Unsure { maybe: Some(h) } => format!(
+            "{} may be a {name} with it open, and kennel can't read enough of it to tell.",
+            capitalized(&process(h))
+        ),
+        Holder::Unsure { maybe: None } => format!(
+            "kennel can't tell whether a {name} still has it open in another terminal or editor."
+        ),
+        Holder::Free => "It was written to moments ago, by something kennel doesn't know.".into(),
+    }
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+// The toast for a session one of kennel's tabs has open.
+fn in_tab_text(session: &Session) -> String {
+    format!("“{}” is open in a tab already", fit(&session.title, 30))
+}
+
+impl Workspace {
+    fn owners(&self) -> Owners {
+        let k = &self.kennel;
+        let mut sessions: Vec<String> = k
+            .tabs
+            .iter()
+            .filter_map(|tab| tab.spec.session.clone())
+            .collect();
+        sessions.extend(
+            k.tabs
+                .iter()
+                .filter_map(|tab| self.usage.reported_session(tab.id))
+                .map(String::from),
+        );
+        sessions.extend(self.watch.ran_sessions().map(String::from));
+        let unknown = k
+            .tabs
+            .iter()
+            .filter(|tab| tab.running())
+            .filter(|tab| match tab.spec.provider {
+                Provider::Codex => tab.spec.session.is_none(),
+                Provider::Claude => self.usage.reported_session(tab.id).is_none(),
+                Provider::Shell => false,
+            })
+            .map(|tab| (tab.spec.provider, tab.spec.cwd.clone()))
+            .collect();
+        let closed = k
+            .closed
+            .iter()
+            .filter_map(|c| Some((c.tab.session.clone()?, c.closed_at())))
+            .collect();
+        Owners {
+            sessions,
+            unknown,
+            closed,
+        }
+    }
+
+    // Reads them again in the background, unless a read is out, came back
+    // less than EVERY ago, or the sidebar isn't drawn. With the setting off
+    // there is nothing to read.
+    pub(super) fn read_elsewhere(&mut self, cx: &mut Context<Workspace>) {
+        let e = &mut self.elsewhere;
+        if !self.prefs.elsewhere {
+            if !e.seen.is_empty() {
+                e.seen.clear();
+                cx.notify();
+            }
+            return;
+        }
+        let soon = e.read_at.is_some_and(|at| at.elapsed() < EVERY);
+        if e.reading || soon || !e.drawn {
+            return;
+        }
+        e.reading = true;
+        e.read_at = Some(Instant::now());
+        let accounts = self.kennel.accounts();
+        let owners = self.owners();
+        cx.spawn(async move |this, cx| {
+            let seen = cx
+                .background_spawn(async move { look(&accounts, &owners, SystemTime::now()) })
+                .await;
+            let _ = this.update(cx, |this, cx| this.found_elsewhere(seen, cx));
+        })
+        .detach();
+    }
+
+    fn found_elsewhere(&mut self, seen: Vec<Seen>, cx: &mut Context<Workspace>) {
+        self.elsewhere.reading = false;
+        let seen = keep(seen, self.prefs.elsewhere, &self.owners());
+        let before: Vec<_> = self.elsewhere.seen.iter().map(shown).collect();
+        let changed = before != seen.iter().map(shown).collect::<Vec<_>>();
+        self.elsewhere.seen = seen;
+        if changed {
+            cx.notify();
+        }
+    }
+
+    // What kennel knows of its own tabs, for platform::holder: each claude
+    // tab's first process and the session its status line last named.
+    pub(super) fn own_tabs(&self, cx: &App) -> OwnTabs {
+        let running = self
+            .kennel
+            .tabs
+            .iter()
+            .filter_map(|tab| Some((tab.id, tab.view()?.read(cx).pid()?)));
+        own_tabs_of(std::process::id(), running, &self.usage)
+    }
+
+    // A row's click.
+    pub(super) fn open_elsewhere(&mut self, id: &str, cx: &mut Context<Workspace>) {
+        if let Some(seen) = self.elsewhere.seen.iter().find(|s| s.session.id == id) {
+            self.open_checked(seen.session.clone(), None, cx);
+        }
+    }
+
+    // How the picker, the library, the welcome, "Who wrote this?" and
+    // open_asked open a session, with `then` to run once it is open in a
+    // tab: in the tab that has it, or after the processes running now say
+    // whether to ask first (open_checked), since another terminal may have
+    // it open and two writers corrupt it.
+    pub(super) fn open_looked(
+        &mut self,
+        session: Session,
+        then: Option<Then>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.kennel.with_session(&session.id).is_none() {
+            self.open_checked(session, then, cx);
+            return;
+        }
+        self.open(&session, window, cx);
+        if let Some(then) = then {
+            then(self, window, cx);
+        }
+    }
+
+    // Opens a session no tab has: reads the processes running now off the
+    // UI thread, then opens it, asks, or says which tab has it
+    // (checked_elsewhere), with `then` to run once it opened without a
+    // question. A click while another is looked up wins over it.
+    fn open_checked(&mut self, session: Session, then: Option<Then>, cx: &mut Context<Workspace>) {
+        let clicked = Instant::now();
+        self.elsewhere.checks += 1;
+        let check = self.elsewhere.checks;
+        let tabs = self.own_tabs(cx);
+        cx.spawn(async move |this, cx| {
+            let (session, holder, there) = cx
+                .background_spawn(async move {
+                    let session = fresh(session);
+                    let holder = holder_of(&session, &tabs);
+                    let there = session.cwd.is_dir();
+                    (session, holder, there)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.if_shown(cx, move |this, window, cx| {
+                    let checked = Checked {
+                        session,
+                        holder,
+                        there,
+                        clicked,
+                        check,
+                    };
+                    this.checked_elsewhere(checked, then, window, cx)
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn checked_elsewhere(
+        &mut self,
+        checked: Checked,
+        then: Option<Then>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let moved_on = self.input_since(checked.clicked) || self.overlay.is_some();
+        let open_in = self.kennel.with_session(&checked.session.id);
+        let Some(step) = settle(&checked, self.elsewhere.checks, open_in, moved_on) else {
+            return;
+        };
+        let session = checked.session;
+        let title = fit(&session.title, 30);
+        match step {
+            Step::Open => {
+                self.bring_here(session, window, cx);
+                if let Some(then) = then {
+                    then(self, window, cx);
+                }
+            }
+            Step::Ask(Holder::Free) => self.confirm(Confirm::OpenLive(session), window, cx),
+            Step::Ask(holder) => self.confirm(Confirm::OpenElsewhere(session, holder), window, cx),
+            Step::InTab(first) => {
+                let index = self.kennel.tabs.iter().position(|tab| {
+                    tab.view()
+                        .is_some_and(|view| view.read(cx).pid() == Some(first))
+                });
+                match index {
+                    Some(index) if !moved_on => {
+                        self.show(index, window, cx);
+                        if let Some(then) = then {
+                            then(self, window, cx);
+                        }
+                    }
+                    // You went on while kennel looked, so the keys stay
+                    // where they are; or the tab closed or slept.
+                    _ => self.toast(in_tab_text(&session), false, cx),
+                }
+            }
+            Step::Gone => {
+                let folder = tilde(&session.cwd, &self.kennel.home);
+                self.toast(format!("{folder} isn't there any more"), false, cx);
+            }
+            Step::Later => self.toast(
+                format!("“{title}” wasn't opened since you went on"),
+                false,
+                cx,
+            ),
+        }
+    }
+
+    fn bring_here(&mut self, session: Session, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.elsewhere.seen.retain(|s| s.session.id != session.id);
+        self.open(&session, window, cx);
+        self.locate_active();
+        cx.notify();
+    }
+
+    fn toggle_elsewhere(&mut self, cx: &mut Context<Workspace>) {
+        self.prefs.elsewhere_open = !self.prefs.elsewhere_open;
+        self.save_prefs();
+        cx.notify();
+    }
+
+    // The settings switch. Turned off, the rows go.
+    pub(super) fn set_elsewhere(&mut self, on: bool, cx: &mut Context<Workspace>) {
+        self.prefs.elsewhere = on;
+        if on {
+            self.elsewhere.read_soon();
+        }
+        self.read_elsewhere(cx);
+        self.save_prefs();
+        cx.notify();
+    }
+
+    // The rows, without the ones a tab took since the last read.
+    fn elsewhere_rows(&self) -> Vec<&Seen> {
+        if !self.prefs.elsewhere {
+            return Vec::new();
+        }
+        self.elsewhere
+            .seen
+            .iter()
+            .filter(|s| self.kennel.with_session(&s.session.id).is_none())
+            .collect()
+    }
+
+    // Each frame, with the list's own rows (sidebar.rs): the chevron turns
+    // like a folder's, and rows ease in like new tabs.
+    pub(super) fn lay_out_elsewhere(&mut self, calm: bool) {
+        let open = self.prefs.elsewhere_open;
+        let response = (!calm).then_some(if open { OPEN } else { CLOSE });
+        self.motion.turn(CHEVRON, open, response);
+        let ids: Vec<String> = if open {
+            self.elsewhere_rows()
+                .into_iter()
+                .map(|s| s.session.id.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for (i, id) in ids.into_iter().enumerate() {
+            let top = i as f32 * (ROW + ROW_GAP);
+            self.motion.elsewhere.place(id, top, Enter::Ease, response);
+        }
+        self.motion.elsewhere.finish();
+    }
+
+    // Where each row's top and bottom are in the list, for the "3 more"
+    // cues, with the group starting at `top`.
+    pub(super) fn elsewhere_spans(&self, top: Pixels) -> Vec<(Pixels, Pixels)> {
+        if !self.prefs.elsewhere_open {
+            return Vec::new();
+        }
+        let first = top + px(GROUP_GAP + FOLDER_ROW + ROW_GAP);
+        (0..self.elsewhere_rows().len())
+            .map(|i| {
+                let at = first + px(i as f32 * (ROW + ROW_GAP));
+                (at, at + px(ROW))
+            })
+            .collect()
+    }
+
+    // The group under the list's last row, from `top` down, with how tall it
+    // is in design pixels; nothing while no session runs elsewhere.
+    pub(super) fn render_elsewhere(
+        &self,
+        top: Pixels,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Option<(Div, f32)> {
+        let rows = self.elsewhere_rows();
+        if rows.is_empty() {
+            return None;
+        }
+        let open = self.prefs.elsewhere_open;
+        let shown = if open { rows.len() } else { 0 };
+        let height = GROUP_GAP + FOLDER_ROW + shown as f32 * (ROW_GAP + ROW);
+        let header = self.elsewhere_header(rows.len(), open, t, cx);
+        let rows = rows
+            .into_iter()
+            .take(shown)
+            .enumerate()
+            .map(|(i, seen)| self.elsewhere_row(i, seen, t, cx));
+        let group = div()
+            .absolute()
+            .left(px(LIST_LEFT))
+            .right(px(LIST_RIGHT))
+            .top(top + px(GROUP_GAP))
+            .flex()
+            .flex_col()
+            .gap(px(ROW_GAP))
+            .child(header)
+            .children(rows);
+        Some((group, height))
+    }
+
+    fn elsewhere_header(
+        &self,
+        count: usize,
+        open: bool,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Stateful<Div> {
+        let (hover, pressed) = (t.bg_chrome.blend(t.hover), t.bg_chrome.blend(t.pressed));
+        let turn = self
+            .motion
+            .chevron(CHEVRON)
+            .unwrap_or(if open { 1. } else { 0. });
+        div()
+            .id("elsewhere")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S8))
+            .h(px(FOLDER_ROW))
+            .pl(px(ROW_X))
+            .pr(px(S6))
+            .rounded(px(R_SM))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+            .tooltip(tooltip(
+                "Claude and Codex sessions running outside kennel",
+                None,
+            ))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.overlay.is_none() {
+                    this.toggle_elsewhere(cx);
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(marks::GLYPH))
+                    .child(
+                        icon(IconName::ChevronRight.path(), 12., t.text_muted)
+                            .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2))),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Small)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.text_muted)
+                    .child("Elsewhere"),
+            )
+            .child(badge(count.to_string(), Tone::Neutral, t).text_color(t.asleep_muted))
+    }
+
+    fn elsewhere_row(
+        &self,
+        index: usize,
+        seen: &Seen,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Stateful<Div> {
+        let s = &seen.session;
+        let word = match seen.turn {
+            Some(Turn::Working) => Some("working"),
+            Some(Turn::Done) => Some("done"),
+            None => None,
+        };
+        let (offset, opacity) = self.motion.elsewhere.at(&s.id);
+        let (text, muted) = (t.asleep_text, t.asleep_muted);
+        let word_room = word.map_or(0., |w| MONO_11 * w.len() as f32 + S8);
+        let room = self.sidebar.width - LIST_LEFT - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2);
+        let path_chars = ((room - word_room) / MONO_12).floor().max(4.) as usize;
+        let (hover, pressed) = (t.bg_chrome.blend(t.hover), t.bg_chrome.blend(t.pressed));
+        let id = s.id.clone();
+        div()
+            .id(("elsewhere-row", index))
+            .relative()
+            .top(px(offset))
+            .when(opacity < 1., |el| el.opacity(opacity))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .justify_center()
+            .h(px(ROW))
+            .pl(px(ROW_X))
+            .pr(px(PAD_RIGHT))
+            .rounded(px(R_SM))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+            .tooltip(tooltip(row_tip(seen), None))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.overlay.is_none() {
+                    this.open_elsewhere(&id, cx);
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S8))
+                    .h(px(18.))
+                    .child(marks::elsewhere(seen.turn == Some(Turn::Working), t))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .typ(Type::Body)
+                            .text_color(text)
+                            .child(s.title.clone()),
+                    )
+                    .child(marks::provider(s.provider, muted)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(16.))
+                    .pl(px(LINE_2))
+                    .typ(Type::Mono)
+                    .text_color(muted)
+                    .whitespace_nowrap()
+                    .child(div().flex_1().min_w_0().overflow_hidden().child(short_path(
+                        &s.cwd,
+                        &self.kennel.home,
+                        path_chars,
+                    )))
+                    .children(
+                        word.map(|w| div().flex_none().ml(px(S8)).typ(Type::MonoSmall).child(w)),
+                    ),
+            )
+    }
+}
+
+// What a row shows, to tell whether a read changed anything on screen.
+fn shown(seen: &Seen) -> (String, String, Option<Turn>) {
+    (
+        seen.session.id.clone(),
+        seen.session.title.clone(),
+        seen.turn,
+    )
+}
+
+// "Working, from its transcript. Click to open it here if nothing else has
+// it open."
+fn row_tip(seen: &Seen) -> String {
+    let state = match seen.turn {
+        Some(Turn::Working) => "Working, from its transcript",
+        Some(Turn::Done) => "Finished its turn, from its transcript",
+        None => "Running outside kennel",
+    };
+    format!("{state}. Click to open it here, after asking if something else may have it open.")
+}
+
+#[cfg(test)]
+mod tests {
+    // Not super::*: gpui's own `test` attribute would come with it.
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant, SystemTime};
+
+    use kennel::launch::Roots;
+    use kennel::provider::Provider;
+    use kennel::sessions::Session;
+    use kennel::turn::Turn;
+
+    use super::{
+        Checked, Holder, Holding, OwnTabs, Owners, Seen, Step, UsageState, in_tab_text, keep,
+        keep_free, look, own_tabs_of, row_tip, settle, step, who_may_hold,
+    };
+    use crate::platform::Running;
+    use crate::usage::Report;
+
+    #[test]
+    fn a_tabs_report_counts_only_from_the_process_that_sent_it() {
+        let mut usage = UsageState::default();
+        let report = |tab: u64, session: &str| Report {
+            tab,
+            session: Some(session.into()),
+            ..Report::default()
+        };
+        usage.keep_report(report(1, "a"), Some(100));
+        usage.keep_report(report(2, "b"), Some(200));
+        // Tab 2 slept and woke since its report: process 300 now. Tab 3
+        // never reported.
+        let tabs = own_tabs_of(10, [(1, 100), (2, 300), (3, 400)], &usage);
+        assert_eq!(tabs.kennel, 10);
+        assert_eq!(tabs.on, [(100, "a".to_string())].into_iter().collect());
+    }
+
+    fn session(id: &str, provider: Provider, cwd: &str, age: u64) -> Session {
+        Session {
+            provider,
+            id: id.into(),
+            cwd: cwd.into(),
+            title: "fix the login".into(),
+            modified: SystemTime::now() - Duration::from_secs(age),
+            config: "/tmp/.claude".into(),
+            path: "/tmp/none.jsonl".into(),
+            headless: false,
+        }
+    }
+
+    #[test]
+    fn sessions_kennel_runs_or_just_closed_are_not_elsewhere() {
+        let now = SystemTime::now();
+        let owners = Owners {
+            sessions: vec!["tab".into()],
+            unknown: vec![(Provider::Codex, "/work/cli".into())],
+            closed: vec![
+                ("closed".into(), now - Duration::from_secs(30)),
+                ("closed-then-worked".into(), now - Duration::from_secs(300)),
+            ],
+        };
+        let has = |id: &str, provider: Provider, cwd: &str| {
+            owners.have(&session(id, provider, cwd, 5), |a, b| a == b)
+        };
+        assert!(has("tab", Provider::Claude, "/work/app"));
+        // A codex tab still finding its session may be writing this one.
+        assert!(has("new", Provider::Codex, "/work/cli"));
+        assert!(!has("new", Provider::Claude, "/work/cli"));
+        assert!(!has("new", Provider::Codex, "/work/app"));
+        // Its tab closed and it stopped; or it went on in another terminal.
+        assert!(has("closed", Provider::Claude, "/work/app"));
+        assert!(!has("closed-then-worked", Provider::Claude, "/work/app"));
+        assert!(!has("other", Provider::Claude, "/work/app"));
+    }
+
+    // Written into `home` like claude writes one, `age` seconds ago.
+    fn transcript(home: &Path, id: &str, cwd: &Path, entrypoint: &str, age: u64) {
+        let path = home.join(format!(".claude/projects/-app/{id}.jsonl"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let line = serde_json::json!({
+            "type": "user", "cwd": cwd, "entrypoint": entrypoint,
+            "message": {"role": "user", "content": "fix it"},
+        });
+        fs::write(&path, format!("{line}\n")).unwrap();
+        let at = SystemTime::now() - Duration::from_secs(age);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_tab_in_the_same_folder_by_another_path_still_owns_its_session() {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("app");
+        fs::create_dir_all(project.join("sub")).unwrap();
+        transcript(home.path(), "new", &project, "cli", 5);
+        // A claude tab not yet reporting its session, whose folder was
+        // written another way that leads to the same place.
+        let owners = Owners {
+            unknown: vec![(Provider::Claude, project.join("sub/.."))],
+            ..Owners::default()
+        };
+        assert!(look(&[Roots::home(home.path())], &owners, SystemTime::now()).is_empty());
+        let found = look(
+            &[Roots::home(home.path())],
+            &Owners::default(),
+            SystemTime::now(),
+        );
+        assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn only_recent_typed_in_sessions_in_folders_still_there_are_found() {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("app");
+        fs::create_dir_all(&project).unwrap();
+        let cwd = project.to_string_lossy().into_owned();
+        let write = |id: &str, cwd: &str, extra: &str, age: u64| {
+            let path = home
+                .path()
+                .join(format!(".claude/projects/-app/{id}.jsonl"));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let line = serde_json::json!({
+                "type": "user", "cwd": cwd, "entrypoint": extra,
+                "message": {"role": "user", "content": "fix it"},
+            });
+            fs::write(&path, format!("{line}\n")).unwrap();
+            let at = SystemTime::now() - Duration::from_secs(age);
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        write("live", &cwd, "cli", 5);
+        write("old", &cwd, "cli", 3600);
+        write("headless", &cwd, "sdk-cli", 5);
+        write("gone", "/nowhere/kennel-test", "cli", 5);
+        write("mine", &cwd, "cli", 5);
+        let owners = Owners {
+            sessions: vec!["mine".into()],
+            ..Owners::default()
+        };
+        let found = look(&[Roots::home(home.path())], &owners, SystemTime::now());
+        let ids: Vec<_> = found.iter().map(|s| s.session.id.as_str()).collect();
+        assert_eq!(ids, ["live"]);
+        assert_eq!(found[0].turn, Some(Turn::Working));
+    }
+
+    #[test]
+    fn a_read_that_comes_back_after_the_setting_went_off_shows_nothing() {
+        let seen = vec![
+            Seen {
+                session: session("a", Provider::Claude, "/work/app", 5),
+                turn: None,
+            },
+            Seen {
+                session: session("taken", Provider::Claude, "/work/app", 5),
+                turn: None,
+            },
+        ];
+        let owners = Owners {
+            sessions: vec!["taken".into()],
+            ..Owners::default()
+        };
+        assert!(keep(seen.clone(), false, &owners).is_empty());
+        let kept: Vec<_> = keep(seen, true, &owners)
+            .into_iter()
+            .map(|s| s.session.id)
+            .collect();
+        assert_eq!(kept, ["a"]);
+    }
+
+    fn by(pid: u32, ours: bool, terminal: Option<&str>) -> Holding {
+        Holding {
+            pid,
+            // The tests' tabs start with process 3.
+            tab: ours.then_some(3),
+            terminal: terminal.map(String::from),
+            cwd: None,
+        }
+    }
+
+    #[test]
+    fn a_session_another_program_may_have_open_is_only_opened_after_asking() {
+        let outside = [
+            Holder::Named(by(7, false, None)),
+            Holder::Folder(by(7, false, Some("term"))),
+            Holder::Reach(by(7, false, Some("term"))),
+            Holder::Unsure { maybe: None },
+            Holder::Unsure {
+                maybe: Some(by(7, false, None)),
+            },
+            // A tab that may have it, but doesn't say: asked about too,
+            // with "Open anyway", not left there.
+            Holder::Folder(by(7, true, None)),
+            Holder::Reach(by(7, true, None)),
+            Holder::Unsure {
+                maybe: Some(by(7, true, None)),
+            },
+        ];
+        for holder in outside {
+            for live in [false, true] {
+                assert_eq!(
+                    step(holder.clone(), live, true, false),
+                    Step::Ask(holder.clone())
+                );
+            }
+        }
+        // Nothing has it, but something wrote it moments ago.
+        assert_eq!(
+            step(Holder::Free, true, true, false),
+            Step::Ask(Holder::Free)
+        );
+        assert_eq!(step(Holder::Free, false, true, false), Step::Open);
+    }
+
+    #[test]
+    fn one_a_tab_has_is_left_there() {
+        let holder = Holder::Named(by(7, true, None));
+        for live in [false, true] {
+            for moved_on in [false, true] {
+                for there in [false, true] {
+                    assert_eq!(step(holder.clone(), live, there, moved_on), Step::InTab(3));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_newest_click_on_a_session_no_tab_took_opens_or_asks() {
+        let checked = |age: u64, check: u64| Checked {
+            session: session("s", Provider::Claude, "/work/app", age),
+            holder: Holder::Free,
+            there: true,
+            clicked: Instant::now(),
+            check,
+        };
+        assert_eq!(settle(&checked(600, 3), 3, None, false), Some(Step::Open));
+        // Written to moments ago: asked about, though nothing seems to have it.
+        assert_eq!(
+            settle(&checked(1, 3), 3, None, false),
+            Some(Step::Ask(Holder::Free))
+        );
+        // A later click replaced it.
+        assert_eq!(settle(&checked(600, 3), 4, None, false), None);
+        assert_eq!(settle(&checked(1, 3), 4, None, false), None);
+        // A tab took it while kennel looked.
+        assert_eq!(settle(&checked(600, 3), 3, Some(0), false), None);
+        assert_eq!(settle(&checked(600, 3), 3, None, true), Some(Step::Later));
+    }
+
+    fn agent(pid: u32, ppid: u32, name: &str, cwd: &str) -> Running {
+        Running {
+            pid,
+            ppid,
+            name: name.into(),
+            args: Some(vec![name.into()]),
+            cwd: Some(cwd.into()),
+        }
+    }
+
+    #[test]
+    fn yesterdays_sessions_another_program_may_have_are_not_offered() {
+        let kennel = 10;
+        let tabs = OwnTabs {
+            kennel,
+            on: [(20, "tab-session".to_string())].into(),
+        };
+        let mut sessions = vec![
+            session("in-a-terminal", Provider::Claude, "/work/app", 5),
+            session("free", Provider::Claude, "/work/web", 5),
+            session("codex", Provider::Codex, "/work/cli", 5),
+            session("beside-a-tab", Provider::Claude, "/work/tab", 5),
+        ];
+        let running = [
+            agent(kennel, 1, "kennel-desktop", "/"),
+            agent(30, 1, "claude", "/work/app"),
+            agent(31, 1, "codex", "/work/other"),
+            // A claude tab whose status line says it is on its own session,
+            // which may be older than a /clear or /resume.
+            agent(20, kennel, "claude", "/work/tab"),
+        ];
+        keep_free(&mut sessions, Some(&running), &tabs);
+        let ids: Vec<_> = sessions.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["free"]);
+        // Without the list nothing counts as free.
+        keep_free(&mut sessions, None, &tabs);
+        assert!(sessions.is_empty());
+    }
+
+    #[test]
+    fn a_claude_in_another_worktree_of_the_repository_counts() {
+        let root = tempfile::tempdir().unwrap();
+        let main = root.path().join("app");
+        let linked = root.path().join("app-fix");
+        let apart = root.path().join("web");
+        let meta = main.join(".git/worktrees/app-fix");
+        fs::create_dir_all(&meta).unwrap();
+        fs::create_dir_all(&linked).unwrap();
+        fs::create_dir_all(apart.join(".git")).unwrap();
+        fs::write(meta.join("commondir"), "../..\n").unwrap();
+        fs::write(linked.join(".git"), format!("gitdir: {}\n", meta.display())).unwrap();
+        let s = session("s", Provider::Claude, &main.to_string_lossy(), 5);
+        let tabs = OwnTabs {
+            kennel: 10,
+            ..OwnTabs::default()
+        };
+        let held = |cwd: &Path| {
+            let running = [agent(30, 1, "claude", &cwd.to_string_lossy())];
+            super::holder_among(Some(&running), &tabs, &s)
+        };
+        assert!(matches!(held(&linked), Holder::Reach(h) if h.pid == 30));
+        assert_eq!(held(&apart), Holder::Free);
+    }
+
+    fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                rust_files(&path, found);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    // Every place that opens a session goes through open_looked, which
+    // opens it in the tab that has it or looks through the processes first:
+    // only elsewhere.rs opens one directly, and the "Open anyway" answer in
+    // commands.rs. That takes in the session kennel is started with and
+    // the doorbell's (`why --open`), in main.rs, through open_asked.
+    #[test]
+    fn sessions_open_only_after_the_look_through_the_processes() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let ui = src.join("ui");
+        let mut files = Vec::new();
+        rust_files(&src, &mut files);
+        assert!(files.len() > 50, "{} files", files.len());
+        // Put together, so this test's own words don't count. Any call of
+        // Workspace::open, whatever it is called on, takes a session; the
+        // editor in lsp.rs's tests and a file opened for writing don't.
+        let call = [".open", "(&"].concat();
+        let not_a_session = |line: &str| {
+            line.contains(&["editor", &call].concat()) || line.contains(&[&call, "path)"].concat())
+        };
+        for path in &files {
+            let name = path.strip_prefix(&src).unwrap().to_string_lossy();
+            let text = fs::read_to_string(path).unwrap();
+            let opens = text
+                .lines()
+                .filter(|line| line.contains(&call) && !not_a_session(line))
+                .count();
+            let allowed = match name.as_ref() {
+                "ui/elsewhere.rs" => 2,
+                "ui/commands.rs" => 1,
+                _ => 0,
+            };
+            assert_eq!(opens, allowed, "{name} opens a session without the look");
+        }
+        for name in ["picker.rs", "library.rs", "cards.rs", "who_wrote.rs"] {
+            let text = fs::read_to_string(ui.join(name)).unwrap();
+            assert!(text.contains("self.open_looked("), "{name}");
+        }
+        let main = fs::read_to_string(src.join("main.rs")).unwrap();
+        assert_eq!(main.matches("this.open_asked(session").count(), 2);
+        let tabs = fs::read_to_string(ui.join("tabs.rs")).unwrap();
+        let asked = tabs.split("pub fn open_asked(").nth(1).unwrap();
+        let body = &asked[..asked.find("\n    }\n").unwrap()];
+        assert!(body.contains("self.open_looked(session, None, window, cx)"));
+        let pick_up = fs::read_to_string(ui.join("pick_up.rs")).unwrap();
+        assert!(pick_up.contains("keep_free(&mut found"));
+        // Looked at again when you take the offer, which may have waited.
+        assert!(pick_up.contains("keep_free(&mut free"));
+    }
+
+    #[test]
+    fn nothing_opens_or_asks_once_you_went_on_or_the_folder_went() {
+        let holders = [
+            Holder::Named(by(7, false, None)),
+            Holder::Folder(by(7, false, None)),
+            Holder::Unsure { maybe: None },
+            Holder::Free,
+        ];
+        for holder in holders {
+            for live in [false, true] {
+                assert_eq!(step(holder.clone(), live, true, true), Step::Later);
+                assert_eq!(step(holder.clone(), live, false, false), Step::Gone);
+                assert_eq!(step(holder.clone(), live, false, true), Step::Gone);
+            }
+        }
+    }
+
+    #[test]
+    fn the_question_says_which_process_may_have_it() {
+        let s = session("s", Provider::Codex, "/home/me/app", 5);
+        let home = Path::new("/home/me");
+        let ask = |holder| who_may_hold(&holder, &s, home);
+        assert_eq!(
+            ask(Holder::Named(by(42, false, Some("term")))),
+            "codex has it open now, as process 42 in term."
+        );
+        assert_eq!(
+            ask(Holder::Folder(by(42, false, Some("term")))),
+            "A codex in ~/app (process 42 in term) may have it open: after /new or \
+             /resume, its command line no longer says which session it has."
+        );
+        assert_eq!(
+            ask(Holder::Folder(by(42, true, None))),
+            "A codex in ~/app (process 42 in one of kennel's tabs) may have it open: after \
+             /new or /resume, its command line no longer says which session it has."
+        );
+        let other = |ours| Holding {
+            cwd: Some("/home/me/cli".into()),
+            ..by(42, ours, Some("term"))
+        };
+        assert_eq!(
+            ask(Holder::Reach(other(false))),
+            "A codex in ~/cli (process 42 in term) may have it open: codex's /resume can \
+             offer sessions from every folder."
+        );
+        assert_eq!(
+            ask(Holder::Unsure {
+                maybe: Some(by(42, false, None))
+            }),
+            "Process 42 may be a codex with it open, and kennel can't read enough of it to tell."
+        );
+        assert_eq!(
+            ask(Holder::Unsure { maybe: None }),
+            "kennel can't tell whether a codex still has it open in another terminal or editor."
+        );
+        let claude = session("s", Provider::Claude, "/home/me/app", 5);
+        assert!(
+            who_may_hold(&Holder::Folder(by(42, false, None)), &claude, home)
+                .contains("after /clear or /resume")
+        );
+        assert_eq!(
+            who_may_hold(&Holder::Reach(other(false)), &claude, home),
+            "A claude in ~/cli (process 42 in term), another worktree of the same Git \
+             repository, may have it open: claude's /resume may list that repository's \
+             sessions."
+        );
+        assert_eq!(in_tab_text(&s), "“fix the login” is open in a tab already");
+    }
+
+    #[test]
+    fn the_tooltip_says_where_the_state_comes_from() {
+        let seen = Seen {
+            session: session("s", Provider::Claude, "/work/app", 5),
+            turn: Some(Turn::Working),
+        };
+        assert_eq!(
+            row_tip(&seen),
+            "Working, from its transcript. Click to open it here, after asking if something \
+             else may have it open."
+        );
+        let quiet = Seen {
+            session: session("s", Provider::Claude, "/work/app", 300),
+            turn: None,
+        };
+        assert_eq!(
+            row_tip(&quiet),
+            "Running outside kennel. Click to open it here, after asking if something else \
+             may have it open."
+        );
+    }
+}

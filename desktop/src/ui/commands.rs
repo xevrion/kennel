@@ -803,7 +803,7 @@ impl Workspace {
             Confirm::Close(id) => self.close(id, window, cx),
             Confirm::CloseTabs(ids) => self.close_all(&ids, window, cx),
             Confirm::Quit => cx.quit(),
-            Confirm::OpenLive(session) => {
+            Confirm::OpenLive(session) | Confirm::OpenElsewhere(session, _) => {
                 self.open(&session, window, cx);
                 self.locate_active();
             }

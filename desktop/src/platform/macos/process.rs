@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::process::{self, Command};
 use std::{mem, ptr};
 
+use crate::platform::Running;
+
 #[cfg(test)]
 pub use crate::platform::unix::make_executable;
 #[cfg(feature = "holder")]
@@ -143,6 +145,111 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
     (!path.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(&path)))
 }
 
+// The user's own processes, from libproc: each one's parent and name from
+// proc_bsdinfo, its command line from KERN_PROCARGS2, its folder as cwd()
+// reads it.
+pub fn running() -> Option<Vec<Running>> {
+    // SAFETY: getuid only returns a number.
+    let uid = unsafe { libc::getuid() };
+    let pids = all_pids()?;
+    let mut buf = vec![0u8; arg_max().unwrap_or(0)];
+    let running = pids
+        .into_iter()
+        .filter_map(|pid| {
+            let info = super::memory::bsd_info(pid)?;
+            (info.pbi_uid == uid).then(|| Running {
+                pid,
+                ppid: info.pbi_ppid,
+                name: c_text(&info.pbi_name)
+                    .filter(|name| !name.is_empty())
+                    .or_else(|| c_text(&info.pbi_comm))
+                    .unwrap_or_default(),
+                args: args(pid, &mut buf),
+                cwd: cwd(pid),
+            })
+        })
+        .collect();
+    Some(running)
+}
+
+fn c_text(chars: &[libc::c_char]) -> Option<String> {
+    let bytes: Vec<u8> = chars
+        .iter()
+        .take_while(|&&c| c != 0)
+        .map(|&c| c as u8)
+        .collect();
+    String::from_utf8(bytes).ok()
+}
+
+// Every pid there is. The count comes back as pids, and a buffer that
+// filled up may have left some out, so it grows until one doesn't.
+fn all_pids() -> Option<Vec<u32>> {
+    let mut room = 1024;
+    loop {
+        let mut pids = vec![0 as libc::pid_t; room];
+        let bytes = mem::size_of_val(pids.as_slice()) as c_int;
+        // SAFETY: the buffer is `bytes` long.
+        let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+        let count = usize::try_from(count).ok().filter(|&n| n > 0)?;
+        if count >= room && room < 256 * 1024 {
+            room *= 4;
+            continue;
+        }
+        return Some(
+            pids.into_iter()
+                .take(count)
+                .filter_map(|pid| u32::try_from(pid).ok().filter(|&pid| pid != 0))
+                .collect(),
+        );
+    }
+}
+
+// The most a command line and its environment take, which KERN_PROCARGS2
+// needs room for.
+fn arg_max() -> Option<usize> {
+    let mut max: c_int = 0;
+    let mut size = mem::size_of_val(&max);
+    let mut name = [libc::CTL_KERN, libc::KERN_ARGMAX];
+    // SAFETY: `max` is `size` bytes, and nothing is written to the kernel.
+    let read = unsafe {
+        libc::sysctl(
+            name.as_mut_ptr(),
+            2,
+            ptr::from_mut(&mut max).cast(),
+            &mut size,
+            ptr::null_mut(),
+            0,
+        )
+    };
+    if read != 0 {
+        return None;
+    }
+    usize::try_from(max).ok().filter(|&max| max > 0)
+}
+
+// A process's command line, read into `buf` (arg_max long, kept between
+// processes). Allowed for the user's own processes.
+fn args(pid: u32, buf: &mut [u8]) -> Option<Vec<String>> {
+    let pid = c_int::try_from(pid).ok()?;
+    let mut size = buf.len();
+    let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    // SAFETY: `buf` is `size` bytes, and nothing is written to the kernel.
+    let read = unsafe {
+        libc::sysctl(
+            name.as_mut_ptr(),
+            3,
+            buf.as_mut_ptr().cast(),
+            &mut size,
+            ptr::null_mut(),
+            0,
+        )
+    };
+    if read != 0 {
+        return None;
+    }
+    crate::platform::mac_args(buf.get(..size)?)
+}
+
 // Darwin's background band for the calling thread: lower CPU priority and
 // throttled disk access, as Time Machine runs. The thread leaves it again
 // once the work is done, panicking or not.
@@ -177,5 +284,22 @@ mod tests {
         assert!(!background());
         assert!(super::in_background(background));
         assert!(!background());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn our_own_process_is_listed_with_its_command_line_and_folder() {
+        let running = super::running().unwrap();
+        let me = running
+            .iter()
+            .find(|p| p.pid == std::process::id())
+            .unwrap();
+        let args: Vec<String> = std::env::args().collect();
+        assert_eq!(me.args.as_ref(), Some(&args));
+        let here = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
+        assert_eq!(me.cwd, Some(here));
+        assert_eq!(me.ppid, std::os::unix::process::parent_id());
     }
 }

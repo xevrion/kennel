@@ -742,20 +742,17 @@ impl Workspace {
         }
     }
 
-    // A session asked for from outside the window, by `why --open`: like
-    // one from the picker, it asks first when no tab has it and another
-    // terminal is probably still writing it.
+    // A session asked for from outside the window, at launch or by a ring
+    // of the doorbell (`why --open`): like one from the picker, it opens in
+    // the tab that has it, or after the processes running now say whether
+    // another terminal may have it open (open_looked).
     pub fn open_asked(
         &mut self,
         session: Session,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if self.kennel.tab_for(&session).is_none() && session.is_live() {
-            self.confirm(Confirm::OpenLive(session), window, cx);
-            return;
-        }
-        self.open(&session, window, cx);
+        self.open_looked(session, None, window, cx);
     }
 
     // Fork, asked for in the picker or the library while it is open: a

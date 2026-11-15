@@ -140,6 +140,20 @@ pub fn status_with(shape: Shape, halo: Option<f32>, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
+// A session running outside kennel (elsewhere.rs): the running dot, dimmed,
+// in the working color while its transcript says it works. It never spins:
+// a spinner would redraw the window for a session kennel can't see moving.
+pub fn elsewhere(working: bool, t: &Tokens) -> Div {
+    let color = if working { t.working } else { t.asleep_muted };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(GLYPH))
+        .child(dot(6., color))
+}
+
 fn dot(size: f32, color: Hsla) -> Div {
     div().flex_none().size(px(size)).rounded_full().bg(color)
 }

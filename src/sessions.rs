@@ -70,6 +70,13 @@ pub fn scan(roots: &[Roots]) -> Vec<Session> {
 // Only the sessions written to since `since`. The rest cost a stat each,
 // never a read, so this stays quick however many sessions there are.
 pub fn scan_since(roots: &[Roots], since: SystemTime) -> Vec<Session> {
+    scan_since_without(roots, since, &[])
+}
+
+// Like scan_since, leaving out the sessions in `skip` before reading them,
+// by their file names: claude names a transcript `ID.jsonl`, codex a
+// rollout `rollout-DATE-ID.jsonl`.
+pub fn scan_since_without(roots: &[Roots], since: SystemTime, skip: &[String]) -> Vec<Session> {
     let mut files = Vec::new();
     let mut seen: Vec<&Path> = Vec::new();
     for r in roots {
@@ -82,8 +89,22 @@ pub fn scan_since(roots: &[Roots], since: SystemTime) -> Vec<Session> {
             walk_codex(&r.codex, &r.codex.join("sessions"), &mut files);
         }
     }
-    files.retain(|t| t.modified >= since);
+    files.retain(|t| t.modified >= since && !named_in(&t.path, skip));
     read_all(&files)
+}
+
+fn named_in(path: &Path, ids: &[String]) -> bool {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let Some(stem) = name.strip_suffix(".jsonl") else {
+        return false;
+    };
+    ids.iter().any(|id| {
+        !id.is_empty()
+            && (stem == id
+                || stem
+                    .strip_suffix(id.as_str())
+                    .is_some_and(|s| s.ends_with('-')))
+    })
 }
 
 // The sessions that may have changed files under `folders`: the ones started
@@ -1214,6 +1235,27 @@ mod tests {
         let ids: Vec<_> = found.into_iter().map(|s| s.id).collect();
         assert_eq!(ids, ["new"]);
         assert_eq!(scan(home.path()).len(), 2);
+    }
+
+    #[test]
+    fn sessions_left_out_by_id_are_never_read() {
+        let home = tempfile::tempdir().unwrap();
+        claude_session(home.path(), "mine", &[user("a")], 60);
+        claude_session(home.path(), "theirs", &[user("b")], 60);
+        let day = home.path().join(".codex/sessions/2026/08/22");
+        for id in ["019d-aaaa", "019d-bbbb"] {
+            write(
+                &day.join(format!("rollout-2026-08-22T08-04-05-{id}.jsonl")),
+                &[codex_meta(id), codex_user("make it fast")],
+                60,
+            );
+        }
+        let since = SystemTime::now() - Duration::from_secs(86_400);
+        let skip = ["mine".to_string(), "019d-aaaa".to_string()];
+        let found = super::scan_since_without(&[Roots::home(home.path())], since, &skip);
+        let mut ids: Vec<_> = found.into_iter().map(|s| s.id).collect();
+        ids.sort();
+        assert_eq!(ids, ["019d-bbbb", "theirs"]);
     }
 
     #[test]

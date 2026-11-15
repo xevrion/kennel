@@ -34,8 +34,8 @@ use crate::{platform, procs};
 
 // A row's right padding, and how far its second line sits in: past the
 // glyph and its gap, under the name.
-const PAD_RIGHT: f32 = 10.;
-const LINE_2: f32 = marks::GLYPH + S8;
+pub(super) const PAD_RIGHT: f32 = 10.;
+pub(super) const LINE_2: f32 = marks::GLYPH + S8;
 // Branches too usual to be worth a place on the row.
 const USUAL: [&str; 2] = ["main", "master"];
 // The strip a row's actions sit in: 24 px high, centered on the first line.

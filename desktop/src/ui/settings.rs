@@ -72,7 +72,7 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 15] = [
+pub(super) const SWITCHES: [&str; 16] = [
     "sidebar",
     "asleep",
     "confirm",
@@ -88,6 +88,7 @@ pub(super) const SWITCHES: [&str; 15] = [
     "undo",
     "loop-stop",
     "plain-click",
+    "elsewhere",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -167,6 +168,7 @@ enum Setting {
     PlainClick,
     OptionAsMeta,
     PickUp,
+    Elsewhere,
     Undo,
     UndoCap,
     UndoExclude,
@@ -300,6 +302,13 @@ const ENTRIES: &[Entry] = &[
         label: "Offer yesterday's sessions when kennel starts",
         description: "Once a day, the sessions no tab has, back with one key",
         keywords: "pick up resume continue left off yesterday sessions library start",
+    },
+    Entry {
+        setting: Setting::Elsewhere,
+        section: Section::Tabs,
+        label: "Show sessions running elsewhere",
+        description: "Claude and Codex sessions open in another terminal, at the foot of the sidebar",
+        keywords: "elsewhere outside other terminal editor live sessions sidebar",
     },
     Entry {
         setting: Setting::KeepScreens,
@@ -1087,6 +1096,7 @@ impl Workspace {
             "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
             "tips" => self.prefs.onboarding.tips = !self.prefs.onboarding.tips,
             "pick-up" => self.prefs.pick_up = !self.prefs.pick_up,
+            "elsewhere" => return self.set_elsewhere(!self.prefs.elsewhere, cx),
             "auto-continue" => {
                 self.prefs.auto_continue = !self.prefs.auto_continue;
                 if self.prefs.auto_continue {
@@ -1922,6 +1932,10 @@ impl Workspace {
             Setting::PickUp => {
                 let on = self.prefs.pick_up;
                 knob(self, "pick-up", on)
+            }
+            Setting::Elsewhere => {
+                let on = self.prefs.elsewhere;
+                knob(self, "elsewhere", on)
             }
             Setting::Editor => self.editor_control(window, t, cx),
             Setting::Undo => {

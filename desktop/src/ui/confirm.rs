@@ -48,7 +48,10 @@ impl ConfirmDialog {
             matches!(&kind, Confirm::CloseTabs(ids) if busy_and_running(kennel, ids).0 > 0);
         let yes_focused = !matches!(
             kind,
-            Confirm::OpenLive(_) | Confirm::RemoveWorktree { .. } | Confirm::ClearCopies
+            Confirm::OpenLive(_)
+                | Confirm::OpenElsewhere(..)
+                | Confirm::RemoveWorktree { .. }
+                | Confirm::ClearCopies
         ) && !careful;
         let loses = match &kind {
             Confirm::Close(id) => match kennel.by_id(*id) {
@@ -162,6 +165,15 @@ impl ConfirmDialog {
                 ),
                 no: "Cancel",
                 yes: "Fork anyway",
+            },
+            Confirm::OpenElsewhere(session, holder) => Wording {
+                title: format!("Open “{}”?", fit(&session.title, 30)),
+                body: format!(
+                    "{} Two programs on one session can corrupt it, so quit it there first.",
+                    super::elsewhere::who_may_hold(holder, session, &kennel.home)
+                ),
+                no: "Cancel",
+                yes: "Open anyway",
             },
             Confirm::RemoveWorktree { top, .. } => Wording {
                 title: format!("Remove worktree “{}”?", fit(&folder_name(top), 30)),

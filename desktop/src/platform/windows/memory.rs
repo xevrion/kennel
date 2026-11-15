@@ -106,7 +106,7 @@ pub fn alive(pid: u32) -> bool {
     })
 }
 
-fn snapshot() -> Vec<Process> {
+pub(super) fn snapshot() -> Vec<Process> {
     // SAFETY: a snapshot of every process takes no process id.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {

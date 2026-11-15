@@ -10,6 +10,7 @@ use super::controls::{
     TOOLTIP_DELAY, action_tooltip, icon, icon_button, icon_button_tinted, keycap, last_key_tooltip,
     ringed,
 };
+use super::elsewhere;
 use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
 use super::pane::{window_buttons, window_buttons_width};
@@ -308,16 +309,20 @@ impl SidebarState {
         self.drag.take().is_some() && cx.stop_active_drag(window)
     }
 
-    // Rows hidden above and below the visible part of the list.
-    fn hidden(&self, rows: &[Placed]) -> (usize, usize) {
+    // Rows hidden above and below the visible part of the list, as their
+    // tops and bottoms: the list's own and the "Elsewhere" group's.
+    fn hidden(&self, spans: impl Iterator<Item = (Pixels, Pixels)>) -> (usize, usize) {
         if self.scroll.max_offset().y <= px(0.) {
             return (0, 0);
         }
         let top = -self.scroll.offset().y;
         let bottom = top + self.scroll.bounds().size.height;
-        let above = rows.iter().filter(|p| p.bottom() <= top + px(1.)).count();
-        let below = rows.iter().filter(|p| p.top >= bottom - px(1.)).count();
-        (above, below)
+        spans.fold((0, 0), |(above, below), (from, to)| {
+            (
+                above + usize::from(to <= top + px(1.)),
+                below + usize::from(from >= bottom - px(1.)),
+            )
+        })
     }
 
     // Scrolls just enough to bring `row` a cue's height inside the visible
@@ -504,7 +509,8 @@ impl Workspace {
             }
         }
         self.motion.rows.finish();
-        self.motion.forget_folders(|id| k.folder(id).is_some());
+        self.motion
+            .forget_folders(|id| id == elsewhere::CHEVRON || k.folder(id).is_some());
         self.motion.shut = k
             .folders
             .iter()
@@ -969,7 +975,6 @@ impl Workspace {
     fn render_list(&self, cx: &mut Context<Workspace>) -> Stateful<Div> {
         let t = theme::tokens(cx).clone();
         let rows = self.rows();
-        let (above, below) = self.sidebar.hidden(&rows);
         let drop = self.drop_target(&rows).filter(|drop| self.drop_moves(drop));
         let into = match &drop {
             Some(Drop::IntoFolder(id)) => Some(id.as_str()),
@@ -1015,13 +1020,26 @@ impl Workspace {
         // Under the last row as it is drawn, so it moves along while the
         // rows glide.
         let asleep = self.kennel.hidden_asleep();
+        let mut next = rows.last().map_or(px(LIST_PAD), |p| {
+            p.bottom() + px(self.motion.rows.at(&self.key(p.row)).0 + ROW_GAP)
+        });
         let asleep = (asleep > 0).then(|| {
-            let top = rows.last().map_or(px(LIST_PAD), |p| {
-                p.bottom() + px(self.motion.rows.at(&self.key(p.row)).0 + ROW_GAP)
-            });
+            let top = next;
+            next += px(ASLEEP + ROW_GAP);
             height += px(ASLEEP + ROW_GAP);
             self.render_asleep(asleep, top, &t, cx)
         });
+        // The sessions running outside kennel, at the foot; under the
+        // empty list's words when there are no tabs.
+        if rows.is_empty() && asleep.is_none() {
+            next = px(S12 + ASLEEP);
+        }
+        let elsewhere = self.render_elsewhere(next, &t, cx).map(|(group, tall)| {
+            height = height.max(next + px(tall + LIST_PAD));
+            group
+        });
+        let spans = rows.iter().map(|p| (p.top, p.bottom()));
+        let (above, below) = self.sidebar.hidden(spans.chain(self.elsewhere_spans(next)));
         let lifted = self.render_lifted(drop.as_ref(), cx);
         let content = div()
             .relative()
@@ -1031,6 +1049,7 @@ impl Workspace {
             .children(active)
             .children(headers)
             .children(asleep)
+            .children(elsewhere)
             .children(lifted)
             .children(target);
         let track = |this: &mut Workspace, bounds: Bounds<Pixels>, y: Pixels| {

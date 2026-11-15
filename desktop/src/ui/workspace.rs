@@ -16,6 +16,7 @@ use super::composer::Prompts;
 use super::confirm::ConfirmDialog;
 use super::controls::Slide;
 use super::editor_setting::EditorField;
+use super::elsewhere::Elsewhere;
 use super::forms::{AgentForm, EnvForm};
 use super::fx::{Fx, SlideKey};
 use super::inbox::Inbox;
@@ -163,6 +164,8 @@ pub struct Workspace {
     // Tabs using far more memory or CPU than they should (runaway.rs).
     pub(super) runaways: crate::runaway::Runaways,
     pub(super) branches: Branches,
+    // The sessions running outside kennel, for the sidebar (elsewhere.rs).
+    pub(super) elsewhere: Elsewhere,
     pub(super) usage: UsageState,
     // Each tab's share of its account's windows, and the brakes (brake.rs).
     pub(super) watch: Watch,
@@ -358,6 +361,7 @@ impl Workspace {
             meter: Meter::default(),
             runaways: crate::runaway::Runaways::default(),
             branches: Branches::default(),
+            elsewhere: Elsewhere::default(),
             usage: UsageState::default(),
             watch: Watch::default(),
             help_filter: cx.new(|cx| InputState::new(window, cx).placeholder("Filter")),
@@ -1096,9 +1100,12 @@ impl Workspace {
         };
         if drawn == SidebarMode::Hidden {
             self.motion.rows.pause();
+            self.motion.elsewhere.pause();
         } else {
             self.lay_out_rows(calm);
+            self.lay_out_elsewhere(calm);
         }
+        self.elsewhere.drawn(drawn != SidebarMode::Hidden);
         if self.motion.moving()
             || self.fx.moving()
             || self.screens.moving()

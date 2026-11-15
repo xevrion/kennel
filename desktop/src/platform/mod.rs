@@ -13,7 +13,7 @@
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|
 //! | ipc: the doorbell a second launch rings | a unix socket in the state folder, answering only its user (`SO_PEERCRED`) | the same, in the per-user temporary folder (confstr, never `$TMPDIR`) when the folder's path is too long for one (`getpeereid`) | a named pipe for this user and state folder, closed to other machines and users |
-//! | process: groups, stopping them, the status line command, a process's folder, a tab's tree | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup | the same, dying with the parent through a watcher, libproc, the hangup | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it |
+//! | process: groups, stopping them, the status line command, a process's folder, a tab's tree, the user's processes | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup | the same, dying with the parent through a watcher, libproc, the hangup, libproc and `KERN_PROCARGS2` | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it, Toolhelp and the PEB |
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time | `/proc`, PSS, `getrusage` | libproc, the physical footprint, `getrusage` | the tab's job object and Toolhelp, the private working set, `GetProcessTimes` |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
@@ -153,6 +153,10 @@ pub use imp::console;
 //   `program` runs as `pid` together, so dropping the `Tree` ends every
 //   process still in it. None where closing the terminal reaches them
 //   already (the hangup on unix).
+// - `running() -> Option<Vec<Running>>`: the user's own processes, each
+//   with what the system lets kennel read of its command line and folder,
+//   for `holder` to tell whether a session is open somewhere. None where
+//   the list itself can't be read.
 // - `make_executable(path)`, for tests that stand a script in for a program.
 // - `in_background(work) -> T`: runs `work` at a lower priority and gives
 //   back what it returns, so the copies kept for undo (undo.rs) give way
@@ -641,6 +645,360 @@ pub fn login_variables(output: &[u8], marker: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+// One of the user's processes, as `process::running()` reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Running {
+    pub pid: u32,
+    pub ppid: u32,
+    // The name the system keeps for it: comm on unix, the exe's file name
+    // on Windows.
+    pub name: String,
+    // Its command line, None where it can't be read.
+    pub args: Option<Vec<String>>,
+    // The folder it is in now, None where it can't be read.
+    pub cwd: Option<PathBuf>,
+}
+
+// What the processes say about who has a session open (ui/elsewhere.rs).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Holder {
+    // A claude or codex whose command line names the session.
+    Named(Holding),
+    // One in the session's folder whose command line doesn't name it: it
+    // may have the session open whatever id its command line gives, since
+    // claude's /clear, /resume and --fork-session and codex's /new and
+    // /resume move to another session without changing it.
+    Folder(Holding),
+    // One in another folder whose /resume can reach the session all the
+    // same: any codex, whose /resume can offer every folder's sessions, and
+    // a claude in another worktree of the session's Git repository.
+    Reach(Holding),
+    // Something that may be one but can't be read well enough to tell, or
+    // no list at all. `maybe` is the process when there is just one.
+    Unsure { maybe: Option<Holding> },
+    // Nothing that could be.
+    Free,
+}
+
+// The process that has, or may have, a session open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Holding {
+    pub pid: u32,
+    // When it runs in one of kennel's own tabs, that tab's first process
+    // (the one kennel started), which says which tab.
+    pub tab: Option<u32>,
+    // The program it runs in, as the system names it: the first of its
+    // parents that isn't a shell or the agent's own launcher, like a
+    // terminal, a terminal multiplexer or an editor. None when the parents
+    // run out first.
+    pub terminal: Option<String>,
+    // The folder it runs in, where that could be read.
+    pub cwd: Option<PathBuf>,
+}
+
+// kennel's own process and what it knows of its tabs, for `holder`.
+#[derive(Clone, Debug, Default)]
+pub struct OwnTabs {
+    pub kennel: u32,
+    // A tab's first process (the one kennel started), and the session the
+    // tab's claude last reported from its status line, since that process
+    // started. Tabs that report nothing aren't here.
+    pub on: std::collections::HashMap<u32, String>,
+}
+
+// How sure a process is to have the session, best first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    Named,
+    Folder,
+    Reach,
+    Unreadable,
+}
+
+// What sits between a terminal and the claude or codex it runs, and what
+// starts the terminals themselves.
+const BETWEEN: [&str; 23] = [
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "dash",
+    "ksh",
+    "tcsh",
+    "csh",
+    "nu",
+    "pwsh",
+    "powershell",
+    "cmd",
+    "login",
+    "sudo",
+    "env",
+    "npm",
+    "npx",
+    "claude",
+    "codex",
+    "conhost",
+    "openconsole",
+    "systemd",
+    "explorer",
+];
+
+// The programs claude and codex run under when started from a script.
+const SCRIPT_RUNTIMES: [&str; 3] = ["node", "bun", "deno"];
+
+// A program's file name, lowercase, without its folder or the extensions
+// a launcher or script has.
+fn program_stem(path: &str) -> String {
+    let name = path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+        .to_lowercase();
+    [".exe", ".cmd", ".js", ".mjs", ".cjs"]
+        .iter()
+        .find_map(|ext| name.strip_suffix(ext))
+        .map_or(name.clone(), str::to_string)
+}
+
+// Whether a name the system gives a process may be a claude or codex,
+// which on Windows is worth reading its command line for.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn may_run_agent(name: &str) -> bool {
+    let stem = program_stem(name);
+    stem == "claude" || stem == "codex" || SCRIPT_RUNTIMES.contains(&stem.as_str())
+}
+
+// Whether `p` runs `program` (claude or codex); None when it may and its
+// command line can't be read to tell. npm's claude is node running
+// @anthropic-ai/claude-code/cli.js, its codex node running
+// @openai/codex/bin/codex.js; a native claude is claude/versions/<version>,
+// started as `claude`; claude names its process `claude` once it runs.
+fn runs(p: &Running, program: &str) -> Option<bool> {
+    if program_stem(&p.name) == program {
+        return Some(true);
+    }
+    let runtime = |path: &str| SCRIPT_RUNTIMES.contains(&program_stem(path).as_str());
+    let Some(args) = &p.args else {
+        return if runtime(&p.name) { None } else { Some(false) };
+    };
+    let in_folder_named = |path: &str| {
+        let code = format!("{program}-code");
+        path.split(['/', '\\']).any(|part| {
+            let part = part.to_lowercase();
+            part == program || part == code
+        })
+    };
+    let names = |path: &str| program_stem(path) == program || in_folder_named(path);
+    Some(match args.first() {
+        Some(first) if runtime(first) => args.get(1).is_some_and(|script| names(script)),
+        Some(first) => names(first),
+        None => false,
+    })
+}
+
+// Who has `session` open among `running`, for a claude or codex
+// (`program`) that started in `folder`. A process under `tabs.kennel` runs
+// in a tab; a claude tab's own claude that reports the session has it. A
+// report of another session clears nothing: the report may be older than
+// a /clear or /resume, so that claude may have this one all the same, and
+// the claudes and codexes a tab's agent starts report nothing. `same` says
+// whether two folders are one (kennel::platform::same_path, which on
+// Windows ignores case and the slashes), and `reaches` whether a claude in another folder may list the
+// session in its /resume all the same (another worktree of its
+// repository). Anything kennel can't read counts against opening, never
+// for it, and so does any id a command line names: the session may have
+// changed since it started. Of several, the one named is the surest, and
+// a program outside kennel comes before a tab of the same kind, since a
+// tab can't hide a terminal you would have to go and quit.
+pub fn holder(
+    running: Option<&[Running]>,
+    tabs: &OwnTabs,
+    program: &str,
+    session: &str,
+    folder: &Path,
+    same: impl Fn(&Path, &Path) -> bool,
+    reaches: impl Fn(&Path) -> bool,
+) -> Holder {
+    let Some(running) = running else {
+        return Holder::Unsure { maybe: None };
+    };
+    let own = tabs.kennel;
+    let by_pid: std::collections::HashMap<u32, &Running> =
+        running.iter().map(|p| (p.pid, p)).collect();
+    // The tab's first process, if `pid` runs in a tab.
+    let tab_of = |pid: u32| {
+        by_pid
+            .get(&pid)
+            .into_iter()
+            .copied()
+            .chain(parents(&by_pid, pid))
+            .find(|p| p.ppid == own)
+            .map(|p| p.pid)
+    };
+    let holding = |p: &Running| Holding {
+        pid: p.pid,
+        tab: tab_of(p.pid),
+        terminal: parents(&by_pid, p.pid)
+            .take_while(|p| p.pid != own && p.ppid != 0)
+            .find(|p| {
+                let stem = program_stem(&p.name);
+                !BETWEEN.contains(&stem.as_str()) && !SCRIPT_RUNTIMES.contains(&stem.as_str())
+            })
+            .map(|p| p.name.strip_suffix(".exe").unwrap_or(&p.name).to_string()),
+        cwd: p.cwd.clone(),
+    };
+    // The session `p`'s tab reports, if `p` is the claude that reports it:
+    // the tab's agent, the first claude down from the tab's first process,
+    // not one that agent started (from its Bash tool, say).
+    let reported = |p: &Running| {
+        if program != "claude" {
+            return None;
+        }
+        let tab = tab_of(p.pid)?;
+        let outermost = parents(&by_pid, p.pid)
+            .take_while(|q| q.pid != own)
+            .all(|q| runs(q, program) == Some(false));
+        if !outermost {
+            return None;
+        }
+        tabs.on.get(&tab)
+    };
+    let mut found: Vec<(Kind, Holding)> = Vec::new();
+    for p in running.iter().filter(|p| p.pid != own) {
+        let runs = runs(p, program);
+        if runs == Some(false) {
+            continue;
+        }
+        if runs == Some(true) && reported(p).is_some_and(|on| on == session) {
+            found.push((Kind::Named, holding(p)));
+            continue;
+        }
+        let kind = match runs {
+            None => Kind::Unreadable,
+            _ => match kind_of(p, program, session, folder, &same, &reaches) {
+                Some(kind) => kind,
+                None => continue,
+            },
+        };
+        found.push((kind, holding(p)));
+    }
+    let rank = |(kind, h): &(Kind, Holding)| match kind {
+        // A tab that has it comes first: it stays there, whatever else may.
+        Kind::Named => (Kind::Named, h.tab.is_none()),
+        kind => (*kind, h.tab.is_some()),
+    };
+    found.sort_by_key(rank);
+    let unreadable = found
+        .iter()
+        .filter(|(kind, _)| *kind == Kind::Unreadable)
+        .count();
+    match found.into_iter().next() {
+        None => Holder::Free,
+        Some((Kind::Named, h)) => Holder::Named(h),
+        Some((Kind::Folder, h)) => Holder::Folder(h),
+        Some((Kind::Reach, h)) => Holder::Reach(h),
+        Some((Kind::Unreadable, _)) if unreadable > 1 => Holder::Unsure { maybe: None },
+        Some((Kind::Unreadable, h)) => Holder::Unsure { maybe: Some(h) },
+    }
+}
+
+// How a claude or codex may have the session, None when it can't: its
+// command line names it, it runs in its folder, or its /resume can reach
+// it from another one. Without a command line, one elsewhere may have been
+// given the id where kennel can't see it.
+fn kind_of(
+    p: &Running,
+    program: &str,
+    session: &str,
+    folder: &Path,
+    same: impl Fn(&Path, &Path) -> bool,
+    reaches: impl Fn(&Path) -> bool,
+) -> Option<Kind> {
+    let named = p
+        .args
+        .as_ref()
+        .is_some_and(|args| args.iter().any(|arg| arg.contains(session)));
+    if named {
+        return Some(Kind::Named);
+    }
+    match &p.cwd {
+        Some(cwd) if same(folder, cwd) => Some(Kind::Folder),
+        Some(_) if p.args.is_none() => Some(Kind::Unreadable),
+        Some(_) if program == "codex" => Some(Kind::Reach),
+        Some(cwd) if reaches(cwd) => Some(Kind::Reach),
+        Some(_) => None,
+        None => Some(Kind::Unreadable),
+    }
+}
+
+// `pid`'s parents in `by_pid`, nearest first: a few dozen at most, so a
+// loop the list was read in the middle of can't hold it.
+fn parents<'a>(
+    by_pid: &'a std::collections::HashMap<u32, &'a Running>,
+    pid: u32,
+) -> impl Iterator<Item = &'a Running> + 'a {
+    let mut at = by_pid.get(&pid).copied();
+    std::iter::from_fn(move || {
+        let child = at?;
+        let parent = by_pid
+            .get(&child.ppid)
+            .copied()
+            .filter(|p| p.pid != child.pid);
+        at = parent;
+        parent
+    })
+    .take(64)
+}
+
+// A command line from `KERN_PROCARGS2` on macOS: the argument count, the
+// path that was run, NULs up to the arguments, then each argument ending
+// in a NUL.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn mac_args(buf: &[u8]) -> Option<Vec<String>> {
+    let count = usize::try_from(i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?)).ok()?;
+    let rest = &buf[4..];
+    let path_end = rest.iter().position(|&b| b == 0)?;
+    let start = rest[path_end..].iter().position(|&b| b != 0)? + path_end;
+    let args: Vec<String> = rest[start..]
+        .split(|&b| b == 0)
+        .take(count)
+        .map(|arg| String::from_utf8_lossy(arg).into_owned())
+        .collect();
+    (args.len() == count).then_some(args)
+}
+
+// A Windows command line split into its words the way programs read
+// theirs: spaces outside quotes split, quotes go. Backslashes stay as they
+// are, which is all telling a program and a session id apart needs.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_args(line: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut word = String::new();
+    let (mut quoted, mut any) = (false, false);
+    for c in line.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            ' ' | '\t' if !quoted => {
+                if any {
+                    args.push(std::mem::take(&mut word));
+                }
+                any = false;
+            }
+            _ => {
+                word.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        args.push(word);
+    }
+    args
+}
+
 // A color as Windows' COLORREF: 0x00BBGGRR.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn colorref(color: gpui_kit::Rgba) -> u32 {
@@ -928,5 +1286,489 @@ mod tests {
         assert_eq!(colorref(rgba(0., 1., 0.)), 0x0000_ff00);
         assert_eq!(colorref(rgba(0., 0., 1.)), 0x00ff_0000);
         assert_eq!(colorref(rgba(0.5, 2., -1.)), 0x0000_ff80);
+    }
+
+    const SESSION: &str = "0b9c2f1e-6a4d-4c3b-9e8f-1a2b3c4d5e6f";
+    const OTHER: &str = "7f0e1d2c-3b4a-4958-8a7b-6c5d4e3f2a1b";
+    const KENNEL: u32 = 10;
+
+    fn proc(pid: u32, ppid: u32, name: &str, args: Option<&[&str]>, cwd: Option<&str>) -> Running {
+        Running {
+            pid,
+            ppid,
+            name: name.into(),
+            args: args.map(|a| a.iter().map(|s| s.to_string()).collect()),
+            cwd: cwd.map(PathBuf::from),
+        }
+    }
+
+    // /private/work/app is where the link /work/app leads, as macOS has
+    // /tmp in /private/tmp.
+    fn same(a: &Path, b: &Path) -> bool {
+        let real = |p: &Path| match p.strip_prefix("/private") {
+            Ok(rest) => Path::new("/").join(rest),
+            Err(_) => p.to_path_buf(),
+        };
+        real(a) == real(b)
+    }
+
+    fn tabs(on: &[(u32, &str)]) -> OwnTabs {
+        OwnTabs {
+            kennel: KENNEL,
+            on: on.iter().map(|(pid, id)| (*pid, id.to_string())).collect(),
+        }
+    }
+
+    // /work/app-2 is another worktree of /work/app's repository.
+    fn reaches(cwd: &Path) -> bool {
+        cwd == Path::new("/work/app-2")
+    }
+
+    fn held_with(program: &str, running: &[Running], tabs: &OwnTabs) -> Holder {
+        holder(
+            Some(running),
+            tabs,
+            program,
+            SESSION,
+            Path::new("/work/app"),
+            same,
+            reaches,
+        )
+    }
+
+    fn held(program: &str, running: &[Running]) -> Holder {
+        who(held_with(program, running, &tabs(&[])))
+    }
+
+    // The holder found, as `by` would make it: which process, whether it
+    // runs in a tab, without the terminal and folder.
+    fn who(holder: Holder) -> Holder {
+        let plain = |h: Holding| Holding {
+            terminal: None,
+            cwd: None,
+            ..h
+        };
+        match holder {
+            Holder::Named(h) => Holder::Named(plain(h)),
+            Holder::Folder(h) => Holder::Folder(plain(h)),
+            Holder::Reach(h) => Holder::Reach(plain(h)),
+            Holder::Unsure { maybe } => Holder::Unsure {
+                maybe: maybe.map(plain),
+            },
+            Holder::Free => Holder::Free,
+        }
+    }
+
+    fn by(pid: u32) -> Holding {
+        Holding {
+            pid,
+            tab: None,
+            terminal: None,
+            cwd: None,
+        }
+    }
+
+    // Each tab's first process here is a multiple of ten, and what runs in
+    // it comes right after: tab 20 runs 21, which runs 22.
+    fn in_tab(pid: u32) -> Holding {
+        Holding {
+            tab: Some(pid / 10 * 10),
+            ..by(pid)
+        }
+    }
+
+    #[test]
+    fn a_claude_or_codex_naming_the_session_holds_it() {
+        let resumed = proc(
+            40,
+            1,
+            "claude",
+            Some(&["claude", "--resume", SESSION]),
+            Some("/work/app"),
+        );
+        assert_eq!(held("claude", &[resumed]), Holder::Named(by(40)));
+        // npm's codex, a script node runs, resumed from another folder.
+        let codex = proc(
+            41,
+            1,
+            "node",
+            Some(&[
+                "node",
+                "/usr/lib/node_modules/@openai/codex/bin/codex.js",
+                "resume",
+                SESSION,
+            ]),
+            Some("/elsewhere"),
+        );
+        assert_eq!(held("codex", &[codex]), Holder::Named(by(41)));
+        // In a tab: a shell under kennel runs it.
+        let tab = [
+            proc(20, KENNEL, "zsh", Some(&["-zsh"]), Some("/work/app")),
+            proc(
+                21,
+                20,
+                "node",
+                Some(&[
+                    "node",
+                    "/opt/lib/@anthropic-ai/claude-code/cli.js",
+                    "-r",
+                    SESSION,
+                ]),
+                Some("/work/app"),
+            ),
+        ];
+        assert_eq!(held("claude", &tab), Holder::Named(in_tab(21)));
+    }
+
+    #[test]
+    fn the_holder_is_named_with_the_terminal_it_runs_in() {
+        let running = [
+            proc(1, 0, "launchd", None, None),
+            proc(30, 1, "term", Some(&["term"]), Some("/")),
+            proc(31, 30, "login", Some(&["login", "-fp", "me"]), Some("/")),
+            proc(32, 31, "zsh", Some(&["-zsh"]), Some("/work/app")),
+            proc(33, 32, "claude", Some(&["claude"]), Some("/work/app")),
+        ];
+        let terminal = |running: &[Running]| match held_with("claude", running, &tabs(&[])) {
+            Holder::Folder(h) => h.terminal,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(terminal(&running), Some("term".into()));
+        // Windows: the terminal, its console host, PowerShell, then node.
+        let windows = [
+            proc(4, 0, "System", None, None),
+            proc(500, 4, "explorer.exe", None, None),
+            proc(600, 500, "term.exe", None, None),
+            proc(610, 600, "OpenConsole.exe", None, None),
+            proc(620, 610, "pwsh.exe", None, None),
+            proc(
+                630,
+                620,
+                "node.exe",
+                Some(&[
+                    "node",
+                    r"C:\npm\node_modules\@anthropic-ai\claude-code\cli.js",
+                ]),
+                Some("/work/app"),
+            ),
+        ];
+        assert_eq!(terminal(&windows), Some("term".into()));
+        // A shell whose parent is gone leaves it unknown.
+        let orphan = [
+            proc(40, 999, "bash", Some(&["bash"]), Some("/work/app")),
+            proc(41, 40, "claude", Some(&["claude"]), Some("/work/app")),
+        ];
+        assert_eq!(terminal(&orphan), None);
+    }
+
+    #[test]
+    fn one_in_the_sessions_folder_may_hold_it() {
+        // A native claude, named claude once it runs, with its arguments
+        // gone (as Linux shows a renamed process).
+        let native = proc(50, 1, "2.1.3", Some(&["claude"]), Some("/private/work/app"));
+        assert_eq!(held("claude", &[native]), Holder::Folder(by(50)));
+        let installed = proc(
+            51,
+            1,
+            "2.1.3",
+            Some(&["/home/me/.local/share/claude/versions/2.1.3", "--continue"]),
+            Some("/work/app"),
+        );
+        assert_eq!(held("claude", &[installed]), Holder::Folder(by(51)));
+        // Started on another session by its id, it may have moved to this
+        // one since: /clear, /resume and --fork-session change the session
+        // and leave the command line as it was.
+        let resumed = proc(
+            52,
+            1,
+            "claude",
+            Some(&["claude", "--resume", OTHER]),
+            Some("/work/app"),
+        );
+        assert_eq!(held("claude", &[resumed]), Holder::Folder(by(52)));
+        let equals = format!("--resume={OTHER}");
+        let forked = proc(
+            53,
+            1,
+            "claude",
+            Some(&["claude", &equals, "--fork-session"]),
+            Some("/work/app"),
+        );
+        assert_eq!(held("claude", &[forked]), Holder::Folder(by(53)));
+        // The same for a codex that went to /new or /resume.
+        let codex = proc(
+            54,
+            1,
+            "codex",
+            Some(&["codex", "resume", OTHER]),
+            Some("/private/work/app"),
+        );
+        assert_eq!(held("codex", &[codex]), Holder::Folder(by(54)));
+    }
+
+    #[test]
+    fn a_codex_in_any_folder_may_hold_it() {
+        let elsewhere = proc(
+            55,
+            1,
+            "codex",
+            Some(&["codex", "resume", OTHER]),
+            Some("/other"),
+        );
+        assert_eq!(held("codex", &[elsewhere]), Holder::Reach(by(55)));
+        // With more than one, the first is named: each was read.
+        let two = [
+            proc(56, 1, "codex", Some(&["codex"]), Some("/other")),
+            proc(57, 1, "codex", Some(&["codex"]), Some("/more")),
+        ];
+        assert_eq!(held("codex", &two), Holder::Reach(by(56)));
+        // Its picker can resume any folder's session.
+        let picker = proc(63, 1, "codex", Some(&["codex", "resume"]), Some("/other"));
+        let found = held_with("codex", &[picker], &tabs(&[]));
+        let Holder::Reach(h) = found else {
+            panic!("{found:?}");
+        };
+        assert_eq!(h.cwd.as_deref(), Some(Path::new("/other")));
+    }
+
+    #[test]
+    fn a_claude_in_another_worktree_of_the_repository_may_hold_it() {
+        let worktree = proc(58, 1, "claude", Some(&["claude"]), Some("/work/app-2"));
+        assert_eq!(held("claude", &[worktree]), Holder::Reach(by(58)));
+    }
+
+    #[test]
+    fn what_cant_be_read_never_counts_as_free() {
+        let folder = Path::new("/work/app");
+        assert_eq!(
+            holder(None, &tabs(&[]), "claude", SESSION, folder, same, reaches),
+            Holder::Unsure { maybe: None }
+        );
+        let unsure = |pid| Holder::Unsure {
+            maybe: Some(by(pid)),
+        };
+        // A node whose command line is hidden may be either.
+        let hidden = proc(60, 1, "node.exe", None, None);
+        let hidden = [hidden];
+        assert_eq!(held("claude", &hidden), unsure(60));
+        assert_eq!(held("codex", &hidden), unsure(60));
+        // A claude whose folder can't be read, or one elsewhere whose
+        // command line can't.
+        let no_folder = proc(61, 1, "claude", Some(&["claude"]), None);
+        assert_eq!(held("claude", &[no_folder]), unsure(61));
+        let no_args = proc(62, 1, "claude.exe", None, Some("/other"));
+        assert_eq!(held("claude", &[no_args]), unsure(62));
+        // With two that can't be read, neither is named.
+        let two = [
+            proc(66, 1, "node", None, None),
+            proc(67, 1, "node", None, None),
+        ];
+        assert_eq!(held("claude", &two), Holder::Unsure { maybe: None });
+        // A folder match still wins over not knowing about another one.
+        let both = [
+            proc(64, 1, "node", None, None),
+            proc(65, 1, "claude", Some(&["claude"]), Some("/work/app")),
+        ];
+        assert_eq!(held("claude", &both), Holder::Folder(by(65)));
+    }
+
+    // kennel's tab processes: a shell under kennel (20, 30) running a
+    // claude (21, 31) in the session's folder.
+    fn two_tabs() -> Vec<Running> {
+        vec![
+            proc(20, KENNEL, "zsh", Some(&["-zsh"]), Some("/work/app")),
+            proc(21, 20, "claude", Some(&["claude"]), Some("/work/app")),
+            proc(30, KENNEL, "zsh", Some(&["-zsh"]), Some("/work/app")),
+            proc(
+                31,
+                30,
+                "claude",
+                Some(&["claude", "-r", OTHER]),
+                Some("/work/app"),
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_tab_that_reports_another_session_may_still_hold_it() {
+        let running = two_tabs();
+        // Its report may be older than a /clear or /resume.
+        let both = tabs(&[(20, OTHER), (30, "another")]);
+        assert_eq!(
+            who(held_with("claude", &running, &both)),
+            Holder::Folder(in_tab(21))
+        );
+        // A tab that reports this one has it, even started on another.
+        let one = tabs(&[(20, OTHER), (30, SESSION)]);
+        assert_eq!(
+            who(held_with("claude", &running, &one)),
+            Holder::Named(in_tab(31))
+        );
+        // One that reports nothing yet may, like any claude in the folder.
+        let quiet = tabs(&[(20, OTHER)]);
+        assert_eq!(
+            who(held_with("claude", &running, &quiet)),
+            Holder::Folder(in_tab(21))
+        );
+    }
+
+    // A claude tab (20, 21) whose claude reports another session, and has
+    // started `child` (22) from its Bash tool.
+    fn tab_running(child: Running) -> (Vec<Running>, OwnTabs) {
+        let mut running = two_tabs();
+        running.truncate(2);
+        running.push(child);
+        (running, tabs(&[(20, OTHER)]))
+    }
+
+    #[test]
+    fn what_a_tabs_claude_starts_holds_the_session_its_command_line_names() {
+        let (running, on) = tab_running(proc(
+            22,
+            21,
+            "claude",
+            Some(&["claude", "-p", "--resume", SESSION]),
+            Some("/elsewhere"),
+        ));
+        assert_eq!(
+            who(held_with("claude", &running, &on)),
+            Holder::Named(in_tab(22))
+        );
+        let (running, on) = tab_running(proc(
+            22,
+            21,
+            "codex",
+            Some(&["codex", "resume", SESSION]),
+            Some("/elsewhere"),
+        ));
+        assert_eq!(
+            who(held_with("codex", &running, &on)),
+            Holder::Named(in_tab(22))
+        );
+        // The tab's report is its own claude's, not the child's.
+        let (running, on) = tab_running(proc(
+            22,
+            21,
+            "claude",
+            Some(&["claude", "-p"]),
+            Some("/elsewhere"),
+        ));
+        let reports = tabs(&[(20, SESSION)]);
+        assert_eq!(
+            who(held_with("claude", &running, &reports)),
+            Holder::Named(in_tab(21))
+        );
+        assert_eq!(
+            who(held_with("claude", &running[..2], &on)),
+            Holder::Folder(in_tab(21))
+        );
+        // A claude under a program kennel can't read may not be the one the
+        // tab started, so the tab's report is not its own: alone, in
+        // another folder, it would be Named.
+        let running = [
+            proc(20, KENNEL, "zsh", Some(&["zsh"]), Some("/elsewhere")),
+            proc(21, 20, "node", None, Some("/elsewhere")),
+            proc(22, 21, "claude", Some(&["claude"]), Some("/elsewhere")),
+        ];
+        assert!(matches!(
+            held_with("claude", &running, &reports),
+            Holder::Unsure { maybe: Some(h) } if h.pid == 21
+        ));
+        assert_eq!(
+            who(held_with(
+                "claude",
+                &[
+                    running[0].clone(),
+                    proc(22, 20, "claude", Some(&["claude"]), Some("/elsewhere"))
+                ],
+                &reports
+            )),
+            Holder::Named(in_tab(22))
+        );
+    }
+
+    #[test]
+    fn a_program_outside_kennel_is_named_before_a_tab() {
+        let mut running = two_tabs();
+        running.push(proc(40, 1, "claude", Some(&["claude"]), Some("/work/app")));
+        assert_eq!(held("claude", &running), Holder::Folder(by(40)));
+        // A tab in the folder still comes before one that may reach it.
+        running.pop();
+        running.push(proc(
+            41,
+            1,
+            "claude",
+            Some(&["claude"]),
+            Some("/work/app-2"),
+        ));
+        assert_eq!(held("claude", &running), Holder::Folder(in_tab(21)));
+        // And one outside that names it before a tab that has it.
+        running.push(proc(
+            42,
+            1,
+            "claude",
+            Some(&["claude", "--resume", SESSION]),
+            Some("/elsewhere"),
+        ));
+        assert_eq!(held("claude", &running), Holder::Named(by(42)));
+        let has = tabs(&[(20, SESSION)]);
+        assert_eq!(
+            who(held_with("claude", &running, &has)),
+            Holder::Named(in_tab(21))
+        );
+        // codex tabs anywhere may hold a codex session, after one outside.
+        let codex = [
+            proc(50, KENNEL, "codex", Some(&["codex"]), Some("/other")),
+            proc(51, 1, "codex", Some(&["codex"]), Some("/more")),
+        ];
+        assert_eq!(held("codex", &codex), Holder::Reach(by(51)));
+        assert_eq!(held("codex", &codex[..1]), Holder::Reach(in_tab(50)));
+    }
+
+    #[test]
+    fn other_programs_and_other_folders_leave_it_free() {
+        let running = [
+            proc(
+                KENNEL,
+                1,
+                "kennel-desktop",
+                Some(&["kennel-desktop"]),
+                Some("/"),
+            ),
+            proc(70, 1, "vim", Some(&["vim", SESSION]), Some("/work/app")),
+            proc(
+                71,
+                1,
+                "node",
+                Some(&["node", "server.js"]),
+                Some("/work/app"),
+            ),
+            proc(72, 1, "claude", Some(&["claude"]), Some("/other")),
+            proc(73, 1, "launchd", None, None),
+        ];
+        assert_eq!(held("claude", &running), Holder::Free);
+        // A codex only counts for codex sessions.
+        let codex = proc(74, 1, "codex", Some(&["codex"]), Some("/work/app"));
+        assert_eq!(held("claude", &[codex]), Holder::Free);
+    }
+
+    #[test]
+    fn command_lines_read_as_their_words() {
+        let mut buf = 3i32.to_ne_bytes().to_vec();
+        buf.extend_from_slice(b"/usr/local/bin/node\0\0\0\0node\0cli.js\0--resume\0PATH=/bin\0");
+        assert_eq!(mac_args(&buf).unwrap(), ["node", "cli.js", "--resume"]);
+        assert_eq!(mac_args(&buf[..10]), None);
+        assert_eq!(
+            windows_args(r#""C:\Program Files\nodejs\node.exe" C:\npm\codex.js resume "" x"#),
+            [
+                r"C:\Program Files\nodejs\node.exe",
+                r"C:\npm\codex.js",
+                "resume",
+                "",
+                "x"
+            ]
+        );
+        assert!(may_run_agent("Claude.exe") && may_run_agent("node.exe"));
+        assert!(!may_run_agent("explorer.exe"));
     }
 }

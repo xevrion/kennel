@@ -42,7 +42,7 @@ pub fn alive(pid: u32) -> bool {
     bsd_info(pid).is_some_and(|info| info.pbi_status != ZOMBIE)
 }
 
-fn bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
+pub(super) fn bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
     let pid = c_int::try_from(pid).ok()?;
     // SAFETY: an all-zero proc_bsdinfo is valid, and the pointer and size
     // describe it.

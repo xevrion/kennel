@@ -21,7 +21,7 @@ use super::style::{
 use super::theme::{self, Elevation, MONO_12, Tokens};
 use super::workspace::{SidebarMode, Workspace};
 use crate::actions::{RetryTab, WakeTab};
-use crate::app::{Confirm, Status, Tab};
+use crate::app::{Status, Tab};
 use crate::keys;
 use crate::procs;
 
@@ -657,11 +657,7 @@ impl Workspace {
             return;
         };
         self.welcome.selected = None;
-        if self.kennel.tab_for(&session).is_none() && session.is_live() {
-            self.confirm(Confirm::OpenLive(session), window, cx);
-            return;
-        }
-        self.open(&session, window, cx);
+        self.open_looked(session, None, window, cx);
     }
 
     // Up and down move through the recent sessions and enter opens the one

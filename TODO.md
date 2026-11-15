@@ -824,6 +824,42 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       it.
 - [x] **Pick up where you left off** (landed 2026-10-18): on start, "yesterday
       you had 4 sessions going" with one key to wake them all.
+- [ ] **Sessions running elsewhere, in the sidebar** (M, built 2026-11-15, not yet
+      tried on a real screen): a claude or codex session written in another
+      terminal or editor in the last 10 minutes, that no tab has, shows dimmed
+      under "Elsewhere" at the foot of the sidebar with its folder and, when
+      the transcript marks it, working or done. A click opens it on its exact
+      session only when the process list (`platform::holder`) shows no claude
+      or codex may have it, counting any in its folder whatever id its command
+      line names, any codex, a claude in another worktree of the repository,
+      and kennel's own tabs the same way, even a claude tab whose status
+      line names another session; otherwise it asks, naming the process and
+      its terminal. The picker, library, welcome, "Who wrote this?",
+      `why --open` and a session kennel starts with go through the same
+      check, and the pick up offer drops sessions that aren't free, when it
+      shows and again when you take it. Read with
+      the memory meter while the sidebar is drawn, no timer of its own. Left
+      before it counts as landed: try it on the real screen with a real
+      claude and codex in another terminal; check the turn rules in
+      `src/turn.rs` and the process matching (npm, native and Homebrew
+      installs, claude's renamed process, the terminal names) against today's
+      CLIs; check which sessions claude's `/resume` can open from another
+      folder (other worktrees of the repository, an all-projects view), since
+      a claude in an unrelated folder counts as free, and whether codex's
+      `/resume` really offers every folder's; check that a codex tab's
+      session follows its `/new` and `/resume`, so codex tabs on another
+      session stop counting; check whether claude reruns its status line
+      right after `/clear` or `/resume` with no new prompt, and only then let
+      a claude tab whose status line names another session stop counting;
+      on Windows, leave out other users' processes, whose command lines
+      can't be read, so another user's or an elevated node, bun or deno
+      (or a 32-bit one) doesn't make every open ask; run `scripts/check.sh`
+      on Linux and the Windows build and clippy, whose `process::running()`
+      and `parameter_text` were written without either at hand; waking a
+      sleeping tab still starts its session with no look at the processes;
+      a key path to the sidebar rows. Later: a line in the usage popover
+      for what sessions outside kennel spent of the 5-hour window, which no
+      brake can stop.
 - [ ] **One history for every agent**: opencode, gemini and other CLIs that
       keep sessions on disk join the same library and search.
 - [x] **Preview in the session picker** (M): See a session's first prompt and

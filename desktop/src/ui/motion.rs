@@ -151,6 +151,9 @@ pub struct Motion {
     // out.
     pub shown_as: SidebarMode,
     pub rows: Flip<Dragged>,
+    // The "Elsewhere" group's rows by session id, from the group's top
+    // (elsewhere.rs).
+    pub elsewhere: Flip<String>,
     // Each folder's chevron, 0 pointing right (shut) to 1 pointing down.
     chevrons: HashMap<String, Spring>,
     // Folders whose tabs were hidden in the last layout: folded, or lifted
@@ -195,6 +198,7 @@ impl Motion {
             sidebar: Spring::new(0.0, OPEN, 1.0),
             shown_as: SidebarMode::Docked,
             rows: Flip::new(),
+            elsewhere: Flip::new(),
             chevrons: HashMap::new(),
             shut: HashSet::new(),
             asleep: Spring::new(0.0, FADE, 1.0),
@@ -218,6 +222,7 @@ impl Motion {
         self.last = Some(now);
         self.sidebar.step(dt);
         self.rows.step(dt);
+        self.elsewhere.step(dt);
         self.asleep.step(dt);
         for chevron in self.chevrons.values_mut() {
             chevron.step(dt);
@@ -229,6 +234,7 @@ impl Motion {
     pub fn moving(&self) -> bool {
         !self.sidebar.is_settled()
             || self.rows.moving()
+            || self.elsewhere.moving()
             || !self.asleep.is_settled()
             || self.chevrons.values().any(|c| !c.is_settled())
     }

@@ -39,6 +39,9 @@ const AT: (f32, f32) = (8., 46.);
 pub struct UsageState {
     // The last status line report of each claude tab.
     tabs: HashMap<u64, Report>,
+    // The tab's first process when it last reported, so a report from
+    // before the tab slept, woke or started again isn't taken for now.
+    reported_by: HashMap<u64, u32>,
     // From claude tabs' status lines, by the newest report.
     live: HashMap<PathBuf, Limits>,
     // What Claude Code cached in .claude.json.
@@ -55,6 +58,24 @@ impl UsageState {
     // which may have moved on from the one the tab was started with.
     pub(super) fn reported_session(&self, tab: u64) -> Option<&str> {
         self.tabs.get(&tab)?.session.as_deref()
+    }
+
+    // A tab's report, from `pid`, its first process when it came.
+    pub(super) fn keep_report(&mut self, report: Report, pid: Option<u32>) {
+        match pid {
+            Some(pid) => self.reported_by.insert(report.tab, pid),
+            None => self.reported_by.remove(&report.tab),
+        };
+        self.tabs.insert(report.tab, report);
+    }
+
+    // The same, only if it was named since `pid`, the tab's first process
+    // now, started.
+    pub(super) fn reported_since(&self, tab: u64, pid: u32) -> Option<&str> {
+        if self.reported_by.get(&tab) != Some(&pid) {
+            return None;
+        }
+        self.reported_session(tab)
     }
 }
 
@@ -93,7 +114,13 @@ impl Workspace {
         }
         let shown = matches!(self.overlay, Some(Overlay::Usage))
             || self.kennel.tab().is_some_and(|t| t.id == report.tab);
-        self.usage.tabs.insert(report.tab, report);
+        let pid = self
+            .kennel
+            .tabs
+            .iter()
+            .find(|t| t.id == report.tab)
+            .and_then(|t| t.view()?.read(cx).pid());
+        self.usage.keep_report(report, pid);
         // New percentages: the shares laid over them, the brakes and the
         // alerts look again. The sidebar's meter shows the active tab's.
         if fresh.is_some() {
@@ -929,4 +956,28 @@ fn note(text: &str, t: &Tokens) -> AnyElement {
         .text_color(t.text_muted)
         .child(text.to_string())
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Report, UsageState};
+
+    #[test]
+    fn a_report_from_before_a_tab_started_again_isnt_taken_for_now() {
+        let mut usage = UsageState::default();
+        let report = |session: &str| Report {
+            tab: 7,
+            session: Some(session.into()),
+            ..Report::default()
+        };
+        usage.keep_report(report("a"), Some(100));
+        assert_eq!(usage.reported_since(7, 100), Some("a"));
+        // It slept and woke, or started again: a new first process.
+        assert_eq!(usage.reported_since(7, 200), None);
+        assert_eq!(usage.reported_session(7), Some("a"));
+        usage.keep_report(report("b"), Some(200));
+        assert_eq!(usage.reported_since(7, 200), Some("b"));
+        usage.keep_report(report("c"), None);
+        assert_eq!(usage.reported_since(7, 200), None);
+    }
 }

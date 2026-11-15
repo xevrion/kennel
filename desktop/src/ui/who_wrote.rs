@@ -816,10 +816,28 @@ impl Workspace {
         }
         self.close_overlay(window, cx);
         let session = who.resume.session();
-        self.open(&session, window, cx);
+        let ask = question(file, line, &session.cwd);
+        // Opened after a question (elsewhere.rs), it isn't offered the
+        // question to type in.
+        let id = session.id.clone();
+        let then = move |this: &mut Workspace, window: &mut Window, cx: &mut Context<_>| {
+            this.offer_ask(&id, ask, window, cx);
+        };
+        self.open_looked(session, Some(Box::new(then)), window, cx);
+    }
+
+    // The toast that offers to type the question into the tab that has the
+    // session now.
+    fn offer_ask(
+        &mut self,
+        session: &str,
+        ask: String,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let Some(tab) = self
             .kennel
-            .with_session(&session.id)
+            .with_session(session)
             .and_then(|i| self.kennel.tabs.get(i))
             .map(|tab| (tab.id, tab.awake()))
         else {
@@ -829,11 +847,10 @@ impl Workspace {
         if !tab.1 {
             self.wake(tab.0, window, cx);
         }
-        let ask = question(file, line, &session.cwd);
         self.notice(
             Note::Done,
             "Opened its session".into(),
-            Some(Act::Ask(session.id.clone(), ask)),
+            Some(Act::Ask(session.to_string(), ask)),
             cx,
         );
     }

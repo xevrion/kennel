@@ -84,6 +84,21 @@ The first release. Everything below is new.
   comes back waiting on you or working, one you have typed into, one its brake holds or one
   with a brake kennel hasn't read a recent share for yet (a toast says which), a turn that
   had ended, and codex tabs are left alone.
+- Sessions running outside kennel, in the sidebar: a claude or codex session written to in
+  another terminal or editor in the last 10 minutes, that no tab has, shows dimmed under
+  "Elsewhere" at the foot of the sidebar, with its folder and, read from the end of its
+  transcript, "working" or "done" when the transcript marks it (nothing otherwise). A click
+  opens it in a tab on its exact session, after kennel looks through the programs running
+  now: when a claude or codex may have it open (one that names it, any in its folder, since
+  `/clear` and `/resume` change the session, a codex in any folder, or a claude in another
+  worktree of the same repository) or kennel can't tell, it asks first and names the
+  process, one outside kennel first. kennel's own tabs count the same way, and one that has
+  the session is shown instead. The picker, the library, the welcome, "Who wrote this?",
+  `why --open` and a session kennel is started with open sessions no tab has the same way,
+  and the offer of yesterday's sessions leaves out the ones another claude or codex may
+  have open, looking again when you take it.
+  The group folds with a click, and Settings › Tabs › "Show sessions running elsewhere"
+  turns it off.
 - The quick switcher (`ctrl+shift+k`) lists your awake tabs first, wherever they are in the
   sidebar (waiting on you, then working), and opens on the tab you were on before, so
   `ctrl+shift+k` then `enter` flips between two tabs.

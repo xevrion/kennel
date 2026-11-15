@@ -339,6 +339,9 @@ pub enum Confirm {
     OpenLive(Session),
     // Forking a session another terminal is probably still writing.
     ForkLive(Session),
+    // A session no tab has that another claude or codex may have open, by
+    // what the processes running now say (ui/elsewhere.rs).
+    OpenElsewhere(Session, crate::platform::Holder),
     // A git worktree's folder, and the clone where git runs to remove it.
     RemoveWorktree { top: PathBuf, main: PathBuf },
     // Every copy kept for undo, from the settings.

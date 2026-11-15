@@ -107,6 +107,20 @@ belong to Claude and Codex.
   would. The transcript the text names is not masked. That agent sends the text, and
   whatever it reads from the transcript, keys you pasted included, to its own provider
   like anything you ask it.
+  For the sidebar's "Elsewhere" group, kennel reads the end (the last 1 MB) of each
+  transcript written in the last 10 minutes that no tab has, to tell whether that session
+  is working or done; it keeps that in memory only, and `desktop.json` keeps only whether
+  the group is shown and folded.
+- **The programs running on your computer**, when you open a session no tab has (from the
+  sidebar's "Elsewhere" group, the picker, the library, the welcome, "Who wrote this?",
+  `why --open` or the session kennel is started with), and for the offer of yesterday's
+  sessions once as kennel starts and again when you take it: their names, parents,
+  command lines and folders (yours only on Linux and macOS; on Windows the command line and
+  folder only of programs named like claude, codex, node, bun or deno), to tell whether a
+  claude or codex may have that session open, and which terminal it runs in. For a claude
+  running in another folder, kennel also reads the `.git` file or folder above it and above
+  the session's folder, to tell whether they are worktrees of one repository. It is read
+  once each time, used at once and kept nowhere.
 - **The files in your project, and the edits in your transcripts**, for
   `kennel-desktop why` and "Who wrote this?": they read the file you ask about, the edits
   and file reads your sessions made in that project (and the prompts you typed in them), and

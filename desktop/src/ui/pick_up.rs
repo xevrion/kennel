@@ -90,13 +90,19 @@ impl Workspace {
             return;
         };
         let accounts = self.kennel.accounts();
+        let tabs = self.own_tabs(cx);
         cx.spawn(async move |this, cx| {
-            // A session whose folder is gone can't start again, so it
-            // isn't offered.
+            // A session whose folder is gone can't start again, and one
+            // another claude or codex may have open would end up with two
+            // writers, so neither is offered.
             let found = cx
                 .background_spawn(async move {
                     let mut found = sessions::scan_since(&accounts, since);
                     found.retain(|s| s.cwd.is_dir());
+                    if !found.is_empty() {
+                        let running = crate::platform::process::running();
+                        super::elsewhere::keep_free(&mut found, running.as_deref(), &tabs);
+                    }
                     found
                 })
                 .await;
@@ -226,12 +232,43 @@ impl Workspace {
 
     // Enter: every offered session gets a tab, asleep, after the tab you are
     // on, which stays the one shown. Nothing starts until you go to one.
+    // The offer may have waited a while for you, so the processes running
+    // now are read again first, off the UI thread, and a session another
+    // claude or codex may have opened since, or that was written to since,
+    // is left out (bring_back).
     pub(super) fn pick_up_all(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         let Some(Overlay::PickUp(offer)) = self.overlay.take() else {
             return;
         };
         let sessions = offer.sessions.clone();
         self.leave(Overlay::PickUp(offer), cx);
+        self.focus_active(window, cx);
+        let tabs = self.own_tabs(cx);
+        cx.spawn(async move |this, cx| {
+            let offered = sessions.len();
+            let free = cx
+                .background_spawn(async move {
+                    let mut free: Vec<Session> = sessions
+                        .into_iter()
+                        .map(super::elsewhere::fresh)
+                        .filter(|s| !s.is_live())
+                        .collect();
+                    let running = crate::platform::process::running();
+                    super::elsewhere::keep_free(&mut free, running.as_deref(), &tabs);
+                    free
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let left_out = offered - free.len();
+                this.bring_back(free, left_out, cx);
+            });
+        })
+        .detach();
+    }
+
+    // The offered sessions still free, as sleeping tabs, with `left_out`
+    // the ones that weren't.
+    fn bring_back(&mut self, sessions: Vec<Session>, left_out: usize, cx: &mut Context<Workspace>) {
         let active = self.kennel.tab().map(|t| t.id);
         let listed = self.kennel.closed.len();
         let mut added = Vec::new();
@@ -267,11 +304,8 @@ impl Workspace {
         }
         self.save(cx);
         self.read_branches(cx);
-        self.focus_active(window, cx);
-        let text = match added.len() {
-            1 => "1 session back, asleep".to_string(),
-            n => format!("{n} sessions back, asleep"),
-        };
+        self.if_shown(cx, |this, window, cx| this.focus_active(window, cx));
+        let text = brought_back(added.len(), left_out);
         let undo = (!added.is_empty()).then_some(Act::Unpick(added));
         self.notice(Note::Done, text, undo, cx);
         cx.notify();
@@ -445,6 +479,25 @@ fn window_start(now: SystemTime, last_run: u64) -> Option<SystemTime> {
     Some(UNIX_EPOCH + Duration::from_secs(start as u64))
 }
 
+// The toast once enter brought sessions back: how many, and how many were
+// left out because something else may have opened or written them since
+// the offer showed.
+fn brought_back(added: usize, left_out: usize) -> String {
+    let count = |n: usize| match n {
+        1 => "1 session".to_string(),
+        n => format!("{n} sessions"),
+    };
+    let left = |n: usize| {
+        let it = if n == 1 { "it" } else { "they" };
+        format!("{} left out: {it} may be open elsewhere now", count(n))
+    };
+    match (added, left_out) {
+        (added, 0) => format!("{} back, asleep", count(added)),
+        (0, n) => left(n),
+        (added, n) => format!("{} back, asleep. {}", count(added), left(n)),
+    }
+}
+
 // "yesterday you worked in 4 sessions", from how many days ago each one
 // was last written, newest first.
 fn said(ages: &[i64], oldest_weekday: &str, count: usize) -> String {
@@ -463,7 +516,21 @@ fn said(ages: &[i64], oldest_weekday: &str, count: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{BACK, left_off, said, window_start};
+    use super::{BACK, brought_back, left_off, said, window_start};
+
+    #[test]
+    fn the_toast_says_how_many_came_back_and_how_many_were_left_out() {
+        assert_eq!(brought_back(1, 0), "1 session back, asleep");
+        assert_eq!(brought_back(3, 0), "3 sessions back, asleep");
+        assert_eq!(
+            brought_back(0, 1),
+            "1 session left out: it may be open elsewhere now"
+        );
+        assert_eq!(
+            brought_back(2, 2),
+            "2 sessions back, asleep. 2 sessions left out: they may be open elsewhere now"
+        );
+    }
     use crate::platform;
     use kennel::closed::Closed;
     use kennel::provider::Provider;

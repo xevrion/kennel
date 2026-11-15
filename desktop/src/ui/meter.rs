@@ -128,7 +128,9 @@ impl Workspace {
     pub(super) fn set_meter_visible(&mut self, visible: bool, cx: &mut Context<Workspace>) {
         self.meter.show(visible);
         if visible {
-            // Shown again, the memory figures catch up at once.
+            // Shown again, the memory figures and the sessions running
+            // elsewhere catch up at once.
+            self.elsewhere.read_soon();
             self.restart_meter(cx);
         } else {
             self.sync_meter(cx);
@@ -257,9 +259,11 @@ impl Workspace {
         } else if say {
             self.notice(Note::Slept, slept_toast(&slept), Some(Act::Wake(ids)), cx);
         }
-        // Branches change as rarely as memory does, and only matter on screen.
+        // Branches change as rarely as memory does, and only matter on screen;
+        // so do the sessions running elsewhere, read less often still.
         if self.meter.visible && !by_hand {
             self.read_branches(cx);
+            self.read_elsewhere(cx);
         }
         let shown = self.shown_memory(cx);
         if shown != self.meter.shown || !slept.is_empty() {

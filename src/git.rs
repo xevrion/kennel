@@ -121,7 +121,7 @@ impl Checkout {
     }
 
     // The git folder shared by a clone and all its worktrees.
-    fn common_dir(&self) -> PathBuf {
+    pub fn common_dir(&self) -> PathBuf {
         match fs::read_to_string(self.git_dir.join("commondir")) {
             Ok(common) => normalize(&self.git_dir.join(common.trim())),
             Err(_) => self.git_dir.clone(),

@@ -40,7 +40,6 @@ use super::style::{
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, ThisFolder};
-use crate::app::Confirm;
 use crate::clock::{MONTHS, clock};
 use crate::platform::{self, LocalTime};
 
@@ -1123,22 +1122,18 @@ impl Workspace {
             self.toast(format!("{folder} isn't there any more"), false, cx);
             return;
         }
-        if !had && session.is_live() {
-            // Back in its place, so the confirm takes over its scrim.
-            self.overlay = Some(Overlay::Library(library));
-            self.confirm(Confirm::OpenLive(session), window, cx);
-            return;
-        }
         self.overlay = Some(Overlay::Library(library));
         self.close_overlay(window, cx);
-        self.open(&session, window, cx);
         // A tab that already had it may be asleep: enter wakes it too. A new
         // one starts by itself.
-        if had && let Some(tab) = self.kennel.tab().filter(|tab| !tab.awake()) {
-            let id = tab.id;
-            self.wake(id, window, cx);
-        }
-        self.locate_active();
+        let then = |this: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>| {
+            if let Some(tab) = this.kennel.tab().filter(|tab| !tab.awake()) {
+                let id = tab.id;
+                this.wake(id, window, cx);
+            }
+            this.locate_active();
+        };
+        self.open_looked(session, Some(Box::new(then)), window, cx);
     }
 
     // What enter does for a session: open it in a new tab, go to the tab it
