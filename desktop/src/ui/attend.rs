@@ -96,6 +96,8 @@ impl Workspace {
     // changed: a status report, an exit, a sleep, a close, and each minute
     // the rows' timers turn over.
     pub(super) fn sync_awake(&mut self, cx: &mut Context<Workspace>) {
+        // The same moments say which turns are in progress (turns.rs).
+        self.sync_mid_turn();
         let now = Instant::now();
         // A tab stuck at "working" (an agent killed mid-turn, a hung one)
         // stops counting once it has been quiet a while.

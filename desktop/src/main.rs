@@ -25,6 +25,7 @@ mod resume_at;
 mod statusline;
 mod terminal;
 mod tray;
+mod turns;
 mod ui;
 mod undo;
 mod usage;

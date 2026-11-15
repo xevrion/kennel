@@ -69,6 +69,9 @@ pub enum Act {
     // Undoes a restore of a folder (timeline.rs): the folder, its name as
     // the toast says it, and what the restore did.
     Unrestore(Box<(PathBuf, String, Restored)>),
+    // Wakes the tabs whose turns were cut off and continues them
+    // (turns.rs).
+    Continue(Vec<u64>),
 }
 
 impl Act {
@@ -78,6 +81,8 @@ impl Act {
             Act::Wake(_) => "Wake them",
             Act::Inbox => "Open",
             Act::Ask(..) => "Ask why",
+            Act::Continue(ids) if ids.len() == 1 => "Continue it",
+            Act::Continue(_) => "Continue them",
         }
     }
 }
@@ -254,6 +259,7 @@ impl Workspace {
                 }
             }
             Some(Act::Unpick(ids)) => self.unpick(ids, window, cx),
+            Some(Act::Continue(ids)) => self.continue_cut_off(ids, window, cx),
             Some(Act::Ask(session, text)) => self.ask_why(&session, text, cx),
             Some(Act::Unrestore(undo)) => {
                 let (folder, name, done) = *undo;

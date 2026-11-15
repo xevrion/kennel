@@ -366,12 +366,15 @@ impl Workspace {
                             .text_color(t.text_primary)
                             .child(name),
                     )
+                    // What a waiting agent asks can be long; the name
+                    // keeps its room first.
                     .child(
                         div()
-                            .flex_none()
+                            .min_w_0()
+                            .truncate()
                             .typ(Type::Small)
                             .text_color(said)
-                            .child(event.what.label()),
+                            .child(event.label()),
                     ),
             )
             .child(
@@ -536,6 +539,7 @@ fn glyph(what: What, t: &Tokens) -> AnyElement {
         What::Exited(_) => marks::status(Shape::Exited, t),
         What::Slept(_) => marks::status(Shape::Sleeping, t),
         What::Braked { .. } => icon("icons/pause.svg", ICON_SM, t.warn).into_any_element(),
+        What::CutOff => icon("icons/circle-alert.svg", ICON_SM, t.warn).into_any_element(),
     }
 }
 
@@ -553,6 +557,7 @@ mod tests {
             at: Instant::now(),
             wall: SystemTime::now(),
             read: false,
+            detail: None,
         }
     }
 

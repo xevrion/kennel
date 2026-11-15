@@ -424,6 +424,15 @@ impl Workspace {
                     }
                 }
             }
+            // asked=N:COMMAND has the tab at place N wait on you to run
+            // COMMAND; cut-off=N:DOING marks it cut off while DOING (or
+            // mid-turn), with the toast kennel shows at start (turns.rs).
+            "asked" | "cut-off" => {
+                let (place, text) = arg.split_once(':').unwrap_or((arg, ""));
+                if let Ok(place) = place.parse::<usize>() {
+                    self.demo_turn(place, text, name == "cut-off", cx);
+                }
+            }
             "sleep-idle" => self.sleep_idle_tabs(window, cx),
             // exited ends the active tab with an error, exited=N the tab at
             // place N.

@@ -421,6 +421,11 @@ impl TerminalView {
         self.last_output
     }
 
+    // Whether the program has said what it is doing at all (ui/turns.rs).
+    pub fn reported(&self) -> bool {
+        self.status.reported()
+    }
+
     // Whether lines have arrived below the view since you scrolled back.
     pub fn news_below(&self) -> bool {
         self.news_below && self.screen.scrolled() > 0

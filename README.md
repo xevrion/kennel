@@ -48,7 +48,9 @@ as it ships. Quit, reboot, or crash, and every tab comes back with the same name
 claude or codex tab resumes its exact session (`claude --resume <id>`, `codex resume <id>`),
 and other agents continue their latest session, where their CLI has a flag for it. A turn an
 agent was in the middle of when kennel stopped is cut off; its session is kept, so you can ask
-again there.
+again there. Closing the window doesn't stop a turn: the agents keep working. When a claude
+tab's transcript shows its turn was cut off, kennel says so at the next start and offers to
+continue it.
 
 It is native: Rust and [GPUI](https://www.gpui.rs), a UI framework drawn on the GPU. There is
 no browser engine inside, no account, and no network connection of its own.
@@ -110,7 +112,8 @@ app built around your sessions instead:
   agent: a tab runs `claude` or `codex` exactly as it ships, so a new CLI feature works in
   kennel the day it comes out.
 - **It installs nothing into your agents.** No hooks and no plugins; see
-  [what kennel doesn't do](#what-kennel-doesnt-do).
+  [what kennel doesn't do](#what-kennel-doesnt-do). A waiting claude tab says what it asks
+  for ("Run git push"), read from its transcript.
 - **Tabs sleep.** A tab you aren't using can stop its process, use no memory, and wake into the
   same session when you press enter. Keeping fifteen tabs costs only what the awake ones use.
 - **It is native.** No browser engine, and about 160 MB for kennel and five shell tabs (each

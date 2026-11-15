@@ -41,6 +41,7 @@ use super::tab_row::Rename;
 use super::theme;
 use super::timeline::Timeline;
 use super::toasts::Toasts;
+use super::turns::Turns;
 use super::undo_setting::{CopiesSize, ExcludeField};
 use super::usage::UsageState;
 use super::who_wrote::WhoView;
@@ -162,6 +163,8 @@ pub struct Workspace {
     pub(super) prompts: Prompts,
     // Tabs stopped on the usage limit, to continue (resume.rs).
     pub(super) resume: Resume,
+    // What waiting agents ask, and the turns cut off last run (turns.rs).
+    pub(super) turns: Turns,
     // Redraws the rows' waiting and working timers once a minute.
     pub(super) minute: Minute,
     // Every finish, question and exit, for the inbox.
@@ -288,6 +291,7 @@ impl Workspace {
             next_task: None,
             prompts: Prompts::default(),
             resume: Resume::default(),
+            turns: Turns::default(),
             minute: Minute::default(),
             attention: Attention::default(),
             awake: Awake::default(),
@@ -331,6 +335,8 @@ impl Workspace {
             workspace.toast(warning.replace(&home, "~/"), true, cx);
         }
         workspace.say_key_problems(keys::take_problems(), cx);
+        // Read before any tab starts, as the first report rewrites it.
+        let left = kennel::state::take_mid_turn(workspace.kennel.state_dir());
         match open {
             Some(open) => workspace.open_dir(open, window, cx),
             None if !workspace.kennel.tabs.is_empty() => {
@@ -343,6 +349,7 @@ impl Workspace {
         workspace.finish_restores(cx);
         workspace.focus_active(window, cx);
         workspace.offer_pick_up(cx);
+        workspace.offer_continue(left, cx);
         #[cfg(debug_assertions)]
         workspace.demo(window, cx);
         workspace

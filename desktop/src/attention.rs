@@ -34,6 +34,8 @@ pub enum What {
     // sleep. For the reserve the share is the account's, and for a loop
     // how many times the call failed (brake::Hit).
     Braked { share: u8, slept: bool, why: Why },
+    // Its turn was cut off when kennel last stopped (ui/turns.rs).
+    CutOff,
 }
 
 impl What {
@@ -55,6 +57,7 @@ impl What {
                     Why::Loop => format!("{what} after failing the same call {share} times"),
                 }
             }
+            What::CutOff => "cut off mid-turn".into(),
         }
     }
 
@@ -78,6 +81,21 @@ pub struct Event {
     // Seen: you were looking at the tab when it happened, went to it
     // since, or marked everything read.
     pub read: bool,
+    // More about it, once the transcript says: what a waiting agent asks
+    // ("wants to run git push"), or what a cut-off one was doing
+    // ("running cargo test").
+    pub detail: Option<String>,
+}
+
+impl Event {
+    // How the inbox row says it, after the tab's name.
+    pub fn label(&self) -> String {
+        match (self.what, &self.detail) {
+            (What::Waiting, Some(asks)) => asks.clone(),
+            (What::CutOff, Some(doing)) => format!("cut off while {doing}"),
+            (what, _) => what.label(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -109,8 +127,22 @@ impl Attention {
             at,
             wall,
             read,
+            detail: None,
         });
         self.events.truncate(KEEP);
+    }
+
+    // Says more about the tab's latest event of this kind, which is the
+    // only one it keeps.
+    pub fn detail(&mut self, tab: u64, what: What, detail: String) {
+        let kind = std::mem::discriminant(&what);
+        if let Some(event) = self
+            .events
+            .iter_mut()
+            .find(|e| e.tab == tab && std::mem::discriminant(&e.what) == kind)
+        {
+            event.detail = Some(detail);
+        }
     }
 
     // You went to the tab: everything it said is seen.
@@ -479,6 +511,30 @@ mod tests {
         // Nothing happened since leaving, even with a tab still waiting.
         assert_eq!(a.digest(since, &[secs(7200)]), None);
         assert_eq!(a.digest(t0, &[]).as_deref(), Some("1 exited"));
+    }
+
+    #[test]
+    fn an_event_says_what_was_asked_once_the_transcript_tells() {
+        let t0 = Instant::now();
+        let wall = SystemTime::now();
+        let mut a = Attention::default();
+        a.record(1, What::Waiting, false, t0, wall);
+        a.record(1, What::Finished, false, at(t0, 1), wall);
+        assert_eq!(a.listed()[1].label(), "waiting on you");
+        a.detail(1, What::Waiting, "wants to run git push".into());
+        let labels: Vec<String> = a.listed().iter().map(|e| e.label()).collect();
+        assert_eq!(labels, ["finished", "wants to run git push"]);
+        // The next question starts plain again until its own detail comes.
+        a.record(1, What::Waiting, false, at(t0, 2), wall);
+        assert_eq!(a.listed()[0].label(), "waiting on you");
+        // A detail for a tab with no such event goes nowhere.
+        a.detail(2, What::Waiting, "asks: which db?".into());
+        assert_eq!(a.listed().len(), 2);
+        a.record(3, What::CutOff, false, at(t0, 3), wall);
+        assert_eq!(a.listed()[0].label(), "cut off mid-turn");
+        a.detail(3, What::CutOff, "running cargo test".into());
+        assert_eq!(a.listed()[0].label(), "cut off while running cargo test");
+        assert_eq!(a.unread(), 3);
     }
 
     #[test]

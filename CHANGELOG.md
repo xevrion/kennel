@@ -34,6 +34,14 @@ The first release. Everything below is new.
   notification (`make; printf '\e]9;built\a'`). Hover the mark to see where kennel read it
   ("from its bell"). A program that reports its status itself, as claude and codex do, keeps
   only its own reports. Tried with a stand-in agent, not yet with each agent preset.
+- A claude tab waiting on you says what for, read from the end of its transcript: the row
+  says "Run git push --force", "Edit src/auth.rs" or "Asks: Postgres or SQLite?", and the
+  inbox and the notification say "claude wants to run git push --force". When the transcript
+  isn't clear it says "waiting on you".
+- Turns cut off by a crash, a quit or a reboot are found at the next start: their rows say
+  "Cut off while running cargo test", the inbox lists them, and one toast's "Continue them"
+  wakes those claude tabs and types continue into each once it is free. A tab that comes back
+  waiting on you, a turn you stopped yourself, and one that had finished are left alone.
 - The quick switcher (`ctrl+shift+k`) lists your awake tabs first, wherever they are in the
   sidebar (waiting on you, then working), and opens on the tab you were on before, so
   `ctrl+shift+k` then `enter` flips between two tabs.

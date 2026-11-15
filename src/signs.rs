@@ -105,6 +105,8 @@ pub struct Signs {
     run: Option<(Instant, Instant)>,
     // While it works, the last output that kept it working.
     alive: Option<Instant>,
+    // The program has sent a status report of its own since it started.
+    reported: bool,
 }
 
 impl Signs {
@@ -118,6 +120,7 @@ impl Signs {
             last_output: None,
             run: None,
             alive: None,
+            reported: false,
         }
     }
 
@@ -156,6 +159,7 @@ impl Signs {
         self.source = None;
         self.run = None;
         self.alive = None;
+        self.reported = true;
     }
 
     fn output(
@@ -326,6 +330,11 @@ impl Reader {
 
     pub fn deadline(&self) -> Option<Instant> {
         self.signs.deadline()
+    }
+
+    // Whether the program has said what it is doing itself at all.
+    pub fn reported(&self) -> bool {
+        self.signs.reported
     }
 
     fn tell(&mut self) -> Option<Told> {

@@ -20,6 +20,7 @@ use crate::notify::News;
 use crate::prefs::{self, Prefs};
 use crate::procs;
 use crate::terminal::{GridSize, TerminalView};
+use crate::turns::Asked;
 
 // Claude rewrites its session title as the conversation goes.
 const TITLE_EVERY: Duration = Duration::from_secs(15);
@@ -140,6 +141,12 @@ pub struct Tab {
     // Where unpinning puts a tab pinned in this run: before this tab, when
     // that one is still in the tab's folder.
     pub unpin_before: Option<u64>,
+    // What its agent waits on you for, once the transcript has said; gone
+    // when it stops waiting (ui/turns.rs).
+    pub asked: Option<Asked>,
+    // The row's line for a turn cut off when kennel last stopped, until
+    // the agent works again.
+    pub cut_off: Option<String>,
     discovery: Option<Discovery>,
     title_due: Option<Instant>,
 }
@@ -159,6 +166,8 @@ impl Tab {
             left: None,
             slept: None,
             unpin_before: None,
+            asked: None,
+            cut_off: None,
             discovery: None,
             title_due: None,
         }
@@ -222,6 +231,7 @@ impl Tab {
         self.slept = None;
         self.activity = Activity::Idle;
         self.source = None;
+        self.asked = None;
         self.discovery = None;
         self.title_due = None;
     }
@@ -1129,6 +1139,12 @@ impl Kennel {
         if tab.activity != activity {
             tab.quiet_since = Instant::now();
             tab.changed = tab.quiet_since;
+            // What it asked was answered, or never will be now.
+            tab.asked = None;
+        }
+        // At work again, by itself, by kennel's continue or by yours.
+        if activity == Activity::Working {
+            tab.cut_off = None;
         }
         tab.activity = activity;
         news
@@ -1938,6 +1954,31 @@ mod tests {
         assert_eq!(k.set_activity(a, Activity::Blocked), Some(News::Waiting));
         assert_eq!(k.set_activity(a, Activity::Idle), None);
         assert_eq!(k.set_activity(99, Activity::Blocked), None);
+    }
+
+    #[test]
+    fn what_was_asked_goes_once_answered_and_a_cut_off_line_once_at_work() {
+        let mut k = kennel(&["a"]);
+        let a = k.tabs[0].id;
+        let asked = Asked {
+            row: "Run git push".into(),
+            says: "wants to run git push".into(),
+        };
+        k.set_activity(a, Activity::Blocked);
+        k.tabs[0].asked = Some(asked.clone());
+        // The same report again changes nothing.
+        k.set_activity(a, Activity::Blocked);
+        assert_eq!(k.tabs[0].asked.as_ref(), Some(&asked));
+        k.set_activity(a, Activity::Working);
+        assert_eq!(k.tabs[0].asked, None);
+        // A cut-off line stays through idle and waiting, and goes at work.
+        k.set_activity(a, Activity::Idle);
+        k.tabs[0].cut_off = Some("Cut off mid-turn".into());
+        k.set_activity(a, Activity::Blocked);
+        k.set_activity(a, Activity::Idle);
+        assert!(k.tabs[0].cut_off.is_some());
+        k.set_activity(a, Activity::Working);
+        assert_eq!(k.tabs[0].cut_off, None);
     }
 
     // Tab `name` started waiting on you, or finished unseen, `secs` ago.

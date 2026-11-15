@@ -404,9 +404,13 @@ impl Workspace {
                 path_chars.max(4),
             ))
         });
-        // A note says more than the path, so it takes the path's place. The
-        // branch stays: it tells apart rows in one repo.
-        let note = self.row_note(tab, muted);
+        // A note says more than the path, so it takes the path's place, and
+        // what the agent waits on you for, or was cut off doing, says more
+        // than the note (turns.rs). The branch stays: it tells apart rows
+        // in one repo.
+        let note = self
+            .row_turn(tab, muted)
+            .or_else(|| self.row_note(tab, muted));
         let note_field = (!lifted).then(|| self.row_note_field(tab, cx)).flatten();
         let path = if note.is_some() { None } else { path };
         let renaming = self.renaming(&Renaming::Tab(id));

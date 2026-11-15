@@ -60,6 +60,7 @@ pub mod theme;
 mod timeline;
 mod toasts;
 pub mod tray_model;
+mod turns;
 mod undo_setting;
 mod usage;
 mod who_wrote;

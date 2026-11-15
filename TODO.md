@@ -539,6 +539,23 @@ Small things that make a new user's first day better.
       trailing spaces claude's layout adds.
 - [ ] **Notifications that say which tab** (S): A notification names the tab,
       folder and how long it has waited, not just 'waiting for input'.
+- [x] **Waiting on what** (S, landed 2026-11-15): a claude tab waiting on you
+      says what for on its row, in the inbox and in the notification ("Run git
+      push --force", "Asks: Postgres or SQLite?"), from the transcript's one
+      open tool call (`src/turn.rs`); anything unclear keeps "waiting on you".
+      Tested against hand-written transcripts only. Left: a real claude run
+      to see how often the transcript has the call by the time it asks (one
+      read, then one more 300 ms later), and codex once its rollouts are
+      checked for how an approval is logged.
+- [x] **Turns cut off by a crash, a quit or a reboot** (S, landed 2026-11-15):
+      `mid-turn.json` notes the sessions mid-turn, the next start reads each
+      transcript's end and marks the turns really cut off, and one toast
+      wakes them and types continue once each is free, never into a tab that
+      comes back waiting on you. Tested with transcripts cut after every
+      record. Left: a real crash with a real claude (whether it reports idle
+      once resumed, which sends continue, or kennel falls back to typing it
+      without enter), a startup menu that could catch the typed word, and
+      codex.
 - [x] **Usage always in view, with alerts** (landed 2026-10-20): a quiet
       meter at the foot of the sidebar for the open tab's account ("5h 42%",
       "Week 91%", thin bars, reset time on hover), porchlight at 80%, flare

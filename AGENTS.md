@@ -29,8 +29,9 @@ src/                 core library the desktop app is built on
   sessions.rs        finds Claude and Codex sessions on disk
   search.rs          full-text search inside transcripts, in memory only
   edits.rs           the edits sessions made, and which one wrote each line of a file
+  turn.rs            a transcript's last turn: what it waits on you for, or whether it was cut off
   snapshots/         undo: copies of project folders, the timeline's diffs, restores
-  state.rs           tabs.json: load, save, folders, lock
+  state.rs           tabs.json: load, save, folders, lock; mid-turn.json
   term.rs            alacritty_terminal wrapper and the OSC status reports
   signs.rs           status for agents that don't report it: bells, notifications, output
   git.rs             branches and worktrees

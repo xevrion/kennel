@@ -304,9 +304,90 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     }
 }
 
+// The sessions whose agents were in the middle of a turn, kept in a file
+// of its own beside tabs.json so that file never changes for it. The
+// desktop app writes it whenever that set changes and leaves it alone as it
+// quits, so after a crash, a power cut or a quit with agents at work the
+// next start knows which turns were cut off (src/turn.rs says whether each
+// really was). With none mid-turn there is no file.
+const MID_TURN: &str = "mid-turn.json";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MidTurn {
+    pub provider: Provider,
+    pub session: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct MidTurnDisk {
+    version: u64,
+    sessions: Vec<MidTurn>,
+}
+
+pub fn save_mid_turn(dir: &Path, sessions: &[MidTurn]) -> io::Result<()> {
+    let path = dir.join(MID_TURN);
+    if sessions.is_empty() {
+        return match fs::remove_file(&path) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        };
+    }
+    fs::create_dir_all(dir)?;
+    let disk = MidTurnDisk {
+        version: VERSION,
+        sessions: sessions.to_vec(),
+    };
+    let tmp = with_suffix(&path, ".tmp");
+    let mut file = File::create(&tmp)?;
+    file.write_all(&serde_json::to_vec(&disk)?)?;
+    // Synced, as it is there for the power cut.
+    file.sync_all()?;
+    fs::rename(&tmp, &path)
+}
+
+// What the last run left, read once as kennel starts and taken away, so
+// turns that are not continued now are not offered again on every start.
+// A missing or unreadable file is none.
+pub fn take_mid_turn(dir: &Path) -> Vec<MidTurn> {
+    let path = dir.join(MID_TURN);
+    let sessions = fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<MidTurnDisk>(&bytes).ok())
+        .map(|disk| disk.sessions)
+        .unwrap_or_default();
+    let _ = fs::remove_file(&path);
+    sessions
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_turns_in_progress_are_kept_until_the_next_start_takes_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let turn = |id: &str| MidTurn {
+            provider: Provider::Claude,
+            session: id.into(),
+        };
+        assert!(take_mid_turn(tmp.path()).is_empty());
+        save_mid_turn(tmp.path(), &[turn("a"), turn("b")]).unwrap();
+        save_mid_turn(tmp.path(), &[turn("b")]).unwrap();
+        assert_eq!(take_mid_turn(tmp.path()), [turn("b")]);
+        // Taken: the start after that has nothing.
+        assert!(take_mid_turn(tmp.path()).is_empty());
+        // None left mid-turn leaves no file at all, and tabs.json is not
+        // touched by any of it.
+        save_mid_turn(tmp.path(), &[turn("c")]).unwrap();
+        save_mid_turn(tmp.path(), &[]).unwrap();
+        save_mid_turn(tmp.path(), &[]).unwrap();
+        assert!(!tmp.path().join(MID_TURN).exists());
+        assert!(!tmp.path().join(FILE).exists());
+        // A broken file is nothing to offer, and goes.
+        fs::write(tmp.path().join(MID_TURN), "{not json").unwrap();
+        assert!(take_mid_turn(tmp.path()).is_empty());
+        assert!(!tmp.path().join(MID_TURN).exists());
+    }
 
     fn sample() -> State {
         State {

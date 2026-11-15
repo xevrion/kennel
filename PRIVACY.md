@@ -54,6 +54,10 @@ Everything kennel stores is in one folder on your machine:
   deleting `snapshots/` does the same. They never leave your machine, and on Linux and macOS
   only your user can open `snapshots/` (mode 0700), since the copies can include files git
   doesn't track, such as a `.env`.
+- `mid-turn.json`: the program and session id of each tab whose agent is working or waiting
+  on you right now, so that after a crash, a power cut or a quit the next start can offer to
+  continue the turns that were cut off. It is rewritten whenever that changes, gone when no
+  agent is mid-turn, and read and removed at the next start. Nothing else is in it.
 - A lock file and a socket (a named pipe on Windows) so a second kennel finds the first.
 
 Delete the folder and kennel starts fresh. Closing a tab never deletes a transcript: those
@@ -75,6 +79,13 @@ belong to Claude and Codex.
   quits, so the next lookup is quicker. `kennel-desktop why` reads kennel's own `tabs.json`
   for the second accounts your folders point to, and changes nothing in it. All of it
   happens locally and in memory; nothing is stored or sent anywhere.
+- **The end of a claude tab's transcript**, its last megabyte at most: when the tab starts
+  waiting on you, for the tool call it waits on (the command, the file, the address or the
+  question, with anything that looks like a secret masked), to show on its row, in the inbox
+  and in the notification (which your system's notification history may keep, like any
+  notification; turn them off in settings); and as kennel starts, for whether each turn `mid-turn.json` names
+  was really cut off. What it finds is kept in memory only, until the tab stops waiting or
+  works again.
 - **The token counts in your transcripts**, for each tab's share of your plan's 5-hour and
   weekly windows and for the brakes: the usage numbers on every Claude assistant message and
   every Codex token count (with the rate limit percentages Codex writes next to them), from

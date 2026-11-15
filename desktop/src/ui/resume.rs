@@ -63,6 +63,7 @@ impl Workspace {
     // The tab closed, slept or exited: there is nothing to continue.
     pub(super) fn resume_stopped(&mut self, id: u64, cx: &mut Context<Workspace>) {
         self.resume.checks.remove(&id);
+        self.continue_stopped(id);
         if self.resume.stalls.clear(id) {
             self.schedule_resume(cx);
         }
@@ -72,6 +73,8 @@ impl Workspace {
     // types continue into it, which would land after what you typed. Any
     // key, as up recalls an old prompt. Returns whether a stop was cleared.
     pub(super) fn resume_typed(&mut self, id: u64, cx: &mut Context<Workspace>) -> bool {
+        // A cut-off tab you type into is yours too (turns.rs).
+        self.continue_stopped(id);
         let had = self.resume.stalls.clear(id);
         if had {
             self.schedule_resume(cx);

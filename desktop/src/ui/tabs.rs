@@ -106,6 +106,7 @@ impl Workspace {
                     run.started = true;
                 }
                 self.ask_when_started(id, cx);
+                self.continue_when_started(id, cx);
             }
             TerminalEvent::HoldEnded => self.release_screen(id, cx),
             TerminalEvent::Activity(activity, source) => {
@@ -126,12 +127,17 @@ impl Workspace {
                 if let Some(news) = self.kennel.set_activity(id, *activity)
                     && !follows
                 {
-                    self.announce(id, news, cx);
+                    match news {
+                        // Said once the transcript says what it asks.
+                        News::Waiting => self.announce_waiting(id, cx),
+                        _ => self.announce(id, news, cx),
+                    }
                     self.attend_news(id, news, cx);
                 }
                 if let Some(before) = before {
                     self.prompts_heard(id, before, after, cx);
                     self.resume_heard(id, before.0, *activity, cx);
+                    self.continue_heard(id, *activity, cx);
                     self.copies_heard(id, before.0, after, cx);
                 }
                 self.watch_usage(cx);
