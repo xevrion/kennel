@@ -316,7 +316,7 @@ impl Masker {
         // In single quotes a `$` is only a letter, so `'$ecr3t'` is the
         // secret itself, while `"$(cat pw)"` names where it is.
         let opening = &word[..word.len() - word.trim_start_matches(around).len()];
-        let literal = opening.chars().find(|c| ['\'', '"'].contains(c)) == Some('\'');
+        let literal = open_quote(opening) == Some('\'');
         // A single-quoted value ends at its closing quote, so what follows
         // (`'x'"$(rm -rf ~)"`) is not hidden with it.
         let core = match literal {
@@ -347,14 +347,26 @@ impl Masker {
             // `KEY='...'` and `KEY="$(cat pw)"`: the quote stays, and says
             // what the value is.
             let quote = &value[..value.len() - value.trim_start_matches(['"', '\'']).len()];
-            let value = &value[quote.len()..];
-            let reference = value.starts_with(['$', '`']) && !quote.starts_with('\'');
+            let quoted = &value[quote.len()..];
+            // A single-quoted value ends at its closing quote, and what
+            // follows it (`'x'"$(rm -rf ~)"`) is shown.
+            let value = match open_quote(quote) == Some('\'') {
+                true => quoted.split('\'').next().unwrap_or(quoted),
+                false => quoted,
+            };
+            let after = &quoted[value.len()..];
+            let reference = value.starts_with(['$', '`']) && open_quote(quote) != Some('\'');
             (names_a_secret(key)
                 && !value.is_empty()
                 && !reference
                 && !path_key(key)
                 && !path(value, false))
-            .then(|| format!("{key}{}{quote}{MASK}", &core[key.len()..key.len() + 1]))
+            .then(|| {
+                format!(
+                    "{key}{}{quote}{MASK}{after}",
+                    &core[key.len()..key.len() + 1]
+                )
+            })
         } else {
             looks_like_secret(core, self.tokenish).then(|| MASK.to_string())
         };
@@ -374,6 +386,17 @@ impl Masker {
             None => word.to_string(),
         })
     }
+}
+
+// The quote still open at the end of `text`, the start of a word: in
+// `''"$(cat pw)"` the substitution is in double quotes, and in `"'$x` a
+// single quote inside double quotes is only a letter.
+fn open_quote(text: &str) -> Option<char> {
+    text.chars().fold(None, |open, c| match (open, c) {
+        (None, '\'' | '"') => Some(c),
+        (Some(q), c) if q == c => None,
+        (open, _) => open,
+    })
 }
 
 // `text` as it is safe to print to a terminal: a control character other
@@ -528,9 +551,8 @@ fn key_len(text: &str, loose: bool) -> Option<usize> {
     let end_line = format!("-----END {name}");
     let end = body.find(&end_line)?;
     let lines = &body[..end];
-    // Where the line that could run starts, at the line break before it.
-    let mut shown = None;
-    let mut data = false;
+    // Each line, with the line break before it.
+    let mut parts = Vec::new();
     let (mut line, mut line_break) = (0, 0);
     loop {
         let next = [lines[line..].find('\n'), lines[line..].find("\\n")]
@@ -539,16 +561,26 @@ fn key_len(text: &str, loose: bool) -> Option<usize> {
             .min()
             .map(|at| line + at);
         let text = &lines[line..next.unwrap_or(lines.len())];
-        match key_line(text, loose, block) {
-            None => return None,
-            Some(true) => data |= shown.is_none() && !text.trim().is_empty(),
-            Some(false) => {
-                shown.get_or_insert(line_break);
-            }
-        }
+        parts.push((line_break, text.trim_matches([' ', '\t', '\r'])));
         let Some(at) = next else { break };
         line_break = at;
         line = at + if lines[at..].starts_with('\n') { 1 } else { 2 };
+    }
+    let kinds = parts
+        .iter()
+        .map(|(_, text)| key_line(text, loose, block))
+        .collect::<Option<Vec<_>>>()?;
+    let kinds = key_shape(&parts, kinds);
+    // Where the line that could run starts, at the line break before it.
+    let mut shown = None;
+    let mut data = false;
+    for (&(line_break, text), kind) in parts.iter().zip(kinds) {
+        match kind {
+            true => data |= shown.is_none() && !text.is_empty(),
+            false => {
+                shown.get_or_insert(line_break);
+            }
+        }
     }
     match shown {
         Some(_) if !data => None,
@@ -561,6 +593,62 @@ fn key_len(text: &str, loose: bool) -> Option<usize> {
             Some(start + end + end_line.len() + close)
         }
     }
+}
+
+// A key's lines are as wide as its first (64 characters, or 70 in an
+// OpenSSH key), and only the last is shorter. So a line that key_line says
+// could run is still the key's when it is as wide as the first, 40 or more,
+// which no program's name is, or when it is the last line, after lines all
+// that wide, and ends the base64 at a multiple of 4 characters, as a real
+// key's does, with three of upper case, lower case, digits and `+` or `/`,
+// or both cases in 16 or more (not `halt`, `Reboot` or `Python3`), and from
+// `/` only with a `+` in 16 or more (not `/Usr/Bin/Python3` or
+// `/Usr/Bin/G++`). A real key's last line is often short, or has a `/` or
+// no digit, and is then still masked.
+fn key_shape(parts: &[(usize, &str)], mut kinds: Vec<bool>) -> Vec<bool> {
+    let base64 = |w: &str| {
+        !w.is_empty()
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
+    };
+    let data: Vec<usize> = (0..parts.len()).filter(|&i| base64(parts[i].1)).collect();
+    let Some(&first) = data.first() else {
+        return kinds;
+    };
+    let width = parts[first].1.len();
+    if width < 40 {
+        return kinds;
+    }
+    for &i in &data {
+        kinds[i] |= parts[i].1.len() == width;
+    }
+    let &last = data.last().unwrap_or(&first);
+    let text = parts[last].1;
+    let rest_empty = parts[last + 1..].iter().all(|(_, t)| t.is_empty());
+    let full = data[..data.len() - 1]
+        .iter()
+        .all(|&i| parts[i].1.len() == width);
+    let total: usize = data.iter().map(|&i| parts[i].1.len()).sum();
+    let kinds_of = [
+        text.contains(|c: char| c.is_ascii_uppercase()),
+        text.contains(|c: char| c.is_ascii_lowercase()),
+        text.contains(|c: char| c.is_ascii_digit()),
+        text.contains(['+', '/']),
+    ];
+    let random = kinds_of.iter().filter(|&&k| k).count() >= 3
+        || (text.len() >= 16 && kinds_of[0] && kinds_of[1]);
+    let long = text.len() >= 16;
+    if last != first
+        && rest_empty
+        && full
+        && text.len() < width
+        && total.is_multiple_of(4)
+        && random
+        && (!text.starts_with('/') || (long && text.contains('+')))
+    {
+        kinds[last] = true;
+    }
+    kinds
 }
 
 // One line of a pasted key: Some(true) for the key's base64 (with no spaces
@@ -1310,6 +1398,19 @@ mod tests {
             format!(
                 "-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\n{KEY_LINE}\nMIIEvQIBADANBgkqhkiG9w0B\n-----END PRIVATE KEY-----"
             ),
+            // A short last line with a `/` and no padding, from a real
+            // 2048-bit RSA key, and one with no digit.
+            format!(
+                "-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\n{KEY_LINE}\nKc4pcrJ/kvDEEVh2+/tcMWoI\n-----END PRIVATE KEY-----"
+            ),
+            format!(
+                "-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\nKcpcrJ/kvDEEVhQ+/tcMWoIx\n\n-----END PRIVATE KEY-----"
+            ),
+            // A full-width line with no digit.
+            format!(
+                "-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\n{}\n{KEY_LINE}\n-----END PRIVATE KEY-----",
+                KEY_LINE.replace(|c: char| c.is_ascii_digit(), "Q")
+            ),
             // A line that starts with a slash, and a padded last line.
             format!(
                 "-----BEGIN RSA PRIVATE KEY-----\n{KEY_LINE}\n{slash}\nAg==\n-----END RSA PRIVATE KEY-----"
@@ -1331,6 +1432,30 @@ mod tests {
             );
             assert_eq!(mask_secrets(&format!("a {key} b")), "a [secret] b");
         }
+    }
+
+    // Real keys, made for the test (`openssl genpkey`, `ssh-keygen`), one per
+    // file in KENNEL_KEY_DIR, masked whole in a heredoc and in a `printf`
+    // string.
+    #[test]
+    #[ignore]
+    fn real_keys_in_a_folder_are_masked_whole() {
+        let dir = std::env::var("KENNEL_KEY_DIR").expect("KENNEL_KEY_DIR");
+        let mut shown = Vec::new();
+        let mut count = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let key = std::fs::read_to_string(&path).unwrap();
+            let key = key.trim_end();
+            count += 1;
+            let heredoc = mask_command(&format!("cat > k <<E\n{key}\nE"));
+            let printf = mask_command(&format!("printf '{}' > k", key.replace('\n', "\\n")));
+            if heredoc != "cat > k <<E\n[secret]\nE" || printf != "printf '[secret]' > k" {
+                shown.push(path.display().to_string());
+            }
+        }
+        println!("{} of {count} keys shown", shown.len());
+        assert!(shown.is_empty(), "{shown:#?}");
     }
 
     #[test]
@@ -1385,8 +1510,30 @@ mod tests {
                 "run --password 'x'\"$(rm -rf ~)\" ok",
                 "run --password '[secret]'\"$(rm -rf ~)\" ok",
             ),
+            (
+                "PGPASSWORD='x'\"$(rm -rf ~)\" psql",
+                "PGPASSWORD='[secret]'\"$(rm -rf ~)\" psql",
+            ),
+            (
+                "run --password='x'\"$(rm -rf ~)\" ok",
+                "run --password='[secret]'\"$(rm -rf ~)\" ok",
+            ),
+            (
+                "PGPASSWORD='$x'\"$(rm -rf ~)\" psql",
+                "PGPASSWORD='[secret]'\"$(rm -rf ~)\" psql",
+            ),
         ] {
             assert_eq!(mask_command(command), masked);
+        }
+        // The quote that opens the value is the one still open: after `''`
+        // the substitution is in double quotes, and in `"'...` a single quote
+        // is only a letter.
+        for kept in [
+            "run --password ''\"$(rm -rf ~)\" ok",
+            "PGPASSWORD=''\"$(cat pw)\" psql",
+            "PGPASSWORD=\"'$(cat pw)'\" psql",
+        ] {
+            assert_eq!(mask_command(kept), kept);
         }
     }
 
