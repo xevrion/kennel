@@ -619,7 +619,7 @@ impl Workspace {
         let sessions = match (picker.end, sessions) {
             (End::More, n) => format!("{n}+ sessions"),
             // A match came from a session searched, so `of` is at least 1.
-            (End::Newest(1), _) => "1 in the newest session".into(),
+            (End::Newest(1), _) => "1 session, the only one that fit".into(),
             (End::Newest(of), n) => format!("{n} in the newest {of} sessions"),
             (End::All, 1) => "1 session".into(),
             (End::All, n) => format!("{n} sessions"),
