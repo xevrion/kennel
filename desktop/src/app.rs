@@ -1265,7 +1265,10 @@ impl Kennel {
         let looking = self
             .tabs
             .iter()
-            .filter_map(|t| Some((t.id, t.spec.cwd.clone(), t.discovery.as_ref()?.since)))
+            .filter_map(|t| {
+                let d = t.discovery.as_ref().filter(|d| d.looking())?;
+                Some((t.id, t.spec.cwd.clone(), d.since))
+            })
             .collect();
         let roots: Vec<Roots> = self
             .tabs
@@ -1401,7 +1404,9 @@ pub struct Lookups {
     // the same rollout.
     taken: Vec<String>,
     // The codex tabs still looking for theirs: each one's folder and when
-    // it started. A rollout one of them could own is no other's to claim.
+    // it started, which says which rollouts are whose
+    // (launch::discover_codex). A tab that gave up is left out, so an idle
+    // one never keeps the tabs after it from learning theirs.
     looking: Vec<(u64, PathBuf, SystemTime)>,
     jobs: Vec<Job>,
 }
@@ -1441,16 +1446,18 @@ impl Lookups {
             let mut session = None;
             let mut discovered = false;
             if let Some(since) = job.codex {
-                let others: Vec<SystemTime> = self
+                // The next tab after this one to start in its folder, in
+                // start order with ties broken by id, so no two tabs ever
+                // wait on each other.
+                let next = self
                     .looking
                     .iter()
-                    .filter(|(tab, cwd, _)| {
-                        *tab != job.tab && kennel::platform::same_path(cwd, &job.cwd)
+                    .filter(|(tab, cwd, at)| {
+                        (*at, *tab) > (since, job.tab) && kennel::platform::same_path(cwd, &job.cwd)
                     })
-                    .map(|(_, _, since)| *since)
-                    .collect();
-                if let Some(id) =
-                    launch::discover_codex(roots, &job.cwd, since, &self.taken, &others)
+                    .map(|(_, _, at)| *at)
+                    .min();
+                if let Some(id) = launch::discover_codex(roots, &job.cwd, since, &self.taken, next)
                 {
                     self.taken.push(id.clone());
                     self.looking.retain(|(tab, _, _)| *tab != job.tab);
@@ -2423,20 +2430,38 @@ mod tests {
                 next: start,
             });
         }
-        // Written after both started: it could be either one's.
-        let id = "019a0000-0000-7000-8000-000000000001";
-        rollout(
-            home.path(),
-            id,
-            work.path(),
-            since + Duration::from_secs(20),
+        // Each tab takes the rollout that began between its start and the
+        // next one's, in the same look, so neither waits on the other.
+        let (first, second) = (
+            "019a0000-0000-7000-8000-000000000001",
+            "019a0000-0000-7000-8000-000000000002",
         );
+        let at = |secs| since + Duration::from_secs(secs);
+        rollout(home.path(), second, work.path(), at(20));
+        rollout(home.path(), first, work.path(), at(3));
         let found = k.due(start).look_up();
-        assert_eq!(found.iter().filter(|f| f.discovered).count(), 0);
-        // With the second tab gone, the first one knows it is its own.
-        k.tabs[1].discovery = None;
-        let found = k.due(start + DISCOVER_EVERY).look_up();
-        assert_eq!(found[0].session.as_deref(), Some(id));
+        let ids: Vec<_> = found.iter().map(|f| f.session.as_deref()).collect();
+        assert_eq!(ids, [Some(first), Some(second)]);
+        assert!(found.iter().all(|f| f.discovered));
+
+        // A tab that gave up looking is out of the running: a tab opened
+        // after it still learns its own.
+        let third = "019a0000-0000-7000-8000-000000000003";
+        let mut k = kennel(&["idle", "new"]);
+        k.home = home.path().into();
+        for (i, tab) in k.tabs.iter_mut().enumerate() {
+            tab.spec.provider = Provider::Codex;
+            tab.spec.cwd = work.path().into();
+            tab.discovery = Some(Discovery {
+                since: at(30 + 10 * i as u64),
+                until: start + if i == 0 { Duration::ZERO } else { DISCOVER_FOR },
+                next: start,
+            });
+        }
+        rollout(home.path(), third, work.path(), at(45));
+        let found = k.due(start).look_up();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].session.as_deref(), Some(third));
     }
 
     #[test]
