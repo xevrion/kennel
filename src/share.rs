@@ -446,7 +446,7 @@ fn codex_line(line: &[u8], keep_from: i64, ledger: &mut Ledger) {
 // Hands each whole line from byte `from` on to `visit`, and says where the
 // next read starts: after the last line that ended, since a transcript that
 // is being written can end part way through one.
-fn lines_from(path: &Path, from: u64, mut visit: impl FnMut(&[u8])) -> Option<u64> {
+pub(crate) fn lines_from(path: &Path, from: u64, mut visit: impl FnMut(&[u8])) -> Option<u64> {
     let mut file = File::open(path).ok()?;
     file.seek(SeekFrom::Start(from)).ok()?;
     let mut lines = BufReader::with_capacity(256 * 1024, file);

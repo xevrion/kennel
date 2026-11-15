@@ -76,9 +76,14 @@ did. Three things stand on that, with no hooks and nothing installed into your a
 - **Brake the tab eating your limit** (the tab menu). Every claude and codex tab shows its share
   of your 5-hour and weekly use, worked out from the token counts in its own session file.
   Set a brake on a tab ("stop at 20% of my window"), or one for while you're away, and kennel
-  stops that tab at its share: esc first, then sleep. Waking it resumes the same session.
+  stops that tab at its share: esc first, then sleep. Waking it resumes the same session. It
+  looks ahead too: the meter says when the window runs out at this pace, and two settings, off
+  unless you turn them on, keep the end of the window for the tab you're in and stop an agent
+  failing the same call over and over. Those two are tested on hand-written transcripts, not
+  yet on a running agent, and the forecast only in unit tests.
 
-Undo, who wrote a line and the brake have been used by hand on Linux only so far; their
+Undo, who wrote a line and the brake's stop at a share have been used by hand on Linux only
+so far; the forecast, the reserve and the loop stop have not been used by hand yet. Their
 automated tests also run on macOS. On macOS and Windows they are in testing. Undo is tested
 by doing the damage for real in throwaway repositories, with a test that replays random
 edits, deletes and restores and checks nothing is lost, and with kennel killed in the middle of a copy and of a restore. The brake is tested against stand-in

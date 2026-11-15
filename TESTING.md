@@ -146,7 +146,11 @@ fresh.
     (right-click it in the sidebar), "Set a brake", then the lowest share. Give that tab a long
     task. When its share of the 5-hour window reaches the brake, kennel presses esc in it, then
     puts it to sleep, and the inbox says so. Press enter on it: it wakes into the same
-    conversation. If nothing happens, say what the meter showed.
+    conversation. If nothing happens, say what the meter showed. If you can, also turn on
+    "Stop a tab stuck in a loop" in Settings › Background and ask a background claude tab to
+    run a command that fails, again and again without changing anything, ten times: it should
+    stop after the eighth, and never while it fixes something between the tries or while it
+    waits on something with `sleep` between them.
 26. Who wrote this? (`ctrl+shift+j`, `cmd+y` on a Mac, or right-click a file path a claude tab
     printed): pick a file claude edited in a session. Its lines are grouped by the session that
     wrote them, with what you had asked. Pick one and press enter: that session opens in a tab

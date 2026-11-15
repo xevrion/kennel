@@ -269,6 +269,7 @@ pub enum SlideKey {
     OptionAsMeta,
     SleepIdle,
     AwayBrake,
+    Reserve,
     AwayAfter,
     UndoCap,
     LibraryView,
@@ -724,6 +725,7 @@ mod tests {
             | SlideKey::OptionAsMeta
             | SlideKey::SleepIdle
             | SlideKey::AwayBrake
+            | SlideKey::Reserve
             | SlideKey::AwayAfter
             | SlideKey::UndoCap
             | SlideKey::LibraryView
@@ -736,6 +738,7 @@ mod tests {
             SlideKey::OptionAsMeta,
             SlideKey::SleepIdle,
             SlideKey::AwayBrake,
+            SlideKey::Reserve,
             SlideKey::AwayAfter,
             SlideKey::UndoCap,
             SlideKey::LibraryView,

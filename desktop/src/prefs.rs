@@ -10,6 +10,8 @@ use kennel::state::{self, Trouble};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::brake;
+
 const FILE: &str = "desktop.json";
 
 pub const FONT_DEFAULT: f32 = 14.;
@@ -423,6 +425,14 @@ pub struct Prefs {
     // minutes.
     #[serde(deserialize_with = "lenient_minutes")]
     pub away_after: u32,
+    // The end of the 5-hour window kept for the tab you are in, in percent
+    // (brake.rs): once the account has used the rest, kennel stops the
+    // tabs working in the background. None is off.
+    #[serde(deserialize_with = "lenient_reserve")]
+    pub reserve: Option<u8>,
+    // Whether kennel stops a tab whose agent fails the same call turn
+    // after turn (kennel::calls).
+    pub loop_stop: bool,
     // Whether kennel copies an agent tab's folder before the agent works,
     // so the tab's timeline can undo what it did (ui/timeline.rs).
     pub undo: bool,
@@ -448,6 +458,18 @@ fn lenient_minutes<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<
         .as_u64()
         .filter(|m| (1..=1440).contains(m))
         .map_or(Prefs::default().away_after, |m| m as u32))
+}
+
+// A reserve from 1 to brake::RESERVE_MOST, or off: a hand-edited 90 would
+// stop every background tab a tenth of the way into a window.
+fn lenient_reserve<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u8>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value
+        .and_then(|v| v.as_u64())
+        .filter(|p| (1..=u64::from(brake::RESERVE_MOST)).contains(p))
+        .map(|p| p as u8))
 }
 
 // What the settings offer for how long counts as away, in minutes.
@@ -487,6 +509,8 @@ impl Default for Prefs {
             picked_up_on: None,
             away_brake: None,
             away_after: 30,
+            reserve: None,
+            loop_stop: false,
             undo: true,
             undo_cap: UndoCap::Gb2,
             undo_exclude: undo_exclude(),
@@ -846,6 +870,25 @@ mod tests {
             fs::write(tmp.path().join(FILE), text).unwrap();
             let loaded = load(tmp.path()).0;
             assert_eq!((loaded.away_after, loaded.font_size), (30, 16.), "{odd}");
+        }
+        // A file from before the reserve and the loop stop keeps neither.
+        fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
+        assert_eq!(load(tmp.path()).0.reserve, None);
+        assert!(!load(tmp.path()).0.loop_stop);
+        let kept = Prefs {
+            reserve: Some(20),
+            loop_stop: true,
+            ..Prefs::default()
+        };
+        save(tmp.path(), &kept).unwrap();
+        assert_eq!(load(tmp.path()).0, kept);
+        // A reserve no kennel writes is off, since a big one would stop
+        // every background tab early; it costs nothing else.
+        for odd in ["0", "51", "100", "400", "-5", "\"20\"", "null"] {
+            let text = format!(r#"{{"reserve": {odd}, "loop_stop": true}}"#);
+            fs::write(tmp.path().join(FILE), text).unwrap();
+            let loaded = load(tmp.path()).0;
+            assert_eq!((loaded.reserve, loaded.loop_stop), (None, true), "{odd}");
         }
         // Undo is on for a file from before it, with the default cap and
         // the default folders left out.

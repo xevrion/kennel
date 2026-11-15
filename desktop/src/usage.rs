@@ -488,8 +488,14 @@ pub fn resets(at: i64, now: i64) -> String {
     if left <= 0 {
         return "Has reset".into();
     }
+    format!("Resets in {}", how_long(left))
+}
+
+// "2 h 10 min", "3 days 4 h", "under a minute".
+pub fn how_long(secs: i64) -> String {
+    let left = secs.max(0);
     let (days, hours, minutes) = (left / 86_400, left % 86_400 / 3600, left % 3600 / 60);
-    let when = match (days, hours, minutes) {
+    match (days, hours, minutes) {
         (0, 0, 0) => "under a minute".to_string(),
         (0, 0, m) => format!("{m} min"),
         (0, h, 0) => format!("{h} h"),
@@ -498,8 +504,7 @@ pub fn resets(at: i64, now: i64) -> String {
         (1, h, _) => format!("1 day {h} h"),
         (d, 0, _) => format!("{d} days"),
         (d, h, _) => format!("{d} days {h} h"),
-    };
-    format!("Resets in {when}")
+    }
 }
 
 // "just now", "12 min ago", "3 h ago", "2 days ago".

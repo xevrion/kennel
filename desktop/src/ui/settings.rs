@@ -71,7 +71,7 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 13] = [
+pub(super) const SWITCHES: [&str; 14] = [
     "sidebar",
     "asleep",
     "confirm",
@@ -85,6 +85,7 @@ pub(super) const SWITCHES: [&str; 13] = [
     "keep-screens",
     "pick-up",
     "undo",
+    "loop-stop",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -148,6 +149,8 @@ enum Setting {
     AutoContinue,
     AwayBrake,
     AwayAfter,
+    Reserve,
+    LoopStop,
     Agents,
     GettingStarted,
     Tips,
@@ -360,6 +363,20 @@ const ENTRIES: &[Entry] = &[
         label: "You're away after",
         description: "No key or click in kennel for this long, or a locked screen where kennel can tell",
         keywords: "away idle brake overnight lock screen",
+    },
+    Entry {
+        setting: Setting::Reserve,
+        section: Section::Background,
+        label: "Keep the end of the 5-hour window for you",
+        description: "Once the account has used the rest, kennel stops the tabs working in the background, never the one you're in. esc first, then sleep if it goes on. Its session is kept",
+        keywords: "brake reserve limit usage plan window keep save background stop tokens",
+    },
+    Entry {
+        setting: Setting::LoopStop,
+        section: Section::Background,
+        label: "Stop a tab stuck in a loop",
+        description: "When its agent runs the same call and it fails 8 turns in a row with nothing else between, kennel presses esc, then puts it to sleep if it goes on. Never the tab you're in. Its session is kept",
+        keywords: "brake loop stuck retry runaway failing repeat stop tokens",
     },
     Entry {
         setting: Setting::Undo,
@@ -934,6 +951,14 @@ impl Workspace {
             "undo" => {
                 self.prefs.undo = !self.prefs.undo;
                 self.sync_keeping(cx);
+            }
+            "loop-stop" => {
+                self.prefs.loop_stop = !self.prefs.loop_stop;
+                if !self.prefs.loop_stop {
+                    self.brake_release(brake::Why::Loop);
+                }
+                self.read_shares(cx);
+                self.check_brakes(cx);
             }
             _ => return,
         }
@@ -1597,6 +1622,44 @@ impl Workspace {
                     t,
                 )
                 .into_any_element()
+            }
+            Setting::Reserve => {
+                let now = self.prefs.reserve;
+                let chosen = std::iter::once(None)
+                    .chain(brake::RESERVE_CHOICES.map(Some))
+                    .position(|keep| keep == now);
+                let slide = self.slide(SlideKey::Reserve, chosen, window, cx);
+                segmented(
+                    std::iter::once(None)
+                        .chain(brake::RESERVE_CHOICES.map(Some))
+                        .enumerate()
+                        .map(|(i, keep)| {
+                            let label = match keep {
+                                Some(keep) => format!("{keep}%"),
+                                None => "Off".into(),
+                            };
+                            segment(("reserve", i), label, None, keep == self.prefs.reserve, t)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    // Off or changed, what the old one stopped
+                                    // is let go; a new one trips afresh.
+                                    if this.prefs.reserve != keep {
+                                        this.brake_release(brake::Why::Reserve);
+                                    }
+                                    this.prefs.reserve = keep;
+                                    this.save_prefs();
+                                    this.check_brakes(cx);
+                                    this.watch_usage(cx);
+                                    cx.notify();
+                                }))
+                        }),
+                    &slide,
+                    t,
+                )
+                .into_any_element()
+            }
+            Setting::LoopStop => {
+                let on = self.prefs.loop_stop;
+                knob(self, "loop-stop", on)
             }
             Setting::AwayAfter => {
                 let now = self.prefs.away_after;
@@ -2443,9 +2506,33 @@ mod tests {
                 Setting::SleepIdle,
                 Setting::KeepScreens,
                 Setting::KeepAwake,
-                Setting::AwayBrake
+                Setting::AwayBrake,
+                Setting::Reserve,
+                Setting::LoopStop
             ]
         );
+    }
+
+    #[test]
+    fn the_loop_stop_says_the_count_it_goes_by() {
+        let entry = ENTRIES
+            .iter()
+            .find(|e| e.setting == Setting::LoopStop)
+            .unwrap();
+        let count = format!("fails {} turns in a row", crate::brake::LOOP_CALLS);
+        assert!(entry.description.contains(&count), "{}", entry.description);
+        // Each new brake is found by what people call it, and by "brake".
+        let finds = |word: &str, setting: Setting| {
+            ENTRIES
+                .iter()
+                .any(|e| e.setting == setting && e.matches(word))
+        };
+        for word in ["loop", "stuck", "brake"] {
+            assert!(finds(word, Setting::LoopStop), "{word}");
+        }
+        for word in ["reserve", "keep", "brake"] {
+            assert!(finds(word, Setting::Reserve), "{word}");
+        }
     }
 
     #[test]

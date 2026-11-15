@@ -242,6 +242,7 @@ impl Workspace {
                     quiet: now.saturating_duration_since(tab.quiet_since.max(view.last_output())),
                     busy: reading.busy,
                     resumable: tab.resumable(),
+                    armed: self.resume.stalls.get(tab.id).is_some_and(|s| s.armed),
                 };
                 idle.may_sleep(limit).then_some((tab.id, idle.quiet))
             })

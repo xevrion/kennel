@@ -31,8 +31,9 @@ Everything kennel stores is in one folder on your machine:
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back.
 - `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
   when kennel last ran, the day it last offered to pick up your sessions, the name of the
-  agent you last opened a tab with (for the new tab dialog's row), and the brake for while
-  you're away.
+  agent you last opened a tab with (for the new tab dialog's row), the brake for while
+  you're away, the share of the 5-hour window you keep for yourself, and whether the loop
+  stop is on.
 - `agents.json`: agent CLIs you added yourself.
 - `statusline/`, on Windows: the `--settings` file claude tabs start with, which names kennel's
   status line bridge and keeps your status line's padding, refresh interval and whether it
@@ -78,7 +79,14 @@ belong to Claude and Codex.
   weekly windows and for the brakes: the usage numbers on every Claude assistant message and
   every Codex token count (with the rate limit percentages Codex writes next to them), from
   the transcripts written in those windows. Only the counts and their times are kept, in
-  memory, until kennel quits.
+  memory, until kennel quits. For the forecast, kennel keeps the 5-hour percentages the
+  account reported in the last 15 minutes, with their times, in memory.
+- **The tool calls in a tab's session**, only with "Stop a tab stuck in a loop" on: the end of
+  the session file each claude or codex tab runs now (its last 512 KB, then what it gains),
+  for which tool was called with what input, whether it failed and what its result said, and
+  when you or the session typed something. Only a hash of each call with its result, a count,
+  and the ids of the calls still waiting for their result and of the message each was sent in
+  are kept, in memory, while the tab runs; never what the call ran or said.
 - **Whether you're at the computer**, for the brake while you're away: when you last pressed
   a key or clicked in kennel (kept in memory), and on Linux whether the screen is locked, as
   systemd-logind tells it.

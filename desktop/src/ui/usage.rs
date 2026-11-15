@@ -8,7 +8,7 @@ use kennel::launch::Launch;
 use kennel::paths::{expand_home, tilde};
 use kennel::provider::Provider;
 
-use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY};
+use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY, forecast_note};
 use super::controls::{
     TOOLTIP_DELAY, Tone, action_tooltip, icon, keycap, popover_surface, progress,
 };
@@ -303,7 +303,7 @@ impl Workspace {
         {
             let label = named.then(|| tilde(dir, &home));
             let body = match limits {
-                Some(limits) => limits_rows(limits, now, t),
+                Some(limits) => limits_rows(limits, self.forecast(dir, now), now, t),
                 None if self.prefs.claude_usage => vec![note(
                     "Nothing yet. It shows once a Claude tab gets an answer",
                     t,
@@ -322,7 +322,7 @@ impl Workspace {
                 "Codex",
                 label,
                 limits.plan.clone(),
-                limits_rows(limits, now, t),
+                limits_rows(limits, self.forecast(dir, now), now, t),
                 t,
             ));
         }
@@ -388,7 +388,9 @@ impl Workspace {
                     .into_iter()
                     .flatten()
                     .any(|s| s >= 0.5);
-                (took || tab.spec.brake.is_some()).then_some((tab, shares))
+                // A tab the reserve or the loop stop stopped says so too.
+                let braked = self.watch.brakes.get(tab.id).is_some();
+                (took || braked || tab.spec.brake.is_some()).then_some((tab, shares))
             })
             .collect();
         if tabs.is_empty() {
@@ -630,6 +632,9 @@ impl Workspace {
             _ => "Claude",
         };
         let mut tip = vec![format!("{who} usage")];
+        // At this pace the 5-hour window runs out before it resets: its
+        // figure turns porchlight, and the tooltip says when.
+        let forecast = self.forecast(&self.meter_account().1, now);
         let cells: Vec<AnyElement> = shown
             .iter()
             .map(|limit| {
@@ -643,7 +648,11 @@ impl Workspace {
                     long_name(&limit.name),
                     used.round()
                 ));
-                meter_cell(short_name(&limit.name), used, t)
+                let early = forecast.filter(|_| limit.name == FIVE);
+                if let Some((out, resets_at)) = early {
+                    tip.push(forecast_note(out, resets_at, now));
+                }
+                meter_cell(short_name(&limit.name), used, early.is_some(), t)
             })
             .collect();
         let age = now - limits.as_of;
@@ -715,11 +724,12 @@ fn long_name(name: &str) -> String {
     }
 }
 
-fn meter_cell(name: String, used: f64, t: &Tokens) -> AnyElement {
+fn meter_cell(name: String, used: f64, early: bool, t: &Tokens) -> AnyElement {
     let tone = tone(used);
     let figure = match tone {
         Tone::Danger => t.danger_text,
         Tone::Warn => t.warn_text,
+        _ if early => t.warn_text,
         _ => t.text_secondary,
     };
     div()
@@ -793,8 +803,19 @@ fn section(
         .into_any_element()
 }
 
-fn limits_rows(limits: &Limits, now: i64, t: &Tokens) -> Vec<AnyElement> {
-    let mut rows: Vec<AnyElement> = limits.limits.iter().map(|l| bar(l, now, t)).collect();
+// `forecast` is when the 5-hour window runs out at this pace, and when it
+// resets (brake.rs), said under its bar.
+fn limits_rows(
+    limits: &Limits,
+    forecast: Option<(i64, i64)>,
+    now: i64,
+    t: &Tokens,
+) -> Vec<AnyElement> {
+    let mut rows: Vec<AnyElement> = limits
+        .limits
+        .iter()
+        .map(|l| bar(l, forecast.filter(|_| l.name == FIVE), now, t))
+        .collect();
     // Cached numbers say how old they are once that is a minute or more;
     // "as of just now" would only be noise.
     let age = now - limits.as_of;
@@ -805,7 +826,7 @@ fn limits_rows(limits: &Limits, now: i64, t: &Tokens) -> Vec<AnyElement> {
 }
 
 // "5 h                20%" over a thin bar, and when it starts over under it.
-fn bar(limit: &Limit, now: i64, t: &Tokens) -> AnyElement {
+fn bar(limit: &Limit, early: Option<(i64, i64)>, now: i64, t: &Tokens) -> AnyElement {
     let reset = limit.window.resets_at.filter(|at| *at <= now).is_some();
     // A window that has started over since says so, not its old figure.
     let used = if reset {
@@ -855,6 +876,13 @@ fn bar(limit: &Limit, now: i64, t: &Tokens) -> AnyElement {
                 .typ(Type::Mono)
                 .text_color(t.text_muted)
                 .child(when)
+        }))
+        .children(early.map(|(out, resets_at)| {
+            div()
+                .mt(px(S2))
+                .typ(Type::Small)
+                .text_color(t.warn_text)
+                .child(forecast_note(out, resets_at, now))
         }))
         .into_any_element()
 }

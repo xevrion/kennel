@@ -1,9 +1,11 @@
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use gpui_kit::*;
+use kennel::calls::Calls;
 use kennel::launch::{self, Roots};
 use kennel::provider::Provider;
 use kennel::sessions;
@@ -17,7 +19,8 @@ use super::workspace::{Overlay, Workspace};
 use crate::app::Tab;
 use crate::attention::What;
 use crate::awake;
-use crate::brake::{self, Brakes, Stop, Trip, Why};
+use crate::brake::{self, Brakes, Hit, Pace, Stop, Trip, Why};
+use crate::clock;
 use crate::notify::{self, News};
 use crate::platform::power;
 use crate::usage::{self, Limits};
@@ -103,6 +106,9 @@ impl Span {
 #[derive(Default)]
 struct Reader {
     books: Arc<Mutex<HashMap<PathBuf, Book>>>,
+    // The tool calls of each tab's session now, for the loop stop: only
+    // the 5-hour reader asks for them.
+    calls: Arc<Mutex<HashMap<PathBuf, Calls>>>,
     reading: bool,
     read_at: Option<Instant>,
 }
@@ -112,6 +118,10 @@ pub struct Watch {
     week: Reader,
     pub shares: HashMap<u64, Shares>,
     ticker: Option<Task<()>>,
+    // How long the ticker waits between looks, and which ticker is the
+    // live one: a sooner one takes the place of a slower one (watch_usage).
+    every: Option<Duration>,
+    ticks: u64,
     pub brakes: Brakes,
     // The last key or click anywhere in kennel.
     input_at: Instant,
@@ -127,6 +137,15 @@ pub struct Watch {
     // Every session each tab ran while kennel was up, newest last: /clear
     // moves a tab to a new one, and what it spent before still counts.
     ran: HashMap<u64, Vec<String>>,
+    // Each tab whose session is failing the same call: which run, and in
+    // how many turns so far (kennel::calls).
+    loops: HashMap<u64, Looping>,
+    // Each account whose 5-hour window runs out before it resets at the
+    // pace of the last quarter hour: when, and when it resets. Worked out
+    // with each read while one of its tabs works, and gone once none does.
+    pace: HashMap<PathBuf, (i64, i64)>,
+    // The reports that pace is worked out from, by account.
+    seen: HashMap<PathBuf, Pace>,
 }
 
 impl Default for Watch {
@@ -136,6 +155,8 @@ impl Default for Watch {
             week: Reader::default(),
             shares: HashMap::new(),
             ticker: None,
+            every: None,
+            ticks: 0,
             brakes: Brakes::default(),
             input_at: Instant::now(),
             locked: None,
@@ -143,6 +164,9 @@ impl Default for Watch {
             alerted: HashSet::new(),
             stopping: HashMap::new(),
             ran: HashMap::new(),
+            loops: HashMap::new(),
+            pace: HashMap::new(),
+            seen: HashMap::new(),
         }
     }
 }
@@ -170,6 +194,10 @@ struct Ask {
     provider: Provider,
     start: i64,
     tabs: Vec<(u64, Vec<String>)>,
+    // The tabs whose session now is looked at for loops: the running ones,
+    // while the loop stop is on. A sleeping tab can't loop, and reading the
+    // end of its transcript would be wasted.
+    loops: HashSet<u64>,
 }
 
 // How many of a tab's sessions are kept: more than a window holds.
@@ -187,13 +215,54 @@ fn remember(ran: &mut Vec<String>, session: &str) {
     }
 }
 
+// The tab's session now, `live` the tabs whose agent runs. A session
+// counts toward the tab running it: one that ran it before and moved on (a
+// /clear, then another tab resuming the old one) or is asleep no longer
+// counts it, and an asleep tab never takes it from a running one. Two tabs
+// running it at once both keep it.
+fn claim(ran: &mut HashMap<u64, Vec<String>>, id: u64, session: &str, live: &HashSet<u64>) {
+    let runs_it = |other: &u64, sessions: &Vec<String>| {
+        live.contains(other) && sessions.last().is_some_and(|l| l == session)
+    };
+    let running = live.contains(&id);
+    if !running {
+        let taken = ran
+            .iter()
+            .any(|(other, s)| *other != id && runs_it(other, s));
+        if taken {
+            if let Some(sessions) = ran.get_mut(&id) {
+                sessions.retain(|s| s != session);
+            }
+            return;
+        }
+    } else {
+        for (other, sessions) in ran.iter_mut() {
+            if *other != id && !runs_it(other, sessions) {
+                sessions.retain(|s| s != session);
+            }
+        }
+    }
+    remember(ran.entry(id).or_default(), session);
+}
+
+// Whether a look wanted this often should take the place of the ticker
+// waiting `running` between looks.
+fn sooner(running: Option<Duration>, want: Duration) -> bool {
+    running.is_none_or(|every| want < every)
+}
+
+// A run of the same failing call in a tab's session: which run, and in how
+// many turns so far.
+type Looping = (u64, u32);
+
 // What it found: the weight of every session of the account in the
-// window, each tab's, and for Codex the newest rate limits.
+// window, each tab's with the loop its session is in, if asked and any,
+// and for Codex the newest rate limits.
 struct Found {
     root: PathBuf,
     provider: Provider,
     total: f64,
-    tabs: Vec<(u64, f64)>,
+    tabs: Vec<(u64, f64, Option<Looping>)>,
     rate_limits: Option<(i64, Value)>,
 }
 
@@ -237,14 +306,56 @@ impl Workspace {
         brake::limit(tab.spec.brake, self.prefs.away_brake, self.away())
     }
 
-    // Whether kennel keeps from typing into the tab for you.
+    // Whether kennel keeps from typing into the tab for you. The reserve
+    // and the loop stop leave the tab you are in be, here as when they
+    // stop tabs (check_brakes).
     pub(super) fn brake_holds(&self, id: u64) -> bool {
         let Some(tab) = self.kennel.by_id(id) else {
             return false;
         };
-        let share = self.watch.shares.get(&id).filter(|s| s.fresh);
-        let five = share.and_then(|s| s.five);
-        self.watch.brakes.holds(id, five, self.brake_of(tab))
+        let now = usage::now();
+        let mine = self.yours() == Some(id);
+        self.watch
+            .brakes
+            .holds(id, self.brake_hit(tab, mine, now), now, mine)
+    }
+
+    // The first brake the tab is at or over (brake::first_hit). A share
+    // from a window that has started over says nothing, as on its row.
+    fn brake_hit(&self, tab: &Tab, yours: bool, now: i64) -> Option<Hit> {
+        let (provider, root) = self.account_of(tab)?;
+        let share = self.shown_shares(tab.id, now).filter(|s| s.fresh);
+        let own = brake::over_share(share.and_then(|s| s.five), self.brake_of(tab));
+        let used = fresh_used(self.account_limits(provider, &root), now);
+        let looped = self.watch.loops.get(&tab.id).copied();
+        let looped = looped.filter(|_| self.prefs.loop_stop);
+        let reserve = brake::over_reserve(used, self.prefs.reserve);
+        brake::first_hit(own, reserve, brake::over_loop(looped), yours)
+    }
+
+    // The tab you are in (brake::yours). A look at another app for a
+    // minute keeps it yours.
+    fn yours(&self) -> Option<u64> {
+        let open = self.kennel.tab().map(|t| t.id);
+        brake::yours(open, self.has_window(), self.away())
+    }
+
+    // Whether the tab's account is near enough to the reserve to read for
+    // it as often as for a brake. A percentage too old to brake on
+    // (brake_hit) is too old to read fast for.
+    fn near_reserve(&self, tab: &Tab) -> bool {
+        let Some((provider, root)) = self.account_of(tab) else {
+            return false;
+        };
+        let now = usage::now();
+        let limits = self.account_limits(provider, &root);
+        brake::near_reserve(fresh_used(limits, now), self.prefs.reserve)
+    }
+
+    // A setting's brake was turned off or changed: what it stopped is let
+    // go, and kennel may type into those tabs again.
+    pub(super) fn brake_release(&mut self, why: Why) {
+        self.watch.brakes.release(why);
     }
 
     // An esc from the brake is on its way through: the turn it ends is the
@@ -264,6 +375,7 @@ impl Workspace {
         self.watch.shares.remove(&id);
         self.watch.stopping.remove(&id);
         self.watch.ran.remove(&id);
+        self.watch.loops.remove(&id);
     }
 
     // The tab menu's brake, or none.
@@ -289,17 +401,39 @@ impl Workspace {
     // Reads shares while an agent works, and stops once none does. Called
     // whenever a tab's activity may have changed and when a status line
     // reports.
+    // A braked tab that starts working while only other tabs do is read
+    // within a second, not when the slower look comes round.
     pub(super) fn watch_usage(&mut self, cx: &mut Context<Workspace>) {
-        if self.watch.ticker.is_some() || !self.any_working(cx) {
+        let Some(want) = self.watch_again(cx) else {
+            return;
+        };
+        if self.watch.ticker.is_some() && !sooner(self.watch.every, want) {
             return;
         }
+        self.watch.ticks += 1;
+        let live = self.watch.ticks;
+        self.watch.every = Some(want);
+        // The one it takes the place of is dropped, and so stops.
         self.watch.ticker = Some(cx.spawn(async move |this, cx| {
             loop {
                 let next = this.update(cx, |this, cx| {
+                    if this.watch.ticks != live {
+                        return None;
+                    }
                     this.read_shares(cx);
+                    // What the read set off may have put a sooner one in.
+                    if this.watch.ticks != live {
+                        return None;
+                    }
                     let next = this.watch_again(cx);
+                    this.watch.every = next;
                     if next.is_none() {
                         this.watch.ticker = None;
+                        // With nothing at work there is no pace to tell.
+                        if !this.watch.pace.is_empty() {
+                            this.watch.pace.clear();
+                            cx.notify();
+                        }
                     }
                     next
                 });
@@ -333,11 +467,12 @@ impl Workspace {
         if !self.any_working(cx) {
             return None;
         }
-        let braked = self
-            .kennel
-            .tabs
-            .iter()
-            .any(|tab| self.spending(tab, cx) && self.brake_of(tab).is_some());
+        // The reserve can stop any tab, so near it, it reads as often as a
+        // brake. The loop stop has turns to count, and goes with the slower
+        // look.
+        let braked = self.kennel.tabs.iter().any(|tab| {
+            self.spending(tab, cx) && (self.brake_of(tab).is_some() || self.near_reserve(tab))
+        });
         Some(if braked { BRAKED_EVERY } else { WATCH_EVERY })
     }
 
@@ -368,12 +503,16 @@ impl Workspace {
         reader.read_at = Some(Instant::now());
         reader.reading = true;
         let books = reader.books.clone();
-        if span == Span::Five && self.prefs.away_brake.is_some() {
+        let calls = reader.calls.clone();
+        // Whether you're away matters to the reserve too: away, the open
+        // tab is no longer yours.
+        let away_matters = self.prefs.away_brake.is_some() || self.prefs.reserve.is_some();
+        if span == Span::Five && away_matters {
             self.ask_lock(cx);
         }
         cx.spawn(async move |this, cx| {
             let found = cx
-                .background_spawn(async move { read(&books, asks, usage::now()) })
+                .background_spawn(async move { read(&books, &calls, asks, usage::now()) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.watch.reader_mut(span).reading = false;
@@ -418,14 +557,22 @@ impl Workspace {
                 Some((tab.id, session.to_string()))
             })
             .collect();
+        let live: HashSet<u64> = self
+            .kennel
+            .tabs
+            .iter()
+            .filter(|t| t.running())
+            .map(|t| t.id)
+            .collect();
         for (id, session) in now {
-            remember(self.watch.ran.entry(id).or_default(), &session);
+            claim(&mut self.watch.ran, id, &session, &live);
         }
     }
 
     // One ask per account that has a claude or codex tab.
     fn asks(&self, span: Span) -> Vec<Ask> {
         let now = usage::now();
+        let looks = span == Span::Five && self.prefs.loop_stop;
         let mut asks: Vec<Ask> = Vec::new();
         for tab in &self.kennel.tabs {
             let Some((provider, root)) = self.account_of(tab) else {
@@ -442,12 +589,16 @@ impl Workspace {
                         provider,
                         start,
                         tabs: Vec::new(),
+                        loops: HashSet::new(),
                     });
                     asks.len() - 1
                 }
             };
             if !sessions.is_empty() {
                 asks[at].tabs.push((tab.id, sessions));
+                if looks && tab.running() {
+                    asks[at].loops.insert(tab.id);
+                }
             }
         }
         // Only accounts where something can have changed: a tab of theirs
@@ -483,17 +634,60 @@ impl Workspace {
             }
         }
         let mut shares = Vec::new();
+        let mut paces = Vec::new();
         for f in &found {
             let limits = self.account_limits(f.provider, &f.root);
             let (_, used, until) = window(limits, span.name(), span.length(), now);
             let fresh = limits.is_some_and(|l| now - l.as_of <= FRESH);
-            for &(id, spent) in &f.tabs {
+            for &(id, spent, _) in &f.tabs {
                 let share = used.and_then(|used| share::share(spent, f.total, used));
                 shares.push((id, share, fresh, until));
             }
+            if span == Span::Five {
+                let working = self.kennel.tabs.iter().any(|tab| {
+                    self.spending(tab, cx)
+                        && self
+                            .account_of(tab)
+                            .is_some_and(|a| a == (f.provider, f.root.clone()))
+                });
+                let as_of = limits.map(|l| l.as_of);
+                let pace = match (used, until, as_of) {
+                    (Some(used), Some(until), Some(as_of)) if fresh && working => {
+                        let seen = self.watch.seen.entry(f.root.clone()).or_default();
+                        seen.saw(as_of, used, until);
+                        seen.runs_out().map(|out| (out, until))
+                    }
+                    _ => None,
+                };
+                paces.push((f.root.clone(), pace));
+            }
+        }
+        let mut changed = false;
+        // An account not read this time has no tab running, so no pace.
+        if span == Span::Five {
+            let before = self.watch.pace.len();
+            self.watch
+                .pace
+                .retain(|root, _| found.iter().any(|f| &f.root == root));
+            changed |= self.watch.pace.len() != before;
+        }
+        for (root, pace) in paces {
+            let before = match pace {
+                Some(pace) => self.watch.pace.insert(root, pace),
+                None => self.watch.pace.remove(&root),
+            };
+            changed |= before != pace;
+        }
+        // A tab not read this time is in no loop kennel knows of: an old
+        // run never stops a tab woken since.
+        if span == Span::Five {
+            self.watch.loops = found
+                .iter()
+                .flat_map(|f| f.tabs.iter())
+                .filter_map(|&(id, _, looped)| Some((id, looped?)))
+                .collect();
         }
         // Tabs of accounts not read this time keep what they had.
-        let mut changed = false;
         for (id, share, fresh, until) in shares {
             let shares = self.watch.shares.entry(id).or_default();
             let before = *shares;
@@ -519,35 +713,34 @@ impl Workspace {
         }
     }
 
-    // Stops each working tab that has reached its brake.
+    // Stops each working tab that has reached a brake.
     pub(super) fn check_brakes(&mut self, cx: &mut Context<Workspace>) {
         let now = usage::now();
         self.watch.brakes.reset(now);
+        let yours = self.yours();
         let mut trips = Vec::new();
         for tab in &self.kennel.tabs {
             // Given esc already: after_esc decides.
             if self.watch.stopping.contains_key(&tab.id) {
                 continue;
             }
-            let Some(limit) = self.brake_of(tab) else {
-                continue;
-            };
-            let share = self.watch.shares.get(&tab.id).filter(|s| s.fresh);
             let Some((provider, root)) = self.account_of(tab) else {
                 continue;
             };
+            // The reserve is kept for the tab you are in: one it stopped
+            // that you went to is not put to sleep under your eyes.
+            let mine = yours == Some(tab.id);
+            if brake::left_alone(mine, self.watch.brakes.get(tab.id)) {
+                continue;
+            }
+            let hit = self.brake_hit(tab, mine, now);
             let limits = self.account_limits(provider, &root);
             let resets_at = window(limits, FIVE, FIVE_HOURS, now)
                 .2
                 .filter(|at| *at > now)
                 .unwrap_or(now + FIVE_HOURS);
             let working = tab.running() && tab.activity == Activity::Working;
-            let five = share.and_then(|s| s.five);
-            if let Some(stop) =
-                self.watch
-                    .brakes
-                    .check(tab.id, five, Some(limit), working, resets_at)
-            {
+            if let Some(stop) = self.watch.brakes.check(tab.id, hit, working, resets_at) {
                 trips.push((tab.id, stop));
             }
         }
@@ -599,14 +792,19 @@ impl Workspace {
         };
         let name = fit(&tab.name(), 24);
         // What it had used by the time it stopped, which an agent slow to
-        // stop took past the brake.
+        // stop took past the brake. The reserve and the loop stop go by
+        // other figures, said as they were.
         let now = self.watch.shares.get(&id).and_then(|s| s.five);
-        let trip = Trip {
-            share: now.map_or(trip.share, |now| now.max(trip.share)),
-            ..trip
+        let trip = match trip.why {
+            Why::Tab | Why::Away => Trip {
+                share: now.map_or(trip.share, |now| now.max(trip.share)),
+                ..trip
+            },
+            Why::Reserve | Why::Loop => trip,
         };
         let share = trip.share.floor().clamp(0., 100.) as u8;
-        self.attend(id, What::Braked { share, slept }, cx);
+        let why = trip.why;
+        self.attend(id, What::Braked { share, slept, why }, cx);
         let text = brake::describe(&trip, slept);
         if self.window_active(cx) {
             self.notice(
@@ -691,14 +889,20 @@ impl Workspace {
     // "Brake at 20%", or what keeps it from braking, for the tab menu's
     // tooltip and the popover.
     pub(super) fn brake_note(&self, tab: &Tab) -> Option<String> {
-        let at = tab.spec.brake?;
         let now = usage::now();
         if let Some(trip) = self.shown_trip(tab.id, now) {
-            return Some(match trip.let_go {
-                true => "Brake let go until the window resets".into(),
-                false => format!("Braked at about {}%", trip.share.floor()),
+            return Some(match (trip.let_go, trip.why) {
+                (true, _) => "Brake let go until the window resets".into(),
+                (false, Why::Reserve) => format!("Stopped to keep your last {}%", trip.limit),
+                (false, Why::Loop) => {
+                    format!("Stopped after failing the same call {} times", trip.share)
+                }
+                (false, Why::Tab | Why::Away) => {
+                    format!("Braked at about {}%", trip.share.floor())
+                }
             });
         }
+        let at = tab.spec.brake?;
         let share = self.shown_shares(tab.id, now);
         match share {
             Some(s) if s.fresh && s.five.is_some() => Some(format!("Brake at {at}%")),
@@ -727,6 +931,24 @@ impl Workspace {
     fn shown_trip(&self, id: u64, now: i64) -> Option<&Trip> {
         self.watch.brakes.get(id).filter(|t| t.resets_at > now)
     }
+
+    // When the account's 5-hour window runs out at this pace, and when it
+    // resets, while that is still ahead.
+    pub(super) fn forecast(&self, root: &Path, now: i64) -> Option<(i64, i64)> {
+        let (out, resets_at) = *self.watch.pace.get(root)?;
+        (out > now && resets_at > out).then_some((out, resets_at))
+    }
+}
+
+// "At this pace it runs out at 15:40, 1 h 20 min before it resets", for
+// the meter's tooltip and the popover.
+pub(super) fn forecast_note(out: i64, resets_at: i64, now: i64) -> String {
+    let time = |at: i64| UNIX_EPOCH + Duration::from_secs(at.max(0) as u64);
+    format!(
+        "At this pace it runs out at {}, {} before it resets",
+        clock::clock(time(out), time(now)),
+        usage::how_long(resets_at - out)
+    )
 }
 
 // Where a window of the account starts, how full it is (None once it has
@@ -744,6 +966,13 @@ pub(super) fn window(
         .filter(|l| l.window.resets_at.is_none_or(|at| at > now))
         .map(|l| l.window.used);
     (start, used, resets_at)
+}
+
+// How full the account's 5-hour window is, from a report recent enough to
+// brake on, for the reserve.
+fn fresh_used(limits: Option<&Limits>, now: i64) -> Option<f64> {
+    let fresh = limits.is_some_and(|l| now - l.as_of <= FRESH);
+    window(limits, FIVE, FIVE_HOURS, now).1.filter(|_| fresh)
 }
 
 // The windows at 80% or more that have yet to start over, with how full
@@ -770,9 +999,20 @@ fn window_words(name: &str) -> String {
 }
 
 // The background half of read_shares.
-fn read(books: &Mutex<HashMap<PathBuf, Book>>, asks: Vec<Ask>, now: i64) -> Vec<Found> {
+fn read(
+    books: &Mutex<HashMap<PathBuf, Book>>,
+    calls: &Mutex<HashMap<PathBuf, Calls>>,
+    asks: Vec<Ask>,
+    now: i64,
+) -> Vec<Found> {
     let mut books = books.lock().unwrap_or_else(PoisonError::into_inner);
-    asks.into_iter()
+    let mut calls = calls.lock().unwrap_or_else(PoisonError::into_inner);
+    // Only the session each running tab is on now is looked at for loops;
+    // the rest are let go, and read from their end again if a tab runs them
+    // later.
+    let mut current: HashSet<PathBuf> = HashSet::new();
+    let found = asks
+        .into_iter()
         .map(|ask| {
             let book = books
                 .entry(ask.root.clone())
@@ -788,18 +1028,21 @@ fn read(books: &Mutex<HashMap<PathBuf, Book>>, asks: Vec<Ask>, now: i64) -> Vec<
                     codex: PathBuf::new(),
                 },
             };
-            // A tab's share is every session it ran in the window.
+            let find = |session: &String| match ask.provider {
+                Provider::Codex => sessions::rollout(&roots, session),
+                _ => launch::claude_transcript(&roots, session),
+            };
+            // A tab's share is every session it ran in the window; a loop
+            // is only ever in the one it runs now.
+            // Each session is looked up once: for Codex that walks a folder.
             let tabs = ask
                 .tabs
                 .iter()
                 .filter_map(|(id, ran)| {
-                    let paths: Vec<PathBuf> = ran
-                        .iter()
-                        .filter_map(|session| match ask.provider {
-                            Provider::Codex => sessions::rollout(&roots, session),
-                            _ => launch::claude_transcript(&roots, session),
-                        })
-                        .collect();
+                    let (now_on, before) = ran.split_last()?;
+                    let now_on = find(now_on);
+                    let mut paths: Vec<PathBuf> = before.iter().filter_map(find).collect();
+                    paths.extend(now_on.clone());
                     if paths.is_empty() {
                         return None;
                     }
@@ -808,7 +1051,14 @@ fn read(books: &Mutex<HashMap<PathBuf, Book>>, asks: Vec<Ask>, now: i64) -> Vec<
                         book.read(path, now);
                         spent += book.spent_by(path, ask.start);
                     }
-                    Some((*id, spent))
+                    let looped = now_on.filter(|_| ask.loops.contains(id)).and_then(|path| {
+                        let session = calls.entry(path.clone()).or_default();
+                        session.read(ask.provider, &path);
+                        let run = session.stuck(brake::LOOP_CALLS);
+                        current.insert(path.clone());
+                        run.map(|run| (run_id(&path, run.began), run.calls))
+                    });
+                    Some((*id, spent, looped))
                 })
                 .collect();
             Found {
@@ -819,21 +1069,32 @@ fn read(books: &Mutex<HashMap<PathBuf, Book>>, asks: Vec<Ask>, now: i64) -> Vec<
                 provider: ask.provider,
             }
         })
-        .collect()
+        .collect();
+    calls.retain(|path, _| current.contains(path));
+    found
+}
+
+// One run of failing calls in one session, told apart from every other.
+fn run_id(path: &Path, began: u64) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (path, began).hash(&mut hasher);
+    hasher.finish()
 }
 
 #[cfg(test)]
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
-        Ask, FIVE, FIVE_HOURS, Limits, RAN_KEPT, Shares, WEEK, WEEKLY, full_windows, read,
-        remember, window, window_words,
+        Ask, FIVE, FIVE_HOURS, FRESH, Limits, RAN_KEPT, Shares, WEEK, WEEKLY, claim, fresh_used,
+        full_windows, read, remember, sooner, window, window_words,
     };
+    use crate::brake;
     use crate::prefs;
     use crate::usage::{Limit, Window};
     use kennel::provider::Provider;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::sync::Mutex;
+    use std::time::Duration;
 
     #[test]
     fn shares_from_a_window_that_started_over_show_nothing() {
@@ -868,6 +1129,40 @@ mod tests {
         }
         assert_eq!(ran.len(), RAN_KEPT);
         assert_eq!(ran.last().map(String::as_str), Some("39"));
+    }
+
+    #[test]
+    fn a_session_another_tab_picks_up_counts_toward_that_tab_only() {
+        let mut ran = HashMap::new();
+        let live: HashSet<u64> = [1, 2].into();
+        claim(&mut ran, 1, "old", &live);
+        // A /clear in tab 1, then tab 2 resumes the session it left.
+        claim(&mut ran, 1, "new", &live);
+        claim(&mut ran, 2, "old", &live);
+        assert_eq!(ran[&1], ["new"]);
+        assert_eq!(ran[&2], ["old"]);
+        // Two tabs running the same session at once both keep it.
+        claim(&mut ran, 1, "old", &live);
+        assert_eq!(ran[&1], ["new", "old"]);
+        assert_eq!(ran[&2], ["old"]);
+        // An asleep tab still naming a session a running one has taken
+        // counts it no more, and never takes it back.
+        let live: HashSet<u64> = [2].into();
+        claim(&mut ran, 1, "old", &live);
+        assert_eq!(ran[&1], ["new"]);
+        assert_eq!(ran[&2], ["old"]);
+        // Nobody else running it, an asleep tab keeps what it ran.
+        claim(&mut ran, 1, "new", &live);
+        assert_eq!(ran[&1], ["new"]);
+    }
+
+    #[test]
+    fn a_braked_tab_that_starts_working_is_read_sooner() {
+        let (slow, fast) = (Duration::from_secs(20), Duration::from_secs(1));
+        assert!(sooner(None, slow));
+        assert!(sooner(Some(slow), fast));
+        assert!(!sooner(Some(fast), fast));
+        assert!(!sooner(Some(fast), slow));
     }
 
     #[test]
@@ -913,15 +1208,74 @@ mod tests {
             provider: Provider::Claude,
             start: now - FIVE_HOURS,
             tabs: vec![(7, sessions.iter().map(|s| s.to_string()).collect())],
+            loops: HashSet::new(),
         };
         let books = Mutex::new(HashMap::new());
-        let found = read(&books, vec![ask(&[new])], now);
+        let calls = Mutex::new(HashMap::new());
+        let found = read(&books, &calls, vec![ask(&[new])], now);
         assert_eq!(
             (found[0].total, &found[0].tabs[..]),
-            (1000., &[(7, 100.)][..])
+            (1000., &[(7, 100., None)][..])
         );
-        let found = read(&books, vec![ask(&[old, new])], now);
-        assert_eq!(found[0].tabs, [(7, 400.)]);
+        let found = read(&books, &calls, vec![ask(&[old, new])], now);
+        assert_eq!(found[0].tabs, [(7, 400., None)]);
+    }
+
+    #[test]
+    fn a_loop_is_looked_for_only_in_the_session_a_tab_runs_now() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("projects/-p");
+        std::fs::create_dir_all(&project).unwrap();
+        let (before, now_on) = (
+            "5e550000-0000-4000-8000-0000000000b1",
+            "5e550000-0000-4000-8000-0000000000b2",
+        );
+        // Eight turns of the same failing build, as claude writes them.
+        let failing = |turns: u32| {
+            let mut text = String::new();
+            for n in 0..turns {
+                let call = serde_json::json!({"type": "assistant", "message": {"id": format!("msg_{n}"),
+                    "content": [{"type": "tool_use", "id": format!("toolu_{n}"), "name": "Bash",
+                        "input": {"command": "cargo build", "description": format!("Build, try {n}")}}]}});
+                let result = serde_json::json!({"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": format!("toolu_{n}"), "content": "error", "is_error": true}]}});
+                text += &format!("{call}\n{result}\n");
+            }
+            text
+        };
+        std::fs::write(project.join(format!("{before}.jsonl")), failing(8)).unwrap();
+        std::fs::write(project.join(format!("{now_on}.jsonl")), failing(7)).unwrap();
+        let now = kennel::share::now();
+        let ask = |loops: bool| Ask {
+            root: tmp.path().to_path_buf(),
+            provider: Provider::Claude,
+            start: now - FIVE_HOURS,
+            tabs: vec![(7, vec![before.to_string(), now_on.to_string()])],
+            loops: if loops {
+                HashSet::from([7])
+            } else {
+                HashSet::new()
+            },
+        };
+        let books = Mutex::new(HashMap::new());
+        let calls = Mutex::new(HashMap::new());
+        // The session it left behind looped; the one it runs has not yet.
+        let found = read(&books, &calls, vec![ask(true)], now);
+        assert_eq!(found[0].tabs[0].2, None);
+        assert_eq!(calls.lock().unwrap().len(), 1);
+        let path = project.join(format!("{now_on}.jsonl"));
+        std::fs::write(&path, failing(8)).unwrap();
+        let found = read(&books, &calls, vec![ask(true)], now);
+        let (run, turns) = found[0].tabs[0].2.expect("eight failing turns");
+        assert_eq!(turns, 8);
+        // The same run reads as the same run next time.
+        let again = read(&books, &calls, vec![ask(true)], now);
+        assert_eq!(again[0].tabs[0].2, Some((run, 8)));
+        // With the loop stop off, or the tab asleep, nothing is looked for
+        // or kept.
+        let off = read(&books, &calls, vec![ask(false)], now);
+        assert_eq!(off[0].tabs[0].2, None);
+        assert!(calls.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -962,6 +1316,31 @@ mod tests {
         );
         assert_eq!(window_words(FIVE), "5-hour window");
         assert_eq!(window_words(WEEKLY), "Weekly limit");
+    }
+
+    #[test]
+    fn the_reserve_goes_only_by_a_recent_percentage() {
+        let limits = Limits {
+            limits: vec![Limit {
+                name: FIVE.into(),
+                window: Window {
+                    used: 75.,
+                    resets_at: Some(20_000),
+                },
+            }],
+            as_of: 1000,
+            plan: None,
+            stale: false,
+        };
+        assert_eq!(fresh_used(Some(&limits), 1000 + FRESH), Some(75.));
+        // Hours old, in a window yet to reset: it neither stops a tab nor
+        // has kennel read once a second for it.
+        assert_eq!(fresh_used(Some(&limits), 1001 + FRESH), None);
+        assert!(!brake::near_reserve(
+            fresh_used(Some(&limits), 1000 + 3 * 3600),
+            Some(20)
+        ));
+        assert_eq!(fresh_used(None, 1000), None);
     }
 
     #[test]

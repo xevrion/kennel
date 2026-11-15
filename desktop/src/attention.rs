@@ -8,6 +8,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use kennel::term::Activity;
 
+use crate::brake::Why;
+
 // The inbox keeps this many events; older ones fall off.
 pub const KEEP: usize = 200;
 // Away this long, coming back gets a summary of what happened meanwhile.
@@ -29,8 +31,9 @@ pub enum What {
     Slept(Duration),
     // Its brake stopped the agent at about this share of the 5-hour
     // window, in percent; `slept` when esc did not and the tab was put to
-    // sleep.
-    Braked { share: u8, slept: bool },
+    // sleep. For the reserve the share is the account's, and for a loop
+    // how many times the call failed (brake::Hit).
+    Braked { share: u8, slept: bool, why: Why },
 }
 
 impl What {
@@ -44,14 +47,13 @@ impl What {
             What::Exited(code) => format!("exited with code {code}"),
             What::Slept(idle) if idle < MINUTE => "slept, idle".into(),
             What::Slept(idle) => format!("slept after {} idle", ago(idle)),
-            What::Braked {
-                share,
-                slept: false,
-            } => {
-                format!("stopped by its brake at about {share}%")
-            }
-            What::Braked { share, slept: true } => {
-                format!("put to sleep by its brake at about {share}%")
+            What::Braked { share, slept, why } => {
+                let what = if slept { "put to sleep" } else { "stopped" };
+                match why {
+                    Why::Tab | Why::Away => format!("{what} by its brake at about {share}%"),
+                    Why::Reserve => format!("{what} at {share}% to keep your reserve"),
+                    Why::Loop => format!("{what} after failing the same call {share} times"),
+                }
             }
         }
     }
@@ -289,15 +291,37 @@ mod tests {
         let stopped = What::Braked {
             share: 21,
             slept: false,
+            why: Why::Tab,
         };
         assert_eq!(stopped.label(), "stopped by its brake at about 21%");
         let slept = What::Braked {
             share: 50,
             slept: true,
+            why: Why::Away,
         };
         assert_eq!(slept.label(), "put to sleep by its brake at about 50%");
         // It asks you to look, unlike a tab slept for being idle.
         assert!(slept.news());
+    }
+
+    #[test]
+    fn the_reserve_and_the_loop_stop_say_why_they_stopped_a_tab() {
+        let reserve = What::Braked {
+            share: 81,
+            slept: false,
+            why: Why::Reserve,
+        };
+        assert_eq!(reserve.label(), "stopped at 81% to keep your reserve");
+        let looped = What::Braked {
+            share: 8,
+            slept: true,
+            why: Why::Loop,
+        };
+        assert_eq!(
+            looped.label(),
+            "put to sleep after failing the same call 8 times"
+        );
+        assert!(looped.news());
     }
 
     #[test]

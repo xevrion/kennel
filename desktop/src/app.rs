@@ -97,14 +97,19 @@ pub struct Idle {
     // From the tab's process tree: None when it could not be read.
     pub busy: Option<bool>,
     pub resumable: bool,
+    // kennel is to type continue into it when its usage limit resets
+    // (ui/resume.rs), which a sleeping tab can't take.
+    pub armed: bool,
 }
 
 impl Idle {
     // Never the tab you are on, never an agent at work or waiting on you,
     // never a shell running a command (a build or a server would die with
-    // it), and never on a guess: unknown counts as busy.
+    // it), never one armed to continue at its limit's reset, and never on a
+    // guess: unknown counts as busy.
     pub fn may_sleep(&self, limit: Duration) -> bool {
         !self.active
+            && !self.armed
             && self.activity == Activity::Idle
             && self.busy == Some(false)
             && self.resumable
@@ -2110,6 +2115,7 @@ mod tests {
             quiet: hour,
             busy: Some(false),
             resumable: true,
+            armed: false,
         };
         assert!(idle().may_sleep(hour));
         assert!(!idle().may_sleep(hour + Duration::from_secs(1)));
@@ -2138,6 +2144,12 @@ mod tests {
             },
             Idle {
                 resumable: false,
+                ..idle()
+            },
+            // Stopped at its usage limit, with continue armed for the reset:
+            // asleep, it would miss it.
+            Idle {
+                armed: true,
                 ..idle()
             },
         ];

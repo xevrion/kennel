@@ -81,6 +81,35 @@ The three:
    on macOS and Windows, a fork that copied all of its original (both
    start at the same call, so the first read keeps the turns), and a tab's
    sessions from before kennel last started, which are not counted.
+   It looks ahead since 2026-11-15 (`src/calls.rs`, `brake::Pace`): the
+   meter and the popover say when the 5-hour window runs out at the pace
+   the account's percentage grew at in the last 15 minutes (shown only,
+   never acted on), and two settings, off by default, go through the same
+   esc-then-sleep stop: a reserve that stops background tabs once the
+   account has used all but 10, 20 or 30% of the window, never the tab
+   you're in, and a loop stop for the same call failing the same way (but
+   for digits) in 8 turns in a row with nothing between, never one that
+   sleeps first. Tested on this Mac against hand-written Claude and Codex
+   transcripts (a fix between failing runs, polling that works, polling
+   that keeps failing with a sleep or a changing answer, timings that
+   differ, tweaked commands, parallel calls, your prompt, esc's note and
+   Codex's turn_aborted between tries, subagent lines, a cut tail, a
+   rewritten file). Not yet done, so neither stop counts as done: both
+   run end to end against a fake agent that burns tokens on a script, as
+   the bar above asks, and against a real claude and codex (the loop stop
+   above all, since a false stop costs a turn); Codex's tool output and
+   turn_aborted formats checked against real rollouts (none on this Mac);
+   an agent polling without sleeping that gets the same failure each time
+   (it still counts as a loop); a Claude subagent stuck in a loop (not
+   looked at); the forecast checked against a real window running out; and
+   the meter tint, tooltip, popover line and settings rows seen on a
+   screen; and a braked tab that starts working while only slower reads
+   run being read within a second in the app (only the choice of which
+   read loop wins, `sooner`, is tested). A running tab that resumes a
+   session another tab ran earlier in the window takes all of that
+   session's spend, so its share and its own brake include tokens the
+   other tab spent; splitting a session's spend by who ran it when is
+   not done.
 
 The line for all of it: **kennel knows what every agent did, and can take
 it back.**

@@ -38,7 +38,8 @@ The first release. Everything below is new.
   sidebar (waiting on you, then working), and opens on the tab you were on before, so
   `ctrl+shift+k` then `enter` flips between two tabs.
 - Tabs sleep: an idle tab can stop its process and wake into the same session when you press
-  enter. `alt+shift+z` sleeps every idle tab now.
+  enter. `alt+shift+z` sleeps every idle tab now. A tab armed to type "continue" when its
+  usage limit resets is never slept for being idle.
 - A sleeping tab's card shows its last screen, dimmed. Waking the tab, or opening kennel on it,
   keeps that screen in the pane, a little dimmed and with a "Starting" badge, for at most
   2.5 s: until the live terminal has filled about as many rows and printed nothing for 0.7 s,
@@ -70,6 +71,17 @@ The first release. Everything below is new.
   scheduled task); its session is kept, and waking the tab resumes it. A notification and an
   inbox entry say what happened and how much it had used, and kennel types no queued message
   or "continue" into a braked tab until you take it over or the window starts over.
+- The brake looks ahead. While an agent works, the meter and the usage popover say when the
+  5-hour window runs out at the pace the account's percentage grew at in the last 15 minutes,
+  once it has grown at least 3 points, if that is before it resets ("At this pace it runs out
+  at 15:40, 1 h 20 min before it resets"). The forecast is tested only in unit tests, not yet
+  against a real window. Two more brakes in Settings › Background, both off unless you turn
+  them on, stop tabs the same way: "Keep the end of the 5-hour window for you" (10, 20 or 30%)
+  stops tabs working in the background once the account has used the rest, never the one
+  you're in, and "Stop a tab stuck in a loop" stops one whose agent fails the same call the
+  same way in 8 turns in a row with nothing else between, never one that sleeps between
+  tries. Turning either off lets go of the tabs it stopped. Both are tested on hand-written
+  transcripts, not yet on a running agent.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
   worktree.
 - Folders go anywhere in the sidebar: drag one between tabs in no folder, above or below another

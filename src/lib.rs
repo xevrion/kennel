@@ -6,6 +6,7 @@
 //! agents that don't report it. The desktop app is built on them.
 
 pub mod agents;
+pub mod calls;
 pub mod closed;
 pub mod edits;
 pub mod facts;

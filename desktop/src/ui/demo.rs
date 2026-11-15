@@ -1085,9 +1085,8 @@ impl Workspace {
                 let share = self.watch.shares.get(&id).and_then(|s| s.five);
                 let limit = Some((at, crate::brake::Why::Tab));
                 let resets = crate::usage::now() + 3600;
-                self.watch
-                    .brakes
-                    .check(id, share.or(Some(f64::from(at))), limit, true, resets);
+                let hit = crate::brake::over_share(share.or(Some(f64::from(at))), limit);
+                self.watch.brakes.check(id, hit, true, resets);
             }
         }
         cx.notify();
