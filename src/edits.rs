@@ -172,7 +172,7 @@ pub struct Edit {
     // You changed it before Claude applied it: the text Claude sent, for
     // telling its lines from yours (`proposed`). Its lines are never more
     // than likely.
-    amended: Option<Vec<String>>,
+    amended: Option<Sent>,
     // A file a Codex patch moved: on the old path's deletion, the new
     // path, whose history goes on from this one.
     moved_to: Option<PathBuf>,
@@ -1616,16 +1616,18 @@ fn claude_edit(
     let created = outcome.as_ref().and_then(|o| o.kind.as_deref()) == Some("create");
     let amended = (outcome.as_ref().and_then(|o| o.user_modified) == Some(true)).then(|| {
         let i = &p.input;
-        let each = i.edits.iter().flatten().map(|e| e.new_string.clone());
-        [
-            i.new_string.clone(),
-            i.content.clone(),
-            i.new_source.clone(),
-        ]
-        .into_iter()
-        .chain(each)
-        .flatten()
-        .collect()
+        let mut sent = Sent::default();
+        let each = i.edits.iter().flatten().map(|e| &e.new_string);
+        for text in std::iter::once(&i.new_string).chain(each).flatten() {
+            sent.add_part(text);
+        }
+        if let Some(text) = &i.content {
+            sent.add_file(text);
+        }
+        if let Some(text) = &i.new_source {
+            sent.add_cell(text);
+        }
+        sent
     });
     let edit = match (p.name.as_str(), patch) {
         ("Write", _) if created || patch.is_none_or(Vec::is_empty) => {
@@ -3057,18 +3059,74 @@ fn match_inserted(edits: &[Edit], unplaced: &[usize], current: &[Line], result: 
 // Whether `e` put `line` in as Claude sent it: always, unless you changed
 // the edit before it was applied. Then only a line of what Claude sent
 // counts, or a line holding the part of one that its text starts or ends
-// with; a line only you wrote is yours, not the session's.
+// with (see `Sent`); a line only you wrote is yours, not the session's.
 fn proposed(e: &Edit, line: &str) -> bool {
-    let Some(sent) = &e.amended else {
-        return true;
-    };
-    sent.iter().any(|text| {
+    match &e.amended {
+        Some(sent) => sent.holds(line),
+        None => true,
+    }
+}
+
+// What Claude sent in an edit you changed before it was applied, made once
+// so each line of a long file is checked against it quickly.
+#[derive(Clone, Debug, Default)]
+struct Sent {
+    keys: HashSet<u64>,
+    // The parts of lines it sent, at least 8 characters long. A text put in
+    // the middle of a line starts with the end of a file line (`ends`) and
+    // ends with the start of one (`starts`); one of a single line, or a
+    // line of a notebook cell, which the notebook's file holds quoted, can
+    // be anywhere in it (`inside`). Text you added on the far side of such
+    // a part can't be told from the file's own, so that line still counts.
+    ends: Vec<String>,
+    starts: Vec<String>,
+    inside: Vec<String>,
+}
+
+impl Sent {
+    // A whole file: whole lines only.
+    fn add_file(&mut self, text: &str) {
+        self.keys.extend(text.lines().map(key));
+    }
+
+    // Text put in place of part of the file.
+    fn add_part(&mut self, text: &str) {
+        self.add_file(text);
         let lines: Vec<&str> = text.lines().collect();
-        lines.iter().enumerate().any(|(n, part)| {
-            let edge = n == 0 || n + 1 == lines.len();
-            key(part) == key(line) || (edge && part.trim().len() >= 8 && line.contains(part.trim()))
-        })
-    })
+        match lines[..] {
+            [] => {}
+            [one] => self.inside.extend(long(one)),
+            [first, .., last] => {
+                self.ends.extend(long(first));
+                self.starts.extend(long(last));
+            }
+        }
+    }
+
+    fn add_cell(&mut self, text: &str) {
+        self.add_file(text);
+        let lines: Vec<&str> = text.lines().collect();
+        if let (Some(first), Some(last)) = (lines.first(), lines.last()) {
+            self.inside.extend(long(first));
+            if lines.len() > 1 {
+                self.inside.extend(long(last));
+            }
+        }
+    }
+
+    fn holds(&self, line: &str) -> bool {
+        let line = line.trim();
+        self.keys.contains(&key(line))
+            || self.ends.iter().any(|p| line.ends_with(p.as_str()))
+            || self.starts.iter().any(|p| line.starts_with(p.as_str()))
+            || self.inside.iter().any(|p| line.contains(p.as_str()))
+    }
+}
+
+// Part of a line, trimmed, when it is long enough to tell apart.
+fn long(part: &str) -> Option<String> {
+    let part = part.trim();
+    (part.len() >= 8).then(|| part.to_string())
 }
 
 // --- Small helpers ---
@@ -3712,6 +3770,73 @@ mod tests {
             authors(&index, &file),
             [row("-", U), row("-", U), row("set the timeout", L)]
         );
+    }
+
+    #[test]
+    fn a_line_you_lengthened_in_an_edit_is_not_the_agents() {
+        let mut sent = Sent::default();
+        sent.add_part("timeout = 30\nretries = 5\nname = \"api\"");
+        // The first line of the text ends a line of the file, after what
+        // was there before it; the last starts one.
+        assert!(sent.holds("    timeout = 30"));
+        assert!(sent.holds("let timeout = 30"));
+        assert!(!sent.holds("timeout = 300"));
+        assert!(sent.holds("retries = 5"));
+        assert!(!sent.holds("retries = 50"));
+        // What follows the last line is the file's own, or yours: it counts.
+        assert!(sent.holds("name = \"api\" # yours"));
+        let mut file = Sent::default();
+        file.add_file("timeout = 30\nname = \"api\"");
+        assert!(!file.holds("timeout = 300"));
+        assert!(!file.holds("name = \"api\" # yours"));
+    }
+
+    // A long file written with a line you changed first, looked up: each
+    // line is checked against what was sent once, not by reading all of it
+    // again.
+    #[test]
+    #[ignore]
+    fn amended_write_bench() {
+        for new_file in [true, false] {
+            for amended in [true, false] {
+                amended_write(new_file, amended);
+            }
+        }
+    }
+
+    fn amended_write(new_file: bool, amended: bool) {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("big.txt");
+        let s = f.claude(&app, "bbbb-6000");
+        let old: String = (0..6000).map(|n| format!("old line {n}\n")).collect();
+        let new: String = (0..6000).map(|n| format!("new line {n}\n")).collect();
+        let mut applied = if new_file {
+            created(&file, &new)
+        } else {
+            outcome(&file, &old, &new)
+        };
+        applied["userModified"] = json!(amended);
+        let lines = [
+            prompt(&mut f, &app, "rewrite it"),
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Write",
+                json!({"file_path": file, "content": new}),
+            ),
+            result(&mut f, "t1", applied, false),
+        ];
+        append(&s, &lines);
+        fs::write(&file, new.replace("new line 3000\n", "my line 3000\n")).unwrap();
+        let index = f.build(&file, &Cache::default());
+        let started = std::time::Instant::now();
+        let who = authors(&index, &file);
+        let took = started.elapsed();
+        assert_eq!(who[0].0, "rewrite it");
+        assert_eq!(who[3000].0, "-");
+        println!("6000 lines, new file {new_file}, amended {amended}: looked up in {took:?}");
     }
 
     #[test]
