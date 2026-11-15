@@ -1266,7 +1266,7 @@ impl Kennel {
             .tabs
             .iter()
             .filter_map(|t| {
-                let d = t.discovery.as_ref().filter(|d| d.looking())?;
+                let d = t.discovery.as_ref()?;
                 Some((t.id, t.spec.cwd.clone(), d.since))
             })
             .collect();
@@ -1403,10 +1403,12 @@ pub struct Lookups {
     // Every session id kennel already has, so two codex tabs never claim
     // the same rollout.
     taken: Vec<String>,
-    // The codex tabs still looking for theirs: each one's folder and when
-    // it started, which says which rollouts are whose
-    // (launch::discover_codex). A tab that gave up is left out, so an idle
-    // one never keeps the tabs after it from learning theirs.
+    // The running codex tabs that have no session yet: each one's folder and
+    // when it started, which says which rollouts are whose
+    // (launch::discover_codex). A tab that stopped looking for now stays in,
+    // since a rollout that began after it started may still be its own, so
+    // a tab started before it never takes that one. A tab only ever waits on
+    // tabs that started after it, so no two wait on each other.
     looking: Vec<(u64, PathBuf, SystemTime)>,
     jobs: Vec<Job>,
 }
@@ -2444,24 +2446,49 @@ mod tests {
         assert_eq!(ids, [Some(first), Some(second)]);
         assert!(found.iter().all(|f| f.discovered));
 
-        // A tab that gave up looking is out of the running: a tab opened
-        // after it still learns its own.
-        let third = "019a0000-0000-7000-8000-000000000003";
-        let mut k = kennel(&["idle", "new"]);
+        // A later tab that stopped looking for now, say while codex asks
+        // about trust or sign-in, still owns what began after it started:
+        // the earlier tab never takes that, only what began before it.
+        let (third, fourth) = (
+            "019a0000-0000-7000-8000-000000000003",
+            "019a0000-0000-7000-8000-000000000004",
+        );
+        let mut k = kennel(&["looking", "idle"]);
         k.home = home.path().into();
         for (i, tab) in k.tabs.iter_mut().enumerate() {
             tab.spec.provider = Provider::Codex;
             tab.spec.cwd = work.path().into();
             tab.discovery = Some(Discovery {
                 since: at(30 + 10 * i as u64),
-                until: start + if i == 0 { Duration::ZERO } else { DISCOVER_FOR },
+                until: start + if i == 0 { DISCOVER_FOR } else { Duration::ZERO },
                 next: start,
             });
         }
         rollout(home.path(), third, work.path(), at(45));
         let found = k.due(start).look_up();
+        assert_eq!(found.len(), 1, "the idle tab is not looked up");
+        assert_eq!(found[0].session, None, "the idle tab's rollout");
+        rollout(home.path(), fourth, work.path(), at(33));
+        let found = k.due(start + DISCOVER_EVERY).look_up();
+        assert_eq!(found[0].session.as_deref(), Some(fourth));
+
+        // And an earlier tab that stopped looking holds up no tab after it.
+        let fifth = "019a0000-0000-7000-8000-000000000005";
+        let mut k = kennel(&["idle", "new"]);
+        k.home = home.path().into();
+        for (i, tab) in k.tabs.iter_mut().enumerate() {
+            tab.spec.provider = Provider::Codex;
+            tab.spec.cwd = work.path().into();
+            tab.discovery = Some(Discovery {
+                since: at(48 + 4 * i as u64),
+                until: start + if i == 0 { Duration::ZERO } else { DISCOVER_FOR },
+                next: start,
+            });
+        }
+        rollout(home.path(), fifth, work.path(), at(55));
+        let found = k.due(start).look_up();
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].session.as_deref(), Some(third));
+        assert_eq!(found[0].session.as_deref(), Some(fifth));
     }
 
     #[test]
