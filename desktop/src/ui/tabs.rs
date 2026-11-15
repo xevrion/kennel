@@ -51,6 +51,7 @@ impl Workspace {
                 .is_some_and(|t| t.spec.agent.is_none() && !t.resumable());
         let Some(mut launch) = self.kennel.launch(index, fresh) else {
             self.next_task = None;
+            self.next_editor = None;
             if let Some(tab) = self.kennel.tabs.get(index)
                 && matches!(tab.status, Status::Failed(_))
             {
@@ -64,6 +65,7 @@ impl Workspace {
         if let Some(why) = self.take_task(index, fresh, &mut launch) {
             self.toast(why, true, cx);
         }
+        let shell = self.take_editor(index, fresh, &mut launch);
         // Woken by you after its brake put it to sleep: it goes on.
         let woken = self.kennel.tabs[index].id;
         self.brake_let_go(woken);
@@ -77,6 +79,9 @@ impl Workspace {
         match spawned {
             Ok(view) => {
                 view.update(cx, |view, _| {
+                    if let Some(shell) = &shell {
+                        view.quote_for(shell);
+                    }
                     view.set_links(links);
                     view.set_indents(claude);
                 });

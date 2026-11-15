@@ -13,6 +13,7 @@ use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::launch::Launch;
 use kennel::provider::Provider;
 use kennel::state::TabSpec;
 use kennel::text::fit;
@@ -28,7 +29,8 @@ use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::images::{self, Fit, Loaded, Picture};
 use crate::open_file::{self, How};
-use crate::terminal::{CLICK_WAIT, LinkContext, Target, TerminalView, on_own_thread};
+use crate::platform;
+use crate::terminal::{CLICK_WAIT, LinkContext, Quoting, Target, TerminalView, on_own_thread};
 
 pub const LOOK_CONTEXT: &str = "QuickLook";
 
@@ -190,6 +192,10 @@ impl Workspace {
 
     // A terminal editor runs in a new shell tab next to the one the path
     // was in, so it has a terminal of its own and the shell stays after.
+    // The file's name came from a link anyone could have printed, so it
+    // reaches the editor as an argument where sh can start it
+    // (platform::run_then_shell), and only on Windows is it typed in,
+    // quoted for the shell the tab runs.
     fn edit_in_tab(
         &mut self,
         from: u64,
@@ -201,13 +207,21 @@ impl Workspace {
         let Some(tab) = self.kennel.by_id(from) else {
             return;
         };
-        let Some(line) = command_line(&words) else {
-            self.toast(
-                "That file's name can't be typed into a shell".into(),
-                true,
-                cx,
-            );
-            return;
+        let (shell, shell_args) = kennel::platform::default_shell();
+        let run = kennel::platform::run_then_shell(&shell, &shell_args, &words);
+        let line = match &run {
+            Some(_) => None,
+            None => match command_line(&words, Quoting::of(platform::SYSTEM, &shell)) {
+                Some(line) => Some(line),
+                None => {
+                    self.toast(
+                        "That file's name can't be typed into a shell".into(),
+                        true,
+                        cx,
+                    );
+                    return;
+                }
+            },
         };
         let file = words
             .last()
@@ -228,12 +242,33 @@ impl Workspace {
             brake: None,
             forked_from: None,
         };
+        self.next_editor = run;
         let index = self.add(spec, window, cx);
-        if let Some(view) = self.kennel.tabs.get(index).and_then(|t| t.view()) {
+        if let Some(line) = line
+            && let Some(view) = self.kennel.tabs.get(index).and_then(|t| t.view())
+        {
             view.update(cx, |view, _| {
                 view.write_once_started(format!("{line}\r").into_bytes())
             });
         }
+    }
+
+    // The editor edit_in_tab left for the shell tab it is starting: sh
+    // starts it there, then the shell. Taken either way, so it never
+    // reaches another tab. Returns the shell the tab goes on as.
+    pub(super) fn take_editor(
+        &mut self,
+        index: usize,
+        fresh: bool,
+        launch: &mut Launch,
+    ) -> Option<String> {
+        let (program, args) = self.next_editor.take()?;
+        let spec = &self.kennel.tabs.get(index)?.spec;
+        if !fresh || spec.provider != Provider::Shell || spec.agent.is_some() {
+            return None;
+        }
+        launch.args = args;
+        Some(std::mem::replace(&mut launch.program, program))
     }
 
     // alt+shift+i: the newest image in the tab, or closes the quick look.
@@ -661,31 +696,65 @@ fn picture(shown: Option<&Loaded>, room: Size<Pixels>, t: &Tokens) -> AnyElement
     }
 }
 
-// The editor's words as one line a shell runs as typed: each quoted when it
-// has to be. None when a word holds a control character (see quote).
-fn command_line(words: &[String]) -> Option<String> {
+// The editor's words as one line the shell runs as typed: each quoted the
+// way that shell reads quotes, when it has to be. None when a word holds
+// what its quoting can't (see Quoting::quote).
+fn command_line(words: &[String], quoting: Quoting) -> Option<String> {
     let quoted: Option<Vec<String>> = words
         .iter()
-        .map(|w| crate::terminal::quote(std::path::Path::new(w)))
+        .map(|w| quoting.quote(std::path::Path::new(w)))
         .collect();
     quoted.map(|q| q.join(" "))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::command_line;
+    use super::{Quoting, command_line};
+
+    fn words(w: &[&str]) -> Vec<String> {
+        w.iter().map(|s| s.to_string()).collect()
+    }
 
     #[test]
     fn editor_commands_are_typed_safely() {
-        let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let posix = Quoting::Posix;
         assert_eq!(
-            command_line(&words(&["nvim", "+call cursor(42,7)", "/w/my file.rs"])).unwrap(),
+            command_line(
+                &words(&["nvim", "+call cursor(42,7)", "/w/my file.rs"]),
+                posix
+            )
+            .unwrap(),
             "nvim '+call cursor(42,7)' '/w/my file.rs'"
         );
         assert_eq!(
-            command_line(&words(&["hx", "/w/src/x.rs:3:1"])).unwrap(),
+            command_line(&words(&["hx", "/w/src/x.rs:3:1"]), posix).unwrap(),
             "hx /w/src/x.rs:3:1"
         );
-        assert_eq!(command_line(&words(&["nvim", "/w/a\nrm -rf ~"])), None);
+        for quoting in [Quoting::Posix, Quoting::PowerShell, Quoting::Cmd] {
+            assert_eq!(
+                command_line(&words(&["nvim", "/w/a\nrm -rf ~"]), quoting),
+                None
+            );
+        }
+    }
+
+    // Names made to close the quotes early in PowerShell, which takes a
+    // curly quote for one, and in cmd.
+    #[test]
+    fn a_windows_shell_gets_an_editor_line_quoted_its_own_way() {
+        let line = |name, quoting| command_line(&words(&["nvim", name]), quoting);
+        assert_eq!(
+            line(r"C:\r\x’;calc;’.rs", Quoting::PowerShell).unwrap(),
+            r"nvim 'C:\r\x’’;calc;’’.rs'"
+        );
+        assert_eq!(
+            line(r"C:\r\a&calc.rs", Quoting::Cmd).unwrap(),
+            r#"nvim "C:\r\a&calc.rs""#
+        );
+        assert_eq!(line("C:\\r\\a\"&calc&\".rs", Quoting::Cmd), None);
+        assert_eq!(
+            line(r"C:\r\it's.rs", Quoting::Nu).unwrap(),
+            r"nvim r#'C:\r\it's.rs'#"
+        );
     }
 }

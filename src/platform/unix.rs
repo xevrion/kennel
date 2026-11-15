@@ -47,6 +47,14 @@ pub fn file_name(text: &str) -> String {
 // none to open.
 pub fn hide_console(_: &mut Command) {}
 
+pub fn run_then_shell(
+    shell: &str,
+    shell_args: &[String],
+    words: &[String],
+) -> Option<(String, Vec<String>)> {
+    super::sh_then_shell(shell, shell_args, words)
+}
+
 pub fn private(folder: &mut DirBuilder, file: &mut OpenOptions) {
     folder.mode(0o700);
     file.mode(0o600);

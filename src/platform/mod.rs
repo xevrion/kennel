@@ -18,6 +18,7 @@
 //! |---|---|---|---|
 //! | state folder | `$XDG_STATE_HOME/kennel`, `~/.local/state/kennel` | `~/Library/Application Support/kennel` | `%LOCALAPPDATA%\kennel` |
 //! | shell tab | `$SHELL`, else `/bin/sh` | `$SHELL`, else `/bin/zsh`, as a login shell | PowerShell 7, else Windows PowerShell, else `%ComSpec%` |
+//! | a shell tab that runs an editor first | `/bin/sh` runs it, then the shell | the same | none: the line is typed in |
 //! | a program | on PATH with an exec bit | the same | on PATH with an extension from PATHEXT |
 //! | comparing paths | as they are | without case | without case, either slash, no `\\?\` |
 //! | undo's copies: permissions, links, syncing | mode bits, symlinks, one syncfs for many files | mode bits, symlinks, fsync each | the read-only flag, file or folder links (developer mode), FlushFileBuffers |
@@ -57,6 +58,13 @@ pub use imp::{home_dir, state_dir};
 
 // The shell a new shell tab runs, with the arguments it starts with.
 pub use imp::default_shell;
+
+// The program and arguments for a shell tab that first runs `words`, a
+// terminal editor say, and then goes on as `shell`, with the words handed
+// over as arguments so no shell reads them as a line (see sh_then_shell).
+// None on Windows, which has no sh to do that; the caller then types the
+// line, quoted for the shell (desktop's terminal::Quoting).
+pub use imp::run_then_shell;
 
 // Whether a program is there to run. `names_a_path` tells a path ("./x",
 // "/usr/bin/x", and on Windows "C:\x" or "x\y") from a bare name; a path is
@@ -177,6 +185,31 @@ pub(crate) fn windows_state_dir(local: Option<OsString>, home: &Path) -> PathBuf
         Some(local) => local.join("kennel"),
         None => home.join("AppData").join("Local").join("kennel"),
     }
+}
+
+// sh runs the words as its "$@", then replaces itself with the shell, named
+// as its $0. Only the script is ever read as shell code, and kennel wrote
+// all of it: the shell's own arguments go into it, so they must be plain
+// flags like `-l`, and anything else gets None.
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn sh_then_shell(
+    shell: &str,
+    shell_args: &[String],
+    words: &[String],
+) -> Option<(String, Vec<String>)> {
+    let flag =
+        |a: &String| a.starts_with('-') && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if words.is_empty() || !shell_args.iter().all(flag) {
+        return None;
+    }
+    let mut script = String::from(r#""$@"; exec "$0""#);
+    for arg in shell_args {
+        script.push(' ');
+        script.push_str(arg);
+    }
+    let mut args = vec!["-c".to_string(), script, shell.to_string()];
+    args.extend(words.iter().cloned());
+    Some(("/bin/sh".into(), args))
 }
 
 // The shell a Windows shell tab runs: PowerShell 7 when it is installed,
@@ -632,5 +665,65 @@ mod tests {
         assert_eq!(windows_file_name("console"), "console");
         assert_eq!(windows_file_name("v1. "), "v1");
         assert_eq!(windows_file_name(". "), "-");
+    }
+
+    fn strings(words: &[&str]) -> Vec<String> {
+        words.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn sh_gets_the_words_as_arguments_and_only_kennel_writes_its_script() {
+        let words = strings(&["nvim", "+42", "/r/a'; rm x"]);
+        let (program, args) = sh_then_shell("/usr/bin/fish", &strings(&["-l"]), &words).unwrap();
+        assert_eq!(program, "/bin/sh");
+        assert_eq!(
+            args,
+            strings(&[
+                "-c",
+                r#""$@"; exec "$0" -l"#,
+                "/usr/bin/fish",
+                "nvim",
+                "+42",
+                "/r/a'; rm x"
+            ])
+        );
+        assert_eq!(
+            sh_then_shell("/bin/zsh", &strings(&["-l; rm x"]), &words),
+            None
+        );
+        assert_eq!(sh_then_shell("/bin/zsh", &strings(&["l"]), &words), None);
+        assert_eq!(sh_then_shell("/bin/zsh", &[], &[]), None);
+    }
+
+    // Names made to end the quoting of sh, fish and PowerShell early reach
+    // the program as they are, and the shell starts after it. Windows has
+    // no sh, so there is nothing to run.
+    #[test]
+    fn a_shell_tab_runs_the_words_as_they_are_and_then_the_shell() {
+        let words = strings(&[
+            "printf",
+            "%s|",
+            r"/r/a\';touch pwned;#.rs",
+            "/r/x’;calc;’.rs",
+            "/r/$(touch pwned) `id` \"q\"",
+        ]);
+        let shell_args = strings(&["-done"]);
+        let Some((program, args)) = run_then_shell("/bin/echo", &shell_args, &words) else {
+            return;
+        };
+        let out = std::process::Command::new(program)
+            .args(&args)
+            .current_dir(std::env::temp_dir())
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            concat!(
+                r"/r/a\';touch pwned;#.rs|",
+                "/r/x’;calc;’.rs|",
+                "/r/$(touch pwned) `id` \"q\"|",
+                "-done\n"
+            )
+        );
     }
 }

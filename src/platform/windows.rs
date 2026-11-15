@@ -34,6 +34,13 @@ pub fn default_shell() -> (String, Vec<String>) {
     (shell, Vec::new())
 }
 
+// No sh to hand the words to. Starting the editor as the tab's program
+// would end the tab when it quits, and a .cmd editor would go through
+// cmd's own reading of its command line (see cmd_mangles).
+pub fn run_then_shell(_: &str, _: &[String], _: &[String]) -> Option<(String, Vec<String>)> {
+    None
+}
+
 pub fn names_a_path(program: &str) -> bool {
     super::windows_names_a_path(program)
 }

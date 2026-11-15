@@ -222,6 +222,10 @@ The first release. Everything below is new.
   shown in its folder when no editor is found), and its card names the file, since the
   link's text may say something else. A link to a folder opens nothing. It is never handed
   to the system to open, which for a script or an app would run it.
+- A file a link names opens in a terminal editor with its name handed to the editor as it
+  is, never typed into a shell, so a name made to look like a command can't run one. On
+  Windows, where it is typed, and for files dropped on a tab, the name is quoted the way
+  that tab's shell reads quotes: fish, PowerShell and nushell each their own way.
 - A first run that shows you around: a welcome that says how many Claude and Codex sessions
   kennel found on this computer and reopens the newest with `enter`, a getting started list
   at the bottom of the sidebar that ticks off the basic keys as you use them and then undo,

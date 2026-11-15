@@ -402,6 +402,12 @@ impl TerminalView {
         self.indents = indents;
     }
 
+    // Dropped paths are quoted for `program`, when the one the tab started
+    // only hands over to it (sh starting an editor, then the shell).
+    pub fn quote_for(&mut self, program: &str) {
+        self.quoting = Quoting::of(platform::SYSTEM, program);
+    }
+
     // What a copy takes from the selection: trailing spaces gone from every
     // line, and in a claude tab its layout's indentation too.
     fn copy_text(&self) -> Option<String> {
@@ -1037,14 +1043,15 @@ fn event_len(event: &PtyEvent) -> usize {
 // How the program in a tab wants a path quoted when it is typed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quoting {
-    // sh, bash, zsh, fish: single quotes (see quote). fish on Windows
-    // reads `\\` inside them as one backslash, so a UNC path dropped on it
-    // loses one; a known limit.
+    // sh, bash, zsh: single quotes (see quote).
     Posix,
+    // fish: single quotes too, but it reads `\'` and `\\` inside them as
+    // escapes, so each backslash and quote takes one (see quote_fish).
+    Fish,
     // PowerShell: single quotes too, but a quote inside is doubled.
     PowerShell,
-    // nushell on Windows: single quotes, which it reads with no escapes,
-    // where double quotes would take `\U` in `C:\Users` for one.
+    // nushell: single quotes, which it reads with no escapes, where double
+    // quotes would take `\U` in `C:\Users` for one.
     Nu,
     // cmd.exe, and claude and codex on Windows: double quotes, as Windows
     // Terminal pastes a dropped file. Windows refuses `"` in a file name.
@@ -1052,22 +1059,35 @@ pub enum Quoting {
 }
 
 impl Quoting {
-    // By the program's name. On Linux and the Mac every tab gets what a
-    // unix shell reads, as it always has; on Windows a POSIX shell (Git
-    // Bash, MSYS) still does, PowerShell and nushell get their own, and everything else,
-    // cmd and the agents, double quotes.
+    // By the program's name. fish, PowerShell and nushell get their own
+    // on every system, since each reads a POSIX quoted name its own way and
+    // a name made for that can end the quotes early. On Linux and the Mac
+    // everything else gets what a unix shell reads; on Windows a POSIX
+    // shell (Git Bash, MSYS) does too, and everything else, cmd and the
+    // agents, double quotes.
     pub fn of(system: System, program: &str) -> Quoting {
-        if system != System::Windows {
-            return Quoting::Posix;
-        }
         let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
         let name = name.to_ascii_lowercase();
         let name = name.strip_suffix(".exe").unwrap_or(&name);
         match name {
+            "fish" => Quoting::Fish,
             "pwsh" | "powershell" => Quoting::PowerShell,
             "nu" => Quoting::Nu,
-            "sh" | "bash" | "zsh" | "fish" | "dash" => Quoting::Posix,
-            _ => Quoting::Cmd,
+            "sh" | "bash" | "zsh" | "dash" => Quoting::Posix,
+            _ if system == System::Windows => Quoting::Cmd,
+            _ => Quoting::Posix,
+        }
+    }
+
+    // `path` as one word this program reads back as it is, or None when no
+    // quoting it reads can hold it.
+    pub fn quote(self, path: &Path) -> Option<String> {
+        match self {
+            Quoting::Posix => quote(path),
+            Quoting::Fish => quote_fish(path),
+            Quoting::PowerShell => quote_powershell(path),
+            Quoting::Nu => quote_nu(path),
+            Quoting::Cmd => quote_cmd(path),
         }
     }
 }
@@ -1079,13 +1099,7 @@ fn dropped(paths: &[PathBuf], quoting: Quoting) -> (String, usize) {
     let mut text = String::new();
     let mut skipped = 0;
     for path in paths {
-        let quoted = match quoting {
-            Quoting::Posix => quote(path),
-            Quoting::PowerShell => quote_powershell(path),
-            Quoting::Nu => quote_nu(path),
-            Quoting::Cmd => quote_cmd(path),
-        };
-        match quoted {
+        match quoting.quote(path) {
             Some(quoted) => {
                 text.push_str(&quoted);
                 text.push(' ');
@@ -1105,7 +1119,7 @@ fn dropped(paths: &[PathBuf], quoting: Quoting) -> (String, usize) {
 // the line editor reads those as keys even inside quotes (ctrl+u wipes the
 // line, a newline runs it), and a file's name is whatever whoever made it
 // chose, so a downloaded file could type a command of its own.
-pub(crate) fn quote(path: &Path) -> Option<String> {
+fn quote(path: &Path) -> Option<String> {
     let text = path.to_string_lossy();
     if text.chars().any(char::is_control) {
         return None;
@@ -1115,6 +1129,23 @@ pub(crate) fn quote(path: &Path) -> Option<String> {
         return Some(text.into_owned());
     }
     Some(format!("'{}'", text.replace('\'', r"'\''")))
+}
+
+// fish ends single quotes only at a quote no backslash escapes, and reads
+// `\\` there as one backslash, so POSIX quoting would let a name like
+// `a\';rm x;#` run `rm x`. Escaping both inside the quotes keeps any name
+// whole. Bare, fish also reads `%self` and `{}`, so `%` is not left bare.
+fn quote_fish(path: &Path) -> Option<String> {
+    let text = path.to_string_lossy();
+    if text.chars().any(char::is_control) {
+        return None;
+    }
+    let plain = |c: char| c.is_alphanumeric() || "/._-+,:@".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        return Some(text.into_owned());
+    }
+    let escaped = text.replace('\\', r"\\").replace('\'', r"\'");
+    Some(format!("'{escaped}'"))
 }
 
 // PowerShell reads nothing inside single quotes but the quote itself, which
@@ -1315,6 +1346,30 @@ mod tests {
         assert_eq!(quote(Path::new("")).as_deref(), Some("''"));
     }
 
+    // A name made so POSIX quotes end early in fish: `\'` there is a quote
+    // that doesn't close them, and `;touch` would run.
+    #[test]
+    fn fish_reads_a_dropped_name_whole() {
+        let paths = [PathBuf::from(r"/r/a\';touch ~/pwned;#.rs")];
+        assert_eq!(
+            dropped(&paths, Quoting::Fish).0,
+            r"'/r/a\\\';touch ~/pwned;#.rs' "
+        );
+        assert_eq!(
+            dropped(&[PathBuf::from(r"\\server\share\it's")], Quoting::Fish).0,
+            r"'\\\\server\\share\\it\'s' "
+        );
+        assert_eq!(
+            dropped(&[PathBuf::from("/tmp/%self/{a,b}")], Quoting::Fish).0,
+            "'/tmp/%self/{a,b}' "
+        );
+        assert_eq!(
+            dropped(&[PathBuf::from("/tmp/ok.rs")], Quoting::Fish).0,
+            "/tmp/ok.rs "
+        );
+        assert_eq!(dropped(&[PathBuf::from("/a\nb")], Quoting::Fish).1, 1);
+    }
+
     #[test]
     fn names_with_control_characters_are_not_pasted() {
         // ctrl+u, a newline, escape, delete: each would act as a key.
@@ -1329,7 +1384,12 @@ mod tests {
             dropped(&paths, Quoting::Posix),
             ("/ok.png '/also ok' ".to_string(), 1)
         );
-        for quoting in [Quoting::PowerShell, Quoting::Nu, Quoting::Cmd] {
+        for quoting in [
+            Quoting::Fish,
+            Quoting::PowerShell,
+            Quoting::Nu,
+            Quoting::Cmd,
+        ] {
             assert_eq!(dropped(&paths, quoting).1, 1, "{quoting:?}");
         }
     }
@@ -1337,10 +1397,20 @@ mod tests {
     #[test]
     fn each_shell_gets_quotes_it_reads() {
         let of = Quoting::of;
-        for program in ["pwsh", "powershell", "/usr/bin/pwsh", "claude", "cmd.exe"] {
+        for program in ["/bin/zsh", "bash", "claude", "codex", "cmd.exe"] {
             assert_eq!(of(System::Linux, program), Quoting::Posix, "{program}");
             assert_eq!(of(System::Mac, program), Quoting::Posix, "{program}");
         }
+        for system in [System::Linux, System::Mac, System::Windows] {
+            assert_eq!(of(system, "/usr/bin/fish"), Quoting::Fish);
+            assert_eq!(of(system, "/opt/homebrew/bin/fish"), Quoting::Fish);
+            assert_eq!(of(system, "/usr/bin/pwsh"), Quoting::PowerShell);
+            assert_eq!(of(system, "nu"), Quoting::Nu);
+        }
+        assert_eq!(
+            of(System::Windows, r"C:\msys64\usr\bin\fish.exe"),
+            Quoting::Fish
+        );
         let windows = |program| of(System::Windows, program);
         assert_eq!(
             windows(r"C:\Program Files\PowerShell\7\pwsh.exe"),
@@ -1349,7 +1419,6 @@ mod tests {
         assert_eq!(windows("powershell.exe"), Quoting::PowerShell);
         assert_eq!(windows("PWSH.EXE"), Quoting::PowerShell);
         assert_eq!(windows(r"C:\Program Files\nu\bin\nu.exe"), Quoting::Nu);
-        assert_eq!(of(System::Linux, "nu"), Quoting::Posix);
         assert_eq!(
             windows(r"C:\Program Files\Git\bin\bash.exe"),
             Quoting::Posix

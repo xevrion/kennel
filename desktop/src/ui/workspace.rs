@@ -159,6 +159,9 @@ pub struct Workspace {
     pub(super) help_scroll: ScrollHandle,
     // The task the new tab dialog hands the tab it starts (task.rs).
     pub(super) next_task: Option<String>,
+    // The program and arguments a shell tab opened for a terminal editor
+    // starts with instead of the shell alone (quicklook.rs, take_editor).
+    pub(super) next_editor: Option<(String, Vec<String>)>,
     // Messages queued for when an agent is free (composer.rs).
     pub(super) prompts: Prompts,
     // Tabs stopped on the usage limit, to continue (resume.rs).
@@ -295,6 +298,7 @@ impl Workspace {
             help_cursor: None,
             help_scroll: ScrollHandle::new(),
             next_task: None,
+            next_editor: None,
             prompts: Prompts::default(),
             resume: Resume::default(),
             turns: Turns::default(),
