@@ -176,7 +176,10 @@ pub fn unpasted(text: &str) -> Cow<'_, str> {
 pub fn mask_secrets(text: &str) -> String {
     let mut masker = Masker::new(true);
     text.split_whitespace()
-        .filter_map(|word| masker.word(word))
+        .filter_map(|word| {
+            let end = word.as_ptr() as usize - text.as_ptr() as usize + word.len();
+            masker.word(word, &text[end..])
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -186,7 +189,9 @@ pub fn mask_secrets(text: &str) -> String {
 // `Bearer` and a pasted private key. Unlike a prompt it keeps its
 // whitespace and its lines, and a long mixed-case word stays, since in a
 // command that is far more often a path (`rm -rf src/ThemeGallery2...`)
-// than a key, and hiding what a command removed would be worse.
+// than a key, and hiding what a command removed would be worse. For the
+// same reason a path stays even after `Bearer` or a secret's name
+// (`rm -rf --auth-dir=build/out`).
 pub fn mask_command(text: &str) -> String {
     let mut masker = Masker::new(false);
     let mut out = String::with_capacity(text.len());
@@ -202,7 +207,7 @@ pub fn mask_command(text: &str) -> String {
         rest = &rest[space..];
         let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
         if end > 0
-            && let Some(word) = masker.word(&rest[..end])
+            && let Some(word) = masker.word(&rest[..end], &rest[end..])
         {
             out.push_str(&word);
         }
@@ -218,6 +223,8 @@ struct Masker {
     // Also mask long words that mix cases and digits the way generated
     // tokens do.
     tokenish: bool,
+    // Leave a word that looks like a path as it is, in a command.
+    keep_paths: bool,
     // Inside a pasted private key, from its BEGIN line to the end of its
     // END line.
     in_key: bool,
@@ -229,6 +236,7 @@ impl Masker {
     fn new(tokenish: bool) -> Masker {
         Masker {
             tokenish,
+            keep_paths: !tokenish,
             in_key: false,
             in_end: false,
             after_key_name: false,
@@ -240,7 +248,9 @@ impl Masker {
     }
 
     // The word as it is shown, or None for one inside a private key.
-    fn word(&mut self, word: &str) -> Option<String> {
+    // `after` is the text that follows it, which tells a pasted key from a
+    // word that only names one (`grep -l -----BEGIN *.pem && rm ...`).
+    fn word(&mut self, word: &str, after: &str) -> Option<String> {
         if self.in_end {
             self.in_end = !word.ends_with("-----");
             return None;
@@ -253,29 +263,33 @@ impl Masker {
             return None;
         }
         if word.starts_with("-----BEGIN") {
-            self.in_key = true;
+            // Without an END line after it, the rest of the text would go
+            // with it, so then only this word is masked.
+            self.in_key = after.contains("-----END");
             return Some(MASK.into());
         }
+        let core = word.trim_matches(|c: char| "\"'`()[]{}<>,;".contains(c));
         // The token comes after it.
-        if word.eq_ignore_ascii_case("bearer") {
+        if core.eq_ignore_ascii_case("bearer") {
             self.after_key_name = true;
             return Some(word.to_string());
         }
-        let core = word.trim_matches(|c: char| "\"'`()[]{}<>,;".contains(c));
+        let path = |w: &str| self.keep_paths && looks_like_path(w);
         let masked = if self.after_key_name && !core.is_empty() {
-            Some(MASK.to_string())
+            (!path(core)).then(|| MASK.to_string())
         } else if let Some((key, value)) = core
             .split_once(['=', ':'])
             .filter(|(_, v)| !v.starts_with("//"))
         {
-            (names_a_secret(key) && !value.is_empty())
+            (names_a_secret(key) && !value.is_empty() && !path(key) && !path(value))
                 .then(|| format!("{key}{}{MASK}", &core[key.len()..key.len() + 1]))
         } else {
             looks_like_secret(core, self.tokenish).then(|| MASK.to_string())
         };
         self.after_key_name = masked.is_none()
             && word.ends_with([':', '='])
-            && names_a_secret(word.trim_end_matches([':', '=']));
+            && names_a_secret(word.trim_end_matches([':', '=']))
+            && !path(core.trim_end_matches([':', '=']));
         Some(match masked {
             Some(masked) => word.replace(core, &masked),
             None => word.to_string(),
@@ -320,10 +334,17 @@ fn names_a_secret(key: &str) -> bool {
         "auth",
         "credential",
         "private_key",
+        "_key",
     ]
     .iter()
     .any(|k| key.contains(k))
         && !author
+}
+
+// A word in a command that is more likely a path than a secret: it has a
+// slash in it, or starts like a relative or home path.
+fn looks_like_path(word: &str) -> bool {
+    word.contains(['/', '\\']) || word.starts_with(['.', '~'])
 }
 
 // Known key shapes by their prefix, and long strings that mix upper and
@@ -618,6 +639,38 @@ mod tests {
                 "cat > k <<E\n-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\nE"
             ),
             "cat > k <<E\n[secret]\nE"
+        );
+    }
+
+    #[test]
+    fn a_word_that_only_names_a_key_hides_nothing_after_it() {
+        assert_eq!(
+            mask_command("grep -l -----BEGIN *.pem && rm -rf ~/.ssh"),
+            "grep -l [secret] *.pem && rm -rf ~/.ssh"
+        );
+        assert_eq!(
+            mask_secrets("find -----BEGIN then rm it"),
+            "find [secret] then rm it"
+        );
+    }
+
+    #[test]
+    fn a_path_in_a_command_stays_after_a_secret_name() {
+        for kept in [
+            "rm -rf --auth-dir=build/out",
+            "grep -rn Bearer src/ && rm -rf src/",
+            "sed -i 's/token: old/token: new/' cfg.yml",
+            "TOKEN_FILE=~/.config/t cat x",
+        ] {
+            assert_eq!(mask_command(kept), kept);
+        }
+        assert_eq!(
+            mask_command("STRIPE_KEY=abc123 make"),
+            "STRIPE_KEY=[secret] make"
+        );
+        assert_eq!(
+            mask_command("curl -H 'Bearer abc'"),
+            "curl -H 'Bearer [secret]'"
         );
     }
 
