@@ -227,7 +227,11 @@ impl Workspace {
         };
         let copy = dialog.wording(&self.kennel);
         let yes_focused = dialog.yes_focused;
+        // The dialog moves its own focus between the answers (yes_focused)
+        // and enter answers from it, so neither button takes the keys
+        // itself: two of them would show two rings and press the other.
         let no = key_button("confirm-no", copy.no, "n", Kind::Ghost, &t)
+            .tab_stop(false)
             .when(!yes_focused, |el| el.child(focus_ring(R_SM, &t)))
             .on_click(cx.listener(|this, _, window, cx| this.choose(false, window, cx)));
         let yes = key_button_with(
@@ -239,6 +243,7 @@ impl Workspace {
             yes_focused,
             &t,
         )
+        .tab_stop(false)
         .when(yes_focused, |el| el.child(focus_ring(R_SM, &t)))
         .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
         dialog_body(copy.title, None, &t)

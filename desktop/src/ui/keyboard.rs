@@ -9,7 +9,7 @@
 use gpui_kit::*;
 
 use super::quicklook::CloseLook;
-use super::workspace::Workspace;
+use super::workspace::{Overlay, Workspace};
 use crate::actions::{CONTROL, FocusControls, LeaveControl, NextControl, PrevControl};
 
 // More than any surface has, so going round always ends.
@@ -70,6 +70,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        // A confirm's keys are its own: tab, left and right move between
+        // its answers and enter gives the one it marks.
+        if let Some(Overlay::Confirm(_)) = &self.overlay {
+            return;
+        }
         if self.overlay.is_some() || self.look.is_some() {
             return self.tab_within(true, window, cx);
         }

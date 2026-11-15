@@ -755,19 +755,29 @@ Small things that make a new user's first day better.
       background agents in a tab.
 - [ ] **Filter the sidebar by status or agent** (S): Show only the tabs
       waiting on you, or only codex tabs.
-- [x] **Keyboard pass** (M, branch candidate-a11y): every button, switch,
-      segment, stepper and checkbox is a tab stop with a ring from Tokens
-      (`controls::keyable`); tab stays inside a dialog or popover
-      (`ui/keyboard.rs`); `ctrl+f6` / `cmd+f6` takes the keys to the
-      window's buttons; esc on a control leaves it; focus goes back where it
-      was when an overlay closes, and to the overlay or the tab when what
-      had it goes away. Settings tabs down the page, the theme cards and key
-      list as stops in place. theme.rs tests the ring at 3:1 on every
-      surface of every theme and accent; actions.rs tests which key runs
-      what on a control. Not yet tried on a screen with a keyboard only, on
-      any system: check the ring around each control, that every toast and
-      getting started button is reached, and that `ctrl+f6` isn't taken by
-      the desktop.
+- [x] **Keyboard pass** (M): every button, switch, segment, stepper and
+      checkbox is a tab stop with a ring from Tokens (`controls::keyable`);
+      tab stays inside a dialog or popover (`ui/keyboard.rs`); `ctrl+f6` /
+      `cmd+f6` takes the keys to the window's buttons; esc on a control
+      leaves it; focus goes back where it was when an overlay closes, and to
+      the overlay or the tab when what had it goes away. A confirm keeps its
+      own keys: its answers are no tab stops and the controls key does
+      nothing there, so only the answer it marks takes enter. Settings tabs
+      down the page, the theme cards and key list as stops in place.
+      theme.rs tests the ring at 3:1 on every surface of every theme and
+      accent; actions.rs tests, against kennel's default keys and the fixed
+      ones on every system, which key runs what on a control. No test drives
+      focus in a window, so `tab_within` (tab kept inside a dialog),
+      `give_keys_back` (the keys back on the same tab only) and `keys_lost`
+      (the keys recovered from a toast that went) are untested. Not yet
+      tried on a screen with a keyboard only, on any system: check those
+      three, the ring around each control, that every toast and getting
+      started button is reached, that tab in a confirm only moves its own
+      mark, and that `ctrl+f6` isn't taken by the desktop (or `cmd+f6` on a
+      Mac, which may need `fn` on a laptop).
+- [ ] **One highlight in the picker and library** (S): after `shift+tab`
+      to a button there, the list's selected row stays lit while enter
+      presses the button. The row could dim while a control has the keys.
 - [ ] **Screen readers** (M): the gpui in use (gpui-pre 0.3.9) has
       AccessKit: elements take a role, a name, toggled and expanded states,
       and the macOS, Wayland and X11 backends start an adapter when a

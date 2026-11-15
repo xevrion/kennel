@@ -172,14 +172,25 @@ fn fixed() -> Vec<KeyBinding> {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{Keymap, Keystroke};
+    use gpui_kit::{DummyKeyboardMapper, Keymap, Keystroke};
 
     use super::*;
+    use crate::keys::{self, Key};
+    use crate::platform::System;
+
+    const SYSTEMS: [System; 3] = [System::Linux, System::Mac, System::Windows];
+
+    // The keymap as `bind` builds it: kennel's own keys, then the fixed
+    // ones, which win where both bind a key in the same context.
+    fn keymap(keys: &[Vec<Key>], system: System) -> Keymap {
+        let (mut bindings, _) = keys::bindings_for(keys, system, &DummyKeyboardMapper);
+        bindings.extend(fixed());
+        Keymap::new(bindings)
+    }
 
     // What a key runs with the keys on the innermost of `contexts`, as
     // GPUI picks it: the deepest context first, then the latest binding.
-    fn runs(key: &str, contexts: &[&str]) -> Option<&'static str> {
-        let keymap = Keymap::new(fixed());
+    fn runs_in(keymap: &Keymap, key: &str, contexts: &[&str]) -> Option<&'static str> {
         let stack: Vec<_> = contexts
             .iter()
             .map(|c| gpui_kit::KeyContext::parse(c).unwrap())
@@ -188,20 +199,52 @@ mod tests {
         found.first().map(|b| b.action().name())
     }
 
+    fn runs(key: &str, contexts: &[&str]) -> Option<&'static str> {
+        runs_in(
+            &keymap(&keys::default_keys(System::Linux), System::Linux),
+            key,
+            contexts,
+        )
+    }
+
     #[test]
     fn on_a_control_enter_and_space_press_it_and_tab_moves_on() {
-        let control = [CONTEXT, OVERLAY, CONTROL];
-        assert_eq!(runs("enter", &control), None);
-        assert_eq!(runs("space", &control), None);
-        assert_eq!(runs("tab", &control), Some("control::NextControl"));
-        assert_eq!(runs("shift-tab", &control), Some("control::PrevControl"));
-        assert_eq!(runs("escape", &control), Some("control::LeaveControl"));
-        // A control on a card or in the window: enter presses it there too.
-        assert_eq!(runs("enter", &[CONTEXT, CARD, CONTROL]), None);
+        for system in SYSTEMS {
+            let keymap = keymap(&keys::default_keys(system), system);
+            let runs = |key, contexts: &[&str]| runs_in(&keymap, key, contexts);
+            // What the keys run without a control, so the lines below
+            // show the control taking them away.
+            assert_eq!(runs("enter", &[CONTEXT, OVERLAY]), Some("overlay::Submit"));
+            assert_eq!(runs("enter", &[CONTEXT, CARD]), Some("kennel::WakeTab"));
+            let control = [CONTEXT, OVERLAY, CONTROL];
+            assert_eq!(runs("enter", &control), None);
+            assert_eq!(runs("space", &control), None);
+            assert_eq!(runs("tab", &control), Some("control::NextControl"));
+            assert_eq!(runs("shift-tab", &control), Some("control::PrevControl"));
+            assert_eq!(runs("escape", &control), Some("control::LeaveControl"));
+            // A control on a card or in the window: enter presses it there too.
+            assert_eq!(runs("enter", &[CONTEXT, CARD, CONTROL]), None);
+            assert_eq!(
+                runs("escape", &[CONTEXT, CONTROL]),
+                Some("control::LeaveControl")
+            );
+        }
+    }
+
+    // No key of kennel's own is space, but keys.json can make one: on a
+    // control, space still presses the control.
+    #[test]
+    fn space_bound_in_keys_json_stands_aside_on_a_control() {
+        let system = System::Linux;
+        let mut taken = keys::default_keys(system);
+        let wake = keys::index("wake-tab").unwrap();
+        taken[wake] = vec![Key::parse("space", system).unwrap()];
+        let keymap = keymap(&taken, system);
         assert_eq!(
-            runs("escape", &[CONTEXT, CONTROL]),
-            Some("control::LeaveControl")
+            runs_in(&keymap, "space", &[CONTEXT, CARD]),
+            Some("kennel::WakeTab")
         );
+        assert_eq!(runs_in(&keymap, "space", &[CONTEXT, CARD, CONTROL]), None);
     }
 
     #[test]

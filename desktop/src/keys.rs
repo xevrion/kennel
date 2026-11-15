@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
 
-use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, Unbind};
+use gpui_kit::{
+    Action, App, KeyBinding, KeyBindingContextPredicate, PlatformKeyboardMapper, Unbind,
+};
 
 use crate::actions::{
     ByDay, CARD, CONTEXT, CloseTab, CloseWindow, CopySessionId, CopyTranscriptPath, ENV,
@@ -1482,38 +1484,71 @@ fn write_file(file: &Path, text: &str) -> io::Result<()> {
 // changes nothing, and on the Mac `Key::gpui` has already done that.
 pub fn bind(cx: &mut App) {
     let mapper = cx.keyboard_mapper().clone();
-    let load = |keystroke: &str, action: Box<dyn Action>, context: &str| {
-        let predicate =
-            KeyBindingContextPredicate::parse(context).expect("key contexts are plain names");
-        let predicate = Some(Rc::new(predicate));
-        KeyBinding::load(keystroke, action, predicate, false, None, mapper.as_ref()).ok()
-    };
     let (unbind, bindings, bound) = LIVE.with_borrow(|live| {
         let unbind: Vec<KeyBinding> = live
             .bound
             .iter()
             .filter_map(|(keystroke, context, name)| {
-                load(keystroke, Box::new(Unbind((*name).into())), context)
+                load_binding(
+                    keystroke,
+                    Box::new(Unbind((*name).into())),
+                    context,
+                    mapper.as_ref(),
+                )
             })
             .collect();
-        let mut bindings = Vec::new();
-        let mut bound = Vec::new();
-        for (entry, keys) in ENTRIES.iter().zip(&live.keys) {
-            for key in keys {
-                for &(context, action) in entry.binds {
-                    let keystroke = key.gpui(live.system);
-                    if let Some(binding) = load(&keystroke, action.boxed_clone(), context) {
-                        bindings.push(binding);
-                        bound.push((keystroke, context, action.name()));
-                    }
-                }
-            }
-        }
+        let (bindings, bound) = bindings_for(&live.keys, live.system, mapper.as_ref());
         (unbind, bindings, bound)
     });
     cx.bind_keys(unbind);
     cx.bind_keys(bindings);
     LIVE.with_borrow_mut(|live| live.bound = bound);
+}
+
+type Bound = Vec<(String, &'static str, &'static str)>;
+
+fn load_binding(
+    keystroke: &str,
+    action: Box<dyn Action>,
+    context: &str,
+    mapper: &dyn PlatformKeyboardMapper,
+) -> Option<KeyBinding> {
+    let predicate =
+        KeyBindingContextPredicate::parse(context).expect("key contexts are plain names");
+    KeyBinding::load(
+        keystroke,
+        action,
+        Some(Rc::new(predicate)),
+        false,
+        None,
+        mapper,
+    )
+    .ok()
+}
+
+// The bindings `keys` (one list per entry of ENTRIES) make, and what each
+// bound, so they can be taken back. The tests build a keymap from it too.
+pub(crate) fn bindings_for(
+    keys: &[Vec<Key>],
+    system: System,
+    mapper: &dyn PlatformKeyboardMapper,
+) -> (Vec<KeyBinding>, Bound) {
+    let mut bindings = Vec::new();
+    let mut bound = Vec::new();
+    for (entry, keys) in ENTRIES.iter().zip(keys) {
+        for key in keys {
+            for &(context, action) in entry.binds {
+                let keystroke = key.gpui(system);
+                if let Some(binding) =
+                    load_binding(&keystroke, action.boxed_clone(), context, mapper)
+                {
+                    bindings.push(binding);
+                    bound.push((keystroke, context, action.name()));
+                }
+            }
+        }
+    }
+    (bindings, bound)
 }
 
 #[cfg(test)]
