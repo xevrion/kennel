@@ -409,6 +409,10 @@ pub struct Cache {
     broken: Mutex<HashMap<PathBuf, (u64, SystemTime)>>,
     // Transcripts read from disk so far, for telling a cached lookup apart.
     misses: AtomicUsize,
+    // A transcript whose reader panics, planted by the test that such a
+    // transcript is left out.
+    #[cfg(test)]
+    trip: Mutex<Option<PathBuf>>,
 }
 
 struct Cached {
@@ -435,6 +439,10 @@ impl Cache {
             return None;
         }
         drop(broken);
+        #[cfg(test)]
+        if self.tripped(&t.path) {
+            panic!("a bug planted in the reader of {}", t.path.display());
+        }
         let earlier = {
             let mut reads = self.reads.lock().unwrap_or_else(PoisonError::into_inner);
             match reads.get(&t.path) {
@@ -465,6 +473,12 @@ impl Cache {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(t.path.clone(), cached);
         Some(read)
+    }
+
+    #[cfg(test)]
+    fn tripped(&self, path: &Path) -> bool {
+        let trip = self.trip.lock().unwrap_or_else(PoisonError::into_inner);
+        trip.as_deref() == Some(path)
     }
 
     // `path`'s reader panicked on it as it is now.
@@ -1029,13 +1043,15 @@ fn read_all(
                     let Some(&(_, i)) = order.get(n) else { break };
                     // A transcript that trips a bug in its reader is left
                     // out, not the whole lookup with it. Tests still see
-                    // the panic, so it gets fixed.
+                    // the panic, so it gets fixed, all but the one a test
+                    // planted to see it left out.
                     let read = panic::catch_unwind(AssertUnwindSafe(|| {
                         cache.read(&transcripts[i], scope)
                     }))
-                    .unwrap_or_else(|e| {
-                        if cfg!(test) {
-                            panic::resume_unwind(e)
+                    .unwrap_or_else(|_panic| {
+                        #[cfg(test)]
+                        if !cache.tripped(&transcripts[i].path) {
+                            panic::resume_unwind(_panic)
                         }
                         cache.broke(&transcripts[i].path);
                         None
@@ -4936,6 +4952,29 @@ mod tests {
     }
 
     #[test]
+    fn only_an_event_says_what_a_codex_patch_changed() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("x.txt");
+        let r = f.codex("019a-0007");
+        let patch = "*** Begin Patch\n*** Add File: x.txt\n+one\n*** End Patch";
+        let lines = [
+            codex_meta(&mut f, "019a-0007", &app),
+            codex_user(&mut f, "add it"),
+            codex_function(&mut f, "c1", "apply_patch", json!({"input": patch})),
+            codex_output(&mut f, "c1", WORKED),
+            // Shaped like a patch_apply_end that failed, but not an event.
+            json!({"timestamp": f.tick(), "type": "response_item", "payload": {
+                "type": "patch_apply_end", "call_id": "c1", "success": false,
+            }}),
+        ];
+        append(&r, &lines);
+        fs::write(&file, "one\n").unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(authors(&index, &file), [row("add it", E)]);
+    }
+
+    #[test]
     fn a_patch_hunk_that_miscounts_its_old_lines_is_no_patch() {
         let hunk = |old: usize| json!([{"oldStart": 1, "oldLines": old, "newStart": 1, "newLines": 2, "lines": [" a", "-b", "+B"]}]);
         assert!(patch_of(&hunk(2)).is_some());
@@ -4965,7 +5004,12 @@ mod tests {
         let cache = Cache::default();
         f.build(&file, &cache);
         assert_eq!(cache.misses(), 1);
-        cache.broke(&s);
+        // Its reader panics on it: the lookup goes on without it.
+        *cache.trip.lock().unwrap() = Some(s.clone());
+        let index = f.build(&file, &cache);
+        assert_eq!(authors(&index, &file), [row("-", U)]);
+        // Fixed, but the transcript is the same: still left out.
+        *cache.trip.lock().unwrap() = None;
         let index = f.build(&file, &cache);
         assert_eq!(cache.misses(), 1);
         assert_eq!(authors(&index, &file), [row("-", U)]);
