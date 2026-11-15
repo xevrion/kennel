@@ -141,9 +141,10 @@ The first release. Everything below is new.
   means every setting is at its default until then, undo and the brake for while you're away
   too, and the warning says that as well.
 - A setting in `desktop.json` that kennel can't read (a step a newer kennel added, or a hand
-  edit) is at its default alone, the others load as you set them, and saving keeps it as
-  written until you change it. A file saved with a byte order mark, as some Windows editors
-  do, reads as it is, `keys.json` included.
+  edit) is at its default alone, and the others load as you set them. Saving keeps it as
+  written until you change that setting in kennel, and keeps a setting kennel doesn't know
+  at all. A file saved with a byte order mark, as some Windows editors do, reads as it is,
+  `keys.json` included.
 - An empty `keys.json` says so, and changing a key in settings keeps a line of `keys.json`
   that kennel can't read (a typo, or a key only a newer kennel knows) as you wrote it, so
   it's still there to fix.

@@ -2314,7 +2314,7 @@ mod tests {
 
     // Saves are written off the window's thread, the newest one last.
     #[test]
-    fn many_saves_in_a_row_leave_the_last() {
+    fn many_saves_in_a_row_are_written_off_the_window_thread_and_leave_the_last() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
         let (k, _) = Kennel::load(dir.clone(), "/home/me".into(), "/".into());
@@ -2327,6 +2327,15 @@ mod tests {
         }
         prefs::flush();
         assert_eq!(prefs::load(&dir).0.font_size, 24.);
+        // Every one was written by the writer thread, none by this one.
+        let written_on = prefs::written_on(&dir);
+        assert!(!written_on.is_empty());
+        assert!(
+            written_on
+                .iter()
+                .all(|t| t.as_deref() == Some("kennel-prefs")),
+            "{written_on:?}"
+        );
         let names: Vec<_> = fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name())

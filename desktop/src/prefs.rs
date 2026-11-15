@@ -431,10 +431,11 @@ pub struct Prefs {
     // Lines like a .gitignore's, left out of the copies on top of what the
     // folder's own .gitignore says.
     pub undo_exclude: Vec<String>,
-    // Each setting the file had in a form this kennel can't read (a step a
-    // newer kennel added), as written, and what it loaded as. Saving puts it
-    // back while the setting is still at what it loaded as, so an older
-    // kennel never costs a newer one its setting (see parse and save).
+    // Each setting the file had that this kennel read as something else (a
+    // step a newer kennel added, or a hand edit) or doesn't know at all, as
+    // written, and what it loaded as. Saving puts it back while the setting
+    // is still at what it loaded as, so an older kennel doesn't cost a
+    // newer one a setting you never touched here (see parse, save and keep).
     #[serde(skip)]
     pub unread: Vec<(String, Value, Option<Value>)>,
 }
@@ -582,53 +583,92 @@ pub fn peek(dir: &Path) -> Prefs {
 }
 
 // Each setting the file has that doesn't read on its own is left out, so
-// it gets its default and the rest stay as written. What was left out is
-// kept in `unread` for the next save.
+// it gets its default and the rest stay as written. Every setting that
+// loaded as something other than the file says, left out here or turned
+// into its default by a lenient reader (lenient_cap, lenient_accent and
+// the others), and every name this kennel doesn't know, is kept in
+// `unread` for the next save.
 fn parse(text: &str) -> Result<Prefs, String> {
     let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let Value::Object(mut fields) = value else {
+    let Value::Object(written) = value else {
         return Err("it holds no settings".to_string());
     };
-    if let Ok(prefs) = serde_json::from_value(Value::Object(fields.clone())) {
-        return Ok(prefs);
-    }
-    let mut left_out = Vec::new();
-    fields.retain(|name, value| {
-        let alone = serde_json::Map::from_iter([(name.clone(), value.clone())]);
-        let reads = serde_json::from_value::<Prefs>(Value::Object(alone)).is_ok();
-        if !reads {
-            left_out.push((name.clone(), value.clone()));
+    let mut prefs: Prefs = match serde_json::from_value(Value::Object(written.clone())) {
+        Ok(prefs) => prefs,
+        Err(_) => {
+            let mut fields = written.clone();
+            fields.retain(|name, value| {
+                let alone = serde_json::Map::from_iter([(name.clone(), value.clone())]);
+                serde_json::from_value::<Prefs>(Value::Object(alone)).is_ok()
+            });
+            serde_json::from_value(Value::Object(fields)).map_err(|e| e.to_string())?
         }
-        reads
-    });
-    let mut prefs: Prefs =
-        serde_json::from_value(Value::Object(fields)).map_err(|e| e.to_string())?;
+    };
     let loaded = serde_json::to_value(&prefs).map_err(|e| e.to_string())?;
-    prefs.unread = left_out
+    prefs.unread = written
         .into_iter()
-        .map(|(name, written)| {
+        .filter_map(|(name, written)| {
             let loaded_as = loaded.get(&name).cloned();
-            (name, written, loaded_as)
+            let read = loaded_as.as_ref().is_some_and(|l| same(&written, l));
+            (!read).then_some((name, written, loaded_as))
         })
         .collect();
     Ok(prefs)
 }
 
+// Equal as JSON, with 16 and 16.0 the same number, since a hand-edited
+// file has the one and kennel writes the other.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| same(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
 pub fn save(dir: &Path, prefs: &Prefs) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let mut json = if prefs.unread.is_empty() {
-        serde_json::to_vec_pretty(prefs)?
-    } else {
-        let mut value = serde_json::to_value(prefs)?;
+    let mut value = serde_json::to_value(prefs)?;
+    if let Value::Object(fields) = &mut value {
         for (name, written, loaded_as) in &prefs.unread {
-            if value.get(name) == loaded_as.as_ref() {
-                value[name] = written.clone();
-            }
+            keep(fields, name, written, loaded_as.as_ref());
         }
-        serde_json::to_vec_pretty(&value)?
-    };
+    }
+    let mut json = serde_json::to_vec_pretty(&value)?;
     json.push(b'\n');
     state::write_whole(&dir.join(FILE), &json)
+}
+
+// Puts back what the file had for `name` while the setting is still at
+// what it loaded as, and a name this kennel doesn't write at all. Inside a
+// setting made of several, like onboarding, each part is kept the same
+// way, so ticking an item keeps the list's state a newer kennel wrote.
+fn keep(
+    fields: &mut serde_json::Map<String, Value>,
+    name: &str,
+    written: &Value,
+    loaded_as: Option<&Value>,
+) {
+    let Some(now) = fields.get_mut(name) else {
+        if loaded_as.is_none() {
+            fields.insert(name.to_string(), written.clone());
+        }
+        return;
+    };
+    match (now, loaded_as, written) {
+        (now, Some(loaded), _) if same(now, loaded) => *now = written.clone(),
+        (Value::Object(now), Some(Value::Object(loaded)), Value::Object(written)) => {
+            for (part, w) in written {
+                keep(now, part, w, loaded.get(part));
+            }
+        }
+        _ => {}
+    }
 }
 
 // desktop.json is saved on every step of a size key held down and every
@@ -684,6 +724,11 @@ fn write_queue() {
         drop(queue);
         // Best effort, as before it moved here (Workspace::save_prefs).
         let _ = save(&dir, &prefs);
+        #[cfg(test)]
+        WRITTEN_ON
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((dir, thread::current().name().map(String::from)));
         queue = lock_queue();
         queue.writing = false;
         MOVED.notify_all();
@@ -692,6 +737,21 @@ fn write_queue() {
 
 fn lock_queue() -> MutexGuard<'static, Queue> {
     QUEUE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+// The thread each queued save to a folder was written on, so a test can
+// show it was never the one that asked (see app.rs's tests).
+#[cfg(test)]
+static WRITTEN_ON: Mutex<Vec<(PathBuf, Option<String>)>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub fn written_on(dir: &Path) -> Vec<Option<String>> {
+    let written = WRITTEN_ON.lock().unwrap_or_else(PoisonError::into_inner);
+    written
+        .iter()
+        .filter(|(at, _)| at == dir)
+        .map(|(_, name)| name.clone())
+        .collect()
 }
 
 #[cfg(test)]
@@ -1008,6 +1068,61 @@ mod tests {
         let newer = load(tmp.path()).0;
         assert_eq!(newer.undo_cap, UndoCap::Gb2);
         assert_eq!(newer.font_size, 16.);
+    }
+
+    // A value read as its default by a lenient reader, and a setting only a
+    // newer kennel knows, are saved back as written until you change them
+    // here. A number written 16 is read as it is and needs nothing kept.
+    #[test]
+    fn values_read_as_their_default_and_unknown_settings_survive_a_save() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join(FILE);
+        let newer = r#"{
+            "undo_cap": "1tb",
+            "accent": "teal",
+            "option_as_meta": "middle",
+            "away_brake": 400,
+            "away_after": 0,
+            "onboarding": {"list": "paused", "done": ["new-tab"], "seen": []},
+            "a_later_setting": {"on": true},
+            "font_size": 16
+        }"#;
+        fs::write(&file, newer).unwrap();
+        let mut loaded = load(tmp.path()).0;
+        assert_eq!(loaded.undo_cap, UndoCap::Gb2);
+        assert_eq!(loaded.onboarding.list, ListState::Finished);
+        assert!(!loaded.unread.iter().any(|(name, ..)| name == "font_size"));
+        // Ticking an item changes onboarding but not its list's state.
+        loaded.onboarding.done.push("zoom".into());
+        save(tmp.path(), &loaded).unwrap();
+        let saved: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let written: Value = serde_json::from_str(newer).unwrap();
+        for name in [
+            "undo_cap",
+            "accent",
+            "option_as_meta",
+            "away_brake",
+            "away_after",
+            "a_later_setting",
+        ] {
+            assert_eq!(saved[name], written[name], "{name}");
+        }
+        assert_eq!(saved["onboarding"]["list"], "paused");
+        assert_eq!(
+            saved["onboarding"]["done"],
+            serde_json::json!(["new-tab", "zoom"])
+        );
+        // What you choose here is saved over it.
+        let chosen = Prefs {
+            undo_cap: UndoCap::Gb5,
+            away_brake: Some(50),
+            ..load(tmp.path()).0
+        };
+        save(tmp.path(), &chosen).unwrap();
+        let saved: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(saved["undo_cap"], "5gb");
+        assert_eq!(saved["away_brake"], 50);
+        assert_eq!(saved["accent"], "teal");
     }
 
     #[test]
