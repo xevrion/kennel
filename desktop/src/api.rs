@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use kennel::paths::tilde;
-use kennel::text::fit;
+use kennel::text::{fit, visible};
 use kennel::{folders, launch, state};
 use serde::{Deserialize, Serialize};
 
@@ -447,11 +447,27 @@ fn state_for(tab: &Tab, now: i64) -> String {
     }
 }
 
+// The tab with its text made safe to print. Names, folders and questions
+// come from session titles, paths and transcripts, which can hold escapes
+// that set the clipboard or the window title, so they show the way `log`
+// shows them. A line break becomes a space, so a tab stays one line.
+fn readable(tab: &Tab) -> Tab {
+    let line = |text: &str| visible(&text.replace(['\n', '\t'], " ")).into_owned();
+    Tab {
+        name: line(&tab.name),
+        agent: line(&tab.agent),
+        dir: line(&tab.dir),
+        asks: tab.asks.as_deref().map(line),
+        ..tab.clone()
+    }
+}
+
 // A line per tab: name, agent, state, folder, and what it asks.
 fn table(tabs: &[Tab], home: &Path, now: i64) -> String {
     if tabs.is_empty() {
         return "no tabs".into();
     }
+    let tabs: Vec<Tab> = tabs.iter().map(readable).collect();
     let agent = tabs
         .iter()
         .map(|t| t.agent.chars().count())
@@ -489,6 +505,7 @@ fn waiting_list(tabs: &[Tab], now: i64) -> String {
         return "nothing is waiting on you".into();
     }
     tabs.iter()
+        .map(readable)
         .map(|tab| {
             let how_long = tab
                 .since
@@ -509,17 +526,21 @@ fn event_text(event: &Event, home: &Path) -> String {
             0 => "no tabs yet".into(),
             _ => table(tabs, home, *at),
         },
-        Event::Opened { tab, .. } => format!(
-            "{} opened in {}",
-            who(tab),
-            tilde(Path::new(&tab.dir), home)
-        ),
-        Event::Closed { tab, .. } => format!("{} closed", who(tab)),
+        Event::Opened { tab, .. } => {
+            let tab = readable(tab);
+            format!(
+                "{} opened in {}",
+                who(&tab),
+                tilde(Path::new(&tab.dir), home)
+            )
+        }
+        Event::Closed { tab, .. } => format!("{} closed", who(&readable(tab))),
         Event::Changed { was, tab, .. } if *was == tab.state => {
-            format!("{} {}", who(tab), tab.state.word())
+            format!("{} {}", who(&readable(tab)), tab.state.word())
         }
         Event::Changed { was, tab, .. } => {
-            let mut text = format!("{} {}, was {}", who(tab), tab.state.word(), was.word());
+            let tab = readable(tab);
+            let mut text = format!("{} {}, was {}", who(&tab), tab.state.word(), was.word());
             if let Some(asks) = &tab.asks {
                 text.push_str(&format!(": {asks}"));
             }
@@ -768,6 +789,39 @@ mod tests {
         assert_eq!(
             event_text(&event, &home),
             "api (claude) waiting, was working: Run git push"
+        );
+    }
+
+    #[test]
+    fn the_text_forms_send_no_escapes_to_the_terminal() {
+        let home = PathBuf::from("/home/me");
+        let mut tab = tab(1, "api", State::Waiting);
+        tab.name = "api\x1b]0;owned\x07".into();
+        tab.agent = "claude\u{9b}2J".into();
+        tab.dir = "/home/me/a\x1b[2Jb".into();
+        tab.asks = Some("Run printf \x1b]52;c;aGk=\x07\nforged row".into());
+        let opened = Event::Opened {
+            at: 0,
+            tab: tab.clone(),
+        };
+        let changed = Event::Changed {
+            at: 0,
+            was: State::Working,
+            tab: tab.clone(),
+        };
+        let one = std::slice::from_ref(&tab);
+        let shown = [
+            table(one, &home, 1_000),
+            waiting_list(one, 1_000),
+            event_text(&opened, &home),
+            event_text(&changed, &home),
+        ];
+        for text in shown {
+            assert!(!text.chars().any(char::is_control), "{text:?}");
+            assert!(text.contains("api^[]0;owned^G"), "{text:?}");
+        }
+        assert!(
+            table(one, &home, 1_000).contains("~/a^[[2Jb  Run printf ^[]52;c;aGk=^G forged row")
         );
     }
 
