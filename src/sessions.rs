@@ -423,7 +423,7 @@ fn claude(file: &mut File) -> Option<(String, String, Option<String>)> {
     let mut prompt = None;
     let mut entrypoint = None;
     let mut head = Titles::default();
-    let whole = read_head(file, |line| {
+    let read = read_head(file, |line| {
         head.take(line);
         let wanted = cwd.is_none() || (prompt.is_none() && line.contains("\"user\""));
         if wanted && let Ok(r) = serde_json::from_str::<ClaudeRecord>(line) {
@@ -440,14 +440,14 @@ fn claude(file: &mut File) -> Option<(String, String, Option<String>)> {
         cwd.is_some() && prompt.is_some()
     });
 
-    let titles = if whole {
+    let titles = if read.whole {
         head
     } else {
         let mut tail = Titles::default();
         for line in tail_lines(file).lines() {
             tail.take(line);
-            // A first prompt with pasted images can be several MB, so the head
-            // never reaches a record with a cwd.
+            // The last resort: the tail's folder can be one the agent went
+            // into later.
             if cwd.is_none() && line.contains("\"cwd\"") {
                 cwd = serde_json::from_str::<ClaudeRecord>(line)
                     .ok()
@@ -456,6 +456,11 @@ fn claude(file: &mut File) -> Option<(String, String, Option<String>)> {
         }
         tail.or(head)
     };
+    // The line too long to read was a prompt with pasted images, which
+    // counts as one with no words, as a prompt of only images does.
+    if read.skipped && prompt.is_none() {
+        prompt = Some(String::new());
+    }
     if prompt.is_none() && titles.custom.is_none() && titles.ai.is_none() {
         return None;
     }
@@ -553,35 +558,81 @@ fn codex(file: &mut File) -> Option<(String, String, String, Option<String>)> {
     Some((id, cwd, prompt?, originator))
 }
 
+// What read_head saw: every line but a skipped one (`whole`), and whether
+// it skipped one too long to keep.
+struct Head {
+    whole: bool,
+    skipped: bool,
+}
+
 /// Feeds lines from the start of the file to `visit`, one chunk at a time,
 /// until it returns true. The rest of the chunk is still offered, since it is
-/// already in memory. Returns true when the whole file was seen.
-fn read_head(file: &mut File, mut visit: impl FnMut(&str) -> bool) -> bool {
+/// already in memory. Stops after HEAD_CAP bytes, but a first prompt with
+/// pasted images can be one line longer than that: such a line is read past
+/// once, unseen, so the small records after it, which say where the session
+/// ran, still are.
+fn read_head(file: &mut File, mut visit: impl FnMut(&str) -> bool) -> Head {
     let mut buf = Vec::with_capacity(CHUNK);
     let mut line_start = 0;
+    let mut searched = 0;
     let mut done = false;
+    let mut skipped = false;
     loop {
-        if done || buf.len() >= HEAD_CAP {
-            return false;
+        if done {
+            return Head {
+                whole: false,
+                skipped,
+            };
+        }
+        if buf.len() >= HEAD_CAP {
+            // A line that long holds images, never a title.
+            if skipped || buf.len() - line_start <= HEAD_CAP / 2 {
+                return Head {
+                    whole: false,
+                    skipped,
+                };
+            }
+            skipped = true;
+            buf = after_line(file);
+            (line_start, searched) = (0, 0);
         }
         let len = buf.len();
         buf.resize(len + CHUNK, 0);
         let n = file.read(&mut buf[len..]).unwrap_or(0);
         buf.truncate(len + n);
 
-        let mut from = len;
+        let mut from = searched;
         while let Some(i) = buf[from..].iter().position(|&b| b == b'\n') {
             let end = from + i;
             done |= std::str::from_utf8(&buf[line_start..end]).is_ok_and(&mut visit);
             line_start = end + 1;
             from = line_start;
         }
+        searched = buf.len();
 
         if n == 0 {
             if let Ok(last) = std::str::from_utf8(&buf[line_start..]) {
                 visit(last);
             }
-            return true;
+            return Head {
+                whole: true,
+                skipped,
+            };
+        }
+    }
+}
+
+// Reads on to the end of the line the file is in, and returns what came
+// after it in the last chunk read.
+fn after_line(file: &mut File) -> Vec<u8> {
+    let mut chunk = vec![0; CHUNK];
+    loop {
+        let n = file.read(&mut chunk).unwrap_or(0);
+        if n == 0 {
+            return Vec::new();
+        }
+        if let Some(i) = chunk[..n].iter().position(|&b| b == b'\n') {
+            return chunk[i + 1..n].to_vec();
         }
     }
 }
@@ -832,6 +883,33 @@ mod tests {
         let s = &scan(home.path())[0];
         assert_eq!(s.title, "Screenshot review");
         assert_eq!(s.cwd, PathBuf::from("/work/app"));
+    }
+
+    #[test]
+    fn a_first_prompt_too_long_to_read_still_lists_the_session_where_it_began() {
+        let pasted = serde_json::json!({
+            "type": "user",
+            "cwd": "/work/app",
+            "message": {"content": [
+                {"type": "image", "source": {"data": "A".repeat(HEAD_CAP + 1)}},
+            ]},
+        });
+        let mut lines = vec![
+            pasted.to_string(),
+            r#"{"type":"assistant","cwd":"/work/app"}"#.to_string(),
+        ];
+        // The agent went into a subfolder later, for longer than the tail.
+        let later = format!(
+            r#"{{"type":"system","cwd":"/work/app/desktop","pad":"{}"}}"#,
+            "x".repeat(100)
+        );
+        lines.extend(std::iter::repeat_n(later, 1000));
+        let home = tempfile::tempdir().unwrap();
+        claude_session(home.path(), "s", &lines, 0);
+        let found = scan(home.path());
+        assert_eq!(found.len(), 1, "listed although it has no title record");
+        assert_eq!(found[0].cwd, PathBuf::from("/work/app"));
+        assert_eq!(found[0].title, UNTITLED);
     }
 
     #[test]

@@ -188,3 +188,5 @@ The first release. Everything below is new.
 - On Windows, a task for a claude or codex installed with npm that has a `"`, a `%` or a line
   break in it is left out with a note, so you type it in the tab, instead of cmd cutting it
   up and sending the output to a file.
+- A Claude session whose first prompt held more than 2 MB of pasted images is listed, in the
+  folder it began in, even when it has no title yet.
