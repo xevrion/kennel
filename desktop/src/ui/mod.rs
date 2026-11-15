@@ -46,6 +46,7 @@ mod picker;
 mod pins;
 pub mod quicklook;
 mod resume;
+mod runaway;
 mod screens;
 mod selection;
 mod settings;

@@ -149,6 +149,62 @@ impl SleepAfter {
     }
 }
 
+// How much memory a tab's programs may use before its row is marked and
+// kennel says so once (runaway.rs). Off also stops the CPU warning.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RunawayAt {
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "2gb")]
+    Gb2,
+    #[default]
+    #[serde(rename = "4gb")]
+    Gb4,
+    #[serde(rename = "8gb")]
+    Gb8,
+    #[serde(rename = "16gb")]
+    Gb16,
+}
+
+impl RunawayAt {
+    pub const ALL: [RunawayAt; 5] = [
+        RunawayAt::Off,
+        RunawayAt::Gb2,
+        RunawayAt::Gb4,
+        RunawayAt::Gb8,
+        RunawayAt::Gb16,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RunawayAt::Off => "Off",
+            RunawayAt::Gb2 => "2 GB",
+            RunawayAt::Gb4 => "4 GB",
+            RunawayAt::Gb8 => "8 GB",
+            RunawayAt::Gb16 => "16 GB",
+        }
+    }
+
+    pub fn bytes(self) -> Option<u64> {
+        const GB: u64 = 1024 * 1024 * 1024;
+        match self {
+            RunawayAt::Off => None,
+            RunawayAt::Gb2 => Some(2 * GB),
+            RunawayAt::Gb4 => Some(4 * GB),
+            RunawayAt::Gb8 => Some(8 * GB),
+            RunawayAt::Gb16 => Some(16 * GB),
+        }
+    }
+}
+
+// A limit this version doesn't know reads as the default.
+fn lenient_runaway<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<RunawayAt, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 // The most the copies of one folder may take on disk, for undo (see
 // kennel::snapshots). Older copies thin out first, then the oldest go.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -388,6 +444,10 @@ pub struct Prefs {
     // quit like alt+q.
     pub keep_running: bool,
     pub sleep_idle: SleepAfter,
+    // When a tab counts as running away: its programs over this much
+    // memory, or at high CPU for minutes while idle (runaway.rs).
+    #[serde(deserialize_with = "lenient_runaway")]
+    pub runaway: RunawayAt,
     // Whether sleeping and exited tabs leave the sidebar (alt+shift+h).
     pub hide_asleep: bool,
     // Whether claude tabs started from now on report their usage limits,
@@ -526,6 +586,7 @@ impl Default for Prefs {
             remind_after_min: Some(20),
             keep_running: true,
             sleep_idle: SleepAfter::Never,
+            runaway: RunawayAt::Gb4,
             hide_asleep: false,
             claude_usage: true,
             tray: true,
@@ -1201,6 +1262,27 @@ mod tests {
         let newer = load(tmp.path()).0;
         assert_eq!(newer.undo_cap, UndoCap::Gb2);
         assert_eq!(newer.font_size, 16.);
+    }
+
+    // A file from before the setting warns at 4 GB; off is kept as off, and
+    // a limit this kennel doesn't offer reads as 4 GB.
+    #[test]
+    fn the_runaway_limit_round_trips_and_an_older_file_gets_4_gb() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join(FILE), r#"{"font_size": 16}"#).unwrap();
+        assert_eq!(load(tmp.path()).0.runaway, RunawayAt::Gb4);
+        let prefs = Prefs {
+            runaway: RunawayAt::Off,
+            ..Prefs::default()
+        };
+        save(tmp.path(), &prefs).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(text.contains(r#""runaway": "off""#), "{text}");
+        assert_eq!(load(tmp.path()).0.runaway, RunawayAt::Off);
+        fs::write(tmp.path().join(FILE), r#"{"runaway": "64gb"}"#).unwrap();
+        assert_eq!(load(tmp.path()).0.runaway, RunawayAt::Gb4);
+        assert_eq!(RunawayAt::Off.bytes(), None);
+        assert_eq!(RunawayAt::Gb4.bytes(), Some(4 << 30));
     }
 
     // A value read as its default by a lenient reader, and a setting only a

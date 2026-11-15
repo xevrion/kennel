@@ -32,8 +32,8 @@ use crate::brake;
 use crate::keys;
 use crate::platform::{self, System};
 use crate::prefs::{
-    self, AccentChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, OptionAsMeta, Prefs, SleepAfter,
-    THEME_DARK, THEME_LIGHT, ThemeChoice, UndoCap,
+    self, AccentChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, OptionAsMeta, Prefs, RunawayAt,
+    SleepAfter, THEME_DARK, THEME_LIGHT, ThemeChoice, UndoCap,
 };
 
 // The sheet: a nav down the left, the settings scrolling on the right.
@@ -146,6 +146,7 @@ enum Setting {
     HideAsleep,
     ConfirmClose,
     SleepIdle,
+    Runaway,
     KeepRunning,
     Tray,
     Notify,
@@ -269,6 +270,13 @@ const ENTRIES: &[Entry] = &[
         label: "Put idle tabs to sleep after",
         description: "Skips the tab you're on and any that are busy",
         keywords: "asleep memory idle",
+    },
+    Entry {
+        setting: Setting::Runaway,
+        section: Section::Tabs,
+        label: "Warn when a tab uses more memory than",
+        description: "Or stays at high CPU for 5 minutes while idle. Its row is marked and you're told once; nothing is stopped for you",
+        keywords: "runaway memory ram cpu leak heavy warn notify notification limit",
     },
     Entry {
         setting: Setting::GettingStarted,
@@ -1756,6 +1764,30 @@ impl Workspace {
                             this.save_prefs();
                             this.sync_meter(cx);
                             cx.notify();
+                        }))
+                    }),
+                    &slide,
+                    t,
+                )
+                .into_any_element()
+            }
+            Setting::Runaway => {
+                let now = self.prefs.runaway;
+                let chosen = RunawayAt::ALL.iter().position(|a| *a == now);
+                let slide = self.slide(SlideKey::Runaway, chosen, window, cx);
+                segmented(
+                    RunawayAt::ALL.map(|at| {
+                        segment(
+                            ("runaway", at as usize),
+                            at.label(),
+                            None,
+                            at == self.prefs.runaway,
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.prefs.runaway = at;
+                            this.save_prefs();
+                            this.runaway_limit_changed(cx);
                         }))
                     }),
                     &slide,

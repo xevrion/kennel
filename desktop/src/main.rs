@@ -28,6 +28,7 @@ mod profile;
 mod pty;
 mod queue;
 mod resume_at;
+mod runaway;
 mod statusline;
 mod terminal;
 mod tray;

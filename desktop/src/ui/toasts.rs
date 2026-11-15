@@ -51,6 +51,9 @@ pub enum Note {
     Slept,
     // What happened while the window was away; stays as long as an error.
     Away,
+    // A tab uses far more than it should (runaway.rs); stays as long as an
+    // error, since its offer is the reason for it.
+    Warn,
 }
 
 // The one thing a toast offers to do.
@@ -77,6 +80,8 @@ pub enum Act {
     // Opens "Continue in..." for the tab stopped at its usage limit
     // (hand_off.rs).
     HandOff(u64),
+    // Puts the tab that ran away to sleep (ui/runaway.rs), if it still runs.
+    Sleep(u64),
 }
 
 impl Act {
@@ -85,6 +90,7 @@ impl Act {
             Act::Reopen(_) | Act::Unpick(_) | Act::Unrestore(_) => "Undo",
             Act::HandOff(_) => "Continue in…",
             Act::Wake(_) => "Wake them",
+            Act::Sleep(_) => "Sleep it",
             Act::Inbox => "Open",
             Act::Ask(..) => "Ask why",
             Act::Continue(ids) if ids.len() == 1 => "Continue it",
@@ -309,6 +315,8 @@ impl Workspace {
                     }
                 }
             }
+            // sleep() leaves a tab alone that stopped meanwhile.
+            Some(Act::Sleep(id)) => self.sleep(id, window, cx),
             Some(Act::Unpick(ids)) => self.unpick(ids, window, cx),
             Some(Act::Continue(ids)) => self.continue_cut_off(ids, window, cx),
             Some(Act::HandOff(id)) => {
@@ -461,6 +469,7 @@ fn render_toast(
         Note::Error => ("icons/circle-alert.svg", t.danger),
         Note::Slept => ("icons/moon.svg", t.text_muted),
         Note::Away => ("icons/inbox.svg", t.text_muted),
+        Note::Warn => ("icons/circle-alert.svg", t.warn),
     };
     let error = toast.note == Note::Error;
     let (first, rest) = split(&toast.text, error);
@@ -647,7 +656,7 @@ fn split(text: &str, error: bool) -> (&str, Option<&str>) {
 // background; leaving, or coming back (hold_toasts), starts the clock again.
 // A toast that stays (Toast::stays) never goes on its own.
 fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<()> {
-    let wait = if matches!(note, Note::Error | Note::Away) {
+    let wait = if matches!(note, Note::Error | Note::Away | Note::Warn) {
         SHOW_ERROR_FOR
     } else {
         SHOW_FOR

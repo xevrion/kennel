@@ -89,7 +89,7 @@ impl Workspace {
         self.reading(tab.id, pid)?.bytes
     }
 
-    fn reading(&self, tab: u64, pid: u32) -> Option<Reading> {
+    pub(super) fn reading(&self, tab: u64, pid: u32) -> Option<Reading> {
         self.meter.reading(tab, pid)
     }
 
@@ -160,10 +160,13 @@ impl Workspace {
         }));
     }
 
+    // Hidden, it reads only while a tab is awake and something needs the
+    // readings: sleeping idle tabs, or watching for runaways (runaway.rs).
     fn meter_wait(&self) -> Option<Duration> {
+        let needed = self.idle_limit().is_some() || self.prefs.runaway.bytes().is_some();
         if self.meter.visible {
             Some(EVERY)
-        } else if self.idle_limit().is_some() && self.kennel.running_count() > 0 {
+        } else if needed && self.kennel.running_count() > 0 {
             Some(HIDDEN_EVERY)
         } else {
             None
@@ -212,6 +215,7 @@ impl Workspace {
 
     fn took(&mut self, sample: Sample, by_hand: bool, cx: &mut Context<Workspace>) {
         self.meter.store(sample, Instant::now());
+        self.watch_runaways(cx);
         let limit = if by_hand {
             Some(QUIET_NOW)
         } else {
@@ -293,7 +297,13 @@ impl Workspace {
     fn shown_memory(&self, cx: &App) -> Vec<String> {
         let tabs = self.kennel.tabs.iter().map(|tab| {
             let bytes = self.memory(tab, cx);
-            format!("{}:{}", tab.id, bytes.map(procs::size).unwrap_or_default())
+            let mark = self.runaway_mark(tab).map(|(mark, ..)| mark);
+            format!(
+                "{}:{}:{}",
+                tab.id,
+                bytes.map(procs::size).unwrap_or_default(),
+                mark.unwrap_or_default()
+            )
         });
         self.memory_summary(cx)
             .into_iter()
@@ -329,6 +339,7 @@ mod tests {
     fn sample(own: Option<u64>, cpu: Duration) -> Sample {
         let reading = Reading {
             bytes: Some(400 * MB),
+            cpu: Some(Duration::from_secs(3)),
             busy: Some(false),
         };
         Sample {

@@ -23,6 +23,8 @@ pub enum News {
     // It has waited on you for the reminder's time, once per wait
     // (attention::Nudges).
     StillWaiting,
+    // Its programs use far more memory or CPU than they should (runaway.rs).
+    Runaway,
 }
 
 impl News {
@@ -33,6 +35,7 @@ impl News {
             News::Waiting => format!("{who} is waiting on you"),
             News::Braked => format!("{who} stopped by its brake"),
             News::StillWaiting => format!("{who} is still waiting on you"),
+            News::Runaway => format!("{who} uses far more than usual"),
         }
     }
 }

@@ -268,6 +268,7 @@ pub enum SlideKey {
     Program,
     OptionAsMeta,
     SleepIdle,
+    Runaway,
     AwayBrake,
     Reserve,
     AwayAfter,
@@ -734,6 +735,7 @@ mod tests {
             | SlideKey::Program
             | SlideKey::OptionAsMeta
             | SlideKey::SleepIdle
+            | SlideKey::Runaway
             | SlideKey::AwayBrake
             | SlideKey::Reserve
             | SlideKey::AwayAfter
@@ -748,6 +750,7 @@ mod tests {
             SlideKey::Program,
             SlideKey::OptionAsMeta,
             SlideKey::SleepIdle,
+            SlideKey::Runaway,
             SlideKey::AwayBrake,
             SlideKey::Reserve,
             SlideKey::AwayAfter,

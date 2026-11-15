@@ -159,6 +159,8 @@ pub struct Workspace {
     // which brings the window back. False where nothing listens yet.
     listens: bool,
     pub(super) meter: Meter,
+    // Tabs using far more memory or CPU than they should (runaway.rs).
+    pub(super) runaways: crate::runaway::Runaways,
     pub(super) branches: Branches,
     pub(super) usage: UsageState,
     // Each tab's share of its account's windows, and the brakes (brake.rs).
@@ -314,6 +316,7 @@ impl Workspace {
             tray: false,
             listens,
             meter: Meter::default(),
+            runaways: crate::runaway::Runaways::default(),
             branches: Branches::default(),
             usage: UsageState::default(),
             watch: Watch::default(),

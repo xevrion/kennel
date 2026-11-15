@@ -15,7 +15,7 @@
 //! | ipc: the doorbell a second launch rings | a unix socket in the state folder, answering only its user (`SO_PEERCRED`) | the same, in the per-user temporary folder (confstr, never `$TMPDIR`) when the folder's path is too long for one (`getpeereid`) | a named pipe for this user and state folder, closed to other machines and users |
 //! | process: groups, stopping them, the status line command, a process's folder, a tab's tree | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup | the same, dying with the parent through a watcher, libproc, the hangup | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it |
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
-//! | memory: what a tab's programs use, whether it is busy, kennel's own CPU time | `/proc`, PSS, `getrusage` | libproc, the physical footprint, `getrusage` | the tab's job object and Toolhelp, the private working set, `GetProcessTimes` |
+//! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time | `/proc`, PSS, `getrusage` | libproc, the physical footprint, `getrusage` | the tab's job object and Toolhelp, the private working set, `GetProcessTimes` |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
 //! | window: how the window opens, its menus, its title bar's colors, dialog button order | server-side decorations, `app_id` kennel, main button last | the native title bar, the app menu, main button last | the native title bar, tinted to the theme through DWM, main button first |
@@ -500,6 +500,10 @@ pub struct Reading {
     // several processes count once, else RSS. On macOS the physical
     // footprint, on Windows the private working set (see tree.rs).
     pub bytes: Option<u64>,
+    // The CPU time its processes have used since each started, user and
+    // system together. A process that ended takes its time with it, so the
+    // total can go down between readings (runaway.rs skips those).
+    pub cpu: Option<std::time::Duration>,
     // Whether sleeping the tab would kill something still at work: a job
     // its shell runs or has stopped, or a command its agent started.
     pub busy: Option<bool>,

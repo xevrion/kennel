@@ -349,9 +349,13 @@ impl Workspace {
         };
         // Memory says something only once it is a lot; then it sits at the
         // end of the path line, and the path gives way to it.
+        // A tab running away (runaway.rs) says so in the warning's text
+        // color, in the memory figure's place when memory is why.
+        let runaway = self.runaway_mark(tab);
         let memory = self
             .memory(tab, cx)
             .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
+            .filter(|_| !runaway.as_ref().is_some_and(|(.., memory)| *memory))
             .map(procs::size);
         // Everything on the second line is the path's size, so it all sits
         // on one baseline.
@@ -362,8 +366,22 @@ impl Workspace {
         // Then its share of the 5-hour window once that is worth a look,
         // or that its brake stopped it (brake.rs).
         let share = self.share_row_mark(tab);
-        let marks = [prompt.as_ref(), share.as_ref().map(|(m, _)| m)];
+        let marks = [
+            runaway.as_ref().map(|(m, ..)| m),
+            prompt.as_ref(),
+            share.as_ref().map(|(m, _)| m),
+        ];
         let memory_room = memory_room + marks.into_iter().flatten().map(room_of).sum::<Pixels>();
+        let runaway = runaway.map(|(mark, tip, _)| {
+            div()
+                .id(("row-runaway", id))
+                .flex_none()
+                .ml(px(S8))
+                .text_color(t.warn_text)
+                .tooltip(tooltip(tip, None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .child(mark)
+        });
         // The list's side padding, the row's own and the second line's indent.
         let row_room =
             px(self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2));
@@ -525,6 +543,7 @@ impl Workspace {
                             .children(note),
                     )
                     .children(memory.map(|m| div().flex_none().ml(px(S8)).child(m)))
+                    .children(runaway)
                     .children(prompt.map(|m| div().flex_none().ml(px(S8)).child(m)))
                     .children(share.map(|(m, braked)| {
                         div()

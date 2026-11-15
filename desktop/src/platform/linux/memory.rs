@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::time::Duration;
 
 use crate::platform::tree::{self, Stat};
 use crate::platform::unix::cpu_time;
@@ -10,12 +11,16 @@ use crate::platform::{Reading, Sample};
 pub fn sample(roots: &[(u64, u32)]) -> Sample {
     let table = processes();
     let children = tree::children(&table);
+    // SAFETY: sysconf only reads its argument.
+    let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    let cpu = |pid| cpu(pid, ticks);
     let tabs = roots
         .iter()
         .map(|&(tab, pid)| {
             let tree = tree::tree(pid, &table, &children);
             let reading = Reading {
                 bytes: tree::total(&tree, memory),
+                cpu: tree::total(&tree, cpu),
                 busy: tree::busy(pid, &tree, &table),
             };
             (tab, pid, reading)
@@ -64,6 +69,26 @@ fn memory(pid: u32) -> Option<u64> {
             kilobytes(&status, "VmRSS:")
         })
         .map(|kb| kb * 1024)
+}
+
+// The CPU time a process has used, from utime and stime in its stat, which
+// count clock ticks of `ticks` a second.
+fn cpu(pid: u32, ticks: libc::c_long) -> Option<Duration> {
+    let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    cpu_of(&text, ticks)
+}
+
+fn cpu_of(text: &str, ticks: libc::c_long) -> Option<Duration> {
+    let per_second = u64::try_from(ticks).ok().filter(|&t| t > 0)?;
+    // utime and stime are fields 14 and 15, the 12th and 13th after the name.
+    let mut fields = text[text.rfind(')')? + 1..].split_whitespace().skip(11);
+    let user: u64 = fields.next()?.parse().ok()?;
+    let system: u64 = fields.next()?.parse().ok()?;
+    let used = user.checked_add(system)?;
+    Some(
+        Duration::from_secs(used / per_second)
+            + Duration::from_nanos(used % per_second * 1_000_000_000 / per_second),
+    )
 }
 
 fn kilobytes(text: &str, key: &str) -> Option<u64> {
@@ -226,6 +251,16 @@ mod tests {
         assert_eq!(kilobytes(rollup, "Pss:"), Some(149));
         assert_eq!(kilobytes(rollup, "Swap:"), None);
         assert_eq!(kilobytes("VmRSS:\t 7036 kB\n", "VmRSS:"), Some(7036));
+    }
+
+    #[test]
+    fn reads_the_cpu_time_from_utime_and_stime() {
+        // 250 ticks of user time and 50 of system, at 100 a second.
+        let line = "4242 (my (odd) name) S 1 4242 4242 0 -1 4194304 10 0 0 0 250 50 0 0 20 0 1";
+        assert_eq!(cpu_of(line, 100), Some(Duration::from_secs(3)));
+        assert_eq!(cpu_of(line, 1000), Some(Duration::from_millis(300)));
+        assert_eq!(cpu_of(line, 0), None);
+        assert_eq!(cpu_of("7 (vim) S 1 7 7 0 -1 0", 100), None);
     }
 
     // A real shell running a real child: the child's memory counts

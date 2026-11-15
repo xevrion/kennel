@@ -1,7 +1,7 @@
-// How much memory a tab's programs use, and whether a shell is busy running
-// something, read through platform::memory. A reading the system can't give
-// is None, which callers take as "unknown", so no tab is ever slept on a
-// guess.
+// How much memory and CPU time a tab's programs use, and whether a shell is
+// busy running something, read through platform::memory. A reading the
+// system can't give is None, which callers take as "unknown", so no tab is
+// ever slept on a guess.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -169,6 +169,23 @@ mod tests {
         }
         let after = sample(&[]).cpu.unwrap();
         assert!(after > cpu, "{after:?} after {cpu:?}");
+    }
+
+    // A tab's CPU time, read the way runaway.rs reads it, with this very
+    // process standing in for the tab's program: it grows by about the time
+    // spent working, in time and not in some clock's ticks.
+    #[test]
+    fn a_tab_reads_the_cpu_time_its_programs_used_on_every_system() {
+        let me = std::process::id();
+        let cpu = |s: Sample| s.tabs[0].2.cpu.expect("the system says a tab's CPU time");
+        let before = cpu(sample(&[(1, me)]));
+        let until = Instant::now() + Duration::from_millis(300);
+        let mut spin = 0u64;
+        while Instant::now() < until {
+            spin = std::hint::black_box(spin.wrapping_add(1));
+        }
+        let used = cpu(sample(&[(1, me)])) - before;
+        assert!(used >= Duration::from_millis(150), "{used:?}");
     }
 
     #[test]

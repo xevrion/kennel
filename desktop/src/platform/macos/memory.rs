@@ -1,10 +1,11 @@
 //! What a tab's programs use, and whether its shell is busy, read through
 //! libproc: each tab's processes found by asking for children
 //! (proc_listchildpids), each one described by proc_pidinfo, and its memory
-//! from proc_pid_rusage. The rules are Linux's (tree.rs).
+//! and CPU time from proc_pid_rusage. The rules are Linux's (tree.rs).
 
 use std::ffi::c_int;
 use std::mem;
+use std::time::Duration;
 
 use crate::platform::tree::{self, Stat};
 use crate::platform::unix::cpu_time;
@@ -18,6 +19,7 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
             let tree = tree::tree(pid, &table, &children);
             let reading = Reading {
                 bytes: tree::total(&tree, memory),
+                cpu: tree::total(&tree, cpu),
                 busy: tree::busy(pid, &tree, &table),
             };
             (tab, pid, reading)
@@ -112,6 +114,44 @@ fn children(pid: u32) -> Vec<u32> {
 // included, and not the shared libraries' pages that PSS gives each a share
 // of. Allowed for the user's own processes.
 fn memory(pid: u32) -> Option<u64> {
+    let usage = usage(pid)?;
+    (usage.ri_phys_footprint > 0).then_some(usage.ri_phys_footprint)
+}
+
+// The CPU time a process has used, user and system. proc_pid_rusage gives
+// it in mach absolute time units, which are nanoseconds on Intel and
+// ticks of a slower clock on Apple silicon, so it is scaled by the
+// timebase.
+fn cpu(pid: u32) -> Option<Duration> {
+    let usage = usage(pid)?;
+    let ticks = usage.ri_user_time.checked_add(usage.ri_system_time)?;
+    Some(Duration::from_nanos(nanos(ticks, timebase()?)))
+}
+
+fn nanos(ticks: u64, (numer, denom): (u32, u32)) -> u64 {
+    let nanos = u128::from(ticks) * u128::from(numer) / u128::from(denom.max(1));
+    u64::try_from(nanos).unwrap_or(u64::MAX)
+}
+
+// mach_timebase_info's numer and denom. Declared here rather than taken
+// from libc, which marks its own copy deprecated.
+fn timebase() -> Option<(u32, u32)> {
+    #[repr(C)]
+    struct Timebase {
+        numer: u32,
+        denom: u32,
+    }
+    unsafe extern "C" {
+        fn mach_timebase_info(info: *mut Timebase) -> c_int;
+    }
+    let mut info = Timebase { numer: 0, denom: 0 };
+    // SAFETY: mach_timebase_info only writes the struct it is given, which
+    // has the layout mach/mach_time.h declares.
+    let done = unsafe { mach_timebase_info(&mut info) };
+    (done == 0 && info.numer > 0 && info.denom > 0).then_some((info.numer, info.denom))
+}
+
+fn usage(pid: u32) -> Option<libc::rusage_info_v4> {
     let pid = c_int::try_from(pid).ok()?;
     // SAFETY: an all-zero rusage_info_v4 is valid; proc_pid_rusage writes
     // one for RUSAGE_INFO_V4 into the pointer it is given.
@@ -123,5 +163,33 @@ fn memory(pid: u32) -> Option<u64> {
             std::ptr::from_mut(&mut usage).cast(),
         )
     };
-    (done == 0 && usage.ri_phys_footprint > 0).then_some(usage.ri_phys_footprint)
+    (done == 0).then_some(usage)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apple_silicon_ticks_become_nanoseconds() {
+        // 24 MHz: 125/3 ns a tick.
+        assert_eq!(nanos(24_000_000, (125, 3)), 1_000_000_000);
+        assert_eq!(nanos(7, (1, 1)), 7);
+        assert_eq!(nanos(u64::MAX, (125, 3)), u64::MAX);
+    }
+
+    // A process that spins for a moment has used at least that much CPU,
+    // counted in time and not in the timebase's ticks, which on Apple
+    // silicon would read about forty times too low.
+    #[test]
+    fn a_busy_process_reads_its_own_cpu_time() {
+        let before = cpu(std::process::id()).unwrap();
+        let start = std::time::Instant::now();
+        let mut n: u64 = 0;
+        while start.elapsed() < Duration::from_millis(300) {
+            n = std::hint::black_box(n.wrapping_add(1));
+        }
+        let used = cpu(std::process::id()).unwrap() - before;
+        assert!(used >= Duration::from_millis(200), "{used:?}");
+    }
 }

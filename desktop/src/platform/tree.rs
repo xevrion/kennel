@@ -70,10 +70,13 @@ pub fn tree(root: u32, table: &HashMap<u32, Stat>, children: &HashMap<u32, Vec<u
 }
 
 // Processes that went away mid-read count as nothing; a tree where none
-// could be read is unknown.
-pub fn total(pids: &[u32], memory: impl Fn(u32) -> Option<u64>) -> Option<u64> {
+// could be read is unknown. For memory in bytes and CPU time alike.
+pub fn total<T: std::ops::Add<Output = T>>(
+    pids: &[u32],
+    read: impl Fn(u32) -> Option<T>,
+) -> Option<T> {
     pids.iter()
-        .filter_map(|&pid| memory(pid))
+        .filter_map(|&pid| read(pid))
         .reduce(|a, b| a + b)
 }
 

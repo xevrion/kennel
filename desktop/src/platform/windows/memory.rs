@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::mem;
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{FILETIME, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{FILETIME, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -43,13 +43,18 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
             let reading = match job {
                 Some((members, shell)) => Reading {
                     bytes: tree::total(&members, memory),
+                    cpu: tree::total(&members, cpu),
                     busy: tree::windows_busy(shell, pid, &members, &names),
                 },
                 // No job to say what sleeping would end: no guess either.
-                None => Reading {
-                    bytes: tree::total(&tree::windows_walk(pid, &rows, created), memory),
-                    busy: None,
-                },
+                None => {
+                    let walked = tree::windows_walk(pid, &rows, created);
+                    Reading {
+                        bytes: tree::total(&walked, memory),
+                        cpu: tree::total(&walked, cpu),
+                        busy: None,
+                    }
+                }
             };
             (tab, pid, reading)
         })
@@ -66,12 +71,24 @@ pub const METHOD: &str = "the private working set, what Task Manager shows";
 // kennel's own CPU time, kernel and user, which Windows counts in 100 ns
 // steps.
 fn cpu_time() -> Option<Duration> {
-    // SAFETY: all-zero FILETIMEs are valid, and GetCurrentProcess is a
-    // pseudo handle that is always open with every right and needs no
-    // closing.
+    // SAFETY: GetCurrentProcess is a pseudo handle that is always open with
+    // every right and needs no closing.
+    times(unsafe { GetCurrentProcess() })
+}
+
+// A tab's process's CPU time, the same way.
+fn cpu(pid: u32) -> Option<Duration> {
+    let process = process::open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    times(process.raw())
+}
+
+// `process` must be open with at least PROCESS_QUERY_LIMITED_INFORMATION.
+fn times(process: HANDLE) -> Option<Duration> {
+    // SAFETY: all-zero FILETIMEs are valid, and the caller passes a handle
+    // open with a right GetProcessTimes accepts.
     let mut times: [FILETIME; 4] = unsafe { mem::zeroed() };
     let [start, end, kernel, user] = &mut times;
-    let ok = unsafe { GetProcessTimes(GetCurrentProcess(), start, end, kernel, user) } != 0;
+    let ok = unsafe { GetProcessTimes(process, start, end, kernel, user) } != 0;
     let steps = |t: &FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
     ok.then(|| Duration::from_nanos((steps(kernel) + steps(user)).saturating_mul(100)))
 }
