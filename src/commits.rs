@@ -1,0 +1,994 @@
+//! Commit by who did it: the uncommitted changes in a git checkout split
+//! into one commit per agent session that made them, worked out from the
+//! edits its transcript recorded (edits.rs), and one more for the lines no
+//! session wrote. `plan` reads and changes nothing. `commit` makes the
+//! commits on the branch that is out, and only that branch: each commit's
+//! files are built in an index file of kennel's own with git's plumbing,
+//! the branch moves only if it still points where the plan found it, and
+//! the working tree is never written, so no change can be lost. Nothing is
+//! pushed.
+//!
+//! A change git shows as one hunk whose new lines come from more than one
+//! author can't go into one commit without giving one author the other's
+//! lines, so a plan with one is refused whole, saying where.
+
+use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Write;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use similar::{Algorithm, DiffTag};
+
+use crate::edits::{Cache, Change, Confidence, Index, Origin, Progress};
+use crate::launch::Roots;
+use crate::sessions::Session;
+use crate::{git, text};
+
+// Files bigger than this go whole, to the commit for what no session wrote.
+const BIG: usize = 4 << 20;
+const DIFF_TIME: Duration = Duration::from_secs(2);
+// Characters of a prompt in a commit's first line.
+const SUBJECT: usize = 72;
+pub const NOBODY: &str = "Changes no agent session made";
+
+// What `commit` would do, and what it needs to do it.
+#[derive(Clone, Debug)]
+pub struct Plan {
+    pub top: PathBuf,
+    // The branch that is out, like "main".
+    pub branch: String,
+    // The commit it pointed to, which the new commits go on top of.
+    pub head: String,
+    // Oldest session first, the one for no session last.
+    pub commits: Vec<Commit>,
+    // New files no session wrote. They are left as they are, since an
+    // untracked file can be anything (a .env nobody ignored).
+    pub left_out: Vec<String>,
+    files: Vec<File>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Commit {
+    // None for the lines no session wrote.
+    pub by: Option<By>,
+    pub message: String,
+    pub files: Vec<Count>,
+}
+
+#[derive(Clone, Debug)]
+pub struct By {
+    pub session: Session,
+    // Its newest edit among these changes, in unix milliseconds.
+    pub at: i64,
+}
+
+// Lines a commit adds to and takes out of one file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Count {
+    pub path: String,
+    pub added: usize,
+    pub removed: usize,
+}
+
+// One change with more than one author's lines in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tangle {
+    pub path: String,
+    // Its first line in the file as it is now, from 1.
+    pub line: usize,
+    // "claude 1a2b3c4d", or "no session".
+    pub authors: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    NotGit,
+    Detached,
+    NoCommits,
+    // A merge, rebase, cherry-pick or revert is half done.
+    Busy(&'static str),
+    Staged,
+    Clean,
+    Tangled(Vec<Tangle>),
+    // Since the plan was made.
+    Changed(String),
+    Moved,
+    Stopped,
+    Git(String),
+}
+
+impl Problem {
+    pub fn message(&self) -> String {
+        match self {
+            Problem::NotGit => "not in a Git repository".into(),
+            Problem::Detached => "no branch is out (a detached HEAD), so there is nothing to commit on".into(),
+            Problem::NoCommits => "the branch has no commits yet; make the first one yourself".into(),
+            Problem::Busy(what) => format!("{what} is in progress; finish or abort it first"),
+            Problem::Staged => "some changes are staged already; commit or unstage them first, so kennel doesn't mix them in".into(),
+            Problem::Clean => "there are no uncommitted changes".into(),
+            Problem::Tangled(t) => format!(
+                "{} {} more than one author's lines in one piece, so kennel can't split them and committed nothing",
+                t.len(),
+                if t.len() == 1 { "change has" } else { "changes have" }
+            ),
+            Problem::Changed(path) => format!("{path} changed since the plan was made; nothing was committed, look again"),
+            Problem::Moved => "the branch moved since the plan was made; nothing was committed, look again".into(),
+            Problem::Stopped => "stopped before the sessions were all read".into(),
+            Problem::Git(err) => format!("Git said: {err}"),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct File {
+    path: String,
+    // A hash of what the working tree held, None when the file was gone,
+    // to make sure nothing changed before committing.
+    seen: Option<u64>,
+    how: How,
+}
+
+#[derive(Clone, Debug)]
+enum How {
+    // Line by line: the file in HEAD as the working tree has it (empty for
+    // a new file, which comes into being with its first commit) and its
+    // changes, in order, each with its commit.
+    Lines {
+        old: Vec<String>,
+        pieces: Vec<Piece>,
+    },
+    // All of it in one commit: deleted, binary, a link, a submodule, too
+    // big, or only its mode changed.
+    Whole {
+        step: usize,
+    },
+}
+
+#[derive(Clone, Debug)]
+struct Piece {
+    old: Range<usize>,
+    new: Vec<String>,
+    step: usize,
+}
+
+// Who wrote a line or a piece: a session, by its index in the Index, or
+// nobody kennel can see.
+type Author = Option<usize>;
+
+// What one line of the working tree came from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Line {
+    Sure(usize, usize),
+    // Text several sessions wrote: it goes with the session the rest of its
+    // piece is from.
+    Shared,
+    Nobody,
+}
+
+// The plan for the checkout `dir` is in, from the sessions in `roots`,
+// counting the transcripts read in `progress`.
+pub fn plan(
+    roots: &[Roots],
+    dir: &Path,
+    cache: &Cache,
+    progress: &Progress,
+) -> Result<Plan, Problem> {
+    let top = top_of(dir)?;
+    let (reference, head) = branch(&top)?;
+    let index = Index::build_with(roots, &top, cache, progress);
+    // Missing the transcripts it didn't get to, so never a plan.
+    if progress.stopped() {
+        return Err(Problem::Stopped);
+    }
+    plan_with(&index, top, reference, head)
+}
+
+fn plan_with(
+    index: &Index,
+    top: PathBuf,
+    reference: String,
+    head: String,
+) -> Result<Plan, Problem> {
+    let changed = changed(&top)?;
+    if changed.is_empty() {
+        return Err(Problem::Clean);
+    }
+    let modes = modes(&top)?;
+    // Per author: its newest edit, and when its first one was.
+    let mut seen: HashMap<Author, (Option<usize>, i64)> = HashMap::new();
+    let mut note = |who: Author, edit: Option<usize>| {
+        let at = edit.map_or(i64::MAX, |e| index.edits()[e].at);
+        let entry = seen.entry(who).or_insert((edit, at));
+        entry.0 = entry.0.max(edit);
+        entry.1 = entry.1.min(at);
+    };
+    let mut files = Vec::new();
+    let mut left_out = Vec::new();
+    let mut tangles = Vec::new();
+    // Steps hold authors until the commits are put in order below.
+    let mut authors: Vec<Author> = Vec::new();
+    let mut step_of = |who: Author| match authors.iter().position(|&a| a == who) {
+        Some(i) => i,
+        None => {
+            authors.push(who);
+            authors.len() - 1
+        }
+    };
+    for (path, untracked) in changed {
+        let abs = top.join(&path);
+        let meta = fs::symlink_metadata(&abs).ok();
+        let bytes = match &meta {
+            Some(m) if m.is_file() => fs::read(&abs).ok(),
+            _ => None,
+        };
+        let seen_hash = match (&meta, &bytes) {
+            (_, Some(b)) => Some(hash(b)),
+            (Some(m), None) if m.is_symlink() => fs::read_link(&abs)
+                .ok()
+                .map(|l| hash(l.to_string_lossy().as_bytes())),
+            _ => None,
+        };
+        let mode = modes.get(&path).map(String::as_str);
+        let text = bytes.as_deref().and_then(as_text);
+        let old = match (untracked, mode) {
+            (false, Some("100644" | "100755")) => old_text(&top, &path)?,
+            (true, _) => Some(String::new()),
+            _ => None,
+        };
+        let (Some(new), Some(old)) = (text, old) else {
+            // Deleted, binary, a link or a submodule.
+            if untracked {
+                left_out.push(path);
+                continue;
+            }
+            let who = if meta.is_none() {
+                deleter(index, &abs)
+            } else {
+                None
+            };
+            note(who, who.and_then(|s| last_edit(index, s, &abs)));
+            files.push(File {
+                path,
+                seen: seen_hash,
+                how: How::Whole { step: step_of(who) },
+            });
+            continue;
+        };
+        let lines = lines_of(index, &abs, new);
+        let old: Vec<String> = old.split_inclusive('\n').map(String::from).collect();
+        let now: Vec<String> = new.split_inclusive('\n').map(String::from).collect();
+        let mut pieces = Vec::new();
+        for (range, at) in hunks(&old, &now) {
+            match split(index, &abs, &old[range.clone()], &lines[at.clone()]) {
+                Ok(parts) => {
+                    for (who, edit, part) in parts {
+                        note(who, edit);
+                        // Several parts only come from a hunk that takes
+                        // nothing out, so each starts at the same place.
+                        let part = part.start + at.start..part.end + at.start;
+                        pieces.push((range.clone(), now[part].to_vec(), who));
+                    }
+                }
+                Err(who) => tangles.push(Tangle {
+                    path: path.clone(),
+                    line: at.start + 1,
+                    authors: who.iter().map(|&w| name(index, w)).collect(),
+                }),
+            }
+        }
+        if untracked && pieces.iter().all(|(_, _, who)| who.is_none()) {
+            left_out.push(path);
+            continue;
+        }
+        if pieces.is_empty() {
+            // Only its mode changed.
+            note(None, None);
+            files.push(File {
+                path,
+                seen: seen_hash,
+                how: How::Whole {
+                    step: step_of(None),
+                },
+            });
+            continue;
+        }
+        let pieces = pieces
+            .into_iter()
+            .map(|(old, new, who)| Piece {
+                old,
+                new,
+                step: step_of(who),
+            })
+            .collect();
+        files.push(File {
+            path,
+            seen: seen_hash,
+            how: How::Lines { old, pieces },
+        });
+    }
+    if !tangles.is_empty() {
+        return Err(Problem::Tangled(tangles));
+    }
+    if files.is_empty() {
+        return Err(Problem::Clean);
+    }
+    // Sessions in the order they started on these changes; nobody last.
+    let mut order: Vec<usize> = (0..authors.len()).collect();
+    order.sort_by_key(|&i| {
+        let who = authors[i];
+        (who.is_none(), seen.get(&who).map_or(i64::MAX, |s| s.1))
+    });
+    let mut renumber = vec![0; authors.len()];
+    for (to, &from) in order.iter().enumerate() {
+        renumber[from] = to;
+    }
+    for f in &mut files {
+        match &mut f.how {
+            How::Whole { step } => *step = renumber[*step],
+            How::Lines { pieces, .. } => {
+                for p in pieces {
+                    p.step = renumber[p.step];
+                }
+            }
+        }
+    }
+    let commits = order
+        .iter()
+        .enumerate()
+        .map(|(step, &i)| {
+            let who = authors[i];
+            let newest = seen.get(&who).and_then(|s| s.0);
+            Commit {
+                by: who.map(|s| By {
+                    session: index.sessions()[s].session.clone(),
+                    at: newest.map_or(0, |e| index.edits()[e].at),
+                }),
+                message: message(index, who, newest),
+                files: counts(&files, step),
+            }
+        })
+        .collect();
+    Ok(Plan {
+        top,
+        branch: reference
+            .strip_prefix("refs/heads/")
+            .unwrap_or(&reference)
+            .to_string(),
+        head,
+        commits,
+        left_out,
+        files,
+    })
+}
+
+// Makes the plan's commits, with `messages` in place of the drafted ones
+// when given (one per commit), and returns them, oldest first.
+pub fn commit(plan: &Plan, messages: Option<&[String]>) -> Result<Vec<String>, Problem> {
+    let top = &plan.top;
+    let (reference, head) = branch(top)?;
+    if reference != format!("refs/heads/{}", plan.branch) || head != plan.head {
+        return Err(Problem::Moved);
+    }
+    for f in &plan.files {
+        if current(&top.join(&f.path)) != f.seen {
+            return Err(Problem::Changed(f.path.clone()));
+        }
+    }
+    let staged = git_path(top, "kennel-commits.index")?;
+    let full = git_path(top, "kennel-commits-all.index")?;
+    let out = make(plan, messages, &staged, &full);
+    // kennel's own scratch files, never the repository's.
+    let _ = fs::remove_file(&staged);
+    let _ = fs::remove_file(&full);
+    let commits = out?;
+    let Some(last) = commits.last() else {
+        return Ok(commits);
+    };
+    run(
+        top,
+        None,
+        &[
+            "update-ref",
+            "-m",
+            "kennel: commit by session",
+            &reference,
+            last,
+            &plan.head,
+        ],
+        None,
+    )
+    .map_err(|_| Problem::Moved)?;
+    // The index still holds the old HEAD; it follows the branch, and the
+    // working tree is left alone, as `git reset` without --hard does. The
+    // commits are made either way, so a failure here is not one of theirs.
+    let _ = run(top, None, &["reset", "-q"], None);
+    Ok(commits)
+}
+
+fn make(
+    plan: &Plan,
+    messages: Option<&[String]>,
+    staged: &Path,
+    full: &Path,
+) -> Result<Vec<String>, Problem> {
+    let top = &plan.top;
+    // Everything at once, the way `git add` sees it, to take whole files
+    // from and to check the last commit against.
+    run(top, Some(full), &["read-tree", &plan.head], None)?;
+    let mut paths = Vec::new();
+    for f in &plan.files {
+        paths.extend_from_slice(f.path.as_bytes());
+        paths.push(0);
+    }
+    run(
+        top,
+        Some(full),
+        &["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"],
+        Some(&paths),
+    )?;
+    let entries = entries(top, full)?;
+    let want = String::from_utf8_lossy(&run(top, Some(full), &["write-tree"], None)?)
+        .trim()
+        .to_string();
+
+    run(top, Some(staged), &["read-tree", &plan.head], None)?;
+    let mut parent = plan.head.clone();
+    let mut made = Vec::new();
+    let mut tree = String::from_utf8_lossy(&run(top, Some(staged), &["write-tree"], None)?)
+        .trim()
+        .to_string();
+    for step in 0..plan.commits.len() {
+        let mut info = Vec::new();
+        let mut gone = Vec::new();
+        for f in &plan.files {
+            let entry = entries.get(&f.path);
+            match &f.how {
+                How::Whole { step: s } if *s == step => match entry {
+                    Some((mode, sha)) => push_entry(&mut info, mode, sha, &f.path),
+                    None => {
+                        gone.extend_from_slice(f.path.as_bytes());
+                        gone.push(0);
+                    }
+                },
+                How::Lines { old, pieces } if pieces.iter().any(|p| p.step == step) => {
+                    let Some((mode, _)) = entry else {
+                        return Err(Problem::Changed(f.path.clone()));
+                    };
+                    let text = content(old, pieces, step);
+                    let sha = run(
+                        top,
+                        None,
+                        &["hash-object", "-w", "--stdin", "--path", &f.path],
+                        Some(text.as_bytes()),
+                    )?;
+                    let sha = String::from_utf8_lossy(&sha).trim().to_string();
+                    push_entry(&mut info, mode, &sha, &f.path);
+                }
+                _ => {}
+            }
+        }
+        if !info.is_empty() {
+            run(
+                top,
+                Some(staged),
+                &["update-index", "-z", "--index-info"],
+                Some(&info),
+            )?;
+        }
+        if !gone.is_empty() {
+            run(
+                top,
+                Some(staged),
+                &["update-index", "-z", "--force-remove", "--stdin"],
+                Some(&gone),
+            )?;
+        }
+        let before = std::mem::replace(
+            &mut tree,
+            String::from_utf8_lossy(&run(top, Some(staged), &["write-tree"], None)?)
+                .trim()
+                .to_string(),
+        );
+        // Nothing git would record, like a submodule with changes of its
+        // own inside: no empty commit for it.
+        if tree == before {
+            continue;
+        }
+        let message = messages
+            .and_then(|m| m.get(step))
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or(&plan.commits[step].message);
+        let sha = run(
+            top,
+            None,
+            &["commit-tree", &tree, "-p", &parent, "-F", "-"],
+            Some(message.as_bytes()),
+        )?;
+        parent = String::from_utf8_lossy(&sha).trim().to_string();
+        made.push(parent.clone());
+    }
+    // The commits together hold exactly what `git add` would have taken;
+    // anything else means a file changed while this ran.
+    if tree != want {
+        return Err(Problem::Changed("a file".into()));
+    }
+    Ok(made)
+}
+
+fn push_entry(info: &mut Vec<u8>, mode: &str, sha: &str, path: &str) {
+    info.extend_from_slice(format!("{mode} {sha}\t{path}").as_bytes());
+    info.push(0);
+}
+
+// The file as it is after commits 0 to `step`: HEAD's lines with the
+// pieces of those commits put in. Pieces never overlap, so any of them can
+// go in without the others.
+fn content(old: &[String], pieces: &[Piece], step: usize) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for p in pieces.iter().filter(|p| p.step <= step) {
+        for l in &old[at..p.old.start.max(at)] {
+            out.push_str(l);
+        }
+        for l in &p.new {
+            out.push_str(l);
+        }
+        at = at.max(p.old.end);
+    }
+    for l in &old[at..] {
+        out.push_str(l);
+    }
+    out
+}
+
+fn counts(files: &[File], step: usize) -> Vec<Count> {
+    let mut out = Vec::new();
+    for f in files {
+        match &f.how {
+            How::Whole { step: s } if *s == step => out.push(Count {
+                path: f.path.clone(),
+                added: 0,
+                removed: 0,
+            }),
+            How::Lines { pieces, .. } => {
+                let mine: Vec<&Piece> = pieces.iter().filter(|p| p.step == step).collect();
+                if !mine.is_empty() {
+                    out.push(Count {
+                        path: f.path.clone(),
+                        added: mine.iter().map(|p| p.new.len()).sum(),
+                        removed: mine.iter().map(|p| p.old.len()).sum(),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+// The changed lines of `old` against `new`, as git shows them: the lines
+// taken out and where the lines put in are now.
+fn hunks(old: &[String], new: &[String]) -> Vec<(Range<usize>, Range<usize>)> {
+    let deadline = std::time::Instant::now() + DIFF_TIME;
+    let mut out: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+    for op in similar::capture_diff_slices_deadline(Algorithm::Myers, old, new, Some(deadline)) {
+        let (tag, a, b) = op.as_tag_tuple();
+        if tag == DiffTag::Equal {
+            continue;
+        }
+        match out.last_mut() {
+            Some((ra, rb)) if ra.end == a.start && rb.end == b.start => {
+                ra.end = a.end;
+                rb.end = b.end;
+            }
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+
+// Splits one hunk by author: its new lines in runs, each with its author
+// and newest edit. One author takes the whole hunk; several only when it
+// takes nothing out, since then each run is an insertion of its own.
+// Otherwise the authors, for saying why it can't be split.
+#[allow(clippy::type_complexity)]
+fn split(
+    index: &Index,
+    file: &Path,
+    removed: &[String],
+    lines: &[Line],
+) -> Result<Vec<(Author, Option<usize>, Range<usize>)>, Vec<Author>> {
+    if lines.is_empty() {
+        let who = taker(index, file, removed);
+        let edit = who.and_then(|s| last_edit(index, s, file));
+        return Ok(vec![(who, edit, 0..0)]);
+    }
+    let sure: BTreeSet<usize> = lines
+        .iter()
+        .filter_map(|l| match l {
+            Line::Sure(s, _) => Some(*s),
+            _ => None,
+        })
+        .collect();
+    let nobody = lines.contains(&Line::Nobody);
+    let newest = |s: usize| {
+        lines
+            .iter()
+            .filter_map(|l| match l {
+                Line::Sure(t, e) if *t == s => Some(*e),
+                _ => None,
+            })
+            .max()
+    };
+    match (sure.len(), nobody) {
+        (0, _) => return Ok(vec![(None, None, 0..lines.len())]),
+        (1, false) => {
+            let s = *sure.first().unwrap_or(&0);
+            return Ok(vec![(Some(s), newest(s), 0..lines.len())]);
+        }
+        _ => {}
+    }
+    if !removed.is_empty() {
+        let mut who: Vec<Author> = sure.into_iter().map(Some).collect();
+        if nobody {
+            who.push(None);
+        }
+        return Err(who);
+    }
+    // Shared lines go with the run before them, or the one after.
+    let mut owners: Vec<Option<Author>> = lines
+        .iter()
+        .map(|l| match l {
+            Line::Sure(s, _) => Some(Some(*s)),
+            Line::Nobody => Some(None),
+            Line::Shared => None,
+        })
+        .collect();
+    for i in 1..owners.len() {
+        if owners[i].is_none() {
+            owners[i] = owners[i - 1];
+        }
+    }
+    for i in (0..owners.len().saturating_sub(1)).rev() {
+        if owners[i].is_none() {
+            owners[i] = owners[i + 1];
+        }
+    }
+    let mut out: Vec<(Author, Option<usize>, Range<usize>)> = Vec::new();
+    for (i, who) in owners.into_iter().enumerate() {
+        let who = who.flatten();
+        let edit = match lines[i] {
+            Line::Sure(_, e) => Some(e),
+            _ => None,
+        };
+        match out.last_mut() {
+            Some((w, e, r)) if *w == who => {
+                r.end = i + 1;
+                *e = (*e).max(edit);
+            }
+            _ => out.push((who, edit, i..i + 1)),
+        }
+    }
+    Ok(out)
+}
+
+// Each line of `text`, the file as it is now, by who wrote it. What git
+// brought in through a session's commands is not that session's.
+fn lines_of(index: &Index, file: &Path, text: &str) -> Vec<Line> {
+    let origins: Vec<Origin> = index.origins_in(file, text);
+    origins
+        .into_iter()
+        .map(|o| match o.edit {
+            Some(e) if index.edits()[e].carried() => Line::Nobody,
+            Some(_) if o.confidence == Confidence::Unknown => Line::Shared,
+            Some(e) => Line::Sure(index.edits()[e].session, e),
+            None => Line::Nobody,
+        })
+        .collect()
+}
+
+// The one session whose edits took out `removed`, in that order, and
+// didn't put it back in the same edit; None when none did, or several.
+fn taker(index: &Index, file: &Path, removed: &[String]) -> Option<usize> {
+    let (_, rel) = index.place(file)?;
+    let want: Vec<&str> = removed.iter().map(|l| l.trim()).collect();
+    if want.iter().all(|l| l.is_empty()) {
+        return None;
+    }
+    let mut who = BTreeSet::new();
+    for e in index
+        .edits()
+        .iter()
+        .filter(|e| e.rel == rel && !e.carried())
+    {
+        for h in &e.hunks {
+            let out: Vec<&str> = h.removed.iter().map(|l| l.trim()).collect();
+            let back: Vec<&str> = h.inserted.iter().map(|l| l.trim()).collect();
+            if holds(&out, &want) && !holds(&back, &want) {
+                who.insert(e.session);
+            }
+        }
+    }
+    (who.len() == 1).then(|| who.into_iter().next()).flatten()
+}
+
+fn holds(lines: &[&str], run: &[&str]) -> bool {
+    !run.is_empty() && lines.windows(run.len()).any(|w| w == run)
+}
+
+// The session that deleted `file`: the one whose edit of it was the last,
+// when that edit deleted it.
+fn deleter(index: &Index, file: &Path) -> Option<usize> {
+    let (_, rel) = index.place(file)?;
+    let last = index
+        .edits()
+        .iter()
+        .rev()
+        .find(|e| e.rel == rel && !e.carried())?;
+    (last.change == Change::Deleted).then_some(last.session)
+}
+
+fn last_edit(index: &Index, session: usize, file: &Path) -> Option<usize> {
+    index.edits_by(session, file).last().copied()
+}
+
+fn name(index: &Index, who: Author) -> String {
+    match who {
+        Some(s) => {
+            let session = &index.sessions()[s].session;
+            format!("{} {}", session.provider.label(), short(&session.id))
+        }
+        None => "no session".into(),
+    }
+}
+
+pub fn short(id: &str) -> &str {
+    id.get(..8).unwrap_or(id)
+}
+
+// The commit message drafted for an author: the first line of what was
+// asked just before its newest edit, and which session it was.
+fn message(index: &Index, who: Author, newest: Option<usize>) -> String {
+    let Some(s) = who else {
+        return NOBODY.into();
+    };
+    let session = &index.sessions()[s].session;
+    let asked = newest
+        .and_then(|e| index.prompt(&index.edits()[e]))
+        .unwrap_or(&session.title);
+    let subject = subject(asked).unwrap_or_else(|| {
+        format!(
+            "Changes from {} session {}",
+            session.provider.label(),
+            short(&session.id)
+        )
+    });
+    format!(
+        "{subject}\n\nMade in {} session {}\n",
+        session.provider.label(),
+        session.id
+    )
+}
+
+pub(crate) fn subject(prompt: &str) -> Option<String> {
+    let line = prompt.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let line = text::mask_secrets(line);
+    let mut chars = line.chars();
+    let first = chars.next()?.to_uppercase().collect::<String>();
+    Some(text::fit(&(first + chars.as_str()), SUBJECT))
+}
+
+fn as_text(bytes: &[u8]) -> Option<&str> {
+    if bytes.len() > BIG || bytes.iter().take(8000).any(|&b| b == 0) {
+        return None;
+    }
+    std::str::from_utf8(bytes).ok()
+}
+
+fn hash(bytes: &[u8]) -> u64 {
+    let mut h = DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
+fn current(path: &Path) -> Option<u64> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if meta.is_symlink() {
+        return fs::read_link(path)
+            .ok()
+            .map(|l| hash(l.to_string_lossy().as_bytes()));
+    }
+    fs::read(path).ok().map(|b| hash(&b))
+}
+
+// Runs git in `top`, with `index` as its index file when given, and gives
+// back what it printed.
+fn run(
+    top: &Path,
+    index: Option<&Path>,
+    args: &[&str],
+    input: Option<&[u8]>,
+) -> Result<Vec<u8>, Problem> {
+    let (ok, out, err) = status(top, index, args, input)?;
+    if ok {
+        Ok(out)
+    } else {
+        Err(Problem::Git(git::message(&err)))
+    }
+}
+
+fn status(
+    top: &Path,
+    index: Option<&Path>,
+    args: &[&str],
+    input: Option<&[u8]>,
+) -> Result<(bool, Vec<u8>, String), Problem> {
+    let mut cmd = git::git(top);
+    cmd.args(args)
+        .stdout(Stdio::piped())
+        // Paths are names, never patterns, and reading takes no lock.
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .env("GIT_OPTIONAL_LOCKS", "0");
+    if let Some(index) = index {
+        cmd.env("GIT_INDEX_FILE", index);
+    }
+    if input.is_some() {
+        cmd.stdin(Stdio::piped());
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        stdin
+            .write_all(input)
+            .map_err(|e| Problem::Git(format!("could not talk to Git: {e}")))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
+    Ok((
+        out.status.success(),
+        out.stdout,
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    ))
+}
+
+fn line(top: &Path, args: &[&str]) -> Option<String> {
+    let (ok, out, _) = status(top, None, args, None).ok()?;
+    ok.then(|| String::from_utf8_lossy(&out).trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn top_of(dir: &Path) -> Result<PathBuf, Problem> {
+    let top = line(dir, &["rev-parse", "--show-toplevel"]).ok_or(Problem::NotGit)?;
+    Ok(crate::platform::canonical(Path::new(&top)))
+}
+
+// The branch that is out, as refs/heads/..., and its commit, once nothing
+// is half done and nothing is staged.
+fn branch(top: &Path) -> Result<(String, String), Problem> {
+    let reference = line(top, &["symbolic-ref", "-q", "HEAD"]).ok_or(Problem::Detached)?;
+    if !reference.starts_with("refs/heads/") {
+        return Err(Problem::Detached);
+    }
+    let head =
+        line(top, &["rev-parse", "-q", "--verify", "HEAD^{commit}"]).ok_or(Problem::NoCommits)?;
+    for (file, what) in [
+        ("MERGE_HEAD", "a merge"),
+        ("CHERRY_PICK_HEAD", "a cherry-pick"),
+        ("REVERT_HEAD", "a revert"),
+        ("rebase-merge", "a rebase"),
+        ("rebase-apply", "a rebase"),
+    ] {
+        if git_path(top, file)?.exists() {
+            return Err(Problem::Busy(what));
+        }
+    }
+    let (clean, _, err) = status(
+        top,
+        None,
+        &[
+            "diff",
+            "--cached",
+            "--quiet",
+            "--no-ext-diff",
+            "--ignore-submodules=none",
+        ],
+        None,
+    )?;
+    if !clean {
+        return Err(if err.trim().is_empty() {
+            Problem::Staged
+        } else {
+            Problem::Git(git::message(&err))
+        });
+    }
+    Ok((reference, head))
+}
+
+fn git_path(top: &Path, name: &str) -> Result<PathBuf, Problem> {
+    let path = run(top, None, &["rev-parse", "--git-path", name], None)?;
+    let path = PathBuf::from(String::from_utf8_lossy(&path).trim());
+    Ok(if path.is_relative() {
+        top.join(path)
+    } else {
+        path
+    })
+}
+
+// Every changed path, and whether it is new to git; refused while a merge
+// left a conflict.
+fn changed(top: &Path) -> Result<Vec<(String, bool)>, Problem> {
+    let out = run(
+        top,
+        None,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+            "--ignore-submodules=none",
+        ],
+        None,
+    )?;
+    let mut changed = Vec::new();
+    for entry in out.split(|&b| b == 0).filter(|e| e.len() > 3) {
+        let (xy, path) = entry.split_at(3);
+        let path = String::from_utf8_lossy(path).into_owned();
+        match &xy[..2] {
+            b"??" if !path.ends_with('/') => changed.push((path, true)),
+            // A repository inside this one: not this one's to commit.
+            b"??" => {}
+            [x, _] if *x != b' ' => return Err(Problem::Staged),
+            _ => changed.push((path, false)),
+        }
+    }
+    Ok(changed)
+}
+
+// Each tracked path's mode, from the index, which matches HEAD since
+// nothing is staged.
+fn modes(top: &Path) -> Result<HashMap<String, String>, Problem> {
+    let out = run(top, None, &["ls-files", "-s", "-z"], None)?;
+    Ok(entries_from(&out)
+        .into_iter()
+        .map(|(path, (mode, _))| (path, mode))
+        .collect())
+}
+
+fn entries(top: &Path, index: &Path) -> Result<HashMap<String, (String, String)>, Problem> {
+    let out = run(top, Some(index), &["ls-files", "-s", "-z"], None)?;
+    Ok(entries_from(&out))
+}
+
+// `ls-files -s -z`: "MODE SHA STAGE\tPATH", NUL after each.
+fn entries_from(out: &[u8]) -> HashMap<String, (String, String)> {
+    let mut map = HashMap::new();
+    for entry in out.split(|&b| b == 0) {
+        let text = String::from_utf8_lossy(entry);
+        let Some((meta, path)) = text.split_once('\t') else {
+            continue;
+        };
+        let mut parts = meta.split(' ');
+        if let (Some(mode), Some(sha)) = (parts.next(), parts.next()) {
+            map.insert(path.to_string(), (mode.to_string(), sha.to_string()));
+        }
+    }
+    map
+}
+
+// The file in HEAD as the working tree would have it (line endings and
+// filters applied), or None when it isn't text.
+fn old_text(top: &Path, path: &str) -> Result<Option<String>, Problem> {
+    let spec = format!("HEAD:{path}");
+    let out = run(top, None, &["cat-file", "--filters", &spec], None)?;
+    Ok(as_text(&out).map(String::from))
+}
+
+#[cfg(test)]
+mod tests;

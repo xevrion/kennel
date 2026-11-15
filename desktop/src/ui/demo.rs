@@ -156,6 +156,9 @@ impl Workspace {
                 }
             }
             "who-enter" => self.submit_who(window, cx),
+            // Its "Commit by session" button: the plan, not the commits
+            // (who-enter after it makes them).
+            "who-commits" => self.plan_commits(window, cx),
             // A file dropped on the open "Who wrote this?".
             "who-drop" => {
                 let cwd = self

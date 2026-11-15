@@ -468,7 +468,7 @@ impl Workspace {
 
     // "claude in api-fix", for the first tab whose agent is at work in the
     // folder now.
-    fn at_work_in(&self, folder: &std::path::Path) -> Option<String> {
+    pub(super) fn at_work_in(&self, folder: &std::path::Path) -> Option<String> {
         let tab = self.kennel.tabs.iter().find(|t| {
             t.running()
                 && t.activity == Activity::Working

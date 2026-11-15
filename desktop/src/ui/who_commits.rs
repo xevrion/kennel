@@ -1,0 +1,475 @@
+// "Commit by session", from "Who wrote this?": the uncommitted changes in
+// the open project's checkout split into one commit per session that made
+// them, and one for the lines no session wrote (kennel::commits). The plan
+// is worked out off the UI thread and shown first; the commits are made
+// only when you press the button, on the branch that is out, with nothing
+// pushed and your files left as they are.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::*;
+use kennel::commits::{self, Plan, Problem, Tangle};
+use kennel::edits::Progress;
+use kennel::paths::tilde;
+
+use super::controls::{Kind, divider, empty_state, key_button};
+use super::marks;
+use super::style::px;
+use super::style::{ICON_SM, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt};
+use super::theme::Tokens;
+use super::workspace::{Overlay, Workspace};
+use crate::commits as cli;
+
+const FOOTER: f32 = 52.;
+
+pub struct Commits {
+    folder: PathBuf,
+    stage: Stage,
+    progress: Arc<Progress>,
+    scroll: ScrollHandle,
+    _task: Option<Task<()>>,
+}
+
+enum Stage {
+    Planning,
+    Ready(Arc<Plan>),
+    Committing(Arc<Plan>),
+    Failed(String, Vec<Tangle>),
+}
+
+impl Commits {
+    // Reading transcripts or running git: a spinner turns.
+    pub fn busy(&self) -> bool {
+        matches!(self.stage, Stage::Planning | Stage::Committing(_))
+    }
+}
+
+// Going back or closing stops a read still going.
+impl Drop for Commits {
+    fn drop(&mut self) {
+        self.progress.stop();
+    }
+}
+
+impl Workspace {
+    // The finder's button: the plan for the project it lists.
+    pub(super) fn plan_commits(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Who(view)) = &mut self.overlay else {
+            return;
+        };
+        let Some(folder) = view.root.clone() else {
+            return;
+        };
+        let roots = self.kennel.accounts();
+        let cache = self.who_cache.clone();
+        let progress = Arc::new(Progress::default());
+        let asked = progress.clone();
+        let dir = folder.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let reading = asked.clone();
+            let planned = cx
+                .background_spawn(async move { commits::plan(&roots, &dir, &cache, &reading) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(Overlay::Who(view)) = &mut this.overlay
+                    && let Some(c) = &mut view.commits
+                    && Arc::ptr_eq(&c.progress, &asked)
+                {
+                    c.stage = match planned {
+                        Ok(plan) => Stage::Ready(Arc::new(plan)),
+                        Err(problem) => failed(&problem),
+                    };
+                    cx.notify();
+                }
+            });
+        });
+        view.commits = Some(Commits {
+            folder,
+            stage: Stage::Planning,
+            progress,
+            scroll: ScrollHandle::new(),
+            _task: Some(task),
+        });
+        window.focus(&self.overlay_focus, cx);
+        cx.notify();
+    }
+
+    // Enter or the button: the commits, made off the UI thread.
+    pub(super) fn make_commits(&mut self, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Who(view)) = &mut self.overlay else {
+            return;
+        };
+        let Some(c) = &mut view.commits else {
+            return;
+        };
+        let Stage::Ready(plan) = &c.stage else {
+            return;
+        };
+        let plan = plan.clone();
+        c.stage = Stage::Committing(plan.clone());
+        let asked = c.progress.clone();
+        // Detached, so going back or closing the page never stops it
+        // halfway; what it made is said in a toast either way.
+        cx.spawn(async move |this, cx| {
+            let doing = plan.clone();
+            let made = cx
+                .background_spawn(async move { commits::commit(&doing, None) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let mine = matches!(&this.overlay, Some(Overlay::Who(view))
+                    if view.commits.as_ref().is_some_and(|c| Arc::ptr_eq(&c.progress, &asked)));
+                match made {
+                    Ok(made) => {
+                        // Made whether or not the page is still up.
+                        if mine && let Some(Overlay::Who(view)) = &mut this.overlay {
+                            view.commits = None;
+                        }
+                        this.done(cli::done(&plan, &made), cx);
+                    }
+                    Err(problem) => {
+                        if mine
+                            && let Some(Overlay::Who(view)) = &mut this.overlay
+                            && let Some(c) = &mut view.commits
+                        {
+                            c.stage = failed(&problem);
+                        } else {
+                            this.toast(
+                                format!("Nothing was committed: {}", problem.message()),
+                                true,
+                                cx,
+                            );
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn render_commits(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let Some(Overlay::Who(view)) = &self.overlay else {
+            return Empty.into_any_element();
+        };
+        let Some(c) = &view.commits else {
+            return Empty.into_any_element();
+        };
+        let home = &self.kennel.home;
+        let title = match &c.stage {
+            Stage::Ready(plan) | Stage::Committing(plan) => match plan.commits.len() {
+                1 => format!("1 commit on {}", plan.branch),
+                n => format!("{n} commits on {}", plan.branch),
+            },
+            _ => "Commit by session".into(),
+        };
+        let top = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(px(S2))
+            .px(px(S16))
+            .pt(px(S12))
+            .pb(px(S8))
+            .child(div().typ(Type::Heading).child(title))
+            .child(
+                div()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child(format!(
+                        "The changes not committed yet in {}, one commit per session that made them",
+                        tilde(&c.folder, home)
+                    )),
+            );
+        let body = match &c.stage {
+            Stage::Planning => centered(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(S8))
+                    .child(marks::spinner(t.text_muted).size(px(ICON_SM)))
+                    .child(
+                        div()
+                            .typ(Type::Small)
+                            .text_color(t.text_muted)
+                            .child(reading(&c.progress)),
+                    ),
+            )
+            .into_any_element(),
+            Stage::Ready(plan) | Stage::Committing(plan) => {
+                self.commit_list(plan, &c.scroll, t).into_any_element()
+            }
+            Stage::Failed(_, tangles) if !tangles.is_empty() => {
+                tangle_list(tangles, &c.scroll, t).into_any_element()
+            }
+            Stage::Failed(..) => centered(empty_state(
+                "icons/git-branch.svg",
+                "Nothing to commit by session",
+                "",
+                t,
+            ))
+            .into_any_element(),
+        };
+        let back = key_button("commits-back", "Back", "esc", Kind::Ghost, t).on_click(cx.listener(
+            |this, _, window, cx| {
+                this.who_escape(window, cx);
+            },
+        ));
+        let action = match &c.stage {
+            Stage::Ready(plan) => Some(
+                key_button("commits-make", &make_label(plan), "enter", Kind::Primary, t)
+                    .on_click(cx.listener(|this, _, _, cx| this.make_commits(cx))),
+            ),
+            Stage::Committing(_) => Some(
+                key_button("commits-make", "Committing…", "enter", Kind::Primary, t).opacity(0.6),
+            ),
+            _ => None,
+        };
+        let note = match &c.stage {
+            Stage::Failed(err, _) => div()
+                .typ(Type::Small)
+                .text_color(t.danger_text)
+                .child(err.clone()),
+            _ => match self.at_work_in(&c.folder) {
+                Some(who) => div()
+                    .typ(Type::Small)
+                    .text_color(t.warn_text)
+                    .child(format!(
+                        "{who} is still at work: what it writes from now on stays uncommitted"
+                    )),
+                None => div()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child("Nothing is pushed, and your files stay as they are"),
+            },
+        };
+        let footer = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S8))
+            .h(px(FOOTER))
+            .px(px(S16))
+            .child(div().flex_1().min_w_0().child(note))
+            .child(back)
+            .children(action);
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(top)
+            .child(divider(false, t))
+            .child(body)
+            .child(divider(false, t))
+            .child(footer)
+            .into_any_element()
+    }
+
+    fn commit_list(&self, plan: &Plan, scroll: &ScrollHandle, t: &Tokens) -> Div {
+        let now = SystemTime::now();
+        let rows = plan.commits.iter().enumerate().map(|(i, c)| {
+            let mark = match &c.by {
+                Some(by) => marks::provider(by.session.provider, t.text_secondary)
+                    .size(px(ICON_SM))
+                    .into_any_element(),
+                None => div().size(px(ICON_SM)).into_any_element(),
+            };
+            let files = c.files.iter().map(|f| {
+                div()
+                    .flex()
+                    .gap(px(S8))
+                    .typ(Type::MonoSmall)
+                    .text_color(t.text_secondary)
+                    .child(div().min_w_0().truncate().child(f.path.clone()))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(t.text_muted)
+                            .child(cli::count(f)),
+                    )
+            });
+            div()
+                .id(("commit", i))
+                .flex()
+                .flex_col()
+                .gap(px(S2))
+                .px(px(S8))
+                .py(px(S6))
+                .rounded(px(R_SM))
+                .child(
+                    div().flex().items_center().gap(px(S6)).child(mark).child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .typ(Type::Body)
+                            .text_color(t.text_primary)
+                            .child(cli::subject(&c.message).to_string()),
+                    ),
+                )
+                .child(
+                    div()
+                        .pl(px(ICON_SM + S6))
+                        .flex()
+                        .flex_col()
+                        .gap(px(S2))
+                        .child(
+                            div()
+                                .typ(Type::Small)
+                                .text_color(t.text_muted)
+                                .child(cli::author(c, now)),
+                        )
+                        .children(files),
+                )
+        });
+        let left = (!plan.left_out.is_empty()).then(|| {
+            div()
+                .px(px(S8))
+                .pt(px(S8))
+                .flex()
+                .flex_col()
+                .gap(px(S2))
+                .child(
+                    div()
+                        .typ(Type::Label)
+                        .text_color(t.text_muted)
+                        .child("Left as they are, new files no session wrote"),
+                )
+                .children(plan.left_out.iter().map(|p| {
+                    div()
+                        .typ(Type::MonoSmall)
+                        .text_color(t.text_secondary)
+                        .truncate()
+                        .child(p.clone())
+                }))
+        });
+        scrolled(
+            div()
+                .id("commits-list")
+                .size_full()
+                .flex()
+                .flex_col()
+                .gap(px(S4))
+                .p(px(S8))
+                .overflow_y_scroll()
+                .track_scroll(scroll)
+                .children(rows)
+                .children(left),
+            scroll,
+        )
+    }
+}
+
+fn tangle_list(tangles: &[Tangle], scroll: &ScrollHandle, t: &Tokens) -> Div {
+    let rows = tangles.iter().map(|tangle| {
+        div()
+            .flex()
+            .gap(px(S8))
+            .px(px(S8))
+            .py(px(S2))
+            .child(
+                div()
+                    .flex_none()
+                    .typ(Type::MonoSmall)
+                    .text_color(t.text_primary)
+                    .child(format!("{}:{}", tangle.path, tangle.line)),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child(tangle.authors.join(" and ")),
+            )
+    });
+    scrolled(
+        div()
+            .id("commits-tangles")
+            .size_full()
+            .flex()
+            .flex_col()
+            .p(px(S8))
+            .overflow_y_scroll()
+            .track_scroll(scroll)
+            .child(
+                div()
+                    .px(px(S8))
+                    .pb(px(S6))
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child(
+                        "Commit these yourself first, or change them so each piece is one author's",
+                    ),
+            )
+            .children(rows),
+        scroll,
+    )
+}
+
+fn scrolled(list: Stateful<Div>, scroll: &ScrollHandle) -> Div {
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .child(list)
+        .vertical_scrollbar(scroll)
+}
+
+fn centered(content: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .px(px(S16))
+        .child(content)
+}
+
+fn failed(problem: &Problem) -> Stage {
+    let tangles = match problem {
+        Problem::Tangled(t) => t.clone(),
+        _ => Vec::new(),
+    };
+    Stage::Failed(capitalized(&problem.message()), tangles)
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+fn make_label(plan: &Plan) -> String {
+    match plan.commits.len() {
+        1 => "Make 1 commit".into(),
+        n => format!("Make {n} commits"),
+    }
+}
+
+fn reading(far: &Progress) -> String {
+    match far.get() {
+        (_, 0) => "Finding the sessions that worked here…".into(),
+        (read, total) => format!("Reading {read} of {total} transcripts…"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: gpui's own `test` attribute would come with it.
+    use super::{Problem, capitalized};
+
+    #[test]
+    fn problems_read_as_sentences_on_the_page() {
+        assert_eq!(
+            capitalized(&Problem::Clean.message()),
+            "There are no uncommitted changes"
+        );
+        assert_eq!(capitalized(""), "");
+    }
+}

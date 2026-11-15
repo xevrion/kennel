@@ -216,7 +216,8 @@ impl Workspace {
     // What a modal's surface tracks: overlay_focus for those that have the
     // keys themselves, modal_focus for those whose input has them, so tab
     // can tell either way what is inside (keyboard.rs). "Who wrote this?"
-    // showing a file's lines has no field to type in.
+    // showing a file's lines, or the commits by session, has no field to
+    // type in.
     fn modal_root(&self, kind: Kind) -> FocusHandle {
         let own = matches!(
             kind,
@@ -226,7 +227,8 @@ impl Workspace {
                 | Kind::Inbox
                 | Kind::PickUp
                 | Kind::Timeline
-        ) || matches!(&self.overlay, Some(Overlay::Who(view)) if view.look.is_some());
+        ) || matches!(&self.overlay, Some(Overlay::Who(view))
+            if view.look.is_some() || view.commits.is_some());
         if own {
             self.overlay_focus.clone()
         } else {

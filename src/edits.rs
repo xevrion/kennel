@@ -4387,7 +4387,8 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Object<T> {
 }
 
 #[cfg(test)]
-mod tests {
+// The fixture is shared with commits.rs's tests.
+pub(crate) mod tests {
     use std::process::Command;
 
     use serde_json::json;
@@ -4401,24 +4402,24 @@ mod tests {
 
     // A fake home with Claude and Codex sessions written by hand, and a
     // project folder in it.
-    struct Fixture {
-        home: tempfile::TempDir,
+    pub(crate) struct Fixture {
+        pub(crate) home: tempfile::TempDir,
         clock: i64,
     }
 
     impl Fixture {
-        fn new() -> Fixture {
+        pub(crate) fn new() -> Fixture {
             Fixture {
                 home: tempfile::tempdir().unwrap(),
                 clock: 0,
             }
         }
 
-        fn roots(&self) -> Vec<Roots> {
+        pub(crate) fn roots(&self) -> Vec<Roots> {
             vec![Roots::home(self.home.path())]
         }
 
-        fn dir(&self, name: &str) -> PathBuf {
+        pub(crate) fn dir(&self, name: &str) -> PathBuf {
             let dir = self.home.path().join(name);
             fs::create_dir_all(&dir).unwrap();
             dir
@@ -4438,7 +4439,7 @@ mod tests {
             )
         }
 
-        fn claude(&self, cwd: &Path, id: &str) -> PathBuf {
+        pub(crate) fn claude(&self, cwd: &Path, id: &str) -> PathBuf {
             let project = self
                 .home
                 .path()
@@ -4459,7 +4460,7 @@ mod tests {
         }
     }
 
-    fn append(path: &Path, lines: &[Value]) {
+    pub(crate) fn append(path: &Path, lines: &[Value]) {
         use std::io::Write;
         let mut f = File::options()
             .create(true)
@@ -4471,7 +4472,7 @@ mod tests {
         }
     }
 
-    fn prompt(f: &mut Fixture, cwd: &Path, text: &str) -> Value {
+    pub(crate) fn prompt(f: &mut Fixture, cwd: &Path, text: &str) -> Value {
         json!({
             "type": "user",
             "timestamp": f.tick(),
@@ -4480,7 +4481,7 @@ mod tests {
         })
     }
 
-    fn call(f: &mut Fixture, cwd: &Path, id: &str, name: &str, input: Value) -> Value {
+    pub(crate) fn call(f: &mut Fixture, cwd: &Path, id: &str, name: &str, input: Value) -> Value {
         json!({
             "type": "assistant",
             "timestamp": f.tick(),
@@ -4492,7 +4493,7 @@ mod tests {
         })
     }
 
-    fn result(f: &mut Fixture, id: &str, outcome: Value, error: bool) -> Value {
+    pub(crate) fn result(f: &mut Fixture, id: &str, outcome: Value, error: bool) -> Value {
         json!({
             "type": "user",
             "timestamp": f.tick(),
@@ -4505,7 +4506,7 @@ mod tests {
 
     // What Claude logs for an edit: the file before, and the change as one
     // hunk that spans the whole file.
-    fn outcome(file: &Path, old: &str, new: &str) -> Value {
+    pub(crate) fn outcome(file: &Path, old: &str, new: &str) -> Value {
         let a: Vec<&str> = old.lines().collect();
         let b: Vec<&str> = new.lines().collect();
         let mut lines = Vec::new();
@@ -4531,7 +4532,7 @@ mod tests {
         })
     }
 
-    fn created(file: &Path, content: &str) -> Value {
+    pub(crate) fn created(file: &Path, content: &str) -> Value {
         json!({"type": "create", "filePath": file, "content": content, "structuredPatch": [], "originalFile": null})
     }
 
@@ -5462,7 +5463,7 @@ mod tests {
         );
     }
 
-    fn git(dir: &Path, args: &[&str]) -> bool {
+    pub(crate) fn git(dir: &Path, args: &[&str]) -> bool {
         Command::new("git")
             .arg("-C")
             .arg(dir)

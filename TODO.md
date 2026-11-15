@@ -169,7 +169,13 @@ The supporting features below stand on the same engine.
 - [ ] **Commit by who did it** (M): your uncommitted changes sorted by the
       session that made them (and "you" for the rest), one commit per
       session with its prompt as the draft message, from what the sessions
-      recorded rather than a guess.
+      recorded rather than a guess. Built (`src/commits.rs`, `kennel-desktop
+      commits`, "Commit by session" in "Who wrote this?") and tested on a
+      Mac against throwaway repositories with hand-written sessions. Left:
+      the page looked at on a screen, editing a message before committing,
+      Linux and Windows (on Windows the confirm needs a console stdin), a
+      sample of real histories checked by hand, and a separate review that
+      tries to break it.
 - [ ] Then: the three features in README.md, the site's hero and FAQ,
       llms.txt and the link preview image, with a short demo of each. The words
       are in (2026-10-21: the README's "Undo, ask, brake", the site's hero, a new

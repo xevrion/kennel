@@ -11,6 +11,7 @@ mod attention;
 mod awake;
 mod brake;
 mod clock;
+mod commits;
 mod doorbell;
 #[cfg(feature = "holder")]
 mod holder;
@@ -65,6 +66,7 @@ usage: kennel-desktop [DIR]
        kennel-desktop quit [--force]
        kennel-desktop why FILE[:LINE[-END]] [--open] [--json]
        kennel-desktop log [FOLDER] [--since TIME] [--file FILE] [--json]
+       kennel-desktop commits [FOLDER] [--dry-run]
        kennel-desktop lsp
        kennel-desktop tabs | waiting | events [--json]
 
@@ -85,6 +87,11 @@ editors (kennel-desktop why --help says more).
 log lists what the claude and codex sessions did in FOLDER's project, newest
 first: each thing you asked, the files its answer changed and every command it
 ran (kennel-desktop log --help says more).
+
+commits splits the uncommitted changes in FOLDER's Git checkout into one commit
+per session that made them, and one for the lines no session wrote. It shows
+the plan and commits only when you say yes; nothing is pushed (kennel-desktop
+commits --help says more).
 
 lsp is a language server for editors: hover a line to see which session wrote
 it. The editor starts it; it talks over its standard input and output.
@@ -202,6 +209,10 @@ fn main() -> ExitCode {
             console::attach_parent_console();
         }
         return holder::cli::run(std::env::args().skip(2));
+    }
+    if std::env::args().nth(1).as_deref() == Some(commits::ARG) {
+        console::attach_parent_console();
+        return commits::main(std::env::args().skip(2));
     }
     // Startup is timed from here to the window's first frame, for the
     // footprint card in settings. It reads the clock and starts no thread.

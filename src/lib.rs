@@ -9,6 +9,7 @@
 pub mod agents;
 pub mod calls;
 pub mod closed;
+pub mod commits;
 pub mod edits;
 pub mod facts;
 pub mod file_links;

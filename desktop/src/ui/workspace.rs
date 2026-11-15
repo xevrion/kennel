@@ -928,8 +928,11 @@ impl Workspace {
                 self.overlay_focus.clone()
             }
             Overlay::Library(library) => library.query.focus_handle(cx),
-            // Showing a file's lines, it has no field (who_wrote.rs).
-            Overlay::Who(view) if view.look.is_some() => self.overlay_focus.clone(),
+            // Showing a file's lines or the commits by session, it has no
+            // field (who_wrote.rs).
+            Overlay::Who(view) if view.look.is_some() || view.commits.is_some() => {
+                self.overlay_focus.clone()
+            }
             Overlay::Who(view) => view.query.focus_handle(cx),
         }
     }

@@ -251,7 +251,8 @@ pub fn remove_worktree(main: &Path, path: &Path) -> Result<(), String> {
     run(git)
 }
 
-fn git(dir: &Path) -> Command {
+// Also how commits.rs runs git, with its output piped.
+pub(crate) fn git(dir: &Path) -> Command {
     let mut git = Command::new("git");
     git.arg("-C").arg(dir);
     // Set when kennel itself was started from a git hook or alias; they
@@ -283,7 +284,7 @@ fn run(mut git: Command) -> Result<(), String> {
 }
 
 // The line that says what went wrong, without git's "fatal: " in front.
-fn message(stderr: &str) -> String {
+pub(crate) fn message(stderr: &str) -> String {
     let lines: Vec<&str> = stderr
         .lines()
         .map(str::trim)

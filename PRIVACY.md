@@ -117,6 +117,11 @@ belong to Claude and Codex.
 - **The claude or codex version each transcript names**, read with its edits and token
   counts, to tell a format kennel was checked on from a newer one. The range it was checked on
   is built into kennel; it looks nothing up, and the version is kept in memory only.
+- **Your Git repository, for `kennel-desktop commits` and "Commit by session".** They read
+  the uncommitted changes and match them to the sessions' edits as `why` does. Only after you
+  say yes, they write to that repository: the commits and the file contents in them, on the
+  branch that is out, and an index file of kennel's own inside `.git` while they work, removed
+  afterwards. Your files, other branches and remotes are left alone; nothing is pushed.
 - **The same, for `kennel-desktop log` and `kennel-desktop lsp`.** `log` reads the edits,
   prompts and commands your sessions and the agents they started recorded in a project (and
   `tabs.json` for second accounts, as `why` does) and prints them. `lsp`, which your editor

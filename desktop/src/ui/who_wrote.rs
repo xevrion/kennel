@@ -19,8 +19,8 @@ use kennel::platform;
 use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
-    TOOLTIP_DELAY, Tone, badge, divider, empty_state, hint, icon, icon_button, keycap, middle,
-    progress, ringed, tooltip,
+    Kind, Size, TOOLTIP_DELAY, Tone, badge, button_sized, divider, empty_state, hint, icon,
+    icon_button, keycap, middle, progress, ringed, tooltip,
 };
 use super::marks;
 use super::overlay::{
@@ -33,6 +33,7 @@ use super::style::{
 use super::switcher::{fuzzy, fuzzy_marks};
 use super::theme::{self, MONO_12, Tokens};
 use super::toasts::{Act, Note};
+use super::who_commits::Commits;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Kennel, Tab};
 use crate::doorbell::Resume;
@@ -164,7 +165,7 @@ pub struct WhoView {
     pub query: Entity<InputState>,
     // The folder the finder lists, the open tab's project; None without a
     // tab, where a pasted or dropped path still works.
-    root: Option<PathBuf>,
+    pub(super) root: Option<PathBuf>,
     files: Option<Arc<Vec<Listed>>>,
     matches: Vec<usize>,
     // A path, or path:line, typed or pasted that names a file.
@@ -174,6 +175,9 @@ pub struct WhoView {
     pub look: Option<Look>,
     // Opened straight on a file, so esc closes instead of going back.
     direct: bool,
+    // The project's changes, one commit per session (who_commits.rs),
+    // shown over the finder.
+    pub(super) commits: Option<Commits>,
     _listing: Option<Task<()>>,
     _changes: Subscription,
 }
@@ -198,6 +202,7 @@ impl WhoView {
             scroll: UniformListScrollHandle::new(),
             look: None,
             direct: false,
+            commits: None,
             _listing: None,
             _changes: changes,
         }
@@ -209,6 +214,9 @@ impl WhoView {
 
     // Reading transcripts or listing files: a spinner turns.
     pub fn busy(&self) -> bool {
+        if let Some(commits) = &self.commits {
+            return commits.busy();
+        }
         match &self.look {
             Some(look) => look.found.is_none(),
             None => self.files.is_none() && self.root.is_some(),
@@ -221,6 +229,9 @@ impl WhoView {
     }
 
     pub fn step(&mut self, step: isize) {
+        if self.commits.is_some() {
+            return;
+        }
         match &mut self.look {
             Some(look) => look.step(step),
             None => {
@@ -716,6 +727,9 @@ impl Workspace {
         let Some(Overlay::Who(view)) = &self.overlay else {
             return;
         };
+        if view.commits.is_some() {
+            return self.make_commits(cx);
+        }
         match &view.look {
             None => {
                 if let Some((file, line)) = view.chosen() {
@@ -735,6 +749,13 @@ impl Workspace {
         let Some(Overlay::Who(view)) = &mut self.overlay else {
             return false;
         };
+        // Back from the commits to the finder; one being made goes on.
+        if view.commits.take().is_some() {
+            let focus = view.query.focus_handle(cx);
+            window.focus(&focus, cx);
+            cx.notify();
+            return true;
+        }
         if view.look.is_none() || view.direct {
             return false;
         }
@@ -869,9 +890,13 @@ impl Workspace {
         let viewport = window.viewport_size();
         let width = modal_width(WIDTH, window);
         let height = (viewport.height * (1. - TOP) - px(BOTTOM)).min(px(HEIGHT));
-        let looking = matches!(&self.overlay, Some(Overlay::Who(v)) if v.look.is_some());
+        let committing = matches!(&self.overlay, Some(Overlay::Who(v)) if v.commits.is_some());
+        let looking =
+            committing || matches!(&self.overlay, Some(Overlay::Who(v)) if v.look.is_some());
         // The finder is as tall as its list; a file's lines take the page.
-        let body = if looking {
+        let body = if committing {
+            self.render_commits(&t, cx)
+        } else if looking {
             self.who_lines(width, &t, cx)
         } else {
             self.who_finder(&t, cx)
@@ -972,12 +997,22 @@ impl Workspace {
             n if n >= FILES_MOST => format!("The first {n} files"),
             n => format!("{n} files"),
         };
+        let commit = view.root.is_some().then(|| {
+            button_sized("who-commits", "Commit by session", Kind::Ghost, Size::Md, t)
+                .tooltip(tooltip(
+                    "Split the changes not committed yet into one commit per session",
+                    None,
+                ))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(cx.listener(|this, _, window, cx| this.plan_commits(window, cx)))
+                .into_any_element()
+        });
         let footer = palette_footer(
             counted,
-            [
+            commit.into_iter().chain([
                 hint("enter", "Who wrote it", t).into_any_element(),
                 hint("esc", "Close", t).into_any_element(),
-            ],
+            ]),
             t,
         );
         div()
