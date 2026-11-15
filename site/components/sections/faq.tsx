@@ -9,7 +9,7 @@ import { REPO, SECTIONS } from "@/lib/sections";
 export const FAQ: { q: string; a: string }[] = [
     {
         q: "How does kennel resume a Claude Code session after a restart?",
-        a: "It saves each tab's session id the moment it changes, then resumes it with claude --resume or codex resume, in the folder it started in.",
+        a: "It saves each tab's session id the moment it changes, then resumes it with claude --resume or codex resume, in the folder it started in. A claude turn kennel cut off is offered to continue at the next start.",
     },
     {
         q: "Does kennel change my Claude or Codex settings?",
@@ -24,8 +24,20 @@ export const FAQ: { q: string; a: string }[] = [
         a: "It replays the edits Claude Code and Codex record in their own session files. When it isn't sure, it says unknown.",
     },
     {
+        q: "Can I see who wrote a line from my editor?",
+        a: "kennel-desktop lsp is a language server: hover a line to see the session that wrote it and what you had asked, and open that session in kennel from the code lens. It is tested by scripted sessions over pipes on a Mac, not yet in an editor. kennel-desktop why FILE:LINE --json gives the same answer to scripts.",
+    },
+    {
+        q: "Can I see everything the agents did in a project?",
+        a: "kennel-desktop log lists it newest first, like git log: each thing you asked, the files its answer changed and every command it ran. --since and --file narrow it, and --json is for scripts. Tried only on a Mac so far.",
+    },
+    {
         q: "How does the brake count my usage?",
         a: "From each session's own token counts. Sessions from before kennel last started aren't counted.",
+    },
+    {
+        q: "Can the brake stop a tab before the window runs out?",
+        a: "It says when your 5-hour window runs out at this pace. Two settings, off unless you turn them on, keep the end of the window for the tab you're in and stop a tab whose agent fails the same call 8 turns in a row. Those two are tested on hand-written transcripts and the forecast only in unit tests, not yet on a running agent.",
     },
     {
         q: "Which agents does it work with?",
@@ -33,7 +45,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Is there a kennel app for Windows and macOS?",
-        a: "Linux, macOS and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. Undo, who wrote a line and the brake have been used by hand on Linux only so far, and their automated tests also run on macOS; on macOS and Windows they're in testing.",
+        a: "Linux, macOS and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. Undo, who wrote a line and the brake's stop at a share have been used by hand on Linux only so far, and their automated tests also run on macOS; on macOS and Windows they're in testing.",
     },
     {
         q: "Are the keys the same on macOS and Windows?",
