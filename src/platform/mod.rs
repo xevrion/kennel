@@ -243,6 +243,22 @@ pub(crate) fn pathext_names(name: &str, pathext: Option<&OsStr>) -> Vec<String> 
         .collect()
 }
 
+// Whether `arg` would reach `program` changed, or run something else, when
+// Windows starts it. A .cmd or .bat program, npm's codex.cmd and
+// claude.cmd say, runs through cmd, which reads its command line by its own
+// rules, not the ones the quoting around each argument follows: any `"`
+// ends that quoting, so `&`, `|`, `<` and `>` after it start another command
+// or redirect the output to a file. `%` expands a variable even inside
+// quotes, and a line break ends the command. Every other program gets its
+// arguments as they are.
+pub fn cmd_mangles(program: &Path, arg: &str) -> bool {
+    let batch = program
+        .extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    batch && arg.contains(['"', '%', '\n', '\r'])
+}
+
 // Whether Windows reads a program name as a path: a slash of either kind, or
 // a drive (`C:x`).
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -356,6 +372,28 @@ mod tests {
 
     fn os(s: &str) -> Option<OsString> {
         Some(s.into())
+    }
+
+    #[test]
+    fn a_task_cmd_would_cut_up_is_caught_only_for_cmd_and_bat_programs() {
+        let shim = Path::new(r"C:\npm\codex.CMD");
+        assert!(cmd_mangles(
+            shim,
+            r#"make the logo 2" wide > 1em on mobile"#
+        ));
+        assert!(cmd_mangles(shim, r#"say "hi & bye""#));
+        assert!(cmd_mangles(Path::new("tool.bat"), "100% done"));
+        assert!(cmd_mangles(shim, "first line\nsecond line"));
+        // Inside the quotes every argument gets, these stay as they are.
+        assert!(!cmd_mangles(
+            shim,
+            "fix login & signup | then <test> it ^ now"
+        ));
+        assert!(!cmd_mangles(
+            Path::new(r"C:\bin\claude.exe"),
+            r#"2" & 100%"#
+        ));
+        assert!(!cmd_mangles(Path::new("/usr/bin/codex"), r#"2" & 100%"#));
     }
 
     // A folder that is absolute on the system the tests run on: `/x` has no

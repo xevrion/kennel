@@ -13,6 +13,7 @@ use super::style::{H_KEYCAP, S6, S16, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::FocusTask;
+use crate::platform::process;
 
 // "Start a tab with a task": the new tab dialog's task field. A new claude
 // or codex session gets it as its first prompt (launch::add_task); the CLI
@@ -52,13 +53,27 @@ impl Workspace {
     // The task the dialog left for the tab it is starting goes on that
     // tab's command line, if it is a new claude or codex session. Taken
     // either way, so it never reaches another tab. Resuming never gets one.
-    pub(super) fn take_task(&mut self, index: usize, fresh: bool, launch: &mut Launch) {
-        let Some(task) = self.next_task.take() else {
-            return;
-        };
-        if fresh && launch::takes_task(&self.kennel.tabs[index].spec) {
-            launch::add_task(launch, &task);
+    // Returns why the task was left out, when cmd would have cut it up on
+    // its way to an npm install of the CLI on Windows (platform::cmd_mangles).
+    pub(super) fn take_task(
+        &mut self,
+        index: usize,
+        fresh: bool,
+        launch: &mut Launch,
+    ) -> Option<String> {
+        let task = self.next_task.take()?;
+        if !fresh || !launch::takes_task(&self.kennel.tabs[index].spec) {
+            return None;
         }
+        let program = process::program_path(&launch.program, &launch.env);
+        if program.is_some_and(|p| kennel::platform::cmd_mangles(&p, &task)) {
+            return Some(format!(
+                "{} started without the task: Windows would change a \", % or line break in it on the way. Type it in the tab instead.",
+                launch.program
+            ));
+        }
+        launch::add_task(launch, &task);
+        None
     }
 
     // alt+t in the new tab dialog.

@@ -185,3 +185,6 @@ The first release. Everything below is new.
 - On every system, a kennel started from an editor's terminal keeps that editor's variables
   out of its tabs: claude in a tab doesn't send its diffs to the editor, and git doesn't ask
   the editor for a password it can't give once the editor is closed.
+- On Windows, a task for a claude or codex installed with npm that has a `"`, a `%` or a line
+  break in it is left out with a note, so you type it in the tab, instead of cmd cutting it
+  up and sending the output to a file.

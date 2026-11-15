@@ -53,7 +53,9 @@ impl Workspace {
             return;
         };
         self.add_usage_bridge(index, &mut launch);
-        self.take_task(index, fresh, &mut launch);
+        if let Some(why) = self.take_task(index, fresh, &mut launch) {
+            self.toast(why, true, cx);
+        }
         // Woken by you after its brake put it to sleep: it goes on.
         let woken = self.kennel.tabs[index].id;
         self.brake_let_go(woken);
