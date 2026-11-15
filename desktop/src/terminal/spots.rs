@@ -197,14 +197,9 @@ impl TerminalView {
         // desktop would run a script or an app it was handed.
         let mut url = String::new();
         let (spot, spans) = match self.screen.link_at(col, row) {
-            Some(link) => match file_links::path_of_url(&link.url) {
-                Some(path) => {
+            Some(link) => match link_spot(&link.url, platform::SYSTEM) {
+                Some(spot) => {
                     url = link.url;
-                    let spot = Spot::File {
-                        path,
-                        line: None,
-                        col: None,
-                    };
                     (spot, link.spans)
                 }
                 None => return Under::Known(Some((Target::Url(link.url.clone()), link))),
@@ -584,6 +579,17 @@ fn resolve_file(spot: Spot, folders: &[PathBuf], home: &Path) -> Option<Target> 
     }))
 }
 
+// A hyperlink to a file:// address as the path it names, with no line, so
+// it opens like a bare file name; any other link opens as a URL.
+fn link_spot(url: &str, system: platform::System) -> Option<Spot> {
+    let path = file_links::path_of_url(url, system == platform::System::Windows)?;
+    Some(Spot::File {
+        path,
+        line: None,
+        col: None,
+    })
+}
+
 // What a click on a file does, for its card; nothing for an image or a
 // pasted one, whose card is the picture.
 fn card_says(setting: &str, target: &Target) -> String {
@@ -715,7 +721,32 @@ fn thumb_card(
 #[cfg(test)]
 mod tests {
     // Not super::*: gpui's own test attribute would come with it.
-    use super::{Path, Place, Spot, Target, card_says, resolve_file};
+    use super::{Path, Place, Spot, Target, card_says, link_spot, resolve_file};
+    use crate::platform::System;
+
+    #[test]
+    fn a_link_to_a_file_is_a_path_and_any_other_link_a_url() {
+        let bare = |path: &str| Spot::File {
+            path: path.into(),
+            line: None,
+            col: None,
+        };
+        assert_eq!(
+            link_spot("file:///tmp/run.command", System::Mac),
+            Some(bare("/tmp/run.command"))
+        );
+        assert_eq!(
+            link_spot("file:///C:/run.bat", System::Windows),
+            Some(bare("C:/run.bat"))
+        );
+        assert_eq!(
+            link_spot("file://nas/share/run.bat", System::Windows),
+            Some(bare(r"\\nas\share\run.bat"))
+        );
+        for url in ["https://kennel.dev", "mailto:x", "vscode://file/x"] {
+            assert_eq!(link_spot(url, System::Linux), None, "{url}");
+        }
+    }
 
     #[test]
     fn only_a_file_card_says_what_a_click_does() {

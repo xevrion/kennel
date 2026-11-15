@@ -98,21 +98,40 @@ pub fn resolve(path: &str, cwd: &Path, home: &Path) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-// The path a file:// URL names, decoded, whatever computer it names: a
-// program's hyperlink to a file opens as that path does, never through the
-// desktop, which would run a script or an app.
-pub fn path_of_url(url: &str) -> Option<String> {
+// The path a file:// URL names, decoded: a program's hyperlink to a file
+// opens as that path does, never through the desktop, which would run a
+// script or an app.
+//
+// On Linux and macOS the computer named in the URL is left out, since
+// `ls --hyperlink` names this one. On Windows (`windows`), file:///C:/x is
+// C:/x, and a computer other than localhost is a share on it:
+// file://server/share/x is \\server\share\x.
+pub fn path_of_url(url: &str, windows: bool) -> Option<String> {
     let scheme = "file://";
     let rest = url
         .get(..scheme.len())
         .filter(|s| s.eq_ignore_ascii_case(scheme))
         .map(|_| &url[scheme.len()..])?;
     let rest = rest.split(['?', '#']).next().unwrap_or_default();
-    let path = &rest[rest.find('/')?..];
+    let slash = rest.find('/')?;
+    let (host, path) = rest.split_at(slash);
     if path == "/" {
         return None;
     }
-    String::from_utf8(percent_decoded(path)).ok()
+    let path = String::from_utf8(percent_decoded(path)).ok()?;
+    if !windows {
+        return Some(path);
+    }
+    if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+        return Some(format!(r"\\{host}{path}").replace('/', r"\"));
+    }
+    // "/C:/x" or "/C|/x", as some programs write the drive.
+    match path.as_bytes() {
+        [b'/', letter, b':' | b'|', b'/', ..] if letter.is_ascii_alphabetic() => {
+            Some(format!("{}:{}", *letter as char, &path[3..]))
+        }
+        _ => Some(path),
+    }
 }
 
 // %XX as the byte it stands for; a % without two hex digits after it stays.
@@ -396,7 +415,7 @@ mod tests {
 
     #[test]
     fn file_urls_name_the_path_they_point_at() {
-        let path = |url| path_of_url(url);
+        let path = |url| path_of_url(url, false);
         assert_eq!(
             path("file:///tmp/x.command").as_deref(),
             Some("/tmp/x.command")
@@ -430,6 +449,35 @@ mod tests {
             "日本語のリンク",
         ] {
             assert_eq!(path(not), None, "{not}");
+            assert_eq!(path_of_url(not, true), None, "{not}");
         }
+        // A drive letter only means something on Windows.
+        assert_eq!(path("file:///C:/x.rs").as_deref(), Some("/C:/x.rs"));
+    }
+
+    #[test]
+    fn on_windows_file_urls_name_drives_and_shares() {
+        let path = |url| path_of_url(url, true);
+        assert_eq!(
+            path("file:///C:/Users/me/x.rs").as_deref(),
+            Some("C:/Users/me/x.rs")
+        );
+        assert_eq!(
+            path("file://localhost/d:/My%20Shots/a.png").as_deref(),
+            Some("d:/My Shots/a.png")
+        );
+        assert_eq!(path("file:///C|/x.rs").as_deref(), Some("C:/x.rs"));
+        assert_eq!(
+            path("file://server/share/dir/x.rs").as_deref(),
+            Some(r"\\server\share\dir\x.rs")
+        );
+        assert_eq!(
+            path("FILE://Server/Share%20Two/x.rs#top").as_deref(),
+            Some(r"\\Server\Share Two\x.rs")
+        );
+        // Not a drive: a folder named "C:x", or no folder after the drive.
+        assert_eq!(path("file:///C:x").as_deref(), Some("/C:x"));
+        assert_eq!(path("file:///C:").as_deref(), Some("/C:"));
+        assert_eq!(path("file:///1:/x").as_deref(), Some("/1:/x"));
     }
 }
