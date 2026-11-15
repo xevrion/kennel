@@ -391,6 +391,29 @@ kennel_env() {
 		KENNEL_STATE_DIR="$tmp/state" PATH="$tmp/bin:$PATH" "$@"
 }
 
+# Seconds an `open` gets to ring kennel and return.
+open_wait=10
+
+# Opens tab I in the kennel at KPID. `kennel-desktop open` rings the
+# kennel that runs and returns at once, but with that kennel gone it
+# becomes a kennel itself, and with one that doesn't answer its doorbell it
+# shows that kennel is already running: either way it would stay in the
+# foreground and the run would wait on it for ever. So this fails when
+# kennel has exited, and stops an open that hasn't returned in time.
+open_tab() {
+	local kpid=$1 i=$2 opener
+	kill -0 "$kpid" 2>/dev/null || { echo "soak.sh: kennel in $tmp exited before tab $i opened" >&2; return 1; }
+	kennel_env "$bin" open "$tmp/work/$i" --name "soak $i" >>"$out/kennel.log" 2>&1 &
+	opener=$!
+	for _ in $(seq $((open_wait * 10))); do
+		kill -0 "$opener" 2>/dev/null || { wait "$opener"; return; }
+		sleep 0.1
+	done
+	echo "soak.sh: opening tab $i did not return in $open_wait s, so kennel in $tmp is not answering" >&2
+	stop "$opener"
+	return 1
+}
+
 # A check of the script on this machine that opens no window and starts no
 # kennel: the verdict on made-up runs, then the sampler on the stand-in
 # agent itself, run for a few rounds.
@@ -460,6 +483,30 @@ self_test() {
 		echo "ok    a tab that would run claude or codex stops the run"
 	else
 		echo "FAIL  the guard against real agents let one through" >&2
+		ok=1
+	fi
+
+	# Opening a tab, with stand-ins for kennel-desktop: one that rings and
+	# returns passes, one that stays in the foreground as a kennel of its
+	# own is stopped, and a kennel that exited fails before any open.
+	if (
+		tmp="$dir/opens" out="$dir/opens" open_wait=1 bin="$dir/opens/kennel-desktop"
+		mkdir -p "$out"
+		sleep 30 &
+		alive=$!
+		printf '#!/bin/sh\nexit 0\n' >"$bin"
+		chmod +x "$bin"
+		open_tab "$alive" 2 2>/dev/null || exit 1
+		printf '#!/bin/sh\nexec sleep 30\n' >"$bin"
+		! open_tab "$alive" 3 2>/dev/null || exit 1
+		kill "$alive"
+		wait "$alive" 2>/dev/null
+		printf '#!/bin/sh\n: >"%s/ran"\n' "$tmp" >"$bin"
+		! open_tab "$alive" 4 2>/dev/null && [ ! -e "$tmp/ran" ]
+	); then
+		echo "ok    an open that doesn't return, or a kennel that exited, stops the run"
+	else
+		echo "FAIL  opening a tab waits on a kennel that isn't answering" >&2
 		ok=1
 	fi
 
@@ -593,7 +640,7 @@ sleep 3
 # The checks after each open below need tabs kennel saved itself.
 wait_agents_ok 1 || { echo "soak.sh: kennel in $tmp started a real agent; stopping it" >&2; exit 1; }
 for i in $(seq 2 "$tabs"); do
-	kennel_env "$bin" open "$tmp/work/$i" --name "soak $i" >>"$out/kennel.log" 2>&1
+	open_tab "$kpid" "$i" || { echo "soak.sh: see $out/kennel.log" >&2; exit 1; }
 	if ! wait_agents_ok "$i"; then
 		echo "soak.sh: tab $i of kennel in $tmp does not run the stand-in agent; stopping kennel" >&2
 		cat "$tmp/state/tabs.json" >&2 || true
