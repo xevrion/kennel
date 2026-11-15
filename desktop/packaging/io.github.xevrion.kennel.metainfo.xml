@@ -20,14 +20,15 @@
     <p>
       kennel keeps every coding agent you run in one window, as a sidebar of named tabs. Each
       tab runs the real claude, codex, your shell or another agent CLI, exactly as it ships.
-      Close the window, reboot or crash, and every tab comes back with the same name, folder
-      and session, resumed by its exact session id.
+      Quit, reboot or crash, and every tab comes back with its name and folder. A claude or
+      codex tab resumes its exact session by id, and other agents continue their latest
+      session where their CLI has a flag for it.
     </p>
     <ul>
       <li>Opens any Claude or Codex session already on disk, from any terminal and any date,
         and searches inside them</li>
-      <li>Shows which agent is working, which is waiting on you and which has finished, as
-        reported by the CLIs themselves</li>
+      <li>Shows which Claude or Codex agent is working, which is waiting on you and which has
+        finished, as those two CLIs report it themselves</li>
       <li>Puts idle tabs to sleep to free their memory and wakes them into the same
         session</li>
       <li>Folders with their own environment, so one folder can use a second account</li>

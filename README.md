@@ -74,12 +74,12 @@ did. Three things stand on that, with no hooks and nothing installed into your a
   `--open`). It works on code written before kennel was installed, and says unknown rather than
   guess. `--json` is for editors.
 - **Brake the tab eating your limit** (the tab menu). Every claude and codex tab shows its share
-  of your 5-hour and weekly use, worked out from the token counts in its own session file. Set a brake on a tab
-  ("stop at 20% of my window"), or one for while you're away, and kennel stops that tab at its
-  share: esc first, then sleep. Waking it resumes the same session.
+  of your 5-hour and weekly use, worked out from the token counts in its own session file.
+  Set a brake on a tab ("stop at 20% of my window"), or one for while you're away, and kennel
+  stops that tab at its share: esc first, then sleep. Waking it resumes the same session.
 
-Undo, who wrote a line and the brake are tested on Linux so far; on macOS and Windows they
-are in testing. Undo is tested by doing the damage for real in throwaway repositories, with a
+Undo, who wrote a line and the brake have been used by hand on Linux only so far; their
+automated tests also run on macOS. On macOS and Windows they are in testing. Undo is tested by doing the damage for real in throwaway repositories, with a
 test that replays random edits, deletes and restores and checks nothing is lost, and with
 kennel killed in the middle of a copy and of a restore. The brake is tested against stand-in
 agents that burn tokens on a schedule, not yet against a real claude run. How each works and
@@ -143,8 +143,8 @@ irm https://getkennel.dev/install.ps1 | iex
 Each downloads the newest release, checks it against the release's `SHA256SUMS`, and installs
 it for your user, with an icon and an app menu entry. No sudo, nothing outside your home
 folder. The scripts are [`site/public/install.sh`](site/public/install.sh) and
-[`site/public/install.ps1`](site/public/install.ps1) if you want to read them first. kennel needs `claude` and/or `codex` on your `PATH` for agent tabs; shell tabs work
-without them.
+[`site/public/install.ps1`](site/public/install.ps1) if you want to read them first. kennel
+needs `claude` and/or `codex` on your `PATH` for agent tabs; shell tabs work without them.
 
 **Packages.** Each release on the
 [releases page](https://github.com/xevrion/kennel/releases) will carry these:

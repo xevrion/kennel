@@ -3,7 +3,8 @@
 Thanks for helping. kennel is a desktop app that keeps every Claude Code and Codex session in
 one window: a sidebar of tabs that come back after a restart and resume their exact session.
 The basics have run on a Mac and on a Windows PC. Undo, who wrote a line and the brake have
-only been tested on Linux so far, so those checks matter most.
+been used by hand on Linux only so far (their automated tests also run on macOS), so those
+checks matter most.
 
 **What to send back:** for each numbered check, "works", or what happened instead. A
 screenshot or a short screen recording is the most useful thing you can send. Also say which

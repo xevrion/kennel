@@ -59,8 +59,9 @@ The three:
    real claude or codex takes the question typed in 1.5 s after waking (a
    startup menu could catch it).
 3. **Which agent is eating your limit, with a brake** (M): every Claude
-   and Codex tab shows its share of your 5-hour and weekly use (from the token counts in its
-   session file, laid over the account's use claude reports), so the tab
+   and Codex tab shows its share of your 5-hour and weekly use (from the
+   token counts in its session file, laid over the account's use claude
+   reports), so the tab
    burning it is obvious. Set a brake per tab or for while you're away
    ("stop at 20% of my window", "nothing over 50% overnight"): kennel stops
    that tab (esc, then sleep, resumable) before it drains the account.
