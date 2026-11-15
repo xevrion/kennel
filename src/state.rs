@@ -260,15 +260,25 @@ pub fn save(dir: &Path, state: &State) -> io::Result<()> {
     };
     let mut json = serde_json::to_vec_pretty(&disk)?;
     json.push(b'\n');
+    write_whole(&dir.join(FILE), &json)
+}
 
-    let tmp = with_suffix(&dir.join(FILE), ".tmp");
+// Writes the whole file or leaves the old one, for every file kennel keeps:
+// the text goes to a .tmp beside it, reaches the disk, and only then takes
+// the file's name. A rename alone doesn't wait for the text, so a power cut
+// soon after could leave an empty file under the name on a disk that
+// doesn't order the two.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = with_suffix(path, ".tmp");
     let mut file = File::create(&tmp)?;
-    file.write_all(&json)?;
+    file.write_all(bytes)?;
     file.sync_all()?;
-    fs::rename(&tmp, dir.join(FILE))?;
+    fs::rename(&tmp, path)?;
 
     // Without syncing the directory, a power cut can lose the rename itself.
-    if let Ok(dir) = File::open(dir) {
+    if let Some(dir) = path.parent()
+        && let Ok(dir) = File::open(dir)
+    {
         let _ = dir.sync_all();
     }
     Ok(())

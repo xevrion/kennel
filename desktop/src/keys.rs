@@ -994,7 +994,10 @@ impl Live {
         self.stamp = stamp(file);
         let text = match fs::read_to_string(file) {
             Ok(text) => text,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                self.keys = default_keys(self.system);
+                return Vec::new();
+            }
             Err(err) => {
                 self.keys = default_keys(self.system);
                 return vec![Problem {
@@ -1403,9 +1406,7 @@ fn write_file(file: &Path, text: &str) -> io::Result<()> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = file.with_extension("json.tmp");
-    fs::write(&tmp, text)?;
-    fs::rename(tmp, file)
+    kennel::state::write_whole(file, text.as_bytes())
 }
 
 // Hands GPUI the keys as they are now, in place of what the last call
@@ -1457,6 +1458,20 @@ mod tests {
     use super::*;
 
     const SYSTEMS: [System; 3] = [System::Linux, System::Mac, System::Windows];
+
+    #[test]
+    fn no_keys_json_is_said_nothing_about_and_an_empty_one_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join(keymap_file::FILE);
+        let mut live = Live::new(System::Linux);
+        live.file = Some(file.clone());
+        assert_eq!(live.read(), Vec::new());
+        fs::write(&file, "").unwrap();
+        let problems = live.read();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].text.contains("empty"), "{problems:?}");
+        assert_eq!(live.keys, default_keys(System::Linux));
+    }
 
     #[test]
     fn every_table_names_only_entries_and_parses() {

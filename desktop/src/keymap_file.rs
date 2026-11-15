@@ -92,9 +92,12 @@ impl<'de> Deserialize<'de> for Entries {
 
 // The keys `text` makes, ENTRIES' in ENTRIES' order, and what was wrong
 // with it.
+// A file that is there but empty says so: a crash while it was being saved
+// can leave it that way, and every key you set would be gone unsaid.
 pub fn read(text: &str, system: System) -> (Vec<Vec<Key>>, Vec<Problem>) {
     if text.trim().is_empty() {
-        return (default_keys(system), Vec::new());
+        let empty = Problem::warning("It is empty, so kennel uses its own keys".to_string());
+        return (default_keys(system), vec![empty]);
     }
     let file: File = match serde_json::from_str(text) {
         Ok(file) => file,
@@ -561,9 +564,18 @@ mod tests {
     }
 
     #[test]
-    fn no_file_and_an_empty_one_leave_the_defaults() {
+    fn an_empty_file_leaves_the_defaults_and_says_so() {
         for system in SYSTEMS {
-            assert_eq!(read("", system), (default_keys(system), Vec::new()));
+            for empty in ["", " \n"] {
+                let (keys, problems) = read(empty, system);
+                assert_eq!(keys, default_keys(system));
+                assert_eq!(problems.len(), 1);
+                assert!(!problems[0].error);
+                assert_eq!(
+                    problems[0].text,
+                    "keys.json: It is empty, so kennel uses its own keys"
+                );
+            }
             assert_eq!(read("{}", system), (default_keys(system), Vec::new()));
             assert_eq!(
                 read(r#"{"version": 1, "keys": {}}"#, system),

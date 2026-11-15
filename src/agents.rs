@@ -104,9 +104,7 @@ pub fn save(dir: &Path, agents: &[Agent]) -> io::Result<()> {
     };
     let mut json = serde_json::to_vec_pretty(&disk)?;
     json.push(b'\n');
-    let tmp = dir.join(format!("{FILE}.tmp"));
-    fs::write(&tmp, json)?;
-    fs::rename(tmp, dir.join(FILE))
+    state::write_whole(&dir.join(FILE), &json)
 }
 
 // Tidies an agent typed into the settings page, or says what is wrong with it.

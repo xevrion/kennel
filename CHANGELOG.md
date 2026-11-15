@@ -142,3 +142,6 @@ The first release. Everything below is new.
   edit) goes back to its default alone, so the brake for while you're away, undo and every
   other setting stay as you set them. A file that isn't JSON at all is moved aside to `.bad`
   and kennel says so, and one a Windows editor saved with a byte order mark loads as it is.
+- Settings, keys, agents and closed tabs reach the disk before they replace the old file, as
+  tabs always did, so a power cut right after a change can't leave an empty file. An empty
+  `keys.json` says so instead of quietly giving every key its default.

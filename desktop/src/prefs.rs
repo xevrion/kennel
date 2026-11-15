@@ -578,9 +578,7 @@ pub fn save(dir: &Path, prefs: &Prefs) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let mut json = serde_json::to_vec_pretty(prefs)?;
     json.push(b'\n');
-    let tmp = dir.join(format!("{FILE}.tmp"));
-    fs::write(&tmp, json)?;
-    fs::rename(tmp, dir.join(FILE))
+    state::write_whole(&dir.join(FILE), &json)
 }
 
 #[cfg(test)]

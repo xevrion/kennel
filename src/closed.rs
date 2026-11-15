@@ -82,9 +82,7 @@ pub fn save(dir: &Path, closed: &[Closed]) -> io::Result<()> {
     };
     let mut json = serde_json::to_vec_pretty(&disk)?;
     json.push(b'\n');
-    let tmp = dir.join(format!("{FILE}.tmp"));
-    fs::write(&tmp, json)?;
-    fs::rename(tmp, dir.join(FILE))
+    state::write_whole(&dir.join(FILE), &json)
 }
 
 // Puts a closed tab first. An older entry for the same session goes, so the
