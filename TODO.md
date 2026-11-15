@@ -850,7 +850,8 @@ before it is built.
 - Sleep tabs when memory runs low: When your machine is short on memory, idle
   tabs go to sleep before things freeze.
 - Agents survive a kennel crash or upgrade: Updating or crashing kennel no
-  longer kills agents in the middle of their work.
+  longer kills agents in the middle of their work. Design and a spike behind
+  the `holder` feature: docs/design/survive.md, which lists what is left (L).
 - Processes of a tab: See what a tab is running and stop one runaway process
   without killing the agent.
 - kennel-desktop status and next: Show '2 waiting' in waybar, or jump to the
