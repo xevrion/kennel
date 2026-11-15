@@ -32,10 +32,12 @@ const CARD_MIN: f32 = 320.;
 const WELCOME: f32 = 440.;
 const WELCOME_WIDE: f32 = 480.;
 // Their heights, near enough for the pane to place them before layout: the
-// welcome from its mark to a full recent list and the keys under it, a card,
-// and what the last output's well adds: its gap and padding, then a line at
-// a time.
-pub(super) const WELCOME_HEIGHT: f32 = 550.;
+// welcome from its mark to a full recent list and the keys under it, with
+// the line saying what kennel found, a card, and what the last output's
+// well adds: its gap and padding, then a line at a time.
+const FOUND_GAP: f32 = S8;
+const FOUND_LINE: f32 = 16.;
+pub(super) const WELCOME_HEIGHT: f32 = 550. + FOUND_GAP + FOUND_LINE;
 const CARD_HEIGHT: f32 = 180.;
 const CARD_WELL: f32 = 42.;
 const CARD_LINE: f32 = 16.;
@@ -290,7 +292,8 @@ impl Workspace {
         let width = px(column).min(self.pane_width(mode, window) - px(2. * S24));
         let recent = self
             .render_recent(width, &t, cx)
-            .map(|list| div().w_full().child(list).child(recent_keys(&t)));
+            .map(|list| div().w_full().child(list).child(recent_keys(&t)))
+            .or_else(|| self.render_no_sessions(&t));
         // A list the welcome's first frame already has arrives with its
         // chunk; one the scan brings later fades in by itself.
         if recent.is_some() && !self.fx.recent.shown() {
@@ -301,6 +304,19 @@ impl Workspace {
             self.welcome.waited = true;
         }
         let recent = recent.map(|list| list.opacity(self.fx.recent.opacity()));
+        // Counted from the same list, so it comes with the recent sessions.
+        let (claude, codex) = self
+            .reopenable()
+            .fold((0, 0), |(a, b), s| match s.provider {
+                Provider::Claude => (a + 1, b),
+                Provider::Codex => (a, b + 1),
+                _ => (a, b),
+            });
+        let found_line = found_line(claude, codex);
+        let found_opacity = match found_line {
+            Some(_) => self.fx.recent.opacity(),
+            None => 0.,
+        };
         let now = Instant::now();
         let chunk = |index: u32, el: Div| {
             let (opacity, below) = self.fx.welcome_chunk(index, WELCOME_RISE, now);
@@ -393,6 +409,19 @@ impl Workspace {
                     .typ(Type::Small)
                     .text_color(t.text_muted)
                     .child("A quiet home for your coding agents"),
+            )
+            // Its room is kept while the scan runs, so nothing below moves
+            // when it fills in.
+            .child(
+                div()
+                    .mt(px(FOUND_GAP))
+                    .h(px(FOUND_LINE))
+                    .max_w(width)
+                    .truncate()
+                    .typ(Type::Small)
+                    .text_color(t.text_secondary)
+                    .opacity(found_opacity)
+                    .children(found_line),
             )
             // Held in place, unseen, while the check runs.
             .child(
@@ -597,6 +626,36 @@ impl Workspace {
         )
     }
 
+    // In the recent sessions' place once the scan found none on disk and an
+    // agent is installed: where they will come from. Without an agent the
+    // note about installing one says enough.
+    fn render_no_sessions(&self, t: &Tokens) -> Option<Div> {
+        let none = self.sessions.as_deref().is_some_and(|s| s.is_empty());
+        let agent = self.welcome.agents.is_some_and(|f| f[0] || f[1]);
+        (none && agent).then(|| {
+            div()
+                .mt(px(S32))
+                .w_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .text_center()
+                .child(
+                    div()
+                        .typ(Type::Body)
+                        .text_color(t.text_primary)
+                        .child(super::picker::NO_SESSIONS),
+                )
+                .child(
+                    div()
+                        .mt(px(S2))
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child("Once you've worked in one, it shows up here, ready to reopen"),
+                )
+        })
+    }
+
     // A recent session from the welcome opens like one from the picker: in
     // its tab if it has one, after asking if another terminal may have it.
     fn open_recent(&mut self, index: usize, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -670,6 +729,25 @@ fn recent_keys(t: &Tokens) -> Div {
                 .child("Choose"),
         )
         .children(action_hint("wake-tab", "Reopen", t))
+}
+
+// "kennel found 182 Claude and 32 Codex sessions on this computer", naming
+// only the agents it found any of, or nothing when it found none.
+fn found_line(claude: usize, codex: usize) -> Option<String> {
+    let named: Vec<String> = [(claude, "Claude"), (codex, "Codex")]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, name)| format!("{count} {name}"))
+        .collect();
+    let noun = match claude + codex {
+        0 => return None,
+        1 => "session",
+        _ => "sessions",
+    };
+    Some(format!(
+        "kennel found {} {noun} on this computer",
+        named.join(" and ")
+    ))
 }
 
 // "claude" with a check when it is on PATH, "codex not found" when it is
@@ -766,4 +844,26 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
             )
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::found_line;
+
+    #[test]
+    fn the_welcome_says_how_many_sessions_it_found() {
+        assert_eq!(
+            found_line(182, 32).as_deref(),
+            Some("kennel found 182 Claude and 32 Codex sessions on this computer")
+        );
+        assert_eq!(
+            found_line(0, 7).as_deref(),
+            Some("kennel found 7 Codex sessions on this computer")
+        );
+        assert_eq!(
+            found_line(1, 0).as_deref(),
+            Some("kennel found 1 Claude session on this computer")
+        );
+        assert_eq!(found_line(0, 0), None);
+    }
 }

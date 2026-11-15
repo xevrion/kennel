@@ -206,3 +206,5 @@ The first release. Everything below is new.
   link's text may say something else. A link to a folder opens nothing. It is never handed
   to the system to open, which for a script or an app would run it.
 - Empty session lists and the inbox say what fills them and which key starts.
+- The welcome says how many Claude and Codex sessions kennel found on this computer, and
+  with none yet, that they show up there once you've worked in one.

@@ -71,6 +71,7 @@ belong to Claude and Codex.
   index lives in memory only and is never written to disk. The session library
   (`alt+shift+g`) reads them too, for what a session did (its prompts and answers, the files
   it edited and the commands it ran), and keeps that in memory only until kennel quits.
+  The welcome counts the sessions it found, in memory only.
 - **The files in your project, and the edits in your transcripts**, for
   `kennel-desktop why` and "Who wrote this?": they read the file you ask about, the edits
   and file reads your sessions made in that project (and the prompts you typed in them), and
