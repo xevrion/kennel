@@ -327,7 +327,9 @@ checked 2026-10-20)
       edge for a few seconds with claude busy in the open tab and two more
       claude tabs awake, and look for copies of its screen in the
       scrollback, then switch tabs and check each fits and redraws once.
-      Nothing tests how kennel's own glue drives the wait (`set_size`,
+      Also check, with `child_size::GAP` set to a few seconds in a test
+      build, whether claude garbles its screen while it knows only the old
+      width, which is the reason the gap is kept short. Nothing tests how kennel's own glue drives the wait (`set_size`,
       `wait_for_child` and `came_into_view` in `terminal/mod.rs`, the
       `in_pane` check in `ui/pane.rs`, the `GridChanged` arm in
       `ui/tabs.rs` that leaves hidden tabs alone), only the timing in

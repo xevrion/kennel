@@ -3,9 +3,9 @@
 // edge. The program hears at most once every GAP while the drag goes on, and
 // once more with the last size when it stops: every size it hears is a
 // SIGWINCH, and claude redraws its whole screen for each one, which leaves
-// half-drawn copies of it in the scrollback. Hearing too rarely is bad too,
-// since claude erases its last frame by counting lines at the width it
-// knows, so the gap stays short. The wait is run by a task in TerminalView
+// half-drawn copies of it in the scrollback. Hearing too rarely may be bad
+// too, if claude erases its last frame by counting lines at the width it
+// knows (not checked yet, see TODO.md), so the gap stays short. The wait is run by a task in TerminalView
 // (see wait_for_child) that lives only while a size is waiting, so nothing
 // ticks at rest.
 
@@ -360,6 +360,7 @@ while :; do sleep 1 & wait $!; done
         let counter = Counter::start(start);
         let mut child = ChildSize::new(start);
         child.changed(&counter.pty, start, Instant::now());
+        let began = Instant::now();
         let mut wake: Option<Instant> = None;
         for size in sixty_frames() {
             if wake.is_some_and(|at| Instant::now() >= at) {
@@ -378,10 +379,16 @@ while :; do sleep 1 & wait $!; done
                 .wake(&counter.pty, Instant::now())
                 .map(|left| Instant::now() + left);
         }
+        let took = began.elapsed();
         let heard = counter.heard();
-        // About one a GAP over a drag of about a second; a slow machine
-        // makes fewer, never more.
-        assert!((3..=13).contains(&heard.len()), "heard {heard:?}");
+        // The first size at once, then at most one a GAP. A slow machine
+        // stretches the drag and so hears more sizes, which is why the
+        // bound follows the time the drag really took.
+        let most = (took.as_millis() / GAP.as_millis()) as usize + 1;
+        assert!(
+            (3..=most).contains(&heard.len()),
+            "heard {heard:?} in {took:?}"
+        );
         assert_eq!(heard.last().map(String::as_str), Some("34 140"));
     }
 

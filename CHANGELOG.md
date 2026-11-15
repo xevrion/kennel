@@ -126,10 +126,9 @@ The first release. Everything below is new.
 - Icons keep one size for each kind of place: 14 px in buttons, rows and fields, 12 px for
   chevrons and beside small text, 16 px leading a header or a toast, and 20 px over an empty
   list.
-- Resizing the window no longer tells each program its new size on every frame: the open tab's
-  text follows the window at once, its program hears at most every 100 ms while you drag and
-  once more when you stop, and tabs you can't see take the new size when you go to them, so
-  awake agents don't all redraw while you drag.
+- While you drag the window's edge, the open tab's text follows at once and its program hears a
+  new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
+  when you go to them.
 - Reading back while claude redraws its whole screen keeps your place: when a program clears the
   scrollback and prints the same lines again, the view goes back to them instead of to the end.
 - Clean copy: text copied from a tab has no spaces at the ends of its lines, and from a claude tab
