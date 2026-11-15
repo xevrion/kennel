@@ -61,7 +61,7 @@ The first release. Everything below is new.
   A program that exits on start shows its error at once.
 - Settings › About has a footprint card: kennel's own memory and CPU, how long it took to
   start, and each running tab's memory, with "Copy as Markdown" for a table that names tabs
-  by their program, never by their name. It shows the readings kennel already takes for the
+  by their program, never by their name, and an agent you added as "custom agent". It shows the readings kennel already takes for the
   sidebar, so it starts no reading of its own. It passes its tests but has not been tried on a
   screen yet.
 - `scripts/soak.sh`, for running kennel for hours with stand-in agents and failing the run if

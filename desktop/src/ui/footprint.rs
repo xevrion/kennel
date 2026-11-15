@@ -5,13 +5,16 @@
 //! asks for a redraw for the card only while it is in view (see
 //! `footprint_shown`). "Copy as Markdown" puts
 //! the same figures in a table to paste into an issue or a post. Tabs go in
-//! it by program, never by name, since a tab's name is often a project's.
+//! it by program, never by name, since a tab's name is often a project's;
+//! an agent you added goes in as "custom agent" (see `program_label`).
 
 use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::agents::{self, Agent};
+use kennel::provider::Provider;
 
 use super::controls::{Kind, Size, button_sized};
 use super::marks;
@@ -21,7 +24,6 @@ use super::style::px;
 use super::style::{H_LIST_ROW, S10, S16, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
-use crate::app::Tab;
 use crate::platform::{self, System};
 use crate::procs;
 
@@ -286,10 +288,14 @@ fn system_name(system: System) -> &'static str {
     }
 }
 
-fn program_label(tab: &Tab) -> String {
-    match &tab.spec.agent {
-        Some(name) => name.clone(),
-        None => tab.spec.provider.label().to_string(),
+// A preset's name is the program it runs (opencode, aider); any other agent
+// is named in agents.json by you, often after a client or a project, so it
+// goes in the table as "custom agent".
+fn program_label(agent: Option<&str>, provider: Provider, presets: &[Agent]) -> String {
+    match agent {
+        Some(name) if presets.iter().any(|p| p.name == name) => name.to_string(),
+        Some(_) => "custom agent".to_string(),
+        None => provider.label().to_string(),
     }
 }
 
@@ -314,6 +320,7 @@ fn tab_use(
 
 impl Workspace {
     fn figures(&self, cx: &App) -> Figures {
+        let presets = agents::presets();
         let mut tabs: Vec<TabUse> = self
             .kennel
             .tabs
@@ -321,7 +328,8 @@ impl Workspace {
             .filter(|tab| tab.running())
             .filter_map(|tab| {
                 let pid = tab.view().and_then(|view| view.read(cx).pid());
-                tab_use(tab.id, tab.name(), program_label(tab), pid, &self.meter)
+                let program = program_label(tab.spec.agent.as_deref(), tab.spec.provider, &presets);
+                tab_use(tab.id, tab.name(), program, pid, &self.meter)
             })
             .collect();
         heaviest_first(&mut tabs);
@@ -465,9 +473,11 @@ mod tests {
     // Named, not `super::*`, which would bring gpui's `test` attribute in
     // over the standard one.
     use super::{
-        Cpu, Figures, Memory, Meter, Own, SHORTEST, TabUse, cpu_text, heaviest_first, share,
-        startup_text, tab_use,
+        Cpu, Figures, Memory, Meter, Own, SHORTEST, TabUse, cpu_text, heaviest_first,
+        program_label, share, startup_text, tab_use,
     };
+    use kennel::agents;
+    use kennel::provider::Provider;
     use std::time::{Duration, Instant};
 
     const MB: u64 = 1024 * 1024;
@@ -681,6 +691,20 @@ mod tests {
              it started. From Settings › About in kennel.\n"
         );
         assert!(!table.contains("secret-client-project"));
+    }
+
+    #[test]
+    fn an_agent_you_named_goes_in_the_table_as_a_custom_agent() {
+        let presets = agents::presets();
+        assert_eq!(
+            program_label(Some("acme-billing"), Provider::Shell, &presets),
+            "custom agent"
+        );
+        assert_eq!(
+            program_label(Some("opencode"), Provider::Shell, &presets),
+            "opencode"
+        );
+        assert_eq!(program_label(None, Provider::Codex, &presets), "codex");
     }
 
     #[test]

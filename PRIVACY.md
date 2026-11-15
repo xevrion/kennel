@@ -118,7 +118,8 @@ belong to Claude and Codex.
 - **How much memory and CPU kennel and its tabs use**, as the system reports them for your own
   processes, for the memory on each tab and Settings › About › Footprint. The readings stay in
   memory and are never stored. "Copy as Markdown" puts them on your clipboard only when you
-  click it, with each tab named by its program, not by its name or folder.
+  click it, with each tab named by its program, not by its name or folder; an agent you added
+  yourself is called "custom agent", not by the name you gave it.
 - **Your login shell's environment, on a Mac**, when kennel is opened from Finder or the Dock:
   it runs your shell once at start and keeps the variables it ends up with (your `PATH`, so
   `claude` and `codex` are found) in memory for the tabs, as a terminal would.
