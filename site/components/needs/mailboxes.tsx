@@ -121,7 +121,7 @@ const onTopBack = (x: number, y: number, z: number) => {
 const NOTES = [
   {
     title: "Never read off the screen",
-    text: "Claude and Codex report it themselves. Other agents get it from their bell and their output; one that asks without a bell shows as finished. Tried with a stand-in agent so far. No hooks.",
+    text: "Claude and Codex report it themselves. Other agents get it from their bell, the notifications they ask for and their output; one that asks without a bell shows as finished. Tried with a stand-in agent so far. No hooks.",
   },
   {
     title: "What it asks",
