@@ -49,9 +49,10 @@ use crate::text::{parse_iso_ms, unpasted};
 
 // What is kept of a prompt: enough to recognise it.
 const PROMPT_CHARS: usize = 400;
-// Context lines kept above a change whose place in the file is not known,
-// to find it by.
-const ABOVE: usize = 3;
+// Context lines kept on each side of a change whose place in the file is
+// not known, to find it by. apply_patch matches every line of a chunk;
+// past this many, a second place they all fit is not worth the copies.
+const CONTEXT: usize = 64;
 // A diff of two copies of a file gives up after this and settles for a
 // rougher answer, so one huge rewrite can't stall a lookup.
 const DIFF_TIME: Duration = Duration::from_millis(250);
@@ -117,6 +118,13 @@ pub struct Hunk {
     // below the one before it in the same edit, and below each of these
     // lines in turn (the text after its `@@`s) when there are any.
     pub seek: Option<Vec<String>>,
+    // Also from a Codex patch: the lines of its chunk just below it, as
+    // the file reads before it, and whether the chunk ends the file
+    // (`*** End of File`). One that follows another run of its chunk is
+    // `after` lines below where that one ended instead.
+    pub below: Vec<String>,
+    pub at_end: bool,
+    pub after: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2261,10 +2269,21 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
     let mut context: Vec<String> = Vec::new();
     // The `@@` lines since the last run, for the next one to seek.
     let mut anchors: Vec<String> = Vec::new();
+    // Where the runs of the chunk being read start in its file's hunks.
+    // apply_patch places a chunk by all its lines that are in the file
+    // before it, so each run keeps the ones of its chunk around it.
+    let mut chunk = 0;
+    // The unchanged lines since the run before, in the same chunk.
+    let mut gap = 0;
     // A run's place is found by the lines above it as the file reads once
     // the runs before it are in (apply puts runs with no line number in
-    // top down), so what a run put in is context for the next one.
-    let close = |run: &mut Hunk, files: &mut Vec<FilePatch>, context: &mut Vec<String>| {
+    // top down), so what a run put in is context for the next one. One
+    // after another in a chunk is `gap` lines below that one.
+    let close = |run: &mut Hunk,
+                 files: &mut Vec<FilePatch>,
+                 context: &mut Vec<String>,
+                 chunk: usize,
+                 gap: &mut usize| {
         if run.removed.is_empty() && run.inserted.is_empty() {
             return;
         }
@@ -2274,7 +2293,9 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
         };
         match last.change {
             Change::Patch => {
-                done.above = context[context.len().saturating_sub(ABOVE)..].to_vec();
+                done.above = context[context.len().saturating_sub(CONTEXT)..].to_vec();
+                done.after = (last.hunks.len() > chunk).then_some(*gap);
+                *gap = 0;
                 context.extend(done.inserted.iter().cloned());
                 last.hunks.push(done);
             }
@@ -2282,12 +2303,19 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
             Change::Deleted => {}
         }
     };
+    let next_chunk = |files: &Vec<FilePatch>| files.last().map_or(0, |f| f.hunks.len());
     for line in text[start..].lines() {
         if let Some(rest) = line.strip_prefix("*** ") {
             if rest.starts_with("Begin Patch") {
                 continue;
             }
-            close(&mut run, &mut files, &mut context);
+            close(&mut run, &mut files, &mut context, chunk, &mut gap);
+            if rest.starts_with("End of File") {
+                // The chunk ends where the file does.
+                for h in closed(&mut files, chunk) {
+                    h.at_end = true;
+                }
+            }
             context.clear();
             anchors.clear();
             let file = |path: &str, change, hunks| FilePatch {
@@ -2323,11 +2351,13 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
             } else if rest.starts_with("End Patch") {
                 break;
             }
+            chunk = next_chunk(&files);
             continue;
         }
         if let Some(anchor) = line.strip_prefix("@@") {
-            close(&mut run, &mut files, &mut context);
+            close(&mut run, &mut files, &mut context, chunk, &mut gap);
             context.clear();
+            chunk = next_chunk(&files);
             if !anchor.trim().is_empty() {
                 anchors.push(anchor.trim().to_string());
             }
@@ -2348,20 +2378,39 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
             '+' => run.inserted.push(body),
             '-' => {
                 if !run.inserted.is_empty() {
-                    close(&mut run, &mut files, &mut context);
+                    close(&mut run, &mut files, &mut context, chunk, &mut gap);
                     run.seek = Some(Vec::new());
                 }
+                below(closed(&mut files, chunk), &body);
                 run.removed.push(body);
             }
             ' ' => {
-                close(&mut run, &mut files, &mut context);
+                close(&mut run, &mut files, &mut context, chunk, &mut gap);
+                below(closed(&mut files, chunk), &body);
                 context.push(body);
+                gap += 1;
             }
             _ => {}
         }
     }
-    close(&mut run, &mut files, &mut context);
+    close(&mut run, &mut files, &mut context, chunk, &mut gap);
     files
+}
+
+// The runs of the chunk from `chunk` closed so far, which a line read now
+// is below.
+fn closed(files: &mut [FilePatch], chunk: usize) -> &mut [Hunk] {
+    match files.last_mut() {
+        Some(f) if f.change == Change::Patch => f.hunks.get_mut(chunk..).unwrap_or_default(),
+        _ => &mut [],
+    }
+}
+
+// A line of the file below each of `runs`, until each has enough.
+fn below(runs: &mut [Hunk], line: &str) {
+    for h in runs.iter_mut().filter(|h| h.below.len() < CONTEXT) {
+        h.below.push(line.to_string());
+    }
 }
 
 // One file's part of a Codex patch.
@@ -2468,7 +2517,7 @@ fn fragment(old: &str, new: &str) -> Hunk {
         above: Vec::new(),
         removed: old.lines().map(String::from).collect(),
         inserted: new.lines().map(String::from).collect(),
-        seek: None,
+        ..Hunk::default()
     }
 }
 
@@ -2794,7 +2843,11 @@ fn apply(lines: &mut Vec<Line>, hunks: &[Hunk], by: Option<usize>) -> bool {
         };
         let at = match (h.at.map(|at| at.min(lines.len())), &h.seek) {
             (Some(at), _) if fits(at) => Some(at),
-            (None, Some(anchors)) => sought(lines, anchors, &keys(&h.above), &removed, below),
+            (None, Some(_)) => h
+                .after
+                .map(|gap| below + gap)
+                .filter(|&at| fits(at))
+                .or_else(|| sought(lines, h, &removed, below)),
             (hint, _) => find(lines, &keys(&h.above), &removed, hint),
         };
         let Some(at) = at else {
@@ -2828,34 +2881,37 @@ fn find(lines: &[Line], above: &[u64], removed: &[u64], hint: Option<usize>) -> 
 }
 
 // Where a hunk of a Codex patch goes, the way apply_patch looks for it:
-// below `from`, past each of its `@@` lines in turn, the first place its
-// lines are. When the copy here is not quite the file Codex had and that
-// fails, wherever they are nearest `from`.
-fn sought(
-    lines: &[Line],
-    anchors: &[String],
-    above: &[u64],
-    removed: &[u64],
-    from: usize,
-) -> Option<usize> {
+// below `from`, past each of its `@@` lines in turn, the first place the
+// lines of its chunk are (at the end of the file first, for a chunk that
+// ends it). When the copy here is not quite the file Codex had and that
+// fails, wherever the lines just around it are nearest `from`.
+fn sought(lines: &[Line], h: &Hunk, removed: &[u64], from: usize) -> Option<usize> {
+    let above = keys(&h.above);
+    let anchors = h.seek.as_deref().unwrap_or_default();
     let mut start = from;
     for anchor in anchors {
         let anchor = key(anchor);
         match lines.iter().skip(start).position(|l| l.key == anchor) {
             Some(i) => start += i + 1,
-            None => return find(lines, above, removed, Some(from)),
+            None => return find(lines, &above, removed, Some(from)),
         }
     }
-    let want: Vec<u64> = above.iter().chain(removed).copied().collect();
-    let first = (!want.is_empty() && start <= lines.len())
-        .then(|| {
-            let keys: Vec<u64> = lines[start..].iter().map(|l| l.key).collect();
-            keys.windows(want.len()).position(|w| w == want.as_slice())
-        })
+    let want: Vec<u64> = above
+        .iter()
+        .chain(removed)
+        .copied()
+        .chain(h.below.iter().map(|l| key(l)))
+        .collect();
+    let keys: Vec<u64> = lines.iter().map(|l| l.key).collect();
+    let fits = |i: &usize| keys.get(*i..*i + want.len()) == Some(want.as_slice());
+    let last = keys.len().checked_sub(want.len());
+    let end = last.filter(|&i| h.at_end && i >= start && fits(&i));
+    let first = (!want.is_empty())
+        .then(|| last.and_then(|last| (start..=last).find(fits)))
         .flatten();
-    match first {
-        Some(i) => Some(start + i + above.len()),
-        None => find(lines, above, removed, Some(start)),
+    match end.or(first) {
+        Some(i) => Some(i + above.len()),
+        None => find(lines, &above, removed, Some(start)),
     }
 }
 
@@ -4398,7 +4454,7 @@ mod tests {
                 above: Vec::new(),
                 removed: vec!["two".into()],
                 inserted: vec!["Two!".into()],
-                seek: None,
+                ..Hunk::default()
             }]
         );
     }
@@ -4417,6 +4473,8 @@ mod tests {
                 removed: vec!["old".into()],
                 inserted: vec!["new".into(), "more".into()],
                 seek: Some(vec!["fn a".into()]),
+                below: vec!["tail".into()],
+                ..Hunk::default()
             }]
         );
         assert_eq!(
@@ -4520,6 +4578,33 @@ mod tests {
             "@@ impl B {\n@@     fn f() {\n-        x\n+        y",
         );
         assert_eq!((&*after[2], &*after[7]), ("        x", "        y"));
+    }
+
+    #[test]
+    fn a_patch_goes_where_every_line_of_its_chunk_is_as_apply_patch_puts_it() {
+        // Five lines of context: only the second "old" has all of them.
+        let file = ["a", "b", "c", "old", "p", "q", "a", "b", "c", "old"];
+        let after = patched(&file, "@@\n p\n q\n a\n b\n c\n-old\n+new");
+        assert_eq!((&*after[3], &*after[9]), ("old", "new"));
+        // And the lines below it: the first "old" is followed by "p".
+        let file = ["a", "old", "p", "a", "old", "z"];
+        assert_eq!(
+            patched(&file, "@@\n a\n-old\n+new\n z"),
+            ["a", "old", "p", "a", "new", "z"]
+        );
+        // A later run of the chunk stays in it, even where the file further
+        // down reads as the chunk does once its first run is in.
+        let file = ["a", "b", "c", "d", "e", "a", "B", "c", "d", "e"];
+        assert_eq!(
+            patched(&file, "@@\n a\n-b\n+B\n c\n-d\n+D\n e"),
+            ["a", "B", "c", "D", "e", "a", "B", "c", "d", "e"]
+        );
+        // A chunk that ends the file goes at its end.
+        let file = ["x", "end", "x", "end"];
+        assert_eq!(
+            patched(&file, "@@\n x\n-end\n+END\n*** End of File"),
+            ["x", "end", "x", "END"]
+        );
     }
 
     #[test]
@@ -4671,7 +4756,7 @@ mod tests {
             above: Vec::new(),
             removed: old.iter().map(|s| s.to_string()).collect(),
             inserted: new.iter().map(|s| s.to_string()).collect(),
-            seek: None,
+            ..Hunk::default()
         };
         // Its second hunk is not in this copy: the first does not go in
         // alone.

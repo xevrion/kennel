@@ -151,8 +151,10 @@ The first release. Everything below is new.
   a line in a shape kennel doesn't know, an edit that failed or that you rejected, and a patch
   that was only text in another tool's input count for nothing. In an edit you changed before
   accepting it, a line the agent sent is at most `likely` and a line only you wrote is yours.
-  A file a Codex patch moved keeps who wrote its lines at its new path. Session titles and the library skip the summary a compacted conversation starts
-  with, and the usage shares skip token counts they can't read.
+  A Codex patch is replayed where every line of its chunk fits, as apply_patch puts it, and a
+  file a Codex patch moved keeps who wrote its lines at its new path. Session titles and the
+  library skip the summary a compacted conversation starts with, and the usage shares skip
+  token counts they can't read.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.
