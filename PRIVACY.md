@@ -122,6 +122,11 @@ belong to Claude and Codex.
   say yes, they write to that repository: the commits and the file contents in them, on the
   branch that is out, and an index file of kennel's own inside `.git` while they work, removed
   afterwards. Your files, other branches and remotes are left alone; nothing is pushed.
+  Each session's commit message holds the first line of what you asked that session (with
+  anything that looks like a key or a token masked) and the session's full id, so both become
+  part of the history and go to anyone you push it to; you can read every message in the plan
+  before saying yes. When `commit.gpgsign` is set, Git signs the commits with the signing
+  program and key its settings name, as `git commit` does.
 - **The same, for `kennel-desktop log` and `kennel-desktop lsp`.** `log` reads the edits,
   prompts and commands your sessions and the agents they started recorded in a project (and
   `tabs.json` for second accounts, as `why` does) and prints them. `lsp`, which your editor

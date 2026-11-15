@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::SystemTime;
 
-use kennel::commits::{self, Plan, Problem};
+use kennel::commits::{self, Made, Plan, Problem};
 use kennel::edits::{Cache, Progress};
 use kennel::{launch, paths, platform as core};
 
@@ -28,9 +28,12 @@ machine, as `why` does.
 
 The plan is shown first, and the commits are made on the branch that is out
 only when you answer yes. Nothing is pushed, no other branch changes, your
-files are left as they are, and Git hooks don't run. New files no session
-wrote are left out. When one change mixes lines from two authors, kennel says
-where and commits nothing.
+files are left as they are, and Git's commit hooks (pre-commit, commit-msg,
+post-commit) don't run; the commits are signed when commit.gpgsign is set.
+Each message names the session and holds the first line of what you asked
+it, so both go wherever you push. New files no session wrote are left out.
+When one change mixes lines from two authors, kennel says where and commits
+nothing.
 
 --dry-run  show the plan and stop";
 
@@ -112,6 +115,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     match commits::commit(&plan, None) {
+        Ok(made) if made.stale.is_some() => {
+            eprintln!("{}", done(&plan, &made));
+            ExitCode::FAILURE
+        }
         Ok(made) => {
             println!("{}", done(&plan, &made));
             ExitCode::SUCCESS
@@ -140,13 +147,24 @@ pub(crate) fn question(plan: &Plan) -> String {
     }
 }
 
-pub(crate) fn done(plan: &Plan, made: &[String]) -> String {
-    let n = made.len();
+pub(crate) fn done(plan: &Plan, made: &Made) -> String {
+    let n = made.commits.len();
     let what = if n == 1 { "commit" } else { "commits" };
-    let Some(tip) = made.last().map(|s| commits::short(s)) else {
+    let Some(tip) = made.commits.last().map(|s| commits::short(s)) else {
         return "Git had nothing to record, so nothing was committed.".into();
     };
-    format!("Made {n} {what} on {}, now at {tip}.", plan.branch)
+    let mut out = format!("Made {n} {what} on {}, now at {tip}.", plan.branch);
+    let skipped = plan.commits.len().saturating_sub(n);
+    if skipped > 0 {
+        out.push_str(&format!(
+            " {skipped} of the planned ones had nothing Git would record."
+        ));
+    }
+    if let Some(warning) = made.stale_warning() {
+        out.push(' ');
+        out.push_str(&warning);
+    }
+    out
 }
 
 // "claude aaaa-0001, 2h ago" or "no session".

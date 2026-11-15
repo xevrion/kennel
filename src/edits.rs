@@ -4426,7 +4426,7 @@ pub(crate) mod tests {
         }
 
         // A second later each time, as ISO text.
-        fn tick(&mut self) -> String {
+        pub(crate) fn tick(&mut self) -> String {
             self.clock += 1;
             let secs = 1_790_000_000 + self.clock;
             let (y, m, d) = crate::text::civil_from_days(secs.div_euclid(86_400));

@@ -207,8 +207,9 @@ The first release. Everything below is new.
   message from what you had asked it, and one more for the lines no session wrote. It shows
   the plan first and commits only when you say yes, on the branch that is out, never pushing
   and never writing your files; when one change mixes two authors' lines it commits nothing
-  and says where. `--dry-run` only shows the plan. Tried only on a Mac, in throwaway
-  repositories, so far.
+  and says where. Commits are signed when `commit.gpgsign` is set, and while another Git
+  command holds the index nothing is committed. `--dry-run` only shows the plan. Tried only on
+  a Mac, in throwaway repositories, so far.
 - `kennel-desktop lsp` is a language server: hover a line to see which session wrote it and
   what you had asked, or "unknown" when kennel isn't sure, and open that session in kennel
   from the code lens above it. It is tested by scripted sessions over pipes on a Mac, not yet

@@ -31,6 +31,9 @@ use crate::{git, text};
 // Files bigger than this go whole, to the commit for what no session wrote.
 const BIG: usize = 4 << 20;
 const DIFF_TIME: Duration = Duration::from_secs(2);
+// How long the index gets to come free after the branch moved: 2 seconds.
+const FOLLOW_TRIES: u32 = 10;
+const FOLLOW_WAIT: Duration = Duration::from_millis(200);
 // Characters of a prompt in a commit's first line.
 const SUBJECT: usize = 72;
 pub const NOBODY: &str = "Changes no agent session made";
@@ -92,13 +95,39 @@ pub enum Problem {
     // A merge, rebase, cherry-pick or revert is half done.
     Busy(&'static str),
     Staged,
+    // Added with `git add -N`: in the index with no content, and not in HEAD.
+    Intended(String),
+    // A tracked file that is a folder now.
+    Folder(String),
     Clean,
     Tangled(Vec<Tangle>),
     // Since the plan was made.
     Changed(String),
     Moved,
+    // Another Git command holds the index (its index.lock is there).
+    Locked,
     Stopped,
     Git(String),
+}
+
+// What `commit` made, oldest first, and Git's message when the index
+// couldn't be brought to the new commit afterwards.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Made {
+    pub commits: Vec<String>,
+    pub stale: Option<String>,
+}
+
+impl Made {
+    // What to tell you when the commits are made but Git's index still
+    // holds the old commit: left so, the next plain `git commit` would take
+    // back what they did.
+    pub fn stale_warning(&self) -> Option<String> {
+        let err = self.stale.as_ref()?;
+        Some(format!(
+            "Git's index still holds the commit before them ({err}). Run `git reset` (without --hard) in this checkout before you stage or commit anything, or the next commit undoes them."
+        ))
+    }
 }
 
 impl Problem {
@@ -109,6 +138,12 @@ impl Problem {
             Problem::NoCommits => "the branch has no commits yet; make the first one yourself".into(),
             Problem::Busy(what) => format!("{what} is in progress; finish or abort it first"),
             Problem::Staged => "some changes are staged already; commit or unstage them first, so kennel doesn't mix them in".into(),
+            Problem::Intended(path) => format!(
+                "{path} was added with `git add -N`; run `git reset -- {path}` first, and kennel takes it as a new file"
+            ),
+            Problem::Folder(path) => format!(
+                "{path} was a file and is a folder now; commit that yourself first"
+            ),
             Problem::Clean => "there are no uncommitted changes".into(),
             Problem::Tangled(t) => format!(
                 "{} {} more than one author's lines in one piece, so kennel can't split them and committed nothing",
@@ -117,6 +152,7 @@ impl Problem {
             ),
             Problem::Changed(path) => format!("{path} changed since the plan was made; nothing was committed, look again"),
             Problem::Moved => "the branch moved since the plan was made; nothing was committed, look again".into(),
+            Problem::Locked => "another Git command is using this checkout (its index.lock is there); nothing was committed, try again once it's done".into(),
             Problem::Stopped => "stopped before the sessions were all read".into(),
             Problem::Git(err) => format!("Git said: {err}"),
         }
@@ -233,6 +269,11 @@ fn plan_with(
             _ => None,
         };
         let mode = modes.get(&path).map(String::as_str);
+        // Adding the path would take in every file in the folder, the ones
+        // left out too, so the commits could never add up to the plan.
+        if !untracked && meta.as_ref().is_some_and(|m| m.is_dir()) && mode != Some("160000") {
+            return Err(Problem::Folder(path));
+        }
         let text = bytes.as_deref().and_then(as_text);
         let old = match (untracked, mode) {
             (false, Some("100644" | "100755")) => old_text(&top, &path)?,
@@ -366,8 +407,8 @@ fn plan_with(
 }
 
 // Makes the plan's commits, with `messages` in place of the drafted ones
-// when given (one per commit), and returns them, oldest first.
-pub fn commit(plan: &Plan, messages: Option<&[String]>) -> Result<Vec<String>, Problem> {
+// when given (one per commit).
+pub fn commit(plan: &Plan, messages: Option<&[String]>) -> Result<Made, Problem> {
     let top = &plan.top;
     let (reference, head) = branch(top)?;
     if reference != format!("refs/heads/{}", plan.branch) || head != plan.head {
@@ -378,6 +419,12 @@ pub fn commit(plan: &Plan, messages: Option<&[String]>) -> Result<Vec<String>, P
             return Err(Problem::Changed(f.path.clone()));
         }
     }
+    // Once the branch moves the index has to follow it; while another Git
+    // command holds it, it can't, so don't start.
+    let lock = git_path(top, "index.lock")?;
+    if lock.exists() {
+        return Err(Problem::Locked);
+    }
     let staged = git_path(top, "kennel-commits.index")?;
     let full = git_path(top, "kennel-commits-all.index")?;
     let out = make(plan, messages, &staged, &full);
@@ -386,27 +433,55 @@ pub fn commit(plan: &Plan, messages: Option<&[String]>) -> Result<Vec<String>, P
     let _ = fs::remove_file(&full);
     let commits = out?;
     let Some(last) = commits.last() else {
-        return Ok(commits);
+        return Ok(Made {
+            commits,
+            stale: None,
+        });
     };
-    run(
-        top,
-        None,
-        &[
-            "update-ref",
-            "-m",
-            "kennel: commit by session",
-            &reference,
-            last,
-            &plan.head,
-        ],
-        None,
-    )
-    .map_err(|_| Problem::Moved)?;
-    // The index still holds the old HEAD; it follows the branch, and the
-    // working tree is left alone, as `git reset` without --hard does. The
-    // commits are made either way, so a failure here is not one of theirs.
-    let _ = run(top, None, &["reset", "-q"], None);
-    Ok(commits)
+    land(top, &reference, last, &plan.head)?;
+    let stale = follow(top).err();
+    Ok(Made { commits, stale })
+}
+
+// Moves `reference` from `old` to `new`, only if it still points at `old`.
+fn land(top: &Path, reference: &str, new: &str, old: &str) -> Result<(), Problem> {
+    let args = [
+        "update-ref",
+        "-m",
+        "kennel: commit by session",
+        reference,
+        new,
+        old,
+    ];
+    let Err(err) = run(top, None, &args, None) else {
+        return Ok(());
+    };
+    let now = line(top, &["rev-parse", "-q", "--verify", reference]);
+    Err(if now.as_deref() == Some(old) {
+        // Still where it was: a lock or a full disk, not someone else's commit.
+        err
+    } else {
+        Problem::Moved
+    })
+}
+
+// Brings Git's index to the new HEAD, leaving the working tree alone, as
+// `git reset` without --hard does. Until it does, Git's index holds the old
+// commit, and the next `git commit` would take back the new ones, so a lock
+// another command holds for a moment is waited out; Git's message if it never
+// lets go.
+fn follow(top: &Path) -> Result<(), String> {
+    let mut tries = 0;
+    loop {
+        match run(top, None, &["reset", "-q"], None) {
+            Ok(_) => return Ok(()),
+            Err(Problem::Git(err)) if tries >= FOLLOW_TRIES => return Err(err),
+            Err(Problem::Git(_)) => {}
+            Err(other) => return Err(other.message()),
+        }
+        tries += 1;
+        std::thread::sleep(FOLLOW_WAIT);
+    }
 }
 
 fn make(
@@ -435,6 +510,11 @@ fn make(
         .trim()
         .to_string();
 
+    // `git commit` signs when commit.gpgsign says so; commit-tree only when
+    // asked. With a key from user.signingkey and gpg.format as git commit
+    // takes them; if signing fails, nothing is committed.
+    let sign =
+        line(top, &["config", "--type=bool", "--get", "commit.gpgsign"]).as_deref() == Some("true");
     run(top, Some(staged), &["read-tree", &plan.head], None)?;
     let mut parent = plan.head.clone();
     let mut made = Vec::new();
@@ -493,8 +573,7 @@ fn make(
                 .trim()
                 .to_string(),
         );
-        // Nothing git would record, like a submodule with changes of its
-        // own inside: no empty commit for it.
+        // Nothing Git would record: no empty commit for it.
         if tree == before {
             continue;
         }
@@ -502,12 +581,11 @@ fn make(
             .and_then(|m| m.get(step))
             .filter(|m| !m.trim().is_empty())
             .unwrap_or(&plan.commits[step].message);
-        let sha = run(
-            top,
-            None,
-            &["commit-tree", &tree, "-p", &parent, "-F", "-"],
-            Some(message.as_bytes()),
-        )?;
+        let mut args = vec!["commit-tree", &tree, "-p", &parent, "-F", "-"];
+        if sign {
+            args.push("-S");
+        }
+        let sha = run(top, None, &args, Some(message.as_bytes()))?;
         parent = String::from_utf8_lossy(&sha).trim().to_string();
         made.push(parent.clone());
     }
@@ -677,13 +755,13 @@ fn split(
 }
 
 // Each line of `text`, the file as it is now, by who wrote it. What git
-// brought in through a session's commands is not that session's.
+// brought in through a session's commands is not that session's: the
+// replay in edits.rs never gives such a line an edit.
 fn lines_of(index: &Index, file: &Path, text: &str) -> Vec<Line> {
     let origins: Vec<Origin> = index.origins_in(file, text);
     origins
         .into_iter()
         .map(|o| match o.edit {
-            Some(e) if index.edits()[e].carried() => Line::Nobody,
             Some(_) if o.confidence == Confidence::Unknown => Line::Shared,
             Some(e) => Line::Sure(index.edits()[e].session, e),
             None => Line::Nobody,
@@ -871,12 +949,7 @@ fn top_of(dir: &Path) -> Result<PathBuf, Problem> {
 // The branch that is out, as refs/heads/..., and its commit, once nothing
 // is half done and nothing is staged.
 fn branch(top: &Path) -> Result<(String, String), Problem> {
-    let reference = line(top, &["symbolic-ref", "-q", "HEAD"]).ok_or(Problem::Detached)?;
-    if !reference.starts_with("refs/heads/") {
-        return Err(Problem::Detached);
-    }
-    let head =
-        line(top, &["rev-parse", "-q", "--verify", "HEAD^{commit}"]).ok_or(Problem::NoCommits)?;
+    // First, since a rebase detaches HEAD while it runs.
     for (file, what) in [
         ("MERGE_HEAD", "a merge"),
         ("CHERRY_PICK_HEAD", "a cherry-pick"),
@@ -888,6 +961,12 @@ fn branch(top: &Path) -> Result<(String, String), Problem> {
             return Err(Problem::Busy(what));
         }
     }
+    let reference = line(top, &["symbolic-ref", "-q", "HEAD"]).ok_or(Problem::Detached)?;
+    if !reference.starts_with("refs/heads/") {
+        return Err(Problem::Detached);
+    }
+    let head =
+        line(top, &["rev-parse", "-q", "--verify", "HEAD^{commit}"]).ok_or(Problem::NoCommits)?;
     let (clean, _, err) = status(
         top,
         None,
@@ -932,7 +1011,9 @@ fn changed(top: &Path) -> Result<Vec<(String, bool)>, Problem> {
             "-z",
             "--untracked-files=all",
             "--no-renames",
-            "--ignore-submodules=none",
+            // A submodule only counts when it is on another commit: what is
+            // changed inside it is its own, and no commit here could hold it.
+            "--ignore-submodules=dirty",
         ],
         None,
     )?;
@@ -944,6 +1025,7 @@ fn changed(top: &Path) -> Result<Vec<(String, bool)>, Problem> {
             b"??" if !path.ends_with('/') => changed.push((path, true)),
             // A repository inside this one: not this one's to commit.
             b"??" => {}
+            b" A" => return Err(Problem::Intended(path)),
             [x, _] if *x != b' ' => return Err(Problem::Staged),
             _ => changed.push((path, false)),
         }

@@ -127,7 +127,14 @@ impl Workspace {
                         if mine && let Some(Overlay::Who(view)) = &mut this.overlay {
                             view.commits = None;
                         }
-                        this.done(cli::done(&plan, &made), cx);
+                        let said = cli::done(&plan, &made);
+                        if made.stale.is_some() {
+                            // Stays up as long as an error: there is
+                            // something to do before the next commit.
+                            this.toast(said, true, cx);
+                        } else {
+                            this.done(said, cx);
+                        }
                     }
                     Err(problem) => {
                         if mine
@@ -239,7 +246,7 @@ impl Workspace {
                     .typ(Type::Small)
                     .text_color(t.warn_text)
                     .child(format!(
-                        "{who} is still at work: what it writes from now on stays uncommitted"
+                        "{who} is still at work: if it changes one of these files first, nothing is committed"
                     )),
                 None => div()
                     .typ(Type::Small)
