@@ -629,6 +629,13 @@ impl TerminalView {
             // A dialog or another window took the keys: the card would
             // float over it.
             this.card = None;
+            // Another tab, a dialog or anything else took the keys mid-drag:
+            // the release may never reach this pane (a hidden tab stops
+            // painting), so autoscroll would go on scrolling it. The
+            // selection ends there, as a release would end it.
+            if this.drag.is_some() && !this.focus.is_focused(window) {
+                this.end_drag(cx);
+            }
             cx.notify();
         };
         self.watching_focus = Some((

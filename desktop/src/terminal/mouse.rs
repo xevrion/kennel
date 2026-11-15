@@ -311,7 +311,7 @@ impl TerminalView {
 
     // Like other X11 and Wayland terminals, a finished selection becomes the
     // primary selection, which middle click pastes.
-    fn end_drag(&mut self, cx: &mut Context<TerminalView>) {
+    pub(super) fn end_drag(&mut self, cx: &mut Context<TerminalView>) {
         self.drag = None;
         if let Some(text) = self.copy_text() {
             clipboard::write_primary(cx, text);
