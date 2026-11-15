@@ -9,7 +9,7 @@ import { REPO, SECTIONS } from "@/lib/sections";
 export const FAQ: { q: string; a: string }[] = [
     {
         q: "How does kennel resume a Claude Code session after a restart?",
-        a: "It saves each tab's session id the moment it changes, then resumes it with claude --resume or codex resume, in the folder it started in. A claude turn kennel cut off is offered to continue at the next start.",
+        a: "It saves each tab's session id the moment it changes, then resumes it with claude --resume or codex resume, in the folder it started in. A claude turn kennel cut off says so at the next start, and kennel usually offers to continue it.",
     },
     {
         q: "Does kennel change my Claude or Codex settings?",
