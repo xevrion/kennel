@@ -164,7 +164,9 @@ pub fn unseen(t: &Tokens) -> Div {
         .child(dot(6., t.unseen))
 }
 
-// A 270 degree arc turning once every 900 ms, in 12 steps. A smooth one
+// Twelve spokes fading from the leading one, turned one spoke every
+// SPIN_STEP, as the native spinners turn: each step lands the glyph on
+// itself, so it reads as motion rather than an arc that stutters. A smooth one
 // would redraw the whole window at the display's rate for as long as an agent
 // works; stepped, the workspace redraws every SPIN_STEP (see sync_spin).
 pub use super::style::SPIN_STEP;

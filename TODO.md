@@ -420,6 +420,12 @@ checked 2026-10-20)
       nav's 11 px corner meets the sheet's edge; whether the library still
       fits its columns at 960 px; and whether the new tab dialog's folder
       list at 12 px mono and its 480 px width still fit.
+      The new 12-spoke spinner (`busy`) at 10 px: whether the spokes stay
+      apart at 1x and read as turning, and its CPU next to the old arc's
+      with `.claude/bench/run.sh` (not measured yet). Left for the owner:
+      kennel dark's accent (amber today, lamplight proposed) and kennel
+      light's (Catppuccin violet today, ink proposed); the marker and the
+      unseen dot already keep off amber without them.
 - [ ] Check resizing on the real screen (TESTING.md 30): drag the window's
       edge for a few seconds with claude busy in the open tab and two more
       claude tabs awake, and look for copies of its screen in the

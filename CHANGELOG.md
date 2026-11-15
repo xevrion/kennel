@@ -202,6 +202,8 @@ The first release. Everything below is new.
   are in the text color, and the dot for a turn you haven't seen is in the working color. A
   running tab's dot is gray instead of green, and a live session in the picker says "Live" in
   gray.
+- The working spinner is twelve spokes that fade behind the leading one and step round like
+  the system's own, in place of an arc that seemed to stutter. It redraws as often as before.
 - Text that wraps, like a setting's description, a toast's second sentence and the line under
   a dialog's title, has more room between its lines. The new tab dialog's folders are set in
   the same mono size as every other path.
