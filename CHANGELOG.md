@@ -134,16 +134,16 @@ The first release. Everything below is new.
   (`.rpm`), and a one-line install: `curl -fsSL https://getkennel.dev/install.sh | sh`.
 - On Windows, tabs run on kennel's own copy of ConPTY, beside the app, instead of
   the older one Windows ships.
-- When `tabs.json`, `closed.json` or `agents.json` can't be read for a moment (a failing
-  disk, or another program holding the file), kennel leaves it where it is and saves nothing
-  over it until it starts again, and says so. Only a file that really is broken is moved
-  aside to `.bad`.
+- kennel never saves over a file of yours it couldn't read. A `tabs.json`, `closed.json`,
+  `agents.json` or `desktop.json` that is broken is moved aside to `.bad` and kennel says so.
+  One it can't read for a moment (a failing disk, or another program holding it) stays where
+  it is, untouched until kennel starts again, and kennel says so; for `desktop.json` that
+  means every setting is at its default until then, undo and the brake for while you're away
+  too, and the warning says that as well.
 - A setting in `desktop.json` that kennel can't read (a step a newer kennel added, or a hand
-  edit) goes back to its default alone, so the brake for while you're away, undo and every
-  other setting stay as you set them. A file that isn't JSON at all is moved aside to `.bad`
-  and kennel says so, and one a Windows editor saved with a byte order mark loads as it is.
-- Settings, keys, agents and closed tabs reach the disk before they replace the old file, as
-  tabs always did, so a power cut right after a change can't leave an empty file. An empty
-  `keys.json` says so instead of quietly giving every key its default.
-- Changing a key in settings keeps a line of `keys.json` that kennel can't read (a typo, or a
-  key only a newer kennel knows) as you wrote it, so it's still there to fix.
+  edit) is at its default alone, the others load as you set them, and saving keeps it as
+  written until you change it. A file saved with a byte order mark, as some Windows editors
+  do, reads as it is, `keys.json` included.
+- An empty `keys.json` says so, and changing a key in settings keeps a line of `keys.json`
+  that kennel can't read (a typo, or a key only a newer kennel knows) as you wrote it, so
+  it's still there to fix.

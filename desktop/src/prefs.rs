@@ -1,6 +1,8 @@
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread;
 use std::time::Duration;
 
 use kennel::provider::Provider;
@@ -429,6 +431,12 @@ pub struct Prefs {
     // Lines like a .gitignore's, left out of the copies on top of what the
     // folder's own .gitignore says.
     pub undo_exclude: Vec<String>,
+    // Each setting the file had in a form this kennel can't read (a step a
+    // newer kennel added), as written, and what it loaded as. Saving puts it
+    // back while the setting is still at what it loaded as, so an older
+    // kennel never costs a newer one its setting (see parse and save).
+    #[serde(skip)]
+    pub unread: Vec<(String, Value, Option<Value>)>,
 }
 
 // Minutes from 1 to a day, or the default for anything else, so a
@@ -481,6 +489,7 @@ impl Default for Prefs {
             undo: true,
             undo_cap: UndoCap::Gb2,
             undo_exclude: undo_exclude(),
+            unread: Vec::new(),
         }
     }
 }
@@ -540,12 +549,27 @@ pub fn load(dir: &Path) -> (Prefs, Option<Trouble>) {
     let text = match state::read(&path) {
         Ok(Some(text)) => text,
         Ok(None) => return (Prefs::default(), None),
-        Err(trouble) => return (Prefs::default(), Some(trouble)),
+        Err(trouble) => return (Prefs::default(), Some(at_defaults(trouble))),
     };
     match parse(&text) {
         Ok(prefs) => (prefs, None),
-        Err(reason) => (Prefs::default(), Some(state::quarantine(&path, &reason))),
+        Err(reason) => {
+            let trouble = state::quarantine(&path, &reason);
+            (Prefs::default(), Some(at_defaults(trouble)))
+        }
     }
+}
+
+// Without the file every setting is at its default, undo and the brake for
+// while you're away too, which the warning has to say: one you turned off
+// is on again, or the other way round.
+fn at_defaults(mut trouble: Trouble) -> Trouble {
+    trouble.text.push_str(if trouble.unread {
+        ". Until then every setting is at its default, undo and the brake for while you're away too"
+    } else {
+        ". Every setting is back at its default, undo and the brake for while you're away too"
+    });
+    trouble
 }
 
 // desktop.json for a kennel that doesn't hold the lock: a broken file is
@@ -553,12 +577,13 @@ pub fn load(dir: &Path) -> (Prefs, Option<Trouble>) {
 pub fn peek(dir: &Path) -> Prefs {
     fs::read_to_string(dir.join(FILE))
         .ok()
-        .and_then(|text| parse(text.strip_prefix('\u{feff}').unwrap_or(&text)).ok())
+        .and_then(|text| parse(state::without_bom(&text)).ok())
         .unwrap_or_default()
 }
 
 // Each setting the file has that doesn't read on its own is left out, so
-// it gets its default and the rest stay as written.
+// it gets its default and the rest stay as written. What was left out is
+// kept in `unread` for the next save.
 fn parse(text: &str) -> Result<Prefs, String> {
     let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let Value::Object(mut fields) = value else {
@@ -567,18 +592,106 @@ fn parse(text: &str) -> Result<Prefs, String> {
     if let Ok(prefs) = serde_json::from_value(Value::Object(fields.clone())) {
         return Ok(prefs);
     }
+    let mut left_out = Vec::new();
     fields.retain(|name, value| {
         let alone = serde_json::Map::from_iter([(name.clone(), value.clone())]);
-        serde_json::from_value::<Prefs>(Value::Object(alone)).is_ok()
+        let reads = serde_json::from_value::<Prefs>(Value::Object(alone)).is_ok();
+        if !reads {
+            left_out.push((name.clone(), value.clone()));
+        }
+        reads
     });
-    serde_json::from_value(Value::Object(fields)).map_err(|e| e.to_string())
+    let mut prefs: Prefs =
+        serde_json::from_value(Value::Object(fields)).map_err(|e| e.to_string())?;
+    let loaded = serde_json::to_value(&prefs).map_err(|e| e.to_string())?;
+    prefs.unread = left_out
+        .into_iter()
+        .map(|(name, written)| {
+            let loaded_as = loaded.get(&name).cloned();
+            (name, written, loaded_as)
+        })
+        .collect();
+    Ok(prefs)
 }
 
 pub fn save(dir: &Path, prefs: &Prefs) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let mut json = serde_json::to_vec_pretty(prefs)?;
+    let mut json = if prefs.unread.is_empty() {
+        serde_json::to_vec_pretty(prefs)?
+    } else {
+        let mut value = serde_json::to_value(prefs)?;
+        for (name, written, loaded_as) in &prefs.unread {
+            if value.get(name) == loaded_as.as_ref() {
+                value[name] = written.clone();
+            }
+        }
+        serde_json::to_vec_pretty(&value)?
+    };
     json.push(b'\n');
     state::write_whole(&dir.join(FILE), &json)
+}
+
+// desktop.json is saved on every step of a size key held down and every
+// change on the settings page, and write_whole waits for the disk, which
+// would stall the window each time. So those saves go to a thread of their
+// own that writes only the newest for each folder; `flush` waits for it on
+// the way out. A thread that can't start leaves saving as it was.
+struct Queue {
+    next: Vec<(PathBuf, Prefs)>,
+    writing: bool,
+}
+
+static QUEUE: Mutex<Queue> = Mutex::new(Queue {
+    next: Vec::new(),
+    writing: false,
+});
+static MOVED: Condvar = Condvar::new();
+static WRITER: OnceLock<bool> = OnceLock::new();
+
+pub fn save_soon(dir: &Path, prefs: &Prefs) {
+    let started = WRITER.get_or_init(|| {
+        thread::Builder::new()
+            .name("kennel-prefs".into())
+            .spawn(write_queue)
+            .is_ok()
+    });
+    if !started {
+        let _ = save(dir, prefs);
+        return;
+    }
+    let mut queue = lock_queue();
+    queue.next.retain(|(at, _)| at != dir);
+    queue.next.push((dir.to_path_buf(), prefs.clone()));
+    MOVED.notify_all();
+}
+
+pub fn flush() {
+    let mut queue = lock_queue();
+    while !queue.next.is_empty() || queue.writing {
+        queue = MOVED.wait(queue).unwrap_or_else(PoisonError::into_inner);
+    }
+}
+
+fn write_queue() {
+    let mut queue = lock_queue();
+    loop {
+        if queue.next.is_empty() {
+            queue = MOVED.wait(queue).unwrap_or_else(PoisonError::into_inner);
+            continue;
+        }
+        let (dir, prefs) = queue.next.remove(0);
+        queue.writing = true;
+        drop(queue);
+        // Best effort, as before it moved here (Workspace::save_prefs).
+        let _ = save(&dir, &prefs);
+        queue = lock_queue();
+        queue.writing = false;
+        MOVED.notify_all();
+    }
+}
+
+fn lock_queue() -> MutexGuard<'static, Queue> {
+    QUEUE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
@@ -595,7 +708,7 @@ mod tests {
             r#"{"glass": true, "sidebar_width": 320, "tray": false}"#,
         )
         .unwrap();
-        let prefs = load(tmp.path());
+        let prefs = load(tmp.path()).0;
         assert_eq!(prefs.sidebar_width, 320.);
         assert!(!prefs.tray);
     }
@@ -702,11 +815,36 @@ mod tests {
             ("provider", "\"gemini\""),
         ] {
             let mut value: Value = serde_json::from_str(&text).unwrap();
-            value[setting] = serde_json::from_str(odd).unwrap();
+            let written: Value = serde_json::from_str(odd).unwrap();
+            value[setting] = written.clone();
             fs::write(tmp.path().join(FILE), value.to_string()).unwrap();
             let (loaded, trouble) = load(tmp.path());
-            assert_eq!((&loaded, trouble), (&prefs, None), "{setting}: {odd}");
+            assert_eq!(trouble, None, "{setting}: {odd}");
+            assert_eq!(loaded.unread.len(), 1, "{setting}: {odd}");
+            let read = Prefs {
+                unread: Vec::new(),
+                ..loaded.clone()
+            };
+            assert_eq!(read, prefs, "{setting}: {odd}");
+            // Saved again, it is still there as written for the kennel that
+            // reads it.
+            save(tmp.path(), &loaded).unwrap();
+            let saved: Value =
+                serde_json::from_str(&fs::read_to_string(tmp.path().join(FILE)).unwrap()).unwrap();
+            assert_eq!(saved[setting], written, "{setting}: {odd}");
+            assert_eq!(saved["away_brake"], 25, "{setting}: {odd}");
         }
+        // Once you change that setting here, what you chose is saved.
+        let mut value: Value = serde_json::from_str(&text).unwrap();
+        value["font_size"] = "16".into();
+        fs::write(tmp.path().join(FILE), value.to_string()).unwrap();
+        let loaded = Prefs {
+            font_size: 18.,
+            ..load(tmp.path()).0
+        };
+        save(tmp.path(), &loaded).unwrap();
+        assert_eq!(load(tmp.path()).0.font_size, 18.);
+        assert!(load(tmp.path()).0.unread.is_empty());
         // A byte order mark from a Windows editor costs nothing either.
         fs::write(tmp.path().join(FILE), format!("\u{feff}{text}")).unwrap();
         assert_eq!(load(tmp.path()), (prefs.clone(), None));
@@ -727,14 +865,28 @@ mod tests {
             assert!(trouble.text.starts_with("Could not load desktop.json: "));
             assert!(!tmp.path().join(FILE).exists());
             assert!(trouble.text.contains("desktop.json.bad"), "{trouble:?}");
+            assert!(
+                trouble.text.ends_with(
+                    "Every setting is back at its default, undo and the brake for while \
+                     you're away too"
+                ),
+                "{trouble:?}"
+            );
         }
-        // One that can't be read at all stays, unread, for nothing to save over.
+        // One that can't be read at all stays, unread, for nothing to save
+        // over, and the warning says the settings are at their defaults.
         let tmp = tempfile::tempdir().unwrap();
         fs::create_dir(tmp.path().join(FILE)).unwrap();
         let (prefs, trouble) = load(tmp.path());
-        assert_eq!(
-            (prefs, trouble.map(|t| t.unread)),
-            (Prefs::default(), Some(true))
+        assert_eq!(prefs, Prefs::default());
+        let trouble = trouble.unwrap();
+        assert!(trouble.unread);
+        assert!(
+            trouble.text.contains(
+                "saves nothing over it until it starts again. Until then every setting is at \
+                 its default, undo and the brake for while you're away too"
+            ),
+            "{trouble:?}"
         );
         assert!(tmp.path().join(FILE).is_dir());
     }

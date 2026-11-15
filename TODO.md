@@ -248,6 +248,14 @@ checked 2026-10-20)
 
 ## Next up
 
+- [ ] **Files kennel couldn't read, on Linux and Windows**: a broken or unreadable
+      `tabs.json`, `closed.json`, `agents.json` or `desktop.json` is never saved over,
+      settings are saved off the window's thread, and a byte order mark reads fine.
+      Tested on a Mac only (the unit tests). Left: `scripts/check.sh` on Linux, the
+      Windows build and its tests (an unreadable file there should be "access denied"
+      and stay unread, and syncing the folder is skipped), and on a real screen the
+      startup warning for an unreadable `desktop.json`, a size key held down with no
+      stall, and the last setting changed before quitting still there after a restart.
 - [x] **Onboarding and interaction polish** (landed 2026-10-18): a first-run welcome
       that reopens your newest session, a "getting started" list that ticks
       itself off, one-time tips, keys that light up when you use the mouse,

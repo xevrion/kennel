@@ -17,6 +17,7 @@ use kennel::state::{self, State, TabSpec};
 use kennel::term::Activity;
 
 use crate::notify::News;
+use crate::prefs::{self, Prefs};
 use crate::procs;
 use crate::terminal::{GridSize, TerminalView};
 
@@ -999,6 +1000,15 @@ impl Kennel {
         let entry = Closed::new(spec, tab.title.clone());
         closed::remember(&mut self.closed, entry);
         self.save_closed()
+    }
+
+    // desktop.json, written off the window's thread (prefs::save_soon). One
+    // kennel could not read is never saved over: the warning at start said so.
+    pub fn save_prefs(&self, prefs: &Prefs) {
+        if self.prefs_unread {
+            return;
+        }
+        prefs::save_soon(&self.state_dir, prefs);
     }
 
     pub fn save_closed(&self) -> io::Result<()> {
@@ -2279,5 +2289,51 @@ mod tests {
         for file in files {
             assert!(dir.join(file).is_dir(), "{file}");
         }
+    }
+
+    #[test]
+    fn a_desktop_json_that_could_not_be_read_is_never_saved_over() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        let file = dir.join("desktop.json");
+        fs::write(&file, "what kennel never read").unwrap();
+        let (mut k, _) = Kennel::load(dir.clone(), "/home/me".into(), "/".into());
+        k.prefs_unread = true;
+        let changed = Prefs {
+            undo: false,
+            ..Prefs::default()
+        };
+        k.save_prefs(&changed);
+        prefs::flush();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "what kennel never read");
+        k.prefs_unread = false;
+        k.save_prefs(&changed);
+        prefs::flush();
+        assert_eq!(prefs::load(&dir).0, changed);
+    }
+
+    // Saves are written off the window's thread, the newest one last.
+    #[test]
+    fn many_saves_in_a_row_leave_the_last() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        let (k, _) = Kennel::load(dir.clone(), "/home/me".into(), "/".into());
+        for size in 10..=24 {
+            let step = Prefs {
+                font_size: size as f32,
+                ..Prefs::default()
+            };
+            k.save_prefs(&step);
+        }
+        prefs::flush();
+        assert_eq!(prefs::load(&dir).0.font_size, 24.);
+        let names: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(
+            !names.iter().any(|n| n.to_string_lossy().ends_with(".tmp")),
+            "{names:?}"
+        );
     }
 }

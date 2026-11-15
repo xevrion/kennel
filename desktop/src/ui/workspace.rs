@@ -230,6 +230,7 @@ impl Workspace {
             this.keep_all_screens(cx);
             this.kennel.stop_all();
             this.save_prefs();
+            prefs::flush();
             // Left up, "kennel is still running" would outlive kennel in the
             // notification history.
             let note = std::mem::take(&mut this.running_note);
@@ -658,12 +659,8 @@ impl Workspace {
     }
 
     // Best effort: on the way out there is no window left to report a
-    // failure in, and losing a setting costs little. A desktop.json kennel
-    // could not read is never saved over (the warning at start said so).
+    // failure in, and losing a setting costs little (Kennel::save_prefs).
     pub(super) fn save_prefs(&self) {
-        if self.kennel.prefs_unread {
-            return;
-        }
         let prefs = Prefs {
             sidebar_width: self.sidebar.width,
             sidebar: self.sidebar.pinned,
@@ -677,7 +674,7 @@ impl Workspace {
                 .map(|d| d.as_secs()),
             ..self.prefs.clone()
         };
-        let _ = prefs::save(self.kennel.state_dir(), &prefs);
+        self.kennel.save_prefs(&prefs);
     }
 
     pub(super) fn font_size(&self) -> Pixels {
