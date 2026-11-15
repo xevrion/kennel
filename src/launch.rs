@@ -345,9 +345,15 @@ pub fn discover_codex(
     taken: &[String],
     next: Option<SystemTime>,
 ) -> Option<String> {
-    let before = |t: SystemTime| t.checked_sub(Duration::from_secs(2)).unwrap_or(UNIX_EPOCH);
-    let cutoff = before(since);
-    let until = next.map(|t| iso_utc(before(t)));
+    let cutoff = since
+        .checked_sub(Duration::from_secs(2))
+        .unwrap_or(UNIX_EPOCH);
+    // This tab's stretch ends right when the next tab started, to the
+    // millisecond: codex writes its start time a moment after it launches,
+    // so with tabs a second or two apart this tab's rollout can begin just
+    // before the next one's start. The next tab's stretch reaches back over
+    // it too, and takes nothing there until this tab has.
+    let until = next.map(iso_utc_millis);
     // Day dirs use the local date; starting two UTC days back covers any offset.
     let first = since
         .checked_sub(Duration::from_secs(2 * 86_400))
@@ -523,6 +529,14 @@ fn iso_utc(t: SystemTime) -> String {
         secs / 60 % 60,
         secs % 60
     )
+}
+
+// Written the way codex writes its start time, so the two sort alike.
+fn iso_utc_millis(t: SystemTime) -> String {
+    let millis = t
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_millis());
+    format!("{}.{millis:03}Z", iso_utc(t))
 }
 
 #[cfg(test)]
@@ -1077,6 +1091,40 @@ mod tests {
     }
 
     #[test]
+    fn codex_tabs_a_moment_apart_each_take_their_own_rollout() {
+        let home = TempDir::new().unwrap();
+        let work = TempDir::new().unwrap();
+        let now = SystemTime::now();
+        let since = now - Duration::from_secs(60);
+        let ms = |millis| since + Duration::from_millis(millis);
+        let find = |since, taken: &[&str], next| {
+            let taken: Vec<String> = taken.iter().map(|s| s.to_string()).collect();
+            super::discover_codex(&Roots::home(home.path()), work.path(), since, &taken, next)
+        };
+        // The second tab started 1.2 s after the first, and the first one's
+        // codex wrote its start time 0.1 s before that.
+        let later = ms(1_200);
+        write_rollout(
+            home.path(),
+            utc_date(now),
+            C,
+            work.path(),
+            &iso_utc_millis(ms(1_100)),
+        );
+        write_rollout(
+            home.path(),
+            utc_date(now),
+            D,
+            work.path(),
+            &iso_utc_millis(ms(1_500)),
+        );
+        assert_eq!(find(since, &[], Some(later)).as_deref(), Some(C));
+        // The second tab waits until the first has taken its own.
+        assert_eq!(find(later, &[], None), None);
+        assert_eq!(find(later, &[C], None).as_deref(), Some(D));
+    }
+
+    #[test]
     fn discover_codex_matches_canonical_cwd() {
         let home = TempDir::new().unwrap();
         let work = TempDir::new().unwrap();
@@ -1103,6 +1151,10 @@ mod tests {
         assert_eq!(iso_utc(t), "2026-10-16T09:09:05");
         assert!("2026-10-16T09:09:05.188Z" >= iso_utc(t).as_str());
         assert!("2026-10-16T09:09:04.999Z" < iso_utc(t).as_str());
+        let t = t + Duration::from_millis(188);
+        assert_eq!(iso_utc_millis(t), "2026-10-16T09:09:05.188Z");
+        assert!("2026-10-16T09:09:05.187Z" < iso_utc_millis(t).as_str());
+        assert!("2026-10-16T09:09:05.188Z" >= iso_utc_millis(t).as_str());
     }
 
     #[test]

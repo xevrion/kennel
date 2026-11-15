@@ -2492,6 +2492,45 @@ mod tests {
     }
 
     #[test]
+    fn codex_tabs_opened_seconds_apart_in_one_folder_each_find_their_session() {
+        let home = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        // Tabs start half a second into a second, and rollouts carry whole
+        // seconds (see rollout), so no start time ties with a rollout's.
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let since = SystemTime::UNIX_EPOCH
+            + Duration::from_secs(now.unwrap().as_secs() - 600)
+            + Duration::from_millis(500);
+        let at = |secs| since + Duration::from_secs(secs);
+        for (n, gap) in [1u64, 2, 3].into_iter().enumerate() {
+            let mut k = kennel(&["a", "b"]);
+            k.home = home.path().into();
+            let start = Instant::now();
+            let base = at(100 * n as u64);
+            for (i, tab) in k.tabs.iter_mut().enumerate() {
+                tab.spec.provider = Provider::Codex;
+                tab.spec.cwd = work.path().into();
+                tab.discovery = Some(Discovery {
+                    since: base + Duration::from_secs(gap * i as u64),
+                    until: start + DISCOVER_FOR,
+                    next: start,
+                });
+            }
+            // Each codex writes its start time half a second after its tab
+            // began, so the first one's lands in the 2 s before the second
+            // tab started, which the second tab's stretch reaches back over.
+            let first = format!("019a0000-0000-7000-8000-00000000{n}a01");
+            let second = format!("019a0000-0000-7000-8000-00000000{n}a02");
+            let begun = |secs| base + Duration::from_secs(secs);
+            rollout(home.path(), &first, work.path(), begun(1));
+            rollout(home.path(), &second, work.path(), begun(gap + 1));
+            let found = k.due(start).look_up();
+            let ids: Vec<_> = found.iter().map(|f| f.session.clone()).collect();
+            assert_eq!(ids, [Some(first), Some(second)], "{gap} s apart");
+        }
+    }
+
+    #[test]
     fn a_codex_tab_that_gave_up_on_its_session_looks_again_once_codex_works() {
         let mut k = kennel(&["a"]);
         let id = k.tabs[0].id;
