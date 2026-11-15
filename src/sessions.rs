@@ -229,6 +229,12 @@ fn read_all(files: &[Transcript]) -> Vec<Session> {
 }
 
 pub fn title(roots: &Roots, provider: Provider, id: &str) -> Option<String> {
+    let session = find(roots, provider, id)?;
+    (session.title != UNTITLED).then_some(session.title)
+}
+
+// One session by its id, as scan would list it.
+pub fn find(roots: &Roots, provider: Provider, id: &str) -> Option<Session> {
     if !launch::is_session_id(id) {
         return None;
     }
@@ -238,8 +244,7 @@ pub fn title(roots: &Roots, provider: Provider, id: &str) -> Option<String> {
         Provider::Shell => return None,
     };
     let config = roots.dir(provider)?.to_path_buf();
-    let session = read_session(&transcript(provider, &config, path)?)?;
-    (session.title != UNTITLED).then_some(session.title)
+    read_session(&transcript(provider, &config, path)?)
 }
 
 struct Transcript {

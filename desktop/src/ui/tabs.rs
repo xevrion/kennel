@@ -16,7 +16,7 @@ use super::menu::Menu;
 use super::theme;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
-use crate::app::{Reopened, Run, Status};
+use crate::app::{Confirm, Reopened, Run, Status};
 use crate::attention::What;
 use crate::doorbell::Open;
 use crate::keys;
@@ -593,6 +593,22 @@ impl Workspace {
         if first && let Some(tab) = self.kennel.tab() {
             self.fx.locate = Some((tab.id, Instant::now()));
         }
+    }
+
+    // A session asked for from outside the window, by `why --open`: like
+    // one from the picker, it asks first when no tab has it and another
+    // terminal is probably still writing it.
+    pub fn open_asked(
+        &mut self,
+        session: Session,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.kennel.tab_for(&session).is_none() && session.is_live() {
+            self.confirm(Confirm::OpenLive(session), window, cx);
+            return;
+        }
+        self.open(&session, window, cx);
     }
 
     fn report_blur(&self, cx: &App) {

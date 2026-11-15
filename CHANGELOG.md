@@ -198,3 +198,5 @@ The first release. Everything below is new.
 - Opening a Claude session from before a `/clear`, from `alt+g`, the library, `why --open` or the
   recently closed tabs, goes to the tab that went on from it, instead of starting a second
   claude on the same conversation.
+- `kennel-desktop why --open` asks first, as `alt+g` does, before opening a session another
+  terminal is probably still writing.

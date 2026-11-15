@@ -493,7 +493,7 @@ fn run(
             when_windowless(workspace, cx);
             if let Some(session) = session {
                 Workspace::reveal(workspace, cx, move |this, window, cx| {
-                    this.open(&session, window, cx)
+                    this.open_asked(session, window, cx)
                 });
             }
         }
@@ -511,7 +511,7 @@ fn run(
                         Ring::Session(resume) => {
                             let session = resume.session();
                             Workspace::reveal(&workspace, cx, move |this, window, cx| {
-                                this.open(&session, window, cx)
+                                this.open_asked(session, window, cx)
                             })
                         }
                         // Heard quietly: a status line never brings the

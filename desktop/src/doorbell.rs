@@ -5,9 +5,9 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use async_channel::Receiver;
-use kennel::launch;
+use kennel::launch::{self, Roots};
 use kennel::provider::Provider;
-use kennel::sessions::Session;
+use kennel::sessions::{self, Session};
 
 use crate::platform::ipc::{self, Stream};
 use crate::usage::Report;
@@ -189,16 +189,24 @@ impl Resume {
         Ok(())
     }
 
-    // As the session picker would hand it over.
+    // As the session picker would hand it over: with when its transcript
+    // last changed, read from it, so opening it can ask first when another
+    // terminal is probably still writing it (Session::is_live). One kennel
+    // can't find counts as just written, so it asks then too.
     pub fn session(&self) -> Session {
+        let roots = Roots {
+            claude: self.config.clone(),
+            codex: self.config.clone(),
+        };
+        let found = sessions::find(&roots, self.provider, &self.id);
         Session {
             provider: self.provider,
             id: self.id.clone(),
             cwd: self.dir.clone(),
             title: self.title.clone(),
-            modified: SystemTime::now(),
+            modified: found.as_ref().map_or_else(SystemTime::now, |s| s.modified),
             config: self.config.clone(),
-            path: PathBuf::new(),
+            path: found.map(|s| s.path).unwrap_or_default(),
             headless: false,
         }
     }
@@ -643,6 +651,33 @@ mod tests {
         assert!(odd.check().is_err());
         assert!(parse(b"session\tclaude\tid\n").is_err());
         assert!(bell.rings.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_session_asked_for_from_outside_says_when_it_was_last_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let id = "2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f6";
+        let resume = Resume {
+            provider: Provider::Claude,
+            id: id.into(),
+            title: "make the sidebar remember".into(),
+            config: tmp.path().join(".claude"),
+            dir: tmp.path().into(),
+        };
+        // No transcript to read: it may be written right now.
+        assert!(resume.session().is_live());
+        let dir = tmp.path().join(".claude/projects/-p");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{id}.jsonl"));
+        let line = r#"{"type":"user","cwd":"/p","message":{"content":"remember it"}}"#;
+        fs::write(&path, format!("{line}\n")).unwrap();
+        assert!(resume.session().is_live(), "written just now");
+        let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(hour_ago).unwrap();
+        let session = resume.session();
+        assert!(!session.is_live());
+        assert_eq!(session.path, path);
     }
 
     #[test]
