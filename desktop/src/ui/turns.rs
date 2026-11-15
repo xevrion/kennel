@@ -64,8 +64,9 @@ impl Workspace {
     // activity may have changed. The write, synced to disk, runs off the
     // UI thread.
     pub(super) fn sync_mid_turn(&mut self, cx: &mut Context<Workspace>) {
+        let asks = |t: &Tab| t.view().is_some_and(|view| view.read(cx).asks());
         let tabs = self.kennel.tabs.iter();
-        let now = turns::mid_turn(tabs.map(|t| (&t.spec, t.running(), t.activity)));
+        let now = turns::mid_turn(tabs.map(|t| (&t.spec, t.running(), t.activity, asks(t))));
         let Some(due) = self.turns.note.due(now) else {
             return;
         };
@@ -83,12 +84,15 @@ impl Workspace {
 
     // A tab started waiting on you. For claude the notification waits for
     // a look at the transcript, a few milliseconds, so it can say what is
-    // asked; when that is unclear it says what it always did.
+    // asked; when that is unclear it says what it always did. A background
+    // agent's question is not in the transcript, whose open call then is
+    // one that runs.
     pub(super) fn announce_waiting(&mut self, id: u64, cx: &mut Context<Workspace>) {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
-        let claude = tab.spec.provider == Provider::Claude && tab.spec.agent.is_none();
+        let asks = tab.view().is_some_and(|view| view.read(cx).asks());
+        let claude = tab.spec.provider == Provider::Claude && tab.spec.agent.is_none() && asks;
         let Some(session) = tab.spec.session.clone().filter(|_| claude) else {
             self.announce(id, News::Waiting, cx);
             return;

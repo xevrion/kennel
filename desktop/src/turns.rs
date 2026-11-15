@@ -170,20 +170,24 @@ fn shown(call: &Call, cwd: &Path, home: &Path) -> String {
 // whose agent works or waits on you. A tab asleep, exited or idle is not,
 // so a session you stopped (esc, /exit, sleep, the brake) is never offered
 // again. Codex tabs are left out until kennel::turn can read how a codex
-// turn ends.
-pub fn mid_turn<'a>(tabs: impl Iterator<Item = (&'a TabSpec, bool, Activity)>) -> Vec<MidTurn> {
+// turn ends. Each tab comes with whether its agent's own turn asks you
+// something (kennel::signs's Reader::asks): with only a background agent
+// waiting, the call the turn has open is running, not asked for.
+pub fn mid_turn<'a>(
+    tabs: impl Iterator<Item = (&'a TabSpec, bool, Activity, bool)>,
+) -> Vec<MidTurn> {
     let mut sessions: Vec<MidTurn> = tabs
-        .filter(|(spec, running, activity)| {
+        .filter(|(spec, running, activity, _)| {
             *running
                 && *activity != Activity::Idle
                 && spec.agent.is_none()
                 && spec.provider == Provider::Claude
         })
-        .filter_map(|(spec, _, activity)| {
+        .filter_map(|(spec, _, activity, asks)| {
             Some(MidTurn {
                 provider: spec.provider,
                 session: spec.session.clone()?,
-                waiting: activity == Activity::Blocked,
+                waiting: activity == Activity::Blocked && asks,
             })
         })
         .collect();
@@ -570,7 +574,7 @@ mod tests {
                 Activity::Blocked,
             ),
         ];
-        let sessions: Vec<(String, bool)> = mid_turn(tabs.iter().map(|(s, r, a)| (s, *r, *a)))
+        let sessions: Vec<(String, bool)> = mid_turn(own_turns(&tabs))
             .into_iter()
             .map(|m| (m.session, m.waiting))
             .collect();
@@ -592,7 +596,7 @@ mod tests {
             [waiting.clone(), working.clone()],
             [working.clone(), waiting.clone()],
         ] {
-            let sessions: Vec<(String, bool)> = mid_turn(tabs.iter().map(|(s, r, a)| (s, *r, *a)))
+            let sessions: Vec<(String, bool)> = mid_turn(own_turns(&tabs))
                 .into_iter()
                 .map(|m| (m.session, m.waiting))
                 .collect();
@@ -616,9 +620,30 @@ mod tests {
         }
     }
 
+    // Tabs whose agents wait on you with their own turn, as most do.
+    fn own_turns(
+        tabs: &[(TabSpec, bool, Activity)],
+    ) -> impl Iterator<Item = (&TabSpec, bool, Activity, bool)> {
+        tabs.iter()
+            .map(|(s, r, a)| (s, *r, *a, *a == Activity::Blocked))
+    }
+
+    #[test]
+    fn a_turn_running_a_call_while_a_background_agent_asks_is_not_waiting() {
+        let tab = claude("s");
+        let sessions = |asks| -> Vec<(String, bool)> {
+            mid_turn([(&tab, true, Activity::Blocked, asks)].into_iter())
+                .into_iter()
+                .map(|m| (m.session, m.waiting))
+                .collect()
+        };
+        assert_eq!(sessions(false), [("s".into(), false)]);
+        assert_eq!(sessions(true), [("s".into(), true)]);
+    }
+
     // What sync_mid_turn in ui/turns.rs does, against a real state folder.
     fn sync(note: &mut MidTurnNote, dir: &Path, tabs: &[(TabSpec, bool, Activity)]) -> bool {
-        let now = mid_turn(tabs.iter().map(|(s, r, a)| (s, *r, *a)));
+        let now = mid_turn(own_turns(tabs));
         match note.due(now) {
             Some(due) => {
                 kennel::state::save_mid_turn(dir, &due).unwrap();

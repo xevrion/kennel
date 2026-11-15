@@ -272,6 +272,13 @@ impl Signs {
         self.turn(Activity::Idle, Source::Output)
     }
 
+    // Whether the program's own turn waits on you, not only one of its
+    // background agents.
+    fn asks(&self) -> bool {
+        self.activity == Activity::Blocked
+            && (self.source.is_some_and(Source::calls) || self.scan.own() == Activity::Blocked)
+    }
+
     fn turn(&mut self, activity: Activity, source: Source) -> Option<Activity> {
         if activity == self.activity {
             return None;
@@ -298,6 +305,8 @@ pub struct Reader {
     poked: Cell<Option<Instant>>,
     told: Told,
     first_report: Option<Activity>,
+    // Whether the program's own turn waited on you, as last told.
+    asks: bool,
 }
 
 impl Reader {
@@ -307,6 +316,7 @@ impl Reader {
             poked: Cell::new(None),
             told: (Activity::Idle, None),
             first_report: None,
+            asks: false,
         }
     }
 
@@ -351,6 +361,25 @@ impl Reader {
     // Whether the program has said what it is doing itself at all.
     pub fn reported(&self) -> bool {
         self.signs.reported
+    }
+
+    // Whether the program's own turn waits on you, not only one of its
+    // background agents: only then is what it asks the open call in its
+    // transcript (desktop ui/turns.rs).
+    pub fn asks(&self) -> bool {
+        self.signs.asks()
+    }
+
+    // That, once each time it changed: the program's own turn can start or
+    // stop waiting while a background agent keeps the tab waiting on you,
+    // which tells no new activity.
+    pub fn take_asks(&mut self) -> Option<bool> {
+        let now = self.signs.asks();
+        if now == self.asks {
+            return None;
+        }
+        self.asks = now;
+        Some(now)
     }
 
     fn tell(&mut self) -> Option<Told> {
@@ -710,6 +739,30 @@ mod tests {
             reader.output(b"\x07", 1, t0 + ms(1000)),
             Some((Activity::Blocked, Some(Source::Bell)))
         );
+    }
+
+    #[test]
+    fn a_background_agent_waiting_is_not_the_programs_own_turn_asking() {
+        let t0 = Instant::now();
+        let mut reader = Reader::new(Listen::Reports);
+        let report = |body: &str| format!("\x1b]7501;{body}\x07").into_bytes();
+        reader.output(&report("state=working"), 0, t0);
+        assert_eq!(
+            reader.output(&report("state=blocked:id=agent-2"), 0, t0),
+            Some((Activity::Blocked, None))
+        );
+        assert!(!reader.asks());
+        assert_eq!(reader.take_asks(), None);
+        // The tab already waits, so only the own turn's change is told.
+        assert_eq!(reader.output(&report("state=blocked"), 0, t0), None);
+        assert!(reader.asks());
+        assert_eq!(reader.take_asks(), Some(true));
+        assert_eq!(reader.output(&report("state=working"), 0, t0), None);
+        assert_eq!(reader.take_asks(), Some(false));
+        // A bell's call is the program's own.
+        let mut reader = Reader::new(Listen::Calls);
+        reader.output(b"\x07", 1, t0);
+        assert!(reader.asks());
     }
 
     #[test]

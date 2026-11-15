@@ -108,6 +108,10 @@ pub enum TerminalEvent {
     // already shows (idle, as every tab starts), so no Activity follows.
     // A tab woken to be continued waits for it (ui/turns.rs).
     FirstReport(Activity),
+    // The program's own turn started or stopped waiting on you, which a
+    // background agent waiting may leave the activity unchanged by
+    // (ui/turns.rs's sync_mid_turn).
+    Asks,
     Exited { code: u32, last_lines: Vec<String> },
     // The element measured a new grid for this pane. The shell starts new
     // tabs at this size; a hidden tab measures its own when it comes into
@@ -434,6 +438,12 @@ impl TerminalView {
     // Whether the program has said what it is doing at all (ui/turns.rs).
     pub fn reported(&self) -> bool {
         self.status.reported()
+    }
+
+    // Whether the program's own turn waits on you, not only a background
+    // agent of it (ui/turns.rs).
+    pub fn asks(&self) -> bool {
+        self.status.asks()
     }
 
     // Whether lines have arrived below the view since you scrolled back.
@@ -777,6 +787,9 @@ impl TerminalView {
         }
         if let Some(activity) = self.status.take_first_report() {
             cx.emit(TerminalEvent::FirstReport(activity));
+        }
+        if self.status.take_asks().is_some() {
+            cx.emit(TerminalEvent::Asks);
         }
     }
 

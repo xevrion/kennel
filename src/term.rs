@@ -834,6 +834,12 @@ impl ActivityScan {
         heard.then(|| self.overall())
     }
 
+    // What the program's own turn is doing, apart from its background
+    // agents: idle until it has said.
+    pub fn own(&self) -> Activity {
+        self.states.get("").copied().unwrap_or(Activity::Idle)
+    }
+
     pub fn take_notices(&mut self) -> usize {
         std::mem::take(&mut self.notices)
     }
@@ -978,6 +984,20 @@ mod tests {
             scan.feed(b"\x1b]7501;?\x1b\\\x1b]7501;state=working\x07"),
             Some(Activity::Working)
         );
+    }
+
+    #[test]
+    fn a_background_agent_waiting_leaves_the_programs_own_turn_as_it_was() {
+        let mut scan = ActivityScan::default();
+        assert_eq!(scan.own(), Activity::Idle);
+        scan.feed(b"\x1b]7501;state=working\x07");
+        assert_eq!(
+            scan.feed(b"\x1b]7501;state=blocked:id=agent-2\x07"),
+            Some(Activity::Blocked)
+        );
+        assert_eq!(scan.own(), Activity::Working);
+        scan.feed(b"\x1b]7501;state=blocked\x07");
+        assert_eq!(scan.own(), Activity::Blocked);
     }
 
     #[test]
