@@ -303,7 +303,10 @@ checked 2026-10-20)
 - [ ] **Resume fixes, left to try for real** (the unit tests pass on a Mac):
       two new codex tabs in one folder with a real codex, which checks that a
       rollout's start time is when codex started and not its first prompt (the
-      tabs share rollouts out by start order, `launch::discover_codex`); on a
+      tabs share rollouts out by start order, `launch::discover_codex`; if it
+      is the first prompt's, a prompt typed first in the earlier tab can hand
+      its session to the later one, and waking that tab runs two codex on one
+      session), before 0.1.0 ships; on a
       real Windows PC, a task with `&` or `"` for an npm claude or codex, and
       the editor variables tabs leave out; `why --open` against a running
       kennel on a real screen (the ask first dialog, the many-sessions list);
