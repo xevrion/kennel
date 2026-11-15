@@ -79,9 +79,9 @@ did. Three things stand on that, with no hooks and nothing installed into your a
   stops that tab at its share: esc first, then sleep. Waking it resumes the same session.
 
 Undo, who wrote a line and the brake have been used by hand on Linux only so far; their
-automated tests also run on macOS. On macOS and Windows they are in testing. Undo is tested by doing the damage for real in throwaway repositories, with a
-test that replays random edits, deletes and restores and checks nothing is lost, and with
-kennel killed in the middle of a copy and of a restore. The brake is tested against stand-in
+automated tests also run on macOS. On macOS and Windows they are in testing. Undo is tested
+by doing the damage for real in throwaway repositories, with a test that replays random
+edits, deletes and restores and checks nothing is lost, and with kennel killed in the middle of a copy and of a restore. The brake is tested against stand-in
 agents that burn tokens on a schedule, not yet against a real claude run. How each works and
 what it leaves out is in the [full guide](desktop/README.md).
 

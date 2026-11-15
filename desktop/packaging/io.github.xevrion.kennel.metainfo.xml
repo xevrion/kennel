@@ -29,8 +29,8 @@
         and searches inside them</li>
       <li>Shows which Claude or Codex agent is working, which is waiting on you and which has
         finished, as those two CLIs report it themselves</li>
-      <li>Puts idle tabs to sleep to free their memory and wakes them into the same
-        session</li>
+      <li>Puts idle tabs to sleep to free their memory, and wakes a Claude or Codex tab into
+        its exact session</li>
       <li>Folders with their own environment, so one folder can use a second account</li>
       <li>Git branches per tab, and new tabs in a fresh git worktree</li>
     </ul>
