@@ -140,6 +140,9 @@ pub use imp::console;
 // - `make_executable(path)`, for tests that stand a script in for a program.
 // - `background_thread()`: lowers the calling thread's priority, so the
 //   copies kept for undo (undo.rs) give way to the agents' own work.
+// - `spawn_detached(command)`, with the `holder` feature only: starts the
+//   holder apart from kennel, so it outlives kennel, its terminal and its
+//   process group or job (docs/design/survive.md).
 pub use imp::process;
 
 // What a tab's programs use, read off the UI thread.

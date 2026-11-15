@@ -91,6 +91,10 @@ gpui-pre-apple = { version = "=0.3.9", optional = true }
 # tools, not the Metal compiler that comes with full Xcode. For testers
 # (packaging/macos/build.sh); a release build leaves it off.
 mac-test = ["dep:gpui-pre-apple", "gpui-pre-apple/runtime_shaders"]
+# A spike, off by default: `kennel-desktop holder`, a process that keeps
+# tabs' programs running after the app quits or crashes, for the app to
+# attach to again (docs/design/survive.md). Nothing in the app uses it yet.
+holder = []
 
 [build-dependencies]
 # The Windows icon and version info (build.rs). GPUI already builds it for

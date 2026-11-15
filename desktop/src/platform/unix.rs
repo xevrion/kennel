@@ -67,6 +67,30 @@ pub fn stop_group(group: &mut Group, grace: Duration) {
     let _ = child.wait();
 }
 
+// The holder (holder/client.rs): a session of its own, so neither a closed
+// terminal's hangup nor a signal to kennel's process group reaches it, and
+// forked once more so that it is not kennel's child: launchd or init reaps
+// it when it ends, not a kennel that may be gone. What is waited on here is
+// the go-between, which ends at once.
+#[cfg(feature = "holder")]
+pub fn spawn_detached(command: &mut Command) -> io::Result<()> {
+    // SAFETY: between fork and exec only setsid, fork and _exit run, which
+    // are async-signal-safe.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            match libc::fork() {
+                -1 => Err(io::Error::last_os_error()),
+                0 => Ok(()),
+                _ => libc::_exit(0),
+            }
+        });
+    }
+    command.spawn()?.wait().map(drop)
+}
+
 // The process group stop_on_cancel names, once there is one.
 static GROUP: AtomicI32 = AtomicI32::new(0);
 

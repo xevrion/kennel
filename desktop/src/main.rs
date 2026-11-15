@@ -12,6 +12,8 @@ mod awake;
 mod brake;
 mod clock;
 mod doorbell;
+#[cfg(feature = "holder")]
+mod holder;
 mod images;
 mod keymap_file;
 mod keys;
@@ -189,6 +191,16 @@ fn main() -> ExitCode {
     if let Some(what) = read {
         console::attach_parent_console();
         return api::main(what, std::env::args().skip(2));
+    }
+    // The holder spike: no window, no lock on tabs.json, none of the app's
+    // startup. Only the forms that print borrow the terminal's console, so
+    // closing that terminal can't take the holder along.
+    #[cfg(feature = "holder")]
+    if std::env::args().nth(1).as_deref() == Some(holder::ARG) {
+        if std::env::args().nth(2).as_deref() != Some("serve") {
+            console::attach_parent_console();
+        }
+        return holder::cli::run(std::env::args().skip(2));
     }
     // Startup is timed from here to the window's first frame, for the
     // footprint card in settings. It reads the clock and starts no thread.

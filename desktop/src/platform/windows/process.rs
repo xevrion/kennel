@@ -222,6 +222,26 @@ pub fn exe_path() -> Option<PathBuf> {
     env::current_exe().ok()
 }
 
+// The holder (holder/client.rs): no console, a process group of its own so
+// a ctrl+c in the terminal that started kennel misses it, and out of any
+// job kennel was started in (a terminal's or an IDE's), whose end would
+// take it along. A job that allows no breakaway refuses that flag, and the
+// holder then starts inside it. Not built or tried on Windows yet.
+#[cfg(feature = "holder")]
+pub fn spawn_detached(command: &mut Command) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Threading::{
+        CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
+    };
+    let apart = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+    command.creation_flags(apart | CREATE_BREAKAWAY_FROM_JOB);
+    if command.spawn().is_ok() {
+        return Ok(());
+    }
+    command.creation_flags(apart);
+    command.spawn().map(drop)
+}
+
 // A tab's programs.
 
 // The PATH the tab's program will see, its own when its variables set one
