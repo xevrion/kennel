@@ -49,10 +49,6 @@ use crate::text::{parse_iso_ms, unpasted};
 
 // What is kept of a prompt: enough to recognise it.
 const PROMPT_CHARS: usize = 400;
-// Context lines kept on each side of a change whose place in the file is
-// not known, to find it by. apply_patch matches every line of a chunk;
-// past this many, a second place they all fit is not worth the copies.
-const CONTEXT: usize = 64;
 // A diff of two copies of a file gives up after this and settles for a
 // rougher answer, so one huge rewrite can't stall a lookup.
 const DIFF_TIME: Duration = Duration::from_millis(250);
@@ -114,14 +110,15 @@ pub struct Hunk {
     pub above: Vec<String>,
     pub removed: Vec<String>,
     pub inserted: Vec<String>,
-    // From a Codex patch, which apply_patch puts in top down: the hunk is
-    // below the one before it in the same edit, and below each of these
-    // lines in turn (the text after its `@@`s) when there are any.
-    pub seek: Option<Vec<String>>,
-    // Also from a Codex patch: the lines of its chunk just below it, as
-    // the file reads before it, and whether the chunk ends the file
-    // (`*** End of File`). One that follows another run of its chunk is
-    // `after` lines below where that one ended instead.
+    // From a Codex patch, whose chunks apply_patch finds top down (see
+    // `apply_chunks`): what is looked for in turn below the chunk before,
+    // before this one's lines are. The text after each of its `@@`s, and
+    // the lines of a chunk between that changes nothing.
+    pub seek: Option<Vec<Vec<String>>>,
+    // Also from a Codex patch, on the first run of a chunk: every other line
+    // of the chunk below it, as the file reads before it. And whether the
+    // chunk ends the file (`*** End of File`). A later run of the chunk is
+    // `after` lines below where the run before it ended instead.
     pub below: Vec<String>,
     pub at_end: bool,
     pub after: Option<usize>,
@@ -2284,19 +2281,18 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
     };
     let mut files: Vec<FilePatch> = Vec::new();
     let mut run = Hunk::default();
+    // The unchanged lines of the chunk being read, above its first run.
     let mut context: Vec<String> = Vec::new();
-    // The `@@` lines since the last run, for the next one to seek.
-    let mut anchors: Vec<String> = Vec::new();
+    // What the next run seeks first: the text of each `@@` line since the
+    // run before, and the lines of each chunk since then with no run.
+    let mut anchors: Vec<Vec<String>> = Vec::new();
     // Where the runs of the chunk being read start in its file's hunks.
-    // apply_patch places a chunk by all its lines that are in the file
-    // before it, so each run keeps the ones of its chunk around it.
+    // apply_patch finds a chunk by all its lines that are in the file
+    // before it, so the first run keeps the ones above and below it.
     let mut chunk = 0;
-    // The unchanged lines since the run before, in the same chunk.
+    // The unchanged lines since the run before, in the same chunk: a later
+    // run is that many lines below where the one before it ended.
     let mut gap = 0;
-    // A run's place is found by the lines above it as the file reads once
-    // the runs before it are in (apply puts runs with no line number in
-    // top down), so what a run put in is context for the next one. One
-    // after another in a chunk is `gap` lines below that one.
     let close = |run: &mut Hunk,
                  files: &mut Vec<FilePatch>,
                  context: &mut Vec<String>,
@@ -2311,10 +2307,12 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
         };
         match last.change {
             Change::Patch => {
-                done.above = context[context.len().saturating_sub(CONTEXT)..].to_vec();
-                done.after = (last.hunks.len() > chunk).then_some(*gap);
+                if last.hunks.len() == chunk {
+                    done.above = std::mem::take(context);
+                } else {
+                    done.after = Some(*gap);
+                }
                 *gap = 0;
-                context.extend(done.inserted.iter().cloned());
                 last.hunks.push(done);
             }
             Change::Whole => last.hunks[0].inserted.extend(done.inserted),
@@ -2374,10 +2372,15 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
         }
         if let Some(anchor) = line.strip_prefix("@@") {
             close(&mut run, &mut files, &mut context, chunk, &mut gap);
+            // A chunk that changes nothing still moves where apply_patch
+            // looks for the next one.
+            if !context.is_empty() && next_chunk(&files) == chunk {
+                anchors.push(std::mem::take(&mut context));
+            }
             context.clear();
             chunk = next_chunk(&files);
             if !anchor.trim().is_empty() {
-                anchors.push(anchor.trim().to_string());
+                anchors.push(vec![anchor.trim().to_string()]);
             }
             continue;
         }
@@ -2399,13 +2402,15 @@ fn parse_patch(text: &str) -> Vec<FilePatch> {
                     close(&mut run, &mut files, &mut context, chunk, &mut gap);
                     run.seek = Some(Vec::new());
                 }
-                below(closed(&mut files, chunk), &body);
+                below(&mut files, chunk, &body);
                 run.removed.push(body);
             }
             ' ' => {
                 close(&mut run, &mut files, &mut context, chunk, &mut gap);
-                below(closed(&mut files, chunk), &body);
-                context.push(body);
+                below(&mut files, chunk, &body);
+                if next_chunk(&files) == chunk {
+                    context.push(body);
+                }
                 gap += 1;
             }
             _ => {}
@@ -2424,9 +2429,10 @@ fn closed(files: &mut [FilePatch], chunk: usize) -> &mut [Hunk] {
     }
 }
 
-// A line of the file below each of `runs`, until each has enough.
-fn below(runs: &mut [Hunk], line: &str) {
-    for h in runs.iter_mut().filter(|h| h.below.len() < CONTEXT) {
+// A line of the file below the first run of the chunk from `chunk`, once
+// that run is closed.
+fn below(files: &mut [FilePatch], chunk: usize, line: &str) {
+    if let Some(h) = closed(files, chunk).first_mut() {
         h.below.push(line.to_string());
     }
 }
@@ -2843,12 +2849,12 @@ fn swap_in(lines: &mut Vec<Line>, swaps: &[Swap], by: usize) -> bool {
 // an edit on a copy that isn't the one it was made on would leave lines it
 // took out beside the ones it put in.
 fn apply(lines: &mut Vec<Line>, hunks: &[Hunk], by: Option<usize>) -> bool {
+    if hunks.iter().any(|h| h.seek.is_some()) {
+        return apply_chunks(lines, hunks, by);
+    }
     let mut order: Vec<&Hunk> = hunks.iter().collect();
     order.sort_by_key(|h| std::cmp::Reverse(h.at));
     let mut done = lines.clone();
-    // Where the hunk before it ended, for a Codex hunk to be looked for
-    // below.
-    let mut below = 0;
     for h in order {
         let lines = &mut done;
         let removed = keys(&h.removed);
@@ -2859,27 +2865,171 @@ fn apply(lines: &mut Vec<Line>, hunks: &[Hunk], by: Option<usize>) -> bool {
                     .map(|l| l.key)
                     .eq(removed.iter().copied())
         };
-        let at = match (h.at.map(|at| at.min(lines.len())), &h.seek) {
-            (Some(at), _) if fits(at) => Some(at),
-            (None, Some(_)) => h
-                .after
-                .map(|gap| below + gap)
-                .filter(|&at| fits(at))
-                .or_else(|| sought(lines, h, &removed, below)),
-            (hint, _) => find(lines, &keys(&h.above), &removed, hint),
+        let at = match h.at.map(|at| at.min(lines.len())) {
+            Some(at) if fits(at) => Some(at),
+            hint => find(lines, &keys(&h.above), &removed, hint),
         };
         let Some(at) = at else {
             return false;
         };
-        // A line the hunk only reindented keeps who wrote it, as it does
-        // when Claude's own copy of the file is replayed.
-        let new = lines_of(h.inserted.iter().map(String::as_str), by);
-        let new = carry(&lines[at..at + removed.len()], new);
-        below = at + new.len();
-        lines.splice(at..at + removed.len(), new);
+        put(lines, at, h, by);
     }
     *lines = done;
     true
+}
+
+// Puts `h` in at `at`, where its removed lines are, and says how many lines
+// it put in. A line the hunk only reindented keeps who wrote it, as it does
+// when Claude's own copy of the file is replayed.
+fn put(lines: &mut Vec<Line>, at: usize, h: &Hunk, by: Option<usize>) -> usize {
+    let old = at..at + h.removed.len();
+    let new = lines_of(h.inserted.iter().map(String::as_str), by);
+    let new = carry(&lines[old.clone()], new);
+    let n = new.len();
+    lines.splice(old, new);
+    n
+}
+
+// Puts a Codex patch in as apply_patch does. It finds every chunk in the
+// file as it was before the patch, top down: below where the chunk before
+// it ended, past each line or chunk its `seek` names, the first place all
+// the chunk's lines that are in the file already are (only at the very
+// end, for one that ends the file). A chunk with no such lines goes at the
+// end of the file, above a last empty line. Going top down here instead,
+// what is below a chunk once it is in has only moved by the lines it
+// added, so looking below where it now ends finds the same place.
+//
+// False wherever the copy here can't be the one Codex patched (a chunk not
+// found, or found above the one before it, which apply_patch would not
+// have put in cleanly): a wrong place would be read as exact.
+fn apply_chunks(lines: &mut Vec<Line>, hunks: &[Hunk], by: Option<usize>) -> bool {
+    let mut done = lines.clone();
+    // Where the next chunk is looked for from, and where the last one put
+    // in ends.
+    let mut from = 0;
+    let mut reach = 0;
+    let mut added: Vec<Line> = Vec::new();
+    let mut rest = hunks;
+    while let Some((first, more)) = rest.split_first() {
+        let n = more.iter().take_while(|h| h.after.is_some()).count();
+        let runs = &rest[..=n];
+        rest = &more[n..];
+        for sought in first.seek.iter().flatten() {
+            let sought: Vec<&str> = sought.iter().map(String::as_str).collect();
+            let Some((at, len)) = seek_chunk(&done, &sought, from, false, true) else {
+                return false;
+            };
+            from = at + len;
+        }
+        let old: Vec<&str> = (first.above.iter())
+            .chain(&first.removed)
+            .chain(&first.below)
+            .map(String::as_str)
+            .collect();
+        if old.is_empty() {
+            added.extend(lines_of(first.inserted.iter().map(String::as_str), by));
+            continue;
+        }
+        // The unchanged lines the chunk ends with.
+        let inside: usize = runs
+            .iter()
+            .map(|h| h.removed.len() + h.after.unwrap_or(0))
+            .sum();
+        let Some(trailing) = old.len().checked_sub(first.above.len() + inside) else {
+            return false;
+        };
+        let Some((start, len)) = seek_chunk(&done, &old, from, first.at_end, trailing > 0) else {
+            return false;
+        };
+        if start < reach {
+            return false;
+        }
+        let mut at = start + first.above.len();
+        let mut end = start + len;
+        for h in runs {
+            at += h.after.unwrap_or(0);
+            if at + h.removed.len() > done.len() {
+                return false;
+            }
+            let n = put(&mut done, at, h, by);
+            end = end + n - h.removed.len();
+            at += n;
+        }
+        from = end;
+        reach = end;
+    }
+    if !added.is_empty() {
+        let blank = lines.last().is_some_and(|l| l.text.is_empty());
+        let at = done.len() - usize::from(blank);
+        if reach > at {
+            return false;
+        }
+        done.splice(at..at, added);
+    }
+    *lines = done;
+    true
+}
+
+// Where a chunk whose lines already in the file are `old` is, from `from`
+// on, and how many of those lines it covers. Like apply_patch, when they
+// are not all there and the last is empty, standing for the file's final
+// newline, it looks again without it; here only when that line is one the
+// chunk keeps (`may_drop`), since one it takes out would change what it
+// does.
+fn seek_chunk(
+    lines: &[Line],
+    old: &[&str],
+    from: usize,
+    eof: bool,
+    may_drop: bool,
+) -> Option<(usize, usize)> {
+    if let Some(at) = seek_lines(lines, old, from, eof) {
+        return Some((at, old.len()));
+    }
+    match old.split_last() {
+        Some((&"", rest)) if may_drop => {
+            seek_lines(lines, rest, from, eof).map(|at| (at, rest.len()))
+        }
+        _ => None,
+    }
+}
+
+// Where `pattern` is in `lines` from `start` on, as apply_patch's
+// seek_sequence finds it: the first place it is exactly, else the first
+// with spaces at the ends of lines left out, then at both ends, then with
+// typographic dashes, quotes and spaces read as plain ones. With `eof`, only
+// at the very end of the file, wherever `start` is.
+fn seek_lines(lines: &[Line], pattern: &[&str], start: usize, eof: bool) -> Option<usize> {
+    if pattern.is_empty() {
+        return Some(start);
+    }
+    let last = lines.len().checked_sub(pattern.len())?;
+    let first = if eof { last } else { start };
+    let same = |a: &str, b: &str, pass: usize| match pass {
+        0 => a == b,
+        1 => a.trim_end() == b.trim_end(),
+        2 => a.trim() == b.trim(),
+        _ => plain(a) == plain(b),
+    };
+    (0..4).find_map(|pass| {
+        (first..=last)
+            .find(|&i| (pattern.iter().zip(&lines[i..])).all(|(p, l)| same(&l.text, p, pass)))
+    })
+}
+
+// `text` trimmed, with the dashes, quotes and spaces apply_patch reads as
+// plain ones made plain.
+fn plain(text: &str) -> String {
+    text.trim()
+        .chars()
+        .map(|c| match c {
+            '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
+            '\u{2018}'..='\u{201B}' => '\'',
+            '\u{201C}'..='\u{201F}' => '"',
+            '\u{00A0}' | '\u{2002}'..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}' => ' ',
+            other => other,
+        })
+        .collect()
 }
 
 // Where `above` followed by `removed` are in `lines`, nearest `hint`: the
@@ -2896,41 +3046,6 @@ fn find(lines: &[Line], above: &[u64], removed: &[u64], hint: Option<usize>) -> 
         .filter(|(_, w)| *w == want.as_slice())
         .map(|(i, _)| i + above.len())
         .min_by_key(|i| i.abs_diff(hint))
-}
-
-// Where a hunk of a Codex patch goes, the way apply_patch looks for it:
-// below `from`, past each of its `@@` lines in turn, the first place the
-// lines of its chunk are (at the end of the file first, for a chunk that
-// ends it). When the copy here is not quite the file Codex had and that
-// fails, wherever the lines just around it are nearest `from`.
-fn sought(lines: &[Line], h: &Hunk, removed: &[u64], from: usize) -> Option<usize> {
-    let above = keys(&h.above);
-    let anchors = h.seek.as_deref().unwrap_or_default();
-    let mut start = from;
-    for anchor in anchors {
-        let anchor = key(anchor);
-        match lines.iter().skip(start).position(|l| l.key == anchor) {
-            Some(i) => start += i + 1,
-            None => return find(lines, &above, removed, Some(from)),
-        }
-    }
-    let want: Vec<u64> = above
-        .iter()
-        .chain(removed)
-        .copied()
-        .chain(h.below.iter().map(|l| key(l)))
-        .collect();
-    let keys: Vec<u64> = lines.iter().map(|l| l.key).collect();
-    let fits = |i: &usize| keys.get(*i..*i + want.len()) == Some(want.as_slice());
-    let last = keys.len().checked_sub(want.len());
-    let end = last.filter(|&i| h.at_end && i >= start && fits(&i));
-    let first = (!want.is_empty())
-        .then(|| last.and_then(|last| (start..=last).find(fits)))
-        .flatten();
-    match end.or(first) {
-        Some(i) => Some(i + above.len()),
-        None => find(lines, &above, removed, Some(start)),
-    }
 }
 
 // `new`, with the lines it shares with `old` keeping where they came from.
@@ -4613,7 +4728,7 @@ mod tests {
                 above: vec!["keep".into()],
                 removed: vec!["old".into()],
                 inserted: vec!["new".into(), "more".into()],
-                seek: Some(vec!["fn a".into()]),
+                seek: Some(vec![vec!["fn a".into()]]),
                 below: vec!["tail".into()],
                 ..Hunk::default()
             }]
@@ -4746,6 +4861,108 @@ mod tests {
             patched(&file, "@@\n x\n-end\n+END\n*** End of File"),
             ["x", "end", "x", "END"]
         );
+    }
+
+    // `patch` put in `file`, or None where kennel leaves it unplaced.
+    fn placed(file: &[&str], patch: &str) -> Option<Vec<String>> {
+        let files = parse_patch(&format!(
+            "*** Begin Patch\n*** Update File: x\n{patch}\n*** End Patch"
+        ));
+        let mut lines = lines_of(file.iter().copied(), None);
+        apply(&mut lines, &files[0].hunks, None)
+            .then(|| texts(&lines).into_iter().map(String::from).collect())
+    }
+
+    #[test]
+    fn the_next_chunk_of_a_patch_is_looked_for_below_all_of_the_one_before() {
+        // The first chunk's last line, "c", is not where the second is
+        // looked for.
+        assert_eq!(
+            patched(
+                &["a", "b", "c", "d", "c", "d"],
+                "@@\n a\n-b\n+B\n c\n@@\n c\n-d\n+D"
+            ),
+            ["a", "B", "c", "d", "c", "D"]
+        );
+        // A chunk that changes nothing still moves where the next one is
+        // looked for.
+        assert_eq!(
+            patched(&["a", "x", "b", "x"], "@@\n a\n@@\n b\n-x\n+X"),
+            ["a", "x", "b", "X"]
+        );
+        assert_eq!(
+            patched(&["x", "a", "x"], "@@\n a\n@@\n-x\n+X"),
+            ["x", "a", "X"]
+        );
+    }
+
+    #[test]
+    fn a_chunk_with_only_new_lines_goes_at_the_end_of_the_file() {
+        // Wherever its `@@` line is, and above a last empty line.
+        assert_eq!(
+            patched(&["fn a() {", "}", "fn b() {", "}"], "@@ fn a() {\n+// new"),
+            ["fn a() {", "}", "fn b() {", "}", "// new"]
+        );
+        assert_eq!(
+            patched(&["a", "b", ""], "@@\n+c\n+d"),
+            ["a", "b", "c", "d", ""]
+        );
+        // Its `@@` line must still be in the file.
+        assert_eq!(placed(&["a"], "@@ nowhere\n+b"), None);
+        // With a chunk before it that changes the last line.
+        assert_eq!(
+            patched(&["a", "b"], "@@\n a\n-b\n+B\n@@\n+c"),
+            ["a", "B", "c"]
+        );
+        assert_eq!(placed(&["a", ""], "@@\n a\n-\n+x\n@@\n+c"), None);
+    }
+
+    #[test]
+    fn a_patch_is_matched_exactly_before_it_is_matched_loosely() {
+        // apply_patch looks for the lines as they are everywhere first,
+        // then with spaces at their ends left out, and so on.
+        assert_eq!(
+            patched(&["a ", "2", "a", "2"], "@@\n a\n-2\n+3"),
+            ["a ", "2", "a", "3"]
+        );
+        assert_eq!(
+            patched(&["a ", "2", "b"], "@@\n a\n-2\n+3"),
+            ["a ", "3", "b"]
+        );
+        // Typographic quotes and dashes read as plain ones, last.
+        assert_eq!(
+            patched(
+                &["say \u{201C}hi\u{201D} \u{2014} ok", "x"],
+                "@@\n say \"hi\" - ok\n-x\n+y"
+            ),
+            ["say \u{201C}hi\u{201D} \u{2014} ok", "y"]
+        );
+    }
+
+    #[test]
+    fn a_patch_that_cant_have_been_made_on_this_copy_is_left_unplaced() {
+        // Its lines are not all here: kennel doesn't guess where it went.
+        assert_eq!(placed(&["a", "b", "z"], "@@\n a\n-b\n+B\n c"), None);
+        // A chunk that ends the file is looked for only at its end.
+        assert_eq!(
+            placed(&["x", "end", "y"], "@@\n x\n-end\n+END\n*** End of File"),
+            None
+        );
+        // One that ends the file but starts above where the chunk before it
+        // ended: apply_patch changes the lines they share twice.
+        assert_eq!(
+            placed(
+                &["a", "b", "c"],
+                "@@\n-a\n+A\n b\n@@\n b\n-c\n+D\n*** End of File"
+            ),
+            None
+        );
+        // A last empty line stands for the file's final newline: apply_patch
+        // looks again without it.
+        assert_eq!(patched(&["a", "b"], "@@\n a\n-b\n+B\n"), ["a", "B"]);
+        // Unless it is one the chunk takes out, which would change what it
+        // does: then kennel can't tell where it went.
+        assert_eq!(placed(&["a", "b"], "@@\n a\n-b\n-"), None);
     }
 
     #[test]
