@@ -1,4 +1,5 @@
 mod blocks;
+mod child_size;
 mod element;
 mod find;
 mod ime;
@@ -34,6 +35,7 @@ use crate::prefs::OptionAsMeta;
 use crate::pty::{Pty, PtyEvent};
 use crate::ui::style::px;
 use crate::ui::theme;
+use child_size::ChildSize;
 use element::TermElement;
 use metrics::{Geometry, Metrics, PAD_X, PAD_Y, TermFont};
 use palette::Palette;
@@ -103,8 +105,9 @@ pub enum TerminalEvent {
     // program didn't report it itself (kennel::signs).
     Activity(Activity, Option<Source>),
     Exited { code: u32, last_lines: Vec<String> },
-    // The element measured a new grid for this pane. The shell resizes the
-    // other running tabs to match and starts new tabs at this size.
+    // The element measured a new grid for this pane. The shell starts new
+    // tabs at this size; a hidden tab measures its own when it comes into
+    // view (came_into_view).
     GridChanged(GridSize),
     // A key you pressed, or a paste, reached the program. `edits` when it
     // changed the prompt (see edits_prompt); a queued message (queue.rs) is
@@ -193,6 +196,20 @@ struct Hold {
     wait: Option<Task<()>>,
 }
 
+// The program as child_size.rs tells it a size: it redraws for each one,
+// which its status reads as something kennel sent it (kennel::signs).
+struct Program<'a> {
+    pty: &'a Pty,
+    status: &'a Reader,
+}
+
+impl child_size::Hears for Program<'_> {
+    fn resize(&self, size: GridSize) {
+        self.pty.resize(size);
+        self.status.sent(Instant::now());
+    }
+}
+
 pub struct TerminalView {
     screen: Screen,
     pty: Pty,
@@ -262,6 +279,10 @@ pub struct TerminalView {
     // Whether the program in the tab sets what it prints in by a few
     // columns (claude), which a copy leaves out.
     indents: bool,
+    // The size the program was told, and the wait before it hears a new
+    // one, while one runs (see wait_for_child).
+    child_size: ChildSize,
+    child_wait: Option<Task<()>>,
     _pump: Task<()>,
 }
 
@@ -355,6 +376,8 @@ impl TerminalView {
             slow_redraw: None,
             quoting: Quoting::Posix,
             indents: false,
+            child_size: ChildSize::new(size),
+            child_wait: None,
             _pump: pump,
         }
     }
@@ -409,10 +432,12 @@ impl TerminalView {
         cx.notify();
     }
 
-    pub fn resize(&mut self, size: GridSize, cx: &mut Context<TerminalView>) {
-        if self.set_size(size) {
-            cx.notify();
-        }
+    // A tab coming into view: its next draw measures the pane and its
+    // program hears that size at once. Hidden tabs are left at their size
+    // while the window is resized, so their programs don't redraw unseen.
+    pub fn came_into_view(&mut self, cx: &mut Context<TerminalView>) {
+        self.child_size.shown();
+        cx.notify();
     }
 
     // The next paint measures the new font and refits the grid, which
@@ -467,19 +492,52 @@ impl TerminalView {
         self.report_focus(false);
     }
 
-    fn set_size(&mut self, size: GridSize) -> bool {
-        if size == self.size {
+    // The grid takes the size at once; the program hears it when
+    // child_size.rs says it may, which is asked on every draw so a tab that
+    // just came into view is told even at the size it already had.
+    fn set_size(&mut self, size: GridSize, cx: &mut Context<TerminalView>) -> bool {
+        let changed = size != self.size;
+        if changed {
+            self.size = size;
+            self.screen.resize(size.cols, size.rows);
+            self.screen.set_cell_px(size.cell_width, size.cell_height);
+        }
+        let program = Program {
+            pty: &self.pty,
+            status: &self.status,
+        };
+        if let Some(wait) = self.child_size.changed(&program, size, Instant::now()) {
+            self.wait_for_child(wait, cx);
+        }
+        if !changed {
             return false;
         }
-        self.size = size;
-        self.screen.resize(size.cols, size.rows);
-        self.screen.set_cell_px(size.cell_width, size.cell_height);
-        self.pty.resize(size);
-        // The program redraws for the new size.
-        self.status.sent(Instant::now());
         self.drag = None;
         self.find_after_resize();
         true
+    }
+
+    // The program heard a size too recently to hear another yet. One task
+    // runs per drag, waking at most every child_size::GAP, and ends once the
+    // program has the last size.
+    fn wait_for_child(&mut self, wait: Duration, cx: &mut Context<TerminalView>) {
+        self.child_wait = Some(cx.spawn(async move |this, cx| {
+            let mut wait = wait;
+            loop {
+                cx.background_executor().timer(wait).await;
+                let more = this.update(cx, |this, _| {
+                    let program = Program {
+                        pty: &this.pty,
+                        status: &this.status,
+                    };
+                    this.child_size.wake(&program, Instant::now())
+                });
+                match more {
+                    Ok(Some(left)) => wait = left,
+                    _ => break,
+                }
+            }
+        }));
     }
 
     // Called by the element before it lays out the grid: measures the font,
@@ -515,7 +573,7 @@ impl TerminalView {
             cell_width: device(metrics.cell_w),
             cell_height: device(metrics.line_h),
         };
-        if self.set_size(size) {
+        if self.set_size(size, cx) {
             cx.emit(TerminalEvent::GridChanged(size));
         }
         // Before the grid paints its matches: output or a resize, maybe

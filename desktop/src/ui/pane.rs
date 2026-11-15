@@ -57,8 +57,15 @@ impl Workspace {
     ) -> Div {
         let t = theme::tokens(cx).clone();
         self.watch_output(window, cx);
+        let id = self.kennel.tab().map(|tab| tab.id);
+        let came_into_view = std::mem::replace(&mut self.in_pane, id) != id;
         let body = match self.kennel.tab().and_then(Tab::view).cloned() {
             Some(view) => {
+                // It may have been hidden while the window changed size;
+                // its draw measures the pane and tells its program at once.
+                if came_into_view {
+                    view.update(cx, |view, cx| view.came_into_view(cx));
+                }
                 let held = self.render_held(&t, cx);
                 self.render_terminal(view, held, &t)
             }

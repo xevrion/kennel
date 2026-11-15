@@ -157,17 +157,22 @@ fresh.
     spaces at the ends of lines, and none of the indentation claude adds on the left.
 29. Scroll up in a claude tab while it is writing a long answer: the view stays where you
     scrolled, and doesn't jump to the top or the bottom.
+30. With two or three claude tabs awake and the open one busy writing an answer, drag the
+    window's edge around for a few seconds. The open tab's text should follow smoothly, and
+    claude should keep up during the drag and redraw cleanly when you stop, without leaving
+    copies of its screen in the scrollback. Then switch to another claude tab: it should
+    already fit the window.
 
 **Undo** (only in a throwaway folder, never in real work)
-30. Make a folder with a few files and a subfolder, and start a claude tab there. In another
+31. Make a folder with a few files and a subfolder, and start a claude tab there. In another
     terminal, delete the subfolder and empty one of the files. Open the tab's timeline
     (Windows `ctrl+shift+backspace`, Mac `shift+cmd+u`, or "Undo changes…" in the tab's menu): the copy at
     the top lists the deleted and changed files. Press enter twice: everything is back. Click
     Undo on the toast: it is gone again.
-31. Rename a file only in its case (`notes.md` to `NOTES.md`), and a folder (`src` to `Src`),
+32. Rename a file only in its case (`notes.md` to `NOTES.md`), and a folder (`src` to `Src`),
     then open the timeline: neither is listed as deleted. Restore everything: the file
     should come back as `notes.md`, with no second file next to it.
-32. Make a file read-only and restore: it should be writable again, as it was. On Windows,
+33. Make a file read-only and restore: it should be writable again, as it was. On Windows,
     also try a file that was replaced by a shortcut-like symbolic link, if you have developer
     mode on.
-33. Anything else that looks off, feels slow, or surprised you.
+34. Anything else that looks off, feels slow, or surprised you.

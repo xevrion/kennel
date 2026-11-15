@@ -166,14 +166,10 @@ impl Workspace {
                     cx.quit();
                 }
             }
-            TerminalEvent::GridChanged(size) => {
-                self.kennel.grid = *size;
-                for tab in &self.kennel.tabs {
-                    if let Some(view) = tab.view().filter(|_| tab.id != id) {
-                        view.update(cx, |view, cx| view.resize(*size, cx));
-                    }
-                }
-            }
+            // Hidden tabs keep their size until they show (render_pane), so
+            // a drag of the window's edge doesn't make every awake program
+            // redraw on every frame.
+            TerminalEvent::GridChanged(size) => self.kennel.grid = *size,
             TerminalEvent::Open(target) => {
                 let target = target.clone();
                 self.if_shown(cx, move |this, window, cx| {

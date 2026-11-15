@@ -136,6 +136,9 @@ pub struct Workspace {
     pub(super) shown: notify::Shown,
     // The "kennel is still running" notification while it is up, else 0.
     pub(super) running_note: u32,
+    // The tab whose terminal the pane drew last, to tell when another one
+    // comes into view (render_pane).
+    pub(super) in_pane: Option<u64>,
     // Whether a panel shows kennel in its tray, as far as kennel can tell:
     // the tray is on in settings and something on the bus hosts it. Without
     // one, what says how to quit names the key and the sidebar instead.
@@ -272,6 +275,7 @@ impl Workspace {
             bus: None,
             shown: notify::Shown::default(),
             running_note: 0,
+            in_pane: None,
             tray: false,
             listens,
             meter: Meter::default(),

@@ -34,7 +34,7 @@ The three:
    fixes are in. Merged 2026-10-21 (e928285, 4f751c8); the timeline, its
    preview, a restore and the toast's Undo, and Settings › Undo checked in
    screenshots of the merged build at 100% and 150%. Left: a tester on
-   Windows and macOS (TESTING.md 30 to 32, case-only renames there above
+   Windows and macOS (TESTING.md 31 to 33, case-only renames there above
    all; NTFS change times, symlinks without developer mode, macOS NFC and
    NFD names); the first copy of a big folder races an agent that is
    already deleting (about 340 of 20,004 files missed in a debug run, said
@@ -323,6 +323,15 @@ checked 2026-10-20)
       (terminal/find.rs), and the new tab dialog's folder list, "More
       agents" list and its button (new_tab.rs), each moved to a style.rs
       icon size.
+- [ ] Check resizing on the real screen (TESTING.md 30): drag the window's
+      edge for a few seconds with claude busy in the open tab and two more
+      claude tabs awake, and look for copies of its screen in the
+      scrollback, then switch tabs and check each fits and redraws once.
+      Nothing tests how kennel's own glue drives the wait (`set_size`,
+      `wait_for_child` and `came_into_view` in `terminal/mod.rs`, the
+      `in_pane` check in `ui/pane.rs`), only the timing in
+      `terminal/child_size.rs`. Not tried on Windows, where ConPTY redraws
+      at the size it was told while kennel's grid may already be another.
 - [ ] Leftovers from the revamp review: gruvbox light's accent reads weak.
       (Done: the key sheet has a scrollbar; the picker footer's count was
       already in mono.)
@@ -810,3 +819,8 @@ Kept from the original PRD, so new ideas stay small:
 - [x] UI revamp: 31 themes with a dark and a light pick and an accent, a
       live theme gallery, new status marks, shared controls, and every
       surface redone (dfa3e95..ca912d7)
+- [x] Resizing without a SIGWINCH storm: the open tab's program hears at
+      most one size every 100 ms of a drag and then the last one, and hidden
+      tabs take the size when shown; the timing tested with a stand-in in a
+      real terminal that logs each size it hears. Left: see "Check resizing
+      on the real screen" under Next up
