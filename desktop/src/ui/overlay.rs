@@ -411,8 +411,9 @@ pub(super) fn palette_list(
 }
 
 // What the list says when it has nothing to list, in place of it, in a
-// space of a fixed height.
-const EMPTY_HEIGHT: f32 = 120.;
+// space of a fixed height: the switcher's with no tabs fits it with 12 px
+// above and below (see the_tallest_empty_state_fits_a_palette).
+const EMPTY_HEIGHT: f32 = 128.;
 
 pub(super) fn palette_empty(content: impl IntoElement, t: &Tokens) -> Div {
     div().flex_none().child(divider(false, t)).child(
@@ -535,7 +536,7 @@ pub(super) fn join(mut marks: Vec<Range<usize>>) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::style::{H_KEYCAP, ICON_EMPTY, S2, S8, S12, Type};
+    use super::super::style::{H_KEYCAP, ICON_EMPTY, S2, S12, Type};
     use super::{EMPTY_HEIGHT, Kind, Pace, digit_runs, join, word_marks};
 
     #[test]
@@ -572,7 +573,7 @@ mod tests {
     #[test]
     fn the_tallest_empty_state_fits_a_palette() {
         let line = |role: Type| role.metrics().1;
-        let tallest = ICON_EMPTY + S8 + line(Type::Body) + S2 + line(Type::Small) + S12 + H_KEYCAP;
+        let tallest = ICON_EMPTY + S12 + line(Type::Body) + S2 + line(Type::Small) + S12 + H_KEYCAP;
         assert!(tallest + 2. * S12 <= EMPTY_HEIGHT, "{tallest}");
     }
 
