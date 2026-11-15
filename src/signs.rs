@@ -242,8 +242,9 @@ impl Signs {
         }
         self.asked = Some(now);
         self.run = None;
+        // A wait the program reported itself lasts until it says otherwise.
         match self.activity {
-            Activity::Blocked => {
+            Activity::Blocked if self.source.is_some_and(Source::calls) => {
                 self.activity = Activity::Idle;
                 self.source = None;
                 Some(Activity::Idle)
@@ -613,6 +614,19 @@ mod tests {
             signs.read(b"\x1b]9;built\x07", 0, t0 + ms(2000), Some(t0)),
             Some(Activity::Blocked)
         );
+        assert_eq!(signs.typed(t0 + ms(3000)), Some(Activity::Idle));
+    }
+
+    #[test]
+    fn a_key_in_a_shell_leaves_a_wait_that_the_program_in_it_reported() {
+        let (mut signs, t0) = asked(Listen::Notices);
+        let report = b"\x1b]7501;state=blocked\x07";
+        assert_eq!(
+            signs.read(report, 0, t0 + ms(1000), Some(t0)),
+            Some(Activity::Blocked)
+        );
+        assert_eq!(signs.typed(t0 + ms(2000)), None);
+        assert_eq!(signs.activity, Activity::Blocked);
     }
 
     #[test]
