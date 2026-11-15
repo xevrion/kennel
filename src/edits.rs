@@ -1757,6 +1757,16 @@ fn claude_edit(
         if let Some(text) = &i.new_source {
             sent.add_cell(text);
         }
+        // An edit names the text it takes out; anything else that went is
+        // yours. A file written whole takes out all it doesn't send.
+        if matches!(p.name.as_str(), "Edit" | "MultiEdit") {
+            let mut old = Sent::default();
+            let each = i.edits.iter().flatten().map(|e| &e.old_string);
+            for text in std::iter::once(&i.old_string).chain(each).flatten() {
+                old.add_part(text);
+            }
+            sent.old = Some(Box::new(old));
+        }
         sent
     });
     let edit = match (p.name.as_str(), patch) {
@@ -3450,8 +3460,9 @@ impl Tracker {
     // Lines its session put in for the same prompt are left out (an agent
     // reworking what it just wrote takes nothing away), and so are blank
     // ones. What it wrote for an earlier prompt counts. In an edit you
-    // changed before it was applied, a line the text Claude sent still has
-    // was taken out by you, not by it.
+    // changed before it was applied, a line the text Claude sent still has,
+    // or one outside the text it asked to take out, was taken out by you,
+    // not by it (`Sent::took_out`).
     fn edited(&mut self, edits: &[Edit], i: usize, old: &[Line], new: &[Line]) {
         let ops = diff(old, new);
         self.shift(&ops);
@@ -3475,7 +3486,7 @@ impl Tracker {
                 continue;
             }
             let lines: Vec<&Line> = (old[from].iter())
-                .filter(|l| e.amended.is_none() || !proposed(e, &l.text))
+                .filter(|l| e.amended.as_ref().is_none_or(|s| s.took_out(&l.text)))
                 .collect();
             let ask = |b: usize| (edits[b].session, edits[b].prompt);
             let own = lines.iter().all(|l| l.by.is_some_and(|b| ask(b) == ask(i)));
@@ -3673,6 +3684,9 @@ struct Sent {
     ends: Vec<String>,
     starts: Vec<String>,
     inside: Vec<String>,
+    // The text it asked to take out, for an edit that names it (see
+    // `took_out`).
+    old: Option<Box<Sent>>,
 }
 
 impl Sent {
@@ -3712,6 +3726,13 @@ impl Sent {
             || self.ends.iter().any(|p| line.ends_with(p.as_str()))
             || self.starts.iter().any(|p| line.starts_with(p.as_str()))
             || self.inside.iter().any(|p| line.contains(p.as_str()))
+    }
+
+    // Whether Claude took `line` out: what it sent doesn't have it, and
+    // the text it asked to take out does, when it named one. A line you
+    // deleted elsewhere in the same edit is yours.
+    fn took_out(&self, line: &str) -> bool {
+        !self.holds(line) && self.old.as_ref().is_none_or(|old| old.holds(line))
     }
 }
 
@@ -5928,6 +5949,81 @@ mod tests {
                 L
             )]
         );
+    }
+
+    #[test]
+    fn a_line_you_deleted_outside_an_edits_old_text_is_not_the_agents() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("config.toml");
+        let v1 = "name = 1\ntimeout = 30\nretries = 5\nport = 8080\n";
+        // Claude only changed the timeout; you also deleted the port, which
+        // its old text doesn't hold.
+        let v2 = "name = 1\ntimeout = 60\nretries = 5\n";
+        let mut patch = outcome(&file, v1, v2);
+        patch["userModified"] = json!(true);
+        let change = ("timeout = 30", "timeout = 60");
+        let lines = written_then_edited(&mut f, &file, v1, "bump it", change, patch);
+        append(&f.claude(&app, "cdcd-0203"), &lines);
+        fs::write(&file, v2).unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(
+            gone_of(&index, &file),
+            [(
+                "bump it".to_string(),
+                strings(&["timeout = 30"]),
+                vec![2],
+                L
+            )]
+        );
+    }
+
+    #[test]
+    fn a_line_you_deleted_outside_a_multi_edits_old_texts_is_not_the_agents() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("config.toml");
+        let v1 = "name = 1\ntimeout = 30\nretries = 5\nport = 8080\n";
+        let v2 = "name = 2\ntimeout = 60\nretries = 5\n";
+        let mut patch = outcome(&file, v1, v2);
+        patch["userModified"] = json!(true);
+        let edits = json!([
+            {"old_string": "name = 1", "new_string": "name = 2"},
+            {"old_string": "timeout = 30", "new_string": "timeout = 60"},
+        ]);
+        let lines = vec![
+            prompt(&mut f, &app, "write it"),
+            call(
+                &mut f,
+                &app,
+                "w1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "w1", created(&file, v1), false),
+            prompt(&mut f, &app, "bump both"),
+            call(
+                &mut f,
+                &app,
+                "m1",
+                "MultiEdit",
+                json!({"file_path": file, "edits": edits}),
+            ),
+            result(&mut f, "m1", patch, false),
+        ];
+        append(&f.claude(&app, "cdcd-0204"), &lines);
+        fs::write(&file, v2).unwrap();
+        let index = f.build(&file, &Cache::default());
+        let gone = gone_of(&index, &file);
+        assert!(
+            gone.iter()
+                .all(|g| !g.1.contains(&"port = 8080".to_string())),
+            "{gone:?}"
+        );
+        let taken: Vec<String> = gone.into_iter().flat_map(|g| g.1).collect();
+        assert_eq!(taken.len(), 2, "{taken:?}");
+        assert!(taken.contains(&"name = 1".to_string()));
+        assert!(taken.contains(&"timeout = 30".to_string()));
     }
 
     #[test]
