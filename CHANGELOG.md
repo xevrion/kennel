@@ -145,3 +145,5 @@ The first release. Everything below is new.
 - Settings, keys, agents and closed tabs reach the disk before they replace the old file, as
   tabs always did, so a power cut right after a change can't leave an empty file. An empty
   `keys.json` says so instead of quietly giving every key its default.
+- Changing a key in settings keeps a line of `keys.json` that kennel can't read (a typo, or a
+  key only a newer kennel knows) as you wrote it, so it's still there to fix.

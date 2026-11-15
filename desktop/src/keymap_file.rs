@@ -176,7 +176,8 @@ pub fn write(
     };
     let defaults = default_keys(system);
     for keep in [true, false] {
-        let text = render(&compose(&written, before, after, &defaults, keep), &other);
+        let entries = compose(&written, before, after, &defaults, system, keep);
+        let text = render(&entries, &other);
         if read(&text, system).0 == after {
             return Ok(text);
         }
@@ -200,18 +201,28 @@ fn once_each(entries: Vec<(String, Value)>) -> Vec<(String, Value)> {
 }
 
 // The "keys" entries to write: with `keep`, the unchanged ones as written.
+// One that doesn't read, a typo or a key only a newer kennel knows, stays
+// as written either way unless you changed its action, so the line you
+// meant to fix is still there to fix.
 fn compose(
     written: &[(String, Value)],
     before: &[Vec<Key>],
     after: &[Vec<Key>],
     defaults: &[Vec<Key>],
+    system: System,
     keep: bool,
 ) -> Vec<(String, Value)> {
+    let unread = |i: usize, id: &str, value: &Value| {
+        keys_of(id, value, system, &ENTRIES[i], &mut Vec::new()).is_none()
+    };
     let mut out = Vec::new();
     for (id, value) in written {
         match crate::keys::index(id) {
             None => out.push((id.clone(), value.clone())),
             Some(i) if keep && after[i] == before[i] => out.push((id.clone(), value.clone())),
+            Some(i) if after[i] == before[i] && unread(i, id, value) => {
+                out.push((id.clone(), value.clone()))
+            }
             Some(i) if after[i] == defaults[i] => {}
             Some(i) => out.push((id.clone(), spelled(&after[i]))),
         }
@@ -917,6 +928,24 @@ mod tests {
         assert_eq!(read(&text, linux).0, after, "{text}");
         // reopen-tab is on its default again, so it leaves the file.
         assert!(!text.contains("reopen-tab"), "{text}");
+    }
+
+    #[test]
+    fn an_entry_that_does_not_read_survives_the_file_written_out_whole() {
+        let linux = System::Linux;
+        let old = r#"{"keys": {"new-tab": "ctrl+t", "reopen-tab": ["ctrl+t", "ctrl+shift+t"],
+            "sleep-tab": "ctrl+shfit+z"}}"#;
+        let (before, _) = read(old, linux);
+        let after = with(&before, "new-tab", &["ctrl+shift+y"]);
+        let text = write(old, &before, &after, linux).unwrap();
+        assert!(!text.contains("reopen-tab"), "{text}");
+        assert!(text.contains("\"sleep-tab\": \"ctrl+shfit+z\""), "{text}");
+        assert_eq!(read(&text, linux).0, after, "{text}");
+        // Changed in settings, it is written as kennel spells the new key.
+        let fixed = with(&after, "sleep-tab", &["ctrl+shift+z"]);
+        let text = write(&text, &after, &fixed, linux).unwrap();
+        assert!(text.contains("\"sleep-tab\": \"ctrl+shift+z\""), "{text}");
+        assert_eq!(read(&text, linux).0, fixed, "{text}");
     }
 
     #[test]
