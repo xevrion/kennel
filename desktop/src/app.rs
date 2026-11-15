@@ -1206,6 +1206,15 @@ impl Kennel {
         true
     }
 
+    // The program's own turn stopped waiting on you while a background
+    // agent of it still does, so the tab stays blocked but what it asked
+    // was answered (ui/tabs.rs, on TerminalEvent::Asks).
+    pub fn stopped_asking(&mut self, id: u64) {
+        if let Some(tab) = self.by_id_mut(id) {
+            tab.asked = None;
+        }
+    }
+
     // A codex tab with no session yet looks for it once codex is at work,
     // which is when it has written one (see Discovery).
     // Returns whether it does, so the caller schedules the look.
@@ -2082,6 +2091,26 @@ mod tests {
         assert!(!k.heard_asked(a, since, Some(asked.clone())));
         assert_eq!(k.tabs[0].asked, None);
         assert!(!k.heard_asked(99, since, Some(asked)));
+    }
+
+    #[test]
+    fn what_was_asked_goes_when_the_turn_is_answered_while_a_background_agent_still_waits() {
+        let mut k = kennel(&["a"]);
+        let a = k.tabs[0].id;
+        let asked = Asked {
+            row: "Run rm -rf build".into(),
+            says: "wants to run rm -rf build".into(),
+        };
+        k.set_activity(a, Activity::Blocked);
+        let since = k.tabs[0].changed;
+        assert!(k.heard_asked(a, since, Some(asked)));
+        // A background agent asks too, then the turn's own question is
+        // answered: the tab still waits, on the agent.
+        k.set_activity(a, Activity::Blocked);
+        k.stopped_asking(a);
+        assert_eq!(k.tabs[0].activity, Activity::Blocked);
+        assert_eq!(k.tabs[0].asked, None);
+        k.stopped_asking(99);
     }
 
     // Tab `name` started waiting on you, or finished unseen, `secs` ago.

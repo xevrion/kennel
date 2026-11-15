@@ -162,8 +162,15 @@ impl Workspace {
             // Nothing changed, so only a tab waiting to be continued
             // cares: its agent is up and free.
             TerminalEvent::FirstReport(activity) => self.continue_heard(id, *activity, cx),
-            // sync_awake below notes it in mid-turn.json.
-            TerminalEvent::Asks => {}
+            // sync_awake below notes it in mid-turn.json. Answered while a
+            // background agent still waits, the tab stays blocked, so what
+            // the turn asked goes here and not in set_activity.
+            TerminalEvent::Asks => {
+                let view = self.kennel.by_id(id).and_then(|t| t.view());
+                if !view.is_some_and(|view| view.read(cx).asks()) {
+                    self.kennel.stopped_asking(id);
+                }
+            }
             // Every key typed lands here, so it redraws nothing unless a
             // queued message went back to being a draft or a limit stop
             // was cleared.
