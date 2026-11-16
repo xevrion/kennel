@@ -8,6 +8,8 @@
 //! copies too, so it counts as the turn's: the copies can't tell who wrote
 //! a file.
 
+use std::collections::HashSet;
+
 use super::restore::Pick;
 use super::walk::Files;
 use super::{Diff, Error, Options, Plan, Snapshot, Store, Why, diff};
@@ -23,6 +25,7 @@ pub struct TurnPlan {
 
 // Why a path the turn changed is left out of its undo.
 pub const CHANGED_SINCE: &str = "changed since the turn ended";
+pub const IN_THE_WAY: &str = "a file the turn never touched is in it or in its way now";
 
 // Why a turn has no receipt or undo.
 pub const START_GONE: &str = "the copy from when this turn began is gone";
@@ -94,7 +97,8 @@ impl Store {
     // What undoing the turn from copy `start` to copy `end` does: a plan
     // to restore from `start` the paths the turn changed that are still as
     // `end` has them, removing those it added. The others are in the
-    // plan's `blocked`, with CHANGED_SINCE.
+    // plan's `blocked`, with CHANGED_SINCE, and so is one whose restore
+    // would take a file the turn never touched, with IN_THE_WAY.
     pub fn turn_plan(&self, start: &str, end: &str, options: &Options) -> Result<TurnPlan, Error> {
         let _lock = self.lock()?;
         let end = self.get(end)?;
@@ -120,13 +124,48 @@ impl Store {
                 false => since.push(path.clone()),
             }
         }
-        let mut plan = self.plan_locked(start, &Pick::Paths(undo), true, options)?;
+        // A restore of a path also takes what is under it now, and clears a
+        // file in the way of a folder it needs. When the turn turned a file
+        // into a folder of the same name, or back, those can be files
+        // written since that the turn never touched, which the check above
+        // never sees: the turn's path that would take them is left alone.
+        let mut in_the_way = Vec::new();
+        let mut plan = loop {
+            let plan = self.plan_locked(start, &Pick::Paths(undo.clone()), true, options)?;
+            let ours: HashSet<&str> = undo.iter().map(String::as_str).collect();
+            let theirs: Vec<&str> = (plan.changes.iter())
+                .map(|c| c.path.as_str())
+                .filter(|p| !ours.contains(p))
+                .collect();
+            if theirs.is_empty() {
+                break plan;
+            }
+            let (out, keep): (Vec<String>, Vec<String>) = undo
+                .into_iter()
+                .partition(|p| theirs.iter().any(|q| inside(p, q) || inside(q, p)));
+            if out.is_empty() {
+                return Err(Error::Blocked(IN_THE_WAY.into()));
+            }
+            in_the_way.extend(out);
+            undo = keep;
+        };
         plan.blocked
             .extend(since.iter().map(|p| (p.clone(), CHANGED_SINCE.to_string())));
+        plan.blocked.extend(
+            in_the_way
+                .iter()
+                .map(|p| (p.clone(), IN_THE_WAY.to_string())),
+        );
         Ok(TurnPlan {
             plan,
             turn,
             changed_since: since,
         })
     }
+}
+
+// Is `path` inside the folder `folder`?
+fn inside(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.starts_with('/'))
 }

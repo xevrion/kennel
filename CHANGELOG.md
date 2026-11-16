@@ -236,7 +236,7 @@ The first release. Everything below is new.
   timeline say what it did: "3 added, 2 changed, 1,204 deleted · ran cargo test and 4 more ·
   14 min · you asked "clean up the tests"". "Undo this turn…" on that copy puts back only what
   the turn changed and is still as the turn left it, keeping what you or another agent changed
-  since, with a preview first and an Undo after. Asking you to approve a command is the middle
+  or wrote since, a file in a folder the turn made included, with a preview first and an Undo after. Asking you to approve a command is the middle
   of a turn, not its end, and a turn whose first copy was taken late, or read a file changed
   after it began, or whose last copy was taken after the agent went back to work, gets no
   receipt and says why instead of undoing part of it.

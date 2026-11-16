@@ -2490,6 +2490,77 @@ fn undo_this_turn_takes_back_only_the_turn_and_keeps_what_changed_since() {
     check_store(&store);
 }
 
+// A turn that turned the file `a` into a folder of that name: a file you
+// wrote in that folder since was never the turn's, so "Undo this turn"
+// leaves it, and `a` with it, and still takes back the turn's own `a/x`.
+#[test]
+fn undo_this_turn_keeps_a_file_you_wrote_in_a_folder_the_turn_made_of_a_file() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    write(f, "a", b"a file, before the turn");
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_file(f.join("a")).unwrap();
+    write(f, "a/x", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, "a/mine.txt", b"yours, after the turn");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert!(
+        planned
+            .plan
+            .blocked
+            .contains(&("a".to_string(), turns::IN_THE_WAY.to_string()))
+    );
+    assert!(planned.plan.changes.iter().all(|c| c.path == "a/x"));
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    let after = disk(f);
+    assert_eq!(after["a/mine.txt"], before["a/mine.txt"]);
+    assert!(!after.contains_key("a/x"));
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+    check_store(&store);
+}
+
+// The other way round: the turn deleted the folder `a`, and you then wrote
+// a file `a`. Putting back the turn's `a/x` would clear your file, so it is
+// left out.
+#[test]
+fn undo_this_turn_keeps_a_file_you_wrote_where_the_turn_deleted_a_folder() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    write(f, "a/x", b"in a folder, before the turn");
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_dir_all(f.join("a")).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, "a", b"yours, after the turn");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert!(
+        planned
+            .plan
+            .blocked
+            .contains(&("a/x".to_string(), turns::IN_THE_WAY.to_string()))
+    );
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    let after = disk(f);
+    assert_eq!(after["a"], before["a"]);
+    assert!(!after.contains_key("b.txt"));
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+    check_store(&store);
+}
+
 #[test]
 fn each_session_has_its_own_turn_copies_though_the_files_are_the_same() {
     let s = Setup::new();
