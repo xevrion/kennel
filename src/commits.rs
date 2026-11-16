@@ -1177,23 +1177,27 @@ fn message(index: &Index, who: Author, newest: Option<usize>) -> String {
     let asked = newest
         .and_then(|e| index.prompt(&index.edits()[e]))
         .unwrap_or(&session.title);
+    // The id comes from a file name or a transcript, like the prompt.
+    let id = text::visible(&session.id);
     let subject = subject(asked).unwrap_or_else(|| {
         format!(
             "Changes from {} session {}",
             session.provider.label(),
-            short(&session.id)
+            short(&id)
         )
     });
     format!(
-        "{subject}\n\nMade in {} session {}\n",
+        "{subject}\n\nMade in {} session {id}\n",
         session.provider.label(),
-        session.id
     )
 }
 
+// A prompt's control characters are shown, not kept, so the message can't
+// write the clipboard or retitle a terminal that shows it, here or in
+// `git log` (text::visible).
 pub(crate) fn subject(prompt: &str) -> Option<String> {
     let line = prompt.lines().map(str::trim).find(|l| !l.is_empty())?;
-    let line = text::mask_secrets(line);
+    let line = text::mask_secrets(&text::visible(line));
     let mut chars = line.chars();
     let first = chars.next()?.to_uppercase().collect::<String>();
     Some(text::fit(&(first + chars.as_str()), SUBJECT))

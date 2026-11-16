@@ -483,6 +483,14 @@ fn subjects_come_from_the_first_line_of_the_prompt() {
     assert_eq!(subject(&long).unwrap().chars().count(), SUBJECT);
 }
 
+#[test]
+fn a_subject_keeps_no_escape_sequence_from_the_prompt() {
+    let pasted = "\x1b]52;c;aGk=\x07 fix login \x1b]0;x\x07";
+    let line = subject(pasted).unwrap();
+    assert!(!line.chars().any(char::is_control), "{line:?}");
+    assert_eq!(line, "^[]52;c;aGk=^G fix login ^[]0;x^G");
+}
+
 // A Claude session whose shell command `command` changed `name` from `old`
 // to `new`, as Claude logs it beside the output, and the file left that way.
 fn shell(f: &mut Fixture, repo: &Path, id: &str, command: &str, name: &str, old: &str, new: &str) {

@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 use kennel::commits::{self, Made, Plan, Problem};
 use kennel::edits::{Cache, Progress};
-use kennel::{launch, paths, platform as core};
+use kennel::{launch, paths, platform as core, text};
 
 use crate::why;
 
@@ -173,7 +173,7 @@ pub(crate) fn author(commit: &commits::Commit, now: SystemTime) -> String {
         Some(by) => format!(
             "{} {}, {}",
             by.session.provider.label(),
-            by.session.id,
+            text::visible(&by.session.id),
             why::ago(by.at, now)
         ),
         None => "lines no session wrote".into(),
@@ -215,7 +215,9 @@ fn describe(plan: &Plan, home: &Path, now: SystemTime) -> String {
             out.push_str(&format!("   {path}\n"));
         }
     }
-    out
+    // File and branch names can hold control characters too, which must
+    // not reach the terminal as they are (text::visible).
+    text::visible(&out).into_owned()
 }
 
 fn confirmed(input: &mut impl BufRead) -> bool {
@@ -243,6 +245,29 @@ mod tests {
         assert!(ask("a b").is_err());
         assert!(ask("--force").is_err());
         assert!(ask("--help").unwrap().is_none());
+    }
+
+    #[test]
+    fn an_author_shows_no_escape_sequence_from_a_session_id() {
+        let session = kennel::sessions::Session {
+            provider: kennel::provider::Provider::Claude,
+            id: "aaaa\x1b]52;c;aGk=\x07".into(),
+            cwd: PathBuf::new(),
+            title: String::new(),
+            modified: SystemTime::UNIX_EPOCH,
+            config: PathBuf::new(),
+            path: PathBuf::new(),
+            headless: false,
+            version: None,
+        };
+        let commit = commits::Commit {
+            by: Some(commits::By { session, at: 0 }),
+            message: String::new(),
+            files: Vec::new(),
+        };
+        let shown = author(&commit, SystemTime::UNIX_EPOCH);
+        assert!(!shown.chars().any(char::is_control), "{shown:?}");
+        assert!(shown.contains("aaaa^[]52;c;aGk=^G"), "{shown}");
     }
 
     #[test]
