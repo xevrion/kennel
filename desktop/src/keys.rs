@@ -482,8 +482,8 @@ const LINUX: Table = &[
     ("copy", &["ctrl+shift+c"]),
     ("paste", &["ctrl+shift+v", "shift+insert"]),
     ("find", &["ctrl+shift+f"]),
-    // h for hints. claude and codex leave alt+h alone; zsh has run-help
-    // on it, which keys.json can give back.
+    // h for hints. zsh has run-help on it, which keys.json can give back;
+    // whether claude or codex use it is not checked yet (TODO.md).
     ("hints", &["alt+h"]),
     ("settings", &["ctrl+,"]),
     ("help", &["alt+/", "alt+shift+/", "alt+?"]),

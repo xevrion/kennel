@@ -642,7 +642,7 @@ impl TerminalView {
         // Before the grid paints its matches: output or a resize, maybe
         // while another tab showed, may have moved them.
         self.refresh_find(cx);
-        self.refresh_hints();
+        self.refresh_hints(cx);
         if let Some(cell) = self.screen.cursor() {
             self.ime_cell = cell;
         }

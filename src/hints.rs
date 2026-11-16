@@ -42,11 +42,14 @@ pub struct Target {
     pub written: String,
 }
 
-// A target in view and the cells it covers.
+// A target in view, the cells it covers, and the chars and marked links
+// drawn there, to tell when they change (still_shown).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub target: Target,
     pub spans: Spans,
+    pub text: Vec<char>,
+    pub links: Vec<Option<String>>,
 }
 
 // Every target in `lines`, each line's in order.
@@ -65,10 +68,34 @@ pub fn on_screen(lines: &[ShownLine]) -> Vec<Shown> {
     for (n, line) in lines.iter().enumerate() {
         for target in line_targets(n, &line.text, marked(&line.links)) {
             let spans = line.spans(target.start, target.end);
-            out.push(Shown { target, spans });
+            let text = line.text[target.start..target.end].to_vec();
+            let links = line.links[target.start..target.end].to_vec();
+            out.push(Shown {
+                target,
+                spans,
+                text,
+                links,
+            });
         }
     }
     out
+}
+
+// Whether every target is still drawn where it was found, as it was. New
+// output scrolls a live screen without scrolling it back, so the same cells
+// can come to hold another hash or path, which a label over them would
+// then misname.
+pub fn still_shown(shown: &[Shown], lines: &[ShownLine]) -> bool {
+    shown.iter().all(|s| {
+        let Target {
+            line, start, end, ..
+        } = s.target;
+        lines.get(line).is_some_and(|l| {
+            l.text.get(start..end) == Some(s.text.as_slice())
+                && l.links.get(start..end) == Some(s.links.as_slice())
+                && l.spans(start, end) == s.spans
+        })
+    })
 }
 
 // The targets on one line. Where two overlap, the one found first wins: a
@@ -100,8 +127,7 @@ fn line_targets(n: usize, text: &[char], marked: Vec<(usize, usize, Kind)>) -> V
         .map(|(start, end, kind)| {
             let written = match &kind {
                 Kind::Url(url) => url.clone(),
-                Kind::Hash(id) | Kind::Session(id) => id.clone(),
-                Kind::File { .. } => text[start..end].iter().collect(),
+                _ => text[start..end].iter().collect(),
             };
             Target {
                 line: n,
@@ -424,6 +450,48 @@ mod tests {
         let mut s = Screen::new(cols, rows);
         s.feed(bytes, &COLORS);
         on_screen(&s.shown_lines())
+    }
+
+    #[test]
+    fn new_output_that_scrolls_the_screen_moves_targets_out_from_under_their_labels() {
+        let mut s = Screen::new(30, 3);
+        s.feed(b"0d3ae27 one\r\n13c03c2 two\r\n41d76e5 three", &COLORS);
+        let shown = on_screen(&s.shown_lines());
+        assert!(still_shown(&shown, &s.shown_lines()));
+        // Drawing elsewhere on the screen leaves them where they are.
+        s.feed(b"\x1b[3;15Hspinner", &COLORS);
+        assert!(still_shown(&shown, &s.shown_lines()));
+        // Two more lines scroll the live screen, which is not scrolled back:
+        // 41d76e5 now sits where 0d3ae27 was labeled.
+        s.feed(b"\r\n0b6cbac four\r\n29aab80 five", &COLORS);
+        assert_eq!(s.scrolled(), 0);
+        let now = s.shown_lines();
+        assert_eq!(on_screen(&now)[0].spans, shown[0].spans);
+        assert!(!still_shown(&shown, &now));
+    }
+
+    #[test]
+    fn a_marked_link_whose_url_changes_under_the_same_words_is_not_still_shown() {
+        let mut s = Screen::new(30, 2);
+        s.feed(
+            b"\x1b]8;;https://kennel.dev/a\x1b\\docs\x1b]8;;\x1b\\",
+            &COLORS,
+        );
+        let shown = on_screen(&s.shown_lines());
+        s.feed(
+            b"\x1b[H\x1b]8;;https://kennel.dev/b\x1b\\docs\x1b]8;;\x1b\\",
+            &COLORS,
+        );
+        assert!(!still_shown(&shown, &s.shown_lines()));
+    }
+
+    #[test]
+    fn a_session_id_is_copied_as_written_and_looked_up_lowercase() {
+        let upper = ID.to_ascii_uppercase();
+        let chars: Vec<char> = format!("id {upper}").chars().collect();
+        let got = targets(std::slice::from_ref(&chars));
+        assert_eq!(got[0].kind, Kind::Session(ID.into()));
+        assert_eq!(got[0].written, upper);
     }
 
     #[test]

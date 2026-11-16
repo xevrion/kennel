@@ -493,6 +493,18 @@ impl Kennel {
         self.tab_following(session.provider, &session.id, &roots)
     }
 
+    // The same for a session id read off the screen (a keyboard hint),
+    // whose agent and account aren't known: a tab with the id, or a claude
+    // tab that went on from it in any account the picker lists. A codex id
+    // has no claude transcript, so it is only ever its own.
+    pub fn tab_for_id(&self, id: &str) -> Option<usize> {
+        self.with_session(id).or_else(|| {
+            self.accounts()
+                .iter()
+                .find_map(|roots| self.tab_following(Provider::Claude, id, roots))
+        })
+    }
+
     fn tab_following(&self, provider: Provider, id: &str, roots: &Roots) -> Option<usize> {
         self.with_session(id).or_else(|| {
             if provider != Provider::Claude {
@@ -2456,6 +2468,10 @@ mod tests {
         );
         asked.id = old.into();
         assert_eq!(k.tab_for(&asked), Some(1));
+        // An id picked from the screen, with no agent or account to it.
+        assert_eq!(k.tab_for_id(old), Some(1));
+        assert_eq!(k.tab_for_id(new), Some(1));
+        assert_eq!(k.tab_for_id("cccccccc-0000-4000-8000-000000000003"), None);
         // A codex id is only ever its own.
         asked.provider = Provider::Codex;
         assert_eq!(k.tab_for(&asked), None);

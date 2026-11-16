@@ -5,9 +5,11 @@
 // it is copied instead, and w before a label asks "Who wrote this?" about a
 // file. Until a pick or esc the keys are the labels', never the program's.
 //
-// The targets are found once, when the key is pressed, and the labels stay
-// put while the program draws: nothing is looked at again until the next
-// press. Scrolling or a resize moves the text, so either puts them away.
+// The targets are found once, when the key is pressed. While the labels are
+// up, each frame checks that the text under every one is still what was
+// found there: new output that scrolls the screen, scrolling back or a
+// resize moves the text, and a label left over other text would open or
+// copy the wrong thing, so any of those puts them away.
 
 use std::cell::Cell;
 use std::time::Instant;
@@ -15,6 +17,7 @@ use std::time::Instant;
 use gpui_kit::*;
 use kennel::file_links::Spot;
 use kennel::hints::{self, Kind, Shown, Typed};
+use kennel::term::Screen;
 
 use super::find::Hit;
 use super::spots::{self, Target};
@@ -54,6 +57,27 @@ pub(super) struct Hints {
     fade: Cell<Fade>,
 }
 
+impl Hints {
+    // Labels laid out on `screen` as it is now.
+    fn new(shown: Vec<Shown>, labels: Vec<String>, screen: &Screen, fade: Fade) -> Hints {
+        Hints {
+            shown,
+            labels,
+            keys: Keys::default(),
+            scrolled: screen.scrolled(),
+            size: screen.size(),
+            fade: Cell::new(fade),
+        }
+    }
+
+    // Whether the text the labels name has moved from under them.
+    fn moved(&self, screen: &Screen) -> bool {
+        self.scrolled != screen.scrolled()
+            || self.size != screen.size()
+            || !hints::still_shown(&self.shown, &screen.shown_lines())
+    }
+}
+
 // The keys typed so far.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Keys {
@@ -75,6 +99,12 @@ enum Step {
 
 // `files[i]`: whether label i is a file, the only kind w can ask about.
 fn step(keys: &mut Keys, labels: &[String], files: &[bool], key: &str, mods: Modifiers) -> Step {
+    // ctrl+c and ctrl+d are what people press to get out of something; sent
+    // on, they would interrupt the agent's turn or end the shell.
+    let only_ctrl = mods.control && !(mods.alt || mods.platform || mods.function);
+    if only_ctrl && matches!(key, "c" | "d") {
+        return Step::Close;
+    }
     if mods.control || mods.alt || mods.platform || mods.function {
         return Step::PassOn;
     }
@@ -139,7 +169,7 @@ impl TerminalView {
             cx.emit(TerminalEvent::Picked(Picked::Nothing));
             return;
         }
-        let (cols, rows) = self.screen.size();
+        let (_, rows) = self.screen.size();
         // Claude hides the cursor and draws its own prompt near the bottom.
         let prompt = self
             .screen
@@ -157,14 +187,7 @@ impl TerminalView {
         let mut fade = Fade::quick();
         fade.turn(true, motion::calm(window, cx));
         self.card = None;
-        self.hints = Some(Hints {
-            shown,
-            labels,
-            keys: Keys::default(),
-            scrolled: self.screen.scrolled(),
-            size: (cols, rows),
-            fade: Cell::new(fade),
-        });
+        self.hints = Some(Hints::new(shown, labels, &self.screen, fade));
         cx.notify();
     }
 
@@ -270,15 +293,14 @@ impl TerminalView {
         }));
     }
 
-    // Before the grid paints: text that scrolled or reflowed is no longer
-    // where the labels are.
-    pub(super) fn refresh_hints(&mut self) {
-        let moved = self
-            .hints
-            .as_ref()
-            .is_some_and(|h| h.scrolled != self.screen.scrolled() || h.size != self.screen.size());
-        if moved {
+    // Before the grid paints: text that scrolled, reflowed or was drawn over
+    // is no longer what the labels name. This frame's labels were already
+    // laid out in render, so another frame is asked for without them, or
+    // an idle tab would go on showing labels that no longer take keys.
+    pub(super) fn refresh_hints(&mut self, cx: &mut Context<Self>) {
+        if self.hints.as_ref().is_some_and(|h| h.moved(&self.screen)) {
             self.hints = None;
+            cx.notify();
         }
     }
 
@@ -286,7 +308,7 @@ impl TerminalView {
         self.hints.is_some()
     }
 
-    // The labelled targets' cells, tinted under the text like find's
+    // The labeled targets' cells, tinted under the text like find's
     // matches. Those a typed key or w has ruled out go.
     pub(super) fn hint_hits(&self) -> Vec<Hit> {
         let Some(hints) = &self.hints else {
@@ -386,7 +408,8 @@ fn live(keys: &Keys, shown: &Shown, label: &str) -> bool {
 mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
-    use super::{Keys, Modifiers, Step, hints, step};
+    use super::{Fade, Hints, Keys, Modifiers, Screen, Step, hints, step};
+    use kennel::term::{Colors, Rgb};
 
     fn labels() -> Vec<String> {
         hints::labels(10)
@@ -500,11 +523,83 @@ mod tests {
                 ..Modifiers::default()
             },
         ] {
-            assert_eq!(press(&mut keys, &FILES, "c", mods), Step::PassOn);
+            assert_eq!(press(&mut keys, &FILES, "x", mods), Step::PassOn);
         }
         // Other keys are swallowed, never typed into the program.
         for key in ["x", "enter", "1", "space", "ad"] {
             assert_eq!(press(&mut keys, &FILES, key, plain), Step::Wait, "{key}");
         }
+    }
+
+    #[test]
+    fn ctrl_c_and_ctrl_d_close_the_labels_without_reaching_the_agent() {
+        let ctrl = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        let ctrl_shift = Modifiers {
+            shift: true,
+            ..ctrl
+        };
+        for mods in [ctrl, ctrl_shift] {
+            for key in ["c", "d"] {
+                let mut keys = Keys::default();
+                assert_eq!(press(&mut keys, &FILES, key, mods), Step::Close, "{key}");
+            }
+        }
+        // With alt or cmd too it is some other key's, and goes on.
+        let ctrl_alt = Modifiers { alt: true, ..ctrl };
+        assert_eq!(
+            press(&mut Keys::default(), &FILES, "c", ctrl_alt),
+            Step::PassOn
+        );
+    }
+
+    const COLORS: Colors = Colors {
+        fg: Rgb {
+            r: 0xcd,
+            g: 0xd6,
+            b: 0xf4,
+        },
+        bg: Rgb {
+            r: 0x1e,
+            g: 0x1e,
+            b: 0x2e,
+        },
+    };
+
+    fn labeled(screen: &Screen) -> Hints {
+        let shown = hints::on_screen(&screen.shown_lines());
+        let labels = hints::labels(shown.len());
+        Hints::new(shown, labels, screen, Fade::quick())
+    }
+
+    #[test]
+    fn labels_close_once_output_moves_the_text_under_them() {
+        let mut screen = Screen::new(30, 3);
+        screen.feed(b"0d3ae27 one\r\n13c03c2 two\r\n41d76e5", &COLORS);
+        let up = labeled(&screen);
+        assert_eq!(up.shown.len(), 3);
+        assert!(!up.moved(&screen));
+        // A spinner drawn beside them leaves them be.
+        screen.feed(b"\x1b[3;12H|", &COLORS);
+        assert!(!up.moved(&screen));
+        // Two lines more scroll the screen: the first label's cells now hold
+        // 41d76e5, and picking it would copy 0d3ae27.
+        screen.feed(b"\r\nnext\r\nlast", &COLORS);
+        assert!(up.moved(&screen));
+    }
+
+    #[test]
+    fn labels_close_when_the_screen_is_scrolled_back_or_resized() {
+        let mut screen = Screen::new(30, 3);
+        screen.feed(b"a\r\nb\r\nc\r\nd\r\n0d3ae27", &COLORS);
+        let up = labeled(&screen);
+        screen.scroll(1);
+        assert!(up.moved(&screen));
+        screen.scroll_to_bottom();
+        assert!(!up.moved(&screen));
+        screen.resize(40, 3);
+        assert!(up.moved(&screen));
     }
 }

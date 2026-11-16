@@ -688,17 +688,21 @@ impl Workspace {
     }
 
     // What a keyboard hint picked (terminal/hints.rs). A session id opens
-    // the tab that runs it; one no tab has is copied, since finding its
+    // the tab that runs it, or the claude tab that went on from it after
+    // /clear; one kennel finds no tab for is copied, since finding its
     // transcript would mean reading every session on disk.
     fn hint_picked(&mut self, picked: Picked, window: &mut Window, cx: &mut Context<Workspace>) {
         match picked {
             Picked::Copied(text) => self.done(format!("Copied {}", fit(&text, 48)), cx),
-            Picked::Session(id) => match self.kennel.with_session(&id) {
+            Picked::Session(id) => match self.kennel.tab_for_id(&id) {
                 Some(index) => self.show(index, window, cx),
                 None => {
                     cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
                     let short = fit(&id, 13);
-                    self.done(format!("No tab has session {short}. Copied its id"), cx);
+                    self.done(
+                        format!("Copied session id {short}. Found no tab for it"),
+                        cx,
+                    );
                 }
             },
             Picked::Who(place) => {
