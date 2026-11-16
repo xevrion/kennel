@@ -639,6 +639,9 @@ The first release. Everything below is new.
   (`.rpm`), and a one-line install: `curl -fsSL https://getkennel.dev/install.sh | sh`.
   When there is no release to download yet, it says "no kennel release is published yet",
   not that it couldn't reach GitHub, which it says only when the network is the problem.
+- On Windows, installing again over an old kennel moves the old copy aside first and deletes it
+  only once the new one is in place, so a file in use or a move that fails leaves your old
+  kennel as it was instead of none at all.
 - On Windows, tabs run on kennel's own copy of ConPTY, beside the app, instead of
   the older one Windows ships.
 - On Windows a terminal tab copies and pastes as the system's own terminals do: with text

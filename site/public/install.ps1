@@ -40,6 +40,21 @@ if (-not [Environment]::Is64BitOperatingSystem) { Fail "kennel needs 64-bit Wind
 if (Get-Process -Name "kennel-desktop" -ErrorAction SilentlyContinue) {
     Fail "kennel is running. Quit it first (the tray icon's menu, Quit kennel), then run this again."
 }
+# A tab's console host can outlive kennel for a moment, and it runs from
+# kennel's folder, so the old copy couldn't be moved while it does.
+$console = Get-Process -Name "OpenConsole" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) }
+if ($console) { Fail "a tab of kennel's is still closing (OpenConsole.exe). Wait a moment, then run this again." }
+
+# A run that stopped halfway can leave the old copy aside as kennel.old-*.
+# If it never came back, it goes back now; any other one is spare.
+$programs = Split-Path $dir
+$aside = @(Get-ChildItem -Directory -Path $programs -Filter "kennel.old-*" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+if ($aside.Count -gt 0 -and -not (Test-Path $dir)) {
+    Rename-Item -Path $aside[0].FullName -NewName (Split-Path $dir -Leaf)
+    $aside = @($aside | Select-Object -Skip 1)
+}
+$aside | ForEach-Object { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("kennel-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -66,10 +81,28 @@ try {
 
     Expand-Archive -Path "$tmp\$name" -DestinationPath "$tmp\app"
     if (-not (Test-Path "$tmp\app\kennel-desktop.exe")) { Fail "the download has no kennel-desktop.exe in it" }
-    # The old copy goes only once the new one is unpacked and whole.
-    if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-    New-Item -ItemType Directory -Force -Path (Split-Path $dir) | Out-Null
-    Move-Item "$tmp\app" $dir
+    # The old copy is renamed aside, not deleted, so a file in use there
+    # stops the install before anything is lost, and a move that fails puts
+    # it back. It is deleted only once the new copy is in its place.
+    $old = Join-Path $programs ("kennel.old-" + [Guid]::NewGuid())
+    if (Test-Path $dir) {
+        try {
+            Rename-Item -Path $dir -NewName (Split-Path $old -Leaf)
+        } catch {
+            Fail "couldn't move the old kennel aside, a file in $dir is in use: $_. Nothing was changed."
+        }
+    }
+    New-Item -ItemType Directory -Force -Path $programs | Out-Null
+    try {
+        Move-Item "$tmp\app" $dir
+    } catch {
+        $why = $_
+        # A move between drives copies, and can stop partway.
+        if (Test-Path $dir) { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
+        if (Test-Path $old) { Rename-Item -Path $old -NewName (Split-Path $dir -Leaf) }
+        Fail "couldn't put the new kennel in place: $why. Your old one is untouched."
+    }
+    if (Test-Path $old) { Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue }
     # Files from the internet carry a mark that makes Windows ask before
     # running them; this copy was checked against its SHA-256 above.
     Get-ChildItem -Recurse -File $dir | Unblock-File
