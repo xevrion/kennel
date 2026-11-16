@@ -75,7 +75,8 @@ impl Tokens {
 // What a call weighs: its tokens at list price ratios, input at 1. Claude
 // writes cache at 1.25 and reads it at 0.1, output at 5, and its models cost
 // about haiku 1 : sonnet 3 : opus 5. Codex reads cache at 0.1 and writes
-// output at 8; its cache writes cost nothing extra.
+// output at 8; its cache writes cost nothing extra, and its mini models cost
+// a fifth of the full ones.
 pub fn weight(provider: Provider, model: &str, tokens: Tokens) -> f64 {
     let t = tokens;
     match provider {
@@ -94,8 +95,13 @@ pub fn weight(provider: Provider, model: &str, tokens: Tokens) -> f64 {
                 + 5. * t.output as f64)
         }
         Provider::Codex => {
+            let size = if model.to_ascii_lowercase().contains("mini") {
+                1. / 5.
+            } else {
+                1.
+            };
             let fresh = t.input.saturating_sub(t.cache_read);
-            fresh as f64 + 0.1 * t.cache_read as f64 + 8. * t.output as f64
+            size * (fresh as f64 + 0.1 * t.cache_read as f64 + 8. * t.output as f64)
         }
         Provider::Shell => 0.,
     }
@@ -139,6 +145,9 @@ struct Ledger {
     last_total: Option<u64>,
     // Codex: the newest rate limits it carried, with their time.
     rate_limits: Option<(i64, Value)>,
+    // Codex: the model the session's latest turn named, which its calls
+    // after that are weighed by.
+    model: Option<String>,
     // The CLI version its records name, the latest read, and how many of
     // its token counts were in a shape kennel knows (formats.rs).
     version: Option<String>,
@@ -461,6 +470,19 @@ struct CodexPayload {
     rate_limits: Option<Value>,
 }
 
+// A turn_context or session_meta record, for the model it names.
+#[derive(Deserialize)]
+struct CodexContext {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    payload: Option<CodexModel>,
+}
+
+#[derive(Deserialize)]
+struct CodexModel {
+    model: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct CodexInfo {
     total_token_usage: Option<CodexUsage>,
@@ -495,6 +517,19 @@ fn codex_line(line: &[u8], keep_from: i64, ledger: &mut Ledger) {
         && let Some(version) = formats::version_in(line, formats::CODEX_KEY)
     {
         ledger.version = Some(version);
+    }
+    let context = memmem::find(line, b"\"turn_context\"").is_some()
+        || memmem::find(line, b"\"session_meta\"").is_some();
+    if context
+        && let Ok(record) = serde_json::from_slice::<CodexContext>(line)
+        && matches!(
+            record.kind.as_deref(),
+            Some("turn_context" | "session_meta")
+        )
+        && let Some(model) = record.payload.and_then(|p| p.model)
+    {
+        ledger.model = Some(model);
+        return;
     }
     if memmem::find(line, b"\"token_count\"").is_none() {
         return;
@@ -564,7 +599,11 @@ fn codex_line(line: &[u8], keep_from: i64, ledger: &mut Ledger) {
     }
     ledger.spends.push(Spend {
         at,
-        weight: weight(Provider::Codex, "", tokens),
+        weight: weight(
+            Provider::Codex,
+            ledger.model.as_deref().unwrap_or(""),
+            tokens,
+        ),
     });
 }
 
@@ -1218,6 +1257,49 @@ mod tests {
             .pointer("/primary/used_percent")
             .and_then(Value::as_f64);
         assert_eq!(used, Some(3.));
+    }
+
+    #[test]
+    fn a_codex_mini_model_weighs_less_than_a_full_one() {
+        let tokens = Tokens {
+            input: 1000,
+            cache_read: 500,
+            output: 100,
+            ..Tokens::default()
+        };
+        let full = weight(Provider::Codex, "gpt-5-codex", tokens);
+        let mini = weight(Provider::Codex, "gpt-5-codex-mini", tokens);
+        assert_eq!(full, 500. + 50. + 800.);
+        assert!((mini - full / 5.).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_codex_session_that_changes_model_weighs_each_call_by_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("sessions/2026/10/20/rollout-x.jsonl");
+        let context = |at, model: &str| {
+            format!(
+                r#"{{"timestamp":"{}","type":"turn_context","payload":{{"cwd":"/p","model":"{model}"}}}}"#,
+                iso(at)
+            )
+        };
+        append(
+            &file,
+            &[
+                format!(
+                    r#"{{"timestamp":"{}","type":"session_meta","payload":{{"id":"x","cwd":"/p","cli_version":"0.50.0"}}}}"#,
+                    iso(NOON)
+                ),
+                context(NOON, "gpt-5-codex-mini"),
+                codex(NOON + 1, 1000, 1000, 1.),
+                context(NOON + 2, "gpt-5-codex"),
+                codex(NOON + 3, 2000, 1000, 2.),
+            ],
+        );
+        let mut book = Book::new(Provider::Codex);
+        book.refresh(tmp.path(), 0, NOON);
+        assert!((book.spent_by(&file, NOON) - (200. + 1000.)).abs() < 1e-9);
+        assert!((book.spent_by(&file, NOON + 2) - 1000.).abs() < 1e-9);
     }
 
     #[test]

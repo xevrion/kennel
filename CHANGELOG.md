@@ -264,7 +264,8 @@ The first release. Everything below is new.
 - Each tab's share of your 5-hour and weekly windows, worked out from the token counts in its
   own session file and laid over the percentage the account reports: on the tab's row once
   it is 5% or more (`~12%`), and for every tab in the usage popover. They are estimates; the
-  plans don't publish how they count.
+  plans don't publish how they count. Each call is weighed by the model it ran on, so a codex
+  tab on a mini model counts a fifth of one on the full model for the same tokens.
 - A brake on any claude or codex tab, from its menu: "Stop at 20% of my 5-hour window", and
   one in Settings › Background for while you're away ("While you're away, stop any tab past
   25%", away after 15 minutes to 2 hours without a key or click, or a locked screen on

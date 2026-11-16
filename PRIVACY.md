@@ -230,8 +230,9 @@ belong to Claude and Codex.
   kept in memory only, until the tab stops waiting or works again.
 - **The token counts in your transcripts**, for each tab's share of your plan's 5-hour and
   weekly windows and for the brakes: the usage numbers on every Claude assistant message and
-  every Codex token count (with the rate limit percentages Codex writes next to them), from
-  the transcripts written in those windows. Only the counts and their times are kept, in
+  every Codex token count (with the rate limit percentages Codex writes next to them), and
+  the model each message or Codex turn names, from the transcripts written in those windows.
+  Only the counts, their times and those models are kept, in
   memory, until kennel quits. For the forecast, kennel keeps the 5-hour percentages the
   account reported in the last 15 minutes, with their times, in memory.
   The library's usage view and `kennel-desktop usage` read the same counts from the
