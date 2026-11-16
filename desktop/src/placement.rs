@@ -1,7 +1,8 @@
 //! Where the window opens: where it was when kennel last saved it, on the
 //! display it was on, when that display is still connected and the window's
-//! header would still be on it; else in the middle of the main display. The
-//! same rules on every system. Each one's `window_options`
+//! header would still be on it; else in the middle of the main display, or
+//! at its top left on X11, whose one display spans every monitor. The same
+//! rules on every system. Each one's `window_options`
 //! (platform/*/window.rs) opens the window where this says; a Wayland
 //! compositor places windows itself and leaves out the place.
 //!
@@ -94,6 +95,17 @@ pub struct Screen<Id> {
     pub visible: Bounds<Pixels>,
 }
 
+// GPUI gives X11's one screen, which spans every monitor, this id.
+const SPANS_MONITORS: &str = "00000000-0000-0000-0000-000000000000";
+
+impl<Id> Screen<Id> {
+    // Whether this "display" may be several monitors side by side, so its
+    // middle can fall in the gap between two of them.
+    fn spans_monitors(&self) -> bool {
+        self.uuid.as_deref() == Some(SPANS_MONITORS)
+    }
+}
+
 // Where to open the window, for `window_options`.
 pub struct Place {
     pub display: Option<DisplayId>,
@@ -121,7 +133,9 @@ pub fn place(saved: &Saved, cx: &App) -> Place {
 
 // The display and bounds to open on: the saved place on the saved display
 // when it is connected and enough of the header lands on it, else the
-// middle of the main display. With no display known, the top left.
+// middle of the main display. With no display known, the top left, and on
+// one that spans every monitor (X11), the top left of what's visible, which
+// is on one monitor.
 fn pick<Id: Copy>(
     saved: &Saved,
     screens: &[Screen<Id>],
@@ -139,6 +153,13 @@ fn pick<Id: Copy>(
         }
     }
     match main {
+        Some(main) if main.spans_monitors() => (
+            Some(main.id),
+            Bounds {
+                origin: main.visible.origin,
+                size,
+            },
+        ),
         Some(main) => (Some(main.id), centered(size, main.visible)),
         None => (
             None,
@@ -257,6 +278,23 @@ mod tests {
         let mut tiny = saved(10., 10., "small");
         tiny.size = size(px(100.), px(50.));
         assert_eq!(pick(&tiny, &screens, None).1.size, min_size());
+    }
+
+    #[test]
+    fn on_x11_with_several_monitors_the_window_opens_at_the_top_left() {
+        let desktop = screen(0, SPANS_MONITORS, rect(0., 0., 3840., 1080.));
+        let screens = [desktop];
+        let main = Some(&screens[0]);
+        let old = Saved::from_prefs(&Prefs::default());
+        let (display, bounds) = pick(&old, &screens, main);
+        assert_eq!(display, Some(0));
+        assert_eq!(bounds, rect(0., 0., 1280., 800.));
+        // A saved place that's off the screen goes back there too.
+        let (_, bounds) = pick(&saved(5000., 100., SPANS_MONITORS), &screens, main);
+        assert_eq!(bounds.origin, point(px(0.), px(0.)));
+        // And one that's on it is kept.
+        let (_, bounds) = pick(&saved(2200., 90., SPANS_MONITORS), &screens, main);
+        assert_eq!(bounds.origin, point(px(2200.), px(90.)));
     }
 
     #[test]

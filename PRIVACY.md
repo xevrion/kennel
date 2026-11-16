@@ -48,8 +48,9 @@ users already. In it:
   keeps the task you typed for it there too, so reopening it starts it with that task.
 - `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
   the window's size and place, the id your system gives the display it was on, and whether
-  it was maximized or full screen, when kennel last ran, the day it last offered to pick up your sessions, the name of the
-  agent you last opened a tab with (for the new tab dialog's row), the brake for while
+  it was maximized or full screen, when kennel last ran, the day it last offered to pick up
+  your sessions, the name of the agent you last opened a tab with (for the new tab dialog's
+  row), the brake for while
   you're away, the share of the 5-hour window you keep for yourself, whether the loop
   stop is on, after how many minutes a waiting tab reminds you (`remind_after_min`), and
   how far you got in getting started and which tips you've seen, and the terminal's font
