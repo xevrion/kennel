@@ -766,11 +766,15 @@ impl Workspace {
             .pr(px(S6))
             .border_b_1()
             .border_color(if scrolled { t.divider } else { t.bg_chrome })
+            // The lights end 66 px in; the rest of their 80 is clear space,
+            // which gives way when the sidebar at its narrowest has a
+            // two-digit count, so the buttons stay inside the header.
             .when(lights, |el| {
                 el.child(
                     drag_area("sidebar-lights")
-                        .flex_none()
+                        .flex_shrink(1.)
                         .w(self.title_inset)
+                        .min_w(self.title_inset * 0.85)
                         .h_full(),
                 )
             })
@@ -799,6 +803,7 @@ impl Workspace {
                 el.child(
                     ringed(div().id("awake-count"), Role::Button, words.clone(), t)
                         .flex()
+                        .flex_none()
                         .items_center()
                         .gap(px(S4))
                         .h(px(24.))

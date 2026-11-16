@@ -567,9 +567,12 @@ checked 2026-10-20)
 - [ ] Check the Mac's title bar on a real Mac (not seen yet): the traffic
       lights sit in the sidebar's header, centered in its 40 px at
       interface size 1.0 (they are placed at 14, 13; try 14 if they sit
-      high), with no AppKit strip above it in any theme. The 80 px they
-      take leaves the awake count and the four buttons room at the
-      sidebar's 200 px minimum. With the sidebar hidden (`alt+s`) or
+      high), with no AppKit strip above it in any theme. At the sidebar's
+      200 px minimum the 80 px they take, the awake count and the four
+      buttons add up to about 210 px with a two-digit count, so the clear
+      space after the third light gives up to 12 px: check that the
+      buttons stay inside the header with 10 or more awake (and 10 or more
+      selected) and that the count doesn't crowd the lights. With the sidebar hidden (`alt+s`) or
       floating over a narrow window, the pane header's name or "show
       sidebar" button starts after them instead. Dragging either header's
       empty part moves the window, a double click does what System

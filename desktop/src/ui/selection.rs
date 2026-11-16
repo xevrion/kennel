@@ -179,6 +179,7 @@ impl Workspace {
         let label = format!("{count} selected, clear the selection");
         ringed(div().id("selected-count"), Role::Button, label, t)
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(S4))
             .h(px(24.))
