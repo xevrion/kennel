@@ -39,10 +39,16 @@ Darwin)
 *) die "this installer is for Linux and macOS. On Windows, in PowerShell: irm https://getkennel.dev/install.ps1 | iex" ;;
 esac
 
+# fetch URL FILE sets $code to the HTTP status the server last answered
+# with, or 000 when none answered (no network, a name that doesn't resolve),
+# so a release that isn't there is told apart from a network that isn't.
 if command -v curl >/dev/null 2>&1; then
-    fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
+    fetch() { code=$(curl -sSL --retry 3 -w '%{http_code}' -o "$2" "$1") || code=000; }
 elif command -v wget >/dev/null 2>&1; then
-    fetch() { wget -q -O "$2" "$1"; }
+    fetch() {
+        code=$(wget -q -S -O "$2" "$1" 2>&1 | sed -n 's/^ *HTTP\/[0-9.]* \([0-9][0-9]*\).*/\1/p' | tail -n 1)
+        [ -n "$code" ] || code=000
+    }
 else
     die "needs curl or wget"
 fi
@@ -57,12 +63,24 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" || die "couldn't reach $base"
+fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS"
+case $code in
+2??) ;;
+404) die "no kennel release is published yet, so there is nothing to install ($base/SHA256SUMS isn't there). Watch $repo/releases for the first one, or build from source: $repo#run-locally" ;;
+000) die "couldn't reach $base. Check your internet connection and run this again" ;;
+*) die "$base answered HTTP $code for SHA256SUMS. Run this again in a few minutes" ;;
+esac
 name=$(grep -o "$pattern" "$tmp/SHA256SUMS" | head -n 1)
 [ -n "$name" ] || die "the newest release has no build for $os ($arch)"
 want=$(grep "  $name\$" "$tmp/SHA256SUMS" | cut -d' ' -f1)
 say "downloading $name"
-fetch "$base/$name" "$tmp/$name" || die "the download failed"
+fetch "$base/$name" "$tmp/$name"
+case $code in
+2??) ;;
+404) die "the release lists $name but the file isn't published yet. Run this again in a few minutes" ;;
+000) die "the download of $name was cut off. Check your internet connection and run this again" ;;
+*) die "the download of $name failed: HTTP $code. Run this again in a few minutes" ;;
+esac
 [ "$(sha "$tmp/$name")" = "$want" ] ||
     die "the download doesn't match its SHA-256 in SHA256SUMS, so nothing was installed"
 say "checksum ok"

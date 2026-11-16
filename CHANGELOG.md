@@ -456,6 +456,8 @@ The first release. Everything below is new.
   the older one Windows ships.
 - kennel never saves over a file of yours it couldn't read. A `tabs.json`, `closed.json`,
   `agents.json` or `desktop.json` that is broken is moved aside to `.bad` and kennel says so.
+  When there is no release to download yet, it says "no kennel release is published yet",
+  not that it couldn't reach GitHub, which it says only when the network is the problem.
   One it can't read for a moment (a failing disk, or another program holding it) stays where
   it is, untouched until kennel starts again, and kennel says so; for `desktop.json` that
   means every setting is at its default until then, undo and the brake for while you're away

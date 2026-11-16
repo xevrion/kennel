@@ -22,6 +22,19 @@ $appId = "io.github.xevrion.kennel"
 
 function Say($text) { Write-Host "kennel: $text" }
 function Fail($text) { Write-Host "kennel: $text" -ForegroundColor Red; exit 1 }
+# Downloads $uri to $out and gives back the HTTP status the server answered
+# with, or 0 when none answered (no network, a name that doesn't resolve), so
+# a release that isn't there is told apart from a network that isn't.
+function Get-Status($uri, $out) {
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $out
+        return 200
+    } catch {
+        $response = $_.Exception.Response
+        if ($response) { return [int]$response.StatusCode }
+        return 0
+    }
+}
 
 if (-not [Environment]::Is64BitOperatingSystem) { Fail "kennel needs 64-bit Windows." }
 if (Get-Process -Name "kennel-desktop" -ErrorAction SilentlyContinue) {
@@ -31,18 +44,22 @@ if (Get-Process -Name "kennel-desktop" -ErrorAction SilentlyContinue) {
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("kennel-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
-    try {
-        Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile "$tmp\SHA256SUMS"
-    } catch {
-        Fail "couldn't reach $base"
+    $status = Get-Status "$base/SHA256SUMS" "$tmp\SHA256SUMS"
+    if ($status -eq 404) {
+        Fail "no kennel release is published yet, so there is nothing to install ($base/SHA256SUMS isn't there). Watch $repo/releases for the first one."
     }
+    if ($status -eq 0) { Fail "couldn't reach $base. Check your internet connection and run this again." }
+    if ($status -ne 200) { Fail "$base answered HTTP $status for SHA256SUMS. Run this again in a few minutes." }
     $line = Get-Content "$tmp\SHA256SUMS" | Where-Object { $_ -match '^([0-9a-f]{64})  (kennel-[0-9.]+-windows-x86_64\.zip)$' } | Select-Object -First 1
     if (-not $line) { Fail "the newest release has no Windows build" }
     $null = $line -match '^([0-9a-f]{64})  (.+)$'
     $want = $Matches[1]
     $name = $Matches[2]
     Say "downloading $name"
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/$name" -OutFile "$tmp\$name"
+    $status = Get-Status "$base/$name" "$tmp\$name"
+    if ($status -eq 404) { Fail "the release lists $name but the file isn't published yet. Run this again in a few minutes." }
+    if ($status -eq 0) { Fail "the download of $name was cut off. Check your internet connection and run this again." }
+    if ($status -ne 200) { Fail "the download of $name failed: HTTP $status. Run this again in a few minutes." }
     $got = (Get-FileHash "$tmp\$name" -Algorithm SHA256).Hash.ToLower()
     if ($got -ne $want) { Fail "the download doesn't match its SHA-256 in SHA256SUMS, so nothing was installed" }
     Say "checksum ok"
