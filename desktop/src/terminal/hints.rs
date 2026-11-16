@@ -114,6 +114,10 @@ fn step(keys: &mut Keys, labels: &[String], files: &[bool], key: &str, mods: Mod
             if keys.typed.pop().is_none() {
                 keys.who = false;
             }
+            // Nothing typed is left to have held shift.
+            if keys.typed.is_empty() {
+                keys.copy = false;
+            }
             return Step::Wait;
         }
         _ => {}
@@ -473,6 +477,23 @@ mod tests {
             Step::Pick {
                 index: 0,
                 copy: true,
+                who: false
+            }
+        );
+    }
+
+    #[test]
+    fn backspace_takes_back_the_shift_of_the_key_it_takes_back() {
+        let mut keys = Keys::default();
+        let plain = Modifiers::default();
+        assert_eq!(press(&mut keys, &FILES, "A", shift()), Step::Wait);
+        assert_eq!(press(&mut keys, &FILES, "backspace", plain), Step::Wait);
+        assert_eq!(keys, Keys::default());
+        assert_eq!(
+            press(&mut keys, &FILES, "s", plain),
+            Step::Pick {
+                index: 0,
+                copy: false,
                 who: false
             }
         );
