@@ -23,6 +23,7 @@ use crate::attention::What;
 use crate::doorbell::Open;
 use crate::keys;
 use crate::notify::{self, Heard, News};
+use crate::queue::Queue;
 use crate::terminal::{Picked, TerminalEvent, TerminalView};
 use crate::undo;
 
@@ -505,7 +506,7 @@ impl Workspace {
         self.keep_screen(id, cx);
         self.drop_held_screen(id, cx);
         if let Some(tab) = self.kennel.by_id_mut(id)
-            && tab.put_to_sleep()
+            && put_to_sleep(tab, &mut self.prompts.queue)
         {
             self.prompts_stopped(id, false, cx);
             self.resume_stopped(id, cx);
@@ -863,6 +864,23 @@ pub(super) fn folder_for_tab(
     asked.or(active)
 }
 
+// Puts `tab` to sleep (sleep above). False when it slept already. One
+// still waiting for undo's copy never ran its agent: a task held back from
+// its command line (Queue::set_starting) goes from the queue, since the tab
+// keeps it in tabs.json (TabSpec::not_run) and places it again when it
+// starts new. Left queued, it would go into whatever session woke there
+// next, a new one asked for without it or one resumed.
+pub(super) fn put_to_sleep(tab: &mut Tab, queue: &mut Queue) -> bool {
+    let never_ran = tab.holding();
+    if !tab.put_to_sleep() {
+        return false;
+    }
+    if never_ran {
+        queue.drop_starting(tab.id);
+    }
+    true
+}
+
 // Whether a tab waiting for its copy offers "Start now" yet: only after it
 // has waited HOLD_SAYS (render_holding in pane.rs, and start_now).
 pub(super) fn offers_start_now(status: &Status, now: Instant) -> bool {
@@ -935,7 +953,54 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
-    use super::{HOLD_SAYS, HeldKey, Status, WakeKey, held_key, offers_start_now};
+    use super::{HOLD_SAYS, HeldKey, Status, WakeKey, held_key, offers_start_now, put_to_sleep};
+    use crate::app::Tab;
+    use crate::queue::Queue;
+    use kennel::state::{NotRun, TabSpec};
+    use kennel::term::Activity;
+
+    // A new session waiting for its copy, whose task Windows' cmd would
+    // have changed, so it is held in the queue (ui/task.rs) as well as kept
+    // in tabs.json. Put to sleep, the queue lets go of it as the tab keeps
+    // it: it comes back, placed again, only with the new session that wakes
+    // in its place, and never goes into another session.
+    #[test]
+    fn a_task_held_for_a_new_session_waiting_for_its_copy_goes_with_its_sleep() {
+        const BRIEF: &str = "fix \"login\" & signup";
+        let mut tab = Tab::new(
+            7,
+            TabSpec {
+                name: None,
+                cwd: PathBuf::from("/p"),
+                provider: kennel::provider::Provider::Claude,
+                session: None,
+                folder: None,
+                above: None,
+                agent: None,
+                note: None,
+                pinned: false,
+                screen: None,
+                brake: None,
+                forked_from: None,
+                not_run: Some(NotRun {
+                    task: Some(BRIEF.into()),
+                }),
+            },
+        );
+        tab.status = holding(Instant::now());
+        let mut queue = Queue::default();
+        queue.set_starting(7, BRIEF);
+        queue.set(8, "a message for another tab");
+        assert!(put_to_sleep(&mut tab, &mut queue));
+        assert_eq!(queue.queued(7), None);
+        assert!(!queue.ready(7, Activity::Idle));
+        assert_eq!(queue.queued(8), Some("a message for another tab"));
+        // Woken, it starts new with the task, as it would after a quit.
+        assert_eq!(tab.starts_new(false, None), (true, Some(BRIEF.into())));
+        // Asked for a new session instead, it starts without it.
+        assert_eq!(tab.starts_new(true, None), (true, None));
+        assert!(!put_to_sleep(&mut tab, &mut queue), "it slept already");
+    }
 
     fn holding(since: Instant) -> Status {
         let launch = kennel::launch::Launch {
@@ -996,6 +1061,12 @@ mod tests {
             // while the tab waits (both tested in undo.rs).
             ("tabs.rs", "self.kennel.starting(", "(index, fresh, task)"),
             ("tabs.rs", "self.take_task(", "&mut starting"),
+            // take_task puts the task on the command line or holds it in
+            // the queue (place_task, tested in task.rs), and either way
+            // leaves it in `starting` for begin to keep while the tab waits.
+            ("task.rs", "fn take_task(", "starting: &mut Starting"),
+            ("task.rs", "fn take_task(", "place_task("),
+            ("task.rs", "fn take_task(", "starting.task = Some(task)"),
             ("tabs.rs", "match undo::begin(", "starting,"),
             (
                 "tabs.rs",
@@ -1013,8 +1084,13 @@ mod tests {
                 "self.start_held(id, cleared, cx)",
             ),
             // Putting the tab to sleep drops its undo::Ticket, which gives up
-            // its copy (Tab::put_to_sleep, tested in undo.rs).
-            ("tabs.rs", "pub(super) fn sleep(", "tab.put_to_sleep()"),
+            // its copy (Tab::put_to_sleep, tested in undo.rs), and a task
+            // held for a start that never ran (put_to_sleep, tested above).
+            (
+                "tabs.rs",
+                "pub(super) fn sleep(",
+                "put_to_sleep(tab, &mut self.prompts.queue)",
+            ),
         ];
         for (file, call, then) in wiring {
             let text = read(file);
@@ -1024,7 +1100,37 @@ mod tests {
                 "{file}: {call} no longer leads to {then}"
             );
         }
+        // A function's body, from its name to the brace that closes it.
+        let body = |text: &str, name: &str| {
+            let at = text.find(name).unwrap_or_else(|| panic!("no {name}"));
+            let rest = &text[at..];
+            rest[..rest.find("\n    }\n").unwrap()].to_string()
+        };
+        // A tab handed on with "Continue in…" starts like any new tab,
+        // through start and so through begin (ui/hand_off.rs): the new tab
+        // dialog makes it with create, never a worktree
+        // (NewTab::can_worktree).
         let tabs = read("tabs.rs");
+        assert!(body(&tabs, "pub(super) fn create(").contains("self.add(spec, window, cx)"));
+        assert!(body(&tabs, "pub(super) fn add(").contains("self.start(index, true"));
+        let new_tab = read("new_tab.rs");
+        let handed = new_tab
+            .find("dialog.handoff.as_ref().and_then(|h| h.from_tab)")
+            .expect("no hand-off in the new tab dialog");
+        let next = &new_tab[handed..];
+        let next = &next[..next.find("return;").unwrap()];
+        assert!(
+            next.contains("self.create(path,"),
+            "a hand-off starts no tab"
+        );
+        // Nothing runs a program in a tab but `spawn`, from begin's answer
+        // in start or from start_held.
+        let code = &tabs[..tabs.find("#[cfg(test)]").unwrap()];
+        assert_eq!(code.matches("self.spawn(").count(), 2);
+        assert_eq!(code.matches("TerminalView::spawn(").count(), 1);
+        let sleep = &code[code.find("fn put_to_sleep(").unwrap()..];
+        let sleep = &sleep[..sleep.find("\n}\n").unwrap()];
+        assert!(sleep.contains("tab.put_to_sleep()"), "sleep stops nothing");
         let held = &tabs[tabs.find("fn start_held(").unwrap()..];
         let held = &held[..held.find("\n    }\n").unwrap()];
         assert!(

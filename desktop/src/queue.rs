@@ -109,6 +109,15 @@ impl Queue {
         queued
     }
 
+    // The task held for the tab's start goes, and nothing else queued: its
+    // agent never ran, and the tab keeps the task itself (put_to_sleep in
+    // ui/tabs.rs).
+    pub fn drop_starting(&mut self, tab: u64) {
+        if self.starting.remove(&tab) {
+            self.queued.remove(&tab);
+        }
+    }
+
     // The agent of a tab with a task held for its start reported `activity`
     // itself. Its first report decides: idle, and the task comes due now;
     // anything else, and it waits for the end of that turn like any other
@@ -359,6 +368,20 @@ mod tests {
         // Blank holds nothing.
         assert!(!q.set_starting(4, "  "));
         assert!(!q.ready(4, Idle));
+    }
+
+    #[test]
+    fn dropping_a_start_s_task_leaves_a_message_queued_by_hand() {
+        let mut q = Queue::default();
+        q.set_starting(1, "the brief");
+        q.drop_starting(1);
+        assert_eq!(q.queued(1), None);
+        assert!(!q.ready(1, Idle));
+        // Queued by hand over it, it is a message like any other.
+        q.set_starting(2, "the brief");
+        q.set(2, "mine");
+        q.drop_starting(2);
+        assert_eq!(q.queued(2), Some("mine"));
     }
 
     #[test]
