@@ -23,7 +23,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::fs::{self, File};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{BuildHasherDefault, DefaultHasher, Hash, Hasher};
 use std::io::{self, BufRead, BufReader, Read as _, Seek, SeekFrom};
 use std::marker::PhantomData;
 use std::panic::{self, AssertUnwindSafe};
@@ -53,6 +53,17 @@ const PROMPT_CHARS: usize = 400;
 // A diff of two copies of a file gives up after this and settles for a
 // rougher answer, so one huge rewrite can't stall a lookup.
 const DIFF_TIME: Duration = Duration::from_millis(250);
+
+// When a diff starting now has to give up. A test can make that at once,
+// as on a long file with many changes (tests::OUT_OF_TIME).
+fn diff_deadline() -> std::time::Instant {
+    let start = std::time::Instant::now();
+    #[cfg(test)]
+    if tests::OUT_OF_TIME.with(std::cell::Cell::get) {
+        return start;
+    }
+    start + DIFF_TIME
+}
 // Files read at once.
 const THREADS: usize = 8;
 
@@ -173,6 +184,9 @@ pub struct Edit {
     // are not its own.
     shell: bool,
     carried: bool,
+    // It made the file: a Write, an added file or a command's that found
+    // none there, so it took nothing out.
+    created: bool,
     // You changed it before Claude applied it: the text Claude sent, for
     // telling its lines from yours (`proposed`). Its lines are never more
     // than likely.
@@ -1729,6 +1743,7 @@ fn claude_edit(
         swaps: Vec::new(),
         shell: false,
         carried: false,
+        created: false,
         amended: None,
         moved_to: None,
         transcript: 0,
@@ -1772,7 +1787,10 @@ fn claude_edit(
     let edit = match (p.name.as_str(), patch) {
         ("Write", _) if created || patch.is_none_or(Vec::is_empty) => {
             let content = p.input.content.as_deref()?;
-            make(Change::Whole, vec![whole(content)], false)
+            Edit {
+                created,
+                ..make(Change::Whole, vec![whole(content)], false)
+            }
         }
         ("NotebookEdit", _) => {
             let source = p.input.new_source.as_deref()?;
@@ -2053,6 +2071,7 @@ fn bash_results(line: &[u8], scope: &Scope, commands: &mut VecDeque<Ran>, out: &
             swaps: Vec::new(),
             shell: true,
             carried,
+            created: change == Change::Whole,
             amended: None,
             moved_to: None,
             transcript: 0,
@@ -2450,6 +2469,8 @@ fn codex_edit(
         swaps: Vec::new(),
         shell: false,
         carried: false,
+        // Codex writes a whole file only when it adds one.
+        created: change == Change::Whole,
         amended: None,
         moved_to: None,
         transcript: 0,
@@ -2912,8 +2933,15 @@ fn replay(
         last = Some(*at);
         // The copy before this step, and the one the edit was put in on
         // when that was this replay's own: what it took out is only known
-        // then, not on a borrowed copy.
-        let before = track.as_ref().and_then(|_| state.clone());
+        // then, not on a borrowed copy. A patch's is kept below, only when
+        // its own copy of the file is not the replay's: otherwise it is the
+        // copy the patch went in on, and copying it on every step of a long
+        // file's history would add up.
+        let patch = matches!(step, Step::Edit(i) if edits[*i].change == Change::Patch && !edits[*i].fragment);
+        let mut before = track
+            .as_ref()
+            .filter(|_| !patch)
+            .and_then(|_| state.clone());
         let mut base: Option<Vec<Line>> = None;
         let i = match step {
             Step::Edit(i) => *i,
@@ -2979,13 +3007,16 @@ fn replay(
                 }
             }
             Change::Patch => {
-                if let Some(before) = &e.before {
-                    let in_sync = state.as_ref().is_some_and(|s| hash_lines(s) == before.hash);
-                    let base = match &before.lines {
+                if let Some(own) = &e.before {
+                    let in_sync = state.as_ref().is_some_and(|s| hash_lines(s) == own.hash);
+                    let base = match &own.lines {
                         Some(lines) => Some(lines.as_ref().clone()),
                         None => chains.get(&e.transcript).cloned(),
                     };
                     if !in_sync && let Some(base) = base {
+                        if tracking {
+                            before = state.clone();
+                        }
                         state = Some(match state.take() {
                             Some(old) => carry(&old, base),
                             None => base,
@@ -3008,6 +3039,9 @@ fn replay(
                 let mut placed = state.as_mut().is_some_and(change);
                 if placed {
                     base = rebased;
+                } else if before.is_none() {
+                    // Not on this copy: what changes it is only followed.
+                    before = rebased;
                 }
                 if !placed
                     && e.before.is_none()
@@ -3321,7 +3355,7 @@ fn same(old: &[Line], new: &[Line]) -> Vec<(usize, usize, ())> {
     if a == b {
         return (0..a.len()).map(|i| (i, i, ())).collect();
     }
-    let deadline = std::time::Instant::now() + DIFF_TIME;
+    let deadline = diff_deadline();
     let mut out = Vec::new();
     for op in similar::capture_diff_slices_deadline(Algorithm::Myers, &a, &b, Some(deadline)) {
         let (tag, old, new) = op.as_tag_tuple();
@@ -3332,21 +3366,200 @@ fn same(old: &[Line], new: &[Line]) -> Vec<(usize, usize, ())> {
     out
 }
 
-// The steps from `old` to `new`, by a line diff of their keys, as `same`
-// finds them: what was kept, taken out, put in or put in place of others.
-fn diff(old: &[Line], new: &[Line]) -> Vec<DiffOp> {
-    let a: Vec<u64> = old.iter().map(|l| l.key).collect();
-    let b: Vec<u64> = new.iter().map(|l| l.key).collect();
-    if a == b {
+// The steps from `old` to `new`, by a line diff of their keys: what was
+// kept, taken out, put in or put in place of others, each starting where
+// the one before it ended in both copies (see `in_order`).
+//
+// Lines found once in each copy, in the same order in both, anchor it
+// (patience), and only the gaps between them are diffed line by line. An
+// edit changing thousands of lines scattered through a long file is then
+// quick, where a plain diff of the whole ran into DIFF_TIME on every edit
+// and settled for a rough answer each time. It still can, on a gap of many
+// changes among lines that repeat: then that gap's steps are `rough`.
+fn diff(old: &[Line], new: &[Line]) -> Diff {
+    if old.len() == new.len() && old.iter().zip(new).all(|(x, y)| x.key == y.key) {
         let all = DiffOp::Equal {
             old_index: 0,
             new_index: 0,
-            len: a.len(),
+            len: old.len(),
         };
-        return if a.is_empty() { Vec::new() } else { vec![all] };
+        let ops = if old.is_empty() {
+            Vec::new()
+        } else {
+            vec![all]
+        };
+        return Diff {
+            rough: vec![false; ops.len()],
+            ops,
+        };
     }
-    let deadline = std::time::Instant::now() + DIFF_TIME;
-    similar::capture_diff_slices_deadline(Algorithm::Myers, &a, &b, Some(deadline))
+    let a: Vec<u64> = old.iter().map(|l| l.key).collect();
+    let b: Vec<u64> = new.iter().map(|l| l.key).collect();
+    let deadline = diff_deadline();
+    // What both copies start and end with is kept as it is.
+    let top = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let end = (a[top..].iter().rev())
+        .zip(b[top..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let equal = |old_index, new_index, len| DiffOp::Equal {
+        old_index,
+        new_index,
+        len,
+    };
+    let mut ops = vec![(equal(0, 0, top), false)];
+    let (a_end, b_end) = (a.len() - end, b.len() - end);
+    let middle = anchors(&a[top..a_end], &b[top..b_end]);
+    let (mut i, mut j) = (top, top);
+    for (x, y) in (middle.into_iter())
+        .map(|(x, y)| (x + top, y + top))
+        .chain([(a_end, b_end)])
+    {
+        let (old, new) = (&a[i..x], &b[j..y]);
+        // Most anchors are next to each other, with nothing to diff.
+        if !old.is_empty() || !new.is_empty() {
+            let gap =
+                similar::capture_diff_slices_deadline(Algorithm::Myers, old, new, Some(deadline));
+            // Out of time, similar takes all it didn't get to out and puts
+            // it all in again, lines kept among them. Only a gap with lines
+            // on one side alone is sure then.
+            let rough = !old.is_empty() && !new.is_empty() && std::time::Instant::now() >= deadline;
+            ops.extend(gap.into_iter().map(|op| (op, rough)));
+        }
+        // An anchor, or what both end with.
+        let len = if x < a_end { 1 } else { end };
+        ops.push((equal(x, y, len), false));
+        (i, j) = (x + 1, y + 1);
+    }
+    in_order(ops)
+}
+
+// The steps of a diff, in order, and for each whether it is rough: from a
+// diff that ran out of time, so lines it says were taken out or put in
+// may have been kept. A kept step is never rough.
+struct Diff {
+    ops: Vec<DiffOp>,
+    rough: Vec<bool>,
+}
+
+// The places of the lines found once in `a` and once in `b`, the most of
+// them that are in the same order in both (a longest rising run of their
+// places in `b`, found by patience sorting).
+fn anchors(a: &[u64], b: &[u64]) -> Vec<(usize, usize)> {
+    // How many times each line is in each copy, and where it last is in
+    // `b`. This runs on every step of a replay, so the keys, hashes
+    // already, are used as they are.
+    let mut seen: HashMap<u64, (u32, u32, usize), BuildHasherDefault<KeyHasher>> =
+        HashMap::with_capacity_and_hasher(a.len(), BuildHasherDefault::default());
+    for k in a {
+        seen.entry(*k).or_default().0 += 1;
+    }
+    for (j, k) in b.iter().enumerate() {
+        if let Some(s) = seen.get_mut(k) {
+            s.1 += 1;
+            s.2 = j;
+        }
+    }
+    // In the order of `a`.
+    let pairs: Vec<(usize, usize)> = (a.iter().enumerate())
+        .filter_map(|(i, k)| match seen[k] {
+            (1, 1, j) => Some((i, j)),
+            _ => None,
+        })
+        .collect();
+    // `tops[n]` is the pair ending the best run of n + 1 found so far, and
+    // `back` the one before each pair in its run.
+    let mut tops: Vec<usize> = Vec::new();
+    let mut back: Vec<Option<usize>> = vec![None; pairs.len()];
+    for (p, &(_, j)) in pairs.iter().enumerate() {
+        // Most lines keep their order, and then go on the longest run.
+        let n = match tops.last() {
+            Some(&t) if pairs[t].1 < j => tops.len(),
+            _ => tops.partition_point(|&t| pairs[t].1 < j),
+        };
+        back[p] = n.checked_sub(1).map(|m| tops[m]);
+        if n == tops.len() {
+            tops.push(p);
+        } else {
+            tops[n] = p;
+        }
+    }
+    let mut run = Vec::with_capacity(tops.len());
+    let mut at = tops.last().copied();
+    while let Some(p) = at {
+        run.push(pairs[p]);
+        at = back[p];
+    }
+    run.reverse();
+    run
+}
+
+// Hashes a line's key, itself a hash, to itself (see `anchors`).
+#[derive(Default)]
+struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = self.0.rotate_left(8) ^ u64::from(*b);
+        }
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = n;
+    }
+}
+
+// `ops`, from the gaps `diff` diffed one by one, with each one starting
+// where the one before it ended and kept runs next to each other made one.
+// similar can give a line put in, or one taken out, the other copy's place
+// off by the lines next to it, which would put a place followed through it
+// a line off and break looking one up by halving (`follow`, `kept_at`).
+fn in_order(ops: Vec<(DiffOp, bool)>) -> Diff {
+    let (mut old_index, mut new_index) = (0, 0);
+    let mut out: Vec<DiffOp> = Vec::with_capacity(ops.len());
+    let mut rough: Vec<bool> = Vec::with_capacity(ops.len());
+    for (op, guessed) in ops {
+        let (old_len, new_len) = (op.old_range().len(), op.new_range().len());
+        if old_len + new_len == 0 {
+            continue;
+        }
+        if let (DiffTag::Equal, Some(DiffOp::Equal { len, .. })) = (op.tag(), out.last_mut()) {
+            *len += old_len;
+        } else {
+            rough.push(guessed && op.tag() != DiffTag::Equal);
+            out.push(match op.tag() {
+                DiffTag::Equal => DiffOp::Equal {
+                    old_index,
+                    new_index,
+                    len: old_len,
+                },
+                DiffTag::Delete => DiffOp::Delete {
+                    old_index,
+                    old_len,
+                    new_index,
+                },
+                DiffTag::Insert => DiffOp::Insert {
+                    old_index,
+                    new_index,
+                    new_len,
+                },
+                DiffTag::Replace => DiffOp::Replace {
+                    old_index,
+                    old_len,
+                    new_index,
+                    new_len,
+                },
+            });
+        }
+        old_index += old_len;
+        new_index += new_len;
+    }
+    Diff { ops: out, rough }
 }
 
 // Lines an edit took out that the file no longer has, and where they were.
@@ -3392,6 +3605,8 @@ struct Tracker {
 struct Taken {
     edit: usize,
     lines: Vec<String>,
+    // The keys of those that aren't trivial, for knowing them again.
+    run: Vec<u64>,
     // The copy's lines, from 0, that the edit put in their place, while
     // they are as it wrote them (see `Gone::put`).
     put: Vec<usize>,
@@ -3430,30 +3645,62 @@ impl Tracker {
 
     fn moved(&mut self, old: &[Line], new: &[Line]) {
         if !self.taken.is_empty() {
-            self.shift(&diff(old, new));
+            self.shift(&diff(old, new), new);
         }
     }
 
-    // Each place, and the lines put in it, where they are after `ops`. A
-    // place is no longer sure once a line on either side of it changed, or
-    // one of those put in it did, or others went in between them.
-    fn shift(&mut self, ops: &[DiffOp]) {
-        for t in &mut self.taken {
-            let (at, kept) = follow(ops, t.at);
+    // Each place, and the lines put in it, where they are after `diff`,
+    // which made `new`. A place is no longer sure once a line on either
+    // side of it changed, or one of those put in it did, or others went in
+    // between them, and is unknown once a rough diff moved it. Lines put
+    // back at their place weren't taken out by the edit that took them
+    // before: if they are missing now, a later change took them (one a
+    // later edit made is followed on its own).
+    fn shift(&mut self, diff: &Diff, new: &[Line]) {
+        let ops = diff.ops.as_slice();
+        let rough = |i: usize| diff.rough.get(i).copied().unwrap_or(false);
+        // Places are kept in order (see `edited`), so many at one place,
+        // as a line changed again and again leaves, are followed once.
+        let mut last: Option<(usize, usize, (usize, bool))> = None;
+        self.taken.retain_mut(|t| {
+            let (i, (at, kept)) = match last {
+                Some((was, i, followed)) if was == t.at => (i, followed),
+                _ => {
+                    let i = place_op(ops, t.at);
+                    let followed = follow_from(ops, i, t.at);
+                    last = Some((t.at, i, followed));
+                    (i, followed)
+                }
+            };
+            if let Some(op) = ops.get(i)
+                && op.tag() != DiffTag::Equal
+                && holds_run(&new[op.new_range()], &t.run)
+            {
+                return false;
+            }
+            let mut moved_roughly = rough(i);
             t.at = at;
             let had = t.put.len();
-            t.put.retain_mut(|n| match kept_at(ops, *n) {
-                Some(now) => {
-                    *n = now;
-                    true
+            t.put.retain_mut(|n| {
+                let j = line_op(ops, *n);
+                moved_roughly |= rough(j);
+                match kept_from(ops, j, *n) {
+                    Some(now) => {
+                        *n = now;
+                        true
+                    }
+                    None => false,
                 }
-                None => false,
             });
             let together = t.put.windows(2).all(|w| w[1] == w[0] + 1);
-            if (!kept || t.put.len() < had || !together) && t.confidence == Confidence::Exact {
+            if moved_roughly {
+                t.confidence = Confidence::Unknown;
+            } else if (!kept || t.put.len() < had || !together) && t.confidence == Confidence::Exact
+            {
                 t.confidence = Confidence::Likely;
             }
-        }
+            true
+        });
     }
 
     // Edit `i` made `new` of `old`: what it took out is followed from here.
@@ -3463,10 +3710,21 @@ impl Tracker {
     // changed before it was applied, a line the text Claude sent still has,
     // or one outside the text it asked to take out, was taken out by you,
     // not by it (`Sent::took_out`).
+    //
+    // Only what was in the agent's own copy counts: an edit that made the
+    // file anew had nothing in it to take out, even when the replay still
+    // has lines there (you deleted the file by hand), and what was taken
+    // out before went with that file. A rough diff (see `Diff`) may say a
+    // line was taken out that was only moved or kept: of a rough step,
+    // only lines the new copy hasn't anywhere count, and never as sure.
     fn edited(&mut self, edits: &[Edit], i: usize, old: &[Line], new: &[Line]) {
-        let ops = diff(old, new);
-        self.shift(&ops);
         let e = &edits[i];
+        if e.created {
+            self.taken.clear();
+            return;
+        }
+        let diff = diff(old, new);
+        self.shift(&diff, new);
         if e.carried {
             return;
         }
@@ -3480,13 +3738,19 @@ impl Tracker {
         } else {
             Confidence::Likely
         };
-        for op in &ops {
+        let mut still: Option<HashSet<u64>> = None;
+        for (op, &rough) in diff.ops.iter().zip(&diff.rough) {
             let (tag, from, to) = op.as_tag_tuple();
             if !matches!(tag, DiffTag::Delete | DiffTag::Replace) {
                 continue;
             }
+            let still = match rough {
+                true => Some(&*still.get_or_insert_with(|| new.iter().map(|l| l.key).collect())),
+                false => None,
+            };
             let lines: Vec<&Line> = (old[from].iter())
                 .filter(|l| e.amended.as_ref().is_none_or(|s| s.took_out(&l.text)))
+                .filter(|l| still.is_none_or(|s| !s.contains(&l.key)))
                 .collect();
             let ask = |b: usize| (edits[b].session, edits[b].prompt);
             let own = lines.iter().all(|l| l.by.is_some_and(|b| ask(b) == ask(i)));
@@ -3496,11 +3760,51 @@ impl Tracker {
             self.taken.push(Taken {
                 edit: i,
                 lines: lines.iter().map(|l| l.text.to_string()).collect(),
+                run: (lines.iter())
+                    .filter(|l| !trivial(&l.text))
+                    .map(|l| l.key)
+                    .collect(),
                 put: to.clone().collect(),
                 at: to.start,
-                confidence,
+                confidence: match rough {
+                    true => Confidence::Unknown,
+                    false => confidence,
+                },
             });
         }
+        // Following keeps places in order, and these are two runs in order
+        // already, which a stable sort merges in one pass.
+        self.taken.sort_by_key(|t| t.at);
+    }
+}
+
+// Whether `lines` hold the non-trivial lines whose keys are `run`, one
+// after another (trivial ones between them aside).
+fn holds_run(lines: &[Line], run: &[u64]) -> bool {
+    let Some(&first) = run.first() else {
+        return false;
+    };
+    if lines.len() < run.len() {
+        return false;
+    }
+    let keys = || (lines.iter()).filter(|l| !trivial(&l.text)).map(|l| l.key);
+    (keys().enumerate())
+        .any(|(n, k)| k == first && keys().skip(n).take(run.len()).eq(run.iter().copied()))
+}
+
+// The first of `ops` that the place before the old copy's line `at` is in:
+// an Insert holds the place at its start, any other op the places before
+// each of its old lines.
+fn place_op(ops: &[DiffOp], at: usize) -> usize {
+    ops.partition_point(|op| reach(op) <= at)
+}
+
+fn reach(op: &DiffOp) -> usize {
+    let (tag, old, _) = op.as_tag_tuple();
+    if tag == DiffTag::Equal {
+        old.end
+    } else {
+        old.end.max(old.start + 1)
     }
 }
 
@@ -3508,38 +3812,49 @@ impl Tracker {
 // the diff `ops` between them, and whether the lines on both sides of it
 // are still beside it. A place inside lines that were taken out or
 // replaced goes to where they were.
+//
+// The ops cover the old copy in order, so the one the place falls in is
+// found by halving, not by walking them all: a file with many places
+// followed through many scattered edits would otherwise take seconds.
+// `Tracker::shift` finds the op itself, once for many places, and calls
+// `follow_from`.
+#[cfg(test)]
 fn follow(ops: &[DiffOp], at: usize) -> (usize, bool) {
+    follow_from(ops, place_op(ops, at), at)
+}
+
+// The same, with `i` the op the place is in (`place_op`).
+fn follow_from(ops: &[DiffOp], i: usize, at: usize) -> (usize, bool) {
     // Whether the line above the place was kept: the top has none to lose.
-    let mut above_kept = true;
-    let mut end = 0;
-    for op in ops {
-        let (tag, old, new) = op.as_tag_tuple();
-        end = new.end;
-        if tag == DiffTag::Equal {
-            if old.start < at && at < old.end {
-                return (new.start + at - old.start, true);
-            }
-            if old.start == at && !old.is_empty() {
-                return (new.start, above_kept);
-            }
-            above_kept = true;
-            continue;
-        }
-        if old.start <= at && at < old.end.max(old.start + 1) {
-            return (new.start, false);
-        }
-        above_kept = false;
+    let above_kept = i == 0 || ops[i - 1].tag() == DiffTag::Equal;
+    let Some(op) = ops.get(i) else {
+        let end = ops.last().map_or(0, |op| op.new_range().end);
+        return (end, above_kept);
+    };
+    let (tag, old, new) = op.as_tag_tuple();
+    match tag {
+        DiffTag::Equal if old.start < at => (new.start + at - old.start, true),
+        DiffTag::Equal => (new.start, above_kept),
+        _ => (new.start, false),
     }
-    (end, above_kept)
 }
 
 // Where line `n` of the old copy is in the new one, by the diff `ops`
 // between them, when it was kept as it was.
+#[cfg(test)]
 fn kept_at(ops: &[DiffOp], n: usize) -> Option<usize> {
-    ops.iter().find_map(|op| {
-        let (tag, old, new) = op.as_tag_tuple();
-        (tag == DiffTag::Equal && old.contains(&n)).then(|| new.start + n - old.start)
-    })
+    kept_from(ops, line_op(ops, n), n)
+}
+
+// The op that holds line `n` of the old copy.
+fn line_op(ops: &[DiffOp], n: usize) -> usize {
+    ops.partition_point(|op| op.old_range().end <= n)
+}
+
+// The same as `kept_at`, with `i` the op that holds the line (`line_op`).
+fn kept_from(ops: &[DiffOp], i: usize, n: usize) -> Option<usize> {
+    let (tag, old, new) = ops.get(i)?.as_tag_tuple();
+    (tag == DiffTag::Equal && old.contains(&n)).then(|| new.start + n - old.start)
 }
 
 // What edits to the file took out that is not in it now, newest first,
@@ -3552,29 +3867,33 @@ fn gones(edits: &[Edit], track: Tracker, current: &[Line]) -> Vec<Gone> {
         .filter(|l| !trivial(&l.text))
         .map(|l| l.key)
         .collect();
+    // Where each line is, so a run is looked for only where its first
+    // line is, not across the whole file for every place followed.
+    let mut starts: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (n, k) in kept.iter().enumerate() {
+        starts.entry(*k).or_default().push(n);
+    }
+    let found = |run: &[u64]| {
+        (starts.get(&run[0]).into_iter().flatten())
+            .any(|&n| kept.get(n..n + run.len()) == Some(run))
+    };
     let mut out: Vec<Gone> = track
         .taken
         .into_iter()
-        .filter(|t| {
-            let run: Vec<u64> = (t.lines.iter())
-                .filter(|l| !trivial(l))
-                .map(|l| key(l))
-                .collect();
-            !run.is_empty() && !kept.windows(run.len()).any(|w| w == run.as_slice())
-        })
+        .filter(|t| !t.run.is_empty() && !found(&t.run))
         .map(|t| Gone {
             edit: t.edit,
             lines: t.lines,
             put: t.put.iter().map(|n| n + 1).collect(),
-            line: t.at.min(current.len()) + 1,
+            // The first of those put in their place, which went in at it,
+            // even when lines went in above them since.
+            line: t.put.first().map_or(t.at.min(current.len()), |&n| n) + 1,
             confidence: t.confidence,
         })
         .collect();
+    // Lines taken out, put back and taken out again were dropped when they
+    // were put back (Tracker::shift), so each left is a removal of its own.
     out.sort_by_key(|g| std::cmp::Reverse((edits[g.edit].at, g.edit)));
-    // The same lines taken out at the same place again, after they were
-    // put back, are missing now because of the newest edit that took them.
-    let mut seen: HashSet<(Vec<u64>, usize)> = HashSet::new();
-    out.retain(|g| seen.insert((keys(&g.lines), g.line)));
     out
 }
 
@@ -3929,6 +4248,11 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    thread_local! {
+        // Set, every diff on this thread gives up at once (diff_deadline).
+        pub(super) static OUT_OF_TIME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
 
     // A fake home with Claude and Codex sessions written by hand, and a
     // project folder in it.
@@ -5469,18 +5793,18 @@ mod tests {
         let old = copy(&["a", "b", "c", "d"]);
         // Two lines put in at the top: every place moves down two, and the
         // top itself is now beside lines that weren't there.
-        let ops = diff(&old, &copy(&["x", "y", "a", "b", "c", "d"]));
+        let ops = diff(&old, &copy(&["x", "y", "a", "b", "c", "d"])).ops;
         assert_eq!(follow(&ops, 2), (4, true));
         assert_eq!(follow(&ops, 4), (6, true));
         assert_eq!(follow(&ops, 0), (0, false));
         // `b` changed: the places on either side of it stay, but loose.
-        let ops = diff(&old, &copy(&["a", "B", "c", "d"]));
+        let ops = diff(&old, &copy(&["a", "B", "c", "d"])).ops;
         assert_eq!(follow(&ops, 1), (1, false));
         assert_eq!(follow(&ops, 2), (2, false));
         assert_eq!(follow(&ops, 3), (3, true));
         // `b` and `c` taken out: a place between them goes to where they
         // were.
-        let ops = diff(&old, &copy(&["a", "d"]));
+        let ops = diff(&old, &copy(&["a", "d"])).ops;
         assert_eq!(follow(&ops, 2), (1, false));
         assert_eq!(follow(&ops, 4), (2, true));
     }
@@ -6026,6 +6350,249 @@ mod tests {
         assert!(taken.contains(&"timeout = 30".to_string()));
     }
 
+    // `follow` and `kept_at` as they were, walking every op, to check the
+    // quicker ones against.
+    fn follow_by_walking(ops: &[DiffOp], at: usize) -> (usize, bool) {
+        let mut above_kept = true;
+        let mut end = 0;
+        for op in ops {
+            let (tag, old, new) = op.as_tag_tuple();
+            end = new.end;
+            if tag == DiffTag::Equal {
+                if old.start < at && at < old.end {
+                    return (new.start + at - old.start, true);
+                }
+                if old.start == at && !old.is_empty() {
+                    return (new.start, above_kept);
+                }
+                above_kept = true;
+                continue;
+            }
+            if old.start <= at && at < old.end.max(old.start + 1) {
+                return (new.start, false);
+            }
+            above_kept = false;
+        }
+        (end, above_kept)
+    }
+
+    fn kept_at_by_walking(ops: &[DiffOp], n: usize) -> Option<usize> {
+        ops.iter().find_map(|op| {
+            let (tag, old, new) = op.as_tag_tuple();
+            (tag == DiffTag::Equal && old.contains(&n)).then(|| new.start + n - old.start)
+        })
+    }
+
+    #[test]
+    fn places_are_followed_through_a_diff_as_walking_every_step_would() {
+        let mut seed: u64 = 7;
+        let mut next = |m: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % m
+        };
+        for _ in 0..400 {
+            let a: Vec<u64> = (0..next(30)).map(|_| next(6)).collect();
+            let mut b = a.clone();
+            for _ in 0..next(8) {
+                match next(3) {
+                    0 if !b.is_empty() => {
+                        let at = next(b.len() as u64) as usize;
+                        b.remove(at);
+                    }
+                    1 => {
+                        let at = next(b.len() as u64 + 1) as usize;
+                        b.insert(at, 10 + next(4));
+                    }
+                    _ if !b.is_empty() => {
+                        let at = next(b.len() as u64) as usize;
+                        b[at] = next(12);
+                    }
+                    _ => {}
+                }
+            }
+            let copy = |v: &[u64]| {
+                let texts: Vec<String> = v.iter().map(|n| format!("l{n}")).collect();
+                lines_of(texts.iter().map(String::as_str), None)
+            };
+            let (old, new) = (copy(&a), copy(&b));
+            let ops = diff(&old, &new).ops;
+            // Each step starts where the one before ended, kept lines are
+            // the same on both sides, and the steps cover both copies.
+            let (mut o, mut n) = (0, 0);
+            for op in &ops {
+                let (tag, from, to) = op.as_tag_tuple();
+                assert_eq!((from.start, to.start), (o, n), "{a:?} {b:?} {ops:?}");
+                if tag == DiffTag::Equal {
+                    assert_eq!(a[from.clone()], b[to.clone()], "{a:?} {b:?} {ops:?}");
+                }
+                (o, n) = (from.end, to.end);
+            }
+            assert_eq!((o, n), (a.len(), b.len()), "{a:?} {b:?} {ops:?}");
+            for at in 0..=a.len() + 1 {
+                assert_eq!(
+                    follow(&ops, at),
+                    follow_by_walking(&ops, at),
+                    "{a:?} {b:?} {at}"
+                );
+                assert_eq!(
+                    kept_at(&ops, at),
+                    kept_at_by_walking(&ops, at),
+                    "{a:?} {b:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_place_before_a_line_taken_out_after_others_stays_on_its_line() {
+        // similar names the line taken out here as if it were in the new
+        // copy at 9, past the two kept lines after it at 8 and 9, and the
+        // line put in after them at 10 of the old copy, inside them.
+        let copy = |v: &[u64]| {
+            let texts: Vec<String> = v.iter().map(|n| format!("l{n}")).collect();
+            lines_of(texts.iter().map(String::as_str), None)
+        };
+        let old = copy(&[3, 5, 2, 4, 4, 2, 3, 3, 4, 0, 0, 1, 5, 5]);
+        let new = copy(&[3, 5, 2, 4, 4, 2, 3, 3, 0, 0, 0, 1, 5, 5]);
+        // As `diff` gets it from similar for the copies whole, which it now
+        // only does when they share no first and last lines.
+        let keys = |v: &[Line]| v.iter().map(|l| l.key).collect::<Vec<_>>();
+        let raw = similar::capture_diff_slices(Algorithm::Myers, &keys(&old), &keys(&new));
+        let ops = in_order(raw.into_iter().map(|op| (op, false)).collect()).ops;
+        // The place before the line taken out is above the kept `0`s.
+        assert_eq!(follow(&ops, 8).0, 8);
+        assert_eq!(kept_at(&ops, 9), Some(8));
+        assert_eq!(kept_at(&ops, 10), Some(9));
+        assert_eq!(kept_at(&ops, 11), Some(11));
+        // `diff` itself keeps what both start and end with, and changes
+        // the one line between.
+        let ops = diff(&old, &new).ops;
+        assert_eq!(follow(&ops, 8), (8, false));
+        assert_eq!(kept_at(&ops, 8), None);
+        assert_eq!(kept_at(&ops, 9), Some(9));
+    }
+
+    // Long files with many places followed through many edits, looked up
+    // with what was removed and without: what "Removed or changed here"
+    // adds to a lookup. desktop/README.md gives the numbers.
+    #[test]
+    #[ignore]
+    fn many_scattered_edits_bench() {
+        // Lines, edits, and how many lines each edit changes, spread
+        // through the file: a few, as most edits do, or hundreds.
+        let cases = [
+            (834, 2000, 3),
+            (19934, 200, 3),
+            (5000, 60, 500),
+            (5000, 150, 1000),
+            (20000, 40, 5000),
+        ];
+        for (n, rounds, per) in cases {
+            let mut f = Fixture::new();
+            let app = f.dir("app");
+            let file = app.join("big.txt");
+            let s = f.claude(&app, "bbbb-7000");
+            let mut cur: Vec<String> = (0..n).map(|i| format!("line {i} v0")).collect();
+            let text = |v: &[String]| v.iter().map(|l| format!("{l}\n")).collect::<String>();
+            let v0 = text(&cur);
+            let mut lines = vec![
+                prompt(&mut f, &app, "write it"),
+                call(
+                    &mut f,
+                    &app,
+                    "w0",
+                    "Write",
+                    json!({"file_path": file, "content": v0}),
+                ),
+                result(&mut f, "w0", created(&file, &v0), false),
+            ];
+            for r in 1..=rounds {
+                let before = text(&cur);
+                for k in 0..per {
+                    let i = (r * 7919 + k * (n / per).max(1)) % n;
+                    cur[i] = format!("line {i} v{r}");
+                }
+                let after = text(&cur);
+                let id = format!("e{r}");
+                let edit = json!({"file_path": file, "old_string": "x", "new_string": "y"});
+                lines.push(prompt(&mut f, &app, &format!("round {r}")));
+                lines.push(call(&mut f, &app, &id, "Edit", edit));
+                lines.push(result(
+                    &mut f,
+                    &id,
+                    small_outcome(&file, &before, &after),
+                    false,
+                ));
+            }
+            append(&s, &lines);
+            let now = text(&cur);
+            fs::write(&file, &now).unwrap();
+            let index = f.build(&file, &Cache::default());
+            // The quickest of five of each, so other work on the machine
+            // counts less.
+            let best = |look: &dyn Fn() -> usize| {
+                (0..5)
+                    .map(|_| {
+                        let t = std::time::Instant::now();
+                        let found = look();
+                        (t.elapsed(), found)
+                    })
+                    .min()
+                    .unwrap()
+            };
+            let (origins, _) = best(&|| index.origins_in(&file, &now).len());
+            let (both, gone) = best(&|| index.both_in(&file, &now).1.len());
+            println!(
+                "{n} lines, {rounds} edits of {per} lines: who wrote {origins:?}, with what was \
+                 removed {both:?}, {:?} more ({gone} removed)",
+                both.saturating_sub(origins)
+            );
+        }
+    }
+
+    // An edit's outcome as Claude logs it: the file before, and a patch of
+    // hunks with three lines around each change.
+    fn small_outcome(file: &Path, old: &str, new: &str) -> Value {
+        let a: Vec<&str> = old.lines().collect();
+        let b: Vec<&str> = new.lines().collect();
+        let ops = similar::capture_diff_slices(Algorithm::Myers, &a, &b);
+        let hunks: Vec<Value> = (similar::group_diff_ops(ops, 3).into_iter())
+            .map(|group| {
+                let mut lines = Vec::new();
+                for op in &group {
+                    let (tag, old, new) = op.as_tag_tuple();
+                    match tag {
+                        DiffTag::Equal => lines.extend(old.map(|i| format!(" {}", a[i]))),
+                        DiffTag::Delete => lines.extend(old.map(|i| format!("-{}", a[i]))),
+                        DiffTag::Insert => lines.extend(new.map(|j| format!("+{}", b[j]))),
+                        DiffTag::Replace => {
+                            lines.extend(old.map(|i| format!("-{}", a[i])));
+                            lines.extend(new.map(|j| format!("+{}", b[j])));
+                        }
+                    }
+                }
+                let from = group[0].old_range().start;
+                let to = group.last().unwrap().old_range().end;
+                let (start, end) = (
+                    group[0].new_range().start,
+                    group.last().unwrap().new_range().end,
+                );
+                json!({
+                    "oldStart": from + 1, "oldLines": to - from,
+                    "newStart": start + 1, "newLines": end - start, "lines": lines,
+                })
+            })
+            .collect();
+        json!({
+            "filePath": file,
+            "originalFile": old,
+            "structuredPatch": hunks,
+            "userModified": false,
+        })
+    }
+
     #[test]
     fn the_lines_put_in_a_place_are_followed_one_by_one() {
         let mut f = Fixture::new();
@@ -6104,6 +6671,148 @@ mod tests {
                 E
             )]
         );
+    }
+
+    #[test]
+    fn the_same_line_taken_out_twice_in_one_place_shows_twice() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("b.py");
+        // Two copies of the same call: one edit takes out one, the next the
+        // other. Neither was put back, so both are missing now.
+        let v1 = "a()\nretry()\nretry()\nb()\n";
+        let v2 = "a()\nretry()\nb()\n";
+        let v3 = "a()\nb()\n";
+        let change = ("a()\nretry()\nretry()", "a()\nretry()");
+        let mut lines = written_then_edited(
+            &mut f,
+            &file,
+            v1,
+            "retry once",
+            change,
+            outcome(&file, v1, v2),
+        );
+        let again = json!({"file_path": file, "old_string": "a()\nretry()", "new_string": "a()"});
+        lines.extend([
+            prompt(&mut f, &app, "no retries"),
+            call(&mut f, &app, "e2", "Edit", again),
+            result(&mut f, "e2", outcome(&file, v2, v3), false),
+        ]);
+        append(&f.claude(&app, "cdcd-0205"), &lines);
+        fs::write(&file, v3).unwrap();
+        let index = f.build(&file, &Cache::default());
+        // The first is only likely: the line beside its place went since.
+        assert_eq!(
+            gone_of(&index, &file),
+            [
+                ("no retries".to_string(), strings(&["retry()"]), vec![], E),
+                ("retry once".to_string(), strings(&["retry()"]), vec![], L),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_line_of_what_was_changed_is_the_first_line_put_in_its_place() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("c.py");
+        let v1 = "a()\nb()\nc()\n";
+        let v2 = "a()\nB()\nc()\n";
+        // A line goes in right above the one put in place of `b()`.
+        let v3 = "a()\nx()\nB()\nc()\n";
+        let mut lines = written_then_edited(
+            &mut f,
+            &file,
+            v1,
+            "rename b",
+            ("b()", "B()"),
+            outcome(&file, v1, v2),
+        );
+        let above = json!({"file_path": file, "old_string": "a()", "new_string": "a()\nx()"});
+        lines.extend([
+            prompt(&mut f, &app, "add x"),
+            call(&mut f, &app, "e2", "Edit", above),
+            result(&mut f, "e2", outcome(&file, v2, v3), false),
+        ]);
+        append(&f.claude(&app, "cdcd-0206"), &lines);
+        fs::write(&file, v3).unwrap();
+        let index = f.build(&file, &Cache::default());
+        let gone = index.gone(&file).unwrap();
+        assert_eq!(gone.len(), 1, "{gone:?}");
+        assert_eq!((gone[0].line, gone[0].put.clone()), (3, vec![3]));
+    }
+
+    #[test]
+    fn a_file_you_deleted_and_an_agent_made_again_had_nothing_for_it_to_take_out() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("d.py");
+        let v1 = "first()\nsecond()\n";
+        let v2 = "fresh()\n";
+        // You deleted the file by hand; the next Write made it anew.
+        let lines = [
+            prompt(&mut f, &app, "write it"),
+            call(
+                &mut f,
+                &app,
+                "w1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "w1", created(&file, v1), false),
+            prompt(&mut f, &app, "make it again"),
+            call(
+                &mut f,
+                &app,
+                "w2",
+                "Write",
+                json!({"file_path": file, "content": v2}),
+            ),
+            result(&mut f, "w2", created(&file, v2), false),
+        ];
+        append(&f.claude(&app, "cdcd-0207"), &lines);
+        fs::write(&file, v2).unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(gone_of(&index, &file), []);
+        assert_eq!(authors(&index, &file), [row("make it again", E)]);
+    }
+
+    #[test]
+    fn a_diff_that_runs_out_of_time_never_says_a_line_still_there_was_taken_out() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("big.txt");
+        // 40,000 lines that repeat, so none anchors the diff, with a line
+        // changed near each end: given no time, the diff settles for one
+        // block in place of all the lines between them.
+        let text = |top: &str, end: &str| {
+            let mut lines: Vec<String> = (0..40_000).map(|n| format!("x{}", n % 50)).collect();
+            lines[10] = top.to_string();
+            lines[39_990] = end.to_string();
+            lines.iter().map(|l| format!("{l}\n")).collect::<String>()
+        };
+        let v1 = text("only top", "only end");
+        let v2 = text("new top", "new end");
+        let lines = written_then_edited(
+            &mut f,
+            &file,
+            &v1,
+            "change both",
+            ("only top", "new top"),
+            outcome(&file, &v1, &v2),
+        );
+        append(&f.claude(&app, "cdcd-0208"), &lines);
+        fs::write(&file, &v2).unwrap();
+        let index = f.build(&file, &Cache::default());
+        OUT_OF_TIME.with(|t| t.set(true));
+        let gone = index.gone(&file).unwrap();
+        OUT_OF_TIME.with(|t| t.set(false));
+        let taken: Vec<&str> = (gone.iter())
+            .flat_map(|g| &g.lines)
+            .map(String::as_str)
+            .collect();
+        assert_eq!(taken, ["only top", "only end"]);
+        assert!(gone.iter().all(|g| g.confidence == U), "{gone:?}");
     }
 
     #[test]

@@ -173,9 +173,14 @@ The first release. Everything below is new.
   how sure kennel is (`exact`, `likely` or `unknown`, as for `why`). Lines with others put in
   their place show as changed, at the lines put in, which are followed one by one through
   later edits. In an edit you changed before accepting it, what you took out isn't the
-  agent's, and what it took out is at most `likely`. "Who wrote this?" lists the same under
-  "Removed or changed here", worked out in the same replay as who wrote each line, and a
-  click opens the session that took them out.
+  agent's, and what it took out is at most `likely`. Only lines in the agent's own copy of the
+  file count, so a file it made again after you deleted it took nothing out, and a line still
+  in the file is never listed as taken out, even when a long file's diff runs out of time
+  (that place is `unknown`). The same line taken out twice is listed twice, and lines put
+  back and taken out again once, for the edit that took them last. `--json` names the lines
+  put in their place `replaced_by`, and its `line` is the first of them. "Who wrote this?"
+  lists the same under "Removed or changed here", worked out in the same replay as who wrote
+  each line, and a click opens the session that took them out.
 - `kennel-desktop log [FOLDER]` lists what your Claude and Codex sessions did in a project,
   newest first like `git log`: each thing you asked, the files its answer changed and every
   command it ran, whole, the agents it started included. `--since 2d` and `--file F` narrow
