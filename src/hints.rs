@@ -84,16 +84,27 @@ pub fn on_screen(lines: &[ShownLine]) -> Vec<Shown> {
 // Whether every target is still drawn where it was found, as it was. New
 // output scrolls a live screen without scrolling it back, so the same cells
 // can come to hold another hash or path, which a label over them would
-// then misname.
+// then misname. And a line still being printed can grow a target past its
+// label's chars ("https://example.com/a" going on to "dmin"), so each line
+// is read again for the same target.
 pub fn still_shown(shown: &[Shown], lines: &[ShownLine]) -> bool {
+    // Targets come in line order, so each line is read once.
+    let mut found: Option<(usize, Vec<Target>)> = None;
     shown.iter().all(|s| {
         let Target {
             line, start, end, ..
         } = s.target;
         lines.get(line).is_some_and(|l| {
-            l.text.get(start..end) == Some(s.text.as_slice())
-                && l.links.get(start..end) == Some(s.links.as_slice())
-                && l.spans(start, end) == s.spans
+            if l.text.get(start..end) != Some(s.text.as_slice())
+                || l.links.get(start..end) != Some(s.links.as_slice())
+                || l.spans(start, end) != s.spans
+            {
+                return false;
+            }
+            if found.as_ref().is_none_or(|(n, _)| *n != line) {
+                found = Some((line, line_targets(line, &l.text, marked(&l.links))));
+            }
+            found.as_ref().is_some_and(|(_, t)| t.contains(&s.target))
         })
     })
 }
@@ -483,6 +494,26 @@ mod tests {
             &COLORS,
         );
         assert!(!still_shown(&shown, &s.shown_lines()));
+    }
+
+    #[test]
+    fn a_target_whose_line_goes_on_printing_after_it_is_not_still_shown() {
+        for (first, rest) in [
+            ("open https://example.com/a", "dmin/delete?all=1 now"),
+            ("see src/foo.rs", "x"),
+            ("at src/foo.rs", ":42"),
+            ("made 0d3ae27", "f91b"),
+        ] {
+            let mut s = Screen::new(60, 2);
+            s.feed(first.as_bytes(), &COLORS);
+            let shown = on_screen(&s.shown_lines());
+            assert_eq!(shown.len(), 1, "{first}");
+            assert!(still_shown(&shown, &s.shown_lines()));
+            // The same cells still hold the same chars, but the target
+            // there is now a longer one.
+            s.feed(rest.as_bytes(), &COLORS);
+            assert!(!still_shown(&shown, &s.shown_lines()), "{first}{rest}");
+        }
     }
 
     #[test]
