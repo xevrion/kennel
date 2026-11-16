@@ -336,13 +336,19 @@ pub(crate) fn pipe_name(user: &str, dir: &Path) -> PathBuf {
 const MAC_SOCKET_ROOM: usize = 103;
 
 // The macOS doorbell's address (macos/ipc.rs), given the per-user
-// temporary folder confstr names, None when it won't say. Never a TMPDIR
-// from the environment, which could name a folder others can open
-// (`/tmp`), where they could reach the socket or put their own in its
-// place; so with no answer from confstr the socket stays in the state
-// folder.
+// temporary folder confstr names (None when it won't say) and the
+// environment's TMPDIR. That TMPDIR is never used: it could name a folder
+// others can open (`/tmp`), where they could reach the socket or put their
+// own in its place, so with no answer from confstr the socket stays in the
+// state folder. It is taken here only so a test on any system catches it
+// coming back.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) fn mac_address(dir: &Path, confstr: Option<PathBuf>, uid: u32) -> PathBuf {
+pub(crate) fn mac_address(
+    dir: &Path,
+    confstr: Option<PathBuf>,
+    _env_tmpdir: Option<PathBuf>,
+    uid: u32,
+) -> PathBuf {
     mac_socket(dir, confstr.as_deref(), uid)
 }
 
@@ -699,12 +705,21 @@ mod tests {
             "very-long-folder/".repeat(6)
         ));
         let tmp = PathBuf::from("/var/folders/x1/abcdefgh/T");
+        let shared = Some(PathBuf::from("/tmp"));
         assert_eq!(
-            mac_address(&deep, Some(tmp.clone()), 501).parent(),
+            mac_address(&deep, Some(tmp.clone()), shared.clone(), 501).parent(),
             Some(tmp.as_path())
         );
-        // Tests on a Mac run with launchd's TMPDIR set, which would fit.
-        assert_eq!(mac_address(&deep, None, 501), deep.join("desktop.sock"));
+        // With no answer from confstr, a TMPDIR that would fit is still not
+        // used.
+        assert_eq!(
+            mac_address(&deep, None, shared, 501),
+            deep.join("desktop.sock")
+        );
+        assert_eq!(
+            mac_address(&deep, None, None, 501),
+            deep.join("desktop.sock")
+        );
     }
 
     #[test]

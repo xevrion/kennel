@@ -40,7 +40,8 @@ pub fn still_there(stream: &Stream) -> bool {
 pub fn address(dir: &Path) -> PathBuf {
     // SAFETY: getuid only reads the process's own user id.
     let uid = unsafe { libc::getuid() };
-    crate::platform::mac_address(dir, user_temp_dir(), uid)
+    let env_tmpdir = std::env::var_os("TMPDIR").map(PathBuf::from);
+    crate::platform::mac_address(dir, user_temp_dir(), env_tmpdir, uid)
 }
 
 // The per-user folder launchd sets TMPDIR from, asked for directly: a launch
