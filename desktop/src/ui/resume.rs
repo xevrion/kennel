@@ -146,6 +146,15 @@ impl Workspace {
         }
     }
 
+    // A message was queued for a stopped tab: armed to go in at the reset,
+    // but a tab whose task went on elsewhere waits for a click on its mark.
+    pub(super) fn arm_queued(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        if self.resume.stalls.queued(id) {
+            self.schedule_resume(cx);
+            cx.notify();
+        }
+    }
+
     // Its task went on in another tab: kennel no longer types continue
     // into it at the reset, so two agents never work the same task.
     pub(super) fn handed_on(&mut self, id: u64, cx: &mut Context<Workspace>) {

@@ -190,8 +190,8 @@ impl Workspace {
                 view.update(cx, |view, cx| view.send_message(text.trim(), cx));
             }
             _ => {
-                if self.prompts.queue.set(id, &text) && stalled {
-                    self.arm_continue(id, true, cx);
+                if self.prompts.queue.set(id, &text) {
+                    self.arm_queued(id, cx);
                 }
             }
         }
@@ -285,10 +285,8 @@ impl Workspace {
         }
         // A tab whose task went on elsewhere keeps its message until you
         // arm it yourself (resume_at::Stall).
-        if let Some(stall) = self.resume.stalls.get(id) {
-            if !stall.handed_on {
-                self.arm_continue(id, true, cx);
-            }
+        if self.resume.stalls.get(id).is_some() {
+            self.arm_queued(id, cx);
             self.announce(id, News::Finished, cx);
             return;
         }

@@ -276,6 +276,19 @@ impl Stalls {
         }
     }
 
+    // A message was queued for the tab: it goes in at the reset, so the
+    // tab is armed, unless its task went on elsewhere (Stall). Returns
+    // whether it was armed.
+    pub fn queued(&mut self, tab: u64) -> bool {
+        match self.stalls.get_mut(&tab) {
+            Some(stall) if !stall.handed_on => {
+                stall.armed = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
     // The setting was turned on: every tab already stopped gets it too,
     // but one whose task went on elsewhere.
     pub fn arm_all(&mut self) {
@@ -494,9 +507,11 @@ mod tests {
         assert!(!stalls.hand_on(9));
         assert_eq!(stalls.next(), None);
         assert!(stalls.due(1000).is_empty());
-        // Neither the setting turned on nor the same stop read again arms it.
+        // Neither the setting turned on, nor the same stop read again, nor
+        // a message queued for it in the composer arms it.
         stalls.arm_all();
         stalls.stalled(1, 100, true);
+        assert!(!stalls.queued(1));
         assert_eq!(stalls.next(), None);
         assert!(stalls.get(1).is_some_and(|s| s.handed_on && !s.armed));
         // A click on its mark still does.
@@ -508,5 +523,10 @@ mod tests {
         assert!(stalls.clear(2));
         stalls.stalled(2, 200, true);
         assert_eq!(stalls.next(), Some(200 + GRACE));
+        // A message queued for a tab stopped like any arms it.
+        stalls.stalled(3, 50, false);
+        assert!(stalls.queued(3));
+        assert!(!stalls.queued(9));
+        assert_eq!(stalls.next(), Some(50 + GRACE));
     }
 }
