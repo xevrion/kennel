@@ -798,6 +798,7 @@ impl Workspace {
                 }
             }
         }
+        self.resume_brakes_changed(cx);
     }
 
     // esc first, which claude and codex both take as "stop"; a tab still

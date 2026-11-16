@@ -269,6 +269,9 @@ belong to Claude and Codex.
   the desktop notifications it asks the terminal for (it counts them and doesn't show or keep
   their text) and when its output arrives, in memory only, to tell working, finished and
   waiting on you.
+- **Your system's time zone files**, on Linux and macOS: when a tab stops at its usage limit
+  and claude names a zone beside the reset time ("resets 3:40pm (America/New_York)"), kennel
+  reads that zone's file in `/usr/share/zoneinfo` to know when it resets, and keeps nothing.
 - **The text on a tab's screen, for keyboard hints** (`alt+h`): the paths, links, git hashes
   and session ids in view, found once when you press the key and kept in memory only until
   you pick one or put the labels away. A path you pick is looked up on disk then; what you

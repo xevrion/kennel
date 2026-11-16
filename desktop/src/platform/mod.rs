@@ -23,7 +23,7 @@
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
 //! | power: staying awake while agents work, hearing the machine wake, whether the screen is locked | logind, its LockedHint | an IOKit power assertion, IOKit's system power notifications, not read | `SetThreadExecutionState`, suspend and resume notifications, not read |
-//! | time: the local wall clock | the C library | the C library | the C runtime |
+//! | time: the local wall clock, a named zone | the C library, /usr/share/zoneinfo | the C library, /usr/share/zoneinfo | the C runtime, none (read as local) |
 //! | files: editors installed as apps, showing a file in its folder | PATH only, the folder | the editors' bundles in `/Applications` and `~/Applications`, `open -R` | PATH only, `explorer /select,` |
 //! | `uri_path`: the file an editor's `file:` URI names (lsp.rs) | the path, no other host | the same | a drive (`file:///C:/a`) or a share (`file://host/share`) |
 //! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` | `System::Mac` | `System::Windows` |
@@ -49,7 +49,12 @@ mod gpui_notify;
 // tests and since the views ask it which buttons to draw.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod client_frame;
+// A named time zone from the bytes of its tz database file, which Linux and
+// macOS keep in /usr/share/zoneinfo. Built on Windows too, for its tests.
+#[cfg_attr(windows, allow(dead_code))]
+mod zone;
 pub use client_frame::{FrameLook, buttons as client_buttons};
+pub use zone::Zone;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -277,7 +282,10 @@ pub use imp::power;
 
 // The local wall clock: `local(unix_seconds) -> Option<LocalTime>`, and
 // `to_unix(year, month, day, hour, minute) -> Option<i64>`, where a day past
-// the month's end rolls over into the next, as C's mktime does.
+// the month's end rolls over into the next, as C's mktime does. And
+// `zone(name) -> Option<Zone>`, a named zone such as "America/New_York"
+// that an agent printed beside a time, or None where the system keeps no
+// tz database (Windows), so the time reads as local.
 pub use imp::time;
 
 // Files and folders in the user's other apps.
