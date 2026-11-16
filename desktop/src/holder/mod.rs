@@ -234,11 +234,13 @@ pub fn folder(state_dir: &Path) -> io::Result<PathBuf> {
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e),
     }
-    // One made by hand, or by an older spike, is closed now.
-    kennel::platform::set_file_mode(&dir, 0o700)?;
-    if !fs::metadata(&dir)?.is_dir() {
+    // A link is refused before anything follows it: closing one would
+    // close whatever folder of yours it points at, such as ~/public_html.
+    if !fs::symlink_metadata(&dir)?.is_dir() {
         return Err(io::ErrorKind::NotADirectory.into());
     }
+    // One made by hand, or by an older spike, is closed now.
+    kennel::platform::set_file_mode(&dir, 0o700)?;
     Ok(dir)
 }
 
@@ -249,6 +251,21 @@ pub fn address(state_dir: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_holder_folder_that_is_a_link_is_refused_and_its_target_left_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let elsewhere = tmp.path().join("public_html");
+        fs::create_dir(&elsewhere).unwrap();
+        kennel::platform::set_file_mode(&elsewhere, 0o755).unwrap();
+        let mode = |path: &Path| kennel::platform::file_mode(&fs::metadata(path).unwrap());
+        let before = mode(&elsewhere);
+        let state = tmp.path().join("state");
+        fs::create_dir(&state).unwrap();
+        kennel::platform::make_link(&elsewhere, &state.join("holder")).unwrap();
+        assert!(folder(&state).is_err());
+        assert_eq!(mode(&elsewhere), before);
+    }
 
     #[test]
     fn a_frame_reads_back_as_it_was_written() {
