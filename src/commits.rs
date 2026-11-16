@@ -101,6 +101,9 @@ pub enum Problem {
     Folder(String),
     Clean,
     Tangled(Vec<Tangle>),
+    // Sessions kennel can't fully read (formats.rs) that some of the
+    // changes came from, named as in a Tangle.
+    Unread(Vec<String>),
     // Since the plan was made.
     Changed(String),
     Moved,
@@ -149,6 +152,10 @@ impl Problem {
                 "{} {} more than one author's lines in one piece, so kennel can't split them and committed nothing",
                 t.len(),
                 if t.len() == 1 { "change has" } else { "changes have" }
+            ),
+            Problem::Unread(who) => format!(
+                "some changes came from {}, whose transcript kennel can't fully read, so it can't tell who made them and committed nothing",
+                who.join(" and ")
             ),
             Problem::Changed(path) => format!("{path} changed since the plan was made; nothing was committed, look again"),
             Problem::Moved => "the branch moved since the plan was made; nothing was committed, look again".into(),
@@ -391,6 +398,16 @@ fn plan_with(
     }
     if !tangles.is_empty() {
         return Err(Problem::Tangled(tangles));
+    }
+    // A line or a deletion credited to a session kennel can't fully read
+    // may be another's, so it is never committed under any name.
+    let mut unread: Vec<String> = (seen.keys().flatten())
+        .filter(|&&s| index.sessions()[s].unread.is_some())
+        .map(|&s| name(index, Some(s)))
+        .collect();
+    if !unread.is_empty() {
+        unread.sort();
+        return Err(Problem::Unread(unread));
     }
     if files.is_empty() {
         return Err(Problem::Clean);
@@ -912,6 +929,9 @@ fn lines_of(index: &Index, file: &Path, text: &str) -> Vec<Line> {
     origins
         .into_iter()
         .map(|o| match o.edit {
+            // Unknown too (edits.rs), but its own author, never folded into
+            // the session beside it: plan_with refuses any part it has.
+            Some(e) if index.unread_of(e).is_some() => Line::Sure(index.edits()[e].session, e),
             Some(_) if o.confidence == Confidence::Unknown => Line::Shared,
             Some(e) => Line::Sure(index.edits()[e].session, e),
             None => Line::Nobody,

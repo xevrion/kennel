@@ -239,6 +239,39 @@ fn a_change_with_two_authors_in_it_commits_nothing_and_says_where() {
 }
 
 #[test]
+fn lines_from_a_session_kennel_cant_fully_read_commit_nothing_and_say_whose() {
+    let mut f = Fixture::new();
+    let base = "fn a() {}\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    let v1 = "fn a() {}\nfn s_one() {}\nfn s_two() {}\n";
+    edit(&mut f, &repo, "aaaa-0001", "add s", "a.rs", base, v1);
+    let v2 = "fn a() {}\nfn s_one() {}\nfn s_two() {}\nfn u_one() {}\nfn u_two() {}\n";
+    edit(&mut f, &repo, "bbbb-0002", "add u", "a.rs", v1, v2);
+    // Two more edits of its, with results in a shape kennel doesn't know,
+    // leave the whole session unread.
+    let other = repo.join("c.rs");
+    let odd = |f: &mut Fixture, id: &str| {
+        let input = json!({"file_path": other, "old_string": "x", "new_string": "y"});
+        [
+            call(f, &repo, id, "Edit", input),
+            json!({"type": "user", "timestamp": f.tick(), "message": 5,
+                "result": {"type": "tool_result", "tool_use_id": id}}),
+        ]
+    };
+    let mut lines = odd(&mut f, "bbbb-o1").to_vec();
+    lines.extend(odd(&mut f, "bbbb-o2"));
+    append(&f.claude(&repo, "bbbb-0002"), &lines);
+    let head = out(&repo, &["rev-parse", "HEAD"]);
+
+    let err = planned(&f, &repo).unwrap_err();
+    assert_eq!(err, Problem::Unread(vec!["claude bbbb-000".into()]));
+    assert!(err.message().contains("committed nothing"));
+    assert_eq!(out(&repo, &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
 fn new_files_nobody_wrote_are_left_out_and_ones_a_session_wrote_go_in() {
     let mut f = Fixture::new();
     let Some(repo) = repo(&f, &[("a.rs", "a\n")]) else {
