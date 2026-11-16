@@ -56,10 +56,16 @@ pub struct Session {
 
 impl Session {
     pub fn is_live(&self) -> bool {
-        SystemTime::now()
-            .duration_since(self.modified)
-            .is_ok_and(|age| age < LIVE)
+        live(self.modified)
     }
+}
+
+// Whether a transcript last written at `modified` is probably still open
+// somewhere else.
+pub fn live(modified: SystemTime) -> bool {
+    SystemTime::now()
+        .duration_since(modified)
+        .is_ok_and(|age| age < LIVE)
 }
 
 // Every account's sessions; two roots that share a directory read it once.

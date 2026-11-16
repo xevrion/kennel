@@ -1179,7 +1179,9 @@ before it is built.
       another kind of attachment, such as a PDF, starts no turn of its
       own, so its answer is joined to the turn before's); that a tab
       waiting for your approval reports itself blocked only mid-turn, as
-      the copy assumes when it gives the turn before's answer; whether
+      the copy assumes when it gives the turn before's answer, and that
+      the program's own turn reports idle while a background agent works
+      on; whether
       `shift+cmd+y` reaches kennel on a Mac with the Stickies service on,
       and `ctrl+shift+insert` on Windows.
 - [ ] **Pick the account per tab** (M): Start one tab on your work account

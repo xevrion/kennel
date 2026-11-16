@@ -279,6 +279,20 @@ impl Signs {
             && (self.source.is_some_and(Source::calls) || self.scan.own() == Activity::Blocked)
     }
 
+    // What the program's own turn is doing, apart from its background
+    // agents, which only a program that reports tells apart. One that
+    // doesn't has no background agents kennel can see, so all its activity
+    // is its own.
+    fn own(&self) -> Activity {
+        if self.asks() {
+            Activity::Blocked
+        } else if self.reported {
+            self.scan.own()
+        } else {
+            self.activity
+        }
+    }
+
     fn turn(&mut self, activity: Activity, source: Source) -> Option<Activity> {
         if activity == self.activity {
             return None;
@@ -368,6 +382,13 @@ impl Reader {
     // transcript (desktop ui/turns.rs).
     pub fn asks(&self) -> bool {
         self.signs.asks()
+    }
+
+    // What the program's own turn is doing: idle once its answer is
+    // written, even while a background agent goes on working
+    // (desktop ui/answer.rs).
+    pub fn own(&self) -> Activity {
+        self.signs.own()
     }
 
     // That, once each time it changed: the program's own turn can start or
@@ -763,6 +784,29 @@ mod tests {
         let mut reader = Reader::new(Listen::Calls);
         reader.output(b"\x07", 1, t0);
         assert!(reader.asks());
+    }
+
+    #[test]
+    fn a_turn_that_answered_is_over_while_a_background_agent_works_on() {
+        let t0 = Instant::now();
+        let mut reader = Reader::new(Listen::Reports);
+        let report = |body: &str| format!("\x1b]7501;{body}\x07").into_bytes();
+        assert_eq!(reader.own(), Activity::Idle);
+        reader.output(&report("state=working"), 0, t0);
+        reader.output(&report("state=working:id=agent-2"), 0, t0);
+        assert_eq!(reader.own(), Activity::Working);
+        // The answer is written; the background agent keeps the tab at work.
+        reader.output(&report("state=idle"), 0, t0);
+        assert_eq!(reader.own(), Activity::Idle);
+        // Its question isn't the program's own turn either.
+        reader.output(&report("state=blocked:id=agent-2"), 0, t0);
+        assert_eq!(reader.own(), Activity::Idle);
+        reader.output(&report("state=blocked"), 0, t0);
+        assert_eq!(reader.own(), Activity::Blocked);
+        // A program that doesn't report: what its output says is its own.
+        let mut reader = Reader::new(Listen::Calls);
+        reader.output(b"\x07", 1, t0);
+        assert_eq!(reader.own(), Activity::Blocked);
     }
 
     #[test]

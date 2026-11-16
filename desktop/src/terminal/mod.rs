@@ -487,6 +487,12 @@ impl TerminalView {
         self.status.asks()
     }
 
+    // What the program's own turn is doing, apart from its background
+    // agents (ui/answer.rs).
+    pub fn own_turn(&self) -> Activity {
+        self.status.own()
+    }
+
     // Whether lines have arrived below the view since you scrolled back.
     pub fn news_below(&self) -> bool {
         self.news_below && self.screen.scrolled() > 0
