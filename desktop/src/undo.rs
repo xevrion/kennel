@@ -49,6 +49,9 @@ pub struct Job {
 pub struct Kept {
     pub folder: PathBuf,
     pub began: Instant,
+    // When it had read the folder, or a moment after: what was done to the
+    // folder later is not in it (the tripwire goes by this).
+    pub done: Instant,
     // Whether a tab waited on it as it began, so it ran at the usual
     // priority (`runs_in_background`). Only such a copy lets a held tab
     // start (`released`).
@@ -239,6 +242,7 @@ impl Keeper {
                     let kept = Kept {
                         folder,
                         began,
+                        done: Instant::now(),
                         holds,
                         result,
                     };
@@ -290,6 +294,7 @@ impl Keeper {
                 // command: it goes ahead, and says so unless it marks an
                 // agent's turn, which it keeps.
                 if !waiting.job.label.why.starts_turn() {
+                    waiting.job.tab = job.tab;
                     waiting.job.label = job.label;
                     waiting.job.asked = job.asked;
                 }
@@ -398,6 +403,32 @@ impl Keeper {
                     waiting.job.label = label;
                 }
                 None => waiting.job.label.late = true,
+            }
+        }
+    }
+
+    // You approved a command an agent in `folder` asked to run: a copy
+    // before a command there that hasn't read the whole folder yet, queued
+    // or being taken, may now see it run, and says late. Every one in the
+    // folder, whichever tab asked for it, since saying After of a copy
+    // that is whole only undersells it.
+    pub fn went_on(&mut self, folder: &Path) {
+        let mut queue = lock(&self.queue);
+        let queue = &mut *queue;
+        if let Some(copying) = (queue.copying.as_ref()).filter(|c| c.folder == folder) {
+            let mut said = copying.said.lock().unwrap_or_else(PoisonError::into_inner);
+            if said.why == Why::BeforeCommand {
+                said.late = true;
+            }
+        }
+        for waiting in queue.jobs.iter_mut().filter(|w| w.job.folder == folder) {
+            if waiting.job.label.why == Why::BeforeCommand {
+                waiting.job.label.late = true;
+            }
+            if let Some((label, _)) = waiting.besides.as_mut()
+                && label.why == Why::BeforeCommand
+            {
+                label.late = true;
             }
         }
     }
@@ -512,13 +543,11 @@ fn next(shared: &Shared) -> Option<(Waiting, Arc<Mutex<Label>>, Instant)> {
             // A held agent hasn't started, however long its copy waited;
             // one that went to work already has, and keeps its mark when a
             // held tab joined its copy.
+            // A copy before a command says late unless it was asked for
+            // while the command waited on you, and stays so only until you
+            // approve it (`went_on`), however long it waits.
             if !(job.holds && label.why == Why::Started) && label.why != Why::BeforeCommand {
                 label.late = label.why.starts_turn() && job.asked.elapsed() > LATE;
-            }
-            // A command auto-approved runs as soon as it is logged: a copy
-            // that began later may have missed what it did, and says so.
-            if label.why == Why::BeforeCommand && job.asked.elapsed() > LATE {
-                label.late = true;
             }
             let said = Arc::new(Mutex::new(label));
             queue.copying = Some(Copying {
@@ -695,17 +724,24 @@ pub fn covers(tab: &Tab, home: &Path) -> bool {
 // its agent goes to work, and one as it stops, for the turn's receipt and
 // its undo (kennel::snapshots::turns). Read from its output
 // (kennel::signs), a turn is known only seconds after it began, so that
-// copy is the folder while it worked, not before.
+// copy is the folder while it worked, not before. A turn runs until the
+// agent is idle again: waiting on you to approve a command, or answer it,
+// is part of it, so that neither ends it nor starts another.
 pub fn turn_copy(before: Activity, now: Told) -> Option<Why> {
     match now {
-        (Activity::Working, _) if before == Activity::Working => None,
-        (Activity::Working, None) => Some(Why::Working),
+        _ if in_turn(before) && in_turn(now.0) => None,
+        (Activity::Working | Activity::Blocked, None) => Some(Why::Working),
         (Activity::Working, Some(_)) => Some(Why::StillWorking),
         // Only a turn the CLI reported itself has a first copy from before
         // it, which its receipt and undo start from.
-        (_, None) if before == Activity::Working => Some(Why::TurnEnded),
+        (_, None) if in_turn(before) => Some(Why::TurnEnded),
         _ => None,
     }
+}
+
+// At work, or stopped in the middle of a turn to ask you something.
+pub fn in_turn(activity: Activity) -> bool {
+    matches!(activity, Activity::Working | Activity::Blocked)
 }
 
 pub fn label(tab: &Tab, why: Why) -> Label {
@@ -720,10 +756,11 @@ pub fn label(tab: &Tab, why: Why) -> Label {
 }
 
 // The copy the tripwire asks for when a tab's agent queues `command`
-// (ui/tripwire.rs): before it runs, or `late` when it ran already.
-pub fn before_command(tab: &Tab, command: &str, ran: bool) -> Label {
+// (ui/tripwire.rs): before it runs, or `late` when it may be running
+// already (crate::tripwire::Tripwire::seen says which).
+pub fn before_command(tab: &Tab, command: &str, late: bool) -> Label {
     Label {
-        late: ran,
+        late,
         command: Some(crate::tripwire::shown(command)),
         ..label(tab, Why::BeforeCommand)
     }
@@ -778,6 +815,7 @@ mod tests {
             version: 1,
             id: "x".into(),
             at: 0,
+            done: None,
             label,
             root: String::new(),
             content: String::new(),
@@ -899,6 +937,7 @@ mod tests {
         Kept {
             folder: folder.to_path_buf(),
             began,
+            done: began,
             holds: true,
             result: Err(Error::Full),
         }
@@ -992,14 +1031,55 @@ mod tests {
         assert_eq!(next_job(&keeper).0.job.label.why, Why::Working);
     }
 
+    // A copy asked for while the command waits on you is the folder before
+    // it however long it waits its turn, until you approve the command:
+    // then one queued, or one still reading the folder, says After.
     #[test]
-    fn a_copy_before_a_command_that_waited_says_after() {
+    fn a_copy_before_a_command_says_after_once_you_approve_it() {
+        let a = Path::new("/a");
         let mut keeper = idle();
-        let mut job = before_command(1, Path::new("/a"));
+        let mut job = before_command(1, a);
         job.asked = Instant::now() - LATE * 2;
         keeper.keep(job);
         let (_, _) = next_job(&keeper);
+        assert!(!said(&keeper).late);
+        // Approved while it reads the folder.
+        keeper.went_on(a);
         assert!(said(&keeper).late);
+        // Approved while it waits behind another copy.
+        let mut keeper = idle();
+        keeper.keep(working(2, Path::new("/b")));
+        keeper.keep(before_command(1, a));
+        keeper.went_on(Path::new("/elsewhere"));
+        keeper.went_on(a);
+        let (first, _) = next_job(&keeper);
+        assert_eq!(first.job.folder, a);
+        assert!(first.job.label.late);
+        assert!(said(&keeper).late);
+        // A copy that isn't one before a command keeps what it says.
+        let mut keeper = idle();
+        keeper.keep(working(1, a));
+        keeper.went_on(a);
+        let (first, _) = next_job(&keeper);
+        assert!(!first.job.label.late);
+    }
+
+    // A command one tab queues in a folder whose copy another tab's
+    // StillWorking asked for speaks for the tab that queued it, so that
+    // tab's approval reaches it.
+    #[test]
+    fn a_command_that_takes_over_a_queued_copy_names_its_own_tab() {
+        let a = Path::new("/a");
+        let mut keeper = idle();
+        let mut still = working(2, a);
+        still.label.why = Why::StillWorking;
+        keeper.keep(still);
+        assert_eq!(keeper.keep(before_command(1, a)), Asked::Joined);
+        let (first, _) = next_job(&keeper);
+        assert_eq!(
+            (first.job.tab, first.job.label.why),
+            (1, Why::BeforeCommand)
+        );
     }
 
     #[test]
@@ -1888,7 +1968,6 @@ mod tests {
         use kennel::signs::Source;
         use kennel::term::Activity::*;
         assert_eq!(turn_copy(Idle, (Working, None)), Some(Why::Working));
-        assert_eq!(turn_copy(Blocked, (Working, None)), Some(Why::Working));
         assert_eq!(
             turn_copy(Idle, (Working, Some(Source::Output))),
             Some(Why::StillWorking)
@@ -1899,8 +1978,25 @@ mod tests {
         assert_eq!(turn_copy(Idle, (Blocked, Some(Source::Bell))), None);
         // A turn the CLI reported ends with a copy of its own.
         assert_eq!(turn_copy(Working, (Idle, None)), Some(Why::TurnEnded));
-        assert_eq!(turn_copy(Working, (Blocked, None)), Some(Why::TurnEnded));
-        assert_eq!(turn_copy(Idle, (Blocked, None)), None);
+        assert_eq!(turn_copy(Blocked, (Idle, None)), Some(Why::TurnEnded));
+    }
+
+    // claude asks before running a command by reporting itself blocked.
+    // That is the middle of the turn: asking neither ends it, which would
+    // give the turn a receipt and an undo of only its first half, nor does
+    // going on after you answer start another, which would leave the undo
+    // only what came after the prompt.
+    #[test]
+    fn a_permission_prompt_neither_ends_a_turn_nor_starts_one() {
+        use kennel::term::Activity::*;
+        let turn = [Idle, Working, Blocked, Working, Blocked, Working, Idle];
+        let copies: Vec<Why> = (turn.windows(2))
+            .filter_map(|w| turn_copy(w[0], (w[1], None)))
+            .collect();
+        assert_eq!(copies, [Why::Working, Why::TurnEnded]);
+        // One that asks before it does anything at all starts the turn there.
+        assert_eq!(turn_copy(Idle, (Blocked, None)), Some(Why::Working));
+        assert_eq!(turn_copy(Blocked, (Working, None)), None);
     }
 
     #[test]

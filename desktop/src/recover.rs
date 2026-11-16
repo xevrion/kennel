@@ -399,6 +399,50 @@ mod tests {
         assert!(report.starts_with("Rebuilt 2 files into "), "{report}");
     }
 
+    // The session then runs `rm -rf src b.txt`, and claude logs what the
+    // command did to each file as a change that took every line out. The
+    // files come back as the edits before it left them; one whose lines
+    // the command's record doesn't match is refused.
+    #[test]
+    fn files_a_logged_rm_took_out_come_back_from_the_edit_before_it() {
+        let home = tempfile::tempdir().unwrap();
+        let home_path = core::canonical(home.path());
+        let project = home_path.join("api");
+        fs::create_dir_all(project.join("src")).unwrap();
+        let path = session(&home_path, &project);
+        let (a, b) = (project.join("src/a.txt"), project.join("b.txt"));
+        let taken = |file: &Path, lines: &[&str]| {
+            let lines: Vec<String> = lines.iter().map(|l| format!("-{l}")).collect();
+            json!({"filePath": file, "hunks": [{"oldStart": 1, "oldLines": lines.len(),
+                "newStart": 0, "newLines": 0, "lines": lines}]})
+        };
+        line(
+            &path,
+            json!({"type": "assistant", "timestamp": "2026-11-10T10:00:07.000Z", "cwd": project,
+                "sessionId": "rcvr-0001", "message": {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "t4", "name": "Bash",
+                        "input": {"command": "rm -rf src b.txt"}}]}}),
+        );
+        line(
+            &path,
+            json!({"type": "user", "timestamp": "2026-11-10T10:00:08.000Z", "cwd": project,
+                "sessionId": "rcvr-0001", "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "t4", "content": ""}]},
+                "toolUseResult": {"stdout": "", "bashEditDiff": {"files": [
+                    taken(&a, &["two"]), taken(&b, &["not what b held"])]}}}),
+        );
+        let roots = vec![Roots::home(&home_path)];
+        let found = find(&roots, &project, i64::MIN);
+        assert_eq!(found.rebuilt.len(), 1, "{found:?}");
+        assert_eq!(found.rebuilt[0].0, PathBuf::from("src/a.txt"));
+        assert_eq!(found.rebuilt[0].1, b"two\n");
+        assert_eq!(found.refused.len(), 1, "{found:?}");
+        assert_eq!(found.refused[0].0, PathBuf::from("b.txt"));
+        assert!(found.refused[0].1.contains("a command"), "{found:?}");
+        // Nothing in the folder was written.
+        assert!(!a.exists() && !b.exists());
+    }
+
     #[test]
     fn the_folder_is_needed_and_since_takes_a_value() {
         assert!(parse(Vec::<String>::new()).is_err());

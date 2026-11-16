@@ -149,6 +149,18 @@ impl Attention {
         }
     }
 
+    // The same, only when that event happened at `since` or later: what a
+    // turn says goes on the row its own end made, never an older turn's.
+    pub fn detail_since(&mut self, tab: u64, what: What, detail: String, since: SystemTime) {
+        let kind = std::mem::discriminant(&what);
+        if let Some(event) = (self.events.iter_mut())
+            .find(|e| e.tab == tab && std::mem::discriminant(&e.what) == kind)
+            .filter(|e| e.wall >= since)
+        {
+            event.detail = Some(detail);
+        }
+    }
+
     // You went to the tab: everything it said is seen.
     pub fn seen_tab(&mut self, tab: u64) {
         for event in self.events.iter_mut().filter(|e| e.tab == tab) {
@@ -880,18 +892,26 @@ mod tests {
         a.detail(3, What::CutOff, "running cargo test".into());
         assert_eq!(a.listed()[0].label(), "cut off while running cargo test");
         assert_eq!(a.unread(), 3);
-        // A finished turn's receipt follows once its copies are compared.
-        a.detail(
+        // A finished turn's receipt follows once its copies are compared,
+        // but never onto the row of a turn that ended before this one began.
+        let later = wall + secs(5);
+        a.detail_since(1, What::Finished, "1 changed".into(), later);
+        let finished = |a: &Attention| {
+            let listed = a.listed();
+            listed
+                .iter()
+                .find(|e| e.what == What::Finished)
+                .unwrap()
+                .label()
+        };
+        assert_eq!(finished(&a), "finished");
+        a.detail_since(
             1,
             What::Finished,
             "2 changed · ran cargo test · 3 min".into(),
+            wall,
         );
-        let listed = a.listed();
-        let finished = listed.iter().find(|e| e.what == What::Finished).unwrap();
-        assert_eq!(
-            finished.label(),
-            "finished: 2 changed · ran cargo test · 3 min"
-        );
+        assert_eq!(finished(&a), "finished: 2 changed · ran cargo test · 3 min");
     }
 
     #[test]

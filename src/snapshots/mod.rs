@@ -177,8 +177,12 @@ impl Label {
 pub struct Snapshot {
     pub version: u32,
     pub id: String,
-    // Milliseconds since 1970.
+    // Milliseconds since 1970, as it began reading the folder.
     pub at: u64,
+    // And once it had read all of it: nothing done to the folder after this
+    // is in the copy. None in a record from before kennel kept it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<u64>,
     #[serde(flatten)]
     pub label: Label,
     // The top folder listing, and what the files hold (tree::content).
@@ -543,6 +547,9 @@ impl Store {
             .and_then(|s| Some((self.files(s).ok()?, s.at)));
         let mut keep = Keep::Store(&self.objects, written);
         let before = before.as_ref().map(|(files, at)| (files, *at));
+        // The branches and stash as the copy begins, like the files: a
+        // `git branch -D` run while it reads the folder is after it.
+        let refs = refs::read(&self.folder);
         let mut walked = walk::walk(&self.folder, options, before, &mut keep, &self.root)?;
         for path in extra {
             if !walked.files.contains_key(path) {
@@ -552,8 +559,8 @@ impl Store {
         // Read whole by now, so nothing the agent does from here on is in
         // it, and what the label says from here on is too late to matter.
         let label = label.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let done = now_ms();
         let content = tree::content(&walked.files);
-        let refs = refs::read(&self.folder);
         // The same files as the newest are no new snapshot, unless this one
         // marks something the newest doesn't (a restore's own, an agent's
         // turn after copies taken while one worked), or the branches or the
@@ -574,6 +581,7 @@ impl Store {
             version: VERSION,
             id: format!("{at:015}-{}", &random[..6]),
             at,
+            done: Some(done),
             label,
             root,
             content,

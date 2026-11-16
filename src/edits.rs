@@ -4436,11 +4436,34 @@ impl Index {
     // before it in its outcome: a Write's content is the file, and an
     // edit's patch, applied to the file before it, has to agree with the
     // text it swapped, line endings and the last newline included.
+    // A command that took every line out last, as claude logs an `rm` it
+    // saw, is passed over: the file is the one the edit before it left, if
+    // that is exactly the lines the command took out.
     pub fn rebuild(&self, file: &Path) -> Rebuilt {
-        let refuse = |why: &str| Rebuilt::Refused(why.to_string());
-        let Some(at) = self.edits.iter().rposition(|e| e.file == file) else {
-            return refuse("no session edited it");
+        let Some(last) = self.edits.iter().rposition(|e| e.file == file) else {
+            return Rebuilt::Refused("no session edited it".into());
         };
+        let removal = &self.edits[last];
+        if !(removal.shell && !removal.carried && takes_all_out(removal)) {
+            return self.rebuild_at(file, last);
+        }
+        let Some(before) = self.edits[..last].iter().rposition(|e| e.file == file) else {
+            return Rebuilt::Refused("a command changed it last".into());
+        };
+        match self.rebuild_at(file, before) {
+            Rebuilt::Exact { bytes, edit } if took_out(removal, &bytes) => {
+                Rebuilt::Exact { bytes, edit }
+            }
+            Rebuilt::Exact { .. } => Rebuilt::Refused(
+                "a command changed it last, and what it took out isn't the file before it".into(),
+            ),
+            refused => refused,
+        }
+    }
+
+    // The file as edit `at` left it.
+    fn rebuild_at(&self, file: &Path, at: usize) -> Rebuilt {
+        let refuse = |why: &str| Rebuilt::Refused(why.to_string());
         let moved = |e: &Edit| {
             (e.file == file && e.moved_to.is_some()) || e.moved_to.as_deref() == Some(file)
         };
@@ -4479,6 +4502,23 @@ impl Index {
             Err(why) => refuse(why),
         }
     }
+}
+
+// A command's edit that only took lines out, from the top: how claude logs
+// a file a command deleted or emptied.
+fn takes_all_out(e: &Edit) -> bool {
+    matches!(&e.hunks[..], [hunk] if hunk.at == Some(0) && hunk.inserted.is_empty() && !hunk.removed.is_empty())
+}
+
+// Whether what such an edit took out is every line of `bytes`, in order,
+// whichever line ending they have.
+fn took_out(e: &Edit, bytes: &[u8]) -> bool {
+    let (Ok(text), [hunk]) = (std::str::from_utf8(bytes), &e.hunks[..]) else {
+        return false;
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    lines.len() == hunk.removed.len()
+        && (lines.iter().zip(&hunk.removed)).all(|(a, b)| *a == b.trim_end_matches('\r'))
 }
 
 // The file after an edit, from what Claude logged as its outcome.

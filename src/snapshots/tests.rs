@@ -968,6 +968,7 @@ fn snapshot_at(id: &str, at: u64, why: Why) -> Snapshot {
         version: VERSION,
         id: id.into(),
         at,
+        done: None,
         label: Label {
             why,
             ..Label::default()
@@ -1426,9 +1427,17 @@ fn branches_and_stashes_an_agent_moved_or_dropped_come_back() {
     // main itself stays where the agent left it, and so does the checkout.
     assert_ne!(git(&["rev-parse", "main"]), main);
     assert_eq!(git(&["rev-parse", "--abbrev-ref", "HEAD"]), "main");
-    // A second time, git refuses the taken name and nothing moves.
-    assert!(refs::bring_back(s.folder(), &lost[0]).is_err());
+    // Its row goes, and a second click makes nothing and moves nothing.
+    assert!(lost_since(&store, &before).is_empty());
+    assert_eq!(
+        refs::bring_back(s.folder(), &lost[0]).unwrap(),
+        format!("Branch {name} is at {} already", refs::short(&main))
+    );
     assert_eq!(git(&["rev-parse", &name]), main);
+    // With the name taken by another commit, git refuses it.
+    git(&["branch", "-qf", &name, "HEAD"]);
+    assert!(refs::bring_back(s.folder(), &lost[0]).is_err());
+    git(&["branch", "-qf", &name, &main]);
 
     // branch -D feature.
     let before = take(&store);
@@ -1464,6 +1473,10 @@ fn branches_and_stashes_an_agent_moved_or_dropped_come_back() {
     refs::bring_back(s.folder(), &lost[0]).unwrap();
     assert_eq!(git(&["rev-parse", "stash@{0}"]), stash);
     assert!(git(&["stash", "list"]).contains("half done"));
+    // Its row goes, and a second click stores it no second time.
+    assert!(lost_since(&store, &before).is_empty());
+    refs::bring_back(s.folder(), &lost[0]).unwrap();
+    assert_eq!(git(&["stash", "list"]).lines().count(), 1);
 
     // A rebase that dropped a commit: main is rewritten without a.md's,
     // and b.md's is made again on top, so both old commits are off it.
@@ -2494,7 +2507,32 @@ fn each_session_has_its_own_turn_copies_though_the_files_are_the_same() {
     assert!(matches!(again.unwrap(), Taken::Unchanged(s) if s.id == a_end.id));
     write(s.folder(), "x", b"x");
     let c_end = take_for(&store, "C", Why::TurnEnded);
-    assert!(store.turn_start(&c_end).is_none());
+    assert_eq!(store.turn_start(&c_end).err(), Some(turns::START_GONE));
+}
+
+// A turn whose first copy began after its agent was at work (it waited
+// behind another copy) may hold some of the turn's edits already: its
+// receipt would leave them out and its undo leave them in place, so it has
+// neither, and says why.
+#[test]
+fn a_turn_whose_first_copy_was_late_has_no_start() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    write(s.folder(), "early.txt", b"made before the late copy began");
+    let late = Label {
+        late: true,
+        ..turn_label("A", Why::Working)
+    };
+    store.take(late, &Options::default()).unwrap();
+    write(s.folder(), "x", b"x");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    assert_eq!(store.turn_start(&end).err(), Some(turns::LATE_START));
+    // A turn of another session, with its first copy on time, is untouched.
+    let b = take_for(&store, "B", Why::Working);
+    write(s.folder(), "y", b"y");
+    let b_end = take_for(&store, "B", Why::TurnEnded);
+    assert_eq!(store.turn_start(&b_end).unwrap().id, b.id);
 }
 
 // Two sessions take turns in one folder, interleaved at random, with edits

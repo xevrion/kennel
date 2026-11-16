@@ -111,10 +111,11 @@ impl Workspace {
         if self.kennel.tabs.iter().any(Tab::holding) {
             cx.notify();
         }
+        let id = kept.result.as_ref().ok().map(|t| t.snapshot().id.clone());
+        self.tripwire_kept(&kept.folder, kept.began, kept.done, id.as_deref(), cx);
         match kept.result {
             Ok(taken) => {
                 self.keeper.failing.remove(&kept.folder);
-                self.tripwire_kept(&kept.folder, kept.began, taken.snapshot(), cx);
                 self.receipt_kept(&kept.folder, taken.snapshot(), cx);
                 let new = matches!(taken, Taken::New(_));
                 // The first copy kept gets a tip; the next frame shows it.

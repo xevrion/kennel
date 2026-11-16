@@ -542,11 +542,8 @@ impl Workspace {
             let planned = cx
                 .background_spawn(async move {
                     let store = Store::open(&state, &folder)?;
-                    let start = store.turn_start(&end).ok_or_else(|| {
-                        snapshots::Error::Blocked(
-                            "the copy from when this turn began is gone".into(),
-                        )
-                    })?;
+                    let start = (store.turn_start(&end))
+                        .map_err(|why| snapshots::Error::Blocked(why.into()))?;
                     store
                         .turn_plan(&start.id, &end.id, &options)
                         .map(|t| t.plan)
@@ -1509,6 +1506,7 @@ mod tests {
                 version: 1,
                 id: "x".into(),
                 at: 0,
+                done: None,
                 label: Label::default(),
                 root: String::new(),
                 content: String::new(),

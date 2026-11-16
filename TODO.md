@@ -357,9 +357,13 @@ checked 2026-10-20)
       tab's agent queues a command that can destroy files, and a toast after
       the turn past 50 files deleted or emptied. Tested on a Mac with a
       stand-in agent that logs `rm -rf` and runs it with `sh`, the classifier
-      on a table of commands. Left: measure how long claude takes from
-      writing a tool_use to running it, in auto mode and in prompt mode,
-      before any copy promises more than "best effort"; a real claude and a
+      on a table of commands, and the state of a turn that asks before a
+      command (copy taken while it waits, judged once idle). Left: measure
+      whether claude writes a tool_use to its transcript before it reports
+      itself blocked and before it runs the command, and how long before, in
+      auto mode and in prompt mode; check that a permission prompt reaches
+      kennel as `state=blocked` with no source; how often a command run
+      without asking finds no copy done before its logged time; a real claude and a
       real codex tab on a screen, the toast and "Open undo" in screenshots
       (no KENNEL_DEMO step drives it yet); the red state on the tab row the
       design asked for (only the toast is built); Linux and Windows builds
@@ -382,7 +386,9 @@ checked 2026-10-20)
       desktop/src/recover.rs), writing only into a new folder beside the
       project. Tested on hand-written transcripts and a property test of
       random edits with damaged records. Left: real claude transcripts of
-      Edit, MultiEdit and Write from several versions, above all whether
+      Edit, MultiEdit and Write from several versions, whether claude logs
+      an `rm` as a `bashEditDiff` that takes every line out (the one command
+      `rebuild` passes over), above all whether
       MultiEdit's outcome logs `edits` and `originalFile` as read here (a
       MultiEdit without them is refused now); whether Write's logged content
       is byte for byte what landed on disk (line endings on Windows); the
@@ -401,7 +407,9 @@ checked 2026-10-20)
       grouping the timeline's copies by turn; a key for "Undo this turn"
       (a click only now) and screenshots of the receipt, the button and the
       preview; a real claude and codex turn, a turn that asks for permission
-      mid-way (each stop starts a new turn now); Linux and Windows runs;
+      mid-way on a screen (a prompt is the middle of a turn now, tested only
+      on the status steps); how often a turn's first copy is late on a big
+      folder, which leaves it with no receipt or undo; Linux and Windows runs;
       undo's full disk and case-blind tests on Linux with the new copy at
       each turn's end; whether a copy at every turn's end costs too much on
       a big folder with many short turns.
@@ -414,7 +422,8 @@ checked 2026-10-20)
       back (it is a click only); Linux and Windows runs, a Windows git on the
       PATH portable-pty gives kennel; a repo whose refs are a reftable (read
       as none for now); how long `git rev-list --count` takes on a big repo
-      with 60 copies open in the timeline.
+      with 60 copies open in the timeline; telling a `git stash pop` from a
+      drop (both read as "popped or dropped").
 - [ ] **Transcripts kennel hasn't checked, the rest**: edits.rs and share.rs
       count the records they can't read and leave a session from a version
       past `formats::CLAUDE` / `CODEX` unread (why, Who wrote this?, lsp,

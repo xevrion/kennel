@@ -236,19 +236,23 @@ The first release. Everything below is new.
   timeline say what it did: "3 added, 2 changed, 1,204 deleted · ran cargo test and 4 more ·
   14 min · you asked "clean up the tests"". "Undo this turn…" on that copy puts back only what
   the turn changed and is still as the turn left it, keeping what you or another agent changed
-  since, with a preview first and an Undo after.
+  since, with a preview first and an Undo after. Asking you to approve a command is the middle
+  of a turn, not its end, and a turn whose first copy was taken late gets no receipt and says
+  why instead of undoing part of it.
 - Undo's copies note where the repository's branches and stash pointed, so the timeline lists
   a branch an agent moved back (`git reset --hard HEAD~3`, a rebase) with how many commits it
-  left behind, a branch it deleted and a stash entry it dropped, and "Bring back" puts the old
-  commits back as a new branch, or the entry back in the stash, never moving anything that is
-  there.
-- The tripwire: while a claude or codex tab works, kennel reads the shell commands its agent
-  queues, and one that can destroy files (`rm -rf`, `git reset --hard`, `git clean -fdx`,
-  `git checkout .`, `find -delete`, a `>` over a file and more) gets a fresh undo copy at once,
-  "Before claude in api-fix ran rm -rf build". If the turn then deleted or emptied 50 files or
-  more, a toast says how many and opens the timeline on that copy; a command aimed outside the
-  tab's folder says undo doesn't cover where it reaches. A best effort that never stops a
-  command: one that runs at once can still start before the copy has read the folder.
+  left behind, a branch it deleted and a stash entry it popped or dropped, and "Bring back"
+  puts the old commits back as a new branch, or the entry back in the stash, never moving
+  anything that is there; the row goes once it has.
+- The tripwire: while a claude or codex tab is in a turn, working or waiting on you, kennel
+  reads the shell commands its agent queues, and one that can destroy files (`rm -rf`,
+  `git reset --hard`, `git clean -fdx`, `git checkout .`, `find -delete`, a `>` over a file and
+  more) gets a fresh undo copy at once. Taken while the command waits for your approval, it is
+  "Before claude in api-fix ran rm -rf build"; one that runs without asking may already be
+  running, and its copy says "After". If the turn then deleted or emptied 50 files or more, a
+  toast says how many, counted from the copy before the command, and opens the timeline on
+  it; a command aimed outside the tab's folder says undo doesn't cover where it reaches. A
+  best effort that never stops a command.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that
@@ -310,7 +314,9 @@ The first release. Everything below is new.
   gone or differ now, from what each session recorded with its last edit, and only when that
   checks out byte for byte; the rest are listed with why. They go into a new folder beside the
   project (`api.recovered-<time>`), never into the project, so it works even where undo kept
-  no copy. Tested on hand-written transcripts on a Mac, not yet on real ones.
+  no copy. A file a command logged as taking every line out comes back as the edit before it
+  left it, when that is exactly those lines. Tested on hand-written transcripts on a Mac, not
+  yet on real ones.
 - `kennel-desktop drill` shows undo and the brake working on your machine, on a throwaway
   project in kennel's state folder: a copy, `rm -rf` by the system's shell, every byte back and
   the restore undone, the tripwire reading the command, and a stand-in agent burning tokens

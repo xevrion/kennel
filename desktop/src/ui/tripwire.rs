@@ -1,23 +1,24 @@
 // The tripwire's reads and alarms (tripwire.rs has the rules). While some
-// claude or codex tab works, its transcript is read every READ_EVERY from
-// where the last read stopped, off the UI thread; nothing runs while every
-// agent is idle. A command that can destroy files gets an undo copy at
-// once, and when its turn ends the copy is compared with the folder.
+// claude or codex tab is in a turn, working or waiting on you, its
+// transcript is read every READ_EVERY from where the last read stopped, off
+// the UI thread, and at once when it starts waiting on you; nothing runs
+// while every agent is idle. A command that can destroy files gets an undo
+// copy at once, and when its turn ends the folder is compared with a copy
+// from before it.
 
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use kennel::launch::Roots;
 use kennel::provider::Provider;
-use kennel::snapshots::{Snapshot, Store, Why};
+use kennel::snapshots::{Store, Why, now_ms};
 use kennel::term::Activity;
 use kennel::{risk, turn};
 
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::Tab;
-use crate::tripwire::{self, Fired, Watch};
+use crate::tripwire::{self, Watch};
 use crate::undo;
 
 // How often working tabs' transcripts are read for new commands.
@@ -26,9 +27,14 @@ const READ_EVERY: Duration = Duration::from_millis(500);
 // queued just before: one with no result yet.
 const FIRST_LOOK: u64 = 64 * 1024;
 
+// One tab's read: what to read, and the approvals counted as it began.
+type Look = (u64, Provider, String, Roots, Option<Watch>, usize);
+
 impl Workspace {
     // A tab's status changed (ui/copies.rs passes it on): a new turn
-    // forgets the last one's command, and an ended one is judged.
+    // forgets the last one's command, approving a command makes copies
+    // still to read the folder say late, waiting on you reads the
+    // transcript at once, and an ended turn is judged.
     pub(super) fn tripwire_heard(
         &mut self,
         id: u64,
@@ -36,19 +42,23 @@ impl Workspace {
         now: Activity,
         cx: &mut Context<Workspace>,
     ) {
-        if now == Activity::Working && before != Activity::Working {
-            self.tripwire.fired.remove(&id);
+        let heard = (self.tripwire).heard(id, before, now, Instant::now(), now_ms());
+        if heard.approved
+            && let Some(tab) = self.kennel.by_id(id)
+        {
+            let folder = tab.spec.cwd.clone();
+            self.keeper.went_on(&folder);
         }
-        if before == Activity::Working && now != Activity::Working {
-            if let Some(fired) = self.tripwire.fired.get_mut(&id) {
-                fired.ended = true;
-            }
+        if heard.ended {
             self.judge_turn(id, cx);
         }
         self.sync_tripwire(cx);
+        if heard.look {
+            self.read_tripwire(cx);
+        }
     }
 
-    // The reads run only while an agent the tripwire can read works.
+    // The reads run only while an agent the tripwire can read is in a turn.
     fn sync_tripwire(&mut self, cx: &mut Context<Workspace>) {
         let working = self.prefs.undo && self.kennel.tabs.iter().any(watched);
         if working == self.tripping.is_some() {
@@ -70,25 +80,27 @@ impl Workspace {
         if self.tripwire.reading {
             return;
         }
-        let asks: Vec<(u64, Provider, String, Roots, Option<Watch>)> = (self.kennel.tabs.iter())
+        let looks: Vec<Look> = (self.kennel.tabs.iter())
             .filter(|tab| watched(tab))
             .filter_map(|tab| {
                 let session = tab.spec.session.clone()?;
                 let roots = self.kennel.roots(tab.spec.folder.as_deref());
                 let watch = self.tripwire.watches.get(&tab.id).cloned();
-                Some((tab.id, tab.spec.provider, session, roots, watch))
+                let approvals = self.tripwire.approvals(tab.id);
+                Some((tab.id, tab.spec.provider, session, roots, watch, approvals))
             })
             .collect();
-        if asks.is_empty() {
+        if looks.is_empty() {
             self.sync_tripwire(cx);
             return;
         }
         self.tripwire.reading = true;
+        let wall = now_ms();
         cx.spawn(async move |this, cx| {
             let read = cx
                 .background_spawn(async move {
-                    (asks.into_iter())
-                        .filter_map(|(id, provider, session, roots, watch)| {
+                    (looks.into_iter())
+                        .filter_map(|(id, provider, session, roots, watch, approvals)| {
                             let path = turn::transcript(&roots, provider, &session)?;
                             let from = watch.filter(|w| w.path == path).and_then(|w| w.offset);
                             let first = from.is_none();
@@ -99,41 +111,55 @@ impl Workspace {
                                     .len()
                                     .saturating_sub(FIRST_LOOK),
                             };
-                            let (mut calls, at) = risk::calls_since(provider, &path, from)?;
+                            let mut read = risk::read_since(provider, &path, from)?;
                             if first {
-                                calls.retain(|c| !c.ran);
+                                read.calls.retain(|c| !c.ran);
                             }
                             let watch = Watch {
                                 path,
                                 provider,
-                                offset: Some(at),
+                                offset: Some(read.at),
                             };
-                            Some((id, watch, calls))
+                            Some((id, watch, read, approvals))
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.tripwire.reading = false;
-                for (id, watch, calls) in read {
+                for (id, watch, read, approvals) in read {
                     this.tripwire.watches.insert(id, watch);
-                    this.tripwire_calls(id, calls, cx);
+                    this.tripwire_calls(id, read, approvals, wall, cx);
                 }
             });
         })
         .detach();
     }
 
-    // New commands from one tab: each that can destroy files asks for a
-    // copy now, and one aimed outside the folder says so.
-    fn tripwire_calls(&mut self, id: u64, calls: Vec<risk::Queued>, cx: &mut Context<Workspace>) {
+    // One read of a tab: each command that can destroy files asks for a
+    // copy now, sure to be before it only while it waits on you, and one
+    // aimed outside the folder says so.
+    fn tripwire_calls(
+        &mut self,
+        id: u64,
+        read: risk::Logged,
+        approvals: usize,
+        wall: u64,
+        cx: &mut Context<Workspace>,
+    ) {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
         let home = self.kennel.home.clone();
         let cwd = tab.spec.cwd.clone();
-        for hit in tripwire::hits(&calls, &cwd, &home) {
-            if let Some(text) = tripwire::outside(&hit, &cwd, &home) {
+        let waiting = tab.activity == Activity::Blocked && self.tripwire.approvals(id) == approvals;
+        let hits = tripwire::hits(&read.calls, &cwd, &home);
+        let now = (Instant::now(), wall);
+        let asks = (self.tripwire).seen((id, &cwd), hits, &read.results, waiting, now);
+        for ask in asks {
+            if !ask.again
+                && let Some(text) = tripwire::outside(&ask.hit, &cwd, &home)
+            {
                 self.toast(text, true, cx);
             }
             let Some(tab) = self.kennel.by_id(id) else {
@@ -142,48 +168,32 @@ impl Workspace {
             let Some(mut job) = undo::job(&self.prefs, tab, &home, Why::BeforeCommand) else {
                 continue;
             };
-            job.label = undo::before_command(tab, &hit.command, hit.ran);
-            let asked = job.asked;
+            job.label = undo::before_command(tab, &ask.hit.command, ask.late);
             self.keeper.keep(job);
-            let kind = hit.risks[0].kind;
-            self.tripwire.fired.entry(id).or_insert(Fired {
-                folder: cwd.clone(),
-                command: hit.command,
-                kind,
-                asked,
-                snapshot: None,
-                ended: false,
-            });
         }
     }
 
-    // A copy was kept (ui/copies.rs): the first one of a folder that began
-    // after a command was seen there is that command's.
+    // A copy was kept, or failed (ui/copies.rs): it may be the one a turn
+    // that is over waited on.
     pub(super) fn tripwire_kept(
         &mut self,
         folder: &std::path::Path,
         began: Instant,
-        snapshot: &Snapshot,
+        done: Instant,
+        snapshot: Option<&str>,
         cx: &mut Context<Workspace>,
     ) {
-        let ids: Vec<u64> = (self.tripwire.fired.iter_mut())
-            .filter(|(_, f)| f.snapshot.is_none() && f.folder == folder && began >= f.asked)
-            .map(|(id, f)| {
-                f.snapshot = Some(snapshot.id.clone());
-                *id
-            })
-            .collect();
-        for id in ids {
+        for id in self.tripwire.kept(folder, began, done, snapshot) {
             self.judge_turn(id, cx);
         }
     }
 
     // Once a turn that ran a command the tripwire saw is over and the copy
-    // before it is kept: what it deleted and emptied, said past the
-    // alarm's count, with the timeline a click away.
+    // it waits on is kept: what it deleted and emptied since the copy from
+    // before the command, said past the alarm's count, with that copy in
+    // the timeline a click away.
     fn judge_turn(&mut self, id: u64, cx: &mut Context<Workspace>) {
-        let ready = (self.tripwire.fired.get(&id)).is_some_and(|f| f.ended && f.snapshot.is_some());
-        if !ready {
+        if !self.tripwire.ready(id) {
             return;
         }
         let Some(fired) = self.tripwire.fired.remove(&id) else {
@@ -197,23 +207,24 @@ impl Workspace {
         };
         let state = self.kennel.state_dir().to_path_buf();
         let options = self.prefs.undo_options();
-        let snapshot = fired.snapshot.clone().unwrap_or_default();
-        let folder: PathBuf = fired.folder.clone();
+        let judged = fired.clone();
         cx.spawn(async move |this, cx| {
             let damage = cx
                 .background_spawn(async move {
-                    let store = Store::open(&state, &folder).ok()?;
-                    let before = store.files(&store.get(&snapshot).ok()?).ok()?;
+                    let store = Store::open(&state, &judged.folder).ok()?;
+                    let list = store.list();
+                    let base = tripwire::baseline(&judged, &list)?;
+                    let before = store.files(base).ok()?;
                     let now = store.current(&options).map(|w| w.files).unwrap_or_default();
-                    Some(tripwire::damage(&before, &now))
+                    Some((base.id.clone(), tripwire::damage(&before, &now)))
                 })
                 .await;
-            let Some(damage) = damage else {
+            let Some((base, damage)) = damage else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
                 if let Some(text) = tripwire::alarm(&who, &fired, damage, at) {
-                    let act = Act::Timeline(id, fired.snapshot.clone());
+                    let act = Act::Timeline(id, Some(base));
                     this.notice(Note::Error, text, Some(act), cx);
                 }
             });
@@ -222,11 +233,12 @@ impl Workspace {
     }
 }
 
-// A tab whose commands the tripwire reads: claude or codex at work, with a
-// session kennel knows the transcript of.
+// A tab whose commands the tripwire reads: claude or codex in a turn, at
+// work or waiting on you to approve a command, with a session kennel knows
+// the transcript of.
 fn watched(tab: &Tab) -> bool {
     tab.running()
-        && tab.activity == Activity::Working
+        && undo::in_turn(tab.activity)
         && tab.spec.agent.is_none()
         && matches!(tab.spec.provider, Provider::Claude | Provider::Codex)
         && tab.spec.session.is_some()

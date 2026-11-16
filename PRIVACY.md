@@ -66,7 +66,7 @@ users already. In it:
   exclude, read even in a folder that isn't a repository (not `.git`, not files over 50 MB, not
   what Settings › Undo › "Leave out" names) into
   `snapshots/<folder key>/`, each file's contents kept once and compressed, with a record of when
-  each copy was taken and which tab, agent and session id was about to work (for a copy the
+  each copy began and finished reading the folder and which tab, agent and session id was about to work (for a copy the
   tripwire took, the first 60 characters of the command on one line, with what is plainly a
   key, a token or a password masked), in a git repository the name and commit id of each branch and each stash entry's
   commit id and message, and a file naming the project folder. Anything in your project is
@@ -196,11 +196,13 @@ belong to Claude and Codex.
   account, when the view opens or the command runs. Nothing of it is stored: the view lets
   go of it when you leave it or close the library, and the command when it exits.
 - **The shell commands a working tab's agent queues**, for the tripwire, while undo is on: the
-  session file of each claude or codex tab that is working, read every half second from where
-  the last read stopped (the last 64 KB the first time), for the commands its shell tool was
-  given and which have a result. Only where the last read stopped is kept, in memory; a command
-  that can destroy files is kept in memory until its turn ends, and named in the copy taken for
-  it (see `snapshots/` above).
+  session file of each claude or codex tab that is in a turn (working, or waiting on you to
+  approve a command), read every half second from where the last read stopped (the last 64 KB
+  the first time) and at once when it starts waiting on you, for the commands its shell tool
+  was given, when each was logged, and which have a result. Only where the last read stopped
+  is kept, in memory, with when you approved a command in each tab's turn; a command that can
+  destroy files is kept in memory until its turn ends, and named in the copy taken for it (see
+  `snapshots/` above).
 - **What a turn asked and ran**, for its receipt, while undo is on: when a claude or codex
   tab's turn ends, the last 8 MB of its session file, for the last prompt you typed before
   the turn ended and the commands run during it. Only the receipt's one line is kept, with

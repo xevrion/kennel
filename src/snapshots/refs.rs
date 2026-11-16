@@ -153,10 +153,14 @@ impl RefChange {
             RefChange::Deleted { branch, at } => {
                 format!("Branch {branch} deleted, it was at {}", short(at))
             }
+            // A pop and a drop leave the stash the same way, so it can't
+            // tell which.
             RefChange::Dropped(stash) if stash.message.is_empty() => {
-                format!("Stash {} dropped", short(&stash.commit))
+                format!("Stash {} popped or dropped", short(&stash.commit))
             }
-            RefChange::Dropped(stash) => format!("Stash \"{}\" dropped", stash.message),
+            RefChange::Dropped(stash) => {
+                format!("Stash \"{}\" popped or dropped", stash.message)
+            }
         }
     }
 }
@@ -197,7 +201,9 @@ pub fn diff(old: &Refs, now: &Refs) -> Vec<RefChange> {
 // in, as it is now: moves that left commits behind (counted with git, each
 // pair once), deleted branches whose commit is still there, and dropped
 // stash entries still there. Moves that only added commits are left out:
-// that is work, not damage.
+// that is work, not damage. So is a branch's old commit that a branch
+// points at now and didn't in the copy, which is what bringing it back
+// makes, so its row goes then.
 pub fn changes(folder: &Path, copies: &[Option<&Refs>]) -> Vec<Vec<RefChange>> {
     let now = read(folder);
     let mut counted: HashMap<(String, String), Option<usize>> = HashMap::new();
@@ -213,9 +219,15 @@ pub fn changes(folder: &Path, copies: &[Option<&Refs>]) -> Vec<Vec<RefChange>> {
             let (Some(old), Some(now)) = (old, &now) else {
                 return Vec::new();
             };
+            let pointed = |sha: &str| {
+                (now.branches.iter())
+                    .any(|(name, at)| at == sha && old.branches.get(name) != Some(at))
+            };
             diff(old, now)
                 .into_iter()
                 .filter_map(|change| match change {
+                    RefChange::Moved { ref from, .. } if pointed(from) => None,
+                    RefChange::Deleted { ref at, .. } if pointed(at) => None,
                     RefChange::Moved {
                         branch, from, to, ..
                     } => {
@@ -240,18 +252,30 @@ pub fn changes(folder: &Path, copies: &[Option<&Refs>]) -> Vec<Vec<RefChange>> {
 
 // Puts what `change` lost back as something new: a branch named
 // "<branch>-before-<short sha>" at the old commit, or the stash entry back
-// in the stash. Nothing that is there moves. Says what it made.
+// in the stash. Nothing that is there moves. Says what it made. Done once
+// already (a second click before the list is read again), it makes nothing
+// and says where the commit is.
 pub fn bring_back(folder: &Path, change: &RefChange) -> Result<String, String> {
+    let now = read(folder).unwrap_or_default();
     match change {
         RefChange::Moved { branch, from, .. } | RefChange::Deleted { branch, at: from } => {
+            let name = format!("{branch}-before-{}", short(from));
+            if now.branches.get(&name) == Some(from) {
+                return Ok(format!("Branch {name} is at {} already", short(from)));
+            }
             if !git::has_commit(folder, from) {
                 return Err(format!("git no longer has commit {}", short(from)));
             }
-            let name = format!("{branch}-before-{}", short(from));
             git::create_branch(folder, &name, from)?;
             Ok(format!("Made branch {name} at {}", short(from)))
         }
         RefChange::Dropped(stash) => {
+            if now.stash.iter().any(|s| s.commit == stash.commit) {
+                return Ok(format!(
+                    "Stash {} is in the stash already",
+                    short(&stash.commit)
+                ));
+            }
             if !git::has_commit(folder, &stash.commit) {
                 return Err(format!("git no longer has stash {}", short(&stash.commit)));
             }

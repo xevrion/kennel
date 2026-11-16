@@ -6,6 +6,7 @@
 
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use std::time::{Duration, UNIX_EPOCH};
 
 use gpui_kit::*;
 use kennel::snapshots::{Snapshot, Store, Why};
@@ -47,23 +48,28 @@ impl Workspace {
                 .background_spawn(async move {
                     let store = Store::open(&state, &folder).ok()?;
                     let end = store.get(&end).ok()?;
-                    let start = store.turn_start(&end)?;
+                    let start = store.turn_start(&end).ok()?;
                     let diff = store.turn_diff(&start, &end).ok()?;
                     let facts = read.and_then(|(provider, session, roots)| {
                         let path = turn::transcript(&roots, provider, &session)?;
                         let (from, to) = (start.at as i64, end.at as i64);
                         facts::turn(provider, &path, from, to, &AtomicBool::new(false))
                     });
-                    let took = std::time::Duration::from_millis(end.at.saturating_sub(start.at));
-                    Some((end.id, Receipt::new(&diff, facts, took).line()))
+                    let took = Duration::from_millis(end.at.saturating_sub(start.at));
+                    let line = Receipt::new(&diff, facts, took).line();
+                    Some((end.id, start.at, line))
                 })
                 .await;
-            let Some((end, line)) = receipt else {
+            let Some((end, began, line)) = receipt else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
+                // Only onto a row this turn made: an older turn's row, left
+                // when this one ended with no row of its own, keeps what it
+                // said.
                 if let Some(id) = id {
-                    this.attention.detail(id, What::Finished, line.clone());
+                    let began = UNIX_EPOCH + Duration::from_millis(began);
+                    (this.attention).detail_since(id, What::Finished, line.clone(), began);
                 }
                 this.receipts.insert(end, line);
                 cx.notify();

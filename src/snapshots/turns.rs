@@ -24,31 +24,41 @@ pub struct TurnPlan {
 // Why a path the turn changed is left out of its undo.
 pub const CHANGED_SINCE: &str = "changed since the turn ended";
 
+// Why a turn has no receipt or undo.
+pub const START_GONE: &str = "the copy from when this turn began is gone";
+pub const LATE_START: &str = "the copy from when this turn began was taken after the agent \
+     had started, so it may hold some of the turn's changes already";
+
 impl Store {
     // The copy the turn that `end` ended began from: the newest older copy
     // taken as the same session (or, with none, the same tab) started or
-    // went to work. None when the turn's first copy is gone, or another
-    // turn of that session ended in between, which means it was never
-    // taken.
-    pub fn turn_start(&self, end: &Snapshot) -> Option<Snapshot> {
+    // went to work. Refused, with why, when the turn's first copy is gone,
+    // or another turn of that session ended in between, which means it was
+    // never taken, or it was taken late: begun after the agent had gone to
+    // work, it may hold some of the turn's changes already, which the
+    // receipt would leave out and its undo leave in place.
+    pub fn turn_start(&self, end: &Snapshot) -> Result<Snapshot, &'static str> {
         let ours = |s: &Snapshot| match (&end.label.session, &s.label.session) {
             (Some(a), Some(b)) => a == b,
             _ => end.label.tab.is_some() && s.label.tab == end.label.tab,
         };
         let list = self.list();
-        let at = list.iter().position(|s| s.id == end.id)?;
+        let at = list.iter().position(|s| s.id == end.id).ok_or(START_GONE)?;
         for s in &list[at + 1..] {
             if !ours(s) {
                 continue;
             }
             if s.label.why == Why::TurnEnded {
-                return None;
+                return Err(START_GONE);
             }
             if s.label.why.starts_turn() {
-                return Some(s.clone());
+                return match s.label.late {
+                    true => Err(LATE_START),
+                    false => Ok(s.clone()),
+                };
             }
         }
-        None
+        Err(START_GONE)
     }
 
     // What changed from copy `start` to copy `end`.

@@ -464,6 +464,10 @@ pub struct Queued {
     // Its result was in the same read: it had run already when kennel saw
     // it.
     pub ran: bool,
+    // When the agent logged it, in unix milliseconds, from the record's own
+    // timestamp: the soonest it could have run. None when the record has
+    // none.
+    pub at: Option<i64>,
 }
 
 // The most read in one go. A transcript that grew by more since the last
@@ -474,6 +478,21 @@ const READ_CAP: u64 = 8 * 1024 * 1024;
 // on, and where the next read starts: after the last whole line, so a line
 // being written is read whole next time. None when the file can't be read.
 pub fn calls_since(provider: Provider, path: &Path, from: u64) -> Option<(Vec<Queued>, u64)> {
+    read_since(provider, path, from).map(|read| (read.calls, read.at))
+}
+
+// One read of a transcript: the shell commands logged in it, the calls
+// whose result it logged (an earlier read's commands among them), and
+// where the next read starts.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Logged {
+    pub calls: Vec<Queued>,
+    pub results: Vec<String>,
+    pub at: u64,
+}
+
+// The same as `calls_since`, with the results.
+pub fn read_since(provider: Provider, path: &Path, from: u64) -> Option<Logged> {
     let mut file = File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     // Shorter than before: a new file in its place.
@@ -502,7 +521,11 @@ pub fn calls_since(provider: Provider, path: &Path, from: u64) -> Option<(Vec<Qu
     for call in &mut calls {
         call.ran = results.contains(&call.call);
     }
-    Some((calls, start + whole.max(skip) as u64))
+    Some(Logged {
+        calls,
+        results,
+        at: start + whole.max(skip) as u64,
+    })
 }
 
 fn read_line(provider: Provider, line: &[u8], calls: &mut Vec<Queued>, results: &mut Vec<String>) {
@@ -518,6 +541,7 @@ fn read_line(provider: Provider, line: &[u8], calls: &mut Vec<Queued>, results: 
             let Some(blocks) = record["message"]["content"].as_array() else {
                 return;
             };
+            let at = logged(&record);
             for block in blocks {
                 match block["type"].as_str() {
                     Some("tool_use") if block["name"] == "Bash" => {
@@ -530,6 +554,7 @@ fn read_line(provider: Provider, line: &[u8], calls: &mut Vec<Queued>, results: 
                             call: id.to_string(),
                             command: command.to_string(),
                             ran: false,
+                            at,
                         });
                     }
                     Some("tool_result") => {
@@ -550,6 +575,7 @@ fn read_line(provider: Provider, line: &[u8], calls: &mut Vec<Queued>, results: 
             };
             let payload = &record["payload"];
             let id = payload["call_id"].as_str().unwrap_or("").to_string();
+            let at = logged(&record);
             match payload["type"].as_str() {
                 Some("function_call")
                     if SHELLS.contains(&payload["name"].as_str().unwrap_or("")) =>
@@ -565,6 +591,7 @@ fn read_line(provider: Provider, line: &[u8], calls: &mut Vec<Queued>, results: 
                             call: id,
                             command,
                             ran: false,
+                            at,
                         });
                     }
                 }
@@ -574,6 +601,7 @@ fn read_line(provider: Provider, line: &[u8], calls: &mut Vec<Queued>, results: 
                             call: id,
                             command,
                             ran: false,
+                            at,
                         });
                     }
                 }
@@ -583,6 +611,14 @@ fn read_line(provider: Provider, line: &[u8], calls: &mut Vec<Queued>, results: 
         }
         Provider::Shell => {}
     }
+}
+
+// When a transcript record was written: claude and codex both stamp each
+// one with an ISO time.
+fn logged(record: &Value) -> Option<i64> {
+    record["timestamp"]
+        .as_str()
+        .and_then(crate::text::parse_iso_ms)
 }
 
 // A command as Codex hands it to its shell: a list of words, or one string.
@@ -770,11 +806,9 @@ mod tests {
 
     #[test]
     fn new_claude_commands_are_read_from_where_the_last_read_stopped() {
-        let (_dir, path) = write(&[
-            claude_call("a", "ls"),
-            claude_result("a"),
-            claude_call("b", "rm -rf build"),
-        ]);
+        let mut stamped = claude_call("b", "rm -rf build");
+        stamped["timestamp"] = json!("2026-11-16T10:00:00.250Z");
+        let (_dir, path) = write(&[claude_call("a", "ls"), claude_result("a"), stamped]);
         let (calls, at) = calls_since(Provider::Claude, &path, 0).unwrap();
         assert_eq!(
             calls,
@@ -782,12 +816,14 @@ mod tests {
                 Queued {
                     call: "a".into(),
                     command: "ls".into(),
-                    ran: true
+                    ran: true,
+                    at: None,
                 },
                 Queued {
                     call: "b".into(),
                     command: "rm -rf build".into(),
-                    ran: false
+                    ran: false,
+                    at: Some(1_794_823_200_250),
                 },
             ]
         );
@@ -809,9 +845,17 @@ mod tests {
         );
         std::io::Write::write_all(&mut file, &line.as_bytes()[10..]).unwrap();
         std::io::Write::write_all(&mut file, b"\n").unwrap();
-        let (calls, _) = calls_since(Provider::Claude, &path, at).unwrap();
+        let (calls, at) = calls_since(Provider::Claude, &path, at).unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].command, "git clean -fdx");
+        // The result of a command an earlier read saw comes in a later one.
+        let line = format!("{}\n", claude_result("b"));
+        std::io::Write::write_all(&mut file, line.as_bytes()).unwrap();
+        let read = read_since(Provider::Claude, &path, at).unwrap();
+        assert_eq!(
+            (read.calls, read.results),
+            (Vec::new(), vec!["b".to_string()])
+        );
     }
 
     #[test]
@@ -833,12 +877,14 @@ mod tests {
                 Queued {
                     call: "c1".into(),
                     command: "rm -rf dist".into(),
-                    ran: true
+                    ran: true,
+                    at: None,
                 },
                 Queued {
                     call: "c2".into(),
                     command: "git reset --hard".into(),
-                    ran: false
+                    ran: false,
+                    at: None,
                 },
             ]
         );
