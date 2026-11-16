@@ -13,7 +13,7 @@ use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::app::Tab;
 use crate::platform::power;
-use crate::resume_at::{self, CONTINUE, GRACE, HELD_WAIT, Seen, Stalls};
+use crate::resume_at::{self, CONTINUE, Look, Seen, Stalls};
 use crate::usage;
 
 // After a turn ends, the screen is read this much later: the limit message
@@ -120,19 +120,18 @@ impl Workspace {
             return;
         };
         let account = || resume_at::exhausted(self.limits_of(tab)?, now);
-        // Right after kennel typed continue, the limit again: the reset
-        // came later than the rounded time on screen said. Stopped again
-        // and armed, rather than given up.
-        if self.resume.stalls.came_back(id, now) {
-            let resets_at = at.or_else(account);
-            self.resume.stalls.stalled_again(id, resets_at, now);
+        let Some(resets_at) = at.or_else(account) else {
+            return;
+        };
+        // Right after kennel typed continue, a new limit message under it:
+        // the reset came later than the rounded time on screen said.
+        // Stopped again and armed, rather than given up.
+        if self.resume.stalls.came_back(id, now, &lines) {
+            self.resume.stalls.stalled_again(id, resets_at);
             self.schedule_resume(cx);
             cx.notify();
             return;
         }
-        let Some(resets_at) = at.or_else(account) else {
-            return;
-        };
         let new = self.resume.stalls.get(id).is_none();
         self.resume
             .stalls
@@ -228,29 +227,29 @@ impl Workspace {
             // Held by its brake, it stays stopped until its window starts
             // over, and is looked at again then, or sooner when the brakes
             // change (resume_brakes_changed). The queued message waits too.
-            if self.brake_holds(id) {
-                let until = (self.shown_until(id, now)).map_or(now + HELD_WAIT, |at| at + GRACE);
-                if self.resume.stalls.held(id, until) {
+            // Waiting on you, or a background agent still at work, it is
+            // looked at again a little later, a few times.
+            let held = self.brake_holds(id).then(|| self.shown_until(id, now));
+            match self.resume.stalls.look(id, now, held, idle) {
+                Look::Held { say: true } => {
                     let text = format!(
                         "{name} stays stopped: its brake holds it until its window starts over"
                     );
                     self.toast(text, false, cx);
+                    continue;
                 }
-                continue;
-            }
-            // Waiting on you, or a background agent still at work: looked
-            // at again a little later, a few times.
-            if !idle {
-                if !self.resume.stalls.busy(id, now) {
+                Look::Busy { left: true } => {
                     let text =
                         format!("{name} stayed busy after its limit reset, so kennel left it");
                     self.toast(text, false, cx);
+                    continue;
                 }
-                continue;
+                Look::Held { .. } | Look::Busy { .. } => continue,
+                Look::Go => {}
             }
-            self.resume.stalls.continued(id, now);
-            continued.push(name);
             let text = (self.prompts.queue.take(id)).unwrap_or_else(|| CONTINUE.into());
+            self.resume.stalls.continued(id, now, &text);
+            continued.push(name);
             view.update(cx, |view, cx| view.send_message(&text, cx));
         }
         match continued.as_slice() {
@@ -266,12 +265,10 @@ impl Workspace {
     // held at its reset, and holds no more, is due now.
     pub(super) fn resume_brakes_changed(&mut self, cx: &mut Context<Workspace>) {
         let now = usage::now();
-        let mut free = false;
-        for id in self.resume.stalls.held_tabs() {
-            if !self.brake_holds(id) {
-                free |= self.resume.stalls.let_go(id, now);
-            }
-        }
+        let holds: Vec<u64> = (self.resume.stalls.held_tabs().into_iter())
+            .filter(|&id| self.brake_holds(id))
+            .collect();
+        let free = (self.resume.stalls).brakes_changed(now, |id| holds.contains(&id));
         if free {
             self.schedule_resume(cx);
         }

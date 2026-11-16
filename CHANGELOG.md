@@ -255,8 +255,8 @@ The first release. Everything below is new.
   limit resets. The reset time is read in the time zone claude names beside it, on Linux and
   macOS. A tab its brake holds then stays armed, says so once, and goes on when the brake lets
   go; a tab still busy then is tried again each minute, five times, before a toast says kennel
-  left it. If the limit is back right after continue, the tab waits for the account's reset
-  and tries again.
+  left it. If a new limit message shows under the continue right after, the tab waits for the
+  reset time it or the account gives and tries again; an old one still in view never does.
 - Plan usage always in view: a quiet meter at the foot of the sidebar shows the open tab's
   account ("5h 42%", "Week 91%") with when each resets on hover, turns porchlight at 80% and
   flare at 95%, and sends one notification per window at 80%. A click, `alt+l`, or "Plan

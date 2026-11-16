@@ -28,11 +28,14 @@ pub const BUSY_TRIES: u8 = 5;
 pub const HELD_WAIT: i64 = 15 * 60;
 // The limit message again this soon after continue went in means the reset
 // came later than the rounded time said: the tab is stopped again rather
-// than given up, at most this many times in a row, and when nothing says
-// a time, this much later.
+// than given up, at most this many times in a row. Only when the screen or
+// the account says a time still ahead: without one, kennel can't tell a
+// new limit from an old one still in view, and leaves the tab be.
 pub const AGAIN_WITHIN: i64 = 60;
 pub const AGAIN_TRIES: u8 = 3;
-pub const AGAIN_WAIT: i64 = 5 * 60;
+// How much of what kennel typed is looked for on the screen: enough to
+// know it, short enough not to wrap on a narrow pane.
+const TYPED_CHARS: usize = 20;
 // How far up the screen the limit message may be: claude's input box and
 // footer sit under it. Further up it is an old one, from an earlier turn.
 const LINES: usize = 14;
@@ -301,9 +304,43 @@ pub fn clock_label(at: i64, now: i64) -> String {
 #[derive(Default)]
 pub struct Stalls {
     stalls: HashMap<u64, Stall>,
-    // When kennel last typed continue into each tab, and how many times in
-    // a row the limit came back right after.
-    sent: HashMap<u64, (i64, u8)>,
+    // What kennel last typed into each tab at its reset.
+    sent: HashMap<u64, Sent>,
+}
+
+struct Sent {
+    at: i64,
+    // How many times in a row the limit came back right after.
+    again: u8,
+    // Continue, or the message queued for the tab.
+    typed: String,
+}
+
+// What a due tab's look at its reset came to (Stalls::look).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    // Idle and free: what it waits for goes in now, then Stalls::continued.
+    Go,
+    // Its brake holds it, and it stays armed; `say` so the first time.
+    Held { say: bool },
+    // Busy: looked at again a little later, or `left` for good, which is
+    // said.
+    Busy { left: bool },
+}
+
+// Whether the last limit message on the screen came after `typed`, so is
+// a new one rather than the old one still in view above it. Not when
+// `typed` isn't on the screen at all: there's no telling then.
+fn limit_after(lines: &[String], typed: &str) -> bool {
+    let Some(first) = typed.lines().map(str::trim).find(|l| !l.is_empty()) else {
+        return false;
+    };
+    let needle: String = first.to_lowercase().chars().take(TYPED_CHARS).collect();
+    let start = lines.len().saturating_sub(LINES);
+    let lower: Vec<String> = lines.iter().map(|l| l.to_lowercase()).collect();
+    let limit = (start..lower.len()).rfind(|&i| limit_hit(&lower[i]));
+    let typed = lower.iter().rposition(|l| l.contains(&needle));
+    matches!((limit, typed), (Some(limit), Some(typed)) if typed < limit)
 }
 
 impl Stalls {
@@ -329,30 +366,73 @@ impl Stalls {
 
     // Whether the limit came back on `tab` so soon after kennel typed
     // continue that the reset hasn't really come yet, and kennel may try
-    // again (AGAIN_TRIES).
-    pub fn came_back(&self, tab: u64, now: i64) -> bool {
-        self.sent
-            .get(&tab)
-            .is_some_and(|&(at, again)| now - at <= AGAIN_WITHIN && again < AGAIN_TRIES)
+    // again (AGAIN_TRIES). The limit message in `lines`, the screen's last
+    // rows, has to be under what kennel typed: a short turn after a
+    // continue that worked ends with the old one still in view above it.
+    pub fn came_back(&self, tab: u64, now: i64, lines: &[String]) -> bool {
+        self.sent.get(&tab).is_some_and(|sent| {
+            now - sent.at <= AGAIN_WITHIN
+                && sent.again < AGAIN_TRIES
+                && limit_after(lines, &sent.typed)
+        })
     }
 
     // The limit came back: stopped again and armed, at the time the screen
-    // or the account says, else a little later.
-    pub fn stalled_again(&mut self, tab: u64, resets_at: Option<i64>, now: i64) {
-        let sent = self.sent.get(&tab).map(|&(at, again)| (at, again + 1));
-        let resets_at = resets_at.filter(|&at| at > now).unwrap_or(now + AGAIN_WAIT);
+    // or the account says.
+    pub fn stalled_again(&mut self, tab: u64, resets_at: i64) {
+        let sent = self.sent.remove(&tab);
         self.stalls.remove(&tab);
         self.stalled(tab, resets_at, true);
         if let Some(sent) = sent {
-            self.sent.insert(tab, sent);
+            let again = sent.again + 1;
+            self.sent.insert(tab, Sent { again, ..sent });
         }
     }
 
-    // Continue went in: the stop is over, unless the limit comes back.
-    pub fn continued(&mut self, tab: u64, now: i64) {
+    // `typed` went in: the stop is over, unless the limit comes back.
+    pub fn continued(&mut self, tab: u64, now: i64, typed: &str) {
         self.stalls.remove(&tab);
-        let again = self.sent.get(&tab).map_or(0, |&(_, again)| again);
-        self.sent.insert(tab, (now, again));
+        let again = self.sent.get(&tab).map_or(0, |sent| sent.again);
+        let typed = typed.to_string();
+        self.sent.insert(
+            tab,
+            Sent {
+                at: now,
+                again,
+                typed,
+            },
+        );
+    }
+
+    // A due tab at `now`: held by its brake (until its window starts over,
+    // when that is known), or else idle or not. Each way it either goes on
+    // (the caller types and calls continued), or waits with a later time,
+    // or is let go, so it never comes due again at once.
+    pub fn look(&mut self, tab: u64, now: i64, held: Option<Option<i64>>, idle: bool) -> Look {
+        if let Some(until) = held {
+            let until = until.map_or(now + HELD_WAIT, |at| at + GRACE);
+            return Look::Held {
+                say: self.held(tab, until),
+            };
+        }
+        if !idle {
+            return Look::Busy {
+                left: !self.busy(tab, now),
+            };
+        }
+        Look::Go
+    }
+
+    // The brakes changed: each tab a brake held at its reset, and `holds`
+    // no more, is due now. Returns whether any is.
+    pub fn brakes_changed(&mut self, now: i64, holds: impl Fn(u64) -> bool) -> bool {
+        let mut free = false;
+        for tab in self.held_tabs() {
+            if !holds(tab) {
+                free |= self.let_go(tab, now);
+            }
+        }
+        free
     }
 
     // A brake held the tab at its reset: it stays armed, and is looked at
@@ -692,9 +772,9 @@ mod tests {
         assert_eq!(stalls.next(), Some(100 + GRACE));
         assert!(stalls.due(100).is_empty());
         assert_eq!(stalls.due(100 + GRACE), [1]);
-        stalls.continued(1, 100 + GRACE);
+        stalls.continued(1, 100 + GRACE, CONTINUE);
         assert_eq!(stalls.due(1000), [2]);
-        stalls.continued(2, 1000);
+        stalls.continued(2, 1000, CONTINUE);
         assert_eq!(stalls.next(), None);
         stalls.stalled(3, 100, false);
         assert!(stalls.due(1000).is_empty());
@@ -758,44 +838,157 @@ mod tests {
         assert!(!stalls.busy(1, now));
     }
 
+    // claude's screen after kennel typed `typed` into a tab stopped at 9,
+    // and the limit came straight back.
+    fn back(typed: &str) -> Vec<String> {
+        let typed = format!("> {typed}");
+        lines(&[
+            "  ⎿  You've hit your session limit · resets 11:40am",
+            "",
+            typed.as_str(),
+            "  ⎿  You've hit your session limit · resets 12:40pm",
+            "",
+            "╭──────────────────────╮",
+            "│ >                    │",
+            "╰──────────────────────╯",
+            "  ? for shortcuts",
+        ])
+    }
+
     #[test]
     fn the_limit_back_right_after_continue_stops_the_tab_again() {
         let mut stalls = Stalls::default();
         stalls.stalled(1, 100, false);
         assert!(stalls.arm(1, true));
         let now = 100 + GRACE;
-        stalls.continued(1, now);
+        stalls.continued(1, now, CONTINUE);
         // Continue made it work: cleared, but kennel remembers it went in.
         assert!(!stalls.clear(1));
-        assert!(stalls.came_back(1, now + 5));
-        assert!(!stalls.came_back(1, now + AGAIN_WITHIN + 1));
-        assert!(!stalls.came_back(2, now));
-        // With the account's time it waits for that, armed though the
-        // setting is off; with no time, a little while.
-        stalls.stalled_again(1, Some(now + 600), now + 5);
+        assert!(stalls.came_back(1, now + 5, &back(CONTINUE)));
+        assert!(!stalls.came_back(1, now + AGAIN_WITHIN + 1, &back(CONTINUE)));
+        assert!(!stalls.came_back(2, now, &back(CONTINUE)));
+        // It waits for the time the screen or the account says, armed
+        // though the setting is off.
+        stalls.stalled_again(1, now + 600);
         assert!(
             stalls
                 .get(1)
                 .is_some_and(|s| s.armed && s.resets_at == now + 600)
         );
-        let mut at = now + 600 + GRACE;
-        stalls.continued(1, at);
-        stalls.stalled_again(1, None, at + 5);
-        assert_eq!(stalls.next(), Some(at + 5 + AGAIN_WAIT + GRACE));
         // A few times in a row, then it is a stop like any.
-        at += AGAIN_WAIT + GRACE + 5;
-        stalls.continued(1, at);
-        assert!(stalls.came_back(1, at + 5));
-        stalls.stalled_again(1, None, at + 5);
-        at += AGAIN_WAIT + GRACE + 5;
-        stalls.continued(1, at);
-        assert!(!stalls.came_back(1, at + 5));
+        let mut at = now + 600 + GRACE;
+        stalls.continued(1, at, CONTINUE);
+        assert!(stalls.came_back(1, at + 5, &back(CONTINUE)));
+        stalls.stalled_again(1, at + 600);
+        at += 600 + GRACE;
+        stalls.continued(1, at, CONTINUE);
+        assert!(stalls.came_back(1, at + 5, &back(CONTINUE)));
+        stalls.stalled_again(1, at + 600);
+        at += 600 + GRACE;
+        stalls.continued(1, at, CONTINUE);
+        assert!(!stalls.came_back(1, at + 5, &back(CONTINUE)));
         // A new stop, or the tab taken over, starts the count over.
         stalls.stalled(1, at + 900, true);
-        stalls.continued(1, at + 900);
-        assert!(stalls.came_back(1, at + 905));
+        stalls.continued(1, at + 900, CONTINUE);
+        assert!(stalls.came_back(1, at + 905, &back(CONTINUE)));
         assert!(!stalls.forget(1));
-        assert!(!stalls.came_back(1, at + 905));
+        assert!(!stalls.came_back(1, at + 905, &back(CONTINUE)));
+    }
+
+    #[test]
+    fn the_old_limit_still_in_view_after_a_short_turn_is_not_a_new_stop() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, false);
+        let now = 100 + GRACE;
+        stalls.continued(1, now, CONTINUE);
+        // Continue worked, and the turn ended within the minute, with the
+        // old limit message still in view above it.
+        let done = lines(&[
+            "  ⎿  You've hit your session limit · resets 11:40am",
+            "",
+            "> continue",
+            "",
+            "⏺ All tests pass. Done.",
+            "",
+            "╭──────────────────────╮",
+            "│ >                    │",
+            "╰──────────────────────╯",
+            "  ? for shortcuts",
+        ]);
+        assert_eq!(read_screen(&done, noon()), Seen::Limit(None));
+        assert!(!stalls.came_back(1, now + 30, &done));
+        assert_eq!(stalls.get(1), None);
+        assert_eq!(stalls.next(), None);
+        // The same after a stop kennel had already come back to once.
+        let mut twice = back(CONTINUE);
+        twice.truncate(4);
+        twice.extend(lines(&["> continue", "⏺ Done.", "│ >  │"]));
+        assert!(!stalls.came_back(1, now + 30, &twice));
+        // Not on screen at all: no telling, so not a stop.
+        assert!(!stalls.came_back(1, now + 30, &lines(&["You've hit your session limit"])));
+    }
+
+    #[test]
+    fn the_queued_message_is_what_is_looked_for_above_the_limit() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, true);
+        let message = "Now also update the README\nand the changelog";
+        stalls.continued(1, 100 + GRACE, message);
+        let now = 100 + GRACE + 5;
+        assert!(stalls.came_back(1, now, &back("Now also update the README")));
+        assert!(!stalls.came_back(1, now, &back(CONTINUE)));
+    }
+
+    #[test]
+    fn a_due_tab_is_held_busy_or_goes_on() {
+        let mut stalls = Stalls::default();
+        let now = 100 + GRACE;
+        // Held with its window's end known: told once, looked at again
+        // a little after it, still armed.
+        stalls.stalled(1, 100, true);
+        assert_eq!(
+            stalls.look(1, now, Some(Some(5000)), true),
+            Look::Held { say: true }
+        );
+        assert_eq!(stalls.next(), Some(5000 + GRACE));
+        assert!(stalls.get(1).is_some_and(|s| s.armed));
+        let later = 5000 + GRACE;
+        assert_eq!(
+            stalls.look(1, later, Some(None), true),
+            Look::Held { say: false }
+        );
+        assert_eq!(stalls.next(), Some(later + HELD_WAIT));
+        // A brake wins over busy, and once free and idle it goes on.
+        let later = later + HELD_WAIT;
+        assert_eq!(
+            stalls.look(1, later, Some(None), false),
+            Look::Held { say: false }
+        );
+        assert_eq!(stalls.look(1, later, None, true), Look::Go);
+        // Busy: tried again, then left with a word.
+        stalls.stalled(2, 100, true);
+        for _ in 0..BUSY_TRIES {
+            assert_eq!(stalls.look(2, now, None, false), Look::Busy { left: false });
+        }
+        assert_eq!(stalls.look(2, now, None, false), Look::Busy { left: true });
+        assert_eq!(stalls.get(2), None);
+    }
+
+    #[test]
+    fn a_tab_its_brake_lets_go_is_due_at_once() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, true);
+        stalls.stalled(2, 100, true);
+        stalls.stalled(3, 100, true);
+        let now = 100 + GRACE;
+        stalls.look(1, now, Some(Some(5000)), true);
+        stalls.look(2, now, Some(Some(5000)), true);
+        // Tab 3 was never held: the brakes say nothing about it.
+        assert!(!stalls.brakes_changed(now + 60, |_| true));
+        assert!(stalls.brakes_changed(now + 60, |tab| tab == 2));
+        assert_eq!(stalls.due(now + 60), [1, 3]);
+        // Already due: nothing more to do.
+        assert!(!stalls.brakes_changed(now + 60, |tab| tab == 2));
     }
 
     #[test]
@@ -817,7 +1010,7 @@ mod tests {
         // A click on its mark still does.
         assert!(stalls.arm(1, true));
         assert_eq!(stalls.due(100 + GRACE), [1]);
-        stalls.continued(1, 100 + GRACE);
+        stalls.continued(1, 100 + GRACE, CONTINUE);
         // Once it worked again (cleared), a new stop is a stop like any.
         stalls.stalled(2, 100, true);
         assert!(stalls.hand_on(2));
