@@ -588,8 +588,11 @@ checked 2026-10-20)
       where the key would do nothing (find and copy outside a terminal,
       everything with the window closed), and do what the key does. Whether
       AppKit adds its own "Enter Full Screen" to View, as it may for a menu
-      by that name, and whether Help gets the system's search field. The
-      items are in sentence case, unlike most Mac apps: the owner's call.
+      by that name (if it doesn't, View needs its own "Enter full screen"),
+      and whether Help gets the system's search field. The items are in
+      sentence case, unlike most Mac apps: the owner's call. Not built yet:
+      Edit's "Select all", which needs a select-all action in the terminal
+      and its own entry in keys.rs.
 - [ ] Check resizing on the real screen (TESTING.md 30): drag the window's
       edge for a few seconds with claude busy in the open tab and two more
       claude tabs awake, and look for copies of its screen in the
