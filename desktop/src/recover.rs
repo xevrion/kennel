@@ -443,6 +443,18 @@ mod tests {
         assert!(!a.exists() && !b.exists());
     }
 
+    // A path a transcript names under the folder that climbs out of it, or
+    // starts at the root, is never rebuilt, so nothing is written outside
+    // the new folder.
+    #[test]
+    fn only_paths_inside_the_folder_are_rebuilt() {
+        assert!(plain(Path::new("src/a.txt")));
+        assert!(!plain(Path::new("../b.txt")));
+        assert!(!plain(Path::new("src/../../b.txt")));
+        assert!(!plain(Path::new("/etc/hosts")));
+        assert!(!plain(Path::new("./a.txt")));
+    }
+
     #[test]
     fn the_folder_is_needed_and_since_takes_a_value() {
         assert!(parse(Vec::<String>::new()).is_err());
