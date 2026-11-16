@@ -2435,6 +2435,8 @@ mod tests {
             brake,
             forked_from: None,
             not_run: None,
+            workspace: None,
+            pane: None,
         }
     }
 

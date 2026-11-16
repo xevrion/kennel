@@ -34,6 +34,7 @@ pub mod sets;
 pub mod share;
 pub mod signs;
 pub mod snapshots;
+pub mod spaces;
 pub mod state;
 pub mod still;
 pub mod term;

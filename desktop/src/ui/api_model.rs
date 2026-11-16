@@ -198,6 +198,7 @@ mod tests {
             env: Default::default(),
             parent: None,
             account: None,
+            workspace: None,
         });
         for name in names {
             let spec = TabSpec {
@@ -214,6 +215,8 @@ mod tests {
                 brake: Some(30),
                 forked_from: None,
                 not_run: None,
+                workspace: None,
+                pane: None,
             };
             kennel.insert(spec, None);
         }

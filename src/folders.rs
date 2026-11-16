@@ -34,6 +34,14 @@ pub struct Folder {
     // rows (account_label). None goes by the folder's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    // The workspace a top-level folder is in; none for the first. One
+    // inside another is in its top folder's (see kennel::spaces).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::spaces::lenient_id"
+    )]
+    pub workspace: Option<String>,
 }
 
 impl Folder {
@@ -45,6 +53,7 @@ impl Folder {
             env: BTreeMap::new(),
             parent: None,
             account: None,
+            workspace: None,
         }
     }
 }
@@ -835,6 +844,8 @@ mod tests {
             brake: None,
             forked_from: None,
             not_run: None,
+            workspace: None,
+            pane: None,
         }
     }
 

@@ -325,6 +325,8 @@ impl Workspace {
             brake: None,
             forked_from: None,
             not_run: None,
+            workspace: None,
+            pane: None,
         };
         self.next_editor = run;
         let index = self.add(spec, window, cx);

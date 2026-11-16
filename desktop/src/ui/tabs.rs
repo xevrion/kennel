@@ -668,6 +668,8 @@ impl Workspace {
             brake: None,
             forked_from: None,
             not_run: None,
+            workspace: None,
+            pane: None,
         };
         self.add(spec, window, cx);
     }
@@ -768,6 +770,8 @@ impl Workspace {
             brake: None,
             forked_from: None,
             not_run: None,
+            workspace: None,
+            pane: None,
         };
         self.report_blur(cx);
         let listed = self.kennel.closed.len();
@@ -1064,6 +1068,8 @@ pub(super) fn opened(open: Open, program: Program, folder: Option<String>) -> Op
         brake: None,
         forked_from: None,
         not_run: None,
+        workspace: None,
+        pane: None,
     };
     let first_prompt = launch::takes_task(&spec);
     Opened {
@@ -1220,6 +1226,8 @@ mod tests {
                 not_run: Some(NotRun {
                     task: Some(BRIEF.into()),
                 }),
+                workspace: None,
+                pane: None,
             },
         );
         tab.status = holding(Instant::now());

@@ -17,6 +17,7 @@ use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
 use kennel::sets::{self, Set};
 use kennel::signs::Source;
+use kennel::spaces::{self, Space, World};
 use kennel::state::{self, State, TabSpec};
 use kennel::term::Activity;
 use kennel::watch::Watching;
@@ -404,6 +405,10 @@ pub enum ForkCheck {
 pub struct Kennel {
     pub tabs: Vec<Tab>,
     pub folders: Vec<Folder>,
+    // The workspaces, never none, and the one on screen (see
+    // kennel::spaces). Each workspace's tabs sit together in `tabs`.
+    pub spaces: Vec<Space>,
+    pub space: usize,
     // Your own coding agents, from agents.json (see kennel::agents).
     pub agents: Vec<Agent>,
     // Tabs closed lately, newest first, from closed.json (see kennel::closed).
@@ -451,9 +456,15 @@ impl Kennel {
         let (agents, agents_warning) = agents::load(&state_dir);
         let (closed, closed_warning) = closed::load(&state_dir);
         let (sets, sets_warning) = sets::load(&state_dir);
+        let spaces = match saved.workspaces {
+            spaces if spaces.is_empty() => vec![Space::main()],
+            spaces => spaces,
+        };
         let mut kennel = Kennel {
             tabs: Vec::new(),
             folders: saved.folders,
+            space: spaces::index_of(&spaces, saved.workspace.as_deref()),
+            spaces,
             agents,
             closed,
             sets: sets.sets,
@@ -905,6 +916,8 @@ impl Kennel {
             active: self.active,
             tabs: self.tabs.iter().map(|t| t.spec.clone()).collect(),
             folders: self.folders.clone(),
+            workspaces: self.spaces.clone(),
+            workspace: spaces::id_for(&self.spaces, self.space),
         };
         state::save(&self.state_dir, &state)
     }
@@ -1041,7 +1054,20 @@ impl Kennel {
     }
 
     fn arrange(&mut self) {
-        self.active = folders::arrange(&mut self.tabs, &self.folders, self.active, |t| &mut t.spec);
+        let order = spaces::arrange(&self.spaces, &self.folders, &mut self.tabs);
+        self.active = spaces::moved(&order, self.active);
+    }
+
+    // The workspaces' changes that touch the tabs, the active one and the
+    // layouts at once (kennel::spaces::World).
+    fn world(&mut self) -> World<'_, Tab> {
+        World {
+            spaces: &mut self.spaces,
+            current: &mut self.space,
+            active: &mut self.active,
+            tabs: &mut self.tabs,
+            folders: &mut self.folders,
+        }
     }
 
     // The id of the folder `open --folder NAME` asks for: the one with that
@@ -1370,6 +1396,8 @@ impl Kennel {
             return false;
         }
         self.left_active();
+        // Into its workspace and pane, or the focused pane (spaces::World::show).
+        self.world().show(index);
         self.active = index;
         self.tabs[index].unseen = false;
         self.nudges.opened(self.tabs[index].id);
@@ -1430,6 +1458,17 @@ impl Kennel {
         if let Some(id) = spec.session.as_deref() {
             self.closed.retain(|c| c.tab.session.as_deref() != Some(id));
         }
+        // It opens in the workspace on screen, unless its folder is in
+        // another: the folder can give it its account, so it goes with the
+        // folder, and that workspace comes on screen.
+        let space = (spec.folder.as_deref())
+            .and_then(|id| self.folder_index(id))
+            .map_or(self.space, |f| {
+                spaces::folder_space(&self.spaces, &self.folders, f)
+            });
+        self.world().switch(space);
+        spec.workspace = spaces::id_for(&self.spaces, space);
+        spec.pane = None;
         if let Some(Group::Loose(above)) = self.tab().map(|_| self.group_at(self.active))
             && spec.folder.is_none()
             && !spec.pinned
@@ -1450,15 +1489,18 @@ impl Kennel {
         };
         self.tabs.insert(index, tab);
         self.active = index;
-        index
+        // Counted over every workspace's tabs, the place can be among
+        // another's.
+        if self.spaces.len() > 1 {
+            self.arrange();
+        }
+        self.active
     }
 
+    // Out of its pane first, which closes up (spaces::World::unshow).
     pub fn remove(&mut self, id: u64) -> Option<Tab> {
         let index = self.index_of(id)?;
-        let tab = self.tabs.remove(index);
-        if self.active > index || self.active >= self.tabs.len() {
-            self.active = self.active.saturating_sub(1);
-        }
+        let tab = self.world().remove(index);
         self.nudges.forget(id);
         Some(tab)
     }
@@ -1470,6 +1512,15 @@ impl Kennel {
         // Its saved screen goes with the tab: reopening starts it again
         // at once, so the screen would never show.
         spec.screen = None;
+        // Reopening brings it back to its workspace, named outright since
+        // the first one may be another by then, and into the focused pane.
+        // With only Main there is nothing to name, and closed.json reads as
+        // it always has.
+        let space = spaces::space_of(&self.spaces, tab);
+        spec.workspace = (self.spaces.len() > 1)
+            .then(|| self.spaces.get(space).map(|s| s.id.clone()))
+            .flatten();
+        spec.pane = None;
         let entry = Closed::new(spec, tab.title.clone());
         closed::remember(&mut self.closed, entry);
         self.save_closed()
@@ -1515,6 +1566,11 @@ impl Kennel {
         {
             tab.folder = None;
         }
+        // Back to its workspace if it is still there, else this one.
+        let space = (tab.workspace.as_deref())
+            .and_then(|id| self.spaces.iter().position(|s| s.id == id))
+            .unwrap_or(self.space);
+        self.world().switch(space);
         Some(Reopened::Added(self.insert(tab, title)))
     }
 
@@ -1794,6 +1850,8 @@ impl Kennel {
             brake: None,
             forked_from: Some(session.id.clone()),
             not_run: None,
+            workspace: None,
+            pane: None,
         };
         self.insert(spec, Some(session.title.clone()))
     }
@@ -2179,6 +2237,56 @@ impl Lookups {
     }
 }
 
+impl spaces::Spec for Tab {
+    fn spec(&self) -> &TabSpec {
+        &self.spec
+    }
+    fn spec_mut(&mut self) -> &mut TabSpec {
+        &mut self.spec
+    }
+}
+
+// Making, deleting and moving between workspaces. The workspace switcher
+// and the tab and folder menus call these once they are drawn; until then
+// only the tests do.
+#[cfg_attr(not(test), allow(dead_code))]
+impl Kennel {
+    // Whether the tab is drawn now, in a pane of the workspace on screen.
+    pub fn on_screen(&self, index: usize) -> bool {
+        spaces::on_screen(&self.spaces, self.space, self.active, &self.tabs, index)
+    }
+
+    pub fn space_of(&self, index: usize) -> usize {
+        spaces::space_of(&self.spaces, &self.tabs[index])
+    }
+
+    pub fn new_workspace(&mut self, name: &str) -> usize {
+        self.world().new_space(name)
+    }
+
+    // Its tabs and folders move to another workspace; no tab closes.
+    pub fn delete_workspace(&mut self, space: usize) -> bool {
+        self.world().delete(space)
+    }
+
+    // A tab moved alone leaves its pane and its folder and keeps running.
+    // Returns its index.
+    pub fn move_to_workspace(&mut self, id: u64, space: usize) -> Option<usize> {
+        let index = self.index_of(id)?;
+        Some(self.world().move_to(index, space))
+    }
+
+    pub fn move_folder_to_workspace(&mut self, folder: &str, space: usize) {
+        if let Some(index) = self.folder_index(folder) {
+            self.world().move_folder(index, space);
+        }
+    }
+
+    pub fn switch_workspace(&mut self, space: usize) {
+        self.world().switch(space);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2208,6 +2316,8 @@ mod tests {
             brake: None,
             forked_from: None,
             not_run: None,
+            workspace: None,
+            pane: None,
         }
     }
 
@@ -2942,6 +3052,114 @@ mod tests {
         let first = k.tabs[0].id;
         k.remove(first);
         assert_eq!((names(&k), k.active), (vec!["b".into()], 0));
+    }
+
+    fn workspace_of(k: &Kennel, name: &str) -> String {
+        let index = k.index_of(id_of(k, name)).unwrap();
+        k.spaces[k.space_of(index)].name.clone()
+    }
+
+    #[test]
+    fn deleting_a_workspace_moves_its_tabs_and_folders_and_closes_none() {
+        let mut k = kennel(&["a", "b"]);
+        let side = k.new_workspace("Side");
+        k.switch_workspace(side);
+        let work = k.new_folder("work");
+        k.move_folder_to_workspace(&work, side);
+        let mut c = spec("c");
+        c.folder = Some(work.clone());
+        k.insert(c, None);
+        k.insert(spec("d"), None);
+        assert_eq!(workspace_of(&k, "c"), "Side");
+        assert_eq!(workspace_of(&k, "d"), "Side");
+        assert!(k.delete_workspace(side));
+        assert_eq!(k.spaces.len(), 1);
+        let mut all = names(&k);
+        all.sort();
+        assert_eq!(all, ["a", "b", "c", "d"]);
+        // The folder came along, with its tab still in it.
+        assert_eq!(k.folders.len(), 1);
+        let c = k.index_of(id_of(&k, "c")).unwrap();
+        assert_eq!(k.tabs[c].spec.folder.as_deref(), Some(work.as_str()));
+        assert!(k.on_screen(k.active));
+        // The last workspace stays.
+        assert!(!k.delete_workspace(0));
+    }
+
+    #[test]
+    fn moving_a_tab_to_another_workspace_takes_it_out_of_its_pane() {
+        let mut k = kennel(&["a", "b"]);
+        let side = k.new_workspace("Side");
+        let b = id_of(&k, "b");
+        assert!(k.on_screen(k.index_of(b).unwrap()));
+        let at = k.move_to_workspace(b, side).unwrap();
+        assert_eq!(workspace_of(&k, "b"), "Side");
+        // a took the pane; b is the only tab of Side, so it is in Side's one
+        // pane, not on screen while Main is.
+        assert_eq!(k.tab().map(|t| t.name()), Some("a".into()));
+        assert!(!k.on_screen(at));
+        assert_eq!(k.tabs[at].spec.pane, Some(0));
+        // It went on running: the tab is the same one.
+        assert_eq!(k.tabs[at].id, b);
+        // Saved and loaded, it is still there.
+        let tmp = tempfile::tempdir().unwrap();
+        k.state_dir = tmp.path().into();
+        k.save().unwrap();
+        let (again, _) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        assert_eq!(again.spaces.len(), 2);
+        assert_eq!(workspace_of(&again, "b"), "Side");
+        assert_eq!(workspace_of(&again, "a"), "Main");
+    }
+
+    #[test]
+    fn a_session_open_in_another_workspace_is_shown_not_opened_again() {
+        let mut k = kennel(&["a"]);
+        let mut s = spec("agent");
+        s.provider = Provider::Codex;
+        s.session = Some("aaaa".into());
+        k.insert(s, None);
+        let side = k.new_workspace("Side");
+        k.move_to_workspace(id_of(&k, "agent"), side);
+        assert_eq!(k.space, 0);
+        // Opening its session again finds the tab in Side.
+        let open = k
+            .tab_for(&session(Provider::Codex, "/home/me/.codex"))
+            .unwrap();
+        assert_eq!(k.tabs[open].name(), "agent");
+        assert!(k.focus(open));
+        assert_eq!(k.space, side);
+        assert_eq!(k.active, open);
+        assert!(k.on_screen(open));
+        assert_eq!(k.tabs.len(), 2);
+    }
+
+    #[test]
+    fn a_reopened_tab_goes_back_to_its_workspace() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut k, _) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        k.insert(spec("a"), None);
+        let side = k.new_workspace("Side");
+        k.switch_workspace(side);
+        k.insert(spec("b"), None);
+        k.insert(spec("c"), None);
+        assert_eq!(workspace_of(&k, "b"), "Side");
+        let closed = k.remove(id_of(&k, "b")).unwrap();
+        k.remember_closed(&closed).unwrap();
+        assert_eq!(k.closed[0].tab.pane, None);
+        k.switch_workspace(0);
+        let Some(Reopened::Added(index)) = k.reopen(0) else {
+            panic!("not reopened");
+        };
+        assert_eq!(k.space, side);
+        assert_eq!(workspace_of(&k, "b"), "Side");
+        assert_eq!(k.active, index);
+        // A workspace that is gone since: it comes back to this one.
+        let closed = k.remove(id_of(&k, "b")).unwrap();
+        k.remember_closed(&closed).unwrap();
+        k.switch_workspace(0);
+        k.delete_workspace(side);
+        k.reopen(0);
+        assert_eq!(workspace_of(&k, "b"), "Main");
     }
 
     #[test]

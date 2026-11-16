@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::folders::{self, Folder};
 use crate::platform;
 use crate::provider::Provider;
+use crate::spaces::{self, Space};
 
 const VERSION: u64 = 1;
 const FILE: &str = "tabs.json";
@@ -65,6 +66,22 @@ pub struct TabSpec {
     // the task typed for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_run: Option<NotRun>,
+    // The id of the workspace the tab is in; none for the first (see
+    // kennel::spaces). A tab in a folder is in its folder's.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "spaces::lenient_id"
+    )]
+    pub workspace: Option<String>,
+    // Its pane in its workspace's layout, while it is on screen. The active
+    // tab is in the current workspace's focused pane and never names it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "spaces::lenient_pane"
+    )]
+    pub pane: Option<u8>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,11 +115,15 @@ impl TabSpec {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
     pub active: usize,
     pub tabs: Vec<TabSpec>,
     pub folders: Vec<Folder>,
+    // Empty for a file without workspaces: one, Main, with one pane.
+    pub workspaces: Vec<Space>,
+    // The workspace on screen; none for the first.
+    pub workspace: Option<String>,
 }
 
 // Holding the open file holds the lock; dropping it releases it.
@@ -114,11 +135,27 @@ pub struct Lock {
 struct Disk {
     version: u64,
     active: usize,
+    // Workspaces came later still, the same way: a file with one workspace,
+    // Main, showing one pane, is written exactly as before. An older kennel
+    // reads a newer file whole, as nothing here refuses fields it doesn't
+    // know, and shows every workspace's tabs in its one list.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "spaces::lenient_id"
+    )]
+    workspace: Option<String>,
     tabs: Vec<TabSpec>,
     // Added after version 1 shipped. Older files have none, and a file
     // without folders is written exactly as before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     folders: Vec<Folder>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "spaces::lenient_list"
+    )]
+    workspaces: Vec<Space>,
 }
 
 pub fn dir() -> PathBuf {
@@ -200,7 +237,7 @@ pub fn peek(dir: &Path) -> State {
         .unwrap_or_default()
 }
 
-fn parse(text: &str) -> Result<State, String> {
+pub(crate) fn parse(text: &str) -> Result<State, String> {
     let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     match value.get("version").and_then(serde_json::Value::as_u64) {
         Some(VERSION) => {}
@@ -210,14 +247,18 @@ fn parse(text: &str) -> Result<State, String> {
     let mut disk: Disk = serde_json::from_value(value).map_err(|e| e.to_string())?;
     let active = disk.active.min(disk.tabs.len().saturating_sub(1));
     // A hand-edited file may have a folder's tabs apart, name a folder that
-    // is gone, or put folders inside each other in a loop.
+    // is gone, or put folders inside each other in a loop, and the same for
+    // workspaces and their layouts (spaces::tidy).
     folders::tidy(&mut disk.folders);
-    let active = folders::arrange(&mut disk.tabs, &disk.folders, active, |t| t);
-    Ok(State {
+    let mut state = State {
         active,
         tabs: disk.tabs,
         folders: disk.folders,
-    })
+        workspaces: disk.workspaces,
+        workspace: disk.workspace,
+    };
+    spaces::tidy(&mut state);
+    Ok(state)
 }
 
 // The warning leads with the file's name and says why after a colon, so
@@ -274,15 +315,40 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 
 pub fn save(dir: &Path, state: &State) -> io::Result<()> {
     make_dir(dir)?;
+    write_whole(&dir.join(FILE), &encode(state)?)
+}
+
+// tabs.json's text for a state.
+pub(crate) fn encode(state: &State) -> io::Result<Vec<u8>> {
+    // The first workspace is never named, so its tabs and folders say
+    // nothing, whichever workspace comes first now.
+    let first = state.workspaces.first().map(|s| s.id.clone());
+    let unless_first = |id: &Option<String>| id.clone().filter(|_| *id != first);
     let disk = Disk {
         version: VERSION,
         active: state.active,
-        tabs: state.tabs.clone(),
-        folders: state.folders.clone(),
+        workspace: unless_first(&state.workspace),
+        tabs: (state.tabs.iter())
+            .map(|t| TabSpec {
+                workspace: unless_first(&t.workspace),
+                ..t.clone()
+            })
+            .collect(),
+        folders: (state.folders.iter())
+            .map(|f| Folder {
+                workspace: unless_first(&f.workspace),
+                ..f.clone()
+            })
+            .collect(),
+        workspaces: if spaces::only_main(&state.workspaces) {
+            Vec::new()
+        } else {
+            state.workspaces.clone()
+        },
     };
     let mut json = serde_json::to_vec_pretty(&disk)?;
     json.push(b'\n');
-    write_whole(&dir.join(FILE), &json)
+    Ok(json)
 }
 
 // Writes the whole file or leaves the old one, for every file kennel keeps:
@@ -469,6 +535,7 @@ mod tests {
             env: [("ANTHROPIC_API_KEY".into(), "sk-ant-secret".into())].into(),
             parent: None,
             account: None,
+            workspace: None,
         });
         state
     }
@@ -584,6 +651,8 @@ mod tests {
                     brake: None,
                     forked_from: None,
                     not_run: None,
+                    workspace: None,
+                    pane: None,
                 },
                 TabSpec {
                     name: None,
@@ -599,9 +668,11 @@ mod tests {
                     brake: None,
                     forked_from: None,
                     not_run: None,
+                    workspace: None,
+                    pane: None,
                 },
             ],
-            folders: Vec::new(),
+            ..State::default()
         }
     }
 
@@ -710,6 +781,256 @@ mod tests {
                 "{odd}"
             );
         }
+    }
+
+    // tabs.json as the kennel before workspaces knew it, field for field, to
+    // stand for that kennel reading and writing a newer file.
+    mod before_workspaces {
+        use super::*;
+
+        #[derive(Serialize, Deserialize)]
+        pub struct Disk {
+            pub version: u64,
+            pub active: usize,
+            pub tabs: Vec<Tab>,
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            pub folders: Vec<Folder>,
+        }
+
+        #[derive(Serialize, Deserialize)]
+        pub struct Tab {
+            #[serde(default)]
+            pub name: Option<String>,
+            pub cwd: PathBuf,
+            pub provider: Provider,
+            pub session: Option<String>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub folder: Option<String>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub above: Option<String>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub agent: Option<String>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub note: Option<String>,
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            pub pinned: bool,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub screen: Option<String>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub brake: Option<u8>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub forked_from: Option<String>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub not_run: Option<NotRun>,
+        }
+
+        #[derive(Serialize, Deserialize)]
+        pub struct Folder {
+            pub id: String,
+            pub name: String,
+            #[serde(default)]
+            pub collapsed: bool,
+            #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+            pub env: std::collections::BTreeMap<String, String>,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub parent: Option<String>,
+        }
+
+        // The bytes that kennel wrote.
+        pub fn write(state: &State) -> Vec<u8> {
+            let disk = Disk {
+                version: VERSION,
+                active: state.active,
+                tabs: (state.tabs.iter())
+                    .map(|t| Tab {
+                        name: t.name.clone(),
+                        cwd: t.cwd.clone(),
+                        provider: t.provider,
+                        session: t.session.clone(),
+                        folder: t.folder.clone(),
+                        above: t.above.clone(),
+                        agent: t.agent.clone(),
+                        note: t.note.clone(),
+                        pinned: t.pinned,
+                        screen: t.screen.clone(),
+                        brake: t.brake,
+                        forked_from: t.forked_from.clone(),
+                        not_run: t.not_run.clone(),
+                    })
+                    .collect(),
+                folders: (state.folders.iter())
+                    .map(|f| Folder {
+                        id: f.id.clone(),
+                        name: f.name.clone(),
+                        collapsed: f.collapsed,
+                        env: f.env.clone(),
+                        parent: f.parent.clone(),
+                    })
+                    .collect(),
+            };
+            let mut json = serde_json::to_vec_pretty(&disk).unwrap();
+            json.push(b'\n');
+            json
+        }
+    }
+
+    // Two workspaces: Main with the api tab beside a shell, and Client
+    // work with a folder of its own holding a codex tab.
+    fn with_workspaces() -> State {
+        let mut state = sample();
+        let main = Space {
+            columns: vec![
+                spaces::Column {
+                    width: 0.6,
+                    split: None,
+                },
+                spaces::Column {
+                    width: 0.4,
+                    split: None,
+                },
+            ],
+            ..Space::main()
+        };
+        let client = Space::new("Client work");
+        let mut folder = Folder::new("Client");
+        folder.workspace = Some(client.id.clone());
+        folder
+            .env
+            .insert("CODEX_HOME".into(), "~/.codex-client".into());
+        state.tabs[0].pane = Some(1);
+        state.active = 1;
+        state.tabs.push(TabSpec {
+            name: Some("site".into()),
+            cwd: "/home/me/site".into(),
+            folder: Some(folder.id.clone()),
+            workspace: Some(client.id.clone()),
+            pane: Some(0),
+            ..state.tabs[1].clone()
+        });
+        state.folders.push(folder);
+        state.workspaces = vec![main, client];
+        state
+    }
+
+    #[test]
+    fn a_file_from_before_workspaces_loads_into_main_with_one_pane() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut old = sample();
+        old.tabs[0].folder = Some("f".into());
+        old.folders.push(Folder {
+            id: "f".into(),
+            ..Folder::new("work")
+        });
+        fs::write(tmp.path().join(FILE), before_workspaces::write(&old)).unwrap();
+        let (loaded, warning) = load(tmp.path());
+        assert_eq!(warning, None);
+        // Exactly as it was: one workspace, Main, with nothing to say, every
+        // tab in it and none naming a pane, the active one in its one pane.
+        assert_eq!(loaded, old);
+        assert!(loaded.workspaces.is_empty() && loaded.workspace.is_none());
+    }
+
+    #[test]
+    fn one_workspace_with_one_pane_is_written_exactly_as_before() {
+        let mut state = sample();
+        state.tabs[0].folder = Some("f".into());
+        state.folders.push(Folder {
+            id: "f".into(),
+            ..Folder::new("work")
+        });
+        let before = before_workspaces::write(&state);
+        assert_eq!(encode(&state).unwrap(), before);
+        // The same with Main written out, as the desktop app keeps it, and
+        // its tabs naming it.
+        let main = Space::main();
+        state.workspaces = vec![main.clone()];
+        state.workspace = Some(main.id.clone());
+        for tab in &mut state.tabs {
+            tab.workspace = Some(main.id.clone());
+        }
+        state.folders[0].workspace = Some(main.id.clone());
+        assert_eq!(encode(&state).unwrap(), before);
+    }
+
+    #[test]
+    fn workspaces_panes_and_widths_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = with_workspaces();
+        save(tmp.path(), &state).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["workspaces"][0]["columns"][0]["width"], 0.6);
+        assert_eq!(value["workspaces"][1]["name"], "Client work");
+        assert_eq!(value["tabs"][0]["pane"], 1);
+        // Main's tabs and the active tab name nothing they don't need to.
+        let active = value["tabs"][1].as_object().unwrap();
+        assert!(!active.contains_key("pane") && !active.contains_key("workspace"));
+        assert!(!text.contains("\"workspace\": null"), "{text}");
+        assert_eq!(load(tmp.path()), (state.clone(), None));
+        // Loaded and saved again by a kennel that changes nothing, the file
+        // is the same to the byte.
+        save(tmp.path(), &load(tmp.path()).0).unwrap();
+        assert_eq!(fs::read_to_string(tmp.path().join(FILE)).unwrap(), text);
+    }
+
+    #[test]
+    fn an_older_kennel_keeps_every_tab_of_a_newer_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let newer = with_workspaces();
+        save(tmp.path(), &newer).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        // It reads the whole file: every tab of every workspace, every
+        // session, every folder with its variables.
+        let old: before_workspaces::Disk = serde_json::from_str(&text).unwrap();
+        assert_eq!(old.tabs.len(), 3);
+        let sessions: Vec<_> = old.tabs.iter().map(|t| t.session.clone()).collect();
+        let wanted: Vec<_> = newer.tabs.iter().map(|t| t.session.clone()).collect();
+        assert_eq!(sessions, wanted);
+        assert_eq!(old.folders[0].env["CODEX_HOME"], "~/.codex-client");
+        // What it writes back forgets workspaces and splits, never a tab:
+        // this kennel then finds them all in Main with one pane.
+        let mut written = newer.clone();
+        written.workspaces.clear();
+        written.folders[0].workspace = None;
+        for tab in &mut written.tabs {
+            tab.workspace = None;
+            tab.pane = None;
+        }
+        fs::write(tmp.path().join(FILE), before_workspaces::write(&written)).unwrap();
+        let (loaded, warning) = load(tmp.path());
+        assert_eq!(warning, None);
+        assert_eq!(loaded.tabs.len(), 3);
+        assert!(loaded.workspaces.is_empty());
+        assert!(
+            loaded
+                .tabs
+                .iter()
+                .all(|t| t.workspace.is_none() && t.pane.is_none())
+        );
+        // The folder's tab now comes first in the one list.
+        let mut sessions: Vec<_> = loaded.tabs.iter().map(|t| t.session.clone()).collect();
+        let mut wanted = wanted;
+        sessions.sort();
+        wanted.sort();
+        assert_eq!(sessions, wanted);
+    }
+
+    // There is no TUI in this checkout any more; what it stood for is any
+    // reader that loads tabs.json through this module and saves it again
+    // without looking at workspaces, which keeps them all.
+    #[test]
+    fn a_reader_that_ignores_workspaces_still_saves_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let newer = with_workspaces();
+        save(tmp.path(), &newer).unwrap();
+        let (mut state, _) = load(tmp.path());
+        // It renames a tab and saves, as any change does.
+        state.tabs[0].name = Some("renamed".into());
+        save(tmp.path(), &state).unwrap();
+        let (again, _) = load(tmp.path());
+        assert_eq!(again.workspaces, newer.workspaces);
+        assert_eq!(again.tabs[2].workspace, newer.tabs[2].workspace);
+        assert_eq!(again.tabs[0].pane, Some(1));
     }
 
     #[test]
@@ -911,8 +1232,7 @@ mod tests {
             tmp.path(),
             &State {
                 active: 3,
-                tabs: Vec::new(),
-                folders: Vec::new(),
+                ..State::default()
             },
         )
         .unwrap();
