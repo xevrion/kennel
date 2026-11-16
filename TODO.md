@@ -520,7 +520,9 @@ checked 2026-10-20)
       and the same at the pane area's edge. A double-click on a
       name you aren't on, which switches and then opens the rename. The
       window title naming the workspace in the taskbar, the Dock and
-      alt+tab. Still to build: holding a dragged tab over a
+      alt+tab. Split view and workspaces built and run on Linux and Windows
+      (`scripts/check.sh --all`, which this Mac can't run), and the TUI
+      there opening and saving a `tabs.json` with workspaces and a split. Still to build: holding a dragged tab over a
       name to slide that workspace in and drop there (only a drop on the
       name, which moves it without switching, is built), dragging the
       switcher's rows to reorder them (`shift` with an arrow does it), the
@@ -1621,13 +1623,21 @@ Kept from the original PRD, so new ideas stay small:
 - Not an importer: it never copies or writes transcripts. It reads them to
   show titles and, while the picker is open, to search inside them, in
   memory only.
-- Not tmux: simple splits of up to four panes in one fixed level, but no
-  nesting, no layout language, no remote attach. Plugins are
-  welcome as their own programs over a local API, never as code loaded into
-  kennel (see "Plugins and a marketplace").
+- Not a terminal multiplexer: simple splits (up to four panes, in one fixed
+  level of up to three columns), but no nesting, no layout language, no
+  config file for panes and no remote attach. A pane only shows a tab the
+  sidebar already has. Plugins are welcome as their own programs over a
+  local API, never as code loaded into kennel (see "Plugins and a
+  marketplace").
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] Two tabs side by side, and more: split view of up to four tabs,
+      dragging tabs and panes into it with a preview, and workspaces of
+      their own folders, tabs and layout (docs/design/splits-and-workspaces.md).
+      Built and unit tested on a Mac; the checks that need a real screen
+      are the three "on a real screen" items under "Next up".
 
 - [x] Desktop app on GPUI, folders, settings page, font zoom, color emoji
       (7dd5e95)

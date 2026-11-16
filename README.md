@@ -272,6 +272,15 @@ kennel/desktop/packaging/install.sh
 **Organized your way**
 - Folders, names, drag to reorder. A folder can have its own environment, so one folder can be
   your work Claude account and another your personal one, side by side.
+- Split view: up to four tabs on screen at once, such as an agent beside its dev server.
+  `ctrl+shift+\` splits the pane you are in, or drag a tab onto the terminal and see the
+  layout you will get before you let go. A tab is only ever in one pane, and closing a pane
+  never stops its tab. Simple splits, one level deep, not a terminal multiplexer.
+- Workspaces: "Client work", "Side project", each with its own folders, tabs and split, and
+  every agent in them still running while you are in another (`alt+shift+space`). The tabs
+  you have land in "Main", and with only Main nothing changes.
+- Split view and workspaces are built and covered by automated tests, but in testing: nobody
+  has used them on a screen yet.
 - Each row shows the tab's git branch. Start a tab in a fresh git worktree from the new tab
   dialog (`alt+n`, then `alt+b`).
 - Any agent CLI as a tab. kennel knows 30 of them (opencode, gemini, grok, agy, cursor, copilot,

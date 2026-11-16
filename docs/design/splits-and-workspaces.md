@@ -1,7 +1,9 @@
 # Split view and workspaces
 
-Status: a design, not a feature. Nothing here is built yet. Decided on
-2026-11-16: kennel shows up to four tabs at once in a simple grid, and
+Status: built in five stages and covered by automated tests, but nobody
+has used it on a screen yet; TODO.md lists the checks that need one, and
+"As built in stage 4" below says where workspaces differ from this design.
+Decided on 2026-11-16: kennel shows up to four tabs at once in a simple grid, and
 workspaces become a layer above folders. Each workspace has its own folders,
 tabs and split layout, and the tabs you have today land in one called
 "Main".
