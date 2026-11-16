@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::net::Shutdown;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
@@ -385,14 +386,10 @@ fn attach_client(shared: &Arc<Shared>, stream: Stream, attach: Attach) {
     }
     let stream = Arc::new(stream);
     let _ = stream.set_read_timeout(None);
-    let writing = stream.clone();
+    let writing = (shared.clone(), attach.id.clone(), stream.clone());
     thread::spawn(move || {
-        while let Ok(frame) = queue.recv() {
-            if write_frame(&*writing, &frame).is_err() {
-                return;
-            }
-        }
-        let _ = write_frame(&*writing, &Frame::new(Kind::Gone, Vec::new()));
+        let (shared, id, stream) = writing;
+        write_out(&shared, &id, serial, &stream, &queue);
     });
     while let Ok(Some(frame)) = read_frame(&*stream) {
         let mut tabs = shared.tabs();
@@ -423,6 +420,31 @@ fn attach_client(shared: &Arc<Shared>, stream: Stream, attach: Attach) {
         tab.client = None;
     }
     shared.leave_if_idle(&tabs);
+}
+
+// Passes a client its frames until it is let go. One that stopped reading
+// for WRITE_WAIT, maybe partway through a frame, is let go here: the shut
+// stream gives it the end it would otherwise wait for forever, and ends the
+// reader in attach_client, so it attaches again from where it got to.
+fn write_out(
+    shared: &Shared,
+    id: &str,
+    serial: u64,
+    stream: &Stream,
+    queue: &mpsc::Receiver<Frame>,
+) {
+    while let Ok(frame) = queue.recv() {
+        if write_frame(stream, &frame).is_err() {
+            if let Some(tab) = shared.tabs().get_mut(id)
+                && tab.client.as_ref().is_some_and(|c| c.serial == serial)
+            {
+                tab.client = None;
+            }
+            let _ = stream.shutdown(Shutdown::Both);
+            return;
+        }
+    }
+    let _ = write_frame(stream, &Frame::new(Kind::Gone, Vec::new()));
 }
 
 #[cfg(test)]
@@ -603,6 +625,41 @@ mod tests {
             client::attach(tmp.path(), "t1", 0, None).err(),
             Some(QUITTING.into())
         );
+    }
+
+    #[test]
+    fn a_client_the_holder_cannot_write_to_is_let_go_and_reads_the_end() {
+        let tmp = tempfile::tempdir().unwrap();
+        let address = super::super::address(tmp.path());
+        super::super::folder(tmp.path()).unwrap();
+        let listener = ipc::listen(&address).unwrap();
+        let theirs = ipc::connect(&address).unwrap();
+        let ours = listener.incoming().next().unwrap().unwrap();
+        let (out, queue) = mpsc::sync_channel(QUEUE);
+        out.send(Frame::new(Kind::Output, "hello")).unwrap();
+        let tab = Tab {
+            pty: None,
+            pid: None,
+            ring: Ring::new(RING),
+            exited: None,
+            seen: false,
+            client: Some(Client { serial: 7, out }),
+            born: 1,
+        };
+        let shared = Shared {
+            tabs: Mutex::new(HashMap::from([("t1".to_string(), tab)])),
+            serial: AtomicU64::new(8),
+            done: Mutex::new(None),
+            leaving: AtomicBool::new(false),
+        };
+        // As a write that timed out on a client that stopped reading does.
+        ours.shutdown(Shutdown::Write).unwrap();
+        write_out(&shared, "t1", 7, &ours, &queue);
+        assert!(shared.tabs()["t1"].client.is_none());
+        theirs
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        assert!(matches!(read_frame(&theirs), Ok(None)));
     }
 
     #[test]
