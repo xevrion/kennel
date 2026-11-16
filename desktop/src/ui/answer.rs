@@ -75,13 +75,17 @@ impl Workspace {
             return;
         };
         // Claude and codex tabs, not an agent of your own that runs either.
+        // Each early answer still counts as a press, so a slower read from
+        // an earlier press can't land on the clipboard after it.
         if !launch::takes_task(&tab.spec) {
+            self.answer_presses.start();
             self.toast(format!("{ONLY} have an answer to copy"), false, cx);
             return;
         }
         let provider = tab.spec.provider;
         let working = mid_turn(own_turn(tab, cx));
         let Some(session) = tab.spec.session.clone() else {
+            self.answer_presses.start();
             self.toast(nothing(provider), false, cx);
             return;
         };
