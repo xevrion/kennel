@@ -123,6 +123,42 @@ fn types(keystroke: &Keystroke) -> bool {
         .is_some_and(|typed| !typed.chars().any(char::is_control))
 }
 
+// The keys that move about a prompt and edit it the way a Mac's text
+// fields do (keys.rs: line-start and the rest of them).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Edit {
+    LineStart,
+    LineEnd,
+    WordBack,
+    WordForward,
+    DeleteToLineStart,
+}
+
+// What an Edit sends, as a Mac's terminals send it: ctrl+a and ctrl+e for
+// the line's ends, which shells, claude and codex all read; esc b and esc f
+// for words, readline's alt+b and alt+f; ctrl+u back to the line's start. A
+// full-screen program gets home and end for the line's ends, since there
+// ctrl+a and ctrl+e mean other things (vim counts up with ctrl+a).
+pub fn edit_bytes(edit: Edit, modes: Modes) -> Vec<u8> {
+    let named = |key: &str| {
+        let keystroke = Keystroke {
+            modifiers: Modifiers::default(),
+            key: key.into(),
+            key_char: None,
+        };
+        key_bytes(&keystroke, modes).unwrap_or_default()
+    };
+    match edit {
+        Edit::LineStart if modes.alt_screen => named("home"),
+        Edit::LineEnd if modes.alt_screen => named("end"),
+        Edit::LineStart => vec![0x01],
+        Edit::LineEnd => vec![0x05],
+        Edit::WordBack => b"\x1bb".to_vec(),
+        Edit::WordForward => b"\x1bf".to_vec(),
+        Edit::DeleteToLineStart => vec![0x15],
+    }
+}
+
 // Shift+PageUp and Shift+PageDown scroll kennel's own scrollback: the
 // direction, in pages, or None for every other key.
 pub fn scrollback(keystroke: &Keystroke) -> Option<i32> {
@@ -495,6 +531,28 @@ mod tests {
         assert!(link_held(cmd, System::Mac) && !link_held(ctrl, System::Mac));
         assert_eq!(link_click(System::Linux), "ctrl+click");
         assert_eq!(link_click(System::Mac), "⌘-click");
+    }
+
+    #[test]
+    fn line_and_word_keys_send_what_shells_and_agents_read() {
+        let alt = Modes {
+            alt_screen: true,
+            ..NORMAL
+        };
+        let alt_cursor = Modes {
+            alt_screen: true,
+            ..APP_CURSOR
+        };
+        assert_eq!(edit_bytes(Edit::LineStart, NORMAL), [0x01]);
+        assert_eq!(edit_bytes(Edit::LineEnd, NORMAL), [0x05]);
+        assert_eq!(edit_bytes(Edit::WordBack, NORMAL), b"\x1bb");
+        assert_eq!(edit_bytes(Edit::WordForward, NORMAL), b"\x1bf");
+        assert_eq!(edit_bytes(Edit::DeleteToLineStart, NORMAL), [0x15]);
+        // A full-screen program gets home and end, in its cursor mode.
+        assert_eq!(edit_bytes(Edit::LineStart, alt), b"\x1b[H");
+        assert_eq!(edit_bytes(Edit::LineEnd, alt), b"\x1b[F");
+        assert_eq!(edit_bytes(Edit::LineStart, alt_cursor), b"\x1bOH");
+        assert_eq!(edit_bytes(Edit::WordBack, alt), b"\x1bb");
     }
 
     #[test]

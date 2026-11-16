@@ -759,9 +759,20 @@ checked 2026-10-20)
       AppKit adds its own "Enter Full Screen" to View, as it may for a menu
       by that name (if it doesn't, View needs its own "Enter full screen"),
       and whether Help gets the system's search field. The items are in
-      sentence case, unlike most Mac apps: the owner's call. Not built yet:
-      Edit's "Select all", which needs a select-all action in the terminal
-      and its own entry in keys.rs.
+      sentence case, unlike most Mac apps: the owner's call. Edit's "Select
+      all" and "Clear to start" are built (keys.rs `select-all`,
+      `clear-screen`) and not seen on a Mac yet.
+- [ ] Try the Mac's terminal keys on a real Mac (built and unit tested,
+      not pressed yet): `cmd+k` in a shell tab leaves the prompt at the top
+      with nothing to scroll back to, and in a claude tab whether claude
+      draws itself again at once or only at its next change (if only then,
+      sending it `ctrl+l` too, as some terminals do); `cmd+a` then `cmd+c` copies the
+      scrollback; `cmd+backspace`, `cmd+left`, `cmd+right`, `option+left`
+      and `option+right` do what they say in zsh, bash, fish, claude and
+      codex, with "Use option as meta" off and on; and in vim `cmd+left`
+      goes to the line's start. Linux's `ctrl+shift+l`, `ctrl+shift+a` and
+      `ctrl+shift+backspace` the same on the Linux machine. Windows has no
+      default for these yet: find free keys there, if testers ask.
 - [ ] Check resizing on the real screen (TESTING.md 30): drag the window's
       edge for a few seconds with claude busy in the open tab and two more
       claude tabs awake, and look for copies of its screen in the

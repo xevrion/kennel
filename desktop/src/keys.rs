@@ -31,7 +31,10 @@ use crate::actions::{
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
-use crate::terminal::{CopySelection, FIND_CONTEXT, KEY_CONTEXT, OpenFind, Paste, ShowHints};
+use crate::terminal::{
+    ClearScreen, CopySelection, DeleteToLineStart, FIND_CONTEXT, KEY_CONTEXT, LineEnd, LineStart,
+    OpenFind, Paste, SelectAll, ShowHints, WordBack, WordForward,
+};
 use crate::ui::quicklook::{CloseLook, LOOK_CONTEXT, LookAtImages};
 
 // One thing a key can do.
@@ -336,6 +339,45 @@ pub const ENTRIES: &[Entry] = &[
         name: "Paste, in a terminal",
         binds: &[(KEY_CONTEXT, &Paste)],
     },
+    Entry {
+        id: "select-all",
+        name: "Select all, in a terminal",
+        binds: &[(KEY_CONTEXT, &SelectAll)],
+    },
+    Entry {
+        id: "clear-screen",
+        name: "Clear the terminal and its scrollback",
+        binds: &[(KEY_CONTEXT, &ClearScreen)],
+    },
+    // The Mac's text field keys, sent to the prompt as the bytes shells,
+    // claude and codex read for them (terminal/input.rs, edit_bytes).
+    // Linux and Windows have home, end and ctrl with an arrow for these
+    // already, and the program in the tab reads those itself.
+    Entry {
+        id: "line-start",
+        name: "To the start of the line",
+        binds: &[(KEY_CONTEXT, &LineStart)],
+    },
+    Entry {
+        id: "line-end",
+        name: "To the end of the line",
+        binds: &[(KEY_CONTEXT, &LineEnd)],
+    },
+    Entry {
+        id: "word-back",
+        name: "Back a word",
+        binds: &[(KEY_CONTEXT, &WordBack)],
+    },
+    Entry {
+        id: "word-forward",
+        name: "Forward a word",
+        binds: &[(KEY_CONTEXT, &WordForward)],
+    },
+    Entry {
+        id: "delete-to-line-start",
+        name: "Delete back to the start of the line",
+        binds: &[(KEY_CONTEXT, &DeleteToLineStart)],
+    },
     // Again while the find bar has focus, it selects the query to type
     // over.
     Entry {
@@ -524,6 +566,18 @@ const LINUX: Table = &[
     // Never ctrl+v: claude reads it itself to paste images.
     ("copy", &["ctrl+shift+c"]),
     ("paste", &["ctrl+shift+v", "shift+insert"]),
+    // With shift, as copy and paste are: a program in the tab can't tell
+    // ctrl+shift and a letter from ctrl and the letter, so it never takes
+    // them, and ctrl+a and ctrl+l stay the program's own.
+    ("select-all", &["ctrl+shift+a"]),
+    ("clear-screen", &["ctrl+shift+l"]),
+    ("line-start", &[]),
+    ("line-end", &[]),
+    ("word-back", &[]),
+    ("word-forward", &[]),
+    // ctrl+u does it in every shell; this is for hands used to a Mac's
+    // cmd+backspace. ctrl+backspace stays the program's.
+    ("delete-to-line-start", &["ctrl+shift+backspace"]),
     ("find", &["ctrl+shift+f"]),
     // h for hints. zsh has run-help on it, which keys.json can give back;
     // whether claude or codex use it is not checked yet (TODO.md).
@@ -657,6 +711,16 @@ const WINDOWS: Table = &[
     // As in the Windows console.
     ("copy", &["ctrl+shift+c", "ctrl+insert"]),
     ("paste", &["ctrl+shift+v", "shift+insert"]),
+    // Windows Terminal's ctrl+shift+a is the library here, ctrl+shift+l a
+    // recorder's and ctrl+shift+backspace the timeline, so these start
+    // with no key; keys.json can give them one.
+    ("select-all", &[]),
+    ("clear-screen", &[]),
+    ("line-start", &[]),
+    ("line-end", &[]),
+    ("word-back", &[]),
+    ("word-forward", &[]),
+    ("delete-to-line-start", &[]),
     ("find", &["ctrl+shift+f"]),
     // Every free ctrl+shift letter is taken, e by the recorders, so a
     // key beside l. Both spellings, as for > and <: shift+; is : on most
@@ -687,8 +751,8 @@ const WINDOWS: Table = &[
 
 // The Mac's own way: cmd for the app, which a terminal never sends to the
 // program in it, and option left to type characters. Not cmd+z (undo),
-// cmd+k (clear in Terminal), cmd+h and cmd+m (hide and minimize) or ctrl
-// with an arrow (Mission Control).
+// cmd+h and cmd+m (hide and minimize) or ctrl with an arrow (Mission
+// Control); cmd+k clears, as in Terminal.
 const MAC: Table = &[
     ("new-tab", &["cmd+t", "cmd+n"]),
     ("open-session", &["cmd+o"]),
@@ -756,6 +820,17 @@ const MAC: Table = &[
     // ctrl+v still reaches claude for pasting images.
     ("copy", &["cmd+c"]),
     ("paste", &["cmd+v"]),
+    // As in Terminal and every Mac text field. A terminal never sends cmd
+    // to the program, so none of these takes a key from claude, codex or
+    // the shell. Option with an arrow types no character, so it moves by
+    // words whatever "use option as meta" says.
+    ("select-all", &["cmd+a"]),
+    ("clear-screen", &["cmd+k"]),
+    ("line-start", &["cmd+left"]),
+    ("line-end", &["cmd+right"]),
+    ("word-back", &["alt+left"]),
+    ("word-forward", &["alt+right"]),
+    ("delete-to-line-start", &["cmd+backspace"]),
     ("find", &["cmd+f"]),
     // j for jump, as cmd+j is in the library.
     ("hints", &["shift+cmd+j"]),
@@ -1810,6 +1885,9 @@ mod tests {
             "Terminal ctrl-shift-c terminal::CopySelection",
             "Terminal ctrl-shift-v terminal::Paste",
             "Terminal shift-insert terminal::Paste",
+            "Terminal ctrl-shift-a terminal::SelectAll",
+            "Terminal ctrl-shift-l terminal::ClearScreen",
+            "Terminal ctrl-shift-backspace terminal::DeleteToLineStart",
             "Terminal ctrl-shift-f terminal::OpenFind",
             "Find ctrl-shift-f terminal::OpenFind",
             "Terminal alt-h terminal::ShowHints",
@@ -2000,20 +2078,40 @@ mod tests {
         let mac = default_keys(System::Mac);
         for (entry, keys) in ENTRIES.iter().zip(&mac) {
             for key in keys {
-                // A terminal-wide key needs cmd, or ctrl+tab as everywhere.
+                // A terminal-wide key needs cmd, or ctrl+tab as everywhere,
+                // or is option with an arrow, which types no character.
                 if entry.binds[0].0 == CONTEXT || entry.binds[0].0 == KEY_CONTEXT {
+                    let word = ["alt+left", "alt+right"].contains(&key.spelling().as_str());
                     assert!(
-                        key.cmd || key.spelling().starts_with("ctrl+"),
+                        key.cmd || key.spelling().starts_with("ctrl+") || word,
                         "{}",
                         entry.id
                     );
                 }
-                for taken in ["cmd+z", "cmd+h", "cmd+m", "cmd+k", "cmd+tab", "cmd+space"] {
+                for taken in ["cmd+z", "cmd+h", "cmd+m", "cmd+tab", "cmd+space"] {
                     assert_ne!(key.spelling(), taken, "{}", entry.id);
                 }
             }
         }
         assert!(!mac.iter().flatten().any(|k| k.ctrl && k.alt));
+    }
+
+    // What a Mac's Terminal and text fields do, and nothing a program in
+    // the tab could have read: cmd never reaches it.
+    #[test]
+    fn the_mac_has_its_terminal_keys() {
+        let mac = |id| defaults(System::Mac, id);
+        assert_eq!(mac("clear-screen"), ["cmd+k"]);
+        assert_eq!(mac("select-all"), ["cmd+a"]);
+        assert_eq!(mac("delete-to-line-start"), ["cmd+backspace"]);
+        assert_eq!(mac("line-start"), ["cmd+left"]);
+        assert_eq!(mac("line-end"), ["cmd+right"]);
+        assert_eq!(mac("word-back"), ["alt+left"]);
+        assert_eq!(mac("word-forward"), ["alt+right"]);
+        let key = |text| Key::parse(text, System::Mac).unwrap();
+        assert_eq!(key("cmd+backspace").label(System::Mac), "⌘⌫");
+        assert_eq!(key("alt+left").label(System::Mac), "⌥ left");
+        assert_eq!(key("cmd+left").gpui(System::Mac), "cmd-left");
     }
 
     // A Mac reports ⇧⌘] as cmd-}, and GPUI matches exactly, so a binding

@@ -10,7 +10,7 @@ use crate::actions::{
     ZoomReset,
 };
 use crate::platform::TitleBar;
-use crate::terminal::{CopySelection, OpenFind, Paste};
+use crate::terminal::{ClearScreen, CopySelection, OpenFind, Paste, SelectAll};
 
 gpui_kit::actions!(
     app_menu,
@@ -145,8 +145,10 @@ pub fn app_menus(cx: &mut App) {
         Menu::new("Edit").items([
             MenuItem::action("Copy", CopySelection),
             MenuItem::action("Paste", Paste),
+            MenuItem::action("Select all", SelectAll),
             MenuItem::separator(),
             MenuItem::action("Find", OpenFind),
+            MenuItem::action("Clear to start", ClearScreen),
         ]),
         Menu::new("View").items([
             MenuItem::action("Show or hide sidebar", ToggleSidebar),

@@ -470,6 +470,36 @@ impl Screen {
         self.term.selection_to_string()
     }
 
+    // Everything there is to copy: the scrollback and the screen.
+    pub fn select_all(&mut self) {
+        let grid = self.term.grid();
+        let top = Point::new(grid.topmost_line(), Column(0));
+        let bottom = Point::new(grid.bottommost_line(), grid.last_column());
+        let mut selection = Selection::new(SelectionType::Simple, top, Side::Left);
+        selection.update(bottom, Side::Right);
+        self.term.selection = Some(selection);
+    }
+
+    // Clears as a Mac's Terminal does with cmd+k: the scrollback goes, and
+    // the cursor's line moves to the top with what is below it, so a
+    // shell's prompt stays where you can type. Nothing reaches the program.
+    // A program on the other screen (an editor, htop) owns every cell of it
+    // and would draw over a change at once, so there only the scrollback
+    // goes, which that screen has none of.
+    pub fn clear(&mut self) {
+        self.hold = None;
+        self.term.selection = None;
+        let alt = self.term.mode().contains(TermMode::ALT_SCREEN);
+        let grid = self.term.grid_mut();
+        let up = usize::try_from(grid.cursor.point.line.0).unwrap_or(0);
+        if !alt && up > 0 {
+            let rows = grid.screen_lines() as i32;
+            grid.scroll_up(&(Line(0)..Line(rows)), up);
+            grid.cursor.point.line = Line(0);
+        }
+        grid.clear_history();
+    }
+
     // The selection as copy and the primary selection take it: see
     // text::clean_copy. `dedent` is for a program whose layout indents what
     // it prints (claude). A plain selection that began after the first
@@ -1075,6 +1105,36 @@ mod tests {
 
     fn at(line: i32, col: usize) -> Point {
         Point::new(Line(line), Column(col))
+    }
+
+    #[test]
+    fn clearing_keeps_the_prompt_line_at_the_top_and_drops_the_scrollback() {
+        let mut s = Screen::new(20, 4);
+        s.feed(b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n$ ls", &COLORS);
+        assert!(s.grid().history_size() > 0);
+        s.clear();
+        assert_eq!(s.grid().history_size(), 0);
+        assert_eq!(s.last_lines(4), ["$ ls"]);
+        assert_eq!(s.cursor(), Some((4, 0)));
+        // What comes next lands under the prompt line, as it would have.
+        s.feed(b"\r\nout", &COLORS);
+        assert_eq!(s.last_lines(4), ["$ ls", "out"]);
+    }
+
+    #[test]
+    fn clearing_leaves_a_full_screen_program_alone() {
+        let mut s = Screen::new(20, 4);
+        s.feed(b"\x1b[?1049h\x1b[2;1Hmenu", &COLORS);
+        s.clear();
+        assert_eq!(s.last_lines(4), ["", "menu"]);
+    }
+
+    #[test]
+    fn select_all_takes_the_scrollback_and_the_screen() {
+        let mut s = Screen::new(20, 3);
+        s.feed(b"one\r\ntwo\r\nthree\r\nfour", &COLORS);
+        s.select_all();
+        assert_eq!(s.selection_text().as_deref(), Some("one\ntwo\nthree\nfour"));
     }
 
     #[test]

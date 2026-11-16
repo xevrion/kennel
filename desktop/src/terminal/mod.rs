@@ -68,9 +68,23 @@ const SYNC_END: &[u8] = b"\x1b[?2026l";
 
 pub const KEY_CONTEXT: &str = "Terminal";
 
-gpui_kit::actions!(terminal, [CopySelection, Paste]);
+gpui_kit::actions!(
+    terminal,
+    [
+        CopySelection,
+        Paste,
+        SelectAll,
+        ClearScreen,
+        LineStart,
+        LineEnd,
+        WordBack,
+        WordForward,
+        DeleteToLineStart
+    ]
+);
 
-// The keys for copy, paste and find are in keys.rs with kennel's others.
+// The keys for copy, paste, find and the rest are in keys.rs with kennel's
+// others.
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
         // gpui-component binds it everywhere to open its inspector.
@@ -1126,6 +1140,52 @@ impl TerminalView {
             self.paste_text(&text, cx);
         }
     }
+
+    // Selected for the copy key; any typing lets go of it, as a click does.
+    fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<TerminalView>) {
+        self.screen.select_all();
+        cx.notify();
+    }
+
+    // A waking tab's last screen goes first, so what is cleared is the live
+    // one under it (see Screen::clear).
+    fn clear_screen(&mut self, _: &ClearScreen, _: &mut Window, cx: &mut Context<TerminalView>) {
+        self.end_hold(cx);
+        self.screen.clear();
+        self.news_below = false;
+        cx.notify();
+    }
+
+    fn edit(&mut self, edit: input::Edit, cx: &mut Context<TerminalView>) {
+        let bytes = input::edit_bytes(edit, self.screen.modes());
+        let edits = edits_prompt(&bytes);
+        self.typed(bytes, edits, cx);
+    }
+
+    fn line_start(&mut self, _: &LineStart, _: &mut Window, cx: &mut Context<TerminalView>) {
+        self.edit(input::Edit::LineStart, cx);
+    }
+
+    fn line_end(&mut self, _: &LineEnd, _: &mut Window, cx: &mut Context<TerminalView>) {
+        self.edit(input::Edit::LineEnd, cx);
+    }
+
+    fn word_back(&mut self, _: &WordBack, _: &mut Window, cx: &mut Context<TerminalView>) {
+        self.edit(input::Edit::WordBack, cx);
+    }
+
+    fn word_forward(&mut self, _: &WordForward, _: &mut Window, cx: &mut Context<TerminalView>) {
+        self.edit(input::Edit::WordForward, cx);
+    }
+
+    fn delete_to_line_start(
+        &mut self,
+        _: &DeleteToLineStart,
+        _: &mut Window,
+        cx: &mut Context<TerminalView>,
+    ) {
+        self.edit(input::Edit::DeleteToLineStart, cx);
+    }
 }
 
 impl Render for TerminalView {
@@ -1141,6 +1201,13 @@ impl Render for TerminalView {
             .on_key_down(cx.listener(TerminalView::key_down))
             .on_action(cx.listener(TerminalView::copy))
             .on_action(cx.listener(TerminalView::paste))
+            .on_action(cx.listener(TerminalView::select_all))
+            .on_action(cx.listener(TerminalView::clear_screen))
+            .on_action(cx.listener(TerminalView::line_start))
+            .on_action(cx.listener(TerminalView::line_end))
+            .on_action(cx.listener(TerminalView::word_back))
+            .on_action(cx.listener(TerminalView::word_forward))
+            .on_action(cx.listener(TerminalView::delete_to_line_start))
             .on_action(cx.listener(TerminalView::open_find))
             .on_action(cx.listener(TerminalView::show_hints))
             .child(TermElement::new(cx.entity()));

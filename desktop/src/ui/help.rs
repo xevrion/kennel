@@ -90,6 +90,10 @@ struct Line {
     // It acts on the open tab, so with none, as on a first run, it stays
     // text rather than answer a click with nothing.
     needs_tab: bool,
+    // Only a Mac has a key for it by default (line-start and the like,
+    // which other systems do with home, end and ctrl with an arrow), so
+    // with no key it is left off rather than read "No key".
+    keyed_only: bool,
 }
 
 impl Line {
@@ -99,6 +103,7 @@ impl Line {
             keys,
             runs,
             needs_tab: false,
+            keyed_only: false,
         }
     }
 
@@ -107,6 +112,17 @@ impl Line {
             needs_tab: true,
             ..Line::new(action, keys, runs)
         }
+    }
+
+    const fn keyed(action: &'static str, keys: Keys) -> Line {
+        Line {
+            keyed_only: true,
+            ..Line::new(action, keys, TEXT)
+        }
+    }
+
+    fn shows(&self) -> bool {
+        !self.keyed_only || !self.keys.shown().is_empty()
     }
 
     fn tryable(&self, has_tab: bool) -> bool {
@@ -272,7 +288,7 @@ const TABS: [Line; 34] = [
 
 const FOLDERS: [Line; 1] = [Line::new("New folder", Keys::Main(&["new-folder"]), RUNS)];
 
-const VIEW: [Line; 12] = [
+const VIEW: [Line; 17] = [
     Line::new(
         "Show or hide the sidebar",
         Keys::Main(&["toggle-sidebar"]),
@@ -304,6 +320,26 @@ const VIEW: [Line; 12] = [
         TEXT,
     ),
     Line::new("Scroll back", Keys::Fixed(&["shift+pgup"]), TEXT),
+    Line::keyed(
+        "Clear the screen and scrollback",
+        Keys::Main(&["clear-screen"]),
+    ),
+    Line::keyed(
+        "Select all the terminal's text",
+        Keys::Main(&["select-all"]),
+    ),
+    Line::keyed(
+        "To the line's start and end",
+        Keys::Main(&["line-start", "line-end"]),
+    ),
+    Line::keyed(
+        "Back and forward a word",
+        Keys::Main(&["word-back", "word-forward"]),
+    ),
+    Line::keyed(
+        "Delete back to the line's start",
+        Keys::Main(&["delete-to-line-start"]),
+    ),
     Line::new("Find in the terminal", Keys::Main(&["find"]), TEXT),
     Line::new(
         "Older and newer match",
@@ -421,7 +457,7 @@ impl Workspace {
                     .iter()
                     .enumerate()
                     .filter(move |(_, line)| {
-                        line.tryable(has_tab) && fits(words, &line_words(line))
+                        line.tryable(has_tab) && line.shows() && fits(words, &line_words(line))
                     })
                     .map(move |(i, _)| (g, i))
             })
@@ -536,7 +572,7 @@ impl Workspace {
                 let shown: Vec<AnyElement> = lines
                     .iter()
                     .enumerate()
-                    .filter(|(_, line)| fits(&words, &line_words(line)))
+                    .filter(|(_, line)| line.shows() && fits(&words, &line_words(line)))
                     .map(|(i, line)| {
                         let lit = selected == Some((g, i));
                         self.render_line(line, (g, i), lit, has_tab, &t, cx)
@@ -910,7 +946,7 @@ mod tests {
         GROUPS
             .iter()
             .flat_map(|(_, lines)| lines.iter())
-            .filter(|line| fits(&words, &line_words(line)))
+            .filter(|line| line.shows() && fits(&words, &line_words(line)))
             .map(|line| line.action)
             .collect()
     }
@@ -941,8 +977,10 @@ mod tests {
             ]
         );
         assert!(found("zzz").is_empty());
-        // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 51);
+        // Nothing typed leaves every line but the two Linux has no key for.
+        assert_eq!(found("  ").len(), 54);
+        assert!(!found("word").contains(&"Back and forward a word"));
+        assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -954,7 +992,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 51] = [
+        let before: [(&str, &[&str]); 56] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -1036,6 +1074,11 @@ mod tests {
                 &["alt+=", "alt+-", "alt+0"],
             ),
             ("Scroll back", &["shift+pgup"]),
+            ("Clear the screen and scrollback", &["ctrl+shift+l"]),
+            ("Select all the terminal's text", &["ctrl+shift+a"]),
+            ("To the line's start and end", &[]),
+            ("Back and forward a word", &[]),
+            ("Delete back to the line's start", &["ctrl+shift+backspace"]),
             ("Find in the terminal", &["ctrl+shift+f"]),
             ("Older and newer match", &["enter", "shift+enter"]),
             ("Label paths, links, hashes and ids to open", &["alt+h"]),
