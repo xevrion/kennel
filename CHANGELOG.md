@@ -194,14 +194,15 @@ The first release. Everything below is new.
   palettes and the inbox, and 960 px for help, settings, the library, undo's timeline and
   "Who wrote this?". Status rings and the ring on a row you jumped to are a whole number of
   screen pixels thick, so they look the same all the way round at any scale.
-- The window dims less behind a dialog in dark themes, and only a little behind the palettes,
-  help, the inbox and undo's timeline, so you still see your tabs. Menus, popovers and dialogs
-  cast shorter, softer shadows in dark themes.
-- Amber means a tab is waiting on you and nothing else. In themes whose accent is the waiting
-  color, like kennel's own, the bar beside the open row and the ring on a row you jumped to
-  are in the text color, and the dot for a turn you haven't seen is in the working color. A
-  running tab's dot is gray instead of green, and a live session in the picker says "Live" in
-  gray.
+- The window dims less behind a dialog in dark themes, and behind the sidebar when it opens
+  over a narrow window and behind quick look, and only a little behind the palettes, help, the
+  inbox, the library, "Who wrote this?" and undo's timeline, so you still see your tabs. Menus,
+  popovers and dialogs cast shorter, softer shadows in dark themes.
+- Fewer status marks share the waiting color. In themes whose accent is the waiting color,
+  like kennel's own, the bar beside the open row and the ring on a row you jumped to are in the
+  text color, and the dot for a turn you haven't seen is in the working color. A running tab's
+  dot is gray instead of green, and a live session in the picker says "Live" in gray. Buttons,
+  switches, checkboxes, focus rings and selections still use the theme's accent.
 - The working spinner is twelve spokes that fade behind the leading one and step round like
   the system's own, in place of an arc that seemed to stutter. It redraws as often as before.
 - Text that wraps, like a setting's description, a toast's second sentence and the line under

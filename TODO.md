@@ -407,16 +407,24 @@ checked 2026-10-20)
       seen yet), in kennel's own theme, a light theme and a high-contrast
       one, at interface sizes 1.0 and 1.5, on a Mac, a Windows PC at 100,
       125 and 150% and GNOME. `KENNEL_DEMO` steps that show each:
-      `quit` and `settings` (the dialog scrim, now 32% in the dark),
-      `picker`, `help`, `inbox`, `library` and `timeline` (the lighter
-      quick scrim and the three widths: 480, 640, 960), `menu` (softer
+      `quit` and `settings` (the dialog scrim, now 32% in the dark, which
+      also lies under the sidebar floating over a narrow window and under
+      quick look, `look`), `picker`, `help`, `inbox`, `library`, `who` and
+      `timeline` (the lighter quick scrim and the three widths: 480, 640,
+      960), `menu` (softer
       popover shadow, plain-width separator, 12 px submenu arrow),
       `finished` (the unseen dot in lamplight on kennel's theme), `locate`
       (the ring in the text color, a whole number of pixels thick), `busy`
-      and `blocked` (gray running dots beside the amber ring), and
+      and `blocked` (gray running dots beside the amber ring), `sleep` and
+      `fresh` (the asleep ring and the getting started list's circles), and
       `toast=...` (12 px padding, the second sentence's line height).
       Things to judge: whether the 0.32 / 0.18 scrims and the shorter dark
-      shadows still lift a dialog off the window; whether the settings
+      shadows still lift a dialog off the window; on a 1x screen (a
+      Windows PC at 100%), where `stroke(1.5)` rounds to a whole 2 px,
+      whether the 10 px waiting ring, the 8 px asleep ring (`marks.rs`),
+      which keeps only a 4 px hole, and the getting started list's 10 px
+      circle (`onboarding.rs`) look too heavy next to the 1.5 px they were;
+      whether the settings
       nav's 11 px corner meets the sheet's edge; whether the library still
       fits its columns at 960 px; and whether the new tab dialog's folder
       list at 12 px mono and its 480 px width still fit.

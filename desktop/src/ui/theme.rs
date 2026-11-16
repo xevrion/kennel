@@ -24,10 +24,12 @@ pub struct Tokens {
     pub bg_elevated: Hsla,
     // Input wells and the palette's search row.
     pub bg_inset: Hsla,
-    // Under a dialog that asks for a decision (confirm, settings, new tab).
+    // Under a dialog that asks for a decision (confirm, settings, new tab),
+    // the sidebar floating over a narrow window, and quick look.
     pub bg_scrim: Hsla,
     // Under what a key opens a hundred times a day (the palettes, help, the
-    // inbox, the timeline): a lighter dim, so the window stays in view.
+    // inbox, the library, who wrote this, the timeline): a lighter dim, so
+    // the window stays in view.
     pub bg_scrim_quick: Hsla,
     // Hairlines inside a surface and between regions.
     pub divider: Hsla,
