@@ -130,11 +130,60 @@ pub struct State {
     pub workspaces: Vec<Space>,
     // The workspace on screen; none for the first.
     pub workspace: Option<String>,
+    // Each tab's snooze, by its place in `tabs`; empty while none is
+    // snoozed, and a tab past the end has none.
+    pub snoozes: Vec<Snooze>,
+}
+
+// A tab's snooze (the desktop app's attention.rs), so a restart keeps it.
+// It sits beside the tab's fields in tabs.json but outside TabSpec, since
+// closed.json and sets.json keep tabs too and a snooze belongs in neither.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snooze {
+    // Until when, in seconds since 1970 on the wall clock.
+    #[serde(
+        default,
+        rename = "snoozed_until",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_secs"
+    )]
+    pub until: Option<i64>,
+    // Until you next switch to the tab.
+    #[serde(
+        default,
+        rename = "snoozed_until_opened",
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "lenient_flag"
+    )]
+    pub until_opened: bool,
+}
+
+// A hand-edited snooze that isn't a number or true costs the snooze, not
+// the file (see lenient_percent).
+fn lenient_secs<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<i64>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|v| v.as_i64()))
+}
+
+fn lenient_flag<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|v| v.as_bool()).unwrap_or(false))
 }
 
 // Holding the open file holds the lock; dropping it releases it.
 pub struct Lock {
     _file: File,
+}
+
+// A tab as tabs.json has it: its fields and its snooze side by side.
+#[derive(Clone, Serialize, Deserialize)]
+struct DiskTab {
+    #[serde(flatten)]
+    spec: TabSpec,
+    #[serde(flatten)]
+    snooze: Snooze,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -151,7 +200,7 @@ struct Disk {
         deserialize_with = "spaces::lenient_id"
     )]
     workspace: Option<String>,
-    tabs: Vec<TabSpec>,
+    tabs: Vec<DiskTab>,
     // Added after version 1 shipped. Older files have none, and a file
     // without folders is written exactly as before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -256,14 +305,23 @@ pub(crate) fn parse(text: &str) -> Result<State, String> {
     // is gone, or put folders inside each other in a loop, and the same for
     // workspaces and their layouts (spaces::tidy).
     folders::tidy(&mut disk.folders);
+    let (tabs, snoozes): (Vec<TabSpec>, Vec<Snooze>) =
+        disk.tabs.into_iter().map(|t| (t.spec, t.snooze)).unzip();
     let mut state = State {
         active,
-        tabs: disk.tabs,
+        tabs,
         folders: disk.folders,
         workspaces: disk.workspaces,
         workspace: disk.workspace,
+        snoozes: Vec::new(),
     };
-    spaces::tidy(&mut state);
+    // Tidying moves tabs, and each snooze goes along with its tab.
+    let order = spaces::tidy(&mut state);
+    if snoozes.iter().any(|s| *s != Snooze::default()) {
+        state.snoozes = (order.iter())
+            .map(|&i| snoozes.get(i).copied().unwrap_or_default())
+            .collect();
+    }
     Ok(state)
 }
 
@@ -334,10 +392,14 @@ pub(crate) fn encode(state: &State) -> io::Result<Vec<u8>> {
         version: VERSION,
         active: state.active,
         workspace: unless_first(&state.workspace),
-        tabs: (state.tabs.iter())
-            .map(|t| TabSpec {
-                workspace: unless_first(&t.workspace),
-                ..t.clone()
+        // Each tab's snooze sits beside its fields.
+        tabs: (state.tabs.iter().enumerate())
+            .map(|(i, t)| DiskTab {
+                spec: TabSpec {
+                    workspace: unless_first(&t.workspace),
+                    ..t.clone()
+                },
+                snooze: state.snoozes.get(i).copied().unwrap_or_default(),
             })
             .collect(),
         folders: (state.folders.iter())
@@ -682,6 +744,81 @@ mod tests {
             ],
             ..State::default()
         }
+    }
+
+    // Loading puts each workspace's tabs together, and a snooze moves with
+    // its tab, also across a save and a load.
+    #[test]
+    fn a_snooze_stays_with_its_tab_when_workspaces_put_the_tabs_in_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let text = r#"{"version":1,"active":0,"tabs":[
+            {"cwd":"/","provider":"shell","session":null,"name":"b1","workspace":"b",
+             "snoozed_until":1800000000},
+            {"cwd":"/","provider":"shell","session":null,"name":"a1"},
+            {"cwd":"/","provider":"shell","session":null,"name":"b2","workspace":"b",
+             "snoozed_until_opened":true}],
+            "workspaces":[{"id":"a","name":"Main"},{"id":"b","name":"Side"}]}"#;
+        fs::write(tmp.path().join(FILE), text).unwrap();
+        for _ in 0..2 {
+            let (state, msg) = load(tmp.path());
+            assert_eq!(msg, None);
+            let snooze = |name: &str| {
+                let i = (state.tabs.iter())
+                    .position(|t| t.name.as_deref() == Some(name))
+                    .unwrap();
+                state.snoozes.get(i).copied().unwrap_or_default()
+            };
+            assert_eq!(snooze("b1").until, Some(1_800_000_000));
+            assert!(snooze("b2").until_opened);
+            assert_eq!(snooze("a1"), Snooze::default());
+            save(tmp.path(), &state).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_snooze_is_kept_with_its_tab_and_older_files_have_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = sample();
+        // Pinned tabs load first, so the second tab moves to the top and
+        // its snooze has to move with it.
+        state.tabs[1].pinned = true;
+        let snoozed = Snooze {
+            until: Some(1_800_000_000),
+            until_opened: false,
+        };
+        state.snoozes = vec![Snooze::default(), snoozed];
+        save(tmp.path(), &state).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["tabs"][1]["snoozed_until"], 1_800_000_000);
+        let plain = value["tabs"][0].as_object().unwrap();
+        assert!(!plain.keys().any(|k| k.starts_with("snoozed")), "{text}");
+        let (loaded, msg) = load(tmp.path());
+        assert_eq!(msg, None);
+        assert_eq!(loaded.tabs[0].cwd, state.tabs[1].cwd);
+        assert_eq!(loaded.snoozes, [snoozed, Snooze::default()]);
+
+        // Until you open it, and a hand-edited snooze that makes no sense
+        // costs only the snooze.
+        let file = r#"{"version":1,"active":0,"tabs":[
+            {"cwd":"/a","provider":"shell","session":null,"snoozed_until_opened":true},
+            {"cwd":"/b","provider":"shell","session":null,"snoozed_until":"soon",
+             "snoozed_until_opened":"yes"}]}"#;
+        fs::write(tmp.path().join(FILE), file).unwrap();
+        let (loaded, msg) = load(tmp.path());
+        assert_eq!((loaded.tabs.len(), msg), (2, None));
+        let opened = Snooze {
+            until: None,
+            until_opened: true,
+        };
+        assert_eq!(loaded.snoozes, [opened, Snooze::default()]);
+
+        // A file from before snoozes were kept loads as it did.
+        let old = r#"{"version":1,"active":0,"tabs":[
+            {"name":null,"cwd":"/","provider":"shell","session":null}]}"#;
+        fs::write(tmp.path().join(FILE), old).unwrap();
+        let (loaded, msg) = load(tmp.path());
+        assert_eq!((loaded.tabs.len(), loaded.snoozes.len(), msg), (1, 0, None));
     }
 
     fn entries(dir: &Path) -> Vec<String> {

@@ -545,8 +545,8 @@ pub struct Kennel {
     pub home: PathBuf,
     pub default_dir: PathBuf,
     pub grid: GridSize,
-    // The reminders for tabs that wait on you, and the snoozed tabs, in
-    // memory only: tabs.json never has them, so a restart clears snoozes.
+    // The reminders for tabs that wait on you, and the snoozed tabs. The
+    // snoozes are saved beside each tab in tabs.json (see Kennel::save).
     pub nudges: Nudges,
     // Files that are there but could not be read this run, so saving would
     // write over what kennel never saw (see kennel::state::Trouble).
@@ -613,8 +613,12 @@ impl Kennel {
             off_account: HashSet::new(),
         };
         let now = Instant::now();
-        for spec in saved.tabs {
+        let clock = SystemTime::now();
+        for (i, spec) in saved.tabs.into_iter().enumerate() {
             let id = kennel.alloc_id();
+            if let Some(kept) = saved.snoozes.get(i) {
+                kennel.nudges.restore(id, *kept, clock);
+            }
             let mut tab = Tab::new(id, spec);
             // Sleeping tabs still show their session's title, read once.
             tab.title_due = Some(now);
@@ -1078,6 +1082,7 @@ impl Kennel {
             folders: self.folders.clone(),
             workspaces: Vec::new(),
             workspace: None,
+            snoozes: Vec::new(),
         };
         let mut set = sets::from_folder(&state, folder, &self.home);
         if set.tabs.is_empty() {
@@ -1262,12 +1267,18 @@ impl Kennel {
         if self.tabs_unread {
             return Ok(());
         }
+        let now = SystemTime::now();
         let state = State {
             active: self.active,
             tabs: self.tabs.iter().map(|t| t.spec.clone()).collect(),
             folders: self.folders.clone(),
             workspaces: self.spaces.clone(),
             workspace: spaces::id_for(&self.spaces, self.space),
+            snoozes: self
+                .tabs
+                .iter()
+                .map(|t| self.nudges.kept(t.id, now))
+                .collect(),
         };
         state::save(&self.state_dir, &state)
     }
@@ -5083,6 +5094,45 @@ mod tests {
         k.nudges.snooze(c, Until::Opened);
         k.remove(c);
         assert_eq!(k.nudges.snoozed(c, SystemTime::now()), None);
+    }
+
+    #[test]
+    fn snoozes_outlast_a_restart_until_they_end() {
+        use crate::attention::Until;
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut k, _) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        for name in ["a", "b", "c", "d"] {
+            k.insert(spec(name), None);
+        }
+        let now = SystemTime::now();
+        let later = now + Duration::from_secs(1800);
+        k.nudges.snooze(id_of(&k, "a"), Until::At(later));
+        k.nudges.snooze(id_of(&k, "b"), Until::Opened);
+        // One that already ended is not saved.
+        k.nudges
+            .snooze(id_of(&k, "c"), Until::At(now - Duration::from_secs(1)));
+        k.save().unwrap();
+
+        let (k, _) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        let snoozed = |name: &str| k.nudges.snoozed(id_of(&k, name), now);
+        // Read back to the second, never earlier than it was.
+        let Some(Until::At(a)) = snoozed("a") else {
+            panic!("a's snooze is gone");
+        };
+        assert!(a >= later && a < later + Duration::from_secs(1));
+        assert_eq!(snoozed("b"), Some(Until::Opened));
+        assert_eq!((snoozed("c"), snoozed("d")), (None, None));
+
+        // One that ended while kennel was closed is gone at the next start.
+        let mut saved = state::load(tmp.path()).0;
+        saved.snoozes[3].until = Some(1);
+        state::save(tmp.path(), &saved).unwrap();
+        let (k, _) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        assert_eq!(
+            k.nudges.snoozed(id_of(&k, "d"), SystemTime::UNIX_EPOCH),
+            None
+        );
+        assert!(k.nudges.snoozed(id_of(&k, "a"), now).is_some());
     }
 
     #[test]

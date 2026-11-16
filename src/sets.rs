@@ -434,6 +434,7 @@ mod tests {
             folders: vec![folder],
             workspaces: Vec::new(),
             workspace: None,
+            snoozes: Vec::new(),
         }
     }
 

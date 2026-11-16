@@ -40,7 +40,9 @@ users already. In it:
   be secrets, such as an API key for a second account. For qwen, pi and goose tabs the
   session id is one kennel made and gave the agent when the tab started; kennel reads none of
   their files. A new session that was still waiting for undo's first copy when it slept or
-  kennel quit also keeps the task you typed for it, until its agent runs.
+  kennel quit also keeps the task you typed for it, until its agent runs. A snoozed tab keeps
+  until when (`snoozed_until`, the time in seconds since 1970) or that it waits until you
+  open it (`snoozed_until_opened`), so a restart keeps the snooze.
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
   was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back, with what
@@ -56,8 +58,7 @@ users already. In it:
   how far you got in getting started and which tips you've seen, and the terminal's font
   family, line height, cursor, blink and scrollback length from Settings › Terminal. To
   offer the fonts there, kennel lists the font families installed on this computer as it
-  starts and keeps their names in memory only. Which tabs you snoozed is kept in memory
-  only and never written anywhere, so a restart clears it.
+  starts and keeps their names in memory only.
 - `sets.json`: the project sets you saved from a folder's menu. Each keeps the folder it was
   saved from, the environment variables of that folder, values included, as you typed them
   (those can be secrets, as in `tabs.json`), and for each tab what it runs, its folder under

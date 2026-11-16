@@ -167,7 +167,7 @@ The first release. Everything below is new.
   its menu, `s` in the inbox, or `alt+shift+s` (`alt+cmd+z` on macOS, `ctrl+shift+end` on
   Windows), which steps through them and then off: `alt+u`, notifications and the away
   summary pass it by, and its row says "snoozed till 15:40". A brake's notification still
-  comes. Snoozes live in memory only, so a restart clears them.
+  comes. Snoozes are saved with the tabs, so a restart keeps them until they end.
 - Watch a tab for some text: "Notify me when it prints…" in the tab's menu, or
   `alt+shift+o` (`alt+cmd+o` on macOS, `ctrl+shift+f3` on Windows). kennel reads the tab's
   new output for it, ignoring case, colors and extra spaces, with `*` for anything on the

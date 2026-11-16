@@ -441,6 +441,7 @@ impl Model {
             folders: self.folders.clone(),
             workspaces: self.spaces.clone(),
             workspace: id_for(&self.spaces, self.current),
+            snoozes: Vec::new(),
         }
     }
 
