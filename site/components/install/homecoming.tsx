@@ -118,13 +118,13 @@ function Agent({ pose, clip }: { pose: Pose; clip: string }) {
 }
 
 // The clock: seconds of motion so far, ticking only while `live`. Each tick
-// redraws the whole drawing, so a phone or a small machine ticks at 30 a
-// second, not the screen's rate.
+// redraws the whole drawing, so it ticks at most 60 a second (not a fast
+// screen's 120), and 30 on a phone or a small machine.
 function useClock(live: boolean) {
   const [t, setT] = useState(0);
   useEffect(() => {
     if (!live) return;
-    const step = lowPower() ? 1000 / 30 - 2 : 0;
+    const step = (lowPower() ? 1000 / 30 : 1000 / 60) - 2;
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {

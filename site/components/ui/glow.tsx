@@ -139,6 +139,7 @@ let program: WebGLProgram | null = null;
 let loc: Record<"res" | "time" | "light" | "fit" | "p", WebGLUniformLocation | null> | null = null;
 let raf = 0;
 let wait = 0;
+let probe = 0;
 let last = 0;
 // Ambient light needn't run at the screen's rate; less still on a phone.
 let frameMs = 1000 / 24;
@@ -197,7 +198,7 @@ function setup() {
   });
   const low = lowPower();
   frameMs = 1000 / (low ? 20 : 24);
-  budget ??= new Budget(low ? LOW_PIXELS : MAX_PIXELS, FLOOR_PIXELS, frameMs);
+  budget ??= new Budget(low ? LOW_PIXELS : MAX_PIXELS, FLOOR_PIXELS);
   reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   reduce.addEventListener("change", onMotion);
   document.addEventListener("visibilitychange", schedule);
@@ -205,9 +206,11 @@ function setup() {
 
 function teardown() {
   cancelAnimationFrame(raf);
+  cancelAnimationFrame(probe);
   clearTimeout(wait);
   raf = 0;
   wait = 0;
+  probe = 0;
   if (gl && program) gl.deleteProgram(program);
   reduce?.removeEventListener("change", onMotion);
   document.removeEventListener("visibilitychange", schedule);
@@ -271,14 +274,21 @@ function tick(now: number) {
   if (moving) time += Math.min(gap / 1000, 0.1);
   last = now;
   const any = [...fields].some(moves);
-  if (any && gap && budget?.note(now, gap)) for (const f of fields) f.dirty = true;
   for (const f of fields) if (f.on && (moves(f) || f.dirty)) draw(f);
+  // How long the frame holding these draws takes says whether the glows
+  // cost the page its frames.
+  if (any) {
+    probe = requestAnimationFrame((next) => {
+      probe = 0;
+      if (budget?.note(next, next - now)) for (const f of fields) f.dirty = true;
+    });
+  }
   // Between frames it sleeps on a timer, not on every screen refresh.
   if (any) {
     wait = window.setTimeout(() => {
       wait = 0;
       schedule();
-    }, frameMs - 12);
+    }, frameMs * (budget?.slower ? 2 : 1) - 12);
   } else {
     last = 0;
     schedule();
@@ -286,6 +296,9 @@ function tick(now: number) {
 }
 
 function schedule() {
+  // The shared context is made when a glow first comes on screen, not when
+  // the page loads: making one can hold up a slow machine's first paint.
+  if (!glCanvas && [...fields].some((f) => f.on)) setup();
   const moving = [...fields].some(moves);
   const any = moving || [...fields].some((f) => f.on && f.dirty);
   if (any && !document.hidden && program) {
@@ -295,9 +308,11 @@ function schedule() {
     }
   } else {
     cancelAnimationFrame(raf);
+    cancelAnimationFrame(probe);
     clearTimeout(wait);
     raf = 0;
     wait = 0;
+    probe = 0;
     last = 0;
   }
 }
@@ -338,7 +353,6 @@ export function Glow({
     const params = GLOWS[seed];
     const ctx = canvas?.getContext("2d");
     if (!canvas || !params || !ctx) return;
-    if (!fields.size) setup();
     const field: Field = {
       canvas,
       ctx,

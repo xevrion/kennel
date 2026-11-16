@@ -16,49 +16,73 @@ export function lowPower() {
 }
 
 /**
- * How many pixels a field may draw, cut back when frames run slow: once the
- * field has settled, if the middle of a second's frame gaps runs past half
- * again the frame it asked for, the budget drops to 60%, down to `floor`.
- * It never climbs back, so it doesn't seesaw.
+ * How many pixels a field may draw, cut back when it costs the page its
+ * frames. A field notes how long each frame it draws in takes, from its
+ * start to the next one; held at 60 a second that is 17 ms. It judges from
+ * its first frames, so a slow machine gets a lighter field within a fraction
+ * of a second, not after several: the faster of the very first two (the
+ * shader's warm-up or a hitch while the page loads doesn't count against
+ * it), then the middle of every six or more, half a second apart. A cut is
+ * by how far behind the frames are, since drawing costs about as much as
+ * the pixels it fills, down to `floor`; a field still behind there draws
+ * half as often (`slower`). It never climbs back, so it doesn't seesaw.
  */
 export class Budget {
   pixels: number;
+  /** At its floor and still behind: the field should draw half as often. */
+  slower = false;
   private gaps: number[] = [];
   private since = 0;
-  private settled = 0;
+  private first = true;
 
   constructor(
     pixels: number,
     private readonly floor: number,
-    private readonly frameMs: number,
+    private readonly frameMs = 1000 / 60,
   ) {
     this.pixels = pixels;
   }
 
-  /** Forget the gaps so far: the field just started, or came back on screen. */
+  /** Forget the frames so far: the field came back on screen. */
   restart() {
     this.gaps = [];
     this.since = 0;
-    this.settled = 0;
   }
 
-  /** Note one frame's gap; true when the budget just dropped. */
-  note(now: number, gap: number) {
-    // The first second after a start is shader warm-up and the page's own
-    // loading, not the field's cost.
-    if (!this.settled) this.settled = now + 1000;
-    if (now < this.settled) return false;
+  /** Note how long one frame took; true when the budget just dropped. */
+  note(now: number, took: number) {
     if (!this.since) this.since = now;
-    this.gaps.push(gap);
-    if (now - this.since < 1000 || this.gaps.length < 8) return false;
+    this.gaps.push(took);
+    if (this.first ? this.gaps.length < 2 : this.gaps.length < 6 || now - this.since < 500) return false;
     const sorted = this.gaps.sort((a, b) => a - b);
-    const mid = sorted[sorted.length >> 1];
+    const typical = this.first ? sorted[0] : sorted[sorted.length >> 1];
+    this.first = false;
     this.gaps = [];
     this.since = now;
-    if (mid <= this.frameMs * 1.5 || this.pixels <= this.floor) return false;
-    this.pixels = Math.max(this.floor, Math.round(this.pixels * 0.6));
+    // One refresh late now and then (half again the frame) is not yet slow.
+    if (typical <= this.frameMs * 1.5 || this.slower) return false;
+    if (this.pixels <= this.floor) {
+      this.slower = true;
+      return true;
+    }
+    const want = this.pixels * Math.min(0.7, (this.frameMs / typical) ** 2);
+    this.pixels = Math.max(this.floor, Math.round(want));
+    // So far behind that even the floor won't do: half as often at once.
+    if (want < this.floor / 2) this.slower = true;
     return true;
   }
+}
+
+/** Runs `fn` once the page has painted its next frame; returns a cancel. */
+export function afterPaint(fn: () => void) {
+  let wait = 0;
+  const raf = requestAnimationFrame(() => {
+    wait = window.setTimeout(fn, 0);
+  });
+  return () => {
+    cancelAnimationFrame(raf);
+    clearTimeout(wait);
+  };
 }
 
 /** The scale from CSS pixels to drawn ones for a `w` by `h` field. */

@@ -2,7 +2,7 @@
 
 import { useTheme } from "next-themes";
 import { useEffect, useRef } from "react";
-import { Budget, fieldScale, lowPower, palette, paletteTexture, TINT_GLSL } from "@/lib/gpu";
+import { afterPaint, Budget, fieldScale, lowPower, palette, paletteTexture, TINT_GLSL } from "@/lib/gpu";
 
 // The hero's background: a ribbon of light, generated from the seed
 // "kennel" (an iterated fold with a Lorentzian glow at every layer). The
@@ -131,6 +131,162 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string) {
   return s;
 }
 
+// Sets the field going on `canvas`; returns what stops it.
+function start(canvas: HTMLCanvasElement, gain: number, light: number, alpha: number): (() => void) | undefined {
+  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false });
+  if (!gl) return;
+
+  let program: WebGLProgram | null = null;
+  let pal: WebGLTexture | null = null;
+  let loc: Record<"res" | "time" | "gain" | "light" | "alpha", WebGLUniformLocation | null>;
+  const setup = () => {
+    try {
+      const vs = compile(gl, gl.VERTEX_SHADER, VERTEX);
+      const fs = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
+      program = gl.createProgram()!;
+      gl.attachShader(program, vs);
+      gl.attachShader(program, fs);
+      gl.linkProgram(program);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "link");
+      gl.useProgram(program);
+      gl.bindVertexArray(gl.createVertexArray());
+      gl.activeTexture(gl.TEXTURE0);
+      if (pal) gl.deleteTexture(pal);
+      pal = paletteTexture(gl, TINT);
+      gl.uniform1i(gl.getUniformLocation(program, "uPal"), 0);
+      loc = {
+        res: gl.getUniformLocation(program, "uResolution"),
+        time: gl.getUniformLocation(program, "uTime"),
+        gain: gl.getUniformLocation(program, "uGain"),
+        light: gl.getUniformLocation(program, "uLight"),
+        alpha: gl.getUniformLocation(program, "uAlpha"),
+      };
+    } catch (e) {
+      console.error("hero shader:", e);
+      program = null;
+    }
+  };
+  setup();
+
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const budget = new Budget(lowPower() ? LOW_PIXELS : MAX_PIXELS, FLOOR_PIXELS);
+  let width = 0;
+  let height = 0;
+  const size = () => {
+    const r = canvas.getBoundingClientRect();
+    const scale = fieldScale(r.width, r.height, RES, budget.pixels);
+    width = Math.max(1, Math.round(r.width * scale));
+    height = Math.max(1, Math.round(r.height * scale));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+  };
+
+  let time = STILL;
+  const draw = () => {
+    if (!program) return;
+    gl.viewport(0, 0, width, height);
+    gl.uniform2f(loc.res, width, height);
+    gl.uniform1f(loc.time, time);
+    gl.uniform1f(loc.gain, gain);
+    gl.uniform1f(loc.light, light);
+    gl.uniform1f(loc.alpha, alpha);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+
+  // Between frames it sleeps on a timer, not on every screen refresh.
+  let raf = 0;
+  let wait = 0;
+  let probe = 0;
+  let last = 0;
+  let onScreen = false;
+  const tick = (now: number) => {
+    raf = 0;
+    // A long gap (a background tab) moves time on by a frame, not a jump.
+    const gap = last ? now - last : 0;
+    last = now;
+    time += Math.min(gap / 1000, 0.1);
+    draw();
+    // How long the frame holding this draw takes says whether the field
+    // costs the page its frames, which its own 30 a second wouldn't show.
+    probe = requestAnimationFrame((next) => {
+      probe = 0;
+      if (budget.note(next, next - now)) size();
+    });
+    wait = window.setTimeout(() => {
+      wait = 0;
+      raf = requestAnimationFrame(tick);
+    }, FRAME_MS * (budget.slower ? 2 : 1) - 12);
+  };
+  const run = () => {
+    const go = onScreen && !document.hidden && !reduce.matches && program;
+    if (go && !raf && !wait) {
+      last = 0;
+      budget.restart();
+      raf = requestAnimationFrame(tick);
+    } else if (!go) {
+      cancelAnimationFrame(raf);
+      cancelAnimationFrame(probe);
+      clearTimeout(wait);
+      raf = 0;
+      wait = 0;
+      probe = 0;
+    }
+  };
+
+  size();
+  draw();
+  const resize = new ResizeObserver(() => {
+    size();
+    draw();
+  });
+  resize.observe(canvas);
+  const seen = new IntersectionObserver(([e]) => {
+    onScreen = e.isIntersecting;
+    run();
+  });
+  seen.observe(canvas);
+  const onMotion = () => {
+    time = STILL;
+    draw();
+    run();
+  };
+  reduce.addEventListener("change", onMotion);
+  document.addEventListener("visibilitychange", run);
+  const lost = (e: Event) => {
+    e.preventDefault();
+    program = null;
+    run();
+  };
+  const restored = () => {
+    setup();
+    size();
+    draw();
+    run();
+  };
+  canvas.addEventListener("webglcontextlost", lost);
+  canvas.addEventListener("webglcontextrestored", restored);
+
+  return () => {
+    cancelAnimationFrame(raf);
+    cancelAnimationFrame(probe);
+    clearTimeout(wait);
+    resize.disconnect();
+    seen.disconnect();
+    reduce.removeEventListener("change", onMotion);
+    document.removeEventListener("visibilitychange", run);
+    canvas.removeEventListener("webglcontextlost", lost);
+    canvas.removeEventListener("webglcontextrestored", restored);
+    // Only the program and the palette go: losing the context here would
+    // hand a dead one to the next mount of the same canvas.
+    if (program) gl.deleteProgram(program);
+    if (pal) gl.deleteTexture(pal);
+  };
+}
+
 export function Silk({ className = "", gain = 1, alpha = 1 }: { className?: string; gain?: number; alpha?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const light = useTheme().resolvedTheme === "light" ? 1 : 0;
@@ -138,145 +294,15 @@ export function Silk({ className = "", gain = 1, alpha = 1 }: { className?: stri
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false });
-    if (!gl) return;
-
-    let program: WebGLProgram | null = null;
-    let loc: Record<"res" | "time" | "gain" | "light" | "alpha", WebGLUniformLocation | null>;
-    const setup = () => {
-      try {
-        const vs = compile(gl, gl.VERTEX_SHADER, VERTEX);
-        const fs = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
-        program = gl.createProgram()!;
-        gl.attachShader(program, vs);
-        gl.attachShader(program, fs);
-        gl.linkProgram(program);
-        gl.deleteShader(vs);
-        gl.deleteShader(fs);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "link");
-        gl.useProgram(program);
-        gl.bindVertexArray(gl.createVertexArray());
-        gl.activeTexture(gl.TEXTURE0);
-        paletteTexture(gl, TINT);
-        gl.uniform1i(gl.getUniformLocation(program, "uPal"), 0);
-        loc = {
-          res: gl.getUniformLocation(program, "uResolution"),
-          time: gl.getUniformLocation(program, "uTime"),
-          gain: gl.getUniformLocation(program, "uGain"),
-          light: gl.getUniformLocation(program, "uLight"),
-          alpha: gl.getUniformLocation(program, "uAlpha"),
-        };
-      } catch (e) {
-        console.error("hero shader:", e);
-        program = null;
-      }
-    };
-    setup();
-
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const budget = new Budget(lowPower() ? LOW_PIXELS : MAX_PIXELS, FLOOR_PIXELS, FRAME_MS);
-    let width = 0;
-    let height = 0;
-    const size = () => {
-      const r = canvas.getBoundingClientRect();
-      const scale = fieldScale(r.width, r.height, RES, budget.pixels);
-      width = Math.max(1, Math.round(r.width * scale));
-      height = Math.max(1, Math.round(r.height * scale));
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
-      }
-    };
-
-    let time = STILL;
-    const draw = () => {
-      if (!program) return;
-      gl.viewport(0, 0, width, height);
-      gl.uniform2f(loc.res, width, height);
-      gl.uniform1f(loc.time, time);
-      gl.uniform1f(loc.gain, gain);
-      gl.uniform1f(loc.light, light);
-      gl.uniform1f(loc.alpha, alpha);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    };
-
-    // Between frames it sleeps on a timer, not on every screen refresh.
-    let raf = 0;
-    let wait = 0;
-    let last = 0;
-    let onScreen = false;
-    const tick = (now: number) => {
-      raf = 0;
-      // A long gap (a background tab) moves time on by a frame, not a jump.
-      const gap = last ? now - last : 0;
-      last = now;
-      time += Math.min(gap / 1000, 0.1);
-      if (gap && budget.note(now, gap)) size();
-      draw();
-      wait = window.setTimeout(() => {
-        wait = 0;
-        raf = requestAnimationFrame(tick);
-      }, FRAME_MS - 12);
-    };
-    const run = () => {
-      const go = onScreen && !document.hidden && !reduce.matches && program;
-      if (go && !raf && !wait) {
-        last = 0;
-        budget.restart();
-        raf = requestAnimationFrame(tick);
-      } else if (!go) {
-        cancelAnimationFrame(raf);
-        clearTimeout(wait);
-        raf = 0;
-        wait = 0;
-      }
-    };
-
-    size();
-    draw();
-    const resize = new ResizeObserver(() => {
-      size();
-      draw();
+    // A slow machine can take a while to make the page's first WebGL
+    // context, so it is asked for after the first paint, not before it.
+    let stop: (() => void) | undefined;
+    const cancel = afterPaint(() => {
+      stop = start(canvas, gain, light, alpha);
     });
-    resize.observe(canvas);
-    const seen = new IntersectionObserver(([e]) => {
-      onScreen = e.isIntersecting;
-      run();
-    });
-    seen.observe(canvas);
-    const onMotion = () => {
-      time = STILL;
-      draw();
-      run();
-    };
-    reduce.addEventListener("change", onMotion);
-    document.addEventListener("visibilitychange", run);
-    const lost = (e: Event) => {
-      e.preventDefault();
-      program = null;
-      run();
-    };
-    const restored = () => {
-      setup();
-      size();
-      draw();
-      run();
-    };
-    canvas.addEventListener("webglcontextlost", lost);
-    canvas.addEventListener("webglcontextrestored", restored);
-
     return () => {
-      cancelAnimationFrame(raf);
-      clearTimeout(wait);
-      resize.disconnect();
-      seen.disconnect();
-      reduce.removeEventListener("change", onMotion);
-      document.removeEventListener("visibilitychange", run);
-      canvas.removeEventListener("webglcontextlost", lost);
-      canvas.removeEventListener("webglcontextrestored", restored);
-      // Only the program goes: losing the context here would hand a dead
-      // one to the next mount of the same canvas.
-      if (program) gl.deleteProgram(program);
+      cancel();
+      stop?.();
     };
   }, [gain, light, alpha]);
 
