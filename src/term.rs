@@ -23,6 +23,13 @@ pub const SCROLLBACK: usize = 2000;
 // otherwise list most of its cells.
 pub const FIND_LIMIT: usize = 1000;
 
+// How many lines `find_first` has turned into text, so a test can tell it
+// builds each line once, not once per match.
+#[cfg(test)]
+thread_local! {
+    static LINES_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 // alacritty_terminal 0.26 loops forever allocating when a grid holding a wide
 // char is resized to one column, and panics printing a wide char there.
 pub const GRID_MIN_COLS: u16 = 2;
@@ -332,16 +339,22 @@ impl Screen {
         let top = Point::new(grid.topmost_line(), Column(0));
         let bottom = Point::new(grid.bottommost_line(), grid.last_column());
         let mut found: Vec<Found> = Vec::new();
-        let mut last_line = None;
+        // The rows of the line found last. Matches come newest first, so the
+        // rest of that line's matches follow and are skipped before any text
+        // is built: one line wrapped across the whole scrollback would
+        // otherwise be rebuilt for each of its matches.
+        let mut seen: Option<(Line, Line)> = None;
         for at in RegexIter::new(bottom, top, Direction::Left, &self.term, query).take(FIND_LIMIT) {
             if found.len() >= cap {
                 break;
             }
-            let (first, text, cells) = self.line_text(at.start().line);
-            if last_line == Some(first) {
+            let row = at.start().line;
+            if seen.is_some_and(|(first, last)| (first..=last).contains(&row)) {
                 continue;
             }
-            last_line = Some(first);
+            let rows = self.line_rows(row);
+            seen = Some(rows);
+            let (text, cells) = self.line_text(rows);
             let start = cells.iter().find(|(p, _)| p >= at.start());
             let end = cells.iter().rev().find(|(p, _)| p <= at.end());
             let (Some(&(point, start)), Some(&(_, end))) = (start, end) else {
@@ -361,9 +374,9 @@ impl Screen {
         found
     }
 
-    // The logical line a row is part of, the rows it wraps from and onto,
-    // as text, with where each cell's char starts in it: its first row too.
-    fn line_text(&self, line: Line) -> (Line, String, Vec<(Point, usize)>) {
+    // The first and last rows of the logical line a row is part of, following
+    // the rows it wraps from and onto.
+    fn line_rows(&self, line: Line) -> (Line, Line) {
         let grid = self.term.grid();
         let cols = grid.columns();
         let wraps = |y: i32| {
@@ -378,9 +391,18 @@ impl Screen {
         while last < grid.bottommost_line().0 && wraps(last) {
             last += 1;
         }
+        (Line(first), Line(last))
+    }
+
+    // A logical line's rows as text, with where each cell's char starts in it.
+    fn line_text(&self, (first, last): (Line, Line)) -> (String, Vec<(Point, usize)>) {
+        #[cfg(test)]
+        LINES_BUILT.with(|n| n.set(n.get() + 1));
+        let grid = self.term.grid();
+        let cols = grid.columns();
         let mut text = String::new();
         let mut cells = Vec::new();
-        for y in first..=last {
+        for y in first.0..=last.0 {
             let row = &grid[Line(y)];
             for x in 0..cols {
                 let cell = &row[Column(x)];
@@ -394,7 +416,7 @@ impl Screen {
                 text.push(cell.c);
             }
         }
-        (Line(first), text, cells)
+        (text, cells)
     }
 
     // Scrolls the view so `line` is on screen. A line that was off screen
@@ -1719,6 +1741,30 @@ mod tests {
         // Two matches on one line count as one.
         s.feed(b"\r\nuse use use", &COLORS);
         assert_eq!(first(&s, "use", 3).len(), 2);
+    }
+
+    #[test]
+    fn a_line_wrapped_across_the_scrollback_is_built_once() {
+        // Minified output from one command: a single line wrapped over every
+        // row the scrollback keeps, with a match every 300 chars.
+        let cols = 200;
+        let mut s = Screen::new(cols, 24);
+        let chunk = format!("needle{}", "x".repeat(294));
+        let line = chunk.repeat(usize::from(cols) * (SCROLLBACK + 24) / 300);
+        s.feed(line.as_bytes(), &COLORS);
+        let Some(mut query) = search_query("needle") else {
+            panic!("no query");
+        };
+        LINES_BUILT.with(|n| n.set(0));
+        let found = s.find_first(&mut query, 3);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].hit.snippet.contains("needle"));
+        assert_eq!(LINES_BUILT.with(|n| n.get()), 1);
+        // A line printed below it is still found, and the long one once more.
+        s.feed(b"\r\nneedle again", &COLORS);
+        LINES_BUILT.with(|n| n.set(0));
+        assert_eq!(s.find_first(&mut query, 3).len(), 2);
+        assert_eq!(LINES_BUILT.with(|n| n.get()), 2);
     }
 
     #[test]

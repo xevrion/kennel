@@ -620,7 +620,12 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       `sh -c 'printf "error: listen EADDRINUSE :::3000\n"; exec sh'`), then
       `enter` to check the find bar opens on the match; the time a search takes
       with 20 tabs of full scrollback; that a line pushed up by output between
-      the search and `enter` still lands the find bar on a match near it.
+      the search and `enter` still lands the find bar on a match near it. No
+      test covers the gpui side, since there is no gpui test harness yet: the
+      find bar opening on a match (`find.rs` `open_at`, `refind_from` from a
+      point), the highlight staying on a tab's line while sessions stream in
+      (`picker.rs` `set_found`), `go_to_printed`, and `Screens::kept` not
+      counting as a use.
 - [x] **Copy session id and transcript path** (S): Hand a session to a bug
       report or another terminal without hunting for its file.
 - [x] **Fork a session into a new tab** (M): Try a second approach from the
