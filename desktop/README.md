@@ -379,6 +379,8 @@ Keys inside a dialog, a menu, the find bar or a confirm (arrows, `enter`, `esc`,
 
 On Windows no key kennel starts with holds `alt`. Programs running in the background take `alt` keys for the whole system, so a press never reaches kennel: graphics drivers' overlays (`alt+z`, `alt+r`, `alt+f1`, `alt+f9`) and assistant apps (`alt+space`, `alt+g`). kennel's own keys there are `ctrl+shift` and a letter, which a program in a terminal can't tell from `ctrl` and the letter and so never uses, mostly the Linux key's letter. Windows Terminal binds keys of the same kind, and kennel takes them for the same things (new tab, close, find, copy, paste). It stays off `ctrl+shift` with `e`, `g`, `i`, `l`, `o`, `r` and `s`, which graphics drivers record, stream and take screenshots with. Where Windows has a key of its own for something, kennel uses it: `f1` for help, `f2` to rename, `ctrl+pgdn` / `ctrl+pgup` for the next and previous tab. In a dialog or on a card, where no terminal has focus, `ctrl` and a letter is free. Settings warns about a key with `alt` on Windows.
 
+A terminal tab on Windows copies and pastes the way the system's own terminals do. With text selected, `ctrl+c` or a right click copies it and clears the selection; with nothing selected, `ctrl+c` goes to the program as always (so it still stops claude's turn) and a right click pastes. `ctrl+v` pastes as well; claude on Windows pastes images with `alt+v`, which still reaches it. Take `ctrl+v` out of `paste` in keys.json to send it to the program instead. A program that uses the mouse gets the right click, unless you hold shift.
+
 On a Mac kennel's keys are `cmd` keys, which a terminal never passes to the program in it, and Option is left to type characters. kennel stays off the keys the Mac already has a use for: `cmd+z` (undo), `cmd+k` (clear), `cmd+h` and `cmd+m` (hide and minimize) and `ctrl` with an arrow (Mission Control).
 
 The actions, with their keys:
@@ -425,12 +427,12 @@ The actions, with their keys:
 | `show-usage` | plan usage and memory | `alt+l` | `cmd+l` | `ctrl+shift+u` |
 | `zoom-in`, `zoom-out`, `zoom-reset` | terminal font | `ctrl+=`, `ctrl++`, `ctrl+shift+=` / `ctrl+-` / `ctrl+0` | `cmd+=`, `cmd++` / `cmd+-` / `cmd+0` | the same as Linux |
 | `interface-bigger`, `interface-smaller`, `interface-reset` | interface size | `alt+=`, `alt++`, `alt+shift+=` / `alt+-` / `alt+0` | `ctrl+cmd+=`, `ctrl+cmd++` / `ctrl+cmd+-` / `ctrl+cmd+0` | `ctrl+shift+.`, `ctrl+>` / `ctrl+shift+,`, `ctrl+<` / none (settings steps it back) |
-| `copy`, `paste` | in a terminal | `ctrl+shift+c` / `ctrl+shift+v`, `shift+insert` | `cmd+c` / `cmd+v` | `ctrl+shift+c`, `ctrl+insert` / `ctrl+shift+v`, `shift+insert` |
 | `select-all` | select all, in a terminal | `ctrl+shift+a` | `cmd+a` | none |
 | `clear-screen` | clear the terminal and its scrollback | `ctrl+shift+l` | `cmd+k` | none |
 | `line-start`, `line-end` | to the line's start / end, in a terminal | none (`home` / `end`) | `cmd+left` / `cmd+right` | none (`home` / `end`) |
 | `word-back`, `word-forward` | back / forward a word, in a terminal | none (`alt+b` / `alt+f`) | `alt+left` / `alt+right` (Option) | none |
 | `delete-to-line-start` | delete back to the line's start, in a terminal | `ctrl+shift+backspace` | `cmd+backspace` | none |
+| `copy`, `paste` | in a terminal | `ctrl+shift+c` / `ctrl+shift+v`, `shift+insert` | `cmd+c` / `cmd+v` | `ctrl+shift+c`, `ctrl+insert` / `ctrl+shift+v`, `shift+insert`, `ctrl+v` |
 | `find` | find in the terminal | `ctrl+shift+f` | `cmd+f` | `ctrl+shift+f` |
 | `hints` | keyboard hints in the terminal | `alt+h` | `shift+cmd+j` | `ctrl+shift+;`, `ctrl+:` |
 | `settings` | settings | `ctrl+,` | `cmd+,` | `ctrl+,` |

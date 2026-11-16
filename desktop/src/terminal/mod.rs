@@ -1201,11 +1201,24 @@ impl TerminalView {
             self.scroll(pages * page, cx);
             return;
         }
+        if input::is_ctrl_c(&keystroke)
+            && platform::ctrl_c(platform::SYSTEM, self.selected()) == platform::Console::Copy
+        {
+            cx.stop_propagation();
+            self.copy_and_clear(cx);
+            return;
+        }
         if let Some(bytes) = input::key_bytes(&keystroke, modes) {
             cx.stop_propagation();
             let edits = edits_prompt(&bytes);
             self.typed(bytes, edits, cx);
         }
+    }
+
+    // Whether any text is selected for a copy to take. A click leaves an
+    // empty selection behind, which doesn't count.
+    fn selected(&self) -> bool {
+        self.copy_text().is_some_and(|text| !text.is_empty())
     }
 
     fn copy(&mut self, _: &CopySelection, _: &mut Window, cx: &mut Context<TerminalView>) {
@@ -1214,8 +1227,22 @@ impl TerminalView {
         }
     }
 
-    // An image-only clipboard has no text, and pastes nothing here.
+    // As Windows' terminals copy with ctrl+c or a right click: the
+    // selection goes, so the next ctrl+c reaches the program.
+    fn copy_and_clear(&mut self, cx: &mut Context<TerminalView>) {
+        if let Some(text) = self.copy_text() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        self.screen.clear_selection();
+        cx.notify();
+    }
+
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<TerminalView>) {
+        self.paste_clipboard(cx);
+    }
+
+    // An image-only clipboard has no text, and pastes nothing here.
+    fn paste_clipboard(&mut self, cx: &mut Context<TerminalView>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.paste_text(&text, cx);
         }

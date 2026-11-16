@@ -806,9 +806,11 @@ const WINDOWS: Table = &[
     ("interface-bigger", &["ctrl+shift+.", "ctrl+>"]),
     ("interface-smaller", &["ctrl+shift+,", "ctrl+<"]),
     ("interface-reset", &[]),
-    // As in the Windows console.
+    // As in the Windows console. ctrl+v too, which claude there leaves
+    // alone: it pastes images with alt+v. ctrl+c copies only while text is
+    // selected, so it isn't a key here (platform::ctrl_c).
     ("copy", &["ctrl+shift+c", "ctrl+insert"]),
-    ("paste", &["ctrl+shift+v", "shift+insert"]),
+    ("paste", &["ctrl+shift+v", "shift+insert", "ctrl+v"]),
     // On Windows kennel's library key is ctrl+shift+a, a recorder's is
     // ctrl+shift+l and the timeline's ctrl+shift+backspace, so these start
     // with no key; keys.json can give them one.
@@ -2127,6 +2129,14 @@ mod tests {
             defaults(System::Windows, "copy"),
             ["ctrl+shift+c", "ctrl+insert"]
         );
+    }
+
+    #[test]
+    fn ctrl_v_pastes_on_windows_and_reaches_claude_elsewhere() {
+        assert!(defaults(System::Windows, "paste").contains(&"ctrl+v"));
+        for system in [System::Linux, System::Mac] {
+            assert!(!defaults(system, "paste").contains(&"ctrl+v"));
+        }
     }
 
     #[test]

@@ -506,6 +506,36 @@ pub(crate) fn without_verbatim(path: &str) -> String {
     path.strip_prefix(r"\\?\").unwrap_or(path).to_string()
 }
 
+// What ctrl+c or a right click in a terminal tab does before the program
+// in it hears of it. Windows' own terminals copy a selection with either,
+// clearing it, and paste with a right click when nothing is selected, so
+// people there press ctrl+c to copy. Elsewhere ctrl+c always interrupts
+// and a right click is the program's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Console {
+    Copy,
+    Paste,
+    Program,
+}
+
+// ctrl+c, with or without text `selected`. Without one it goes to the
+// program everywhere, so claude's turn can still be stopped.
+pub fn ctrl_c(system: System, selected: bool) -> Console {
+    match (system, selected) {
+        (System::Windows, true) => Console::Copy,
+        _ => Console::Program,
+    }
+}
+
+// A right click the program didn't ask for (it isn't reporting the mouse).
+pub fn right_click(system: System, selected: bool) -> Console {
+    match (system, selected) {
+        (System::Windows, true) => Console::Copy,
+        (System::Windows, false) => Console::Paste,
+        _ => Console::Program,
+    }
+}
+
 // How claude's status line command names `kennel-desktop statusline`.
 // A build makes only its own system's, and the tests not always the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1365,6 +1395,26 @@ mod tests {
         assert_eq!(found[3].words[1..], ["--line", "{line}", "{file}"]);
         // A bundle without its command line program is not an editor here.
         assert!(mac_editor_apps(&folders, |_| false).is_empty());
+    }
+
+    #[test]
+    fn on_windows_ctrl_c_copies_a_selection_and_interrupts_without_one() {
+        assert_eq!(ctrl_c(System::Windows, true), Console::Copy);
+        assert_eq!(ctrl_c(System::Windows, false), Console::Program);
+        for system in [System::Linux, System::Mac] {
+            assert_eq!(ctrl_c(system, true), Console::Program);
+            assert_eq!(ctrl_c(system, false), Console::Program);
+        }
+    }
+
+    #[test]
+    fn on_windows_a_right_click_copies_a_selection_and_pastes_without_one() {
+        assert_eq!(right_click(System::Windows, true), Console::Copy);
+        assert_eq!(right_click(System::Windows, false), Console::Paste);
+        for system in [System::Linux, System::Mac] {
+            assert_eq!(right_click(system, true), Console::Program);
+            assert_eq!(right_click(system, false), Console::Program);
+        }
     }
 
     #[test]

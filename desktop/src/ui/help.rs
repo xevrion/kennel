@@ -463,8 +463,18 @@ fn mouse_tips(plain: bool) -> Vec<String> {
     );
     std::iter::once(select)
         .chain(MOUSE.iter().map(|tip| tip.to_string()))
+        .chain(console_tip(platform::SYSTEM).map(String::from))
         .chain(std::iter::once(open))
         .collect()
+}
+
+// Where ctrl+c and a right click copy and paste in a terminal, as
+// Windows' own terminals do (platform::right_click). ctrl+c is no key in
+// keys.rs, so it is written out.
+fn console_tip(system: platform::System) -> Option<&'static str> {
+    (platform::right_click(system, false) == platform::Console::Paste).then_some(
+        "With text selected, ctrl+c or a right-click copies it; with none, a right-click pastes",
+    )
 }
 
 // Below this window width the two columns stack and the sheet scrolls.
@@ -992,6 +1002,15 @@ fn fits(query: &[String], words: &[String]) -> bool {
 mod tests {
     use super::{GROUPS, Keys, NOT_ON_THE_SHEET, fits, line_words, problem_toasts, query_words};
     use crate::keymap_file::Problem;
+    use crate::platform::System;
+
+    #[test]
+    fn the_sheet_says_how_ctrl_c_and_a_right_click_copy_on_windows() {
+        let tip = super::console_tip(System::Windows).unwrap();
+        assert!(tip.contains("ctrl+c") && tip.contains("right-click pastes"));
+        assert_eq!(super::console_tip(System::Linux), None);
+        assert_eq!(super::console_tip(System::Mac), None);
+    }
 
     fn found(query: &str) -> Vec<&'static str> {
         let words = query_words(query);

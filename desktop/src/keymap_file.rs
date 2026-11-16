@@ -724,6 +724,16 @@ mod tests {
     }
 
     #[test]
+    fn keys_json_can_give_ctrl_v_back_to_the_program_on_windows() {
+        let windows = System::Windows;
+        let (keys, _) = read(r#"{"keys": {}}"#, windows);
+        assert!(keys_of(&keys, "paste", windows).contains(&"ctrl+v".to_string()));
+        let (keys, problems) = read(r#"{"keys": {"paste": ["ctrl+shift+v"]}}"#, windows);
+        assert_eq!(keys_of(&keys, "paste", windows), ["ctrl+shift+v"]);
+        assert!(errors(&problems).is_empty());
+    }
+
+    #[test]
     fn insert_needs_shift_and_function_keys_come_with_a_warning() {
         let linux = System::Linux;
         let (keys, problems) = read(r#"{"keys": {"paste": ["shift+insert", "f6"]}}"#, linux);

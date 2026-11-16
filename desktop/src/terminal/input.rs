@@ -167,6 +167,12 @@ pub fn edit_bytes(edit: Edit, modes: Modes) -> Vec<u8> {
     }
 }
 
+// Whether the key is ctrl+c and nothing more, which on Windows copies a
+// selection (platform::ctrl_c). ctrl+shift+c is the copy key itself.
+pub fn is_ctrl_c(keystroke: &Keystroke) -> bool {
+    keystroke.modifiers == Modifiers::control() && keystroke.key.eq_ignore_ascii_case("c")
+}
+
 // Shift+PageUp and Shift+PageDown scroll kennel's own scrollback: the
 // direction, in pages, or None for every other key.
 pub fn scrollback(keystroke: &Keystroke) -> Option<i32> {
@@ -348,6 +354,15 @@ mod tests {
                 "{mods}-{key}"
             );
         }
+    }
+
+    #[test]
+    fn only_a_bare_ctrl_c_can_copy_a_selection() {
+        assert!(is_ctrl_c(&stroke("ctrl", "c", None)));
+        assert!(!is_ctrl_c(&stroke("ctrl-shift", "c", None)));
+        assert!(!is_ctrl_c(&stroke("ctrl-alt", "c", None)));
+        assert!(!is_ctrl_c(&stroke("", "c", Some("c"))));
+        assert!(!is_ctrl_c(&stroke("ctrl", "v", None)));
     }
 
     #[test]

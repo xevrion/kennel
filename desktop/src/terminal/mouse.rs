@@ -234,6 +234,15 @@ impl TerminalView {
                 held_back: None,
             });
         }
+        // On Windows a right click copies what is selected, even over a
+        // path, as the system's terminals do; with nothing selected it
+        // pastes, below, once no path's menu took it.
+        let right = (event.button == MouseButton::Right && !self.reports_mouse(event.modifiers))
+            .then(|| platform::right_click(platform::SYSTEM, self.selected()));
+        if right == Some(platform::Console::Copy) {
+            self.copy_and_clear(cx);
+            return;
+        }
         // A right click on a file path is its menu's, wherever the program
         // would have taken it: press_under finds none while the program
         // uses the mouse, unless ctrl (cmd) is held.
@@ -286,6 +295,9 @@ impl TerminalView {
                 if let Some(text) = clipboard::read_primary(cx) {
                     self.paste_text(&text, cx);
                 }
+            }
+            MouseButton::Right if right == Some(platform::Console::Paste) => {
+                self.paste_clipboard(cx);
             }
             _ => {}
         }
