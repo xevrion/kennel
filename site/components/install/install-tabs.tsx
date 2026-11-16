@@ -166,7 +166,9 @@ function Command({ system }: { system: System }) {
     <>
       <div className={`relative flex min-h-[84px] items-center gap-4 py-4 ${PAD}`}>
         <Dashes className="absolute inset-x-0 top-0" />
-        <code className="min-w-0 flex-1 font-term text-[13px] leading-[1.6] text-chalk sm:text-[15.5px]">
+        {/* The command breaks anywhere on a narrow phone rather than push
+            the page sideways; a long URL has no other place to break. */}
+        <code className="min-w-0 flex-1 font-term text-[13px] leading-[1.6] text-chalk [overflow-wrap:anywhere] sm:text-[15.5px] sm:[overflow-wrap:normal]">
           <span aria-hidden className="mr-3 text-smoke select-none">
             {prompt}
           </span>

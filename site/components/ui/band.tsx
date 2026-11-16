@@ -28,7 +28,7 @@ export function Band({
         {side}
       </div>
       <div className="flex min-w-0 flex-col">
-        <div className="relative isolate flex flex-1 items-center justify-center overflow-hidden px-3 py-8 sm:px-8">
+        <div className="relative isolate flex flex-1 items-center justify-center overflow-hidden px-3 py-5 sm:px-8 sm:py-8">
           <Dashes className="absolute inset-x-0 top-0 lg:hidden" />
           {/* The section's light, pooled behind the drawing and gone well
             before the cell's edges. */}
