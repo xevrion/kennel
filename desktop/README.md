@@ -34,6 +34,41 @@ kennel-desktop ~/Coding/api              # same as open, when kennel is running
 
 `open [DIR]` adds a tab in DIR to the running kennel and shows its window, or starts kennel with that tab when none runs. `--claude`, `--codex` or `--shell` picks what it runs (default: "New tabs run" in settings) and `--name` names it in the sidebar. A DIR that is not a folder is refused with a message and exit code 1. Plain `kennel-desktop` with kennel already running just shows its window.
 
+### Start a tab on a task
+
+```sh
+kennel-desktop open ~/Coding/api --task "fix the failing login test"
+kennel-desktop open ~/Coding/api --codex --folder acme --task "$(cat brief.md)"
+kennel-desktop open ~/Coding/site --agent opencode --name "site copy"
+```
+
+`--task TEXT` starts a new claude or codex session on TEXT as its first message, the same as the task field in the new tab dialog, line breaks and all. A shell or an agent you added in settings gets TEXT typed in on one line instead, without enter, so nothing runs until you press it. `--agent` takes `claude`, `codex`, `shell` or the name of an agent from settings; a name kennel doesn't have is refused before anything opens. `--folder NAME` puts the tab in the sidebar folder called NAME (the case doesn't matter), and makes that folder when there is none, so its tabs start with that folder's environment, a second account included. A task over 16 KB is refused: put a long brief in a file and ask the agent to read it.
+
+The request goes through kennel's socket in its state folder, which answers only your own user. With kennel running, the command returns as soon as kennel has the request (exit code 0). With no kennel running, the command starts one with that tab and is that kennel, so it returns only when kennel quits: a script that goes on afterwards starts kennel first, or runs the command in the background as the hook below does. A kennel started before this version can't take a task, a folder or an agent of your own, and the command says so (exit code 1): quit it and start it again. Some ways to use it, all your own scripts:
+
+```sh
+# A script, with kennel already running: one codex tab per failing package.
+for pkg in $(./failing-packages.sh); do
+  kennel-desktop open "packages/$pkg" --codex --folder fixes --name "$pkg" \
+    --task "The tests in this package fail. Find out why and fix them."
+done
+
+# An editor's task or build command: ask claude about the open file.
+kennel-desktop open "$PROJECT_DIR" --task "Explain what $FILE does and what calls it"
+```
+
+A Git hook you write yourself, `.git/hooks/post-commit` (made executable), where a claude tab reviews each commit. The `&` lets `git commit` return even when the command has to start kennel, and the redirect keeps it quiet:
+
+```sh
+#!/bin/sh
+kennel-desktop open "$(git rev-parse --show-toplevel)" --folder reviews \
+  --name "review $(git rev-parse --short HEAD)" \
+  --task "Review the last commit (git show HEAD) for bugs. Don't change anything." \
+  >/dev/null 2>&1 &
+```
+
+kennel installs no hooks and runs nothing on its own: a tab opens only when something you run asks for one.
+
 ```sh
 kennel-desktop quit                      # asks first while tabs run
 kennel-desktop quit --force              # stops every tab without asking

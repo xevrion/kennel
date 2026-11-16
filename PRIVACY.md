@@ -103,7 +103,12 @@ users already. In it:
   each tab's share of your 5-hour window. kennel answers them only for your own user, and
   only on that socket: nothing listens on a network port, and nothing it answers can change
   a tab. With no kennel running, `kennel-desktop tabs` reads `tabs.json` and changes nothing
-  in it.
+  in it. `kennel-desktop open` asks on the same socket, again only for your own user, for a
+  new tab: its folder, what it runs, its name, its sidebar folder and the task it starts
+  on. The task goes to the agent as its first message, or is typed into a shell without
+  enter, and is kept only as a task typed in the new tab dialog is (see `tabs.json`). To
+  check an agent's name before it asks, `open --agent` reads `agents.json` and changes
+  nothing in it.
 
 Delete the folder and kennel starts fresh. Closing a tab never deletes a transcript: those
 belong to Claude and Codex.

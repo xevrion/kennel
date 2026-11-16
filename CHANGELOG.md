@@ -383,6 +383,12 @@ The first release. Everything below is new.
   every tab with its agent, state, folder and share of your 5-hour window, the tabs waiting
   on you with what they ask, and a line each time a tab changes, all with `--json`. They only
   read, and kennel answers them only for your own user, on its local socket.
+- `kennel-desktop open DIR --task "..."` opens a tab in the running kennel, or starts kennel
+  with it, that begins a new claude or codex session on the task as its first message.
+  `--agent` picks claude, codex, shell or one of your own agents, and `--folder` puts the
+  tab in a sidebar folder by name, making it when there is none. A shell or another agent
+  gets the task typed in without enter. For your own scripts, editor tasks and Git hooks;
+  desktop/README.md has examples.
 - "Who wrote this?" (`alt+shift+y`, a right click on a file path in a tab, or a file in the
   library): find a file in the project, and see its lines grouped by the session that wrote
   them, with when, how sure kennel is and what you had asked. Pick one and its session opens

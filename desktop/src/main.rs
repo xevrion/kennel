@@ -51,6 +51,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
+use kennel::agents::{self, Program};
 use kennel::provider::Provider;
 use kennel::state::{self, Lock};
 use kennel::{launch, paths};
@@ -67,7 +68,8 @@ const USAGE: &str = "\
 kennel-desktop: a sidebar of named tabs for your claude, codex and shell sessions
 
 usage: kennel-desktop [DIR]
-       kennel-desktop open [DIR] [--claude | --codex | --shell] [--name NAME]
+       kennel-desktop open [DIR] [--claude | --codex | --shell | --agent NAME] [--name NAME]
+                           [--folder NAME] [--task TEXT]
        kennel-desktop quit [--force]
        kennel-desktop why FILE[:LINE[-END]] [--open] [--json]
        kennel-desktop log [FOLDER] [--since TIME] [--file FILE] [--json]
@@ -82,8 +84,12 @@ DIR is where new tabs start (default: the current folder). With kennel already
 running, `kennel-desktop DIR` opens a new tab there instead.
 
 open adds a tab in DIR to the running kennel and shows its window, or starts
-kennel with that tab. It runs claude, codex or a shell (default: what the
-settings page picked), named NAME in the sidebar.
+kennel with that tab. It runs claude, codex, a shell or an agent you added in
+settings (--agent claude, codex, shell or its name; default: what the
+settings page picked), named NAME in the sidebar. --folder NAME puts it in
+the sidebar folder called NAME, made if there is none. --task starts a new claude or codex
+session on TEXT as its first message; a shell or another agent gets TEXT
+typed in on one line, without enter.
 
 quit asks the running kennel to quit. While tabs run it asks in its window
 first, as alt+q does; --force stops them without asking.
@@ -133,8 +139,11 @@ struct Args {
     dir: Option<PathBuf>,
     // `open`: a new tab, whether kennel is running or not.
     open: bool,
-    provider: Option<Provider>,
+    program: Option<Program>,
     name: Option<String>,
+    // The sidebar folder, by name, and the task the tab starts on.
+    folder: Option<String>,
+    task: Option<String>,
 }
 
 enum Parsed {
@@ -173,20 +182,33 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Parsed, String> 
             "--shell" => Some(Provider::Shell),
             _ => None,
         };
-        let name = match arg.strip_prefix("--name=") {
-            Some(name) => Some(name.to_string()),
-            None if arg == "--name" => Some(args.next().ok_or("--name needs a name")?),
-            None => None,
-        };
-        if (provider.is_some() || name.is_some()) && !parsed.open {
+        let valued = ["--name", "--agent", "--folder", "--task"]
+            .into_iter()
+            .find_map(|option| {
+                let value = match arg.strip_prefix(option)?.strip_prefix('=') {
+                    Some(value) => Some(value.to_string()),
+                    None if arg == option => args.next(),
+                    None => return None,
+                };
+                Some((option, value))
+            });
+        if (provider.is_some() || valued.is_some()) && !parsed.open {
             return Err(format!(
                 "{arg} goes with open: kennel-desktop open DIR {arg}"
             ));
         }
-        if provider.is_some() {
-            parsed.provider = provider;
-        } else if let Some(name) = name {
-            parsed.name = Some(name.trim().to_string()).filter(|n| !n.is_empty());
+        if let Some(provider) = provider {
+            parsed.set_program(Program::Builtin(provider))?;
+        } else if let Some((option, value)) = valued {
+            let value = value.ok_or_else(|| format!("{option} needs a value"))?;
+            let value = Some(value.trim().to_string()).filter(|v| !v.is_empty());
+            match (option, value) {
+                ("--agent", None) => return Err("--agent needs an agent's name".into()),
+                ("--agent", Some(agent)) => parsed.set_program(program_named(agent))?,
+                ("--folder", folder) => parsed.folder = folder,
+                ("--task", task) => parsed.task = task,
+                (_, name) => parsed.name = name,
+            }
         } else if arg.starts_with('-') {
             return Err(format!("unknown option {arg}"));
         } else if parsed.dir.replace(PathBuf::from(&arg)).is_some() {
@@ -194,6 +216,38 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Parsed, String> 
         }
     }
     Ok(Parsed::Run(parsed))
+}
+
+// claude, codex and shell by name, else an agent added in settings.
+fn program_named(name: String) -> Program {
+    Provider::ALL
+        .into_iter()
+        .find(|p| p.label() == name)
+        .map_or(Program::Agent(name), Program::Builtin)
+}
+
+impl Args {
+    fn set_program(&mut self, program: Program) -> Result<(), String> {
+        match self.program.replace(program.clone()) {
+            Some(before) if before != program => Err("one agent at a time".into()),
+            _ => Ok(()),
+        }
+    }
+}
+
+// What a refusal before any ring says about `open --agent NAME`: the
+// running kennel would only refuse it later, where no script sees why.
+fn check_agent(program: Option<&Program>, state_dir: &Path) -> Result<(), String> {
+    let Some(Program::Agent(name)) = program else {
+        return Ok(());
+    };
+    if agents::find(&agents::peek(state_dir), name).is_some() {
+        return Ok(());
+    }
+    Err(format!(
+        "kennel has no agent called {name}: use claude, codex or shell, \
+         or add {name} in settings first"
+    ))
 }
 
 fn main() -> ExitCode {
@@ -306,8 +360,10 @@ fn main() -> ExitCode {
     let default_dir = kennel::platform::canonical(&default_dir);
     let open = Open {
         dir: default_dir.clone(),
-        provider: args.provider,
+        program: args.program.clone(),
         name: args.name.clone(),
+        folder: args.folder.clone(),
+        task: args.task.clone(),
     };
 
     let state_dir = state::dir();
@@ -328,7 +384,9 @@ fn main() -> ExitCode {
     let asks_for_tab = args.open || resume.is_some() || (lock.is_none() && args.dir.is_some());
     let checked = match &resume {
         Some(resume) => resume.check(),
-        None => open.check(),
+        None => open
+            .check()
+            .and_then(|()| check_agent(open.program.as_ref(), &state_dir)),
     };
     if let (true, Err(err)) = (asks_for_tab, checked) {
         console::attach_parent_console();
@@ -363,6 +421,10 @@ fn main() -> ExitCode {
                     Ring::Focus => {
                         eprintln!("kennel is already running, asked it to show its window")
                     }
+                    Ring::Open(open) if open.task.is_some() => eprintln!(
+                        "asked the running kennel to open a tab in {} with the task",
+                        default_dir.display()
+                    ),
                     Ring::Open(_) => eprintln!(
                         "asked the running kennel to open a tab in {}",
                         default_dir.display()
@@ -379,6 +441,14 @@ fn main() -> ExitCode {
                 eprintln!(
                     "kennel-desktop: the running kennel is older than why --open; \
                      resume the session from its picker"
+                );
+                return ExitCode::FAILURE;
+            }
+            // Nor a tab with a task, a folder or an agent of your own.
+            Answer::Refused(why) if why == doorbell::UNKNOWN && matches!(ask, Ring::Open(_)) => {
+                eprintln!(
+                    "kennel-desktop: the running kennel is older than open --task, \
+                     --folder and --agent; quit it and start it again"
                 );
                 return ExitCode::FAILURE;
             }
@@ -721,7 +791,7 @@ fn when_windowless(workspace: &Entity<Workspace>, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
-    use super::{Args, Parsed, PathBuf, Provider, parse_args};
+    use super::{Args, Parsed, PathBuf, Program, Provider, check_agent, parse_args};
 
     fn parse(line: &str) -> Result<Args, String> {
         match parse_args(line.split_whitespace().map(String::from))? {
@@ -738,13 +808,60 @@ mod tests {
         assert!(!dir.open);
         let open = parse("open --codex --name api ~/Coding").unwrap();
         assert!(open.open);
-        assert_eq!(open.provider, Some(Provider::Codex));
+        assert_eq!(open.program, Some(Program::Builtin(Provider::Codex)));
         assert_eq!(open.name.as_deref(), Some("api"));
         assert_eq!(open.dir, Some(PathBuf::from("~/Coding")));
         let bare = parse("open --name=x").unwrap();
         assert_eq!((bare.dir, bare.name.as_deref()), (None, Some("x")));
         // Only the first word is the command: a folder can be called open.
         assert_eq!(parse("open open").unwrap().dir, Some(PathBuf::from("open")));
+    }
+
+    #[test]
+    fn open_takes_a_task_a_folder_and_an_agent() {
+        let words = [
+            "open",
+            "~/api",
+            "--task",
+            "fix the login test",
+            "--folder=acme",
+        ];
+        let Ok(Parsed::Run(args)) = parse_args(words.map(String::from)) else {
+            panic!("not read");
+        };
+        assert_eq!(args.task.as_deref(), Some("fix the login test"));
+        assert_eq!(args.folder.as_deref(), Some("acme"));
+        assert_eq!(args.dir, Some(PathBuf::from("~/api")));
+        assert_eq!(args.program, None);
+        let mine = parse("open --agent opencode").unwrap();
+        assert_eq!(mine.program, Some(Program::Agent("opencode".into())));
+        // The built-ins by name too, and the same one twice is still one.
+        let codex = parse("open --agent codex --codex").unwrap();
+        assert_eq!(codex.program, Some(Program::Builtin(Provider::Codex)));
+        assert!(parse("open --agent opencode --claude").is_err());
+        assert!(parse("open --agent=").is_err());
+        assert!(parse("open --task").is_err());
+        // A blank task is no task.
+        assert_eq!(parse("open --task=").unwrap().task, None);
+        assert!(parse("--task go").is_err());
+        assert!(parse("--folder acme").is_err());
+    }
+
+    #[test]
+    fn an_agent_kennel_does_not_have_is_refused_before_any_ring() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mine = Program::Agent("opencode".into());
+        assert!(check_agent(None, tmp.path()).is_ok());
+        assert!(check_agent(Some(&Program::Builtin(Provider::Shell)), tmp.path()).is_ok());
+        let refused = check_agent(Some(&mine), tmp.path()).unwrap_err();
+        assert!(refused.contains("no agent called opencode"));
+        let added = kennel::agents::Agent {
+            name: "opencode".into(),
+            command: "opencode".into(),
+            ..Default::default()
+        };
+        kennel::agents::save(tmp.path(), &[added]).unwrap();
+        assert!(check_agent(Some(&mine), tmp.path()).is_ok());
     }
 
     #[test]

@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use async_channel::Receiver;
+use kennel::agents::Program;
 use kennel::launch::{self, Roots};
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
@@ -24,7 +25,12 @@ use crate::usage::{self, Report};
 //
 // One line each way. The second instance sends `focus`, or
 // `open<TAB>PROVIDER<TAB>NAME<TAB>DIR` with PROVIDER and NAME left empty for
-// the defaults; the first answers `ok`, or `no` and why.
+// the defaults; the first answers `ok`, or `no` and why. With an agent of
+// your own, a sidebar folder or a task (`open --agent`, `--folder`,
+// `--task`) it sends `tab<TAB>AGENT<TAB>NAME<TAB>FOLDER<TAB>TASK<TAB>DIR`
+// instead, TASK as a JSON string so its line breaks stay escaped, and every
+// field but DIR may be empty. A plain open keeps the older line, so a
+// kennel from before `tab` still answers it.
 //
 // A claude tab's status line command (see statusline.rs) also rings, with
 // `usage<TAB>JSON`, to say what claude reported. It never waits for the
@@ -65,6 +71,11 @@ const BUSY: &str = "kennel is busy answering others";
 // An events caller too slow to take a line for this long is let go.
 const EVENT_WAIT: Duration = Duration::from_secs(5);
 const OPEN: &[u8] = b"open";
+const TAB: &[u8] = b"tab";
+// The longest task kennel takes, as written on the line. A first prompt
+// goes on the agent's command line, which Windows caps at 32,767
+// characters; a longer brief belongs in a file the task names.
+pub const LONGEST_TASK: usize = 16 << 10;
 const SESSION: &[u8] = b"session";
 const USAGE: &[u8] = b"usage";
 const QUIT: &[u8] = b"quit";
@@ -92,8 +103,8 @@ const WAIT: Duration = Duration::from_secs(2);
 // A quit is answered by the window side, which can be busy drawing or opening
 // the window first, so the caller gives it longer.
 const QUIT_ANSWER_WAIT: Duration = Duration::from_secs(5);
-// Room for the longest path Linux allows and a name.
-const LONGEST: u64 = 8192;
+// Room for the longest path Linux allows, the names and the longest task.
+const LONGEST: u64 = 8192 + LONGEST_TASK as u64;
 
 // What the second instance asks for.
 #[derive(Clone, Debug, PartialEq)]
@@ -162,8 +173,13 @@ pub enum Quitting {
 pub struct Open {
     pub dir: PathBuf,
     // None runs what the settings page picked for new tabs.
-    pub provider: Option<Provider>,
+    pub program: Option<Program>,
     pub name: Option<String>,
+    // The sidebar folder the tab goes in, by its name.
+    pub folder: Option<String>,
+    // A new claude or codex session's first prompt, or the line typed into
+    // a shell or another agent without enter (Workspace::open_dir).
+    pub task: Option<String>,
 }
 
 impl Open {
@@ -180,15 +196,39 @@ impl Open {
         {
             return Err("the folder's path has a tab or newline in it".into());
         }
-        if self
-            .name
-            .as_deref()
-            .is_some_and(|n| n.chars().any(char::is_control))
-        {
+        let broken = |text: Option<&str>| text.is_some_and(|t| t.chars().any(char::is_control));
+        if broken(self.name.as_deref()) {
             return Err("the name has a tab or newline in it".into());
+        }
+        if broken(self.folder.as_deref()) {
+            return Err("the folder's name has a tab or newline in it".into());
+        }
+        if let Some(Program::Agent(agent)) = &self.program
+            && (agent.trim().is_empty() || broken(Some(agent)))
+        {
+            return Err("the agent's name has a tab or newline in it".into());
+        }
+        if self.task.as_deref().map_or(0, |t| task_bytes(t).len()) > LONGEST_TASK {
+            return Err(format!(
+                "the task is longer than kennel takes ({} KB); put it in a file and ask \
+                 the agent to read that",
+                LONGEST_TASK >> 10
+            ));
         }
         Ok(())
     }
+
+    // Whether the older `open` line says it all.
+    fn plain(&self) -> bool {
+        !matches!(self.program, Some(Program::Agent(_)))
+            && self.folder.is_none()
+            && self.task.is_none()
+    }
+}
+
+// A task as it goes on the line: a JSON string, quotes included.
+fn task_bytes(task: &str) -> Vec<u8> {
+    serde_json::to_vec(task).unwrap_or_default()
 }
 
 // A session to open in a tab, from `kennel-desktop why --open`: the one
@@ -542,10 +582,25 @@ pub fn ring(dir: &Path, what: &Ring) -> Answer {
 fn encode(what: &Ring) -> Vec<u8> {
     match what {
         Ring::Focus => [FOCUS, b"\n"].concat(),
+        Ring::Open(open) if !open.plain() => [
+            TAB,
+            b"\t",
+            open.program.as_ref().map_or("", |p| p.label()).as_bytes(),
+            b"\t",
+            open.name.as_deref().unwrap_or("").as_bytes(),
+            b"\t",
+            open.folder.as_deref().unwrap_or("").as_bytes(),
+            b"\t",
+            &open.task.as_deref().map(task_bytes).unwrap_or_default(),
+            b"\t",
+            ipc::path_bytes(&open.dir),
+            b"\n",
+        ]
+        .concat(),
         Ring::Open(open) => [
             OPEN,
             b"\t",
-            open.provider.map_or("", |p| p.label()).as_bytes(),
+            open.program.as_ref().map_or("", |p| p.label()).as_bytes(),
             b"\t",
             open.name.as_deref().unwrap_or("").as_bytes(),
             b"\t",
@@ -616,6 +671,12 @@ fn parse(line: &[u8]) -> Result<Option<Ring>, String> {
     {
         return parse_session(rest).map(|r| Some(Ring::Session(r)));
     }
+    if let Some(rest) = line
+        .strip_prefix(TAB)
+        .and_then(|rest| rest.strip_prefix(b"\t"))
+    {
+        return parse_tab(rest).map(|o| Some(Ring::Open(o)));
+    }
     let mut fields = line.splitn(4, |&b| b == b'\t');
     if fields.next() != Some(OPEN) {
         return Ok(None);
@@ -624,26 +685,73 @@ fn parse(line: &[u8]) -> Result<Option<Ring>, String> {
     else {
         return Err("the open request is missing a field".into());
     };
-    let provider = match provider {
+    let program = match provider {
         b"" => None,
-        p => Some(
+        p => Some(Program::Builtin(
             Provider::ALL
                 .into_iter()
                 .find(|known| known.label().as_bytes() == p)
                 .ok_or("kennel runs claude, codex or shell")?,
-        ),
+        )),
     };
-    let name = std::str::from_utf8(name).map_err(|_| "the name is not text")?;
-    let name = (!name.trim().is_empty()).then(|| name.trim().to_string());
+    Ok(Some(Ring::Open(Open {
+        dir: folder_path(dir)?,
+        program,
+        name: text_field(name, "the name is not text")?,
+        folder: None,
+        task: None,
+    })))
+}
+
+// AGENT<TAB>NAME<TAB>FOLDER<TAB>TASK<TAB>DIR, from `open` with an agent of
+// your own, a folder or a task.
+fn parse_tab(fields: &[u8]) -> Result<Open, String> {
+    let mut fields = fields.splitn(5, |&b| b == b'\t');
+    let (Some(agent), Some(name), Some(folder), Some(task), Some(dir)) = (
+        fields.next(),
+        fields.next(),
+        fields.next(),
+        fields.next(),
+        fields.next(),
+    ) else {
+        return Err("the open request is missing a field".into());
+    };
+    // A built-in's label first: no agent of your own can take one
+    // (agents::check).
+    let program = text_field(agent, "the agent's name is not text")?.map(|agent| {
+        Provider::ALL
+            .into_iter()
+            .find(|known| known.label() == agent)
+            .map_or(Program::Agent(agent), Program::Builtin)
+    });
+    let task = match task {
+        b"" => None,
+        json => serde_json::from_slice::<String>(json)
+            .map_err(|_| "the task is not one kennel reads")?
+            .trim()
+            .to_string()
+            .into(),
+    };
+    Ok(Open {
+        dir: folder_path(dir)?,
+        program,
+        name: text_field(name, "the name is not text")?,
+        folder: text_field(folder, "the folder's name is not text")?,
+        task: task.filter(|t: &String| !t.is_empty()),
+    })
+}
+
+// A field's text, trimmed, or None when it is blank.
+fn text_field(bytes: &[u8], not_text: &str) -> Result<Option<String>, String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| not_text.to_string())?;
+    Ok((!text.trim().is_empty()).then(|| text.trim().to_string()))
+}
+
+fn folder_path(dir: &[u8]) -> Result<PathBuf, String> {
     if dir.is_empty() {
         return Err("the open request names no folder".into());
     }
-    let dir = ipc::path_from_bytes(dir).ok_or("the folder's path is not one this system reads")?;
-    Ok(Some(Ring::Open(Open {
-        dir,
-        provider,
-        name,
-    })))
+    ipc::path_from_bytes(dir).ok_or_else(|| "the folder's path is not one this system reads".into())
 }
 
 fn parse_session(fields: &[u8]) -> Result<Resume, String> {
@@ -698,8 +806,10 @@ mod tests {
     fn open(dir: &Path) -> Open {
         Open {
             dir: dir.to_path_buf(),
-            provider: Some(Provider::Codex),
+            program: Some(Program::Builtin(Provider::Codex)),
             name: Some("api fix".into()),
+            folder: None,
+            task: None,
         }
     }
 
@@ -762,11 +872,81 @@ mod tests {
         assert_eq!(bell.rings.try_recv(), Ok(asked));
         let plain = Ring::Open(Open {
             dir: dir.clone(),
-            provider: None,
+            program: None,
             name: None,
+            folder: None,
+            task: None,
         });
         assert_eq!(ring(tmp.path(), &plain), Answer::Done);
         assert_eq!(bell.rings.try_recv(), Ok(plain));
+    }
+
+    #[test]
+    fn an_open_with_a_task_arrives_whole_line_breaks_and_all() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("my project");
+        fs::create_dir(&dir).unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        let base = open(&dir);
+        let asked = Ring::Open(Open {
+            program: Some(Program::Agent("opencode".into())),
+            folder: Some("acme work".into()),
+            task: Some("fix the \"login\" test\n\n\tthen run it\ttwice".into()),
+            ..base.clone()
+        });
+        let line = encode(&asked);
+        assert!(line.starts_with(b"tab\t"));
+        assert_eq!(line.iter().filter(|&&b| b == b'\n').count(), 1);
+        assert_eq!(ring(tmp.path(), &asked), Answer::Done);
+        assert_eq!(bell.rings.try_recv(), Ok(asked));
+        // claude by its label, with only a folder.
+        let built_in = Ring::Open(Open {
+            program: Some(Program::Builtin(Provider::Claude)),
+            folder: Some("acme".into()),
+            ..base
+        });
+        assert_eq!(ring(tmp.path(), &built_in), Answer::Done);
+        assert_eq!(bell.rings.try_recv(), Ok(built_in));
+    }
+
+    // A kennel from before `tab` answers what it always did, so a plain
+    // open still reaches it.
+    #[test]
+    fn a_plain_open_keeps_the_older_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = open(tmp.path());
+        let plain = encode(&Ring::Open(base.clone()));
+        assert!(plain.starts_with(b"open\tcodex\tapi fix\t"));
+        let named = Open {
+            task: Some("go".into()),
+            ..base
+        };
+        assert!(encode(&Ring::Open(named)).starts_with(b"tab\tcodex\t"));
+    }
+
+    #[test]
+    fn a_task_too_long_for_a_command_line_is_refused_with_a_reason() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bell = listen(tmp.path()).unwrap();
+        let base = open(tmp.path());
+        let fits = Open {
+            task: Some("a".repeat(LONGEST_TASK - 2)),
+            ..base.clone()
+        };
+        assert!(fits.check().is_ok());
+        assert_eq!(ring(tmp.path(), &Ring::Open(fits.clone())), Answer::Done);
+        assert_eq!(bell.rings.try_recv(), Ok(Ring::Open(fits)));
+        // Line breaks count as written on the line, two bytes each.
+        let long = Open {
+            task: Some("a\n".repeat(LONGEST_TASK / 3 + 1).trim().into()),
+            ..base
+        };
+        assert!(long.check().unwrap_err().contains("16 KB"));
+        // Sent anyway, it is refused by the running kennel too.
+        let mut stream = ipc::connect(&socket(tmp.path())).unwrap();
+        stream.write_all(&encode(&Ring::Open(long))).unwrap();
+        assert!(read_line(&stream).starts_with(REFUSED));
+        assert!(bell.rings.try_recv().is_err());
     }
 
     #[test]
@@ -793,9 +973,16 @@ mod tests {
         let Ok(Some(Ring::Open(open))) = parse(b"open\tshell\t  \t/a\tb\n") else {
             panic!("not read");
         };
-        assert_eq!(open.provider, Some(Provider::Shell));
+        assert_eq!(open.program, Some(Program::Builtin(Provider::Shell)));
         assert_eq!(open.name, None);
         assert_eq!(open.dir, PathBuf::from("/a\tb"));
+        assert!(parse(b"tab\tclaude\t\t\t\n").is_err());
+        assert!(parse(b"tab\t\t\t\tnot json\t/tmp\n").is_err());
+        let Ok(Some(Ring::Open(open))) = parse(b"tab\t\t \t  \t\"  \"\t/a\tb\n") else {
+            panic!("not read");
+        };
+        assert_eq!((open.program, open.name, open.folder), (None, None, None));
+        assert_eq!((open.task, open.dir), (None, PathBuf::from("/a\tb")));
     }
 
     #[test]

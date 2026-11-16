@@ -133,6 +133,16 @@ pub fn load(dir: &Path) -> (Vec<Agent>, Option<Trouble>) {
     }
 }
 
+// The agents as agents.json has them, read the way a second kennel must
+// read a running one's files: a broken file is no agents and stays where
+// it is, for the running kennel to move aside.
+pub fn peek(dir: &Path) -> Vec<Agent> {
+    std::fs::read_to_string(dir.join(FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Disk>(state::without_bom(&text)).ok())
+        .map_or_else(Vec::new, |disk| disk.agents)
+}
+
 // The preset with id lines whose name and commands `agent` still has.
 fn id_preset<'a>(presets: &'a [Agent], agent: &Agent) -> Option<&'a Agent> {
     presets.iter().find(|p| {
@@ -583,6 +593,18 @@ mod tests {
         assert!(agents.is_empty());
         assert!(msg.unwrap().text.contains("agents.json.bad"));
         assert!(tmp.path().join("agents.json.bad").exists());
+    }
+
+    #[test]
+    fn a_peek_reads_the_names_and_leaves_a_broken_file_where_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(peek(tmp.path()).is_empty());
+        save(tmp.path(), &[agent("mine", "my-cli")]).unwrap();
+        assert_eq!(peek(tmp.path())[0].name, "mine");
+        fs::write(tmp.path().join(FILE), "{ nope").unwrap();
+        assert!(peek(tmp.path()).is_empty());
+        assert!(tmp.path().join(FILE).exists());
+        assert!(!tmp.path().join("agents.json.bad").exists());
     }
 
     #[test]

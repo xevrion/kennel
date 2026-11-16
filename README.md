@@ -290,7 +290,8 @@ kennel/desktop/packaging/install.sh
 - Find in scrollback, clickable links, color emoji, font zoom, and 33 themes with a live
   gallery.
 - Drop files on a tab to paste their paths, quoted for a shell.
-- `kennel-desktop open ~/Coding/api --codex` adds a tab from any terminal.
+- `kennel-desktop open ~/Coding/api --codex` adds a tab from any terminal, and
+  `--task "fix the login test"` starts it on a task, for your own scripts and Git hooks.
 
 Every key is in the app's key sheet (`alt+/`, `cmd+/` on a Mac, `f1` on Windows) and in the
 [full guide](desktop/README.md#your-own-keys), for each system.

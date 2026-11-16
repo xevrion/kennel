@@ -6,6 +6,7 @@ use std::time::{Instant, SystemTime};
 use futures_lite::StreamExt;
 use gpui_kit::*;
 use kennel::agents::Program;
+use kennel::launch;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::signs::Listen;
@@ -23,7 +24,7 @@ use crate::attention::What;
 use crate::doorbell::Open;
 use crate::keys;
 use crate::notify::{self, Heard, News};
-use crate::queue::Queue;
+use crate::queue::{self, Queue};
 use crate::terminal::{Picked, TerminalEvent, TerminalView};
 use crate::undo;
 
@@ -672,29 +673,37 @@ impl Workspace {
     }
 
     // A tab asked for from the command line, with `kennel-desktop open`. It
-    // goes outside any folder, since nothing says which one, and in front of
-    // whatever dialog was open.
+    // goes in the sidebar folder --folder names, else outside any folder,
+    // since nothing says which one, and in front of whatever dialog was
+    // open.
     pub fn open_dir(&mut self, open: Open, window: &mut Window, cx: &mut Context<Workspace>) {
         self.commit_rename(cx);
         if self.overlay.is_some() {
             self.close_overlay(window, cx);
         }
-        // No provider flag runs what "new tabs run" in settings picked,
-        // an agent included.
-        let program = match open.provider {
-            Some(provider) => Program::Builtin(provider),
+        // No agent flag runs what "new tabs run" in settings picked, an
+        // agent included. One removed from settings since the command line
+        // looked (check_agent in main.rs) opens nothing rather than
+        // something else.
+        let program = match open.program {
+            Some(Program::Agent(name)) if self.kennel.agent(&name).is_none() => {
+                self.toast(format!("No agent called {name} in settings"), true, cx);
+                return;
+            }
+            Some(program) => program,
             None => self.default_program(),
         };
         let (provider, agent) = match program {
             Program::Builtin(provider) => (provider, None),
             Program::Agent(name) => (Provider::Shell, Some(name)),
         };
+        let folder = open.folder.map(|name| self.kennel.folder_named(&name));
         let spec = TabSpec {
             name: open.name,
             cwd: open.dir,
             provider,
             session: None,
-            folder: None,
+            folder,
             above: None,
             agent,
             note: None,
@@ -704,7 +713,20 @@ impl Workspace {
             forked_from: None,
             not_run: None,
         };
-        self.add(spec, window, cx);
+        // A new claude or codex session starts on the task as its first
+        // prompt (take_task); anything else gets it typed in without enter,
+        // as a project set's shell line is (Workspace::open_set).
+        let first_prompt = launch::takes_task(&spec);
+        self.next_task = open.task.clone().filter(|_| first_prompt);
+        let index = self.add(spec, window, cx);
+        let line = open
+            .task
+            .as_deref()
+            .filter(|_| !first_prompt)
+            .and_then(queue::typed_line);
+        if let (Some(line), Some(view)) = (line, self.kennel.tabs.get(index).and_then(Tab::view)) {
+            view.update(cx, |view, _| view.write_once_started(line));
+        }
     }
 
     // The new tab's index.

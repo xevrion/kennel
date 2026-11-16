@@ -1472,6 +1472,10 @@ Work for after the first release. Each still has to earn its place against
 - A read-only command line others can call: `kennel-desktop tabs --json` (names, status,
   waiting time), `kennel-desktop waiting`, `kennel-desktop open <session>`. For Raycast,
   Stream Deck, status bars (waybar, desktop shells), shell prompts showing "2 waiting".
+- The write side: `kennel-desktop open DIR --task "..." --agent NAME --folder NAME` is
+  built (see Done). Left: model and effort for claude and codex on the command line,
+  `send TAB text`, `focus --waiting` and `toggle`; `send` waits for the doorbell to say
+  which caller may do what (read tabs, open tabs, type into one).
 - Later, a local events stream (a tab started waiting, finished, slept) on the doorbell
   socket, read-only first.
 - An agent guide (`getkennel.dev/agent-guide.md`) and a skill, so a coding agent can set
@@ -1560,7 +1564,8 @@ Kept from the original PRD, so new ideas stay small:
 - [x] Desktop notification when a background tab finishes or waits on you,
       switch in settings (56f909b, f7900af, 0995269)
 - [x] Closing the window keeps agents running; `kennel-desktop open DIR`
-      adds a tab from a terminal (a24d60d, 8c6c03c)
+      adds a tab from a terminal (a24d60d, 8c6c03c); `open --task`, `--agent`
+      and `--folder` start it on a task, from scripts, editors and your own Git hooks
 - [x] Any coding agent CLI as a tab, with presets; per-folder environment
       for a second claude or codex account (08bda1a..925e51e)
 - [x] Memory per tab, auto-sleep for idle tabs, alt+shift+z sleeps them now

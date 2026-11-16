@@ -1044,6 +1044,21 @@ impl Kennel {
         self.active = folders::arrange(&mut self.tabs, &self.folders, self.active, |t| &mut t.spec);
     }
 
+    // The id of the folder `open --folder NAME` asks for: the one with that
+    // name, else one whose name differs only in case, else a new one, so a
+    // script can name a folder before it exists. The first of two with the
+    // same name, as the sidebar shows them.
+    pub fn folder_named(&mut self, name: &str) -> String {
+        let name = name.trim();
+        let lower = name.to_lowercase();
+        let found = (self.folders.iter().find(|f| f.name == name))
+            .or_else(|| self.folders.iter().find(|f| f.name.to_lowercase() == lower));
+        match found {
+            Some(folder) => folder.id.clone(),
+            None => self.new_folder(name),
+        }
+    }
+
     // A new, empty folder at the end of the folders; returns its id.
     pub fn new_folder(&mut self, name: &str) -> String {
         let folder = Folder::new(name);
@@ -2304,6 +2319,20 @@ mod tests {
         // Asleep, it says the account it will start on.
         k.tabs[index].status = Status::Sleeping;
         assert_eq!(name(&k), None);
+    }
+
+    #[test]
+    fn a_folder_asked_for_by_name_is_found_or_made_once() {
+        let mut k = kennel(&["other"]);
+        let work = k.new_folder("Work");
+        let api = k.new_folder("api");
+        assert_eq!(k.folder_named("Work"), work);
+        assert_eq!(k.folder_named(" work "), work);
+        assert_eq!(k.folder_named("api"), api);
+        let made = k.folder_named("Acme");
+        assert_eq!(k.folder(&made).unwrap().name, "Acme");
+        assert_eq!(k.folder_named("acme"), made);
+        assert_eq!(k.folders.len(), 3);
     }
 
     #[test]
