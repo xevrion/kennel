@@ -283,7 +283,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::SleepTight,
         section: Section::Tabs,
         label: "Put idle tabs to sleep when memory is low",
-        description: "Longest idle first, one at a time, until memory frees up. Never the tab you're on, one at work or waiting, or one with text you haven't sent",
+        description: "Longest idle first, one at a time, until memory frees up. Never the tab you're on, one at work or waiting, a shell, or one with text you haven't sent",
         keywords: "asleep memory ram pressure swap low tight freeze",
     },
     Entry {

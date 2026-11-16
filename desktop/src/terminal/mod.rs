@@ -167,15 +167,34 @@ fn edits_prompt(bytes: &[u8]) -> bool {
     )
 }
 
-// Whether something you typed sits in the prompt unsent after `bytes`,
-// for memory running low to leave the tab be (ui/tight.rs). Text and
-// pastes put it there; enter, ctrl+c and ctrl+u take it away. Other keys
-// leave it as it was: the prompt's line can't be seen from here, so one
-// backspaced empty still counts.
-fn unsent_after(before: bool, bytes: &[u8], edits: bool) -> bool {
+// What you typed into the prompt that hasn't been sent, as far as kennel
+// can tell, for memory running low to leave the tab be (ui/tight.rs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Unsent {
+    #[default]
+    Nothing,
+    Text,
+    // Text with an @ or a /, where an agent may offer a file or a command
+    // to complete, and enter takes the pick and leaves the text there.
+    Completing,
+}
+
+// What sits in the prompt unsent after `bytes`. Text and pastes put it
+// there; enter, ctrl+c and ctrl+u take it away, but the first enter after
+// an @ or a / may only have taken a completion, so only the next one does.
+// Other keys leave it as it was: the prompt's line can't be seen from
+// here, so one backspaced empty still counts.
+fn unsent_after(before: Unsent, bytes: &[u8], edits: bool) -> Unsent {
     match bytes {
-        b"\r" | b"\x03" | b"\x15" => false,
-        _ if edits && !edits_prompt(bytes) => true,
+        b"\r" if before == Unsent::Completing => Unsent::Text,
+        b"\r" | b"\x03" | b"\x15" => Unsent::Nothing,
+        _ if edits && !edits_prompt(bytes) => {
+            let completes = bytes.iter().any(|&b| b == b'@' || b == b'/');
+            match completes || before == Unsent::Completing {
+                true => Unsent::Completing,
+                false => Unsent::Text,
+            }
+        }
         _ => before,
     }
 }
@@ -259,9 +278,9 @@ pub struct TerminalView {
     focus: FocusHandle,
     started: bool,
     hold: Option<Hold>,
-    // Whether you typed something the program hasn't been sent an enter
-    // for yet (unsent_after).
-    unsent: bool,
+    // What you typed that the program hasn't been sent an enter for yet
+    // (unsent_after).
+    unsent: Unsent,
     // A line to type once the program has printed something, so a shell
     // has read its rc files and a typeahead flush there can't eat it.
     typeahead: Option<Vec<u8>>,
@@ -399,7 +418,7 @@ impl TerminalView {
             focus: cx.focus_handle(),
             started: false,
             hold: None,
-            unsent: false,
+            unsent: Unsent::Nothing,
             typeahead: None,
             status: Reader::new(listen),
             quiet: None,
@@ -495,7 +514,7 @@ impl TerminalView {
     }
 
     pub fn unsent(&self) -> bool {
-        self.unsent
+        self.unsent != Unsent::Nothing
     }
 
     // Whether the program has said what it is doing at all (ui/turns.rs).
@@ -1287,8 +1306,8 @@ mod tests {
     // Not super::*: gpui's own test attribute would come with it.
     use super::TerminalEvent as Event;
     use super::{
-        Duration, HOLD_AT_MOST, HOLD_QUIET, Path, PathBuf, Quoting, System, dropped, edits_prompt,
-        ends_sync, filled_rows, hold_left, quote, unsent_after,
+        Duration, HOLD_AT_MOST, HOLD_QUIET, Path, PathBuf, Quoting, System, Unsent, dropped,
+        edits_prompt, ends_sync, filled_rows, hold_left, quote, unsent_after,
     };
     use kennel::signs::Source;
     use kennel::term::{Activity, Colors, Rgb, Screen};
@@ -1389,7 +1408,7 @@ mod tests {
 
     #[test]
     fn text_typed_stays_unsent_until_enter_or_a_cleared_line() {
-        let mut unsent = false;
+        let mut unsent = Unsent::Nothing;
         for (bytes, edits, then) in [
             // An arrow or ctrl+o on an empty prompt types nothing.
             (&b"\x1b[A"[..], false, false),
@@ -1404,9 +1423,19 @@ mod tests {
             (b"\x15", true, false),
             (b"y", true, true),
             (b"\x03", true, false),
+            // Enter after an @ or a / may have only taken a completion,
+            // the text still there: the next enter sends it.
+            (b"look at @src", true, true),
+            (b"\r", true, true),
+            (b" again", true, true),
+            (b"\r", true, false),
+            (b"/", true, true),
+            (b"co", true, true),
+            (b"\r", true, true),
+            (b"\x15", true, false),
         ] {
             unsent = unsent_after(unsent, bytes, edits);
-            assert_eq!(unsent, then, "{bytes:?}");
+            assert_eq!(unsent != Unsent::Nothing, then, "{bytes:?}");
         }
     }
 

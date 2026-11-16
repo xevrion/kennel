@@ -587,12 +587,14 @@ pub struct Sample {
 
 // macOS: the kernel's own memory pressure level
 // (kern.memorystatus_vm_pressure_level), 1 normal, 2 warning, 4 critical:
-// the yellow and red of Activity Monitor's memory pressure graph.
+// the red of Activity Monitor's memory pressure graph. Only critical
+// counts: a Mac with little memory can sit at warning for hours while it
+// compresses and swaps without trouble.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn mac_tight(level: i64) -> Option<bool> {
     match level {
-        1 => Some(false),
-        2 | 4 => Some(true),
+        1 | 2 => Some(false),
+        4 => Some(true),
         _ => None,
     }
 }
@@ -1075,7 +1077,7 @@ mod tests {
     #[test]
     fn memory_is_tight_by_each_systems_own_measure() {
         assert_eq!(mac_tight(1), Some(false));
-        assert_eq!(mac_tight(2), Some(true));
+        assert_eq!(mac_tight(2), Some(false));
         assert_eq!(mac_tight(4), Some(true));
         assert_eq!(mac_tight(0), None);
 

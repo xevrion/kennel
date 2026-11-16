@@ -3,7 +3,7 @@
 //! (proc_listchildpids), each one described by proc_pidinfo, and its memory
 //! and CPU time from proc_pid_rusage. The rules are Linux's (tree.rs).
 //! Whether memory is tight is the kernel's pressure level, and libdispatch
-//! says when it rises.
+//! says when it turns critical.
 
 use std::ffi::{c_int, c_void};
 use std::mem;
@@ -59,12 +59,12 @@ fn pressure_level() -> Option<i64> {
     (done == 0 && size == mem::size_of_val(&level)).then_some(i64::from(level))
 }
 
-// dispatch/source.h: DISPATCH_MEMORYPRESSURE_WARN and _CRITICAL.
-const PRESSURE_WARN: usize = 0x02;
+// dispatch/source.h: DISPATCH_MEMORYPRESSURE_CRITICAL, the level mac_tight
+// counts as tight.
 const PRESSURE_CRITICAL: usize = 0x04;
 
 // A libdispatch memory pressure source on a global queue, which runs its
-// handler only when the level rises to warning or critical. It holds no
+// handler only when the level rises to critical. It holds no
 // thread and wakes nothing in between.
 pub fn tight_signals() -> Option<Boxed<()>> {
     // Room for one: signals that come while kennel is still looking are
@@ -79,7 +79,7 @@ pub fn tight_signals() -> Option<Boxed<()>> {
         let source = dispatch_source_create(
             &raw const _dispatch_source_type_memorypressure,
             0,
-            PRESSURE_WARN | PRESSURE_CRITICAL,
+            PRESSURE_CRITICAL,
             queue,
         );
         if source.is_null() {
