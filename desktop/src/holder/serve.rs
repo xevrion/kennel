@@ -627,39 +627,97 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_client_the_holder_cannot_write_to_is_let_go_and_reads_the_end() {
-        let tmp = tempfile::tempdir().unwrap();
-        let address = super::super::address(tmp.path());
-        super::super::folder(tmp.path()).unwrap();
+    // Both ends of a connection to a holder's address, the client's first.
+    fn connection(dir: &Path) -> (Stream, Stream) {
+        let address = super::super::address(dir);
+        super::super::folder(dir).unwrap();
         let listener = ipc::listen(&address).unwrap();
         let theirs = ipc::connect(&address).unwrap();
         let ours = listener.incoming().next().unwrap().unwrap();
-        let (out, queue) = mpsc::sync_channel(QUEUE);
-        out.send(Frame::new(Kind::Output, "hello")).unwrap();
-        let tab = Tab {
+        (theirs, ours)
+    }
+
+    fn quiet_tab(client: Option<Client>) -> Tab {
+        Tab {
             pty: None,
             pid: None,
             ring: Ring::new(RING),
             exited: None,
             seen: false,
-            client: Some(Client { serial: 7, out }),
+            client,
             born: 1,
-        };
-        let shared = Shared {
-            tabs: Mutex::new(HashMap::from([("t1".to_string(), tab)])),
+        }
+    }
+
+    fn shared_with(tabs: HashMap<String, Tab>, leaving: bool) -> Shared {
+        Shared {
+            tabs: Mutex::new(tabs),
             serial: AtomicU64::new(8),
             done: Mutex::new(None),
-            leaving: AtomicBool::new(false),
-        };
-        // As a write that timed out on a client that stopped reading does.
-        ours.shutdown(Shutdown::Write).unwrap();
+            leaving: AtomicBool::new(leaving),
+        }
+    }
+
+    #[test]
+    fn a_client_the_holder_cannot_write_to_is_let_go_and_reads_the_end() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (theirs, ours) = connection(tmp.path());
+        // A client that reads nothing: far more than the socket holds is
+        // waiting for it, so a write times out partway.
+        ours.set_write_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        let (out, queue) = mpsc::sync_channel(QUEUE);
+        for _ in 0..QUEUE {
+            out.send(Frame::new(Kind::Output, vec![b'x'; CHUNK]))
+                .unwrap();
+        }
+        let tab = quiet_tab(Some(Client { serial: 7, out }));
+        let shared = shared_with(HashMap::from([("t1".to_string(), tab)]), false);
         write_out(&shared, "t1", 7, &ours, &queue);
         assert!(shared.tabs()["t1"].client.is_none());
+        // What got through is there to read, and then the end, not a wait.
         theirs
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
-        assert!(matches!(read_frame(&theirs), Ok(None)));
+        assert!(io::copy(&mut &theirs, &mut io::sink()).is_ok());
+    }
+
+    #[test]
+    fn a_holder_leaving_while_a_program_starts_ends_it_and_says_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        // The leaving was decided after the first look (answer), while the
+        // program was starting.
+        let shared = Arc::new(shared_with(HashMap::new(), true));
+        let spawn = Spawn {
+            id: "t1".into(),
+            program: "sh".into(),
+            args: vec!["-c".into(), "read -r never".into()],
+            cwd: tmp.path().to_path_buf(),
+            env: Vec::new(),
+            size: Size::default(),
+        };
+        assert_eq!(start(&shared, spawn), Err(QUITTING.into()));
+        assert!(shared.tabs().is_empty());
+    }
+
+    #[test]
+    fn a_holder_leaving_while_a_client_attaches_says_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (theirs, ours) = connection(tmp.path());
+        let tabs = HashMap::from([("t1".to_string(), quiet_tab(None))]);
+        let shared = Arc::new(shared_with(tabs, true));
+        // Were it attached, its reader would end at once.
+        theirs.shutdown(Shutdown::Write).unwrap();
+        let attach = Attach {
+            id: "t1".into(),
+            since: 0,
+            size: None,
+        };
+        attach_client(&shared, ours, attach);
+        let refused = read_frame(&theirs).unwrap().unwrap();
+        assert_eq!(refused.kind, Kind::Refused);
+        assert_eq!(refused.text(), QUITTING);
+        assert!(shared.tabs()["t1"].client.is_none());
     }
 
     #[test]
