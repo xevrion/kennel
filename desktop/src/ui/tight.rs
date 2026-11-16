@@ -201,7 +201,10 @@ impl Workspace {
             composer: self.prompts.composer.as_ref().map(|c| c.tab),
             queued: &|id| self.prompts.queue.queued(id).is_some(),
             braking: &|id| self.braking(id),
-            copying: &|id| self.keeper.busy_for(id),
+            copying: &|id| {
+                let folder = self.kennel.by_id(id).map(|t| t.spec.cwd.as_path());
+                folder.is_some_and(|folder| self.keeper.busy_for(id, folder))
+            },
         };
         let k = &self.kennel;
         (0..k.tabs.len())
@@ -456,6 +459,46 @@ mod tests {
         assert_eq!(kept(7), (false, false, true));
         assert_eq!(choose(Some(true), None, &tabs), Some(1));
         assert_eq!(choose(Some(true), None, &tabs[1..]), None);
+    }
+
+    // What keeps a tab awake comes from the workspace and its terminal, and
+    // each is a field read nowhere else, so this checks the code that reads
+    // them: one cut leaves the tests above passing and a tab slept.
+    #[test]
+    fn every_hold_and_the_setting_reach_the_choice() {
+        let body = |text: &'static str, name: &str| {
+            let at = text.find(name).unwrap_or_else(|| panic!("no {name}"));
+            let rest = &text[at..];
+            &rest[..rest.find("\n    }\n").unwrap()]
+        };
+        let here = include_str!("tight.rs");
+        let gathers = body(here, "fn tight_candidates(");
+        for read in [
+            "composer: self.prompts.composer.as_ref().map(|c| c.tab),",
+            "queued: &|id| self.prompts.queue.queued(id).is_some(),",
+            "braking: &|id| self.braking(id),",
+            "self.keeper.busy_for(id, folder)",
+            "let typed = tab.view().is_some_and(|v| v.read(cx).unsent());",
+            "let fresh = !wakes_as_it_was(tab, agent);",
+            "Some(candidate(tab.id, idle, typed, fresh, &holds))",
+        ] {
+            assert!(gathers.contains(read), "tight_candidates lost {read}");
+        }
+        let eases = body(here, "pub(super) fn ease_tight(");
+        let off = "if !self.prefs.sleep_tight {\n            return false;\n        }";
+        let chooses = eases.find("choose(").expect("ease_tight chooses nothing");
+        assert!(
+            eases.find(off).is_some_and(|at| at < chooses),
+            "turning the setting off no longer stops sleeping"
+        );
+        let terminal = include_str!("../terminal/mod.rs");
+        let input = body(terminal, "fn input(");
+        assert!(input.contains("self.unsent = unsent_after(self.unsent, &bytes, edits);"));
+        let heard = body(terminal, "fn heard(");
+        assert!(heard.contains("unsent_heard(self.unsent, self.own, own, self.status.reported())"));
+        assert!(heard.contains("self.own = own;"));
+        let unsent = body(terminal, "pub fn unsent(");
+        assert!(unsent.contains("self.unsent != Unsent::Nothing"));
     }
 
     #[test]

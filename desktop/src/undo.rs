@@ -507,12 +507,18 @@ impl Keeper {
 
     // Whether a copy for the tab is being taken, waits its turn, or holds
     // its agent, so memory running low leaves the tab be until its copy is
-    // whole (ui/tight.rs).
-    pub fn busy_for(&self, tab: u64) -> bool {
+    // whole (ui/tight.rs). `folder` is the tab's: a second tab's copy of a
+    // folder joins the one already asked for, which keeps the first tab's
+    // id (`keep`), so the folder says it is the second's too.
+    pub fn busy_for(&self, tab: u64, folder: &Path) -> bool {
         let queue = lock(&self.queue);
+        let ours = |id: u64, of: &Path| id == tab || of == folder;
         queue.held.contains_key(&tab)
-            || queue.copying.as_ref().is_some_and(|c| c.tab == tab)
-            || queue.jobs.iter().any(|w| w.job.tab == tab)
+            || queue
+                .copying
+                .as_ref()
+                .is_some_and(|c| ours(c.tab, &c.folder))
+            || queue.jobs.iter().any(|w| ours(w.job.tab, &w.job.folder))
     }
 
     // What a held tab's copy waits behind now, if it still waits.
@@ -1475,15 +1481,24 @@ mod tests {
 
     #[test]
     fn a_tab_whose_copy_is_held_queued_or_taken_counts_as_busy() {
+        let (a, b, c) = (Path::new("/a"), Path::new("/b"), Path::new("/c"));
         let mut keeper = idle();
-        assert!(!keeper.busy_for(1));
-        assert!(keeper.hold(started(1, Path::new("/a"))));
-        assert!(keeper.busy_for(1));
+        assert!(!keeper.busy_for(1, a));
+        assert!(keeper.hold(started(1, a)));
+        assert!(keeper.busy_for(1, a));
         keeper.cancel(1);
-        assert!(!keeper.busy_for(1));
-        copying(&keeper, 2, Path::new("/b"), Instant::now());
-        assert!(keeper.busy_for(2));
-        assert!(!keeper.busy_for(3));
+        assert!(!keeper.busy_for(1, a));
+        copying(&keeper, 2, b, Instant::now());
+        assert!(keeper.busy_for(2, b));
+        assert!(!keeper.busy_for(3, c));
+        // Another tab in the folder being copied waits on that copy too.
+        assert!(keeper.busy_for(3, b));
+        // A second tab's copy of a folder joins the queued one, which keeps
+        // the first tab's id: the second still counts as busy.
+        assert_eq!(keeper.keep(started(4, c)), Asked::Queued);
+        assert_eq!(keeper.keep(started(5, c)), Asked::Joined);
+        assert!(keeper.busy_for(5, c));
+        assert!(!keeper.busy_for(6, a));
     }
 
     // Two tabs share a queued copy; the one it was asked for sleeps. The

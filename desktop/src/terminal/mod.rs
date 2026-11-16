@@ -199,6 +199,18 @@ fn unsent_after(before: Unsent, bytes: &[u8], edits: bool) -> Unsent {
     }
 }
 
+// What sits in the prompt unsent once the program's own turn went from
+// `was` to `now`. A turn that starts in a program that reports its own
+// status proves the prompt was sent, whatever enter took a completion
+// or a bare key answered an approval. A guess read off the output proves
+// nothing: typing echoes there too.
+fn unsent_heard(before: Unsent, was: Activity, now: Activity, reports: bool) -> Unsent {
+    match reports && was != Activity::Working && now == Activity::Working {
+        true => Unsent::Nothing,
+        false => before,
+    }
+}
+
 // Whether a chunk of output ends a synchronized update. A marker split
 // between two chunks is missed, and the quiet wait in hold_left covers it.
 fn ends_sync(bytes: &[u8]) -> bool {
@@ -279,8 +291,10 @@ pub struct TerminalView {
     started: bool,
     hold: Option<Hold>,
     // What you typed that the program hasn't been sent an enter for yet
-    // (unsent_after).
+    // (unsent_after), and what the program's own turn was doing when last
+    // heard, for a turn starting to clear it (unsent_heard).
     unsent: Unsent,
+    own: Activity,
     // A line to type once the program has printed something, so a shell
     // has read its rc files and a typeahead flush there can't eat it.
     typeahead: Option<Vec<u8>>,
@@ -419,6 +433,7 @@ impl TerminalView {
             started: false,
             hold: None,
             unsent: Unsent::Nothing,
+            own: Activity::Idle,
             typeahead: None,
             status: Reader::new(listen),
             quiet: None,
@@ -871,6 +886,9 @@ impl TerminalView {
     // The Reader tells each change once, of the activity or of where it
     // was read, and the program's first report even when it changed nothing.
     fn heard(&mut self, told: Option<Told>, cx: &mut Context<TerminalView>) {
+        let own = self.status.own();
+        self.unsent = unsent_heard(self.unsent, self.own, own, self.status.reported());
+        self.own = own;
         if let Some((activity, source)) = told {
             cx.emit(TerminalEvent::Activity(activity, source));
         }
@@ -1307,7 +1325,7 @@ mod tests {
     use super::TerminalEvent as Event;
     use super::{
         Duration, HOLD_AT_MOST, HOLD_QUIET, Path, PathBuf, Quoting, System, Unsent, dropped,
-        edits_prompt, ends_sync, filled_rows, hold_left, quote, unsent_after,
+        edits_prompt, ends_sync, filled_rows, hold_left, quote, unsent_after, unsent_heard,
     };
     use kennel::signs::Source;
     use kennel::term::{Activity, Colors, Rgb, Screen};
@@ -1437,6 +1455,31 @@ mod tests {
             unsent = unsent_after(unsent, bytes, edits);
             assert_eq!(unsent != Unsent::Nothing, then, "{bytes:?}");
         }
+    }
+
+    #[test]
+    fn a_turn_the_program_reports_starting_means_the_prompt_was_sent() {
+        use Activity::{Blocked, Idle, Working};
+        // Enter after a path took the prompt, and claude started the turn.
+        let unsent = unsent_after(Unsent::Nothing, b"fix desktop/src/x.rs", true);
+        let unsent = unsent_after(unsent, b"\r", true);
+        assert_eq!(unsent, Unsent::Text);
+        assert_eq!(unsent_heard(unsent, Idle, Working, true), Unsent::Nothing);
+        // A bare 1 answered an approval, and the turn goes on.
+        let unsent = unsent_after(Unsent::Nothing, b"1", true);
+        assert_eq!(
+            unsent_heard(unsent, Blocked, Working, true),
+            Unsent::Nothing
+        );
+        // A draft typed while it works stays, as does one whose turn ends.
+        for (was, now) in [(Working, Working), (Working, Idle), (Idle, Blocked)] {
+            assert_eq!(unsent_heard(Unsent::Text, was, now, true), Unsent::Text);
+        }
+        // Working read off the output may be your own typing echoed.
+        assert_eq!(
+            unsent_heard(Unsent::Text, Idle, Working, false),
+            Unsent::Text
+        );
     }
 
     #[test]
