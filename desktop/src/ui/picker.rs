@@ -1852,6 +1852,8 @@ mod tests {
             brake: None,
             forked_from: None,
             not_run: None,
+            workspace: None,
+            pane: None,
         };
         closed::remember(
             &mut k.closed,
@@ -1910,6 +1912,8 @@ mod tests {
             brake: None,
             forked_from: None,
             not_run: None,
+            workspace: None,
+            pane: None,
         };
         closed::remember(&mut k.closed, Closed::new(tab, None));
         assert_eq!(filter(&list, &k, "agent:codex"), [Item::Session(1)]);

@@ -316,6 +316,8 @@ mod tests {
             brake: None,
             forked_from: None,
             not_run: None,
+            workspace: None,
+            pane: None,
         }
     }
 

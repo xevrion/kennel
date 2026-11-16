@@ -327,6 +327,8 @@ pub fn open(set: &Set, base: &Path) -> Result<Vec<TabSpec>, String> {
                 brake: tab.brake,
                 forked_from: None,
                 not_run: None,
+                workspace: None,
+                pane: None,
             })
         })
         .collect()
@@ -405,6 +407,8 @@ mod tests {
             brake: None,
             forked_from: None,
             not_run: None,
+            workspace: None,
+            pane: None,
         }
     }
 
@@ -426,6 +430,8 @@ mod tests {
             active: 0,
             tabs: vec![claude, codex, shell, elsewhere],
             folders: vec![folder],
+            workspaces: Vec::new(),
+            workspace: None,
         }
     }
 

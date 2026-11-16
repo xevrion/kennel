@@ -750,6 +750,8 @@ impl Kennel {
             active: self.active,
             tabs: self.specs(),
             folders: self.folders.clone(),
+            workspaces: Vec::new(),
+            workspace: None,
         };
         let mut set = sets::from_folder(&state, folder, &self.home);
         if set.tabs.is_empty() {
