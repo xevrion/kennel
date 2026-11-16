@@ -214,6 +214,15 @@ impl Tripwire {
         mark.asking && self.mark(id) == mark
     }
 
+    // Whether the turn a read of tab `id` began in (`mark`) still runs,
+    // with the tab now `now`. A read that ends after its turn did asks for
+    // nothing: a copy for it would come after the turn's end copy and mark
+    // that late (undo::back_at_work), costing the turn its receipt, and
+    // its turn was judged already.
+    pub fn current(&self, id: u64, mark: Mark, now: Activity) -> bool {
+        in_turn(now) && self.began.get(&id).copied() == mark.turn
+    }
+
     // One read of tab `id`'s transcript found `hits` and the `results` of
     // calls, at `at`; `waiting` when its agent's own turn waited on you
     // all through the read (`Tripwire::waiting`), so no command it logged
@@ -606,6 +615,22 @@ mod tests {
         // The next turn starts clean.
         t.heard(1, Idle, Working, 1_200);
         assert!(!t.fired.contains_key(&1) && t.approvals(1) == 0);
+    }
+
+    // A read that began in a turn and ends after it, or in the next one,
+    // asks for no copy: one would mark that turn's end copy late.
+    #[test]
+    fn a_read_that_ends_after_its_turn_asks_for_nothing() {
+        let mut t = Tripwire::default();
+        t.heard(1, Idle, Working, 1_000);
+        let mark = t.mark(1);
+        assert!(t.current(1, mark, Working));
+        assert!(t.current(1, mark, Blocked));
+        t.heard(1, Working, Idle, 1_100);
+        assert!(!t.current(1, mark, Idle));
+        t.heard(1, Idle, Working, 1_200);
+        assert!(!t.current(1, mark, Working));
+        assert!(t.current(1, t.mark(1), Working));
     }
 
     // A background agent of the tab waits on you while the agent itself

@@ -167,6 +167,9 @@ impl Workspace {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
+        if !self.tripwire.current(id, mark, tab.activity) {
+            return;
+        }
         let home = self.kennel.home.clone();
         let cwd = tab.spec.cwd.clone();
         let waiting = self.tripwire.waiting(id, mark);
