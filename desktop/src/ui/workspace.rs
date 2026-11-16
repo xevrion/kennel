@@ -124,6 +124,9 @@ pub struct Workspace {
     pub(super) prefs: Prefs,
     // The folder a new tab dialog was opened from, by its + button.
     pub(super) new_tab_folder: Option<String>,
+    // The next new tab goes in no folder, even when the active tab is in
+    // one: a session handed on to kennel's own account (ui/hand_off.rs).
+    pub(super) new_tab_loose: bool,
     // Holds focus while the active tab shows a card instead of a terminal.
     pub(super) card_focus: FocusHandle,
     // Holds focus for the overlays that have no input of their own.
@@ -291,6 +294,7 @@ impl Workspace {
             onboarding: Guide::new(),
             prefs,
             new_tab_folder: None,
+            new_tab_loose: false,
             card_focus: cx.focus_handle(),
             overlay_focus: cx.focus_handle(),
             modal_focus: cx.focus_handle(),
@@ -499,6 +503,7 @@ impl Workspace {
             crate::images::release_full(cx);
         }
         self.new_tab_folder = None;
+        self.new_tab_loose = false;
         for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
             view.update(cx, |view, cx| view.window_closed(cx));
         }
@@ -853,7 +858,11 @@ impl Workspace {
     // overlay itself for those with none.
     pub(super) fn overlay_home(&self, overlay: &Overlay, cx: &App) -> FocusHandle {
         match overlay {
-            Overlay::NewTab(dialog) => dialog.input.focus_handle(cx),
+            // Handing a session on, the brief is what to read and edit.
+            Overlay::NewTab(dialog) => match &dialog.handoff {
+                Some(handoff) => handoff.brief.focus_handle(cx),
+                None => dialog.input.focus_handle(cx),
+            },
             Overlay::Picker(picker) => picker.query.focus_handle(cx),
             Overlay::Switcher(switcher) => switcher.query.focus_handle(cx),
             Overlay::Agent(form) => form.focus(cx),
@@ -875,6 +884,7 @@ impl Workspace {
         self.end_preview(window, cx);
         self.dismiss(cx);
         self.new_tab_folder = None;
+        self.new_tab_loose = false;
         self.focus_active(window, cx);
         self.give_keys_back(window, cx);
         cx.notify();
@@ -1126,6 +1136,7 @@ impl Workspace {
             .on_action(cx.listener(Self::interface_reset))
             .on_action(cx.listener(Self::show_usage))
             .on_action(cx.listener(Self::queue_message))
+            .on_action(cx.listener(Self::hand_off_key))
             .on_action(cx.listener(Self::look_at_images))
             .on_action(cx.listener(Self::up))
             .on_action(cx.listener(Self::down))

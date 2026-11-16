@@ -62,8 +62,8 @@ impl Workspace {
             return;
         };
         self.add_usage_bridge(index, &mut launch);
-        if let Some(why) = self.take_task(index, fresh, &mut launch) {
-            self.toast(why, true, cx);
+        if let Some(held) = self.take_task(index, fresh, &mut launch) {
+            self.toast(held, false, cx);
         }
         let shell = self.take_editor(index, fresh, &mut launch);
         // Woken by you after its brake put it to sleep: it goes on.
@@ -162,11 +162,17 @@ impl Workspace {
                     self.continue_heard(id, *activity, cx);
                     self.copies_heard(id, before.0, after, cx);
                 }
+                if source.is_none() {
+                    self.prompts_ready(id, *activity, cx);
+                }
                 self.watch_usage(cx);
             }
-            // Nothing changed, so only a tab waiting to be continued
-            // cares: its agent is up and free.
-            TerminalEvent::FirstReport(activity) => self.continue_heard(id, *activity, cx),
+            // Nothing changed, so only a tab waiting to be continued, or
+            // to be handed its task, cares: its agent is up and free.
+            TerminalEvent::FirstReport(activity) => {
+                self.continue_heard(id, *activity, cx);
+                self.prompts_ready(id, *activity, cx);
+            }
             // sync_awake below notes it in mid-turn.json. Answered while a
             // background agent still waits, the tab stays blocked, so what
             // the turn asked goes here and not in set_activity.
@@ -564,8 +570,11 @@ impl Workspace {
     // The folder a + button asked for, else the active tab's: a tab made
     // while working in a folder belongs to it.
     fn new_folder_for_tab(&mut self) -> Option<String> {
-        self.new_tab_folder
-            .take()
+        let folder = self.new_tab_folder.take();
+        if std::mem::take(&mut self.new_tab_loose) {
+            return None;
+        }
+        folder
             .filter(|f| self.kennel.folder(f).is_some())
             .or_else(|| self.kennel.tab().and_then(|t| t.spec.folder.clone()))
     }

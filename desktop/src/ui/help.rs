@@ -120,7 +120,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 27] = [
+const TABS: [Line; 28] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -140,6 +140,11 @@ const TABS: [Line; 27] = [
     Line::on_tab(
         "Send a message when the agent is free",
         Keys::Main(&["queue-message"]),
+        RUNS,
+    ),
+    Line::on_tab(
+        "Continue the session in another agent or account",
+        Keys::Main(&["hand-off"]),
         RUNS,
     ),
     Line::new("Open a session", Keys::Main(&["open-session"]), RUNS),
@@ -887,7 +892,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 41);
+        assert_eq!(found("  ").len(), 42);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -899,12 +904,16 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 41] = [
+        let before: [(&str, &[&str]); 42] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
             ("New tab running another agent", &["alt+n then alt+m"]),
             ("Send a message when the agent is free", &["alt+a"]),
+            (
+                "Continue the session in another agent or account",
+                &["alt+shift+n"],
+            ),
             ("Open a session", &["alt+g"]),
             ("There, search inside the sessions", &["tab"]),
             ("Every session, by project or by day", &["alt+shift+g"]),

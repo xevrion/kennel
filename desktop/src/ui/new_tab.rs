@@ -21,6 +21,7 @@ use super::controls::{
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::fx::{Presence, SlideKey};
+use super::hand_off::HandOff;
 use super::marks;
 use super::style::px;
 use super::style::{
@@ -94,6 +95,9 @@ pub struct NewTab {
     // (fx.folder_list, fx.more_list).
     listed_seen: Option<Listed>,
     more_seen: Option<More>,
+    // "Continue in...": where the session goes on, and the brief that
+    // takes the task field's place (ui/hand_off.rs).
+    pub handoff: Option<HandOff>,
 }
 
 // The agents past the run choice's row: a filter field, which has the keys
@@ -188,7 +192,26 @@ impl NewTab {
             more: None,
             listed_seen: None,
             more_seen: None,
+            handoff: None,
         }
+    }
+
+    // "Continue in...": the dialog with the agent, the kennel folder that
+    // gives it its account and the task filled in from `handoff`, starting
+    // where the session worked. Nothing starts until you press enter.
+    pub fn handing_off(
+        cwd: &Path,
+        home: &Path,
+        handoff: HandOff,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> NewTab {
+        let mut dialog = NewTab::new(cwd, home, window, cx);
+        if let Some(target) = handoff.target() {
+            dialog.program = Program::Builtin(target.provider);
+        }
+        dialog.handoff = Some(handoff);
+        dialog
     }
 
     // What the tab will run. An agent takes the fourth tile.
@@ -703,6 +726,13 @@ impl Workspace {
         let path = expand_home(text.trim(), &self.kennel.home);
         if path.is_dir() {
             let path = platform::canonical(&path);
+            // Handing a session on, the tab goes in the folder whose
+            // variables give the chosen agent its account, or in none for
+            // kennel's own, whichever folder the active tab is in.
+            if let Some(handoff) = &dialog.handoff {
+                self.new_tab_folder = handoff.folder_for(&dialog.program);
+                self.new_tab_loose = self.new_tab_folder.is_none();
+            }
             if dialog.worktree {
                 self.make_worktree(dialog, path, window, cx);
             } else {
@@ -960,6 +990,14 @@ impl Workspace {
                         }
                     }
                     dialog.missing = missing;
+                    // Handing a session on, only an agent that is there
+                    // can take it.
+                    let missing = &dialog.missing;
+                    if let Some(provider) =
+                        dialog.handoff.as_mut().and_then(|h| h.retarget(missing))
+                    {
+                        dialog.program = Program::Builtin(provider);
+                    }
                     cx.notify();
                 }
             });
@@ -1145,8 +1183,13 @@ impl Workspace {
                     })),
             )
             .child(wake_note(&program, &offered, &t));
+        let targets = super::hand_off::targets_section(dialog, &t, cx);
         let task = super::task::section(dialog, &t, window, cx);
         let worktree = worktree_section(dialog, knob, &home, &t, window, cx);
+        let title = match dialog.handoff {
+            Some(_) => "Continue in a new tab",
+            None => "New tab",
+        };
         let footer = dialog_footer()
             .child(
                 key_button("new-cancel", "Cancel", "esc", Kind::Ghost, &t)
@@ -1161,9 +1204,10 @@ impl Workspace {
                     },
                 )),
             );
-        dialog_body("New tab", None, &t)
+        dialog_body(title, None, &t)
             .child(folder)
             .child(run)
+            .children(targets)
             .child(task)
             .child(worktree)
             .child(footer)

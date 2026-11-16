@@ -1,0 +1,471 @@
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use kennel::agents::Program;
+use kennel::git::{self, Head};
+use kennel::handoff::{self, Account, Target};
+use kennel::launch::{self, Roots};
+use kennel::provider::Provider;
+use kennel::sessions::Session;
+use kennel::text::fit;
+use kennel::{facts, turn};
+
+use super::controls::{
+    Kind, Size, TOOLTIP_DELAY, action_tooltip, button_sized, chip, chip_lit, hint, input_frame,
+};
+use super::forms::field_label;
+use super::new_tab::NewTab;
+use super::style::px;
+use super::style::{H_KEYCAP, S2, S6, S16, Type, TypeExt};
+use super::theme::Tokens;
+use super::toasts::{Act, Note};
+use super::workspace::{Overlay, Workspace};
+use crate::actions::HandOffSession;
+use crate::procs;
+
+// "Continue in...": a claude or codex session goes on in a new codex tab,
+// or a claude tab on another account, in the same project. The new tab
+// dialog opens with the agent, the kennel folder that gives it its account
+// and a brief already written (kennel::handoff), which you read and edit
+// before anything starts. The brief is the new session's first prompt,
+// typed into the real CLI like any task (ui/task.rs); nothing is copied
+// or converted. Offered from the tab menu, the library's session panel and
+// the toast a usage limit stop brings.
+
+// The dialog's part of it: where the session can go, and the brief.
+pub struct HandOff {
+    pub targets: Vec<Target>,
+    pub chosen: usize,
+    pub brief: Entity<TextareaState>,
+    // Enter in the brief opens the tab; shift+enter makes a new line.
+    _enter: Subscription,
+}
+
+impl HandOff {
+    pub fn target(&self) -> Option<&Target> {
+        self.targets.get(self.chosen)
+    }
+
+    // The kennel folder the new tab goes in: the chosen place's when its
+    // agent is what the dialog runs, else the session's own (the first
+    // place, the other agent beside it).
+    pub fn folder_for(&self, program: &Program) -> Option<String> {
+        match self.target() {
+            Some(t) if *program == Program::Builtin(t.provider) => t.folder.clone(),
+            _ => self.targets.first().and_then(|t| t.folder.clone()),
+        }
+    }
+
+    // Once the dialog knows what is on PATH: only the places whose agent is
+    // there stay, the chosen one if it can. Returns the agent to run.
+    pub fn retarget(&mut self, missing: &[Program]) -> Option<Provider> {
+        let chosen = self.target().cloned();
+        self.targets
+            .retain(|t| !missing.contains(&Program::Builtin(t.provider)));
+        self.chosen = chosen
+            .and_then(|c| self.targets.iter().position(|t| *t == c))
+            .unwrap_or(0);
+        self.target().map(|t| t.provider)
+    }
+}
+
+// The session being handed on and where it ran. A tab's transcript is
+// looked up when it is read, off the UI thread.
+#[derive(Clone)]
+struct Source {
+    provider: Provider,
+    session: Option<String>,
+    transcript: Option<PathBuf>,
+    cwd: PathBuf,
+    folder: Option<String>,
+    roots: Roots,
+}
+
+impl Workspace {
+    // The key: the active tab's session. In the library and the picker the
+    // highlighted one takes it first (session_keys).
+    pub(super) fn hand_off_key(
+        &mut self,
+        _: &HandOffSession,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.overlay.is_some() {
+            return;
+        }
+        if let Some(id) = self.kennel.tab().map(|t| t.id) {
+            self.hand_off_tab(id, window, cx);
+        }
+    }
+
+    // From the tab menu, the key and the limit stop's toast.
+    pub(super) fn hand_off_tab(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        if !launch::takes_task(&tab.spec) {
+            let text = "Only a Claude or Codex session can continue in another agent";
+            self.toast(text.into(), false, cx);
+            return;
+        }
+        let Some(source) = self.tab_source(id) else {
+            let text = "This tab has no session yet. Send it something first";
+            self.toast(text.into(), false, cx);
+            return;
+        };
+        self.read_hand_off(source, window, cx);
+    }
+
+    // From the library's session panel and the key there.
+    pub(super) fn hand_off_session(
+        &mut self,
+        session: &Session,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if session.provider == Provider::Shell {
+            return;
+        }
+        if !session.cwd.is_dir() {
+            let text = "Its folder isn't there any more, so it can't start";
+            self.toast(text.into(), false, cx);
+            return;
+        }
+        let folder = self.kennel.folder_for(session, None);
+        let roots = self.kennel.roots(folder.as_deref()).at(&session.cwd);
+        let source = Source {
+            provider: session.provider,
+            session: Some(session.id.clone()),
+            transcript: Some(session.path.clone()),
+            cwd: session.cwd.clone(),
+            folder,
+            roots,
+        };
+        self.read_hand_off(source, window, cx);
+    }
+
+    fn tab_source(&self, id: u64) -> Option<Source> {
+        let tab = self.kennel.by_id(id)?;
+        let session = tab.spec.session.clone()?;
+        let folder = tab.spec.folder.clone();
+        let roots = self.kennel.roots(folder.as_deref()).at(&tab.spec.cwd);
+        Some(Source {
+            provider: tab.spec.provider,
+            session: Some(session),
+            transcript: None,
+            cwd: tab.spec.cwd.clone(),
+            folder,
+            roots,
+        })
+    }
+
+    // Reads the transcript, its facts and the branch off the UI thread,
+    // then opens the dialog with the brief.
+    fn read_hand_off(&mut self, source: Source, window: &mut Window, cx: &mut Context<Workspace>) {
+        let read = source.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let brief = cx
+                .background_spawn(async move {
+                    let path = match read.transcript {
+                        Some(path) => path,
+                        None => turn::transcript(&read.roots, read.provider, read.session.as_deref()?)?,
+                    };
+                    let facts = facts::read(read.provider, &path, &AtomicBool::new(false))?;
+                    let branch = match git::head(&read.cwd) {
+                        Some(Head::Branch(name)) => Some(name),
+                        _ => None,
+                    };
+                    Some(handoff::brief(&facts, &path, &read.cwd, branch.as_deref()))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match brief {
+                Some(brief) => this.open_hand_off(source, brief, window, cx),
+                None => {
+                    let text = "Couldn't read this session's transcript. It may have moved or been cleaned up";
+                    this.toast(text.into(), true, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn open_hand_off(
+        &mut self,
+        source: Source,
+        brief: String,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let targets = self.hand_off_targets(&source);
+        if targets.is_empty() {
+            return;
+        }
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(6, 12)
+                .submit_on_enter(true)
+                .default_value(brief)
+        });
+        let enter = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::PressEnter { shift: false, .. })
+                && matches!(this.overlay, Some(Overlay::NewTab(_)))
+                && let Some(Overlay::NewTab(dialog)) = this.overlay.take()
+            {
+                this.submit_new_tab(dialog, window, cx);
+            }
+        });
+        let handoff = HandOff {
+            targets,
+            chosen: 0,
+            brief: input,
+            _enter: enter,
+        };
+        self.reload_agents(cx);
+        let mut dialog = NewTab::handing_off(&source.cwd, &self.kennel.home, handoff, window, cx);
+        dialog.fourth = self.prefs.last_agent.clone();
+        self.open_overlay(Overlay::NewTab(Box::new(dialog)), window, cx);
+    }
+
+    // Every folder that sets claude's or codex's config folder is an
+    // account, in the sidebar's list order.
+    fn hand_off_targets(&self, source: &Source) -> Vec<Target> {
+        let home = &self.kennel.home;
+        let accounts: Vec<Account> = self
+            .kennel
+            .folders
+            .iter()
+            .filter_map(|folder| {
+                let env = self.kennel.vars(Some(&folder.id));
+                let sets = |key: &str| env.iter().any(|(k, v)| k == key && !v.is_empty());
+                let roots = Roots::new(home, &env);
+                let account = Account {
+                    folder: folder.id.clone(),
+                    name: fit(&folder.name, 24),
+                    claude: sets("CLAUDE_CONFIG_DIR").then(|| roots.claude.clone()),
+                    codex: sets("CODEX_HOME").then(|| roots.codex.clone()),
+                };
+                (account.claude.is_some() || account.codex.is_some()).then_some(account)
+            })
+            .collect();
+        handoff::targets(
+            source.provider,
+            &source.roots,
+            source.folder.as_deref(),
+            &accounts,
+        )
+    }
+
+    // When a claude or codex tab stops at its usage limit: a toast that
+    // offers to go on elsewhere meanwhile, only when another agent is on
+    // PATH or another account is set up, which is looked up off the UI
+    // thread.
+    pub(super) fn offer_hand_off(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        let Some(source) = self.tab_source(id) else {
+            return;
+        };
+        let Some(name) = self.kennel.by_id(id).map(|t| fit(&t.name(), 24)) else {
+            return;
+        };
+        let targets = self.hand_off_targets(&source);
+        cx.spawn(async move |this, cx| {
+            let there = cx
+                .background_spawn(async move {
+                    targets.iter().any(|t| procs::installed(t.provider.label()))
+                })
+                .await;
+            if there {
+                let _ = this.update(cx, |this, cx| {
+                    let text = format!("{name} stopped at its usage limit");
+                    this.notice(Note::Info, text, Some(Act::HandOff(id)), cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    // A place in the dialog's "Continue in" row was clicked.
+    fn choose_hand_off(&mut self, index: usize, cx: &mut Context<Workspace>) {
+        let Some(Overlay::NewTab(dialog)) = &mut self.overlay else {
+            return;
+        };
+        let Some(handoff) = &mut dialog.handoff else {
+            return;
+        };
+        let Some(provider) = handoff.targets.get(index).map(|t| t.provider) else {
+            return;
+        };
+        handoff.chosen = index;
+        dialog.choose(Program::Builtin(provider));
+        cx.notify();
+    }
+
+    // Beside Fork on the library's session panel.
+    pub(super) fn hand_off_button(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        button_sized("library-hand-off", "Continue in…", Kind::Ghost, Size::Md, t)
+            .tooltip(action_tooltip(
+                "Continue in another agent or account",
+                "hand-off",
+            ))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Some(session) = this.highlighted_session() {
+                    this.hand_off_session(&session, window, cx);
+                }
+            }))
+            .into_any_element()
+    }
+
+    // Debug builds' demo step hand-off=codex: the dialog for the active
+    // tab, with a brief from made-up facts and that place chosen.
+    #[cfg(debug_assertions)]
+    pub(super) fn demo_hand_off(
+        &mut self,
+        place: &str,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(tab) = self.kennel.tab() else {
+            return;
+        };
+        let cwd = tab.spec.cwd.clone();
+        let folder = tab.spec.folder.clone();
+        let source = Source {
+            provider: Provider::Claude,
+            session: None,
+            transcript: None,
+            roots: self.kennel.roots(folder.as_deref()).at(&cwd),
+            cwd: cwd.clone(),
+            folder,
+        };
+        let said = |user: bool, text: &str| facts::Said {
+            user,
+            text: text.into(),
+        };
+        let count = |what: String, times: usize| facts::Count { what, times };
+        let facts = facts::Facts {
+            first: Some("fix the login redirect after the session expires".into()),
+            last: vec![
+                said(true, "now add a test for it"),
+                said(
+                    false,
+                    "Added a test in tests/login.rs. It fails until the redirect keeps the page you were on.",
+                ),
+            ],
+            files: vec![
+                count(cwd.join("src/login.rs").display().to_string(), 4),
+                count(cwd.join("tests/login.rs").display().to_string(), 1),
+            ],
+            files_total: 2,
+            commands: vec![count("cargo test login".into(), 3)],
+            commands_total: 1,
+            ..facts::Facts::default()
+        };
+        let transcript = PathBuf::from("/tmp/.claude/projects/-tmp/demo.jsonl");
+        let brief = handoff::brief(&facts, &transcript, &cwd, Some("fix-login"));
+        self.open_hand_off(source, brief, window, cx);
+        let index = match &self.overlay {
+            Some(Overlay::NewTab(dialog)) => dialog.handoff.as_ref().and_then(|h| {
+                h.targets
+                    .iter()
+                    .position(|t| t.label == place || t.provider.label() == place)
+            }),
+            _ => None,
+        };
+        if let Some(index) = index {
+            self.choose_hand_off(index, cx);
+        }
+    }
+}
+
+// Under the run choice: each place the session can go on, the chosen one
+// lit. Picking one picks its agent too.
+pub(super) fn targets_section(
+    dialog: &NewTab,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> Option<Div> {
+    let handoff = dialog.handoff.as_ref()?;
+    let chips: Vec<Stateful<Div>> = handoff
+        .targets
+        .iter()
+        .enumerate()
+        .map(|(i, target)| {
+            let id = SharedString::from(format!("hand-off-{i}"));
+            let lit = i == handoff.chosen && dialog.program == Program::Builtin(target.provider);
+            let chip = if lit {
+                chip_lit(id, target.label.clone(), t)
+            } else {
+                chip(id, target.label.clone(), None, t)
+            };
+            chip.on_click(cx.listener(move |this, _, _, cx| this.choose_hand_off(i, cx)))
+        })
+        .collect();
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .mt(px(S16))
+            .child(field_label("Continue in", t))
+            .child(div().flex().flex_wrap().gap(px(S6)).children(chips)),
+    )
+}
+
+// In the task field's place: the brief, as kennel will type it, to read
+// and change before the tab starts.
+pub(super) fn brief_section(
+    handoff: &HandOff,
+    usable: bool,
+    t: &Tokens,
+    window: &Window,
+    cx: &mut Context<Workspace>,
+) -> Div {
+    let focused = usable && handoff.brief.focus_handle(cx).is_focused(window);
+    let aside = if usable {
+        hint("shift+enter", "New line", t)
+    } else {
+        div()
+            .typ(Type::Small)
+            .text_color(t.text_muted)
+            .child("Claude and Codex only")
+    };
+    let row = div()
+        .flex()
+        .items_end()
+        .justify_between()
+        .min_h(px(H_KEYCAP))
+        .mb(px(S6))
+        .child(field_label("Task, as the new tab gets it", t).mb_0())
+        .child(aside);
+    let field = input_frame(t, focused)
+        .h_auto()
+        .px(px(S2))
+        .py(px(0.))
+        .when(!usable, |el| el.opacity(0.5))
+        .child(
+            Textarea::new(&handoff.brief)
+                .appearance(false)
+                .px_0()
+                .py_0()
+                .typ(Type::Body),
+        );
+    let note = div()
+        .mt(px(S6))
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .child("Nothing is copied: the new agent starts on this text and can read the transcript it names");
+    div()
+        .flex()
+        .flex_col()
+        .mt(px(S16))
+        .child(row)
+        .child(field)
+        .child(note)
+}

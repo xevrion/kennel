@@ -39,6 +39,9 @@ enum Item {
     TakeOut,
     // The tab's timeline, to undo what an agent did.
     Timeline,
+    // "Continue in...": the session in a new tab of another agent or
+    // account (ui/hand_off.rs).
+    HandOff,
     OpenFolder,
     CopyPath,
     CopyResume,
@@ -99,6 +102,7 @@ impl Item {
             Item::MoveMenu => "Move to".into(),
             Item::TakeOut => "Take out of the folder".into(),
             Item::Timeline => "Undo changes…".into(),
+            Item::HandOff => "Continue in…".into(),
             Item::OpenFolder => "Open folder".into(),
             Item::CopyPath => "Copy folder path".into(),
             Item::CopyResume => "Copy resume command".into(),
@@ -143,6 +147,7 @@ impl Item {
             Item::Close | Item::CloseTabs(_) => "close-tab",
             Item::AddNote | Item::EditNote => "note-tab",
             Item::Timeline => "timeline",
+            Item::HandOff => "hand-off",
             _ => return String::new(),
         };
         keys::key(id)
@@ -160,6 +165,7 @@ impl Item {
             Item::MoveToNew => assets::FOLDER_PLUS,
             Item::TakeOut => assets::FOLDER_OUTPUT,
             Item::Timeline => super::timeline::ICON,
+            Item::HandOff => "icons/arrow-right.svg",
             Item::OpenFolder => "icons/folder-open.svg",
             Item::CopyPath => "icons/copy.svg",
             Item::CopyResume => "icons/square-terminal.svg",
@@ -228,9 +234,11 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     if agent.is_some() && resumes && !tab.running() {
         entries.push(Some((Item::NewSession, true)));
     }
-    // Only claude and codex write the token counts a brake reads.
+    // Only claude and codex write the token counts a brake reads, and the
+    // transcript a session is handed on with, once it has a session.
     if launch::takes_task(&tab.spec) {
         entries.push(Some((Item::BrakeMenu(tab.spec.brake), true)));
+        entries.push(Some((Item::HandOff, tab.spec.session.is_some())));
     }
     let pin = if tab.spec.pinned {
         Item::Unpin
@@ -806,6 +814,7 @@ impl Workspace {
             Item::MoveToNew => self.make_folder(&[id], window, cx),
             Item::TakeOut if self.kennel.place(id, Group::Loose(None), None) => self.save(cx),
             Item::Timeline => self.open_timeline(id, window, cx),
+            Item::HandOff => self.hand_off_tab(id, window, cx),
             Item::OpenFolder => cx.open_with_system(&cwd),
             Item::CopyPath => {
                 cx.write_to_clipboard(ClipboardItem::new_string(cwd.display().to_string()));

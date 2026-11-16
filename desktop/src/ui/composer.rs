@@ -231,6 +231,21 @@ impl Workspace {
         }
     }
 
+    // A status the tab's agent reported itself, a change or its first
+    // (TerminalEvent::FirstReport). A task its command line could not carry
+    // goes in at the first, once that is idle (Queue::ready).
+    pub(super) fn prompts_ready(
+        &mut self,
+        id: u64,
+        activity: Activity,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.prompts.queue.ready(id, activity) {
+            self.prompts.due.insert(id);
+            self.send_due(id, cx);
+        }
+    }
+
     // Whether the turn that just ended hands a queued message in: the
     // "finished" notice is left out then, as the work goes on.
     pub(super) fn prompt_follows(&self, id: u64, before: Activity, after: Told) -> bool {

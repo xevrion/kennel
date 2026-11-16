@@ -33,14 +33,18 @@ fn takes_task(program: &Program) -> bool {
 
 impl NewTab {
     // The task to start on, if the program takes one and one is typed.
+    // Handing a session on, it is the brief (ui/hand_off.rs).
     pub fn task_text(&self, cx: &App) -> Option<String> {
-        let text = self.task.read(cx).value().trim().to_string();
+        let text = match &self.handoff {
+            Some(handoff) => handoff.brief.read(cx).value().trim().to_string(),
+            None => self.task.read(cx).value().trim().to_string(),
+        };
         (takes_task(&self.program) && !text.is_empty()).then_some(text)
     }
 
     // Tab leaves the task field for the folder field.
     pub(super) fn leave_task(&self, window: &mut Window, cx: &mut App) -> bool {
-        if !self.task.focus_handle(cx).is_focused(window) {
+        if self.handoff.is_some() || !self.task.focus_handle(cx).is_focused(window) {
             return false;
         }
         let focus = self.input.focus_handle(cx);
@@ -53,8 +57,9 @@ impl Workspace {
     // The task the dialog left for the tab it is starting goes on that
     // tab's command line, if it is a new claude or codex session. Taken
     // either way, so it never reaches another tab. Resuming never gets one.
-    // Returns why the task was left out, when cmd would have cut it up on
-    // its way to an npm install of the CLI on Windows (platform::cmd_mangles).
+    // When cmd would have cut it up on its way to an npm install of the CLI
+    // on Windows (launch::add_task_or_hold), it is queued instead and typed
+    // in once the agent first says it is free; returns what to say then.
     pub(super) fn take_task(
         &mut self,
         index: usize,
@@ -62,18 +67,17 @@ impl Workspace {
         launch: &mut Launch,
     ) -> Option<String> {
         let task = self.next_task.take()?;
-        if !fresh || !launch::takes_task(&self.kennel.tabs[index].spec) {
+        let tab = &self.kennel.tabs[index];
+        if !fresh || !launch::takes_task(&tab.spec) {
             return None;
         }
+        let (id, label) = (tab.id, tab.spec.label().to_string());
         let program = process::program_path(&launch.program, &launch.env);
-        if program.is_some_and(|p| kennel::platform::cmd_mangles(&p, &task)) {
-            return Some(format!(
-                "{} started without the task: on Windows a task with any of \" % & | < > ^ ( ) or a line break could change on the way. Type it in the tab instead.",
-                launch.program
-            ));
-        }
-        launch::add_task(launch, &task);
-        None
+        let held = launch::add_task_or_hold(launch, program.as_deref(), &task)?;
+        self.prompts.queue.set_starting(id, &held);
+        Some(format!(
+            "{label} starts without the task on its command line, where Windows could change a quote, a line break or one of % & | < > ^ ( ). kennel types it in once {label} is ready."
+        ))
     }
 
     // alt+t in the new tab dialog.
@@ -86,7 +90,12 @@ impl Workspace {
         if let Some(Overlay::NewTab(dialog)) = &self.overlay
             && takes_task(&dialog.program)
         {
-            dialog.task.update(cx, |input, cx| input.focus(window, cx));
+            match &dialog.handoff {
+                Some(handoff) => handoff
+                    .brief
+                    .update(cx, |input, cx| input.focus(window, cx)),
+                None => dialog.task.update(cx, |input, cx| input.focus(window, cx)),
+            }
         }
     }
 }
@@ -99,6 +108,9 @@ pub(super) fn section(
     window: &Window,
     cx: &mut Context<Workspace>,
 ) -> Div {
+    if let Some(handoff) = &dialog.handoff {
+        return super::hand_off::brief_section(handoff, takes_task(&dialog.program), t, window, cx);
+    }
     let usable = takes_task(&dialog.program);
     let focused = usable && dialog.task.focus_handle(cx).is_focused(window);
     let aside = if usable {

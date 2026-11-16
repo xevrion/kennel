@@ -73,6 +73,7 @@ gpui_kit::actions!(
         InterfaceReset,
         ShowUsage,
         QueueMessage,
+        HandOffSession,
         CloseComposer,
         ShowInbox,
         NoteTab,

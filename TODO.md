@@ -625,8 +625,17 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       forked yet.
 - [ ] **Exact resume for more agents** (L): opencode, gemini and others wake
       into their own session, not just the latest one in the folder.
-- [ ] **Continue in another agent or account** (M): Move a task from claude to
-      codex, or to your second account, without retyping the context.
+- [x] **Continue in another agent or account** (M): Move a task from claude to
+      codex, or to your second account, without retyping the context. Built as
+      "Continue in…" (`alt+shift+n`, the tab menu, the library, the limit stop's
+      toast): a brief from the transcript, typed into the real CLI as its first
+      prompt, so nothing is imported. Tested on fixture transcripts without a
+      screen. Left: a real codex given a claude transcript's path (does it read
+      it, and is the brief enough without it); the dialog, the brief's field and
+      the toast on the real screen (`KENNEL_DEMO=hand-off=codex`); the brief
+      typed in after the start on a Windows PC with npm's claude.cmd or
+      codex.cmd; whether `ctrl+shift+f2` reaches kennel on Windows (the spec's
+      `ctrl+shift+o` is a recorder's key, which the key tests refuse).
 - [ ] **Links that open a session** (S): A link in your notes opens that exact
       session in kennel.
 - [ ] **Earlier sessions of a tab** (S): Get back to the session a tab ran

@@ -237,6 +237,19 @@ pub fn add_task(launch: &mut Launch, task: &str) {
     launch.args.push(task);
 }
 
+// The task on the command line of a new session, unless cmd would change
+// it on its way to `program`, the path the tab's command was found at
+// (platform::cmd_mangles: npm's claude.cmd and codex.cmd on Windows, with
+// a quote, a line break or one of & | < > ^ ( ) in the task). Then it comes
+// back, for kennel to type in once the agent is up (desktop queue.rs).
+pub fn add_task_or_hold(launch: &mut Launch, program: Option<&Path>, task: &str) -> Option<String> {
+    if program.is_some_and(|p| platform::cmd_mangles(p, task)) {
+        return Some(task.trim().to_string()).filter(|t| !t.is_empty());
+    }
+    add_task(launch, task);
+    None
+}
+
 // Whether a tab starting `spec` can be handed a task: only a new claude or
 // codex session; other agents take their arguments their own way.
 pub fn takes_task(spec: &TabSpec) -> bool {
@@ -983,6 +996,32 @@ mod tests {
         let before = launch.args.clone();
         add_task(&mut launch, "  \n ");
         assert_eq!(launch.args, before);
+    }
+
+    #[test]
+    fn a_brief_windows_would_cut_is_held_for_typing_and_others_go_on_the_line() {
+        let brief = "Go on with a task.\n\nAsked first: fix \"login\" & signup (both)";
+        let (mut launch, _) = start(Provider::Codex, Path::new("/w"));
+        let shim = Path::new(r"C:\npm\codex.cmd");
+        assert_eq!(
+            add_task_or_hold(&mut launch, Some(shim), brief).as_deref(),
+            Some(brief)
+        );
+        assert!(!launch.args.contains(&"--".to_string()));
+        // An exe, or a program kennel couldn't find, takes it as it is.
+        let exe = Path::new(r"C:\bin\codex.exe");
+        assert_eq!(add_task_or_hold(&mut launch, Some(exe), brief), None);
+        assert_eq!(launch.args, ["--", brief]);
+        let (mut launch, _) = start(Provider::Codex, Path::new("/w"));
+        assert_eq!(add_task_or_hold(&mut launch, None, "-v first"), None);
+        assert_eq!(launch.args, ["--", "-v first"]);
+        // A shim with a plain task needs no typing.
+        let (mut launch, _) = start(Provider::Codex, Path::new("/w"));
+        assert_eq!(
+            add_task_or_hold(&mut launch, Some(shim), "fix the test"),
+            None
+        );
+        assert_eq!(launch.args, ["--", "fix the test"]);
     }
 
     #[test]

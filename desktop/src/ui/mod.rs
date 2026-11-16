@@ -23,6 +23,7 @@ mod footprint;
 mod forms;
 #[allow(dead_code)]
 mod fx;
+mod hand_off;
 mod help;
 mod inbox;
 mod key_changer;

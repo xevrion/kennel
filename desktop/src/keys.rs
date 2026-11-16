@@ -21,10 +21,10 @@ use gpui_kit::{
 
 use crate::actions::{
     ByDay, CARD, CONTEXT, CloseTab, CloseWindow, CopySessionId, CopyTranscriptPath, ENV,
-    FocusControls, FocusTask, ForkSession, Help, HideSleeping, InterfaceBigger, InterfaceReset,
-    InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown, MoveTabUp, NEW_TAB, NeedsYou,
-    NewFolder, NewTab, NextAgent, NextTab, NoteTab, OpenLibrary, OpenSession, PICKER, PrevTab,
-    QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings,
+    FocusControls, FocusTask, ForkSession, HandOffSession, Help, HideSleeping, InterfaceBigger,
+    InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown, MoveTabUp, NEW_TAB,
+    NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab, OpenLibrary, OpenSession, PICKER,
+    PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings,
     ShowInbox, ShowTimeline, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder, ToggleSidebar,
     ToggleWorktree, WakeTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
 };
@@ -115,6 +115,12 @@ pub const ENTRIES: &[Entry] = &[
         id: "queue-message",
         name: "Send a message when the agent is free",
         binds: &[(CONTEXT, &QueueMessage)],
+    },
+    // The tab's session, or in the library the highlighted one.
+    Entry {
+        id: "hand-off",
+        name: "Continue the session in another agent or account",
+        binds: &[(CONTEXT, &HandOffSession), (LIBRARY, &HandOffSession)],
     },
     Entry {
         id: "next-tab",
@@ -412,6 +418,9 @@ const LINUX: Table = &[
     // A message for when the agent is free, as in "after". Not alt+m, which
     // claude takes for its modes, nor alt+q, which quits.
     ("queue-message", &["alt+a"]),
+    // A new tab, somewhere else: alt+n with shift. Neither claude, codex
+    // nor a shell's line editor takes it.
+    ("hand-off", &["alt+shift+n"]),
     ("next-tab", &["alt+j", "ctrl+tab"]),
     ("prev-tab", &["alt+k", "ctrl+shift+tab"]),
     ("select-tab-1", &["ctrl+1"]),
@@ -524,6 +533,9 @@ const WINDOWS: Table = &[
     ("inbox", &["ctrl+shift+m"]),
     // Enter sends; with ctrl+shift it waits for the agent to be free.
     ("queue-message", &["ctrl+shift+enter"]),
+    // Beside f2 and shift+f2, which rename the tab and note it. Every
+    // ctrl+shift letter is taken already or a recorder's, o among them.
+    ("hand-off", &["ctrl+shift+f2"]),
     ("next-tab", &["ctrl+tab", "ctrl+pagedown"]),
     ("prev-tab", &["ctrl+shift+tab", "ctrl+pageup"]),
     ("select-tab-1", &["ctrl+1"]),
@@ -610,6 +622,8 @@ const MAC: Table = &[
     ("inbox", &["cmd+i"]),
     // cmd+a is select all.
     ("queue-message", &["shift+cmd+a"]),
+    // cmd+n is a new tab and shift+cmd+n a new folder.
+    ("hand-off", &["alt+cmd+n"]),
     ("next-tab", &["shift+cmd+]", "ctrl+tab"]),
     ("prev-tab", &["shift+cmd+[", "ctrl+shift+tab"]),
     ("select-tab-1", &["cmd+1"]),
@@ -1676,6 +1690,8 @@ mod tests {
             "Kennel alt-i kennel::ShowInbox",
             "Kennel alt-shift-e kennel::NoteTab",
             "Kennel alt-a kennel::QueueMessage",
+            "Kennel alt-shift-n kennel::HandOffSession",
+            "Library alt-shift-n kennel::HandOffSession",
             "Kennel alt-shift-g kennel::OpenLibrary",
             "Kennel alt-shift-y kennel::WhoWrote",
             "Library alt-d library::ByDay",

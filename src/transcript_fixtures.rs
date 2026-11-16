@@ -12,6 +12,7 @@ use std::sync::atomic::AtomicBool;
 
 use crate::edits::{Cache, Confidence, Index};
 use crate::facts;
+use crate::handoff;
 use crate::launch::Roots;
 use crate::provider::Provider;
 use crate::search::Doc;
@@ -643,4 +644,67 @@ fn no_transcript_cut_short_or_garbled_makes_a_reader_panic() {
             read_everything(&h, provider, &path, file);
         }
     }
+}
+
+// The brief "Continue in..." types into the new tab (handoff.rs), from
+// what facts.rs reads of each agent's transcript.
+fn brief_of(h: &Home, provider: Provider, path: &Path) -> String {
+    let stop = AtomicBool::new(false);
+    let f = facts::read(provider, path, &stop).unwrap();
+    handoff::brief(&f, path, &h.root, Some("main"))
+}
+
+#[test]
+fn a_claude_brief_names_its_files_from_the_folder_and_its_transcript_whole() {
+    let h = Home::new();
+    let path = h.claude("c1a0-0001", &h.fixture("claude/every-edit-tool.jsonl"));
+    let text = brief_of(&h, Provider::Claude, &path);
+    assert!(text.contains("Asked first: write the app"), "{text}");
+    assert!(text.contains("Files it edited most: app.py ("), "{text}");
+    assert!(!text.contains(&h.root.join("app.py").display().to_string()));
+    assert!(text.contains("Branch: main"));
+    assert!(text.ends_with(&format!("{}: read it for detail.", path.display())));
+    assert!(text.chars().count() <= handoff::CAP);
+}
+
+#[test]
+fn a_codex_brief_names_its_files_commands_and_prompts() {
+    let h = Home::new();
+    let path = h.codex("c2", &h.fixture("codex/function-call.jsonl"));
+    let text = brief_of(&h, Provider::Codex, &path);
+    assert!(
+        text.contains("Asked first: start the server file"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Asked last: run the tests, then use the node: prefix"),
+        "{text}"
+    );
+    assert!(text.contains("server.js ("), "{text}");
+    assert!(text.contains("npm test"), "{text}");
+    assert!(text.ends_with(&format!("{}: read it for detail.", path.display())));
+}
+
+#[test]
+fn a_brief_never_carries_a_secret_typed_into_the_session() {
+    let h = Home::new();
+    let key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
+    let claude = replace(
+        &h.fixture("claude/every-edit-tool.jsonl"),
+        b"write the app",
+        format!("write the app with {key}").as_bytes(),
+    );
+    let path = h.claude("c1a0-0001", &claude);
+    let text = brief_of(&h, Provider::Claude, &path);
+    assert!(text.contains("Asked first: write the app with"), "{text}");
+    assert!(!text.contains(key), "{text}");
+    let codex = replace(
+        &h.fixture("codex/function-call.jsonl"),
+        b"npm test",
+        format!("API_TOKEN={key} npm test").as_bytes(),
+    );
+    let path = h.codex("c2", &codex);
+    let text = brief_of(&h, Provider::Codex, &path);
+    assert!(text.contains("npm test"), "{text}");
+    assert!(!text.contains(key), "{text}");
 }

@@ -89,6 +89,11 @@ belong to Claude and Codex.
   picker closes. Copying a session's id or transcript path puts only that on your
   clipboard, and forking one starts claude on it; kennel writes nothing of either, other
   than the original's id in `tabs.json` until the fork has a transcript.
+  "Continue in…" reads the session's transcript as the library does, and the branch from
+  its project's `.git`, to write the new tab's task; the text stays in memory, with
+  secrets masked, until the new agent gets it as its first prompt, the way a task you type
+  would. That agent sends it, and whatever it reads from the transcript, to its own
+  provider like anything you ask it.
 - **The files in your project, and the edits in your transcripts**, for
   `kennel-desktop why` and "Who wrote this?": they read the file you ask about, the edits
   and file reads your sessions made in that project (and the prompts you typed in them), and

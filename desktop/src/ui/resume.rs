@@ -126,10 +126,15 @@ impl Workspace {
         let Some(resets_at) = resets_at else {
             return;
         };
+        let new = self.resume.stalls.get(id).is_none();
         self.resume
             .stalls
             .stalled(id, resets_at, self.prefs.auto_continue);
         self.schedule_resume(cx);
+        // Once per stop: the toast that offers to go on elsewhere meanwhile.
+        if new {
+            self.offer_hand_off(id, cx);
+        }
         cx.notify();
     }
 

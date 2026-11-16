@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use kennel::keys;
 use kennel::signs::{Source, Told};
@@ -26,6 +26,11 @@ pub struct Queue {
     // What the composer held when it closed without queueing, per tab, and
     // queued messages taken back by typing.
     drafts: HashMap<u64, String>,
+    // Tabs whose queued message is the task their command line could not
+    // carry (launch::add_task_or_hold): it goes in at the first status the
+    // agent reports itself, if that is idle, as "Continue them" does
+    // (turns.rs), not at the end of a turn nobody has started.
+    starting: HashSet<u64>,
 }
 
 // When a message queued now would go in.
@@ -84,6 +89,7 @@ impl Queue {
     // the queued message away. Returns whether anything is queued now.
     pub fn set(&mut self, tab: u64, text: &str) -> bool {
         self.drafts.remove(&tab);
+        self.starting.remove(&tab);
         let text = text.trim();
         if text.is_empty() {
             self.queued.remove(&tab);
@@ -91,6 +97,24 @@ impl Queue {
         }
         self.queued.insert(tab, text.to_string());
         true
+    }
+
+    // A new tab's task, held back from its command line: queued for when
+    // its agent first says it is free (see `ready`).
+    pub fn set_starting(&mut self, tab: u64, text: &str) -> bool {
+        let queued = self.set(tab, text);
+        if queued {
+            self.starting.insert(tab);
+        }
+        queued
+    }
+
+    // The agent of a tab with a task held for its start reported `activity`
+    // itself. Its first report decides: idle, and the task comes due now;
+    // anything else, and it waits for the end of that turn like any other
+    // queued message.
+    pub fn ready(&mut self, tab: u64, activity: Activity) -> bool {
+        self.starting.remove(&tab) && activity == Activity::Idle && self.queued.contains_key(&tab)
     }
 
     pub fn set_draft(&mut self, tab: u64, text: &str) {
@@ -133,6 +157,7 @@ impl Queue {
 
     // The queued message, taken off to be typed in.
     pub fn take(&mut self, tab: u64) -> Option<String> {
+        self.starting.remove(&tab);
         self.queued.remove(&tab)
     }
 
@@ -141,14 +166,17 @@ impl Queue {
     // the agent asked leaves the message queued; typing while it works, or
     // as the message goes in, takes it back as a draft. Returns whether it
     // did.
+    // A task held for the start is taken back too: what you type before the
+    // agent is up would end up in one prompt with it.
     pub fn typed(&mut self, tab: u64, activity: Activity, due: bool) -> bool {
-        if activity != Activity::Working && !due {
+        if activity != Activity::Working && !due && !self.starting.contains(&tab) {
             return false;
         }
         self.take_back(tab)
     }
 
     fn take_back(&mut self, tab: u64) -> bool {
+        self.starting.remove(&tab);
         let Some(text) = self.queued.remove(&tab) else {
             return false;
         };
@@ -160,6 +188,7 @@ impl Queue {
     pub fn forget(&mut self, tab: u64) {
         self.queued.remove(&tab);
         self.drafts.remove(&tab);
+        self.starting.remove(&tab);
     }
 }
 
@@ -306,6 +335,30 @@ mod tests {
         q.set_draft(3, "y");
         q.forget(3);
         assert_eq!((q.queued(3), q.draft(3)), (None, None));
+    }
+
+    #[test]
+    fn a_task_held_from_the_command_line_goes_in_once_the_agent_first_says_it_is_free() {
+        let mut q = Queue::default();
+        let brief = "Go on with a task.\nAsked first: fix \"login\" & signup";
+        assert!(q.set_starting(1, brief));
+        assert_eq!(q.queued(1), Some(brief));
+        assert!(q.ready(1, Idle));
+        assert_eq!(q.take(1).as_deref(), Some(brief));
+        assert!(!q.ready(1, Idle));
+        // Busy at its first report, it waits for that turn's end instead.
+        q.set_starting(2, brief);
+        assert!(!q.ready(2, Working));
+        assert!(!q.ready(2, Idle));
+        assert!(q.due(2, Working, Idle, true));
+        // Typing before the agent is up takes it back as a draft.
+        q.set_starting(3, brief);
+        assert!(q.typed(3, Idle, false));
+        assert_eq!(q.draft(3), Some(brief));
+        assert!(!q.ready(3, Idle));
+        // Blank holds nothing.
+        assert!(!q.set_starting(4, "  "));
+        assert!(!q.ready(4, Idle));
     }
 
     #[test]

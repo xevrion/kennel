@@ -1704,9 +1704,13 @@ impl Workspace {
                 .child(marks::status(Shape::of(tab), t))
                 .child(Shape::describe(tab))
         });
-        // Fork, copy id and copy path, quieter than opening it. A fork needs
-        // the folder too.
-        let more = self.session_buttons(s.provider == Provider::Claude && !gone, "library", t, cx);
+        // Fork, continue elsewhere, copy id and copy path, quieter than
+        // opening it. A fork and a new tab need the folder too.
+        let fork = s.provider == Provider::Claude && !gone;
+        let mut more = self.session_buttons(fork, "library", t, cx);
+        if !gone && s.provider != Provider::Shell {
+            more.insert(usize::from(fork), self.hand_off_button(t, cx));
+        }
         let actions = div()
             .mt(px(S16))
             .flex()

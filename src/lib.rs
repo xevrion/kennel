@@ -1,6 +1,7 @@
 //! The parts of kennel that don't depend on how it is drawn: providers, custom
 //! agents and their launch commands, the tab state file and its folders, the
-//! tabs closed lately, the session scan and search, git branches and worktrees,
+//! tabs closed lately, the session scan and search, the brief a session hands
+//! to another agent or account, git branches and worktrees,
 //! the copies of project folders that undo restores from, key encoding, the
 //! terminal emulator wrapper and the status read from bells and output for
 //! agents that don't report it. The desktop app is built on them.
@@ -13,6 +14,7 @@ pub mod facts;
 pub mod file_links;
 pub mod folders;
 pub mod git;
+pub mod handoff;
 pub mod keys;
 pub mod launch;
 pub mod paths;

@@ -74,12 +74,16 @@ pub enum Act {
     // Wakes the tabs whose turns were cut off and continues them
     // (turns.rs).
     Continue(Vec<u64>),
+    // Opens "Continue in..." for the tab stopped at its usage limit
+    // (hand_off.rs).
+    HandOff(u64),
 }
 
 impl Act {
     fn label(&self) -> &'static str {
         match self {
             Act::Reopen(_) | Act::Unpick(_) | Act::Unrestore(_) => "Undo",
+            Act::HandOff(_) => "Continue in…",
             Act::Wake(_) => "Wake them",
             Act::Inbox => "Open",
             Act::Ask(..) => "Ask why",
@@ -284,6 +288,12 @@ impl Workspace {
             }
             Some(Act::Unpick(ids)) => self.unpick(ids, window, cx),
             Some(Act::Continue(ids)) => self.continue_cut_off(ids, window, cx),
+            Some(Act::HandOff(id)) => {
+                if self.overlay.is_some() {
+                    self.close_overlay(window, cx);
+                }
+                self.hand_off_tab(id, window, cx);
+            }
             Some(Act::Ask(session, text)) => self.ask_why(&session, text, cx),
             Some(Act::Unrestore(undo)) => {
                 let (folder, name, done) = *undo;

@@ -33,7 +33,7 @@ use super::style::{
 };
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
-use crate::actions::{CopySessionId, CopyTranscriptPath, ForkSession};
+use crate::actions::{CopySessionId, CopyTranscriptPath, ForkSession, HandOffSession};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::keys;
 
@@ -704,6 +704,11 @@ impl Workspace {
         .on_action(cx.listener(|this, _: &CopyTranscriptPath, _, cx| {
             if let Some(session) = this.highlighted_session() {
                 this.copy_transcript_path(&session, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &HandOffSession, window, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.hand_off_session(&session, window, cx);
             }
         }))
     }

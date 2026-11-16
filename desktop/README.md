@@ -186,6 +186,7 @@ These are the keys on Linux. macOS uses `cmd` keys and Windows stays off `alt` (
 | `alt+n` | new tab |
 | `alt+g`, `ctrl+shift+p` | open an existing session; tabs you closed lately are listed first, the highlighted session's last turns show under the list, and `tab` in there searches inside the sessions |
 | `alt+shift+b`, in the picker or the library | fork the highlighted claude session into a new tab (see [forking a session](#forking-a-session)) |
+| `alt+shift+n` | continue the tab's session, or the highlighted one in the library, in a new codex tab or on another account (see [continue in another agent or account](#continue-in-another-agent-or-account)) |
 | `alt+shift+c` / `alt+shift+p`, in the picker or the library | copy the highlighted session's id / its transcript's path |
 | `alt+shift+g`, or the clock button at the bottom of the sidebar | the session library: every session, by project or by day, and what the selected one did (see below) |
 | `alt+shift+y` | who wrote a line of a file, and ask that agent why (see [who wrote this line](#who-wrote-this-line)) |
@@ -275,6 +276,7 @@ The actions, with their keys:
 | `needs-you` | go to the tab that needs you | `alt+u` | `cmd+u` | `ctrl+shift+y` |
 | `inbox` | the inbox | `alt+i` | `cmd+i` | `ctrl+shift+m` |
 | `queue-message` | the tab's next message | `alt+a` | `shift+cmd+a` | `ctrl+shift+enter` |
+| `hand-off` | continue the session in another agent or account, for the tab or the library's highlighted session | `alt+shift+n` | `alt+cmd+n` | `ctrl+shift+f2` |
 | `next-tab`, `prev-tab` | next / previous tab | `alt+j`, `ctrl+tab` / `alt+k`, `ctrl+shift+tab` | `shift+cmd+]`, `ctrl+tab` / `shift+cmd+[`, `ctrl+shift+tab` | `ctrl+tab`, `ctrl+pgdn` / `ctrl+shift+tab`, `ctrl+pgup` |
 | `select-tab-1` … `select-tab-9` | jump to a tab | `ctrl+1` … `ctrl+9` | `cmd+1` … `cmd+9` | `ctrl+1` … `ctrl+9` |
 | `move-tab-down`, `move-tab-up` | move the tab | `alt+shift+j` / `alt+shift+k` | `shift+cmd+down` / `shift+cmd+up` | `ctrl+shift+pgdn` / `ctrl+shift+pgup` |
@@ -314,7 +316,7 @@ The actions, with their keys:
 
 ## While agents work
 
-**Start with a task.** In the new tab dialog, `alt+t` jumps to the task field: a new claude or codex tab starts working on it right away.
+**Start with a task.** In the new tab dialog, `alt+t` jumps to the task field: a new claude or codex tab starts working on it right away. On Windows a task with a quote, a line break or one of `% & | < > ^ ( )` would change on its way to an npm install of the CLI, so kennel starts the tab without it and types it in once the agent first says it is free.
 
 **Queue the next message.** `alt+a` writes a tab's next message while its agent is still busy, and kennel types it in the moment the agent finishes its turn. If that turn ends on the usage limit, the message waits and goes in when the limit resets. Pressing `enter`, backspace, `esc` or `ctrl+c` in the tab while it works turns the message back into a draft (`alt+a` to edit it).
 
@@ -391,6 +393,10 @@ Under the picker's list (`alt+g`), the highlighted session shows where it stoppe
 ### Forking a session
 
 `alt+shift+b` in the picker or the library (or "Fork") opens a new tab with a copy of a claude session's conversation, to try a second approach from the same point without touching the first: `claude --resume <id> --fork-session --session-id <new id>`. kennel picks the new id itself and keeps the original's id in `tabs.json` until claude has written the fork's own transcript: until then, waking the tab, after a restart or from the recently closed list too, forks again, and after that it resumes the fork. It never resumes the original in the fork's tab. The original is only read; its own tab, if it has one, goes on as it was. The new tab sits where opening the session would put it, so it runs with the same account, and its note says "Forked from" and the session's title. A session another terminal wrote to in the last 2 minutes asks first, as opening it would; the fork starts from what it has written so far. kennel forks claude sessions only. It relies on claude taking `--session-id` together with `--fork-session`; that has not yet been tried with a real claude session.
+
+### Continue in another agent or account
+
+When a claude tab stops at its usage limit, or you want a second opinion, `alt+shift+n` (or "Continue in…" in the tab menu, beside "Fork" in the library, or on the toast that says the tab stopped at its limit) opens the new tab dialog in the session's project with everything filled in: a codex tab beside a claude session (and a claude tab beside a codex one), or the agent on another account, one place for each folder whose environment sets its own `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. "Continue in" lists them, only the ones whose agent is on your PATH; the toast shows only when there is one. The task is already written, from the session's transcript: what it was asked first and last, the agent's last answer, the files it edited most (named from the project folder), its last commands, the branch, and the transcript's path with "read it for detail". Anything that looks like a key, a token or a password is masked, and it stays under 1,500 characters. You see it, and can change it, before anything starts; `enter` opens the tab and `shift+enter` makes a new line. The new tab runs the real CLI with that text as its first prompt, the way a task you type in the dialog goes in; nothing is copied or converted, and the transcript is only read. On Windows, where an npm install of the CLI would change a quote or a line break on its way in, kennel types the text into the tab once the agent says it is ready instead. Tested on Claude and Codex fixture transcripts without a screen; a real codex reading a claude transcript's path has not been tried yet.
 
 ### Pick up where you left off
 
