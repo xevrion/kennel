@@ -9,7 +9,7 @@ use kennel::agents::Program;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::signs::Listen;
-use kennel::state::{NotRun, TabSpec};
+use kennel::state::TabSpec;
 use kennel::term::{Activity, Screen};
 use kennel::text::fit;
 
@@ -41,29 +41,10 @@ impl Workspace {
         if self.kennel.tabs.get(index).is_some_and(Tab::holding) {
             return;
         }
-        let Some(tab) = self.kennel.tabs.get(index) else {
-            return;
-        };
-        let (fresh, task) = tab.starts_new(fresh, self.next_task.take());
-        self.next_task = task;
-        // A tab woken where it left off shows its last screen until the
-        // program has drawn its own; a fresh start has nothing to show.
-        let held = if fresh {
-            None
-        } else {
-            self.screen_to_hold(index)
-        };
-        self.drop_screen(index, cx);
-        // A codex tab that never learned its session starts a new one
-        // (launch::resume), and says so.
-        let lost = !fresh
-            && self
-                .kennel
-                .tabs
-                .get(index)
-                .is_some_and(|t| t.spec.agent.is_none() && !t.resumable());
-        let Some(mut launch) = self.kennel.launch(index, fresh) else {
-            self.next_task = None;
+        // The task is taken either way, so it never reaches another tab.
+        let task = self.next_task.take();
+        let Some(mut starting) = self.kennel.starting(index, fresh, task) else {
+            self.drop_screen(index, cx);
             self.next_editor = None;
             if let Some(tab) = self.kennel.tabs.get(index)
                 && matches!(tab.status, Status::Failed(_))
@@ -74,9 +55,18 @@ impl Workspace {
             cx.notify();
             return;
         };
-        self.add_usage_bridge(index, &mut launch);
-        let task = self.take_task(index, fresh, &mut launch, cx);
-        let shell = self.take_editor(index, fresh, &mut launch);
+        // A tab woken where it left off shows its last screen until the
+        // program has drawn its own; a fresh start has nothing to show.
+        let held = if starting.fresh {
+            None
+        } else {
+            self.screen_to_hold(index)
+        };
+        self.drop_screen(index, cx);
+        self.add_usage_bridge(index, &mut starting.launch);
+        self.take_task(index, &mut starting, cx);
+        let shell = self.take_editor(index, starting.fresh, &mut starting.launch);
+        let lost = starting.lost;
         // Woken by you after its brake put it to sleep: it goes on.
         let id = self.kennel.tabs[index].id;
         self.brake_let_go(id);
@@ -93,15 +83,13 @@ impl Workspace {
         // which `begin` hands back when there is no copy to wait for, so
         // running the program before calling `begin` doesn't build, and
         // `begin` decides from the settings whether a copy comes first.
-        let new = fresh.then_some(NotRun { task });
         let tab = &mut self.kennel.tabs[index];
         match undo::begin(
             &mut self.keeper,
             tab,
             &self.prefs,
             &self.kennel.home,
-            launch,
-            new,
+            starting,
         ) {
             Some(cleared) => self.spawn(index, cleared, shell, held, cx),
             None => {
@@ -1003,6 +991,12 @@ mod tests {
                 "wake_key.went_down(key)",
             ),
             ("workspace.rs", ".capture_key_up(", "wake_key.went_up("),
+            // What a start runs, and whether as a new session with its
+            // task, is Kennel::starting's to say, and begin keeps the task
+            // while the tab waits (both tested in undo.rs).
+            ("tabs.rs", "self.kennel.starting(", "(index, fresh, task)"),
+            ("tabs.rs", "self.take_task(", "&mut starting"),
+            ("tabs.rs", "match undo::begin(", "starting,"),
             (
                 "tabs.rs",
                 "match undo::begin(",

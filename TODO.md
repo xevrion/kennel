@@ -56,7 +56,17 @@ The three:
    Tab::put_to_sleep) is held only by a test that reads the source, since
    no test here can open a gpui window; the decisions behind it are undo's
    and app.rs's, and each of the four lines a review broke by hand now
-   fails a test. Not from undo:
+   fails a test. So do the three a second review broke: a new session that
+   slept or was left waiting at quit wakes new with its task
+   (Kennel::starting, undo::begin, start in ui/tabs.rs only hands one's
+   answer to the other), and a tab starts at once when undo's thread never
+   started. Also left: whether gpui's keystroke interceptor sees key
+   repeats on a real keyboard; the README's Mac numbers for the 184 MB,
+   18,706-file project ("7 to 13 s over four runs", "0.3 to 0.4 s" after),
+   whose project nobody can name now, re-run on it or taken out; and
+   whether `kennel-desktop tabs` and `events` should call a tab waiting for
+   its first copy something of its own: it says `awake` now, which the
+   README's field table says. Not from undo:
    with `CLAUDE_CONFIG_DIR` and `CODEX_HOME` pointed at empty folders,
    three `app::tests` about finding claude and codex sessions fail; they
    should make their own.

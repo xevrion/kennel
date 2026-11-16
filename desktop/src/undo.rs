@@ -24,7 +24,7 @@ use kennel::snapshots::{self, Error, Label, Options, Snapshot, Store, Taken, Why
 use kennel::state::NotRun;
 use kennel::term::Activity;
 
-use crate::app::{Status, Tab};
+use crate::app::{Starting, Status, Tab};
 use crate::platform;
 use crate::prefs::Prefs;
 
@@ -530,20 +530,22 @@ pub fn job(prefs: &Prefs, tab: &Tab, home: &Path, why: Why) -> Option<Job> {
 // How a tab's agent starts (start in ui/tabs.rs). With a copy to take
 // first, the tab holds the launch and nothing runs yet: once the copy is
 // whole, `finished` hands the launch back (copied in ui/copies.rs).
-// Without one, or with no thread to take it, it runs now. `new` is a
-// launch of a new session, with its task: held, the tab keeps it in
-// tabs.json (TabSpec::not_run), so a sleep or a quit before the agent runs
-// doesn't lose the task or wake a session that never was.
+// Without one, or with no thread to take it, it runs now. A new session
+// held keeps its task in tabs.json (TabSpec::not_run), so a sleep or a quit
+// before the agent runs doesn't lose the task or wake a session that never
+// was.
 pub fn begin(
     keeper: &mut Keeper,
     tab: &mut Tab,
     prefs: &Prefs,
     home: &Path,
-    launch: Launch,
-    new: Option<NotRun>,
+    starting: Starting,
 ) -> Option<Cleared> {
     let copy = job(prefs, tab, home, Why::Started);
-    hold_or_run(keeper, tab, copy, launch, new)
+    let new = starting.fresh.then_some(NotRun {
+        task: starting.task,
+    });
+    hold_or_run(keeper, tab, copy, starting.launch, new)
 }
 
 fn hold_or_run(
@@ -956,6 +958,16 @@ mod tests {
         }
     }
 
+    // That command line, starting a new session or resuming one.
+    fn starting(folder: &Path, fresh: bool) -> Starting {
+        Starting {
+            launch: launch(folder),
+            fresh,
+            task: None,
+            lost: false,
+        }
+    }
+
     // The way kennel starts a tab and lets its agent run: start in
     // ui/tabs.rs calls `begin` with the settings, and copied in
     // ui/copies.rs runs what `finished` hands back. The agent runs only
@@ -976,8 +988,7 @@ mod tests {
             &mut tabs[0],
             &prefs,
             home.path(),
-            launch(folder.path()),
-            None,
+            starting(folder.path(), false),
         );
         let mut agent = started.map(|cleared| agent_deletes_everything(&cleared.launch().cwd));
         let ran_at_once = agent.is_some();
@@ -1019,15 +1030,8 @@ mod tests {
             ..Prefs::default()
         };
         let mut start = |tab: &mut Tab, prefs: &Prefs| {
-            let new = Some(NotRun::default());
-            let cleared = begin(
-                &mut keeper,
-                tab,
-                prefs,
-                home.path(),
-                launch(&tab.spec.cwd),
-                new,
-            );
+            let new = starting(&tab.spec.cwd, true);
+            let cleared = begin(&mut keeper, tab, prefs, home.path(), new);
             cleared.is_some()
         };
         let mut agent = tab(1, folder.path());
@@ -1125,6 +1129,76 @@ mod tests {
         // A resume keeps nothing.
         assert!(hold(&mut tab, None));
         assert_eq!(tab.spec.not_run, None);
+    }
+
+    // The way start in ui/tabs.rs starts a tab, short of drawing it:
+    // Kennel::starting, then `begin`. A new claude session put to sleep
+    // while it waits, or left waiting as kennel quits, wakes as a new
+    // session with the task it was given, never as a resume of a session
+    // claude never wrote, and waits for its copy again keeping that task.
+    #[test]
+    fn a_new_session_that_slept_or_quit_while_waiting_starts_new_with_its_task() {
+        let (state, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let folder = project(1);
+        let (mut k, _) =
+            crate::app::Kennel::load(state.path().into(), home.path().into(), "/".into());
+        let spec = kennel::state::TabSpec {
+            session: Some("2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f6".into()),
+            ..tab(0, folder.path()).spec
+        };
+        let index = k.insert(spec, None);
+        let mut keeper = idle();
+        let prefs = Prefs::default();
+        let task = Some("fix the login test".to_string());
+        let kept = Some(NotRun { task: task.clone() });
+
+        let new = k.starting(index, true, task.clone()).unwrap();
+        assert!(begin(&mut keeper, &mut k.tabs[index], &prefs, home.path(), new).is_none());
+        assert!(k.tabs[index].holding());
+        assert_eq!(k.tabs[index].spec.not_run, kept);
+
+        // Put to sleep while it waits, then woken: no task asked for, and
+        // not as a new session, as enter or a click wakes a tab.
+        assert!(k.tabs[index].put_to_sleep());
+        let woken = k.starting(index, false, None).unwrap();
+        assert!(woken.fresh, "it resumed a session that never ran");
+        assert_eq!(woken.task, task);
+        assert_eq!(
+            woken.launch.args[0], "--session-id",
+            "{:?}",
+            woken.launch.args
+        );
+        assert!(!woken.launch.args.iter().any(|a| a == "--resume"));
+        assert!(begin(&mut keeper, &mut k.tabs[index], &prefs, home.path(), woken).is_none());
+        assert_eq!(k.tabs[index].spec.not_run, kept);
+
+        // Left waiting at quit: tabs.json has its spec, task and all.
+        let saved = k.tabs[index].spec.clone();
+        let again = k.insert(saved, None);
+        let woken = k.starting(again, false, None).unwrap();
+        assert_eq!((woken.fresh, woken.task.clone()), (true, task));
+        // Once it has run, it resumes like any other tab.
+        assert!(begin(&mut keeper, &mut k.tabs[again], &prefs, home.path(), woken).is_none());
+        assert!(let_go(&mut k.tabs[again]).is_some());
+        assert!(!k.starting(again, false, None).unwrap().fresh);
+    }
+
+    // With no thread to take copies (Keeper::start couldn't make one), a
+    // tab runs at once: no copy will come for it to wait on.
+    #[test]
+    fn with_no_thread_to_keep_copies_a_tab_starts_at_once() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = project(1);
+        let mut keeper = idle();
+        keeper.running = false;
+        let mut tab = tab(1, folder.path());
+        let new = starting(folder.path(), true);
+        let cleared = begin(&mut keeper, &mut tab, &Prefs::default(), home.path(), new);
+        assert!(cleared.is_some(), "it waits for a copy no thread will take");
+        assert!(!tab.holding());
+        assert_eq!(tab.spec.not_run, None);
+        assert_eq!(keeper.wait(1), None);
+        assert!(lock(&keeper.queue).held.is_empty());
     }
 
     // A waiting tab put to sleep, closed, or dropped as kennel quits lets

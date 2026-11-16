@@ -15,6 +15,7 @@ use super::style::{H_KEYCAP, S6, S16, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::FocusTask;
+use crate::app::Starting;
 use crate::platform::process;
 use crate::queue::Queue;
 
@@ -76,26 +77,29 @@ impl NewTab {
 }
 
 impl Workspace {
-    // The task the dialog left for the tab it is starting goes on that
-    // tab's command line, if it is a new claude or codex session. Taken
-    // either way, so it never reaches another tab. Resuming never gets one.
-    // When cmd would have cut it up on its way to an npm install of the CLI
-    // on Windows (launch::add_task_or_hold), it is queued instead and typed
-    // in once the agent first says it is free, and a toast says so. Returns
-    // the task either way, which the tab keeps while it never ran.
+    // The task a starting tab was given (Kennel::starting: the dialog's,
+    // or the one a new session kept while it waited) goes on that tab's
+    // command line, if it is a new claude or codex session. Resuming never
+    // gets one. When cmd would have cut it up on its way to an npm install
+    // of the CLI on Windows (launch::add_task_or_hold), it is queued instead
+    // and typed in once the agent first says it is free, and a toast says
+    // so. What `starting` keeps after is the task the new session got
+    // either way, which the tab keeps while it never ran.
     pub(super) fn take_task(
         &mut self,
         index: usize,
-        fresh: bool,
-        launch: &mut Launch,
+        starting: &mut Starting,
         cx: &mut Context<Workspace>,
-    ) -> Option<String> {
-        let task = self.next_task.take()?;
+    ) {
+        let Some(task) = starting.task.take() else {
+            return;
+        };
         let tab = &self.kennel.tabs[index];
-        if !fresh || !launch::takes_task(&tab.spec) {
-            return None;
+        if !starting.fresh || !launch::takes_task(&tab.spec) {
+            return;
         }
         let (id, label) = (tab.id, tab.spec.label().to_string());
+        let launch = &mut starting.launch;
         let program = process::program_path(&launch.program, &launch.env);
         let held = place_task(
             &mut self.prompts.queue,
@@ -107,7 +111,7 @@ impl Workspace {
         if let Some(held) = held {
             self.toast(held, false, cx);
         }
-        Some(task)
+        starting.task = Some(task);
     }
 
     // alt+t in the new tab dialog.

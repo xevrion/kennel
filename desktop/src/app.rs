@@ -310,6 +310,18 @@ impl Tab {
     }
 }
 
+// A tab about to start (Kennel::starting): its command line, whether it is
+// a new session, and the task that session starts on. take_task in
+// ui/task.rs puts the task on the command line, and leaves here only one it
+// put there. `lost`: a codex tab that never learned its session starts a
+// new one (launch::resume), and the tab says so.
+pub struct Starting {
+    pub launch: Launch,
+    pub fresh: bool,
+    pub task: Option<String>,
+    pub lost: bool,
+}
+
 // What reopening a closed tab did: added it back at this index, or found its
 // session already open in the tab at this index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1259,6 +1271,30 @@ impl Kennel {
             return;
         }
         tab.spec.name = (!text.is_empty()).then(|| text.to_string());
+    }
+
+    // What starting the tab runs (start in ui/tabs.rs), with `fresh` and
+    // `task` as asked for. A new session that never ran starts new again
+    // with its own task (Tab::starts_new), which undo::begin keeps in
+    // tabs.json while the tab waits for its copy. None when the tab can't
+    // start, as `launch`.
+    pub fn starting(
+        &mut self,
+        index: usize,
+        fresh: bool,
+        task: Option<String>,
+    ) -> Option<Starting> {
+        let tab = self.tabs.get(index)?;
+        let (fresh, task) = tab.starts_new(fresh, task);
+        // Read before `launch`, which may give the tab a session.
+        let lost = !fresh && tab.spec.agent.is_none() && !tab.resumable();
+        let launch = self.launch(index, fresh)?;
+        Some(Starting {
+            launch,
+            fresh,
+            task,
+            lost,
+        })
     }
 
     // Works out the command that starts or resumes the tab. A folder that is
