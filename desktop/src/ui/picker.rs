@@ -802,8 +802,9 @@ impl Workspace {
         self.locate_active();
         let view = self.kennel.tabs.get(index).and_then(Tab::view).cloned();
         if let Some(view) = view.filter(|_| !printed.asleep) {
-            let at = printed.found.at;
-            view.update(cx, |view, cx| view.open_at(query, at, window, cx));
+            view.update(cx, |view, cx| {
+                view.open_at(query, &printed.found, window, cx)
+            });
         }
     }
 

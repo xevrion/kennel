@@ -369,6 +369,7 @@ impl Screen {
                 at: point,
                 row: (point.line.0 - grid.topmost_line().0) as usize + 1,
                 hit: search::snippet(text, start - shift..end - shift),
+                mark: (grid.display_offset(), grid.history_size()),
             });
         }
         found
@@ -721,6 +722,10 @@ pub struct Found {
     pub at: Point,
     pub row: usize,
     pub hit: Hit,
+    // Where the view and the scrollback stood then, as (display offset,
+    // history lines), to tell later how far output has moved `at` (see
+    // open_at in the desktop app's terminal/find.rs).
+    pub mark: (usize, usize),
 }
 
 // The regex that matches `text` and nothing else: every char with a meaning

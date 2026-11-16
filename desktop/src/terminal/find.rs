@@ -15,7 +15,7 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::term::{FIND_LIMIT, Match, SCROLLBACK, find_query};
+use kennel::term::{FIND_LIMIT, Found, Match, SCROLLBACK, find_query};
 
 use super::TerminalView;
 use crate::ui::controls::{
@@ -208,11 +208,19 @@ impl TerminalView {
         cx.notify();
     }
 
-    // The picker's search inside found `query` in this tab, its match
-    // starting at `at`: the bar opens with the query typed and that match
-    // current, scrolled into view. Output since may have pushed it up; then
-    // the nearest match above where it was is current.
-    pub fn open_at(&mut self, query: &str, at: Point, window: &mut Window, cx: &mut Context<Self>) {
+    // The picker's search inside found `query` in this tab: the bar opens
+    // with the query typed and that match current, scrolled into view.
+    // Output since may have pushed it up, and it is looked for where it is
+    // now; once the scrollback is full nothing tells how far, and the
+    // nearest match above where it was is current.
+    pub fn open_at(
+        &mut self,
+        query: &str,
+        found: &Found,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = moved_since(found.at, found.mark, self.scroll_mark());
         self.open_find(&OpenFind, window, cx);
         if let Some(find) = &self.find {
             let query = query.to_string();
@@ -532,6 +540,15 @@ fn pushed(before: (usize, usize), after: (usize, usize)) -> Option<usize> {
     }
 }
 
+// Where text that was at `at` with the scroll_mark `then` is with the mark
+// `now`, when that is known, or `at` when it isn't.
+fn moved_since(at: Point, then: (usize, usize), now: (usize, usize)) -> Point {
+    match pushed(then, now) {
+        Some(lines) => Point::new(at.line - lines as i32, at.column),
+        None => at,
+    }
+}
+
 // One match older (up) or newer (down), wrapping at either end.
 fn step(current: Option<usize>, len: usize, older: bool) -> Option<usize> {
     if len == 0 {
@@ -607,10 +624,44 @@ mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
     use super::{
-        FIND_LIMIT, Hit, Line, Match, Point, SCROLLBACK, SHAKE, SHAKE_PX, count, hits, nearest,
-        pushed, shake_offset, step,
+        FIND_LIMIT, Hit, Line, Match, Point, SCROLLBACK, SHAKE, SHAKE_PX, count, hits, moved_since,
+        nearest, pushed, shake_offset, step,
     };
+    use alacritty_terminal::grid::Dimensions;
     use alacritty_terminal::index::Column;
+    use kennel::term::{Colors, Rgb, Screen, find_query, search_query};
+
+    #[test]
+    fn a_line_picked_in_search_inside_stays_the_one_found_after_more_output() {
+        let black = Rgb { r: 0, g: 0, b: 0 };
+        let colors = Colors {
+            fg: black,
+            bg: black,
+        };
+        let mut screen = Screen::new(40, 5);
+        for line in [
+            "error: EADDRINUSE",
+            "ok",
+            "error: second",
+            "ok",
+            "error: third",
+            "ok",
+        ] {
+            screen.feed(format!("{line}\r\n").as_bytes(), &colors);
+        }
+        let mut query = search_query("error").unwrap();
+        let picked = screen.find_first(&mut query, 9).pop().unwrap();
+        assert_eq!(picked.hit.snippet, "error: EADDRINUSE");
+        for _ in 0..4 {
+            screen.feed(b"GET / 200\r\n", &colors);
+        }
+        let grid = screen.grid();
+        let now = (grid.display_offset(), grid.history_size());
+        let matches = screen.find(&mut find_query("error").unwrap());
+        let current = nearest(&matches, moved_since(picked.at, picked.mark, now)).unwrap();
+        assert_eq!(*matches[current].start(), *matches[0].start());
+        assert_eq!(matches[current].start().line, picked.at.line - 4);
+    }
 
     fn at(line: i32, col: usize) -> Point {
         Point::new(Line(line), Column(col))
