@@ -282,6 +282,8 @@ The first release. Everything below is new.
   Windows' own dialogs. On macOS and Linux it stays last.
 - The keys sheet's lines are as tall as a menu's, and the new tab dialog's "Recent" heading
   as tall as every other list heading.
+- On a sleeping or exited tab's card, the line under the name starts right under it instead
+  of 2 px short.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.

@@ -41,8 +41,9 @@ pub(super) const WELCOME_HEIGHT: f32 = 550. + FOUND_GAP + FOUND_LINE;
 const CARD_HEIGHT: f32 = 180.;
 const CARD_WELL: f32 = 42.;
 const CARD_LINE: f32 = 16.;
-// The status glyph and its gap, which the card's meta line hangs under.
-const GLYPH: f32 = 8.;
+// The status glyph the card's meta line hangs under, as wide as it is drawn,
+// so the meta line starts right under the name.
+const GLYPH: f32 = marks::GLYPH;
 // How many sessions the welcome offers to reopen, and from how many on it
 // says how many there are in all.
 const RECENT: usize = 5;
