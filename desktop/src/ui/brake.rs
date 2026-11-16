@@ -970,6 +970,20 @@ impl Workspace {
         self.watch.shares.get(&id).map(|s| s.at(now))
     }
 
+    // When the tab's share or its "Braked" next goes by itself, as the
+    // window behind it starts over, if that is ahead.
+    pub(super) fn shown_until(&self, id: u64, now: i64) -> Option<i64> {
+        let five = self
+            .shown_shares(id, now)
+            .filter(|s| s.five.is_some())
+            .and_then(|s| s.five_until);
+        let trip = self
+            .shown_trip(id, now)
+            .filter(|t| !t.let_go)
+            .map(|t| t.resets_at);
+        five.into_iter().chain(trip).filter(|&at| at > now).min()
+    }
+
     fn shown_trip(&self, id: u64, now: i64) -> Option<&Trip> {
         self.watch.brakes.get(id).filter(|t| t.resets_at > now)
     }

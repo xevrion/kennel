@@ -1,4 +1,7 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
 
 use gpui_kit::*;
 use kennel::term::Activity;
@@ -13,19 +16,64 @@ use crate::usage;
 // each time the workspace changes, and published only when they differ, so
 // nothing runs while the tabs stay as they are.
 pub fn start(workspace: &Entity<Workspace>, board: Board, cx: &mut App) {
-    let mut seen = Seen::default();
-    let now = usage::now();
-    let mut shown = look(&mut seen, workspace.read(cx), now);
-    board.publish(shown.clone(), now);
+    let shown = Rc::new(RefCell::new(Shown {
+        seen: Seen::default(),
+        tabs: None,
+        board,
+        _wake: None,
+    }));
+    refresh(&shown, workspace, cx);
     cx.observe(workspace, move |workspace, cx| {
-        let now = usage::now();
-        let model = look(&mut seen, workspace.read(cx), now);
-        if model != shown {
-            shown = model.clone();
-            board.publish(model, now);
-        }
+        refresh(&shown, &workspace, cx)
     })
     .detach();
+}
+
+// What the Board was last given, and the timer for the next look.
+struct Shown {
+    seen: Seen,
+    tabs: Option<Vec<api::Tab>>,
+    board: Board,
+    _wake: Option<Task<()>>,
+}
+
+// Looks at the tabs and publishes them when they differ. A share or a
+// "Braked" goes when its window starts over, which changes nothing in the
+// workspace, so one timer looks again then (next_look). It only runs while
+// one is shown.
+fn refresh(shown: &Rc<RefCell<Shown>>, workspace: &Entity<Workspace>, cx: &mut App) {
+    let now = usage::now();
+    let ws = workspace.read(cx);
+    let mut this = shown.borrow_mut();
+    let model = look(&mut this.seen, ws, now);
+    let wake = next_look(&ws.kennel, |id| ws.shown_until(id, now), now);
+    if this.tabs.as_ref() != Some(&model) {
+        this.tabs = Some(model.clone());
+        this.board.publish(model, now);
+    }
+    let (shown, workspace) = (Rc::downgrade(shown), workspace.downgrade());
+    this._wake = wake.map(|at| {
+        cx.spawn(async move |cx| {
+            let wait = Duration::from_secs((at - now).max(0) as u64);
+            cx.background_executor().timer(wait).await;
+            cx.update(|cx| {
+                if let (Some(shown), Some(workspace)) = (shown.upgrade(), workspace.upgrade()) {
+                    refresh(&shown, &workspace, cx);
+                }
+            });
+        })
+    });
+}
+
+// The soonest of the times ahead, by tab, when a share or a "Braked" goes
+// (Workspace::shown_until).
+fn next_look(kennel: &Kennel, until: impl Fn(u64) -> Option<i64>, now: i64) -> Option<i64> {
+    kennel
+        .tabs
+        .iter()
+        .filter_map(|tab| until(tab.id))
+        .filter(|&at| at > now)
+        .min()
 }
 
 fn look(seen: &mut Seen, workspace: &Workspace, now: i64) -> Vec<api::Tab> {
@@ -121,8 +169,24 @@ mod tests {
     use kennel::state::TabSpec;
 
     // Not super::*: that brings in GPUI's own test attribute.
-    use super::{Activity, Kennel, Seen, State, Status};
+    use super::{Activity, Kennel, Seen, State, Status, next_look};
     use crate::turns::Asked;
+
+    #[test]
+    fn the_tabs_are_looked_at_again_when_a_share_or_a_brake_runs_out() {
+        let k = kennel(&["api", "docs"]);
+        let (api, docs) = (k.tabs[0].id, k.tabs[1].id);
+        let until = |id| match id {
+            id if id == api => Some(900),
+            id if id == docs => Some(400),
+            _ => None,
+        };
+        assert_eq!(next_look(&k, until, 100), Some(400));
+        assert_eq!(next_look(&k, until, 400), Some(900));
+        // Nothing ahead: no timer, as at rest.
+        assert_eq!(next_look(&k, until, 900), None);
+        assert_eq!(next_look(&k, |_| None, 100), None);
+    }
 
     fn kennel(names: &[&str]) -> Kennel {
         let missing = PathBuf::from("/nonexistent/kennel-state");
