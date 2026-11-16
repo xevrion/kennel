@@ -209,9 +209,12 @@ The first release. Everything below is new.
   and never writing your files. Lines two authors added side by side are split between them;
   when one change also takes lines out among them, or puts a session's lines in where lines it
   didn't take out went (other than beside the ones it replaced), it commits nothing and says
-  where. A line taken out goes to a session only when it took that line out after the file's
-  last commit, no edit put it back since, and the line is in the committed file once or the
-  same edit put the session's lines in its place. Commits are signed when `commit.gpgsign` is
+  where, naming the session that took them out if one did. A session's lines go in its commit
+  with the lines they replaced when one edit put them in their place, or when its edits, one
+  or several, took out each of those lines after the file's last commit, as many times as the
+  change takes it out, and no edit put it back since. A line taken out on its own goes to a
+  session only when it took that line out after the file's last commit, no edit put it back
+  since, and the line is in the committed file once. Commits are signed when `commit.gpgsign` is
   set, and while another Git command holds the index nothing is committed. `--dry-run` only
   shows the plan. Tried only on a Mac, in throwaway repositories, so far.
 - `kennel-desktop lsp` is a language server: hover a line to see which session wrote it and

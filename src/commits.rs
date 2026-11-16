@@ -313,11 +313,17 @@ fn plan_with(
         let mut pieces = Vec::new();
         // Asked of git only for a file with lines taken out.
         let mut from: Option<i64> = None;
-        for (range, at) in hunks(&old, &now) {
+        let changes = hunks(&old, &now);
+        let gone: Vec<String> = changes
+            .iter()
+            .flat_map(|(range, _)| old[range.clone()].iter().cloned())
+            .collect();
+        for (range, at) in changes {
             let taken = Taken {
                 lines: &old[range.clone()],
                 put: &now[at.clone()],
                 within: &old,
+                gone: &gone,
                 since: if range.is_empty() {
                     i64::MAX
                 } else {
@@ -702,6 +708,8 @@ struct Taken<'a> {
     put: &'a [String],
     // All of the file in HEAD.
     within: &'a [String],
+    // Every line the file's change takes out, in all its hunks.
+    gone: &'a [String],
     // Edits from before this, in unix milliseconds, may be in HEAD already.
     since: i64,
 }
@@ -767,7 +775,10 @@ fn split(
                 old,
                 new: all.clone(),
             };
-            if removed.is_empty() || taker(index, file, taken, false) == Some(s) {
+            if removed.is_empty()
+                || taker(index, file, taken, false) == Some(s)
+                || took_all(index, file, taken, s)
+            {
                 return Ok(vec![whole(0..removed.len())]);
             }
             // The session replaced only some of the lines, the first ones
@@ -793,7 +804,9 @@ fn split(
             }
             // Where its lines went among the ones taken out can't be
             // told, so neither part can be committed without the other.
-            return Err(vec![Some(s), None]);
+            // The other author is the session that took them out, if one
+            // did, and otherwise no session.
+            return Err(vec![Some(s), taker(index, file, taken, false)]);
         }
         _ => {}
     }
@@ -920,6 +933,39 @@ fn taker(index: &Index, file: &Path, taken: Taken, beside: bool) -> Option<usize
         }
     }
     (who.len() == 1).then(|| who.into_iter().next()).flatten()
+}
+
+// Whether session `s`'s edits, taken together, took out every one of the
+// lines: each of them at least as many times as the file's whole change
+// takes it out, so no copy of it can be yours or another session's. Two
+// edits of neighbouring lines, or a line it changed and then changed
+// again, show up in Git as one change that no single edit made. Only
+// edits of this checkout after the file's last commit count, and an edit
+// that put the line back, by any session, takes one off.
+fn took_all(index: &Index, file: &Path, taken: Taken, s: usize) -> bool {
+    let Some((top, rel)) = index.place(file) else {
+        return false;
+    };
+    let count = |lines: &[String], want: &str| lines.iter().filter(|l| l.trim() == want).count();
+    taken.lines.iter().map(|l| l.trim()).all(|want| {
+        let need = count(taken.gone, want);
+        let mut had = 0;
+        for e in index
+            .edits()
+            .iter()
+            .filter(|e| e.rel == rel && e.top == top && !e.carried() && e.at >= taken.since)
+        {
+            for h in &e.hunks {
+                let (out, back) = (count(&h.removed, want), count(&h.inserted, want));
+                if out > back && e.session == s {
+                    had += out - back;
+                } else if back > out {
+                    had = usize::saturating_sub(had, back - out);
+                }
+            }
+        }
+        had >= need
+    })
 }
 
 fn holds(lines: &[&str], run: &[&str]) -> bool {
