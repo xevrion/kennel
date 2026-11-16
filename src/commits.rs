@@ -311,26 +311,32 @@ fn plan_with(
         let old: Vec<String> = old.split_inclusive('\n').map(String::from).collect();
         let now: Vec<String> = new.split_inclusive('\n').map(String::from).collect();
         let mut pieces = Vec::new();
-        // Asked of git only for a file with lines taken out and none put in.
+        // Asked of git only for a file with lines taken out.
         let mut from: Option<i64> = None;
         for (range, at) in hunks(&old, &now) {
             let taken = Taken {
                 lines: &old[range.clone()],
+                put: &now[at.clone()],
                 within: &old,
-                since: if at.is_empty() && !range.is_empty() {
-                    *from.get_or_insert_with(|| since(&top, &path))
-                } else {
+                since: if range.is_empty() {
                     i64::MAX
+                } else {
+                    *from.get_or_insert_with(|| since(&top, &path))
                 },
             };
             match split(index, &abs, taken, &lines[at.clone()]) {
                 Ok(parts) => {
-                    for (who, edit, part) in parts {
+                    for Part {
+                        who,
+                        edit,
+                        old,
+                        new,
+                    } in parts
+                    {
                         note(who, edit);
-                        // Several parts only come from a hunk that takes
-                        // nothing out, so each starts at the same place.
-                        let part = part.start + at.start..part.end + at.start;
-                        pieces.push((range.clone(), now[part].to_vec(), who));
+                        let old = old.start + range.start..old.end + range.start;
+                        let new = new.start + at.start..new.end + at.start;
+                        pieces.push((old, now[new].to_vec(), who));
                     }
                 }
                 Err(who) => tangles.push(Tangle {
@@ -692,28 +698,39 @@ fn hunks(old: &[String], new: &[String]) -> Vec<(Range<usize>, Range<usize>)> {
 #[derive(Clone, Copy)]
 struct Taken<'a> {
     lines: &'a [String],
+    // The lines the hunk puts in their place.
+    put: &'a [String],
     // All of the file in HEAD.
     within: &'a [String],
     // Edits from before this, in unix milliseconds, may be in HEAD already.
     since: i64,
 }
 
-// Splits one hunk by author: its new lines in runs, each with its author
-// and newest edit. One author takes the whole hunk; several only when it
-// takes nothing out, since then each run is an insertion of its own.
+// One author's share of a hunk: the lines it takes out and the lines it
+// puts in, both counted from the hunk's start, and the author's newest
+// edit.
+struct Part {
+    who: Author,
+    edit: Option<usize>,
+    old: Range<usize>,
+    new: Range<usize>,
+}
+
+// Splits one hunk by author, in the order its parts go in the file. One
+// author takes the whole hunk when the lines it takes out are that
+// author's too; several only when it takes nothing out, since then each run
+// is an insertion of its own, or when a session replaced the first or the
+// last of the lines taken out and the rest are a deletion of their own.
 // Otherwise the authors, for saying why it can't be split.
-#[allow(clippy::type_complexity)]
 fn split(
     index: &Index,
     file: &Path,
     taken: Taken,
     lines: &[Line],
-) -> Result<Vec<(Author, Option<usize>, Range<usize>)>, Vec<Author>> {
+) -> Result<Vec<Part>, Vec<Author>> {
     let removed = taken.lines;
     if lines.is_empty() {
-        let who = taker(index, file, taken);
-        let edit = who.and_then(|s| last_edit(index, s, file));
-        return Ok(vec![(who, edit, 0..0)]);
+        return Ok(vec![deletion(index, file, taken, 0..removed.len())]);
     }
     let sure: BTreeSet<usize> = lines
         .iter()
@@ -732,11 +749,51 @@ fn split(
             })
             .max()
     };
+    let all = 0..lines.len();
     match (sure.len(), nobody) {
-        (0, _) => return Ok(vec![(None, None, 0..lines.len())]),
+        (0, _) => {
+            return Ok(vec![Part {
+                who: None,
+                edit: None,
+                old: 0..removed.len(),
+                new: all,
+            }]);
+        }
         (1, false) => {
             let s = *sure.first().unwrap_or(&0);
-            return Ok(vec![(Some(s), newest(s), 0..lines.len())]);
+            let whole = |old: Range<usize>| Part {
+                who: Some(s),
+                edit: newest(s),
+                old,
+                new: all.clone(),
+            };
+            if removed.is_empty() || taker(index, file, taken, false) == Some(s) {
+                return Ok(vec![whole(0..removed.len())]);
+            }
+            // The session replaced only some of the lines, the first ones
+            // or the last, in one edit that put its lines in their place,
+            // and the others were taken out on their own.
+            for k in 1..removed.len() {
+                let first = Taken {
+                    lines: &removed[..k],
+                    ..taken
+                };
+                if taker(index, file, first, true) == Some(s) {
+                    let rest = deletion(index, file, taken, k..removed.len());
+                    return Ok(vec![whole(0..k), rest]);
+                }
+                let last = Taken {
+                    lines: &removed[k..],
+                    ..taken
+                };
+                if taker(index, file, last, true) == Some(s) {
+                    let rest = deletion(index, file, taken, 0..k);
+                    return Ok(vec![rest, whole(k..removed.len())]);
+                }
+            }
+            // Where its lines went among the ones taken out can't be
+            // told, so neither part can be committed without the other.
+            return Err(vec![Some(s), None]);
         }
         _ => {}
     }
@@ -766,7 +823,7 @@ fn split(
             owners[i] = owners[i + 1];
         }
     }
-    let mut out: Vec<(Author, Option<usize>, Range<usize>)> = Vec::new();
+    let mut out: Vec<Part> = Vec::new();
     for (i, who) in owners.into_iter().enumerate() {
         let who = who.flatten();
         let edit = match lines[i] {
@@ -774,14 +831,36 @@ fn split(
             _ => None,
         };
         match out.last_mut() {
-            Some((w, e, r)) if *w == who => {
-                r.end = i + 1;
-                *e = (*e).max(edit);
+            Some(p) if p.who == who => {
+                p.new.end = i + 1;
+                p.edit = p.edit.max(edit);
             }
-            _ => out.push((who, edit, i..i + 1)),
+            _ => out.push(Part {
+                who,
+                edit,
+                old: 0..0,
+                new: i..i + 1,
+            }),
         }
     }
     Ok(out)
+}
+
+// The lines `old` of a hunk's taken-out lines as a deletion of their own,
+// with the session that took them out, if one did.
+fn deletion(index: &Index, file: &Path, taken: Taken, old: Range<usize>) -> Part {
+    let alone = Taken {
+        lines: &taken.lines[old.clone()],
+        put: &[],
+        ..taken
+    };
+    let who = taker(index, file, alone, false);
+    Part {
+        who,
+        edit: who.and_then(|s| last_edit(index, s, file)),
+        old,
+        new: 0..0,
+    }
 }
 
 // Each line of `text`, the file as it is now, by who wrote it. What git
@@ -799,22 +878,29 @@ fn lines_of(index: &Index, file: &Path, text: &str) -> Vec<Line> {
         .collect()
 }
 
-// The one session whose edits took out the lines, in that order, and
-// didn't put them back in the same edit; None when none did, or several.
-// Only an edit of this checkout made after the file's last commit counts,
-// since an older one may be what HEAD holds already, and only lines that
-// are in HEAD's file once: otherwise the session may have taken out
-// another copy of them (a `}` of its own) and you this one.
-fn taker(index: &Index, file: &Path, taken: Taken) -> Option<usize> {
+// The one session whose edits took out the lines, in that order, without
+// an edit putting them back since; None when none did, or several. Only an
+// edit of this checkout made after the file's last commit counts, since an
+// older one may be what HEAD holds already. Where the edit took them out
+// has to be clear: the lines are in HEAD's file once (otherwise the
+// session may have taken out another copy of them, a `}` of its own, and
+// you this one), or the same edit put the hunk's new lines in their place.
+// `beside` asks for the second only.
+fn taker(index: &Index, file: &Path, taken: Taken, beside: bool) -> Option<usize> {
     let (top, rel) = index.place(file)?;
     let want: Vec<&str> = taken.lines.iter().map(|l| l.trim()).collect();
     if want.iter().all(|l| l.is_empty()) {
         return None;
     }
+    let put: Vec<&str> = taken.put.iter().map(|l| l.trim()).collect();
+    let anchored = !put.iter().all(|l| l.is_empty());
     let within: Vec<&str> = taken.within.iter().map(|l| l.trim()).collect();
-    if within.windows(want.len()).filter(|w| *w == want).count() != 1 {
+    let once = !beside && within.windows(want.len()).filter(|w| *w == want).count() == 1;
+    if !once && !anchored {
         return None;
     }
+    // The edits in the order they were made, so a line taken out and put
+    // back later, by the same session or another, is no one's to take out.
     let mut who = BTreeSet::new();
     for e in index
         .edits()
@@ -824,8 +910,12 @@ fn taker(index: &Index, file: &Path, taken: Taken) -> Option<usize> {
         for h in &e.hunks {
             let out: Vec<&str> = h.removed.iter().map(|l| l.trim()).collect();
             let back: Vec<&str> = h.inserted.iter().map(|l| l.trim()).collect();
-            if holds(&out, &want) && !holds(&back, &want) {
-                who.insert(e.session);
+            match (holds(&out, &want), holds(&back, &want)) {
+                (true, false) if once || holds(&back, &put) => {
+                    who.insert(e.session);
+                }
+                (false, true) => who.clear(),
+                _ => {}
             }
         }
     }

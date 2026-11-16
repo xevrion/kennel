@@ -904,6 +904,118 @@ fn a_deletion_stays_the_sessions_when_only_other_files_were_committed_since() {
     assert_eq!(shape(&plan), [(Some("aaaa-0001"), vec!["a.rs"])]);
 }
 
+#[test]
+fn your_deletion_beside_a_sessions_insertion_commits_nothing_and_says_where() {
+    let mut f = Fixture::new();
+    let base = "one\ntwo\nthree\nfour\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    let v1 = "one\ntwo\nfrom a\nthree\nfour\n";
+    edit(&mut f, &repo, "aaaa-0001", "add a", "a.rs", base, v1);
+    // You took out `three`, which Git shows with its line as one change.
+    write(&repo, "a.rs", "one\ntwo\nfrom a\nfour\n");
+    let err = planned(&f, &repo).unwrap_err();
+    let Problem::Tangled(t) = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!((t[0].path.as_str(), t[0].line), ("a.rs", 3));
+    assert_eq!(t[0].authors, ["claude aaaa-000", "no session"]);
+    assert_eq!(subjects(&repo), ["base"]);
+}
+
+#[test]
+fn your_deletion_beside_a_line_a_session_replaced_goes_in_the_last_commit() {
+    let mut f = Fixture::new();
+    let base = "x\ny\nz\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    edit(
+        &mut f,
+        &repo,
+        "aaaa-0001",
+        "change y",
+        "a.rs",
+        base,
+        "x\ny2\nz\n",
+    );
+    // You took out `x`, next to the session's line.
+    write(&repo, "a.rs", "y2\nz\n");
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(
+        shape(&plan),
+        [(Some("aaaa-0001"), vec!["a.rs"]), (None, vec!["a.rs"])]
+    );
+    assert_eq!(
+        (
+            plan.commits[0].files[0].added,
+            plan.commits[0].files[0].removed
+        ),
+        (1, 1)
+    );
+    assert_eq!(
+        (
+            plan.commits[1].files[0].added,
+            plan.commits[1].files[0].removed
+        ),
+        (0, 1)
+    );
+    commit(&plan, None).unwrap();
+    assert_eq!(out(&repo, &["show", "HEAD~1:a.rs"]), "x\ny2\nz\n");
+    assert_eq!(out(&repo, &["show", "HEAD:a.rs"]), "y2\nz\n");
+    assert_eq!(subjects(&repo), [NOBODY, "Change y", "base"]);
+
+    // The same with the line you took out after the session's.
+    let mut f = Fixture::new();
+    let Some(repo) = self::repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    edit(
+        &mut f,
+        &repo,
+        "aaaa-0001",
+        "change y",
+        "a.rs",
+        base,
+        "x\ny2\nz\n",
+    );
+    write(&repo, "a.rs", "x\ny2\n");
+    let plan = planned(&f, &repo).unwrap();
+    commit(&plan, None).unwrap();
+    assert_eq!(out(&repo, &["show", "HEAD~1:a.rs"]), "x\ny2\nz\n");
+    assert_eq!(out(&repo, &["show", "HEAD:a.rs"]), "x\ny2\n");
+}
+
+#[test]
+fn a_line_a_session_took_out_and_put_back_is_yours_to_take_out() {
+    let mut f = Fixture::new();
+    let base = "alpha\nlonely line\nomega\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    let file = repo.join("a.rs");
+    let gone = "alpha\nomega\n";
+    let s = f.claude(&repo, "aaaa-0001");
+    let mut lines = vec![prompt(&mut f, &repo, "tidy")];
+    for (n, (old, new)) in [(base, gone), (gone, base)].into_iter().enumerate() {
+        let id = format!("aaaa-0001-t{n}");
+        lines.push(call(
+            &mut f,
+            &repo,
+            &id,
+            "Edit",
+            json!({"file_path": file, "old_string": old, "new_string": new}),
+        ));
+        lines.push(result(&mut f, &id, outcome(&file, old, new), false));
+    }
+    append(&s, &lines);
+    // The session left it as it was; you took it out.
+    write(&repo, "a.rs", gone);
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(shape(&plan), [(None, vec!["a.rs"])]);
+}
+
 // A Codex session whose patch deleted `name`, and the file gone.
 fn codex_delete(f: &mut Fixture, repo: &Path, id: &str, asked: &str, name: &str) {
     let file = repo.join(name);
