@@ -1351,14 +1351,14 @@ fn draw_line(
                 .child(line.label.clone()),
         )
         .when(!keys.is_empty(), |el| {
-            el.child(key_text(
-                keys,
-                if line.enabled {
-                    t.text_muted
-                } else {
-                    t.text_disabled
-                },
-            ))
+            // On the lit line they take its own color, as the icon does:
+            // muted text loses too much on the highlight.
+            let color = match (line.enabled, lit) {
+                (false, _) => t.text_disabled,
+                (true, true) => text,
+                (true, false) => t.text_muted,
+            };
+            el.child(key_text(keys, color))
         })
         .when(item.opens_sub(), |el| {
             el.child(icon("icons/chevron-right.svg", ICON_SM, t.text_muted))

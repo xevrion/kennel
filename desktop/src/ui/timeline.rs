@@ -1107,12 +1107,10 @@ fn rail_mark(restore_point: bool, selected: bool, t: &Tokens) -> Stateful<Div> {
     // The ring is filled with the row's own color, hover and press too, made
     // opaque over the sheet's surface so the rail doesn't show through it.
     let over = |fill: Hsla| t.bg_elevated.blend(fill);
+    // The picked row doesn't answer the pointer (moment_row).
     let (fill, hover, pressed) = if selected {
-        (
-            over(t.selected),
-            over(t.selected_hover),
-            over(t.selected_pressed),
-        )
+        let fill = over(t.selected);
+        (fill, fill, fill)
     } else {
         (t.bg_elevated, over(t.hover), over(t.pressed))
     };
@@ -1137,22 +1135,35 @@ fn moment_row(
     let age = ago(now.duration_since(at).unwrap_or_default());
     let restore_point = snapshot.label.why.restores();
     let parts = counts(moment);
+    let last_part = parts.len() - 1;
+    // Mono is wide: counts too long for the row cut off at its end, with
+    // the last part ending in an ellipsis, never running past it.
     let mut tally = div()
         .flex()
+        .min_w_0()
+        .overflow_hidden()
         .items_baseline()
         .gap(px(S6))
         .typ(Type::Mono)
         .text_color(t.text_muted);
-    for (text, count) in parts {
+    for (i, (text, count)) in parts.into_iter().enumerate() {
         let color = match count {
             Count::New => t.ok_text,
             Count::Deleted => t.danger_text,
             Count::Changed | Count::Same => t.text_muted,
         };
-        tally = tally.child(div().text_color(color).child(text));
+        let part = div().text_color(color).child(text);
+        let part = if i == last_part {
+            part.min_w_0().truncate()
+        } else {
+            part.flex_none().whitespace_nowrap()
+        };
+        tally = tally.child(part);
     }
+    // Clicking the picked copy does nothing, so it doesn't answer the
+    // pointer; its counts then always sit on the fill theme.rs checks.
     let (hover, pressed) = if selected {
-        (t.selected_hover, t.selected_pressed)
+        (t.selected, t.selected)
     } else {
         (t.hover, t.pressed)
     };

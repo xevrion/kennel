@@ -719,6 +719,26 @@ mod tests {
                 let ratio = contrast(t.text_muted, under);
                 assert!(ratio >= 3., "{id}: background bar on {what} {ratio:.2}");
             }
+            // Undo's timeline draws its counts straight on a copy's fill on
+            // the raised sheet: picked (which doesn't deepen, since clicking
+            // it does nothing), under the pointer and pressed. Lit fills
+            // take every text color down a step, the primary one too, so
+            // the counts are held to 3:1, the bar for secondary text here.
+            for (fill, f) in [
+                ("selected", t.selected),
+                ("hover", t.hover),
+                ("pressed", t.pressed),
+            ] {
+                let under = over(f, t.bg_elevated);
+                for (what, c) in [
+                    ("text_muted", t.text_muted),
+                    ("ok_text", t.ok_text),
+                    ("danger_text", t.danger_text),
+                ] {
+                    let ratio = contrast(c, under);
+                    assert!(ratio >= 3., "{id}: {what} on a {fill} copy {ratio:.2}");
+                }
+            }
             // The waiting timer's pill reads on every row it can sit on:
             // a waiting row's warm wash, hovered, the open row (hovered,
             // its strongest fill) and a picked one.
