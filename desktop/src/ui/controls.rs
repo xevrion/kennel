@@ -524,7 +524,26 @@ pub fn sheet_header(
     title: impl Into<SharedString>,
     t: &Tokens,
 ) -> Div {
-    let title: SharedString = title.into();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S10))
+        .h(px(H_SEARCH))
+        .pl(px(S16))
+        .child(icon(path, ICON_LG, t.text_muted))
+        .child(sheet_title(title, t))
+}
+
+// A sheet_header with a short note after the title, on the title's
+// baseline, that takes the room left and is cut off where there is none.
+pub fn sheet_header_noted(
+    path: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    note: impl Into<SharedString>,
+    t: &Tokens,
+) -> Div {
+    let note: SharedString = note.into();
     div()
         .flex()
         .flex_none()
@@ -535,12 +554,31 @@ pub fn sheet_header(
         .child(icon(path, ICON_LG, t.text_muted))
         .child(
             div()
-                .flex_none()
-                .whitespace_nowrap()
-                .typ(Type::Title)
-                .text_color(t.text_primary)
-                .child(title),
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_baseline()
+                .gap(px(S8))
+                .child(sheet_title(title, t))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child(note),
+                ),
         )
+}
+
+fn sheet_title(title: impl Into<SharedString>, t: &Tokens) -> Div {
+    let title: SharedString = title.into();
+    div()
+        .flex_none()
+        .whitespace_nowrap()
+        .typ(Type::Title)
+        .text_color(t.text_primary)
+        .child(title)
 }
 
 // "You are here", shared by every list: a 3 x 16 bar, centered on the row.

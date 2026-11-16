@@ -7,7 +7,7 @@ use kennel::paths::tilde;
 
 use super::controls::{
     accent_bar, bare_input, chord, empty_state, hint, icon, input_frame, keycap, section_label,
-    sheet_header,
+    sheet_header, sheet_header_noted,
 };
 use super::style::px;
 use super::style::{H_MENU_ITEM, ICON, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
@@ -472,32 +472,27 @@ impl Workspace {
         let esc = if query.is_empty() { "Close" } else { "Clear" };
         // The sheet's own padding is S12; the header reaches past it to the
         // sheet's edges so it starts where every other sheet's does.
-        let title = sheet_header(ICON_KEYS, "Keys", &t)
-            .mx(px(-S12))
-            .pr(px(S16))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    // Beside the filter in a narrow window it would only
-                    // show cut off; the title says enough there.
-                    .when(wide, |el| {
-                        el.truncate()
-                            .typ(Type::Small)
-                            .text_color(t.text_muted)
-                            .child("Everything kennel does from the keyboard")
-                    }),
+        // Beside the filter in a narrow window the note would only show cut
+        // off; the title says enough there.
+        let header = if wide {
+            sheet_header_noted(
+                ICON_KEYS,
+                "Keys",
+                "Everything kennel does from the keyboard",
+                &t,
             )
-            .child(field)
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(S16))
-                    .child(hint("enter", "Run", &t).when(selected.is_none(), |el| el.opacity(0.)))
-                    .child(hint("esc", esc, &t)),
-            );
+        } else {
+            sheet_header(ICON_KEYS, "Keys", &t).child(div().flex_1())
+        };
+        let title = header.mx(px(-S12)).pr(px(S16)).child(field).child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S16))
+                .child(hint("enter", "Run", &t).when(selected.is_none(), |el| el.opacity(0.)))
+                .child(hint("esc", esc, &t)),
+        );
         let groups: Vec<Option<Div>> = GROUPS
             .iter()
             .enumerate()
