@@ -510,7 +510,13 @@ checked 2026-10-20)
       one moved on its own, from its menu and to a new workspace
       (cancelling must leave no new workspace). The slide clipped to the
       sidebar and the pane area both ways, docked and floating, and a drop
-      made mid-slide landing where the preview showed. A double-click on a
+      made mid-slide landing where the preview showed, which assumes the
+      pane's slide offset is in the bounds measured just before painting
+      (`unshifted` in `panes.rs`). A tab dropped on the strip's name of the
+      workspace it is already in, which must ask nothing and say nothing.
+      Focus rings on the sidebar's header, strip and footer field where
+      they meet the panel's edge, which now clips what is drawn past it,
+      and the same at the pane area's edge. A double-click on a
       name you aren't on, which switches and then opens the rename.
       `ctrl+shift+home` on Windows inside PowerShell and console programs,
       which may read it as selecting to the start. The window title naming the workspace in the taskbar,

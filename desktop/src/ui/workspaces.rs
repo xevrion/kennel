@@ -132,6 +132,14 @@ fn to_name<'a>(kennel: &'a Kennel, to: &'a SpaceTo) -> &'a str {
     }
 }
 
+// The variables a question names, and the verb that follows them.
+fn vars_words(vars: &[&str]) -> (String, &'static str) {
+    match vars {
+        [] | [_] => (vars.join(""), "says"),
+        [first @ .., last] => (format!("{} and {last}", first.join(", ")), "say"),
+    }
+}
+
 // The question before moving whole folders instead of what was asked,
 // which would leave its account: its title, body and yes button.
 pub(super) fn instead_words(
@@ -140,7 +148,7 @@ pub(super) fn instead_words(
     instead: &Instead,
     to: &SpaceTo,
 ) -> (String, String, &'static str) {
-    let var = instead.var;
+    let (var, says) = vars_words(&instead.vars);
     let to = fit(to_name(kennel, to), 24);
     let folder_name = |id: &str| {
         kennel
@@ -162,7 +170,7 @@ pub(super) fn instead_words(
         MoveAsked::Folder(id) => (
             format!("Move “{}” with the folder it is in?", folder_name(id)),
             format!(
-                "A folder above it sets {var}, which says which account its tabs' \
+                "A folder above it sets {var}, which {says} which account its tabs' \
                  sessions are in. Moved on its own, they would look for their sessions \
                  under another account and not find them. Move {first}, the folder it is \
                  in, to {to} whole instead. No tab closes."
@@ -171,7 +179,7 @@ pub(super) fn instead_words(
         MoveAsked::Tabs(tabs) if many => (
             format!("Move these {} tabs with their folders?", tabs.len()),
             format!(
-                "Their folders set {var}, which says which account each tab's session \
+                "Their folders set {var}, which {says} which account each tab's session \
                  is in. Moved out of them, the tabs would look for their sessions under \
                  another account and not find them. Move the {} folders to {to} whole, \
                  with all their tabs, instead.{rest} No tab closes.",
@@ -193,7 +201,7 @@ pub(super) fn instead_words(
             (
                 title,
                 format!(
-                    "The folder {first} sets {var}, which says which account a tab's \
+                    "The folder {first} sets {var}, which {says} which account a tab's \
                      session is in. Moved out of it, {who} would look for {what} under \
                      another account and not find {it}. Move the whole folder to {to}, \
                      with all its tabs, instead.{rest} No tab closes."
@@ -289,7 +297,8 @@ impl Workspace {
     }
 
     // The keys went from tab `before` to the one shown now, in another
-    // workspace or after one was deleted: the program in the old one hears
+    // workspace, after one was deleted or after the tab on screen moved to
+    // another: the program in the old one hears
     // it lost them, the new one hears it has them and counts as seen.
     fn hand_focus(&mut self, before: Option<u64>, cx: &mut Context<Workspace>) {
         let now = self.kennel.tab().map(|t| t.id);
@@ -564,9 +573,15 @@ impl Workspace {
         let Some(to) = self.kennel.spaces.get(space).map(|s| s.id.clone()) else {
             return;
         };
-        if let Some(instead) = self.kennel.tabs_instead(ids) {
+        // Tabs already there stay out of it, both of the question and of
+        // the toast.
+        let ids = self.kennel.leaving(ids, space);
+        if ids.is_empty() {
+            return;
+        }
+        if let Some(instead) = self.kennel.tabs_instead(&ids) {
             let ask = Confirm::MoveFolderInstead {
-                asked: MoveAsked::Tabs(ids.to_vec()),
+                asked: MoveAsked::Tabs(ids),
                 instead,
                 to: SpaceTo::Id(to),
             };
@@ -575,10 +590,8 @@ impl Workspace {
         }
         let before = self.kennel.tab().map(|t| t.id);
         let mut moved = Vec::new();
-        for &id in ids {
-            if self.kennel.space_of_id(id).is_some_and(|s| s != space)
-                && self.kennel.move_to_workspace(id, space).is_some()
-            {
+        for &id in &ids {
+            if self.kennel.move_to_workspace(id, space).is_some() {
                 moved.push(id);
             }
         }
@@ -598,6 +611,7 @@ impl Workspace {
         };
         self.done(format!("Moved {} to {name}", fit(&what, 24)), cx);
         if self.kennel.tab().map(|t| t.id) != before {
+            self.hand_focus(before, cx);
             self.focus_active(window, cx);
         }
         cx.notify();
@@ -620,6 +634,13 @@ impl Workspace {
         let Some(name) = self.kennel.folder(folder).map(|f| f.name.clone()) else {
             return;
         };
+        // A folder already there moves nothing, so asks nothing.
+        let k = &self.kennel;
+        let here = (k.folder_index(folder))
+            .map(|f| kennel::spaces::folder_space(&k.spaces, &k.folders, f));
+        if here == Some(space) {
+            return;
+        }
         if let Some(instead) = self.kennel.folder_instead(folder) {
             let ask = Confirm::MoveFolderInstead {
                 asked: MoveAsked::Folder(folder.to_string()),
@@ -635,6 +656,7 @@ impl Workspace {
         let to = fit(&self.kennel.spaces[space].name, 24);
         self.done(format!("Moved {} to {to}", fit(&name, 24)), cx);
         if self.kennel.tab().map(|t| t.id) != before {
+            self.hand_focus(before, cx);
             self.focus_active(window, cx);
         }
         cx.notify();
@@ -682,6 +704,7 @@ impl Workspace {
         if made {
             self.go_to_space(space, window, cx);
         } else if self.kennel.tab().map(|t| t.id) != before {
+            self.hand_focus(before, cx);
             self.focus_active(window, cx);
         }
         cx.notify();
@@ -1070,7 +1093,46 @@ fn space_dot(count: SpaceCount, t: &Tokens) -> Option<AnyElement> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SpaceCount, count_words, strip_fits};
+    use super::{SpaceCount, count_words, instead_words, strip_fits};
+    use crate::app::{Instead, Kennel, MoveAsked, SpaceTo};
+
+    #[test]
+    fn the_question_names_every_variable_and_folder_it_is_about() {
+        let missing = std::path::PathBuf::from("/nonexistent/kennel-state");
+        let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let work = k.new_folder("work");
+        let play = k.new_folder("play");
+        let to = SpaceTo::New("Side".into());
+        let one = Instead {
+            folders: vec![work.clone()],
+            rest: vec![9],
+            vars: vec!["CLAUDE_CONFIG_DIR"],
+        };
+        let (title, body, yes) = instead_words(&k, &MoveAsked::Tabs(vec![1, 9]), &one, &to);
+        assert_eq!(title, "Move these 2 tabs with their folder?");
+        assert!(body.starts_with("The folder work sets CLAUDE_CONFIG_DIR, which says"));
+        assert!(body.contains("to Side"), "{body}");
+        assert!(
+            body.contains("The other tab you picked moves too."),
+            "{body}"
+        );
+        assert_eq!(yes, "Move folder");
+        let both = Instead {
+            folders: vec![work, play.clone()],
+            rest: Vec::new(),
+            vars: vec!["CLAUDE_CONFIG_DIR", "CODEX_HOME"],
+        };
+        let (title, body, yes) = instead_words(&k, &MoveAsked::Tabs(vec![1, 2]), &both, &to);
+        assert_eq!(title, "Move these 2 tabs with their folders?");
+        assert!(
+            body.starts_with("Their folders set CLAUDE_CONFIG_DIR and CODEX_HOME, which say"),
+            "{body}"
+        );
+        assert!(body.contains("Move the 2 folders to Side"), "{body}");
+        assert_eq!(yes, "Move folders");
+        let (title, _, _) = instead_words(&k, &MoveAsked::Folder(play), &one, &to);
+        assert_eq!(title, "Move “play” with the folder it is in?");
+    }
 
     #[test]
     fn a_workspace_says_what_it_holds() {
