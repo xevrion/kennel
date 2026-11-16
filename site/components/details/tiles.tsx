@@ -42,7 +42,7 @@ const ITEMS: Item[] = [
   },
   {
     title: "Hand it to the other agent",
-    text: "Continue a session in the other agent or another account, its task written for you to edit first. Keys are masked in that text, not in the transcript the new agent can read. A real codex reading a claude transcript is not yet tried.",
+    text: "Continue a session in the other agent or another account, its task written for you to edit first. Keys are masked in that text, not in the transcript the new agent can read. Tested without a screen; a real codex reading a claude transcript is not yet tried.",
     keys: "alt+shift+n",
     Art: ContinueArt,
   },
