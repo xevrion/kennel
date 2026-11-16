@@ -18,7 +18,7 @@ use super::style::{
     H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, ICON, ICON_SM, R_SM, S2, S4, S6, S8, S12, Type,
     TypeExt, design, hairline,
 };
-use super::theme::{self, Elevation, Tokens};
+use super::theme::{self, Elevation, MONO_12, Tokens, UI_12};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{LIST, Quit};
 use crate::assets;
@@ -64,19 +64,18 @@ const JUMP_WORDS_FROM: f32 = 310.;
 const JUMP_KEYS_FROM: f32 = DEFAULT_WIDTH;
 // The quit button's hit area, which the footer adds without a tray.
 const QUIT_ROOM: f32 = 28.;
-// Below this the header has room for the awake count's number only. The
-// inbox button took 28 px of what was 232 px.
-const AWAKE_WORD_FROM: f32 = 244.;
 // About how wide "kennel" is in the header's type. Window buttons kennel
-// draws at the header's start take its place, and the header's budget
-// counts what they take beyond it (start_extra).
+// draws at the header's start, or the Mac's traffic lights, take its place.
 const WORDMARK: f32 = 42.;
-// An icon button's hit area, what the header gives up first when window
-// buttons at its start leave it no room.
+// An icon button's hit area, what the header gives up first when what sits
+// at its start leaves it no room.
 const HEADER_BUTTON: f32 = 28.;
+// How far the room for the Mac's lights shrinks when the header runs out of
+// room: to the end of the third light and a little clear space after it.
+const LIGHTS_SHRINK: f32 = 0.85;
 
-// What the sidebar's header has room for beside its window buttons and its
-// inbox, new tab and hide buttons, which always show.
+// What the sidebar's header has room for beside what sits at its start and
+// its inbox, new tab and hide buttons, which always show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct HeaderFit {
     word: bool,
@@ -84,28 +83,62 @@ struct HeaderFit {
     new_folder: bool,
 }
 
-// How much wider the window buttons at the header's start, with their
-// padding and the gap after them, are than the wordmark they replace: none
-// for one, about 10 px for two and 40 for three.
-fn start_extra(buttons: usize) -> f32 {
-    if buttons == 0 {
-        return 0.;
-    }
-    (S6 + window_buttons_width(buttons) + S8 - (EDGE_X + WORDMARK)).max(0.)
+// What the header holds, in design pixels, worked out before layout from
+// average advances.
+#[derive(Debug, Clone, Copy)]
+struct HeaderRoom {
+    // From the header's left edge to the count: the wordmark with the space
+    // before it, the Mac's lights at the least their room shrinks to, or the
+    // window buttons kennel draws with their padding and the gap after.
+    start: f32,
+    // The count's pill (none without one), and its word with the gap before it.
+    count: f32,
+    word: f32,
+    // The inbox button, wider while it shows how many are new.
+    inbox: f32,
 }
 
-// The header fits the wordmark, the count and every button from
-// MIN_WIDTH, and the word too from AWAKE_WORD_FROM. Window buttons at its
-// start move both on by start_extra; under that the new folder button
-// goes first (it has a key, and a tab's menu moves tabs into a new one),
-// then the count (the usage key still opens what it does), so nothing slides under the pane.
-fn header_fit(width: f32, start_buttons: usize) -> HeaderFit {
-    let extra = start_extra(start_buttons);
-    let all = MIN_WIDTH + extra;
+// The room at the header's start. `lights` is the Mac's, in design pixels
+// at the interface size, since the lights themselves don't follow it.
+fn start_room(lights: f32, buttons: usize) -> f32 {
+    if lights <= 0. && buttons == 0 {
+        return EDGE_X + WORDMARK;
+    }
+    let buttons = if buttons == 0 {
+        0.
+    } else {
+        S6 + window_buttons_width(buttons) + S8
+    };
+    lights.max(0.) + buttons
+}
+
+// The count's pill with `digits` digits in the mono type, 2 px after what
+// is before it; none when there is no count.
+fn count_room(digits: usize) -> f32 {
+    if digits == 0 {
+        return 0.;
+    }
+    S2 + 2. * S6 + MONO_12 * digits as f32
+}
+
+// "awake" or "selected" after the count's digits.
+fn word_room(word: &str) -> f32 {
+    S4 + UI_12 * word.len() as f32
+}
+
+// When everything doesn't fit, the word goes first, then the new folder
+// button (it has a key, and a tab's menu moves tabs into a new one), then
+// the count (the usage key still opens what it does), so the buttons that
+// always show stay inside the header.
+fn header_fit(width: f32, room: HeaderRoom) -> HeaderFit {
+    // The inbox, the new tab and hide buttons and maybe the new folder one,
+    // then the 6 px before the header's right edge.
+    let end = |buttons: f32| room.inbox + buttons * HEADER_BUTTON + S6;
+    let all = room.start + room.count + end(3.);
     HeaderFit {
-        word: width >= AWAKE_WORD_FROM + extra,
-        count: width >= all - HEADER_BUTTON,
-        new_folder: width >= all,
+        word: all + room.word <= width,
+        new_folder: all <= width,
+        count: room.start + room.count + end(2.) <= width,
     }
 }
 
@@ -795,7 +828,21 @@ impl Workspace {
         let lights = self.title_inset > Pixels::ZERO;
         let start = &self.caption.start;
         let wordmark_shown = !lights && start.is_empty();
-        let fit = header_fit(self.sidebar.width, start.len());
+        // The count the header shows, and its word.
+        let shown = if !self.selection.is_empty() {
+            Some((self.selection.len(), "selected"))
+        } else {
+            (total > 0).then_some((awake, "awake"))
+        };
+        let fit = header_fit(
+            self.sidebar.width,
+            HeaderRoom {
+                start: start_room(design(self.title_inset * LIGHTS_SHRINK), start.len()),
+                count: shown.map_or(0., |(n, _)| count_room(n.to_string().len())),
+                word: shown.map_or(0., |(_, word)| word_room(word)),
+                inbox: self.inbox_button_width(),
+            },
+        );
         div()
             .flex()
             .flex_none()
@@ -809,14 +856,13 @@ impl Workspace {
             .border_b_1()
             .border_color(if scrolled { t.divider } else { t.bg_chrome })
             // The lights end 66 px in; the rest of their 80 is clear space,
-            // which gives way when the sidebar at its narrowest has a
-            // two-digit count, so the buttons stay inside the header.
+            // part of which gives way before the header drops anything.
             .when(lights, |el| {
                 el.child(
                     drag_area("sidebar-lights")
                         .flex_shrink(1.)
                         .w(self.title_inset)
-                        .min_w(self.title_inset * 0.85)
+                        .min_w(self.title_inset * LIGHTS_SHRINK)
                         .h_full(),
                 )
             })
@@ -1375,102 +1421,140 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
-        AWAKE_WORD_FROM, DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, MAX_WIDTH, MIN_WIDTH, header_fit,
-        start_extra,
+        DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, MAX_WIDTH, MIN_WIDTH,
+        S6, count_room, header_fit, start_room, word_room,
     };
+    use crate::prefs::INTERFACE_SIZES;
+    use crate::ui::inbox::inbox_button_width;
 
-    // The awake count's pill with two digits and no word, and its word with
-    // the gap before it, as header_fit's budget has them.
-    const COUNT_ROOM: f32 = 30.;
-    const WORD_ROOM: f32 = AWAKE_WORD_FROM - MIN_WIDTH;
+    // The Mac's lights take 80 window pixels, so more design pixels the
+    // smaller the interface is.
+    fn lights(percent: u32) -> f32 {
+        80. * LIGHTS_SHRINK * 100. / percent as f32
+    }
 
-    fn needs(fit: HeaderFit, start_buttons: usize) -> f32 {
-        let mut needs = MIN_WIDTH + start_extra(start_buttons);
-        if fit.word {
-            needs += WORD_ROOM;
+    fn room(start: f32, count: Option<(usize, &str)>, inbox: f32) -> HeaderRoom {
+        HeaderRoom {
+            start,
+            count: count.map_or(0., |(n, _)| count_room(n.to_string().len())),
+            word: count.map_or(0., |(_, word)| word_room(word)),
+            inbox,
         }
-        if !fit.count {
-            needs -= COUNT_ROOM;
+    }
+
+    // Everything the header shows, element by element, left to right.
+    fn needs(fit: HeaderFit, room: HeaderRoom) -> f32 {
+        let mut needs = room.start;
+        if fit.count {
+            needs += room.count;
+            if fit.word {
+                needs += room.word;
+            }
         }
-        if !fit.new_folder {
-            needs -= HEADER_BUTTON;
+        needs += room.inbox;
+        if fit.new_folder {
+            needs += HEADER_BUTTON;
         }
-        needs
+        needs + 2. * HEADER_BUTTON + S6
     }
 
     #[test]
-    fn window_buttons_at_the_start_cost_what_they_take_beyond_the_wordmark() {
-        assert_eq!(start_extra(0), 0.);
-        assert_eq!(start_extra(1), 0.);
-        assert_eq!(start_extra(2), 10.);
-        assert_eq!(start_extra(3), 40.);
+    fn the_room_at_the_start_is_what_sits_there() {
+        // 20 px in, then "kennel".
+        assert_eq!(start_room(0., 0), 62.);
+        // 6 px in, the buttons 2 px apart, 8 px after them.
+        assert_eq!(start_room(0., 1), 42.);
+        assert_eq!(start_room(0., 2), 72.);
+        assert_eq!(start_room(0., 3), 102.);
+        assert_eq!(lights(100), 68.);
+        assert_eq!(start_room(lights(100), 0), 68.);
+        assert_eq!(count_room(0), 0.);
+        assert!((count_room(2) - 28.4).abs() < 0.01);
     }
 
     #[test]
     fn the_sidebar_header_never_holds_more_than_it_has_room_for() {
-        for buttons in 0..=3 {
-            let mut width = MIN_WIDTH;
-            while width <= MAX_WIDTH {
-                let fit = header_fit(width, buttons);
-                assert!(
-                    needs(fit, buttons) <= width,
-                    "{buttons} buttons at {width} px: {fit:?}"
-                );
-                // The count goes last, after the word and the button.
-                if !fit.count {
-                    assert!(!fit.new_folder && !fit.word);
+        let mut starts = vec![start_room(0., 0)];
+        starts.extend((1..=3).map(|buttons| start_room(0., buttons)));
+        starts.extend(INTERFACE_SIZES.iter().map(|&p| start_room(lights(p), 0)));
+        let counts = [
+            None,
+            Some((3, "awake")),
+            Some((12, "awake")),
+            Some((120, "awake")),
+            Some((4, "selected")),
+            Some((40, "selected")),
+        ];
+        for start in starts {
+            for count in counts {
+                for unread in [0, 5, 140] {
+                    let mut width = MIN_WIDTH;
+                    while width <= MAX_WIDTH {
+                        let room = room(start, count, inbox_button_width(unread, width));
+                        let fit = header_fit(width, room);
+                        assert!(needs(fit, room) <= width, "{room:?} at {width} px: {fit:?}");
+                        // The word goes first, then the button, then the count.
+                        if !fit.new_folder {
+                            assert!(!fit.word);
+                        }
+                        if !fit.count {
+                            assert!(!fit.new_folder);
+                        }
+                        width += 1.;
+                    }
                 }
-                width += 1.;
             }
         }
     }
 
     #[test]
-    fn without_window_buttons_at_the_start_the_header_is_as_it_was() {
-        for buttons in 0..=1 {
-            let narrow = header_fit(MIN_WIDTH, buttons);
-            assert_eq!(
-                narrow,
-                HeaderFit {
-                    word: false,
-                    count: true,
-                    new_folder: true
-                }
-            );
-            assert!(header_fit(AWAKE_WORD_FROM, buttons).word);
-            assert!(!header_fit(AWAKE_WORD_FROM - 1., buttons).word);
-        }
+    fn on_a_mac_the_lights_make_the_new_folder_button_go_first() {
+        let two = room(start_room(lights(100), 0), Some((12, "awake")), 28.);
+        // 68 + 28.4 + four buttons + 6.
+        assert!(!header_fit(214., two).new_folder);
+        assert!(header_fit(215., two).new_folder);
+        assert!(header_fit(MIN_WIDTH, two).count);
+        let one = room(start_room(lights(100), 0), Some((3, "awake")), 28.);
+        assert!(!header_fit(207., one).new_folder);
+        assert!(header_fit(208., one).new_folder);
+        // At 80% the lights take 85 design px, and the count goes too.
+        let small = room(start_room(lights(80), 0), Some((12, "awake")), 28.);
+        assert!(!header_fit(MIN_WIDTH, small).count);
+        assert!(header_fit(DEFAULT_WIDTH, small).new_folder);
     }
 
     #[test]
     fn three_window_buttons_at_the_start_give_up_the_word_then_a_button_then_the_count() {
-        let default = header_fit(DEFAULT_WIDTH, 3);
+        let three = room(start_room(0., 3), Some((12, "awake")), 28.);
+        assert!(header_fit(285., three).word);
+        assert!(!header_fit(284., three).word);
+        assert!(header_fit(249., three).new_folder);
+        assert!(!header_fit(248., three).new_folder);
+        assert!(header_fit(221., three).count);
+        assert!(!header_fit(220., three).count);
+    }
+
+    #[test]
+    fn with_the_wordmark_the_default_width_shows_everything() {
+        let wordmark = room(start_room(0., 0), Some((12, "awake")), 28.);
         assert_eq!(
-            default,
+            header_fit(DEFAULT_WIDTH, wordmark),
             HeaderFit {
-                word: false,
+                word: true,
                 count: true,
                 new_folder: true
             }
         );
-        let narrow = header_fit(220., 3);
+        // 62 + 28.4 + four buttons + 6 is more than the narrowest sidebar.
         assert_eq!(
-            narrow,
+            header_fit(MIN_WIDTH, wordmark),
             HeaderFit {
                 word: false,
                 count: true,
                 new_folder: false
             }
         );
-        let narrowest = header_fit(MIN_WIDTH, 3);
-        assert_eq!(
-            narrowest,
-            HeaderFit {
-                word: false,
-                count: false,
-                new_folder: false
-            }
-        );
-        assert!(header_fit(AWAKE_WORD_FROM + 40., 3).word);
+        let none = room(start_room(0., 0), None, 28.);
+        assert!(header_fit(MIN_WIDTH, none).new_folder);
     }
 }

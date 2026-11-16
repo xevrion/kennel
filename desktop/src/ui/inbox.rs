@@ -14,7 +14,7 @@ use super::sidebar::DEFAULT_WIDTH;
 use super::style::px;
 use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SECTION, INSET_X, R_SM, S2, S4, S8};
 use super::style::{ICON, ICON_SM, S6, S16, Type, TypeExt};
-use super::theme::{self, Tokens};
+use super::theme::{self, MONO_11, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{MarkAllRead, ShowInbox};
 use crate::attention::{Event, What, ago};
@@ -398,6 +398,12 @@ impl Workspace {
     // In the sidebar's header: the inbox, with how many events are new in
     // the accent's text color beside it while there are any. A narrow
     // sidebar has no room for the number, so a dot on the icon says it.
+    // How wide that button is, in design pixels, for the header's budget:
+    // an icon button's 28, or with the number its face, padding and ring.
+    pub(super) fn inbox_button_width(&self) -> f32 {
+        inbox_button_width(self.attention.unread(), self.sidebar.width)
+    }
+
     pub(super) fn render_inbox_button(&self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let unread = self.attention.unread();
         let open = cx.listener(|this, _, window, cx| {
@@ -437,10 +443,7 @@ impl Workspace {
                 .on_click(open)
                 .into_any_element();
         }
-        let count = match unread {
-            100.. => "99+".to_string(),
-            n => n.to_string(),
-        };
+        let count = unread_label(unread);
         let (hover, pressed) = (t.hover, t.pressed);
         ringed(div().id("sidebar-inbox"), Role::Button, what.clone(), t)
             .rounded(px(R_SM + S2))
@@ -470,6 +473,22 @@ impl Workspace {
             )
             .into_any_element()
     }
+}
+
+// How many are new, as the inbox button shows it.
+fn unread_label(unread: usize) -> String {
+    match unread {
+        100.. => "99+".to_string(),
+        n => n.to_string(),
+    }
+}
+
+pub(super) fn inbox_button_width(unread: usize, sidebar_width: f32) -> f32 {
+    if unread == 0 || sidebar_width < COUNT_FROM {
+        return H_ICON_BUTTON + S4;
+    }
+    let digits = unread_label(unread).len() as f32;
+    2. * S2 + 2. * 5. + ICON + S4 + MONO_11 * digits
 }
 
 // The inbox with nothing in it: what will be, and the key that goes to the
@@ -549,9 +568,18 @@ fn glyph(what: What, t: &Tokens) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{Inbox, Line, empty_line, lines};
+    use super::{COUNT_FROM, Inbox, Line, empty_line, inbox_button_width, lines};
     use crate::attention::{Event, What};
     use std::time::{Instant, SystemTime};
+
+    #[test]
+    fn the_inbox_button_is_wider_only_while_it_shows_a_number() {
+        assert_eq!(inbox_button_width(0, COUNT_FROM), 28.);
+        assert_eq!(inbox_button_width(5, COUNT_FROM - 1.), 28.);
+        // 2 + 5 + 14 + 4 + the digits + 5 + 2.
+        assert!((inbox_button_width(5, COUNT_FROM) - 38.6).abs() < 0.01);
+        assert!((inbox_button_width(140, COUNT_FROM) - 51.8).abs() < 0.01);
+    }
 
     fn event(serial: u64) -> Event {
         Event {

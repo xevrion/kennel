@@ -308,10 +308,12 @@ The first release. Everything below is new.
   layout (only close, or on the left, if that is how it is set) and show restore while the
   window is maximized, and a right click on an empty part of the header opens the desktop's
   window menu.
-- With two or three window buttons on the left, the sidebar's header makes room for them by
-  dropping the word "awake", then the new folder button, then the count, so its other buttons
-  never slide under the pane. A press just inside the window at a corner no longer also
-  resizes it.
+- A narrow sidebar's header makes room by dropping the word "awake" or "selected", then the
+  new folder button, then the count, counting what sits at its start (the "kennel" name, two
+  or three window buttons on the left, or a Mac's traffic lights), how many digits the count
+  has and the inbox's number, so its other buttons stay clear of the pane. At the narrowest
+  sidebar the new folder button now goes once a tab is open. A press just inside the window
+  at a corner no longer also resizes it.
 - On a Mac, and wherever kennel draws the title bar, a click on a tab's "Queued" or
   "Continue at" mark in its header no longer starts dragging the window instead.
 - The open tab's name keeps its weight, so it no longer shifts as you move between tabs, and

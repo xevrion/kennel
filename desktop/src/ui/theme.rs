@@ -138,10 +138,11 @@ pub fn mono() -> &'static str {
 }
 
 // Average advances, close enough to size text before layout: JetBrains Mono
-// at 12 and 11 px, and the sans at 13 px.
+// at 12 and 11 px, and the sans at 13 and 12 px.
 pub const MONO_12: f32 = 7.2;
 pub const MONO_11: f32 = 6.6;
 pub const UI_13: f32 = 7.;
+pub const UI_12: f32 = 6.5;
 
 // How far a surface sits above the pane: cards, then menus and popovers, then
 // dialogs and the palettes.

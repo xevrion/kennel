@@ -557,12 +557,16 @@ checked 2026-10-20)
       (`gsettings set org.gnome.desktop.wm.preferences button-layout
       'close:'` puts close at the sidebar header's start, where it takes
       the "kennel" wordmark's place; with `'close,minimize,maximize:'`
-      the three cost about 40 px more than the wordmark, so the header
-      drops "awake" below 284 px, the new folder button below 240 and the
-      count below 212, and with two buttons the same 10 px later: check
-      that "Hide sidebar" and "New tab" never slide under the pane at
-      200 px, 264 px and between, with 10 or more awake, and that the
-      wordmark's 42 px, which the budget assumes, is about right), show
+      the three cost about 40 px more than the wordmark, so with a
+      two-digit count the header drops "awake" below 285 px, the new
+      folder button below 249 and the count below 221, and with two
+      buttons "awake" below 255 and the button below 219, keeping the
+      count: check that "Hide sidebar" and "New tab" never slide under
+      the pane at 200 px, 264 px and between, with 10 or more awake, and
+      that the wordmark's 42 px and the average advances the budget
+      assumes are about right. The budget is worked out, not measured:
+      with the wordmark and any tab open, the new folder button now goes
+      below about 209 px, also on KDE and Windows), show
       restore while maximized, and
       have a hover and a press; tab reaches each window button with its
       round ring whole (2 px between them), and enter or space works it;
@@ -581,9 +585,10 @@ checked 2026-10-20)
       lights sit in the sidebar's header, centered in its 40 px at
       interface size 1.0 (they are placed at 14, 13; try 14 if they sit
       high), with no AppKit strip above it in any theme. At the sidebar's
-      200 px minimum the 80 px they take, the awake count and the four
-      buttons add up to about 210 px with a two-digit count, so the clear
-      space after the third light gives up to 12 px: check that the
+      200 px minimum the lights' room shrinks to 68 px, and with it a
+      two-digit count (about 28 px) and the four buttons (112 px and 6 of
+      padding) add up to about 214 px, 207 with one digit, so the header
+      drops the new folder button below those widths: check that the
       buttons stay inside the header with 10 or more awake (and 10 or more
       selected) and that the count doesn't crowd the lights. With the sidebar hidden (`alt+s`) or
       floating over a narrow window, the pane header's name or "show
@@ -595,14 +600,13 @@ checked 2026-10-20)
       their place at 14, 13 are window pixels and don't follow the
       interface size, while the rest of the header does. At 1.5 the header
       is 60 px and the lights stay where 1.0 puts them: judge whether that
-      is enough or whether they should follow the size. At 80% and 90% it
-      is worse and not handled yet: at the narrowest sidebar (160 or 180
-      window px) the lights' 68 px minimum, the awake count and the four
-      buttons overflow by about 13 to 20 px, pushing "Hide sidebar" under
-      the pane, and at 80% the header is 32 px tall, so lights placed at
-      y 13 sit about 4 px low. The fix is likely a `title_inset` and a
-      light position that follow the size (`window_options` sets them once,
-      so a change of size would have to move them too).
+      is enough or whether they should follow the size. At 80% and 90% the
+      lights' 68 px are 85 and 76 design px, which the header's budget
+      counts, so at the narrowest sidebar it drops the new folder button
+      and at 80% the count too (not seen yet). At 80% the header is 32 px
+      tall, so lights placed at y 13 sit about 4 px low. The fix is
+      likely a light position that follows the size (`window_options`
+      sets it once, so a change of size would have to move them too).
 - [ ] Check the Mac's menu bar on a real Mac (not seen yet): File, Edit,
       View, Window and Help each show the item's key from keys.json (and
       follow a change to it after kennel reads keys.json again), grey out
