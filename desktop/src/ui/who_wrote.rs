@@ -437,22 +437,18 @@ fn pasted(query: &str, root: Option<&Path>, home: &Path) -> Option<(PathBuf, Opt
     if text.is_empty() {
         return None;
     }
-    let found = |text: &str| {
-        let (file, lines) = why::split_lines(text).ok()?;
+    let resolve = |file: &str| {
         let path = expand_home(file, home);
-        let path = if path.is_absolute() {
-            path
+        if path.is_absolute() {
+            Some(path)
         } else {
-            root?.join(path)
-        };
-        path.is_file()
-            .then(|| (platform::canonical(&path), lines.map(|(first, _)| first)))
+            root.map(|root| root.join(path))
+        }
+        .filter(|path| path.is_file())
     };
-    found(text).or_else(|| {
-        let (place, column) = text.rsplit_once(':')?;
-        column.parse::<usize>().ok()?;
-        found(place).filter(|(_, line)| line.is_some())
-    })
+    let (file, lines) = why::split_place(text, |file| resolve(file).is_some()).ok()?;
+    let path = resolve(file)?;
+    Some((platform::canonical(&path), lines.map(|(first, _)| first)))
 }
 
 // Where each line of `file` came from, and the sessions that worked on it,

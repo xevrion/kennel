@@ -61,7 +61,12 @@ session kennel can see explains are a person's, or another tool's.
          that took out the newest of them
 --json   the same as JSON, for editors";
 
-fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> {
+// `exists` says whether a FILE as written names a file, which tells
+// `src/a.rs:12:5` (a column after the line) from a file named `src/a.rs:12`.
+fn parse(
+    args: impl IntoIterator<Item = String>,
+    exists: impl Fn(&str) -> bool,
+) -> Result<Option<Ask>, String> {
     let (mut file, mut open, mut json, mut was) = (None, false, false, false);
     for arg in args {
         match arg.as_str() {
@@ -75,7 +80,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> 
         }
     }
     let file = file.ok_or("name a file: kennel-desktop why src/app.rs:42")?;
-    let (file, lines) = split_lines(&file)?;
+    let (file, lines) = split_place(&file, exists)?;
     Ok(Some(Ask {
         file: PathBuf::from(file),
         lines,
@@ -86,9 +91,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> 
 }
 
 // `src/a.rs:12` or `src/a.rs:12-30`. A colon that is not followed by line
-// numbers is part of the name. "Who wrote this?" reads a pasted path the
-// same way.
-pub(crate) fn split_lines(text: &str) -> Result<(&str, Option<Lines>), String> {
+// numbers is part of the name.
+fn split_lines(text: &str) -> Result<(&str, Option<Lines>), String> {
     let Some((file, range)) = text.rsplit_once(':') else {
         return Ok((text, None));
     };
@@ -107,8 +111,44 @@ pub(crate) fn split_lines(text: &str) -> Result<(&str, Option<Lines>), String> {
     }
 }
 
+// split_lines, but when that doesn't name a file and the text ends in
+// `:LINE:COLUMN`, as compilers print a place, the column is left out.
+// `exists` says whether a file part, as written, names a file. The CLI and
+// "Who wrote this?" both read a place this way.
+pub(crate) fn split_place(
+    text: &str,
+    exists: impl Fn(&str) -> bool,
+) -> Result<(&str, Option<Lines>), String> {
+    let first = split_lines(text);
+    if let Ok((file, _)) = first
+        && exists(file)
+    {
+        return first;
+    }
+    let without_column = text.rsplit_once(':').and_then(|(place, column)| {
+        column.parse::<usize>().ok()?;
+        match split_lines(place) {
+            Ok((file, Some(lines))) if exists(file) => Some((file, Some(lines))),
+            _ => None,
+        }
+    });
+    without_column.map_or(first, Ok)
+}
+
+// A FILE as written on the command line, as a path from `here`.
+fn resolve(file: &str, home: &Path, here: Option<&Path>) -> PathBuf {
+    let file = paths::expand_home(file, home);
+    match here {
+        Some(here) if file.is_relative() => here.join(file),
+        _ => file,
+    }
+}
+
 pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
-    let ask = match parse(args) {
+    let home = launch::home();
+    let here = std::env::current_dir().ok();
+    let exists = |file: &str| resolve(file, &home, here.as_deref()).is_file();
+    let ask = match parse(args, exists) {
         Ok(Some(ask)) => ask,
         Ok(None) => {
             println!("{USAGE}");
@@ -119,12 +159,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
             return Outcome::Done(ExitCode::FAILURE);
         }
     };
-    let home = launch::home();
-    let file = paths::expand_home(&ask.file.to_string_lossy(), &home);
-    let file = match std::env::current_dir() {
-        Ok(here) if file.is_relative() => here.join(file),
-        _ => file,
-    };
+    let file = resolve(&ask.file.to_string_lossy(), &home, here.as_deref());
     if !file.is_file() {
         eprintln!("kennel-desktop why: {} is not a file", file.display());
         return Outcome::Done(ExitCode::FAILURE);
@@ -612,7 +647,9 @@ mod tests {
     }
 
     fn ask(line: &str) -> Result<Option<Ask>, String> {
-        parse(line.split_whitespace().map(String::from))
+        parse(line.split_whitespace().map(String::from), |file| {
+            ["src/app.rs", "notes:draft.md"].contains(&file)
+        })
     }
 
     // OSC 52 writes the clipboard, OSC 0 retitles the window, and \x9b is
@@ -665,6 +702,21 @@ mod tests {
         assert!(ask("--vim a").is_err());
         assert!(ask("").is_err());
         assert!(ask("-h").unwrap().is_none());
+    }
+
+    // As compilers print it, with the column after the line.
+    #[test]
+    fn a_column_after_the_line_is_left_out() {
+        let a = ask("src/app.rs:12:5").unwrap().unwrap();
+        assert_eq!(
+            (a.file, a.lines),
+            (PathBuf::from("src/app.rs"), Some((12, 12)))
+        );
+        let b = ask("src/app.rs:12-30").unwrap().unwrap();
+        assert_eq!(
+            (b.file, b.lines),
+            (PathBuf::from("src/app.rs"), Some((12, 30)))
+        );
     }
 
     #[test]

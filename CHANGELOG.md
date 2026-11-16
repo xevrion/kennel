@@ -362,7 +362,8 @@ The first release. Everything below is new.
   wrote it, and on text several sessions wrote it opens none and lists the sessions that
   edited the file. `--json` is for editors. An escape or other control character in a prompt,
   a session title or a line `--was` lists prints as `^[` and so on, so it can't write your
-  clipboard or retitle the terminal.
+  clipboard or retitle the terminal. A place as compilers print it, `FILE:LINE:COLUMN`,
+  works too.
 - `kennel-desktop why --was FILE:LINE` shows what sessions took out at those lines that the
   file no longer has: the lines, where they were, the agent, when, what you had asked it and
   how sure kennel is (`exact`, `likely` or `unknown`, as for `why`). Lines with others put in
