@@ -15,7 +15,7 @@
 // effort: it never stops a command, and one that hides what it does passes
 // unseen. ui/tripwire.rs runs it; nothing here touches a window.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -78,13 +78,29 @@ pub struct Tripwire {
     // The commands each tab's turn queued that have no result yet, and
     // whether a copy was asked for while one waited on you.
     pub open: HashMap<u64, Vec<(Hit, bool)>>,
-    // When you approved a command in each tab's turn: it went from waiting
-    // on you to working.
+    // When you approved a command in each tab's turn: its own turn stopped
+    // waiting on you and went on.
     pub approved: HashMap<u64, Vec<Instant>>,
+    // The tabs whose agent's own turn waits on you now. A background agent
+    // waiting keeps the tab Blocked without that, and its question is no
+    // command in the transcript.
+    pub asking: HashSet<u64>,
     // When each tab's turn began, in unix milliseconds.
     pub began: HashMap<u64, u64>,
     // A read of the transcripts is under way.
     pub reading: bool,
+    // And a tab started waiting on you during it: read again once it ends.
+    pub again: bool,
+}
+
+// What a read of one tab knew as it began: whether its agent's own turn
+// waited on you, how many commands you had approved, and when the turn
+// began.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub asking: bool,
+    pub approvals: usize,
+    pub turn: Option<u64>,
 }
 
 // What a tab's status changing means for the tripwire.
@@ -93,8 +109,8 @@ pub struct Heard {
     // You approved a command: copies still to read the folder before one
     // say late (undo::Keeper::went_on).
     pub approved: bool,
-    // It waits on you now: read its transcript at once, for the copy to
-    // be taken while the command can't run.
+    // Its agent's own turn waits on you now: read its transcript at once,
+    // for the copy to be taken while the command can't run.
     pub look: bool,
     // Its turn is over: judge it.
     pub ended: bool,
@@ -111,27 +127,18 @@ pub struct Ask {
 }
 
 impl Tripwire {
-    // Tab `id` went from `before` to `now`, at `at` (`wall` in unix
-    // milliseconds). A turn runs from going to work until idle again, and
-    // waiting on you in between is part of it.
-    pub fn heard(
-        &mut self,
-        id: u64,
-        before: Activity,
-        now: Activity,
-        at: Instant,
-        wall: u64,
-    ) -> Heard {
+    // Tab `id` went from `before` to `now` (`wall` in unix milliseconds).
+    // A turn runs from going to work until idle again, and waiting on you
+    // in between is part of it. Whether the agent's own turn waits on you
+    // is told apart, by `asked`, after this.
+    pub fn heard(&mut self, id: u64, before: Activity, now: Activity, wall: u64) -> Heard {
         let (was, is) = (in_turn(before), in_turn(now));
         if is && !was {
             self.fired.remove(&id);
             self.open.remove(&id);
             self.approved.remove(&id);
+            self.asking.remove(&id);
             self.began.insert(id, wall);
-        }
-        let approved = before == Activity::Blocked && now == Activity::Working;
-        if approved {
-            self.approved.entry(id).or_default().push(at);
         }
         let ended = was && !is;
         if ended {
@@ -139,11 +146,33 @@ impl Tripwire {
                 fired.ended = true;
             }
             self.open.remove(&id);
+            self.asking.remove(&id);
+        }
+        Heard {
+            ended,
+            ..Heard::default()
+        }
+    }
+
+    // Tab `id`'s agent's own turn started (`asks`) or stopped waiting on
+    // you at `at`, with the tab now `now`. Stopping while the turn goes on,
+    // even with a background agent keeping the tab Blocked, is you
+    // approving the command; starting is the moment to read the transcript.
+    pub fn asked(&mut self, id: u64, asks: bool, now: Activity, at: Instant) -> Heard {
+        let is = in_turn(now);
+        let asks = asks && is;
+        let was = match asks {
+            true => !self.asking.insert(id),
+            false => self.asking.remove(&id),
+        };
+        let approved = was && !asks && is;
+        if approved {
+            self.approved.entry(id).or_default().push(at);
         }
         Heard {
             approved,
-            look: now == Activity::Blocked && before != Activity::Blocked,
-            ended,
+            look: asks && !was,
+            ended: false,
         }
     }
 
@@ -154,9 +183,28 @@ impl Tripwire {
         self.approved.get(&id).map_or(0, Vec::len)
     }
 
+    // What a read of tab `id` beginning now knows.
+    pub fn mark(&self, id: u64) -> Mark {
+        Mark {
+            asking: self.asking.contains(&id),
+            approvals: self.approvals(id),
+            turn: self.began.get(&id).copied(),
+        }
+    }
+
+    // Whether no command tab `id` logged without a result can have been
+    // running at any time during a read that began at `mark` and ends now:
+    // its agent's own turn waited on you at both ends, in the same turn,
+    // and you approved nothing in between. A read that began while it
+    // worked may have seen a command that ran and ended before the next
+    // prompt.
+    pub fn waiting(&self, id: u64, mark: Mark) -> bool {
+        mark.asking && self.mark(id) == mark
+    }
+
     // One read of tab `id`'s transcript found `hits` and the `results` of
-    // calls, at `at`; `waiting` when the tab waits on you now and you
-    // approved nothing since the read began, so no command it logged
+    // calls, at `at`; `waiting` when its agent's own turn waited on you
+    // all through the read (`Tripwire::waiting`), so no command it logged
     // without a result can be running. Each command that can destroy files
     // gets a copy, sure only when it waits on you; one seen earlier, while
     // it could run, gets a sure copy now that it waits. `wall` is when the
@@ -456,10 +504,12 @@ mod tests {
         let mut t = Tripwire::default();
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
-        assert_eq!(t.heard(1, Idle, Working, at(0), 1_000), Heard::default());
+        assert_eq!(t.heard(1, Idle, Working, 1_000), Heard::default());
         // The read that saw it began while the agent worked: its copy may
         // be after it, and says so.
         let tab = (1, folder);
+        let mark = t.mark(1);
+        assert!(!t.waiting(1, mark));
         let asks = t.seen(
             tab,
             vec![rm("t1", Some(1_100))],
@@ -470,7 +520,8 @@ mod tests {
         assert_eq!(asks.len(), 1);
         assert!(asks[0].late && !asks[0].again);
         // claude asks you: not the end of the turn, and a read at once.
-        let asked = t.heard(1, Working, Blocked, at(20), 1_120);
+        assert_eq!(t.heard(1, Working, Blocked, 1_120), Heard::default());
+        let asked = t.asked(1, true, Blocked, at(20));
         assert_eq!(
             asked,
             Heard {
@@ -479,6 +530,11 @@ mod tests {
             }
         );
         assert!(!t.fired[&1].ended);
+        // Told again, it is nothing new; a read that began while it worked
+        // is still not one that waited all through.
+        assert_eq!(t.asked(1, true, Blocked, at(21)), Heard::default());
+        assert!(!t.waiting(1, mark));
+        assert!(t.waiting(1, t.mark(1)));
         // That read finds nothing new, and asks for a sure copy of the
         // command still waiting, once.
         let asks = t.seen(tab, Vec::new(), &[], true, (at(30), 1_130));
@@ -497,12 +553,13 @@ mod tests {
         assert_eq!(t.fired[&1].copy, Copy::Before("sure".into()));
         // You approve: copies still to read the folder say late. The turn
         // goes on, and keeps its command.
-        let approved = t.heard(1, Blocked, Working, at(60), 1_160);
+        assert!(!t.heard(1, Blocked, Working, 1_160).ended);
+        let approved = t.asked(1, false, Working, at(60));
         assert!(approved.approved && !approved.ended);
         assert!(t.fired.contains_key(&1));
         assert!(!t.ready(1));
         // Only idle ends it.
-        assert!(t.heard(1, Working, Idle, at(90), 1_190).ended);
+        assert!(t.heard(1, Working, Idle, 1_190).ended);
         assert!(t.ready(1));
         let list = [
             record("after", 1_150, Some(1_170)),
@@ -510,8 +567,65 @@ mod tests {
         ];
         assert_eq!(baseline(&t.fired[&1], &list).unwrap().id, "sure");
         // The next turn starts clean.
-        t.heard(1, Idle, Working, at(100), 1_200);
+        t.heard(1, Idle, Working, 1_200);
         assert!(!t.fired.contains_key(&1) && t.approvals(1) == 0);
+    }
+
+    // A background agent of the tab waits on you while the agent itself
+    // works: the tab says Blocked, but nothing the agent logged waits, so
+    // its `rm -rf build` may be running and its copy says late. Approving
+    // the agent's own prompt while the background one still waits leaves
+    // the tab Blocked, and is still an approval.
+    #[test]
+    fn a_background_agent_waiting_is_not_a_command_waiting_on_you() {
+        let folder = Path::new("/w/api");
+        let mut t = Tripwire::default();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let tab = (1, folder);
+        t.heard(1, Idle, Working, 1_000);
+        // Only the background agent waits: no own prompt is told.
+        t.heard(1, Working, Blocked, 1_010);
+        assert_eq!(t.asked(1, false, Blocked, at(10)), Heard::default());
+        let mark = t.mark(1);
+        assert!(!t.waiting(1, mark));
+        let waiting = t.waiting(1, mark);
+        let asks = t.seen(
+            tab,
+            vec![rm("t1", Some(1_005))],
+            &[],
+            waiting,
+            (at(20), 1_020),
+        );
+        assert!(asks[0].late);
+        assert_eq!(t.fired[&1].copy, Copy::Unsure);
+        // The agent itself asks, with the tab Blocked all along.
+        assert!(t.asked(1, true, Blocked, at(30)).look);
+        let mark = t.mark(1);
+        let waiting = t.waiting(1, mark);
+        let done = ["t1".to_string()];
+        let asks = t.seen(
+            tab,
+            vec![rm("t2", Some(1_030))],
+            &done,
+            waiting,
+            (at(40), 1_040),
+        );
+        assert_eq!(asks.len(), 1);
+        assert!(!asks[0].late);
+        // You approve it, and the background agent still waits.
+        let approved = t.asked(1, false, Blocked, at(50));
+        assert!(approved.approved && !approved.ended);
+        assert_eq!(t.approvals(1), 1);
+        // A read that began while it waited and ends after is not sure.
+        assert!(!t.waiting(1, mark));
+        // Nor is one that spans an approval and the next prompt.
+        assert!(t.asked(1, true, Blocked, at(60)).look);
+        assert!(!t.waiting(1, mark));
+        // Turning down a prompt that ends the turn approves nothing.
+        assert!(t.heard(1, Blocked, Idle, 1_070).ended);
+        assert!(!t.asked(1, false, Idle, at(70)).approved);
+        assert_eq!(t.approvals(1), 1);
     }
 
     // You approve while the copy asked for during the prompt is still
@@ -523,13 +637,15 @@ mod tests {
         let mut t = Tripwire::default();
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
-        t.heard(1, Idle, Working, at(0), 1_000);
-        t.heard(1, Working, Blocked, at(10), 1_010);
+        t.heard(1, Idle, Working, 1_000);
+        t.heard(1, Working, Blocked, 1_010);
+        t.asked(1, true, Blocked, at(10));
         let tab = (1, folder);
         let asks = t.seen(tab, vec![rm("t1", Some(1_005))], &[], true, (at(20), 1_020));
         assert!(!asks[0].late);
-        t.heard(1, Blocked, Working, at(30), 1_030);
-        t.heard(1, Working, Idle, at(40), 1_040);
+        t.heard(1, Blocked, Working, 1_030);
+        t.asked(1, false, Working, at(30));
+        t.heard(1, Working, Idle, 1_040);
         // Over, but it waits on that copy.
         assert!(!t.ready(1));
         assert_eq!(t.kept(folder, at(25), at(35), Some("raced")), vec![1]);
@@ -547,9 +663,10 @@ mod tests {
         assert_eq!(baseline(&t.fired[&1], &old).unwrap().id, "old");
         // And a copy that failed leaves the turn to the older copies too.
         let mut t = Tripwire::default();
-        t.heard(1, Idle, Blocked, at(0), 1_000);
+        t.heard(1, Idle, Blocked, 1_000);
+        t.asked(1, true, Blocked, at(0));
         t.seen(tab, vec![rm("t1", None)], &[], true, (at(10), 1_010));
-        t.heard(1, Blocked, Idle, at(20), 1_020);
+        t.heard(1, Blocked, Idle, 1_020);
         assert_eq!(t.kept(folder, at(15), at(18), None), vec![1]);
         // With no time in the record, the turn's start stands in for it.
         assert_eq!(t.fired[&1].logged, Some(1_000));
@@ -563,7 +680,7 @@ mod tests {
         let folder = Path::new("/w/api");
         let mut t = Tripwire::default();
         let now = Instant::now();
-        t.heard(1, Idle, Working, now, 1_000);
+        t.heard(1, Idle, Working, 1_000);
         let ran = Hit {
             ran: true,
             ..rm("t1", Some(1_001))
@@ -574,7 +691,8 @@ mod tests {
         assert!(t.open[&1].is_empty());
         // One logged while it worked, whose result comes in a later read.
         t.seen(tab, vec![rm("t2", None)], &[], false, (now, 1_003));
-        t.heard(1, Working, Blocked, now, 1_004);
+        t.heard(1, Working, Blocked, 1_004);
+        t.asked(1, true, Blocked, now);
         let results = ["t2".to_string()];
         assert!(
             t.seen(tab, Vec::new(), &results, true, (now, 1_005))
@@ -660,8 +778,9 @@ mod tests {
         std::fs::write(&transcript, format!("{call}\n")).unwrap();
 
         let mut t = Tripwire::default();
-        t.heard(1, Idle, Working, Instant::now(), 1_000);
-        t.heard(1, Working, Blocked, Instant::now(), 1_001);
+        t.heard(1, Idle, Working, 1_000);
+        t.heard(1, Working, Blocked, 1_001);
+        t.asked(1, true, Blocked, Instant::now());
         let read = kennel::risk::read_since(Provider::Claude, &transcript, 0).unwrap();
         let hits = hits(&read.calls, &folder, home.path());
         assert_eq!(hits.len(), 1);
@@ -695,7 +814,8 @@ mod tests {
         t.kept(&folder, kept.began, kept.done, Some(&snapshot.id));
 
         // You approve, and the agent runs it.
-        t.heard(1, Blocked, Working, Instant::now(), 1_003);
+        t.heard(1, Blocked, Working, 1_003);
+        assert!(t.asked(1, false, Working, Instant::now()).approved);
         keeper.went_on(&folder);
         let ran = std::process::Command::new("sh")
             .args(["-c", "rm -rf src"])
@@ -705,7 +825,7 @@ mod tests {
         assert!(ran.success());
         std::thread::sleep(Duration::from_millis(20));
         assert!(!t.ready(1));
-        t.heard(1, Working, Idle, Instant::now(), 1_004);
+        t.heard(1, Working, Idle, 1_004);
         assert!(t.ready(1));
 
         let store = Store::open(state.path(), &folder).unwrap();

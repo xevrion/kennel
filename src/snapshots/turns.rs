@@ -28,6 +28,8 @@ pub const CHANGED_SINCE: &str = "changed since the turn ended";
 pub const START_GONE: &str = "the copy from when this turn began is gone";
 pub const LATE_START: &str = "the copy from when this turn began was taken after the agent \
      had started, so it may hold some of the turn's changes already";
+pub const SLOW_START: &str = "a file changed while the copy from when this turn began was \
+     still reading the folder, so it may hold some of the turn's changes already";
 
 impl Store {
     // The copy the turn that `end` ended began from: the newest older copy
@@ -36,7 +38,11 @@ impl Store {
     // or another turn of that session ended in between, which means it was
     // never taken, or it was taken late: begun after the agent had gone to
     // work, it may hold some of the turn's changes already, which the
-    // receipt would leave out and its undo leave in place.
+    // receipt would leave out and its undo leave in place. A copy that began
+    // on time can still be slow to read a big folder while the agent works:
+    // one holding a file changed in a later millisecond than it began is
+    // refused the same way. A file deleted in that time leaves no such
+    // sign.
     pub fn turn_start(&self, end: &Snapshot) -> Result<Snapshot, &'static str> {
         let ours = |s: &Snapshot| match (&end.label.session, &s.label.session) {
             (Some(a), Some(b)) => a == b,
@@ -52,8 +58,15 @@ impl Store {
                 return Err(START_GONE);
             }
             if s.label.why.starts_turn() {
-                return match s.label.late {
-                    true => Err(LATE_START),
+                if s.label.late {
+                    return Err(LATE_START);
+                }
+                let after = (s.at as i64).saturating_add(1).saturating_mul(1_000_000);
+                let changed = self
+                    .files(s)
+                    .is_ok_and(|f| f.values().any(|e| e.mtime >= after));
+                return match changed {
+                    true => Err(SLOW_START),
                     false => Ok(s.clone()),
                 };
             }

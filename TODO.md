@@ -362,7 +362,9 @@ checked 2026-10-20)
       whether claude writes a tool_use to its transcript before it reports
       itself blocked and before it runs the command, and how long before, in
       auto mode and in prompt mode; check that a permission prompt reaches
-      kennel as `state=blocked` with no source; how often a command run
+      kennel as `state=blocked` with no source, and a background agent's as
+      `state=blocked:id=...` (the tripwire goes by the agent's own prompt
+      only, tested with the signs alone); how often a command run
       without asking finds no copy done before its logged time; a real claude and a
       real codex tab on a screen, the toast and "Open undo" in screenshots
       (no KENNEL_DEMO step drives it yet); the red state on the tab row the
@@ -388,7 +390,9 @@ checked 2026-10-20)
       random edits with damaged records. Left: real claude transcripts of
       Edit, MultiEdit and Write from several versions, whether claude logs
       an `rm` as a `bashEditDiff` that takes every line out (the one command
-      `rebuild` passes over), above all whether
+      `rebuild` passes over), and whether its lines keep a CRLF file's \r
+      and say "\ No newline at end of file" (a patch with no \r can't tell
+      line endings changed by hand before the `rm`), above all whether
       MultiEdit's outcome logs `edits` and `originalFile` as read here (a
       MultiEdit without them is refused now); whether Write's logged content
       is byte for byte what landed on disk (line endings on Windows); the

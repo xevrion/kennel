@@ -1455,6 +1455,8 @@ fn branches_and_stashes_an_agent_moved_or_dropped_come_back() {
         ]),
         main
     );
+    // Its row goes too, though feature itself is still gone.
+    assert!(lost_since(&store, &before).is_empty());
 
     // stash drop.
     let before = take(&store);
@@ -2533,6 +2535,23 @@ fn a_turn_whose_first_copy_was_late_has_no_start() {
     write(s.folder(), "y", b"y");
     let b_end = take_for(&store, "B", Why::TurnEnded);
     assert_eq!(store.turn_start(&b_end).unwrap().id, b.id);
+    // A first copy that began on time but read a file the agent changed
+    // after it began (stood in for by a time ahead of now) has no start
+    // either.
+    let path = s.folder().join("slow.txt");
+    write(
+        s.folder(),
+        "slow.txt",
+        b"changed while the copy read the folder",
+    );
+    let ahead = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(ahead).unwrap();
+    drop(file);
+    take_for(&store, "C", Why::Working);
+    write(s.folder(), "z", b"z");
+    let c_end = take_for(&store, "C", Why::TurnEnded);
+    assert_eq!(store.turn_start(&c_end).err(), Some(turns::SLOW_START));
 }
 
 // Two sessions take turns in one folder, interleaved at random, with edits

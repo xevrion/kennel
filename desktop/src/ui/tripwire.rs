@@ -18,7 +18,7 @@ use kennel::{risk, turn};
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::Tab;
-use crate::tripwire::{self, Watch};
+use crate::tripwire::{self, Mark, Watch};
 use crate::undo;
 
 // How often working tabs' transcripts are read for new commands.
@@ -27,14 +27,12 @@ const READ_EVERY: Duration = Duration::from_millis(500);
 // queued just before: one with no result yet.
 const FIRST_LOOK: u64 = 64 * 1024;
 
-// One tab's read: what to read, and the approvals counted as it began.
-type Look = (u64, Provider, String, Roots, Option<Watch>, usize);
+// One tab's read: what to read, and what the tripwire knew as it began.
+type Look = (u64, Provider, String, Roots, Option<Watch>, Mark);
 
 impl Workspace {
     // A tab's status changed (ui/copies.rs passes it on): a new turn
-    // forgets the last one's command, approving a command makes copies
-    // still to read the folder say late, waiting on you reads the
-    // transcript at once, and an ended turn is judged.
+    // forgets the last one's command, and an ended turn is judged.
     pub(super) fn tripwire_heard(
         &mut self,
         id: u64,
@@ -42,17 +40,26 @@ impl Workspace {
         now: Activity,
         cx: &mut Context<Workspace>,
     ) {
-        let heard = (self.tripwire).heard(id, before, now, Instant::now(), now_ms());
-        if heard.approved
-            && let Some(tab) = self.kennel.by_id(id)
-        {
-            let folder = tab.spec.cwd.clone();
-            self.keeper.went_on(&folder);
-        }
+        let heard = self.tripwire.heard(id, before, now, now_ms());
         if heard.ended {
             self.judge_turn(id, cx);
         }
         self.sync_tripwire(cx);
+    }
+
+    // The agent's own turn started or stopped waiting on you (ui/tabs.rs,
+    // after the activity it changed with): approving a command makes
+    // copies still to read the folder say late, and waiting on you reads
+    // the transcript at once. A background agent waiting is neither.
+    pub(super) fn tripwire_asks(&mut self, id: u64, asks: bool, cx: &mut Context<Workspace>) {
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        let (now, folder) = (tab.activity, tab.spec.cwd.clone());
+        let heard = self.tripwire.asked(id, asks, now, Instant::now());
+        if heard.approved {
+            self.keeper.went_on(&folder);
+        }
         if heard.look {
             self.read_tripwire(cx);
         }
@@ -77,17 +84,21 @@ impl Workspace {
     }
 
     fn read_tripwire(&mut self, cx: &mut Context<Workspace>) {
+        // One read at a time; a tab that started waiting on you during it
+        // gets another as soon as it is done.
         if self.tripwire.reading {
+            self.tripwire.again = true;
             return;
         }
+        self.tripwire.again = false;
         let looks: Vec<Look> = (self.kennel.tabs.iter())
             .filter(|tab| watched(tab))
             .filter_map(|tab| {
                 let session = tab.spec.session.clone()?;
                 let roots = self.kennel.roots(tab.spec.folder.as_deref());
                 let watch = self.tripwire.watches.get(&tab.id).cloned();
-                let approvals = self.tripwire.approvals(tab.id);
-                Some((tab.id, tab.spec.provider, session, roots, watch, approvals))
+                let mark = self.tripwire.mark(tab.id);
+                Some((tab.id, tab.spec.provider, session, roots, watch, mark))
             })
             .collect();
         if looks.is_empty() {
@@ -100,7 +111,7 @@ impl Workspace {
             let read = cx
                 .background_spawn(async move {
                     (looks.into_iter())
-                        .filter_map(|(id, provider, session, roots, watch, approvals)| {
+                        .filter_map(|(id, provider, session, roots, watch, mark)| {
                             let path = turn::transcript(&roots, provider, &session)?;
                             let from = watch.filter(|w| w.path == path).and_then(|w| w.offset);
                             let first = from.is_none();
@@ -120,16 +131,19 @@ impl Workspace {
                                 provider,
                                 offset: Some(read.at),
                             };
-                            Some((id, watch, read, approvals))
+                            Some((id, watch, read, mark))
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.tripwire.reading = false;
-                for (id, watch, read, approvals) in read {
+                for (id, watch, read, mark) in read {
                     this.tripwire.watches.insert(id, watch);
-                    this.tripwire_calls(id, read, approvals, wall, cx);
+                    this.tripwire_calls(id, read, mark, wall, cx);
+                }
+                if this.tripwire.again {
+                    this.read_tripwire(cx);
                 }
             });
         })
@@ -137,13 +151,13 @@ impl Workspace {
     }
 
     // One read of a tab: each command that can destroy files asks for a
-    // copy now, sure to be before it only while it waits on you, and one
-    // aimed outside the folder says so.
+    // copy now, sure to be before it only while the agent's own turn waited
+    // on you all through the read, and one aimed outside the folder says so.
     fn tripwire_calls(
         &mut self,
         id: u64,
         read: risk::Logged,
-        approvals: usize,
+        mark: Mark,
         wall: u64,
         cx: &mut Context<Workspace>,
     ) {
@@ -152,7 +166,7 @@ impl Workspace {
         };
         let home = self.kennel.home.clone();
         let cwd = tab.spec.cwd.clone();
-        let waiting = tab.activity == Activity::Blocked && self.tripwire.approvals(id) == approvals;
+        let waiting = self.tripwire.waiting(id, mark);
         let hits = tripwire::hits(&read.calls, &cwd, &home);
         let now = (Instant::now(), wall);
         let asks = (self.tripwire).seen((id, &cwd), hits, &read.results, waiting, now);

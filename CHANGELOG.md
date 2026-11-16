@@ -237,8 +237,8 @@ The first release. Everything below is new.
   14 min · you asked "clean up the tests"". "Undo this turn…" on that copy puts back only what
   the turn changed and is still as the turn left it, keeping what you or another agent changed
   since, with a preview first and an Undo after. Asking you to approve a command is the middle
-  of a turn, not its end, and a turn whose first copy was taken late gets no receipt and says
-  why instead of undoing part of it.
+  of a turn, not its end, and a turn whose first copy was taken late, or read a file changed
+  after it began, gets no receipt and says why instead of undoing part of it.
 - Undo's copies note where the repository's branches and stash pointed, so the timeline lists
   a branch an agent moved back (`git reset --hard HEAD~3`, a rebase) with how many commits it
   left behind, a branch it deleted and a stash entry it popped or dropped, and "Bring back"
@@ -249,10 +249,11 @@ The first release. Everything below is new.
   `git reset --hard`, `git clean -fdx`, `git checkout .`, `find -delete`, a `>` over a file and
   more) gets a fresh undo copy at once. Taken while the command waits for your approval, it is
   "Before claude in api-fix ran rm -rf build"; one that runs without asking may already be
-  running, and its copy says "After". If the turn then deleted or emptied 50 files or more, a
-  toast says how many, counted from the copy before the command, and opens the timeline on
-  it; a command aimed outside the tab's folder says undo doesn't cover where it reaches. A
-  best effort that never stops a command.
+  running, and its copy says "After", even while a background agent of the tab waits on you.
+  If the turn then deleted or emptied 50 files or more, a toast says how many, counted from
+  the copy before the command, and opens the timeline on it; a command aimed outside the
+  tab's folder says undo doesn't cover where it reaches. A best effort that never stops a
+  command.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that

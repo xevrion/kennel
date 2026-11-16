@@ -276,16 +276,29 @@ impl Keeper {
         if let Some(at) = queue.jobs.iter().position(|w| w.job.folder == job.folder) {
             let there = &mut queue.jobs[at];
             let there_holds = there.job.holds;
-            if !job.holds && there.job.holds && there.besides.is_none() {
-                there.besides = Some((job.label, job.asked));
-            } else if job.label.why == Why::TurnEnded
-                && !there_holds
-                && there.job.label.why == Why::StillWorking
-            {
+            let ends = job.label.why == Why::TurnEnded;
+            if ends && !there_holds && there.job.label.why == Why::StillWorking {
                 // Not begun yet, so it will see the folder as the turn left
                 // it: it marks the turn's end instead.
                 there.job.label = job.label;
                 there.job.asked = job.asked;
+            } else if ends {
+                // The copy waiting marks something else (another tab's
+                // turn, or a tab waiting on it). Joined to it, this turn
+                // would have no end and no receipt, so its end is a copy of
+                // its own after that one, unless one is queued already.
+                let marked = (queue.jobs.iter()).any(|w| {
+                    w.job.folder == job.folder
+                        && w.job.tab == job.tab
+                        && w.job.label.why == Why::TurnEnded
+                });
+                if !marked {
+                    queue.jobs.push_back(Waiting { job, besides: None });
+                    self.queue.1.notify_one();
+                    return Asked::Queued;
+                }
+            } else if !job.holds && there.job.holds && there.besides.is_none() {
+                there.besides = Some((job.label, job.asked));
             } else if urgent(&job)
                 && !there_holds
                 && let Some(mut waiting) = queue.jobs.remove(at)
@@ -1022,13 +1035,20 @@ mod tests {
         let (_, _) = next_job(&keeper);
         let (second, _) = next_job(&keeper);
         assert_eq!(second.job.label.why, Why::TurnEnded);
-        // Another agent's turn mark keeps its own.
+        // Another agent's turn mark keeps its own, and the turn's end gets
+        // a copy of its own after it, once.
         let mut keeper = idle();
         assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
-        let mut ended = working(2, a);
-        ended.label.why = Why::TurnEnded;
-        assert_eq!(keeper.keep(ended), Asked::Joined);
+        let ended = || {
+            let mut job = working(2, a);
+            job.label.why = Why::TurnEnded;
+            job
+        };
+        assert_eq!(keeper.keep(ended()), Asked::Queued);
+        assert_eq!(keeper.keep(ended()), Asked::Joined);
         assert_eq!(next_job(&keeper).0.job.label.why, Why::Working);
+        let (end, _) = next_job(&keeper);
+        assert_eq!((end.job.tab, end.job.label.why), (2, Why::TurnEnded));
     }
 
     // A copy asked for while the command waits on you is the folder before

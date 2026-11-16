@@ -140,6 +140,9 @@ pub struct Hunk {
     pub below: Vec<String>,
     pub at_end: bool,
     pub after: Option<usize>,
+    // From a unified patch: "\ No newline at end of file" came right after
+    // the last removed line, so the file before ended with it bare.
+    pub removed_bare: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2737,11 +2740,13 @@ fn runs(old_start: usize, old_lines: usize, lines: &[String]) -> Vec<Hunk> {
     };
     let mut out = Vec::new();
     let mut run = Hunk::default();
+    let mut last = ' ';
     for line in lines {
         let Some(mark) = line.chars().next() else {
             continue;
         };
         let body = line[mark.len_utf8()..].to_string();
+        let before = std::mem::replace(&mut last, mark);
         match mark {
             '-' | '+' => {
                 if run.at.is_none() {
@@ -2762,8 +2767,8 @@ fn runs(old_start: usize, old_lines: usize, lines: &[String]) -> Vec<Hunk> {
                 }
                 at = at.saturating_add(1);
             }
-            // "\ No newline at end of file"
-            _ => {}
+            // "\ No newline at end of file", about the line just above.
+            _ => run.removed_bare |= before == '-',
         }
     }
     if run.at.is_some() {
@@ -4451,7 +4456,7 @@ impl Index {
             return Rebuilt::Refused("a command changed it last".into());
         };
         match self.rebuild_at(file, before) {
-            Rebuilt::Exact { bytes, edit } if took_out(removal, &bytes) => {
+            Rebuilt::Exact { bytes, edit } if took_out(&removal.hunks, &bytes) => {
                 Rebuilt::Exact { bytes, edit }
             }
             Rebuilt::Exact { .. } => Rebuilt::Refused(
@@ -4511,14 +4516,29 @@ fn takes_all_out(e: &Edit) -> bool {
 }
 
 // Whether what such an edit took out is every line of `bytes`, in order,
-// whichever line ending they have.
-fn took_out(e: &Edit, bytes: &[u8]) -> bool {
-    let (Ok(text), [hunk]) = (std::str::from_utf8(bytes), &e.hunks[..]) else {
+// and the file it took them from ended the same way: with a newline or
+// without one, as "\ No newline at end of file" says. A patch that kept
+// a line's \r must match it too, so line endings changed by hand before
+// the command are not rebuilt as the edit before left them. A patch with
+// no \r in it at all can't tell them apart and is taken as it reads.
+fn took_out(hunks: &[Hunk], bytes: &[u8]) -> bool {
+    let (Ok(text), [hunk]) = (std::str::from_utf8(bytes), hunks) else {
         return false;
     };
-    let lines: Vec<&str> = text.lines().collect();
-    lines.len() == hunk.removed.len()
-        && (lines.iter().zip(&hunk.removed)).all(|(a, b)| *a == b.trim_end_matches('\r'))
+    let (body, bare) = match text.strip_suffix('\n') {
+        Some(body) => (body, false),
+        None => (text, true),
+    };
+    let lines: Vec<&str> = body.split('\n').collect();
+    let cr = hunk.removed.iter().any(|line| line.ends_with('\r'));
+    let same = |a: &str, b: &str| match cr {
+        true => a == b,
+        false => a.trim_end_matches('\r') == b,
+    };
+    !text.is_empty()
+        && bare == hunk.removed_bare
+        && lines.len() == hunk.removed.len()
+        && (lines.iter().zip(&hunk.removed)).all(|(a, b)| same(a, b))
 }
 
 // The file after an edit, from what Claude logged as its outcome.
@@ -7697,6 +7717,36 @@ pub(crate) mod tests {
             }
             refused => panic!("{refused:?}"),
         }
+    }
+
+    // What a logged `rm` took out has to be the rebuilt file to the byte
+    // where its patch can tell: the last newline always, and the \r of
+    // each line when the patch kept them.
+    #[test]
+    fn what_a_logged_rm_took_out_must_end_as_the_rebuilt_file_does() {
+        let taken = |lines: &[&str]| {
+            runs(
+                1,
+                lines.len(),
+                &lines.iter().map(|l| l.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        let plain = taken(&["-one", "-two"]);
+        assert!(took_out(&plain, b"one\ntwo\n"));
+        assert!(!took_out(&plain, b"one\ntwo"));
+        assert!(!took_out(&plain, b"one\ntwo\n\n"));
+        let bare = taken(&["-one", "-two", "\\ No newline at end of file"]);
+        assert!(bare[0].removed_bare);
+        assert!(took_out(&bare, b"one\ntwo"));
+        assert!(!took_out(&bare, b"one\ntwo\n"));
+        // You changed the line endings by hand before the command.
+        let crlf = taken(&["-one\r", "-two\r"]);
+        assert!(took_out(&crlf, b"one\r\ntwo\r\n"));
+        assert!(!took_out(&crlf, b"one\ntwo\n"));
+        assert!(!took_out(&crlf, b"one\r\ntwo\n"));
+        // A patch with no \r at all reads the same either way.
+        assert!(took_out(&plain, b"one\r\ntwo\r\n"));
+        assert!(!took_out(&plain, b""));
     }
 
     #[test]
