@@ -53,14 +53,18 @@ The three:
    background when a tab starts to wait behind it stays there until it
    ends. The window's wiring for it (the keystroke interceptor, the key up
    listener, running what undo clears, sleep going through
-   Tab::put_to_sleep) is held only by a test that reads the source, since
+   Tab::put_to_sleep, a "Continue in…" tab starting through start) is held
+   only by a test that reads the source, since
    no test here can open a gpui window; the decisions behind it are undo's
    and app.rs's, and each of the four lines a review broke by hand now
    fails a test. So do the three a second review broke: a new session that
    slept or was left waiting at quit wakes new with its task
    (Kennel::starting, undo::begin, start in ui/tabs.rs only hands one's
    answer to the other), and a tab starts at once when undo's thread never
-   started. Also left: whether gpui's keystroke interceptor sees key
+   started. On a Windows PC: a "Continue in…" tab whose brief cmd would
+   change waits for its first copy, is put to sleep and woken, and types
+   its brief once, into the new session (place_task in ui/task.rs,
+   put_to_sleep in ui/tabs.rs). Also left: whether gpui's keystroke interceptor sees key
    repeats on a real keyboard; Mac numbers for undo's first and later
    copies, measured on a project that can be named (the README gives only
    Linux's now: the Mac ones came from a project nobody can name); and
