@@ -18,7 +18,7 @@ use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::search::{self, End, Hit, Index};
 use kennel::sessions::Session;
-use kennel::share::{self, History};
+use kennel::share::{self, History, Project};
 use kennel::text::{age, days_from_civil};
 
 use super::controls::{
@@ -39,7 +39,7 @@ use super::style::{
 };
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
-use crate::actions::{ByDay, NextAgent, ThisFolder};
+use crate::actions::{ByDay, NextAgent, NextSpan, ThisFolder};
 use crate::clock::{MONTHS, clock};
 use crate::platform::{self, LocalTime};
 // The project a folder belongs to (stats and small reads: off the UI
@@ -382,10 +382,8 @@ struct Usage {
     days: i64,
     history: Option<Arc<History>>,
     reading: Option<(Task<()>, Stop)>,
-    // Each listed session's share, in percent, by its index in the list.
-    shares: HashMap<usize, f64>,
-    // More than one account's sessions used something.
-    accounts: bool,
+    // Each listed session's share and calls, by its index in the list.
+    rows: HashMap<usize, Spent>,
 }
 
 pub struct Library {
@@ -695,89 +693,123 @@ fn arrange<'a>(
     lines
 }
 
-// The usage view's list: each project that used something, the one that
-// used most first, with its sessions that used most under it, cut to those
-// `keep` leaves. `place` finds a session's row in the library's list by its
-// transcript; one the scan hasn't listed has no row to open, so it is left
-// out of the list but not out of the shares, which stay shares of
-// everything. Also gives each listed session's share, by its place.
+// A listed session's figures in the usage view: its share of its account's
+// use, and the model calls it made, both over the view's days.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Spent {
+    share: f64,
+    calls: usize,
+}
+
+// The usage view's list: each account under its own heading when more than
+// one used something, since a share only means something within one
+// account (a Codex token and a Claude one are weighed in different units,
+// and two accounts are two plans). Under it each project that used
+// something, the one that used most first, with its sessions that used most
+// under it, cut to those `keep` leaves. A project's heading is its whole
+// share of the account, as `kennel-desktop usage` gives it, whatever is
+// listed under it. `place` finds a session's row in the library's list by
+// its transcript; one the scan hasn't listed has no row to open, so it is
+// left out of the rows but not out of the heading. A project with no row
+// left is left out only while `narrowed` (by typing, a folder or an
+// agent). Also gives each listed session's figures, by its place.
 fn arrange_usage(
     history: &History,
     place: impl Fn(&Path) -> Option<usize>,
     keep: impl Fn(usize) -> bool,
+    narrowed: bool,
     project: impl Fn(&Path) -> PathBuf,
     cap: Option<usize>,
     home: &Path,
-) -> (Vec<Line>, HashMap<usize, f64>) {
+) -> (Vec<Line>, HashMap<usize, Spent>) {
     struct Kept {
-        folder: PathBuf,
-        weight: f64,
-        by_day: Vec<f64>,
-        // Places in the list, with weights, most first.
-        members: Vec<(usize, f64)>,
+        project: Project,
+        // Places in the list, with their figures, most first.
+        members: Vec<(usize, Spent)>,
     }
     let mut kept: Vec<Kept> = Vec::new();
     for p in history.projects(project) {
-        let mut by_day = vec![0.; history.days];
-        let mut weight = 0.;
         let mut members = Vec::new();
         for used in p.sessions.iter().map(|&n| &history.sessions[n]) {
             let Some(i) = place(&used.session.path).filter(|&i| keep(i)) else {
                 continue;
             };
-            weight += used.weight;
-            for (day, w) in by_day.iter_mut().zip(&used.by_day) {
-                *day += w;
-            }
-            members.push((i, used.weight));
+            let spent = Spent {
+                share: history.percent(used.account, used.weight),
+                calls: used.calls,
+            };
+            members.push((i, spent));
         }
-        if members.is_empty() {
+        if members.is_empty() && narrowed {
             continue;
         }
         kept.push(Kept {
-            folder: p.folder,
-            weight,
-            by_day,
+            project: p,
             members,
         });
     }
-    kept.sort_by(|a, b| b.weight.total_cmp(&a.weight));
-    let busiest = kept
-        .iter()
-        .flat_map(|k| k.by_day.iter().copied())
-        .fold(0., f64::max);
+    let mut accounts: Vec<usize> = kept.iter().map(|k| k.project.account).collect();
+    accounts.dedup();
+    let headed = accounts.len() > 1;
     let mut lines = Vec::new();
-    let mut shares = HashMap::new();
-    for k in kept {
-        let days = k
-            .by_day
-            .iter()
-            .map(|w| if busiest > 0. { w / busiest } else { 0. })
-            .collect();
-        lines.push(Line::Spent {
-            title: folder_name(&k.folder, home),
-            path: Some(tilde(&k.folder, home)),
-            share: history.percent(k.weight),
-            days,
-            count: k.members.len(),
-        });
-        let shown = match cap {
-            Some(cap) if k.members.len() > cap + 1 => cap,
-            _ => k.members.len(),
-        };
-        for &(i, weight) in &k.members {
-            shares.insert(i, history.percent(weight));
-        }
-        lines.extend(k.members[..shown].iter().map(|&(i, _)| Line::Session(i)));
-        if let Some(&(next, _)) = k.members.get(shown) {
-            lines.push(Line::More {
-                folder: k.folder,
-                count: k.members.len() - shown,
-                next,
+    let mut rows = HashMap::new();
+    for account in accounts {
+        let of_account = || kept.iter().filter(|k| k.project.account == account);
+        if headed {
+            let a = &history.accounts[account];
+            lines.push(Line::Heading {
+                title: agent_name(a.provider).to_string(),
+                path: Some(tilde(&a.config, home)),
+                count: history
+                    .sessions
+                    .iter()
+                    .filter(|u| u.account == account)
+                    .count(),
             });
         }
+        // The bars are against the busiest day of a project of this account.
+        let busiest = of_account()
+            .flat_map(|k| k.project.by_day.iter().copied())
+            .fold(0., f64::max);
+        for k in of_account() {
+            let p = &k.project;
+            let days = p
+                .by_day
+                .iter()
+                .map(|w| if busiest > 0. { w / busiest } else { 0. })
+                .collect();
+            lines.push(Line::Spent {
+                title: folder_name(&p.folder, home),
+                path: Some(tilde(&p.folder, home)),
+                share: history.percent(account, p.weight),
+                days,
+                count: p.sessions.len(),
+            });
+            let shown = match cap {
+                Some(cap) if k.members.len() > cap + 1 => cap,
+                _ => k.members.len(),
+            };
+            rows.extend(k.members.iter().copied());
+            lines.extend(k.members[..shown].iter().map(|&(i, _)| Line::Session(i)));
+            if let Some(&(next, _)) = k.members.get(shown) {
+                lines.push(Line::More {
+                    folder: p.folder.clone(),
+                    count: k.members.len() - shown,
+                    next,
+                });
+            }
+        }
     }
-    (lines, shares)
+    (lines, rows)
+}
+
+// An agent's name as a heading writes it.
+fn agent_name(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Claude => "Claude",
+        Provider::Codex => "Codex",
+        other => other.label(),
+    }
 }
 
 fn count_sessions(n: usize) -> String {
@@ -800,6 +832,13 @@ fn turns(facts: &Facts) -> String {
         (1, false) => "1 turn".to_string(),
         (n, false) => format!("{n} turns"),
         (n, true) => format!("{n}+ turns"),
+    }
+}
+
+fn calls(n: usize) -> String {
+    match n {
+        1 => "1 call".to_string(),
+        n => format!("{n} calls"),
     }
 }
 
@@ -940,7 +979,8 @@ impl Workspace {
         // to a project lists all it has.
         let cap = (words.is_empty() && folder.is_none()).then_some(NEWEST);
         if library.view == View::Usage {
-            library.usage.shares.clear();
+            library.usage.rows.clear();
+            let narrowed = !words.is_empty() || folder.is_some() || agent.is_some();
             library.lines = match library.usage.history.clone() {
                 Some(history) => {
                     let at: HashMap<&Path, usize> = list
@@ -950,8 +990,9 @@ impl Workspace {
                         .collect();
                     let place = |path: &Path| at.get(path).copied();
                     let project = |cwd: &Path| shelf.project(cwd).to_path_buf();
-                    let (lines, shares) = arrange_usage(&history, place, keep, project, cap, home);
-                    library.usage.shares = shares;
+                    let (lines, rows) =
+                        arrange_usage(&history, place, keep, narrowed, project, cap, home);
+                    library.usage.rows = rows;
                     lines
                 }
                 None => Vec::new(),
@@ -994,9 +1035,8 @@ impl Workspace {
             let history = cx
                 .background_spawn(async move {
                     let now = share::now();
-                    let tz = spend::tz_offset(now);
-                    let since = share::days_back(days, now, tz);
-                    History::read(&roots, since, now, tz, &reading)
+                    let since = share::days_back(days, now, &spend::tz_offset);
+                    History::read(&roots, since, now, &spend::tz_offset, &reading)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -1006,16 +1046,6 @@ impl Workspace {
                 library.usage.reading = None;
                 let Some(history) = history else {
                     return;
-                };
-                library.usage.accounts = {
-                    let mut roots: Vec<&Path> = history
-                        .sessions
-                        .iter()
-                        .map(|u| u.session.config.as_path())
-                        .collect();
-                    roots.sort_unstable();
-                    roots.dedup();
-                    roots.len() > 1
                 };
                 library.usage.history = Some(Arc::new(history));
                 this.refilter_library(cx);
@@ -1485,6 +1515,23 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &ByDay, _, cx| this.library_view(None, cx)))
             .on_action(cx.listener(|this, _: &ThisFolder, _, cx| this.library_folder(cx)))
             .on_action(cx.listener(|this, _: &NextAgent, _, cx| this.library_agent(None, cx)))
+            .on_action(cx.listener(|this, _: &NextSpan, _, cx| this.library_span(cx)))
+    }
+
+    // The usage view's next choice of days, 7, 14, 30 and round again; from
+    // another view, the usage view itself.
+    fn library_span(&mut self, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Library(library)) = &self.overlay else {
+            return;
+        };
+        if library.view != View::Usage {
+            return self.library_view(Some(View::Usage), cx);
+        }
+        let next = USAGE_DAYS
+            .iter()
+            .position(|d| *d == library.usage.days)
+            .map_or(0, |n| (n + 1) % USAGE_DAYS.len());
+        self.library_usage_days(USAGE_DAYS[next], cx);
     }
 
     pub(super) fn render_library(
@@ -1858,14 +1905,11 @@ impl Workspace {
                     _ => age(s.modified, now),
                 };
                 // Under a project's heading, where in the project it ran
-                // when that is not the project's own folder.
-                // In the usage view, whose account it used when there are
-                // more than one.
-                let share = usage.then(|| library.usage.shares.get(&i).copied());
+                // when that is not the project's own folder. In the usage
+                // view an account's heading says whose it is.
+                let spent = usage.then(|| library.usage.rows.get(&i).copied());
                 let folder = if folders {
                     Some(folder_name(&s.cwd, home))
-                } else if usage && library.usage.accounts {
-                    Some(tilde(&s.config, home))
                 } else {
                     within(&s.cwd, self.shelf.project(&s.cwd), home)
                 };
@@ -1879,12 +1923,13 @@ impl Workspace {
                     label: self.kennel.label(s).to_string(),
                     provider: s.provider,
                     folder: folder.map(|name| start(&name, folder_chars)),
-                    // How many turns it took, beside its share.
-                    length: match share {
-                        Some(_) => Some(facts.map(turns).unwrap_or_default()),
+                    // Beside its share, the model calls it made in the same
+                    // days, not the turns of its whole life.
+                    length: match spent {
+                        Some(spent) => Some(spent.map(|s| calls(s.calls)).unwrap_or_default()),
                         None => lengths.then(|| facts.map(length).unwrap_or_default()),
                     },
-                    share: share.map(|s| s.map(spend::percent).unwrap_or_default()),
+                    share: spent.map(|s| s.map(|s| spend::percent(s.share)).unwrap_or_default()),
                     age: when,
                     age_width: if by_day { AGE_DAYS } else { AGE },
                     open,
@@ -2600,6 +2645,8 @@ fn usage_strip(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Worksp
                 d == days,
                 t,
             )
+            .tooltip(action_tooltip("7, 14 or 30 days", "library-span"))
+            .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, _, _, cx| this.library_usage_days(d, cx)))
         }),
         slide,
@@ -2696,7 +2743,7 @@ struct Row<'a> {
     folder: Option<String>,
     // None where the list is too narrow for it; empty until read.
     length: Option<String>,
-    // In the usage view: its share of what every session used.
+    // In the usage view: its share of what its account used.
     share: Option<String>,
     age: String,
     age_width: f32,
@@ -2832,11 +2879,11 @@ impl Row<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Known, Line, ROW_READ_CAP, SHELVED, Shelf, View, Want, arrange, arrange_usage,
+        Known, Line, ROW_READ_CAP, SHELVED, Shelf, Spent, View, Want, arrange, arrange_usage,
         count_sessions, day_title, length, project_of, short_file, stamp, stepped, whole_title,
         within, worked,
     };
-    use kennel::share::{History, Used};
+    use kennel::share::{Account, History, Used};
     use std::path::PathBuf;
 
     use crate::platform::LocalTime;
@@ -3178,6 +3225,7 @@ mod tests {
         unlisted.path = "/elsewhere/z.jsonl".into();
         let one = |s: Session, by_day: [f64; 3]| Used {
             session: s,
+            account: 0,
             weight: by_day.iter().sum(),
             calls: 1,
             by_day: by_day.to_vec(),
@@ -3187,6 +3235,11 @@ mod tests {
             since: 0,
             first_day: 0,
             days: 3,
+            accounts: vec![Account {
+                provider: Provider::Claude,
+                config: "/home/me/.claude".into(),
+                weight: 95.,
+            }],
             sessions: vec![
                 one(all[0].clone(), [0., 30., 20.]),
                 one(unlisted, [0., 0., 25.]),
@@ -3212,18 +3265,16 @@ mod tests {
         }
     }
 
+    fn project(cwd: &Path) -> PathBuf {
+        cwd.to_path_buf()
+    }
+
     #[test]
     fn the_usage_view_lists_projects_by_their_share_with_their_hungriest_sessions_first() {
         let home = Path::new("/home/me");
-        let (lines, shares) = arrange_usage(
-            &used(),
-            place,
-            |_| true,
-            |cwd| cwd.to_path_buf(),
-            None,
-            home,
-        );
-        // 95 in all: api 60, web 35 of which 25 from a session with no row.
+        let (lines, rows) = arrange_usage(&used(), place, |_| true, false, project, None, home);
+        // 95 in all: api 60, web 35 of which 25 from a session with no row,
+        // which still counts in web's heading, as the command counts it.
         // The bars are against the busiest day of any project, api's 35.
         assert_eq!(
             lines,
@@ -3232,19 +3283,24 @@ mod tests {
                 Line::Session(0),
                 Line::Session(2),
                 Line::Session(4),
-                spent("web", 10. / 95. * 100., [10. / 35., 0., 0.], 1),
+                spent("web", 35. / 95. * 100., [10. / 35., 0., 25. / 35.], 2),
                 Line::Session(1),
             ]
         );
-        assert_eq!(shares[&0], 50. / 95. * 100.);
-        assert_eq!(shares.len(), 4);
+        assert_eq!(
+            rows[&0],
+            Spent {
+                share: 50. / 95. * 100.,
+                calls: 1,
+            }
+        );
+        assert_eq!(rows.len(), 4);
     }
 
     #[test]
     fn the_usage_view_folds_a_projects_smaller_sessions_and_follows_the_filter() {
         let home = Path::new("/home/me");
-        let project = |cwd: &Path| cwd.to_path_buf();
-        let (lines, _) = arrange_usage(&used(), place, |_| true, project, Some(1), home);
+        let (lines, _) = arrange_usage(&used(), place, |_| true, false, project, Some(1), home);
         assert_eq!(
             lines[1..4],
             [
@@ -3254,17 +3310,72 @@ mod tests {
                     count: 2,
                     next: 2,
                 },
-                spent("web", 10. / 95. * 100., [10. / 35., 0., 0.], 1),
+                spent("web", 35. / 95. * 100., [10. / 35., 0., 25. / 35.], 2),
             ]
         );
-        // Narrowed to the sessions other than a and e, web used the most,
-        // and every share is still of all 95.
+        // Narrowed to the sessions other than a and e, the headings keep
+        // each project's whole share, so they read as the command's.
         let keep = |i: usize| i != 0 && i != 4;
-        let (lines, _) = arrange_usage(&used(), place, keep, project, None, home);
-        assert_eq!(lines[0], spent("web", 10. / 95. * 100., [1., 0., 0.], 1));
-        assert_eq!(lines[2], spent("api", 5. / 95. * 100., [0., 0.5, 0.], 1));
-        let none = arrange_usage(&History::default(), place, |_| true, project, None, home);
+        let (lines, _) = arrange_usage(&used(), place, keep, true, project, None, home);
+        assert_eq!(
+            lines,
+            [
+                spent("api", 60. / 95. * 100., [5. / 35., 1., 20. / 35.], 3),
+                Line::Session(2),
+                spent("web", 35. / 95. * 100., [10. / 35., 0., 25. / 35.], 2),
+                Line::Session(1),
+            ]
+        );
+        // A project with no row left goes while narrowed.
+        let (lines, _) = arrange_usage(&used(), place, |i| i == 0, true, project, None, home);
+        assert_eq!(lines.len(), 2);
+        let none = arrange_usage(
+            &History::default(),
+            place,
+            |_| true,
+            false,
+            project,
+            None,
+            home,
+        );
         assert!(none.0.is_empty());
+    }
+
+    #[test]
+    fn the_usage_view_heads_each_account_and_never_adds_them_together() {
+        let home = Path::new("/home/me");
+        let mut history = used();
+        let mut codex = session("x", "/home/me/api", 0);
+        codex.provider = Provider::Codex;
+        codex.config = "/home/me/.codex".into();
+        codex.path = "/home/me/.codex/sessions/x.jsonl".into();
+        history.accounts.push(Account {
+            provider: Provider::Codex,
+            config: "/home/me/.codex".into(),
+            weight: 1000.,
+        });
+        history.sessions.push(Used {
+            session: codex,
+            account: 1,
+            weight: 1000.,
+            calls: 4,
+            by_day: vec![0., 0., 1000.],
+        });
+        let (lines, _) = arrange_usage(&history, place, |_| true, false, project, None, home);
+        // Claude's shares are what they were alone; codex's api is all of
+        // codex's, with no row since the list doesn't have it.
+        assert_eq!(lines[0], heading("Claude", Some("~/.claude"), 5));
+        assert_eq!(
+            lines[1],
+            spent("api", 60. / 95. * 100., [5. / 35., 1., 20. / 35.], 3)
+        );
+        assert_eq!(
+            lines[lines.len() - 2..],
+            [
+                heading("Codex", Some("~/.codex"), 1),
+                spent("api", 100., [0., 0., 1.], 1),
+            ]
+        );
     }
 
     #[test]

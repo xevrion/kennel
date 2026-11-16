@@ -1,8 +1,9 @@
 // `kennel-desktop usage [FOLDER] [--since 7d] [--by project] [--json]`:
-// which project and which session used how much of what your agents used
+// which project and which session used how much of what each account used
 // over the last days, read from the Claude and Codex transcripts on this
-// machine (kennel::share::History). Every figure is a share of the token
-// weight the brake reads, never a percent of a plan. Read only, like `why`.
+// machine (kennel::share::History). Every figure is a share of one
+// account's token weight, as the brake reads it, never a percent of a plan
+// and never a mix of two accounts. Read only, like `why`.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -32,12 +33,13 @@ pub const USAGE: &str = "\
 usage: kennel-desktop usage [FOLDER] [--since 7d|14d|30d] [--by project|session|day] [--json]
 
 What the claude and codex sessions on this machine used over the last days
-(default 7, at most 30, today included), as each one's share of all of it:
-by project (the default), each with the sessions that used the most, by
-session, or by day. With FOLDER, only its project's sessions are listed,
-still as shares of everything. Estimated from token counts; plans don't
-publish how they count. Read from the sessions' transcripts; nothing is
-changed or kept.
+(default 7, at most 30, today included), as each one's share of what its
+account used: by project (the default), each with the sessions that used the
+most, by session, or by day. Each account (a claude or codex config folder)
+is a whole of its own, under its own heading when there are more. With
+FOLDER, only its project's sessions are listed, still as shares of their
+account's whole. Estimated from token counts; plans don't publish how they
+count. Read from the sessions' transcripts; nothing is changed or kept.
 
 --since N d  the last N days: 7d, 14d or 30d
 --by WHAT    project, session or day
@@ -132,10 +134,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
         None => None,
     };
     let now = share::now();
-    let tz = tz_offset(now);
-    let since = share::days_back(ask.days, now, tz);
+    let since = share::days_back(ask.days, now, &tz_offset);
     let roots = why::accounts(&home);
-    let Some(history) = History::read(&roots, since, now, tz, &AtomicBool::new(false)) else {
+    let stop = AtomicBool::new(false);
+    let Some(history) = History::read(&roots, since, now, &tz_offset, &stop) else {
         return ExitCode::FAILURE;
     };
     let projects = history.projects(|cwd| project_of(cwd, &home));
@@ -166,7 +168,8 @@ pub(crate) fn project_of(cwd: &Path, home: &Path) -> PathBuf {
 }
 
 // How far the local clock is ahead of UTC at `now`, in seconds, to the
-// minute.
+// minute. History asks it once an hour of the window, so a change of
+// clocks in the window moves each day's midnight with it.
 pub(crate) fn tz_offset(now: i64) -> i64 {
     let Some(at) = platform::time::local(now) else {
         return 0;
@@ -236,6 +239,18 @@ impl Report<'_> {
             .filter(|p| self.folder.as_ref().is_none_or(|f| *f == p.folder))
     }
 
+    // The accounts a listed project is in, in their order. Projects come
+    // sorted by account, so each is there once.
+    fn accounts(&self) -> Vec<usize> {
+        let mut out: Vec<usize> = self.listed().map(|p| p.account).collect();
+        out.dedup();
+        out
+    }
+
+    fn in_account(&self, account: usize) -> impl Iterator<Item = &Project> {
+        self.listed().filter(move |p| p.account == account)
+    }
+
     fn project_name(&self, folder: &Path) -> String {
         folder.file_name().map_or_else(
             || paths::tilde(folder, &self.home),
@@ -243,9 +258,23 @@ impl Report<'_> {
         )
     }
 
-    fn sessions(&self) -> Vec<&Used> {
+    // The name as the text prints it. It comes from a transcript's `cwd`,
+    // so a control character in it is shown, not sent to the terminal; the
+    // JSON keeps it, escaped.
+    fn printed_name(&self, folder: &Path) -> String {
+        text::visible(&self.project_name(folder)).into_owned()
+    }
+
+    // "claude ~/.claude", over an account's lines.
+    fn account_name(&self, account: usize) -> String {
+        let a = &self.history.accounts[account];
+        let config = paths::tilde(&a.config, &self.home);
+        format!("{} {}", a.provider.label(), text::visible(&config))
+    }
+
+    fn sessions(&self, account: usize) -> Vec<&Used> {
         let mut out: Vec<usize> = self
-            .listed()
+            .in_account(account)
             .flat_map(|p| p.sessions.iter().copied())
             .collect();
         out.sort_unstable();
@@ -262,55 +291,75 @@ impl Report<'_> {
             day_name(h.first_day),
             day_name(last)
         )?;
+        writeln!(
+            out,
+            "Each share is of what its account used; accounts aren't added together."
+        )?;
         for skipped in &h.unread {
             writeln!(out, "note: {}", skipped.message())?;
         }
         if h.sessions.is_empty() {
             return writeln!(out, "No token counts in the last {} days", h.days);
         }
-        writeln!(out)?;
         let width = self
             .listed()
-            .map(|p| self.project_name(&p.folder).chars().count())
+            .map(|p| self.printed_name(&p.folder).chars().count())
             .max()
             .unwrap_or(0)
             .min(24);
+        for account in self.accounts() {
+            writeln!(out)?;
+            writeln!(out, "{}", self.account_name(account))?;
+            self.print_account(out, by, account, width)?;
+        }
+        Ok(())
+    }
+
+    fn print_account(
+        &self,
+        out: &mut impl Write,
+        by: By,
+        account: usize,
+        width: usize,
+    ) -> io::Result<()> {
+        let h = self.history;
+        let percent_of = |w: f64| percent(h.percent(account, w));
         match by {
             By::Project => {
-                for p in self.listed() {
-                    let name = text::fit(&self.project_name(&p.folder), width);
+                for p in self.in_account(account) {
+                    let name = text::fit(&self.printed_name(&p.folder), width);
                     writeln!(
                         out,
-                        "{name:<width$}  {:>4}  {}  {}",
-                        percent(h.percent(p.weight)),
+                        "  {name:<width$}  {:>4}  {}  {}",
+                        percent_of(p.weight),
                         bars(&p.by_day),
                         count(p.sessions.len(), "session"),
                     )?;
                     for &i in p.sessions.iter().take(UNDER) {
-                        writeln!(out, "  {}", self.session_line(&h.sessions[i]))?;
+                        writeln!(out, "    {}", self.session_line(&h.sessions[i]))?;
                     }
                     if let Some(more) = p.sessions.len().checked_sub(UNDER).filter(|n| *n > 0) {
-                        writeln!(out, "  and {more} more")?;
+                        writeln!(out, "    and {more} more")?;
                     }
                 }
             }
             By::Session => {
-                for used in self.sessions() {
+                for used in self.sessions(account) {
                     let project = project_of(&used.session.cwd, &self.home);
-                    let name = text::fit(&self.project_name(&project), width);
-                    writeln!(out, "{name:<width$}  {}", self.session_line(used))?;
+                    let name = text::fit(&self.printed_name(&project), width);
+                    writeln!(out, "  {name:<width$}  {}", self.session_line(used))?;
                 }
             }
             By::Day => {
                 let mut days = vec![0.; h.days];
-                for p in self.listed() {
+                for p in self.in_account(account) {
                     for (day, w) in days.iter_mut().zip(&p.by_day) {
                         *day += w;
                     }
                 }
                 for (n, w) in days.iter().enumerate() {
                     let mut top: Vec<(&Project, f64)> = self
-                        .listed()
+                        .in_account(account)
                         .map(|p| (p, p.by_day[n]))
                         .filter(|(_, w)| *w > 0.)
                         .collect();
@@ -319,18 +368,14 @@ impl Report<'_> {
                         .iter()
                         .take(UNDER)
                         .map(|(p, w)| {
-                            format!(
-                                "{} {}",
-                                self.project_name(&p.folder),
-                                percent(h.percent(*w))
-                            )
+                            format!("{} {}", self.printed_name(&p.folder), percent_of(*w))
                         })
                         .collect();
                     writeln!(
                         out,
-                        "{:<6}  {:>4}  {}",
+                        "  {:<6}  {:>4}  {}",
                         day_name(h.first_day + n as i64),
-                        percent(h.percent(*w)),
+                        percent_of(*w),
                         top.join(", ")
                     )?;
                 }
@@ -339,15 +384,13 @@ impl Report<'_> {
         Ok(())
     }
 
-    // "claude   21%   41 calls  ~/.claude  "fix the login flow""
+    // "21%   41 calls  "fix the login flow"  <id>"
     fn session_line(&self, used: &Used) -> String {
         let s = &used.session;
         format!(
-            "{:<6} {:>4}  {:>9}  {}  \"{}\"  {}",
-            s.provider.label(),
-            percent(self.history.percent(used.weight)),
+            "{:>4}  {:>9}  \"{}\"  {}",
+            percent(self.history.percent(used.account, used.weight)),
             count(used.calls, "call"),
-            paths::tilde(&s.config, &self.home),
             shown(&s.title, PROMPT),
             text::visible(&s.id),
         )
@@ -358,22 +401,75 @@ impl Report<'_> {
         let session = |used: &Used| {
             let s = &used.session;
             json!({
-                "agent": s.provider.label(),
                 "session": s.id,
-                "account": s.config,
                 "cwd": s.cwd,
                 // Often the first prompt, so masked as `why` masks it.
                 "title": mask_secrets(&s.title),
                 "calls": used.calls,
-                "share": round(h.percent(used.weight)),
+                "share": round(h.percent(used.account, used.weight)),
             })
         };
         let dates: Vec<String> = (0..h.days as i64)
             .map(|n| day_iso(h.first_day + n))
             .collect();
-        let shares =
-            |by_day: &[f64]| -> Vec<f64> { by_day.iter().map(|w| round(h.percent(*w))).collect() };
-        let mut out = json!({
+        let shares = |account: usize, by_day: &[f64]| -> Vec<f64> {
+            by_day
+                .iter()
+                .map(|w| round(h.percent(account, *w)))
+                .collect()
+        };
+        let accounts: Vec<Value> = self
+            .accounts()
+            .into_iter()
+            .map(|account| {
+                let a = &h.accounts[account];
+                let mut out = json!({
+                    "agent": a.provider.label(),
+                    "account": a.config,
+                });
+                match by {
+                    By::Project => {
+                        out["projects"] = self
+                            .in_account(account)
+                            .map(|p| {
+                                json!({
+                                    "project": p.folder,
+                                    "name": self.project_name(&p.folder),
+                                    "share": round(h.percent(account, p.weight)),
+                                    "by_day": shares(account, &p.by_day),
+                                    "sessions": p.sessions.iter().map(|&i| session(&h.sessions[i])).collect::<Vec<_>>(),
+                                })
+                            })
+                            .collect();
+                    }
+                    By::Session => {
+                        out["sessions"] = self.sessions(account).into_iter().map(session).collect();
+                    }
+                    By::Day => {
+                        out["by_day"] = dates
+                            .iter()
+                            .enumerate()
+                            .map(|(n, date)| {
+                                let projects: Vec<Value> = self
+                                    .in_account(account)
+                                    .filter(|p| p.by_day[n] > 0.)
+                                    .map(|p| {
+                                        json!({
+                                            "project": p.folder,
+                                            "share": round(h.percent(account, p.by_day[n])),
+                                        })
+                                    })
+                                    .collect();
+                                let all: f64 = self.in_account(account).map(|p| p.by_day[n]).sum();
+                                json!({"date": date, "share": round(h.percent(account, all)), "projects": projects})
+                            })
+                            .collect();
+                    }
+                }
+                out
+            })
+            .collect();
+        json!({
             "since": why::iso(h.since * 1000),
             "days": dates,
             "folder": self.folder,
@@ -384,47 +480,8 @@ impl Report<'_> {
                 "sessions": k.sessions,
                 "message": k.message(),
             })).collect::<Vec<_>>(),
-        });
-        match by {
-            By::Project => {
-                out["projects"] = self
-                    .listed()
-                    .map(|p| {
-                        json!({
-                            "project": p.folder,
-                            "name": self.project_name(&p.folder),
-                            "share": round(h.percent(p.weight)),
-                            "by_day": shares(&p.by_day),
-                            "sessions": p.sessions.iter().map(|&i| session(&h.sessions[i])).collect::<Vec<_>>(),
-                        })
-                    })
-                    .collect();
-            }
-            By::Session => {
-                out["sessions"] = self.sessions().into_iter().map(session).collect();
-            }
-            By::Day => {
-                out["by_day"] = dates
-                    .iter()
-                    .enumerate()
-                    .map(|(n, date)| {
-                        let projects: Vec<Value> = self
-                            .listed()
-                            .filter(|p| p.by_day[n] > 0.)
-                            .map(|p| {
-                                json!({
-                                    "project": p.folder,
-                                    "share": round(h.percent(p.by_day[n])),
-                                })
-                            })
-                            .collect();
-                        let all: f64 = self.listed().map(|p| p.by_day[n]).sum();
-                        json!({"date": date, "share": round(h.percent(all)), "projects": projects})
-                    })
-                    .collect();
-            }
-        }
-        out
+            "accounts": accounts,
+        })
     }
 }
 
@@ -494,6 +551,20 @@ mod tests {
         );
         assert!(!printed.chars().any(char::is_control), "{printed:?}");
         assert!(!printed.contains("abcdefghijklmnop"), "{printed:?}");
+    }
+
+    #[test]
+    fn folder_names_print_with_no_escapes() {
+        let history = History::default();
+        let report = Report {
+            history: &history,
+            projects: Vec::new(),
+            folder: None,
+            home: PathBuf::from("/home/me"),
+        };
+        let name = report.printed_name(Path::new("/home/me/a\x1b]52;c;aGk=\x07b"));
+        assert!(!name.chars().any(char::is_control), "{name:?}");
+        assert!(name.starts_with('a'), "{name:?}");
     }
 
     #[test]

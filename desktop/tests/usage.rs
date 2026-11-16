@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kennel::text::{civil_from_days, mask_secrets};
 use serde_json::{Value, json};
@@ -79,10 +79,19 @@ fn usage_json_names_each_projects_share_its_days_and_its_sessions() {
     let (api, web) = (home.join("api"), home.join("web"));
     fs::create_dir_all(&api).unwrap();
     fs::create_dir_all(&web).unwrap();
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
+    // The binary works out today itself, so a run that crossed midnight
+    // would expect the wrong days: close to it, wait for it to pass.
+    let secs = || {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+    };
+    let left = DAY - secs().rem_euclid(DAY);
+    if left < 300 {
+        std::thread::sleep(Duration::from_secs(left as u64 + 1));
+    }
+    let now = secs();
     let today = now.div_euclid(DAY);
     let midnight = today * DAY;
     let projects = home.join(".claude/projects");
@@ -123,52 +132,106 @@ fn usage_json_names_each_projects_share_its_days_and_its_sessions() {
     );
     let got = usage(&home, &["--json"]);
     let days: Vec<String> = (today - 6..=today).map(date).collect();
-    let claude = home.join(".claude");
-    let session = |agent: &str, id: &str, account: &Path, cwd: &Path, title: &str, calls, share| {
-        json!({"agent": agent, "session": id, "account": account, "cwd": cwd,
-            "title": title, "calls": calls, "share": share})
-    };
-    // 3000 in all: api 1700 from claude and 1000 from codex, web 300.
+    let session = |id: &str, cwd: &Path, title: &str, calls, share| json!({"session": id, "cwd": cwd, "title": title, "calls": calls, "share": share});
+    // Each account its own whole, never added together: claude's 2000 is
+    // api's 1700 and web's 300, and codex's 1000 all api's.
     let want = json!({
         "since": iso(midnight - 6 * DAY),
         "days": days,
         "folder": null,
         "note": "Estimated from token counts; plans don't publish how they count.",
         "unread": [],
-        "projects": [
+        "accounts": [
             {
-                "project": api,
-                "name": "api",
-                "share": 90.0,
-                "by_day": [0.0, 0.0, 0.0, 0.0, 33.3, 0.0, 56.7],
-                "sessions": [
-                    session("claude", a, &claude, &api, "fix the login flow", 2, 56.7),
-                    session("codex", c, &home.join(".codex"), &api, "add a test", 1, 33.3),
+                "agent": "claude",
+                "account": home.join(".claude"),
+                "projects": [
+                    {
+                        "project": api,
+                        "name": "api",
+                        "share": 85.0,
+                        "by_day": [0.0, 0.0, 0.0, 0.0, 50.0, 0.0, 35.0],
+                        "sessions": [session(a, &api, "fix the login flow", 2, 85.0)],
+                    },
+                    {
+                        "project": web,
+                        "name": "web",
+                        "share": 15.0,
+                        "by_day": [0.0, 0.0, 0.0, 0.0, 0.0, 15.0, 0.0],
+                        "sessions": [session(b, &web, &mask_secrets(SECRET), 1, 15.0)],
+                    },
                 ],
             },
             {
-                "project": web,
-                "name": "web",
-                "share": 10.0,
-                "by_day": [0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 0.0],
-                "sessions": [session("claude", b, &claude, &web, &mask_secrets(SECRET), 1, 10.0)],
+                "agent": "codex",
+                "account": home.join(".codex"),
+                "projects": [
+                    {
+                        "project": api,
+                        "name": "api",
+                        "share": 100.0,
+                        "by_day": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100.0],
+                        "sessions": [session(c, &api, "add a test", 1, 100.0)],
+                    },
+                ],
             },
         ],
     });
     assert_eq!(got, want);
-    let title = got["projects"][1]["sessions"][0]["title"].as_str().unwrap();
+    let title = got["accounts"][0]["projects"][1]["sessions"][0]["title"]
+        .as_str()
+        .unwrap();
     assert!(!title.contains("abcdefghijklmnop"), "{title}");
 
-    // One folder lists only its project, still as shares of everything.
+    // One folder lists only its project, still as shares of its account.
     let web_only = usage(&home, &["--json", "web", "--by", "session"]);
     assert_eq!(web_only["folder"], json!(web));
-    assert_eq!(web_only["sessions"].as_array().unwrap().len(), 1);
-    assert_eq!(web_only["sessions"][0]["share"], json!(10.0));
+    let accounts = web_only["accounts"].as_array().unwrap();
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0]["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(accounts[0]["sessions"][0]["share"], json!(15.0));
     let by_day = usage(&home, &["--json", "--by", "day", "--since", "14d"]);
     assert_eq!(by_day["days"].as_array().unwrap().len(), 14);
-    // Today: api's 700 from claude and 1000 from codex.
-    assert_eq!(by_day["by_day"][13]["share"], json!(56.7));
-    assert_eq!(by_day["by_day"][12]["share"], json!(10.0));
+    // Today: claude's 700 of 2000 in api, and all of codex's.
+    let claude = &by_day["accounts"][0]["by_day"];
+    assert_eq!(claude[13]["share"], json!(35.0));
+    assert_eq!(claude[12]["share"], json!(15.0));
+    assert_eq!(by_day["accounts"][1]["by_day"][13]["share"], json!(100.0));
+}
+
+#[test]
+fn usage_text_puts_each_account_under_its_own_heading() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let api = home.join("api");
+    fs::create_dir_all(&api).unwrap();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let a = "11111111-1111-4111-8111-111111111111";
+    write(
+        &home
+            .join(".claude/projects/-api")
+            .join(format!("{a}.jsonl")),
+        &[
+            prompt(&api, a, "fix the login flow", now - 60),
+            answer(&api, a, "m1", now - 59, 1000, 0),
+        ],
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_kennel-desktop"))
+        .arg("usage")
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("CODEX_HOME", home.join(".codex"))
+        .env("KENNEL_STATE_DIR", home.join("state"))
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("\nclaude ~/.claude\n"), "{text}");
+    assert!(text.contains("accounts aren't added together"), "{text}");
+    assert!(text.contains("100%"), "{text}");
 }
 
 #[test]

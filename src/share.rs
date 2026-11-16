@@ -616,9 +616,13 @@ fn jsonl_under(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
 pub const HISTORY_DAYS: i64 = 30;
 const HISTORY_KEEP: i64 = (HISTORY_DAYS + 1) * 86_400;
 
-// What the sessions on this computer used over the last days, by session
-// and by local day, weighed as the shares are. Nothing of it is kept: it is
-// read when asked for, off the UI thread, and given up when `stop` is set.
+// What the sessions on this computer used over the last days, by account,
+// session and local day, weighed as the shares are. A weight only means
+// something next to others of the same account: a Codex token and a Claude
+// one are weighed in different units, and two accounts are two plans. So
+// every share is of one account's whole, as the brake's are. Nothing of it
+// is kept: it is read when asked for, off the UI thread, and given up when
+// `stop` is set.
 #[derive(Clone, Debug, Default)]
 pub struct History {
     // The first second counted, and the local day it falls on (days since
@@ -626,16 +630,28 @@ pub struct History {
     pub since: i64,
     pub first_day: i64,
     pub days: usize,
-    // Every session that used something, most first.
+    // Every account that used something, claude's before codex's.
+    pub accounts: Vec<Account>,
+    // Every session that used something, by account, most first in each.
     pub sessions: Vec<Used>,
     // Sessions left out because formats.rs doesn't know their token counts,
     // by agent and version, most first.
     pub unread: Vec<Skipped>,
 }
 
+// One agent's config folder, and what all its sessions weighed together.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Account {
+    pub provider: Provider,
+    pub config: PathBuf,
+    pub weight: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Used {
     pub session: Session,
+    // Into History::accounts.
+    pub account: usize,
     pub weight: f64,
     // Model calls since `since`, its agents' included.
     pub calls: usize,
@@ -669,6 +685,7 @@ impl Skipped {
 // One project's part of a History.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
+    pub account: usize,
     pub folder: PathBuf,
     pub weight: f64,
     pub by_day: Vec<f64>,
@@ -676,12 +693,32 @@ pub struct Project {
     pub sessions: Vec<usize>,
 }
 
+// The local day a moment falls on, as days since 1970. `offset` says how far
+// the local clock is ahead of UTC at a moment, in seconds. It is asked once
+// an hour, so a call after a change of clocks lands on its own day.
+struct Days<'a> {
+    offset: &'a dyn Fn(i64) -> i64,
+    hours: HashMap<i64, i64>,
+}
+
+impl Days<'_> {
+    fn of(&mut self, at: i64) -> i64 {
+        let offset = *self
+            .hours
+            .entry(at.div_euclid(3600))
+            .or_insert_with(|| (self.offset)(at));
+        (at + offset).div_euclid(86_400)
+    }
+}
+
 // The first second of the local day `days - 1` days before the one `now`
-// falls on, so the last `days` days include today. `tz_offset` is how far
-// the local clock is ahead of UTC, in seconds.
-pub fn days_back(days: i64, now: i64, tz_offset: i64) -> i64 {
-    let today = (now + tz_offset).div_euclid(86_400);
-    (today - (days.max(1) - 1)) * 86_400 - tz_offset
+// falls on, so the last `days` days include today. `offset` is how far the
+// local clock is ahead of UTC at a moment, in seconds, taken at that
+// midnight and not now, in case the clocks changed in between.
+pub fn days_back(days: i64, now: i64, offset: &dyn Fn(i64) -> i64) -> i64 {
+    let today = (now + offset(now)).div_euclid(86_400);
+    let midnight = (today - (days.max(1) - 1)) * 86_400;
+    midnight - offset(midnight - offset(now))
 }
 
 impl History {
@@ -690,12 +727,12 @@ impl History {
         roots: &[Roots],
         since: i64,
         now: i64,
-        tz_offset: i64,
+        offset: &dyn Fn(i64) -> i64,
         stop: &AtomicBool,
     ) -> Option<History> {
         let from = UNIX_EPOCH + Duration::from_secs(since.max(0) as u64);
         let found = sessions::scan_since(roots, from);
-        History::of(&found, since, now, tz_offset, stop)
+        History::of(&found, since, now, offset, stop)
     }
 
     // The same over sessions already found. Each account's transcripts go
@@ -707,11 +744,15 @@ impl History {
         found: &[Session],
         since: i64,
         now: i64,
-        tz_offset: i64,
+        offset: &dyn Fn(i64) -> i64,
         stop: &AtomicBool,
     ) -> Option<History> {
-        let first_day = (since + tz_offset).div_euclid(86_400);
-        let last_day = (now + tz_offset).div_euclid(86_400);
+        let mut local = Days {
+            offset,
+            hours: HashMap::new(),
+        };
+        let first_day = local.of(since);
+        let last_day = local.of(now);
         let days = usize::try_from(last_day - first_day + 1)
             .unwrap_or(0)
             .max(1);
@@ -743,12 +784,13 @@ impl History {
             }
             let mut used = Used {
                 session: s.clone(),
+                account: 0,
                 weight: 0.,
                 calls: 0,
                 by_day: vec![0.; days],
             };
             for call in book.calls_by(&s.path, since).filter(|c| c.at <= now) {
-                let day = (call.at + tz_offset).div_euclid(86_400) - first_day;
+                let day = local.of(call.at) - first_day;
                 let slot = usize::try_from(day)
                     .ok()
                     .and_then(|d| used.by_day.get_mut(d));
@@ -763,9 +805,35 @@ impl History {
                 history.sessions.push(used);
             }
         }
-        history
+        let mut accounts: Vec<(Provider, PathBuf)> = history
             .sessions
-            .sort_by(|a, b| b.weight.total_cmp(&a.weight));
+            .iter()
+            .map(|u| (u.session.provider, u.session.config.clone()))
+            .collect();
+        accounts.sort_by(|a, b| (a.0.label(), &a.1).cmp(&(b.0.label(), &b.1)));
+        accounts.dedup();
+        history.accounts = accounts
+            .into_iter()
+            .map(|(provider, config)| Account {
+                provider,
+                config,
+                weight: 0.,
+            })
+            .collect();
+        for used in &mut history.sessions {
+            let s = &used.session;
+            used.account = history
+                .accounts
+                .iter()
+                .position(|a| a.provider == s.provider && a.config == s.config)
+                .unwrap_or(0);
+            history.accounts[used.account].weight += used.weight;
+        }
+        history.sessions.sort_by(|a, b| {
+            a.account
+                .cmp(&b.account)
+                .then(b.weight.total_cmp(&a.weight))
+        });
         history
             .unread
             .sort_by_key(|k| std::cmp::Reverse(k.sessions));
@@ -790,14 +858,15 @@ impl History {
         }
     }
 
-    // The weight of every session counted.
-    pub fn total(&self) -> f64 {
-        self.sessions.iter().map(|u| u.weight).sum()
+    // The weight of every session of an account.
+    pub fn total(&self, account: usize) -> f64 {
+        self.accounts.get(account).map_or(0., |a| a.weight)
     }
 
-    // `part` as a percent of the whole, 0 when nothing was used.
-    pub fn percent(&self, part: f64) -> f64 {
-        let total = self.total();
+    // `part` of an account's use as a percent of all of that account's, 0
+    // when it used nothing.
+    pub fn percent(&self, account: usize, part: f64) -> f64 {
+        let total = self.total(account);
         if total > 0. && part.is_finite() {
             (part / total * 100.).clamp(0., 100.)
         } else {
@@ -805,10 +874,10 @@ impl History {
         }
     }
 
-    // Each day's weight, every session's together.
-    pub fn by_day(&self) -> Vec<f64> {
+    // Each day's weight, every session of an account's together.
+    pub fn by_day(&self, account: usize) -> Vec<f64> {
         let mut days = vec![0.; self.days];
-        for used in &self.sessions {
+        for used in self.sessions.iter().filter(|u| u.account == account) {
             for (day, w) in days.iter_mut().zip(&used.by_day) {
                 *day += w;
             }
@@ -816,15 +885,19 @@ impl History {
         days
     }
 
-    // The sessions by project, the one that used most first. `project`
-    // says which project a folder sessions ran in belongs to.
+    // Each account's sessions by project: the accounts in their order, and
+    // in each the project that used most first. `project` says which
+    // project a folder sessions ran in belongs to. A project two accounts
+    // worked in is there once for each.
     pub fn projects(&self, project: impl Fn(&Path) -> PathBuf) -> Vec<Project> {
         let mut out: Vec<Project> = Vec::new();
-        let mut at: HashMap<PathBuf, usize> = HashMap::new();
+        let mut at: HashMap<(usize, PathBuf), usize> = HashMap::new();
         for (i, used) in self.sessions.iter().enumerate() {
             let folder = project(&used.session.cwd);
-            let n = *at.entry(folder.clone()).or_insert_with(|| {
+            let key = (used.account, folder.clone());
+            let n = *at.entry(key).or_insert_with(|| {
                 out.push(Project {
+                    account: used.account,
                     folder,
                     weight: 0.,
                     by_day: vec![0.; self.days],
@@ -839,7 +912,11 @@ impl History {
             }
             p.sessions.push(i);
         }
-        out.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+        out.sort_by(|a, b| {
+            a.account
+                .cmp(&b.account)
+                .then(b.weight.total_cmp(&a.weight))
+        });
         out
     }
 }
@@ -1190,8 +1267,8 @@ mod tests {
     }
 
     fn history(found: &[Session], days: i64, now: i64, tz: i64) -> History {
-        let since = days_back(days, now, tz);
-        History::of(found, since, now, tz, &AtomicBool::new(false)).unwrap()
+        let since = days_back(days, now, &|_| tz);
+        History::of(found, since, now, &|_| tz, &AtomicBool::new(false)).unwrap()
     }
 
     fn weight_of(h: &History, id: &str) -> f64 {
@@ -1235,26 +1312,115 @@ mod tests {
         assert_eq!(weight_of(&h, "a"), 300.);
         assert_eq!(weight_of(&h, "b"), 50.);
         assert_eq!(weight_of(&h, "c"), 1300.);
-        // Most first, and each day where its calls were.
-        let order: Vec<&str> = h.sessions.iter().map(|u| u.session.id.as_str()).collect();
-        assert_eq!(order, ["c", "a", "b"]);
-        assert_eq!(h.by_day(), [0., 0., 0., 100., 1000., 50., 500.]);
-        assert_eq!(h.sessions[1].calls, 2);
-        // By project: both agents' work in /api together.
-        let projects = h.projects(|cwd| cwd.to_path_buf());
-        let shares: Vec<(PathBuf, f64)> = projects
+        // Three accounts, claude's first, each its own whole: a Codex
+        // weight and a Claude one are not the same unit, and two Claude
+        // accounts are two plans.
+        let accounts: Vec<(Provider, &Path, f64)> = h
+            .accounts
             .iter()
-            .map(|p| (p.folder.clone(), h.percent(p.weight).round()))
+            .map(|a| (a.provider, a.config.as_path(), a.weight))
+            .collect();
+        assert_eq!(
+            accounts,
+            [
+                (Provider::Claude, own.as_path(), 50.),
+                (Provider::Claude, work.as_path(), 300.),
+                (Provider::Codex, codex_home.as_path(), 1300.),
+            ]
+        );
+        let order: Vec<(&str, usize)> = h
+            .sessions
+            .iter()
+            .map(|u| (u.session.id.as_str(), u.account))
+            .collect();
+        assert_eq!(order, [("b", 0), ("a", 1), ("c", 2)]);
+        // Each day where its calls were.
+        assert_eq!(h.by_day(1), [0., 0., 0., 100., 0., 0., 200.]);
+        assert_eq!(h.by_day(2), [0., 0., 0., 0., 1000., 0., 300.]);
+        assert_eq!(h.sessions[1].calls, 2);
+        // By project, within each account: /api is all of what work's
+        // account and codex used, though codex weighed far more.
+        let projects = h.projects(|cwd| cwd.to_path_buf());
+        let shares: Vec<(usize, PathBuf, f64)> = projects
+            .iter()
+            .map(|p| (p.account, p.folder.clone(), h.percent(p.account, p.weight)))
             .collect();
         assert_eq!(
             shares,
-            [(PathBuf::from("/api"), 97.), (PathBuf::from("/web"), 3.)]
+            [
+                (0, PathBuf::from("/web"), 100.),
+                (1, PathBuf::from("/api"), 100.),
+                (2, PathBuf::from("/api"), 100.),
+            ]
         );
-        assert_eq!(projects[0].sessions, [0, 1]);
+        assert_eq!(projects[1].sessions, [1]);
         // Three days only reaches back to the day before yesterday.
         let h = history(&found, 3, NOON, 0);
         assert_eq!(weight_of(&h, "a"), 200.);
-        assert_eq!(h.by_day(), [1000., 50., 500.]);
+        assert_eq!(h.by_day(2), [1000., 0., 300.]);
+    }
+
+    #[test]
+    fn a_projects_share_is_of_its_own_accounts_use() {
+        let tmp = tempfile::tempdir().unwrap();
+        let codex_home = tmp.path().join("codex");
+        let api = tmp.path().join("projects/-api/a.jsonl");
+        let web = tmp.path().join("projects/-web/b.jsonl");
+        let rollout = codex_home.join("sessions/2026/10/20/rollout-c.jsonl");
+        append(&api, &[claude("m1", NOON, 300, 0)]);
+        append(&web, &[claude("m2", NOON, 700, 0)]);
+        // A codex session that read a great deal, all in api.
+        append(&rollout, &[codex(NOON, 100_000, 100_000, 1.)]);
+        let found = [
+            session(Provider::Claude, "a", "/api", tmp.path(), &api),
+            session(Provider::Claude, "b", "/web", tmp.path(), &web),
+            session(Provider::Codex, "c", "/api", &codex_home, &rollout),
+        ];
+        let h = history(&found, 7, NOON + 60, 0);
+        let projects = h.projects(|cwd| cwd.to_path_buf());
+        let shares: Vec<(Provider, PathBuf, f64)> = projects
+            .iter()
+            .map(|p| {
+                let a = &h.accounts[p.account];
+                let share = h.percent(p.account, p.weight).round();
+                (a.provider, p.folder.clone(), share)
+            })
+            .collect();
+        // web ate claude's week, whatever codex did in api.
+        assert_eq!(
+            shares,
+            [
+                (Provider::Claude, PathBuf::from("/web"), 70.),
+                (Provider::Claude, PathBuf::from("/api"), 30.),
+                (Provider::Codex, PathBuf::from("/api"), 100.),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_day_across_a_change_of_clocks_ends_at_its_own_midnight() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("projects/-p/a.jsonl");
+        // An hour ahead of UTC until NOON, two hours after it, as a clock
+        // put forward. 22:30 UTC the day before NOON's is 23:30 there, so
+        // that day's, though the offset now would put it on the next one;
+        // 22:30 UTC on NOON's day is 00:30 the day after there.
+        let midnight = NOON + 12 * 3600;
+        append(
+            &file,
+            &[
+                claude("m1", midnight - 86_400 - 5400, 1, 0),
+                claude("m2", midnight - 5400, 2, 0),
+            ],
+        );
+        let found = [session(Provider::Claude, "a", "/p", tmp.path(), &file)];
+        let offset = |at: i64| if at < NOON { 3600 } else { 7200 };
+        let now = midnight + 3600;
+        let since = days_back(3, now, &offset);
+        // Local midnight two days back, an hour ahead of UTC then.
+        assert_eq!(since, midnight - 2 * 86_400 - 3600);
+        let h = History::of(&found, since, now, &offset, &AtomicBool::new(false)).unwrap();
+        assert_eq!(h.by_day(0), [1., 0., 2.]);
     }
 
     #[test]
@@ -1278,7 +1444,7 @@ mod tests {
         let h = history(&found, 7, NOON + 60, 0);
         assert_eq!(weight_of(&h, "a"), 110.);
         assert_eq!(weight_of(&h, "b"), 5.);
-        assert_eq!(h.total(), 115.);
+        assert_eq!(h.total(0), 115.);
         assert_eq!(h.sessions[1].calls, 1);
     }
 
@@ -1353,14 +1519,14 @@ mod tests {
         );
         let found = [session(Provider::Claude, "a", "/p", tmp.path(), &file)];
         let now = midnight + 3 * 3600;
-        assert_eq!(history(&found, 2, now, 0).by_day(), [1., 2.]);
+        assert_eq!(history(&found, 2, now, 0).by_day(0), [1., 2.]);
         // An hour ahead of UTC both fall on the later day.
-        assert_eq!(history(&found, 2, now, 3600).by_day(), [0., 3.]);
+        assert_eq!(history(&found, 2, now, 3600).by_day(0), [0., 3.]);
         // Two hours behind, both on the earlier one, yesterday there, so
         // today alone has none.
-        assert_eq!(history(&found, 2, now, -2 * 3600).by_day(), [3., 0.]);
-        assert_eq!(history(&found, 1, now, -2 * 3600).total(), 0.);
-        assert_eq!(days_back(1, now, 3600), midnight - 3600);
+        assert_eq!(history(&found, 2, now, -2 * 3600).by_day(0), [3., 0.]);
+        assert_eq!(history(&found, 1, now, -2 * 3600).total(0), 0.);
+        assert_eq!(days_back(1, now, &|_| 3600), midnight - 3600);
     }
 
     #[test]
@@ -1395,7 +1561,7 @@ mod tests {
         let since = h.since;
         assert_eq!(weight_of(&h, "a"), book.spent_by(&first, since));
         assert_eq!(weight_of(&h, "b"), book.spent_by(&forked, since));
-        assert_eq!(h.total(), book.spent(since));
+        assert_eq!(h.total(0), book.spent(since));
     }
 
     #[test]
@@ -1405,7 +1571,7 @@ mod tests {
         append(&file, &[claude("m1", NOON, 1, 0)]);
         let found = [session(Provider::Claude, "a", "/p", tmp.path(), &file)];
         let stop = AtomicBool::new(true);
-        assert!(History::of(&found, NOON - WEEK, NOON, 0, &stop).is_none());
+        assert!(History::of(&found, NOON - WEEK, NOON, &|_| 0, &stop).is_none());
     }
 
     // How long reading a real account takes, the first time and again:

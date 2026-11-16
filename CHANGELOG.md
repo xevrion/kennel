@@ -222,13 +222,14 @@ The first release. Everything below is new.
   put in their place `replaced_by`, and its `line` is the first of them. "Who wrote this?"
   lists the same under "Removed or changed here", worked out in the same replay as who wrote
   each line, and a click opens the session that took them out.
-- A "Usage" view in the session library (`alt+d` goes round by project, by day and usage),
-  and "Last 7 days…" in the usage popover, say which project and session used most of what
-  your agents used over the last 7, 14 or 30 days: each project's share, a thin bar per day,
-  and under it the sessions that used most, with their prompt, agent, account when you have
-  two, and turns; `enter` opens or resumes the one picked. Every figure is a share of the
-  token counts in the transcripts on this machine, weighed as the brake weighs them, never a
-  percent of your plan. `kennel-desktop usage [FOLDER] [--since 7d|14d|30d] [--by
+- A "Usage" view in the session library (`alt+d` goes round by project, by day and usage,
+  `alt+p` through 7, 14 and 30 days), and "Last 7 days…" in the usage popover, say which
+  project and session used most of what each account used over the last 7, 14 or 30 days:
+  each project's share, a thin bar per day, and under it the sessions that used most, with
+  their prompt, agent and model calls in those days; `enter` opens or resumes the one
+  picked. Every figure is a share of one account's token counts in the transcripts on this
+  machine, weighed as the brake weighs them, never a percent of your plan; each account has
+  its own heading, and Claude's and Codex's use, or two accounts', are never added together. `kennel-desktop usage [FOLDER] [--since 7d|14d|30d] [--by
   project|session|day] [--json]` prints the same. Sessions in a format kennel can't count yet
   are left out and said so. Not yet looked at on a real screen.
 - `kennel-desktop log [FOLDER]` lists what your Claude and Codex sessions did in a project,

@@ -695,8 +695,8 @@ fn the_usage_history_reads_the_fixtures_as_the_brake_does_and_counts_the_unread_
     h.claude("c1a0-0009", &h.fixture("claude/newer-format.jsonl"));
     let rollout = h.codex("c1", &h.fixture("codex/custom-tool-call.jsonl"));
     let now = at("2026-10-01T12:00:00Z");
-    let since = share::days_back(7, now, 0);
-    let history = History::read(&h.roots(), since, now, 0, &AtomicBool::new(false)).unwrap();
+    let since = share::days_back(7, now, &|_| 0);
+    let history = History::read(&h.roots(), since, now, &|_| 0, &AtomicBool::new(false)).unwrap();
     let weight = |id: &str| {
         history
             .sessions
@@ -726,9 +726,14 @@ fn the_usage_history_reads_the_fixtures_as_the_brake_does_and_counts_the_unread_
             "1 session from claude without a version isn't read yet"
         ]
     );
-    // Every call fell on the one day, today.
-    assert_eq!(history.by_day()[..6], [0.; 6]);
-    assert_eq!(history.by_day()[6], history.total());
+    // A claude account and a codex one, each its own whole, and every
+    // call fell on the one day, today.
+    assert_eq!(history.accounts.len(), 2);
+    for account in 0..history.accounts.len() {
+        let by_day = history.by_day(account);
+        assert_eq!(by_day[..6], [0.; 6]);
+        assert_eq!(by_day[6], history.total(account));
+    }
 }
 
 #[test]

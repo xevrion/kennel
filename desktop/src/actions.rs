@@ -92,7 +92,7 @@ gpui_kit::actions!(control, [NextControl, PrevControl, LeaveControl]);
 
 gpui_kit::actions!(inbox, [MarkAllRead, SnoozeSelected]);
 
-gpui_kit::actions!(library, [ByDay, ThisFolder, NextAgent]);
+gpui_kit::actions!(library, [ByDay, ThisFolder, NextAgent, NextSpan]);
 
 // On the session the picker's or the library's highlight is on.
 gpui_kit::actions!(session, [CopySessionId, CopyTranscriptPath, ForkSession]);

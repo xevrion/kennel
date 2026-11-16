@@ -23,10 +23,10 @@ use crate::actions::{
     ByDay, CARD, CONTEXT, CloseTab, CloseWindow, CopySessionId, CopyTranscriptPath, ENV,
     FocusControls, FocusTask, ForkSession, HandOffSession, Help, HideSleeping, InterfaceBigger,
     InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown, MoveTabUp, NEW_TAB,
-    NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab, OpenLibrary, OpenSession, PICKER,
-    PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings,
-    ShowInbox, ShowTimeline, ShowUsage, SleepIdle, SleepTab, SnoozeTab, Submit, ThisFolder,
-    ToggleSidebar, ToggleWorktree, WakeTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
+    NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab, OpenLibrary, OpenSession,
+    PICKER, PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab,
+    Settings, ShowInbox, ShowTimeline, ShowUsage, SleepIdle, SleepTab, SnoozeTab, Submit,
+    ThisFolder, ToggleSidebar, ToggleWorktree, WakeTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
@@ -383,6 +383,11 @@ pub const ENTRIES: &[Entry] = &[
         name: "Library: every agent, Claude, Codex",
         binds: &[(LIBRARY, &NextAgent)],
     },
+    Entry {
+        id: "library-span",
+        name: "Library usage: 7, 14 or 30 days",
+        binds: &[(LIBRARY, &NextSpan)],
+    },
     // On the highlighted session, in the picker and the library alike.
     Entry {
         id: "session-fork",
@@ -510,6 +515,8 @@ const LINUX: Table = &[
     ("library-days", &["alt+d"]),
     ("library-folder", &["alt+f"]),
     ("library-agent", &["alt+c"]),
+    // p for period: how many days the usage view goes back.
+    ("library-span", &["alt+p"]),
     // In the picker and the library: b for branching off, c to copy the
     // id, p for the path. alt+c alone is the library's agent switch.
     ("session-fork", &["alt+shift+b"]),
@@ -623,6 +630,8 @@ const WINDOWS: Table = &[
     ("library-days", &["ctrl+d"]),
     ("library-folder", &["ctrl+shift+f"]),
     ("library-agent", &["ctrl+j"]),
+    // p for period, as on the Mac.
+    ("library-span", &["ctrl+p"]),
     // The Mac's shift+cmd+c for the id. Every other ctrl+shift letter is
     // the window's or a recorder's, and ctrl+alt is AltGr, so the path is
     // ctrl+l, as for an address, and the fork ctrl+k, a letter left free.
@@ -715,6 +724,8 @@ const MAC: Table = &[
     ("library-days", &["cmd+d"]),
     ("library-folder", &["shift+cmd+f"]),
     ("library-agent", &["cmd+j"]),
+    // p for period. cmd+p is going to a tab by name everywhere else.
+    ("library-span", &["alt+cmd+p"]),
     // cmd+c copies what is selected in the search field. Finder copies a
     // file's path with option+cmd+c, and the fork is a duplicate that goes
     // its own way.
@@ -1726,6 +1737,7 @@ mod tests {
             "Library alt-d library::ByDay",
             "Library alt-f library::ThisFolder",
             "Library alt-c library::NextAgent",
+            "Library alt-p library::NextSpan",
             "Picker alt-shift-b session::ForkSession",
             "Library alt-shift-b session::ForkSession",
             "Picker alt-shift-c session::CopySessionId",

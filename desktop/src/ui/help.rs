@@ -163,8 +163,13 @@ const TABS: [Line; 29] = [
         RUNS,
     ),
     Line::new(
-        "Library: this project, agent, by day or usage",
-        Keys::Main(&["library-folder", "library-agent", "library-days"]),
+        "Library: this project, agent, view, usage's days",
+        Keys::Main(&[
+            "library-folder",
+            "library-agent",
+            "library-days",
+            "library-span",
+        ]),
         TEXT,
     ),
     Line::new(
@@ -936,8 +941,8 @@ mod tests {
                 &["alt+shift+g"],
             ),
             (
-                "Library: this project, agent, by day or usage",
-                &["alt+f", "alt+c", "alt+d"],
+                "Library: this project, agent, view, usage's days",
+                &["alt+f", "alt+c", "alt+d", "alt+p"],
             ),
             (
                 "Picker and library: fork a claude session into a tab",

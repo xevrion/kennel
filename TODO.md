@@ -1096,17 +1096,27 @@ before it is built.
       your plan.
 - [x] **Usage over days** (M): See which project and session ate your week:
       the library's "Usage" view and `kennel-desktop usage`, each project's
-      share of the token weight in every transcript on the machine over the
-      last 7, 14 or 30 days, a bar per day, and the sessions that used most.
-      Tested on fixtures (two accounts, a fork, a message on several lines,
-      a transcript kennel can't read, day edges in other time zones), equal
-      to the brake's weights, and by a golden `--json` run. Left: a look at
-      the view on the real screen in a dark and a light theme
-      (`KENNEL_DEMO=library,library-usage`, and `usage,usage-history` for
-      the popover's link), and comparing its 7-day shares with a real
-      account's weekly percentage over a week, to say how far they can be
-      trusted. The command counts model calls and the view the prompts you
-      typed (turns), so the two numbers differ on purpose.
+      share of its account's token weight in the transcripts on the machine
+      over the last 7, 14 or 30 days, a bar per day, and the sessions that
+      used most. Each account is its own whole, never added to another.
+      Tested on fixtures (two Claude accounts and a Codex one, a fork, a
+      message on several lines, a transcript kennel can't read, day edges
+      in other time zones and across a change of clocks), equal to the
+      brake's weights, and by a golden `--json` run. Left: a look at the
+      view on the real screen in a dark and a light theme, with one account
+      and with two (`KENNEL_DEMO=library,library-usage`, and
+      `usage,usage-history` for the popover's link, whose negative margins
+      want checking), 30 bars beside a long project name at the library's
+      width, Linux and Windows builds, and comparing its 7-day shares with
+      a real account's weekly percentage over a week, to say how far they
+      can be trusted.
+- [ ] **Time the usage view's read** (S): every opening of the view, every
+      change of its days and every `kennel-desktop usage` reads all the
+      transcripts of the window again, off the UI thread. The brake's first
+      weekly read took 5 to 6 s for 3.4 GB, so 30 days of a big account
+      could take tens of seconds of CPU. Measure it on a real account (read
+      only), say it in the README, and keep what was read between openings
+      if it is slow.
 - [ ] **Presets for claude and codex** (M): Make 'claude opus, high effort' a
       tab type that still resumes by exact id.
 - [ ] **Worktree setup** (M): A new worktree gets its .env and dependencies,

@@ -90,8 +90,8 @@ log lists what the claude and codex sessions did in FOLDER's project, newest
 first: each thing you asked, the files its answer changed and every command it
 ran (kennel-desktop log --help says more).
 
-usage says which project and which session used how much of what your agents
-used over the last 7, 14 or 30 days, as shares of the token counts in their
+usage says which project and which session used how much of what each account
+used over the last 7, 14 or 30 days, as shares of the token counts in its
 transcripts, not a percent of your plan (kennel-desktop usage --help says
 more).
 
