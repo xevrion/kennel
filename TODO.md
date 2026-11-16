@@ -591,9 +591,18 @@ checked 2026-10-20)
       empty part moves the window, a double click does what System
       Settings › Desktop & Dock says for title bars, and the header's
       buttons, name, path and marks still take clicks. In full screen the
-      lights go and so does their room. At interface size 1.5 the header
-      is 60 px and the lights stay where 1.0 puts them: judge whether
-      that is enough or whether they should follow the size.
+      lights go and so does their room. Their 80 px (`title_inset`) and
+      their place at 14, 13 are window pixels and don't follow the
+      interface size, while the rest of the header does. At 1.5 the header
+      is 60 px and the lights stay where 1.0 puts them: judge whether that
+      is enough or whether they should follow the size. At 80% and 90% it
+      is worse and not handled yet: at the narrowest sidebar (160 or 180
+      window px) the lights' 68 px minimum, the awake count and the four
+      buttons overflow by about 13 to 20 px, pushing "Hide sidebar" under
+      the pane, and at 80% the header is 32 px tall, so lights placed at
+      y 13 sit about 4 px low. The fix is likely a `title_inset` and a
+      light position that follow the size (`window_options` sets them once,
+      so a change of size would have to move them too).
 - [ ] Check the Mac's menu bar on a real Mac (not seen yet): File, Edit,
       View, Window and Help each show the item's key from keys.json (and
       follow a change to it after kennel reads keys.json again), grey out
