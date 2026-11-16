@@ -23,6 +23,10 @@ pub const HOT_FOR: Duration = Duration::from_secs(5 * 60);
 // Two readings closer than this say too little about CPU (a by-hand sleep
 // of idle tabs reads right after the timer did).
 const SHORTEST: Duration = Duration::from_secs(1);
+// Two readings further apart than this, twice the hidden window's minute
+// (ui/meter.rs HIDDEN_EVERY), left the time between unwatched: a hidden
+// kennel that stopped reading may have missed a whole turn at work.
+const LONGEST: Duration = Duration::from_secs(2 * 60);
 // Back under this share of the limit, the memory mark goes.
 const UNDER: f64 = 0.9;
 // With the window hidden, kennel reads for this warning only while a tab
@@ -205,6 +209,13 @@ impl Watch {
             return;
         }
         self.cpu = Some((now, after));
+        // Nobody looked at whether it was idle in that gap, so the stretch
+        // starts over from the next reading.
+        if wall > LONGEST {
+            self.hot = None;
+            self.warm = false;
+            return;
+        }
         if after < before {
             self.cool_unless_idle(seen);
             return;
@@ -766,6 +777,21 @@ mod tests {
         };
         r.read(&[woken], LIMIT, now + 107 * MINUTE);
         assert!(r.near(LIMIT));
+    }
+
+    #[test]
+    fn hours_without_a_reading_start_the_stretch_over_rather_than_count() {
+        let mut r = Runaways::default();
+        let start = Instant::now();
+        let told = run(&mut r, start, 0.9, true, 6);
+        assert_eq!(told[6].len(), 1);
+        assert!(!r.near(LIMIT));
+        // Hidden, kennel stopped reading; four hours later the tab is idle
+        // again after three and a half hours of CPU at work.
+        let cpu = Duration::from_secs_f64(6. * 60. * 0.9) + 210 * MINUTE;
+        let later = start + 6 * MINUTE + 240 * MINUTE;
+        assert!(r.read(&[seen(GB, cpu, true)], LIMIT, later).is_empty());
+        assert_eq!(r.flag(1), None);
     }
 
     #[test]
