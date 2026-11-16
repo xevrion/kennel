@@ -932,6 +932,7 @@ fn a_restore_cut_short_is_finished_next_time() {
         remove: false,
         before: kept.snapshot().id.clone(),
         paths,
+        turn: None,
     };
     super::write_atomic(
         &store.root.join("restore.json"),
@@ -2311,6 +2312,7 @@ fn case_blind_disk() {
     // disk takes for one the turn changed.
     undo_this_turn_on_a_disk_that_ignores_case(&Setup::on(&blind));
     undo_this_turn_on_a_disk_that_matches_unicode_forms(&Setup::on(&blind));
+    undo_this_turn_with_a_file_in_the_way_in_another_case(&Setup::on(&blind));
 
     // And the random edits, restores and undos, with names that differ only
     // in case.
@@ -2718,8 +2720,8 @@ fn a_turn_whose_last_copy_was_late_has_no_receipt_or_undo() {
 // Two sessions take turns in one folder, interleaved at random, with edits
 // and deletes during and after: undoing A's turn puts back, from A's first
 // copy, exactly the paths that differ between A's two copies and are still
-// as A's turn left them, leaves every other path as it was, and is itself
-// undone whole.
+// as A's turn left them and that B's turn, when it ran inside A's, didn't
+// change, leaves every other path as it was, and is itself undone whole.
 #[test]
 fn undoing_one_of_two_interleaved_turns_takes_back_only_what_it_left() {
     let names = ["a", "b.txt", "d/e", "d/f", "g/h/i", "spa ce", "x"];
@@ -2747,12 +2749,14 @@ fn undoing_one_of_two_interleaved_turns_takes_back_only_what_it_left() {
         for _ in 0..rng.below(6) {
             edit(&mut rng);
         }
+        let mut b_turn = None;
         if rng.below(2) == 0 {
-            take_for(&store, "B", Why::Working);
+            let b_start = take_for(&store, "B", Why::Working);
             for _ in 0..rng.below(4) {
                 edit(&mut rng);
             }
-            take_for(&store, "B", Why::TurnEnded);
+            let b_end = take_for(&store, "B", Why::TurnEnded);
+            b_turn = Some((disk_of(&store, &b_start.id), disk_of(&store, &b_end.id)));
         }
         for _ in 0..rng.below(6) {
             edit(&mut rng);
@@ -2784,7 +2788,8 @@ fn undoing_one_of_two_interleaved_turns_takes_back_only_what_it_left() {
         for path in paths {
             let turned = then.get(path) != left.get(path);
             let as_left = left.get(path) == before.get(path);
-            let want = match turned && as_left {
+            let by_b = (b_turn.as_ref()).is_some_and(|(b0, b1)| b0.get(path) != b1.get(path));
+            let want = match turned && as_left && !by_b {
                 true => then.get(path),
                 false => before.get(path),
             };
@@ -3071,6 +3076,256 @@ fn a_path_gone_from_every_list_counts_as_gone_only_when_the_disk_finds_nothing()
     let (undo, since) = turns::still_as_left(&turn, &after, &now, false, |_| false);
     assert_eq!(undo.len(), 4);
     assert!(since.is_empty());
+}
+
+// The turn deleted `dir/a.txt`, and you then wrote a file `DIR`, which a
+// disk that ignores case takes for the folder `dir`: putting back the
+// turn's file would clear yours, so that one path is left out, and the rest
+// of the turn is still undone. A disk that tells case apart has room for
+// both, and the turn's file comes back beside yours.
+fn undo_this_turn_with_a_file_in_the_way_in_another_case(s: &Setup) {
+    let f = s.folder();
+    let blind = ignores_case(f);
+    let store = s.store();
+    let options = Options::default();
+    write(f, "dir/a.txt", b"before the turn");
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_dir_all(f.join("dir")).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, "DIR", b"yours, after the turn");
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    if blind {
+        assert!(
+            (planned.plan.blocked)
+                .contains(&("dir/a.txt".to_string(), turns::IN_THE_WAY.to_string()))
+        );
+        assert!(planned.plan.changes.iter().all(|c| c.path == "b.txt"));
+    }
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join("DIR")).unwrap(), b"yours, after the turn");
+    assert!(!f.join("b.txt").exists());
+    if !blind {
+        assert_eq!(fs::read(f.join("dir/a.txt")).unwrap(), b"before the turn");
+    }
+}
+
+// On this disk: the temporary folder on a Mac ignores case, on Linux it
+// doesn't (case_blind_disk runs it there on a disk that does).
+#[test]
+fn undo_this_turn_leaves_out_only_the_path_a_file_in_another_case_is_in_the_way_of() {
+    undo_this_turn_with_a_file_in_the_way_in_another_case(&Setup::new());
+}
+
+// The same as plain logic, with the disk's case folding passed in.
+#[test]
+fn a_file_in_another_case_is_in_the_way_only_where_the_disk_ignores_case() {
+    assert!(turns::overlaps("dir/a.txt", "DIR", true));
+    assert!(turns::overlaps("DIR", "dir/a.txt", true));
+    assert!(turns::overlaps("Notes.md", "NOTES.md", true));
+    assert!(!turns::overlaps("dir/a.txt", "DIR", false));
+    assert!(!turns::overlaps("dirt", "DIR", true));
+    assert!(turns::overlaps("dir/a.txt", "dir", false));
+}
+
+// Your `.env` was there before the turn and git ignored it, so the turn's
+// first copy left it out; the turn only took it out of .gitignore. Its
+// last copy has it, but the turn never made it: the receipt doesn't count
+// it as added, and "Undo this turn" puts .gitignore back and leaves your
+// .env, saying why. So with a turn that deleted .gitignore whole, and with
+// one that wrote to a file git ignored before it took it out of
+// .gitignore, where the disk keeps when a file was made.
+#[test]
+fn undo_this_turn_never_removes_a_file_that_was_there_before_it_but_ignored() {
+    let s = Setup::new();
+    let f = s.folder();
+    let store = s.store();
+    let options = Options::default();
+    write(f, ".gitignore", b".env\n");
+    write(f, ".env", b"SECRET=1\n");
+    let mut git = Command::new("git");
+    git.arg("init").arg("-q").arg(f);
+    assert!(git.status().unwrap().success());
+    // A copy reads time in whole milliseconds.
+    std::thread::sleep(Duration::from_millis(5));
+    let start = take_for(&store, "A", Why::Working);
+    assert!(!store.files(&start).unwrap().contains_key(".env"));
+    write(f, ".gitignore", b"");
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    let turn = store.turn_diff(&start, &end).unwrap();
+    assert_eq!(turn.added, ["b.txt"]);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert!(
+        (planned.plan.blocked).contains(&(".env".to_string(), turns::THERE_BEFORE.to_string()))
+    );
+    assert!(planned.plan.changes.iter().all(|c| c.path != ".env"));
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join(".env")).unwrap(), b"SECRET=1\n");
+    assert_eq!(fs::read(f.join(".gitignore")).unwrap(), b".env\n");
+    assert!(!f.join("b.txt").exists());
+
+    // A turn that deleted .gitignore, under which more of yours hid.
+    write(f, ".gitignore", b".env*\ntarget/\n");
+    write(f, ".env.local", b"LOCAL=1\n");
+    write(f, "target/build.log", b"yours");
+    std::thread::sleep(Duration::from_millis(5));
+    let start = take_for(&store, "B", Why::Working);
+    fs::remove_file(f.join(".gitignore")).unwrap();
+    write(f, "c.txt", b"the turn's");
+    let end = take_for(&store, "B", Why::TurnEnded);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    let mut left: Vec<&str> = (planned.plan.blocked.iter())
+        .filter(|(_, why)| why == turns::THERE_BEFORE)
+        .map(|(p, _)| p.as_str())
+        .collect();
+    left.sort();
+    assert_eq!(left, [".env", ".env.local", "target/build.log"]);
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join(".env.local")).unwrap(), b"LOCAL=1\n");
+    assert_eq!(fs::read(f.join("target/build.log")).unwrap(), b"yours");
+    assert_eq!(fs::read(f.join(".env")).unwrap(), b"SECRET=1\n");
+    assert!(f.join(".gitignore").exists());
+    assert!(!f.join("c.txt").exists());
+
+    // A turn that wrote to your ignored .env, then took it out of
+    // .gitignore: the copies never had what it held before, so the undo
+    // can't put that back, and leaves the file rather than remove it.
+    let made = fs::metadata(f.join(".env")).unwrap().created().is_ok();
+    std::thread::sleep(Duration::from_millis(5));
+    let start = take_for(&store, "C", Why::Working);
+    let mut env = fs::OpenOptions::new()
+        .append(true)
+        .open(f.join(".env"))
+        .unwrap();
+    std::io::Write::write_all(&mut env, b"MORE=2\n").unwrap();
+    drop(env);
+    write(f, ".gitignore", b"target/\n");
+    let end = take_for(&store, "C", Why::TurnEnded);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(f.join(".env").exists(), made);
+}
+
+// The same as plain logic: a file last changed, or made, before the turn's
+// first copy began was there before the turn; one the turn made is newer
+// on both counts; a disk that keeps neither says nothing.
+#[test]
+fn a_file_older_than_the_turn_was_there_before_it() {
+    let start = 1_700_000_000_000u64;
+    let ns = |ms: u64| (ms as i64) * 1_000_000;
+    assert!(turns::there_before(ns(start - 10), None, start));
+    assert!(turns::there_before(
+        ns(start + 10),
+        Some(ns(start - 10)),
+        start
+    ));
+    assert!(!turns::there_before(
+        ns(start + 10),
+        Some(ns(start + 5)),
+        start
+    ));
+    assert!(!turns::there_before(ns(start + 10), None, start));
+    assert!(!turns::there_before(0, None, start));
+    assert!(!turns::there_before(0, Some(0), start));
+}
+
+// kennel stopped in the middle of "Undo this turn", and you then edited a
+// file the turn had changed: finishing the undo when kennel starts again
+// checks the turn again, as `enter` does, and leaves your file.
+#[test]
+fn undo_this_turn_cut_short_leaves_a_file_you_changed_before_it_was_finished() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    let start = take_for(&store, "A", Why::Working);
+    write(f, "src/main.rs", b"fn main() { turn(); }\n");
+    write(f, "src/turn.rs", b"pub fn turn() {}\n");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert_eq!(planned.plan.changes.len(), 2);
+    // What restore does up to the note, then stops.
+    let paths: Vec<String> = (planned.plan.changes.iter())
+        .map(|c| c.path.clone())
+        .collect();
+    let kept = store
+        .take_locked(&Mutex::new(label(Why::BeforeRestore)), &options, &paths)
+        .unwrap();
+    let journal = restore::Journal {
+        snapshot: start.id.clone(),
+        pick: planned.plan.pick.clone(),
+        remove: planned.plan.remove,
+        before: kept.snapshot().id.clone(),
+        paths,
+        turn: Some(end.id.clone()),
+    };
+    super::write_atomic(
+        &store.root.join("restore.json"),
+        &serde_json::to_vec(&journal).unwrap(),
+        &store.root.join("tmp"),
+    )
+    .unwrap();
+    // Copies pruned meanwhile still keep the turn's last one.
+    store.prune_locked(&options, now_ms() + 2 * WEEK).unwrap();
+    assert!(store.get(&end.id).is_ok());
+    write(f, "src/main.rs", b"fn main() { yours(); }\n");
+    let done = store.finish(label(Why::Other), &options).unwrap().unwrap();
+    assert_eq!(
+        fs::read(f.join("src/main.rs")).unwrap(),
+        b"fn main() { yours(); }\n"
+    );
+    assert!(!f.join("src/turn.rs").exists());
+    assert_eq!(done.touched, ["src/turn.rs"]);
+    assert!(store.pending().is_none());
+}
+
+// While A's turn ran, a turn in another tab, B, wrote `x.txt`, both of its
+// copies taken inside A's turn: "Undo this turn" on A takes back what A
+// wrote and leaves B's work, saying why. B's turn is still undone on its
+// own.
+#[test]
+fn undo_this_turn_leaves_what_a_turn_in_another_tab_changed_meanwhile() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    let a_start = take_for(&store, "A", Why::Working);
+    write(f, "a.txt", b"A's");
+    let b_start = take_for(&store, "B", Why::Working);
+    write(f, "x.txt", b"B's");
+    let b_end = take_for(&store, "B", Why::TurnEnded);
+    write(f, "src/main.rs", b"fn main() { a(); }\n");
+    let a_end = take_for(&store, "A", Why::TurnEnded);
+    let turn = store.turn_diff(&a_start, &a_end).unwrap();
+    assert_eq!(turn.added, ["a.txt", "x.txt"]);
+    let planned = store.turn_plan(&a_start.id, &a_end.id, &options).unwrap();
+    assert_eq!(
+        planned.plan.blocked,
+        [("x.txt".to_string(), turns::OTHER_TURN.to_string())]
+    );
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join("x.txt")).unwrap(), b"B's");
+    assert!(!f.join("a.txt").exists());
+    assert_eq!(fs::read(f.join("src/main.rs")).unwrap(), b"fn main() {}\n");
+    let planned = store.turn_plan(&b_start.id, &b_end.id, &options).unwrap();
+    assert!(
+        planned.plan.blocked.is_empty(),
+        "{:?}",
+        planned.plan.blocked
+    );
 }
 
 // The preview of "Undo this turn" is planned while an agent may still be

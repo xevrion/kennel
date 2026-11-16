@@ -759,11 +759,13 @@ impl Store {
     // Thins old snapshots out (see `doomed`), then drops the oldest until
     // the store is under its cap, always keeping the newest, and what a
     // restore that was cut short needs until it is finished: the snapshot
-    // it restores and the one its undo goes back to. Returns how many went.
+    // it restores and the one its undo goes back to, and for "Undo this
+    // turn" the copy that ended the turn, which finishing it checks against.
+    // Returns how many went.
     fn prune_locked(&self, options: &Options, now: u64) -> io::Result<usize> {
-        let needed = self
-            .journal()
-            .map_or_else(Vec::new, |j| vec![j.snapshot, j.before]);
+        let needed = self.journal().map_or_else(Vec::new, |j| {
+            [j.snapshot, j.before].into_iter().chain(j.turn).collect()
+        });
         let mut list = self.list();
         let mut doomed = doomed(&list, now);
         doomed.retain(|id| !needed.contains(id));

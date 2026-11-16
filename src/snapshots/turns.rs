@@ -5,18 +5,23 @@
 //! and of those only the ones still as the turn left them. A path changed
 //! again since, by you or another agent, is listed and left alone. What
 //! another tab changed in the same folder during the turn is in the turn's
-//! copies too, so it counts as the turn's: the copies can't tell who wrote
-//! a file. Leaving out what another session's copies show changed during
-//! the turn would leave in place whatever this turn wrote in that time,
-//! and the receipt would count too little, so it isn't done.
+//! copies too, so the receipt counts it: the copies can't tell who wrote a
+//! file. The undo leaves alone what a whole turn of another session, both
+//! of its copies taken while this turn ran, changed: putting that back
+//! would take back the other tab's work, and leaving it in place at worst
+//! leaves some of this turn's. Anything else another tab changed, before
+//! its first copy or after its last, or with no copies of its own, as a
+//! shell's, the undo takes back like the turn's own.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
+use std::path::Path;
+use std::time::UNIX_EPOCH;
 
 use super::restore::Pick;
 use super::walk::{self, Entry, Files};
-use super::{Diff, Error, Options, Plan, Snapshot, Store, Why, diff};
+use super::{Diff, Error, Options, Plan, Snapshot, Store, Why, diff, same_owner};
 
 pub struct TurnPlan {
     // A restore from the turn's first copy of only what the turn changed.
@@ -30,6 +35,8 @@ pub struct TurnPlan {
 // Why a path the turn changed is left out of its undo.
 pub const CHANGED_SINCE: &str = "changed since the turn ended";
 pub const IN_THE_WAY: &str = "a file the turn never touched is in it or in its way now";
+pub const THERE_BEFORE: &str = "it was there before the turn began, and its first copy left it out";
+pub const OTHER_TURN: &str = "a turn in another tab changed it while this one ran";
 
 // Why a turn has no receipt or undo.
 pub const START_GONE: &str = "the copy from when this turn began is gone";
@@ -95,14 +102,68 @@ impl Store {
 
     // What changed from copy `start` to copy `end`.
     pub fn turn_diff(&self, start: &Snapshot, end: &Snapshot) -> Result<Diff, Error> {
-        Ok(diff(&self.files(start)?, &self.files(end)?))
+        let (before, after) = (self.files(start)?, self.files(end)?);
+        Ok(self.turn_changes(start, &before, &after).0)
+    }
+
+    // What the turn changed, its first copy to its last, but for a file the
+    // last copy has and the first doesn't that was there before the turn
+    // began (`there_before`), as git ignored it then, it was too big, or
+    // Settings left it out: the turn didn't make it, so it is listed apart,
+    // and its undo never removes it. A file moved keeps when it was made,
+    // so that counts only for one that holds what no file of the first copy
+    // did: one the turn renamed, or copied keeping that, is the turn's.
+    fn turn_changes(&self, start: &Snapshot, before: &Files, after: &Files) -> (Diff, Vec<String>) {
+        let mut turn = diff(before, after);
+        let held: HashSet<&str> = before.values().map(|e| e.hash.as_str()).collect();
+        let (old, new) = std::mem::take(&mut turn.added).into_iter().partition(|p| {
+            let Some(entry) = after.get(p) else {
+                return false;
+            };
+            let born = match held.contains(entry.hash.as_str()) {
+                true => None,
+                false => born(&walk::join(&self.folder, p)),
+            };
+            there_before(entry.stamp, born, start.at)
+        });
+        turn.added = new;
+        (turn, old)
+    }
+
+    // The paths a turn of another session changed, from its first copy to
+    // its last, both taken after `start` and before `end`.
+    fn other_turns(&self, start: &Snapshot, end: &Snapshot) -> HashSet<String> {
+        let list = self.list();
+        let index = |id: &str| list.iter().position(|s| s.id == id);
+        let mut paths = HashSet::new();
+        let (Some(to), Some(from)) = (index(&end.id), index(&start.id)) else {
+            return paths;
+        };
+        for other in list.iter().take(from).skip(to + 1) {
+            if other.label.why != Why::TurnEnded || same_owner(&other.label, &end.label) {
+                continue;
+            }
+            let Ok(first) = self.turn_start(other) else {
+                continue;
+            };
+            if !index(&first.id).is_some_and(|i| i > to && i < from) {
+                continue;
+            }
+            if let (Ok(a), Ok(b)) = (self.files(&first), self.files(other)) {
+                let d = diff(&a, &b);
+                paths.extend(d.changed.into_iter().chain(d.added).chain(d.deleted));
+            }
+        }
+        paths
     }
 
     // What undoing the turn from copy `start` to copy `end` does: a plan
     // to restore from `start` the paths the turn changed that are still as
     // `end` has them, removing those it added. The others are in the
     // plan's `blocked`, with CHANGED_SINCE, and so is one whose restore
-    // would take a file the turn never touched, with IN_THE_WAY.
+    // would take a file the turn never touched, with IN_THE_WAY, one there
+    // before the turn that its first copy left out, with THERE_BEFORE, and
+    // one a turn in another tab changed meanwhile, with OTHER_TURN.
     pub fn turn_plan(&self, start: &str, end: &str, options: &Options) -> Result<TurnPlan, Error> {
         let _lock = self.lock()?;
         self.turn_plan_locked(start, end, options)
@@ -121,24 +182,29 @@ impl Store {
         if end.label.late {
             return Err(Error::Blocked(LATE_END.into()));
         }
-        let before = self.files(&self.get(start)?)?;
+        let first = self.get(start)?;
+        let before = self.files(&first)?;
         let after = self.files(&end)?;
-        let turn = diff(&before, &after);
+        let (turn, there_before) = self.turn_changes(&first, &before, &after);
         let now: Files = match self.folder.is_dir() {
             true => self.current_locked(options)?.files,
             false => Files::new(),
         };
         let blind = self.ignores_case(&turn, &now);
-        let (mut undo, since) = still_as_left(&turn, &after, &now, blind, |p| {
+        let (undo, since) = still_as_left(&turn, &after, &now, blind, |p| {
             self.left_out_but_there(p, before.get(p))
         });
+        let others = self.other_turns(&first, &end);
+        let (other_turns, mut undo): (Vec<String>, Vec<String>) =
+            undo.into_iter().partition(|p| others.contains(p));
         // A restore of a path also takes what is under it now, and clears a
         // file in the way of a folder it needs. When the turn turned a file
         // into a folder of the same name, or back, those can be files
         // written since that the turn never touched, which the check above
         // never sees: the turn's path that would take them is left alone.
         // So is one whose name on disk now, where the disk ignores case, is
-        // a file the turn never touched.
+        // a file the turn never touched, and there a file in the way is
+        // matched to the turn's path whatever the case of either.
         let mut in_the_way = Vec::new();
         let mut plan = loop {
             let plan = self.plan_locked(start, &Pick::Paths(undo.clone()), true, options)?;
@@ -153,11 +219,9 @@ impl Store {
             if theirs.is_empty() {
                 break plan;
             }
-            let (out, keep): (Vec<String>, Vec<String>) = undo.into_iter().partition(|p| {
-                theirs
-                    .iter()
-                    .any(|q| p == q || inside(p, q) || inside(q, p))
-            });
+            let (out, keep): (Vec<String>, Vec<String>) = undo
+                .into_iter()
+                .partition(|p| theirs.iter().any(|q| overlaps(p, q, blind)));
             if out.is_empty() {
                 return Err(Error::Blocked(IN_THE_WAY.into()));
             }
@@ -166,11 +230,14 @@ impl Store {
         };
         plan.blocked
             .extend(since.iter().map(|p| (p.clone(), CHANGED_SINCE.to_string())));
-        plan.blocked.extend(
-            in_the_way
-                .iter()
-                .map(|p| (p.clone(), IN_THE_WAY.to_string())),
-        );
+        let why = |list: &[String], why: &str| {
+            list.iter()
+                .map(|p| (p.clone(), why.to_string()))
+                .collect::<Vec<_>>()
+        };
+        plan.blocked.extend(why(&in_the_way, IN_THE_WAY));
+        plan.blocked.extend(why(&there_before, THERE_BEFORE));
+        plan.blocked.extend(why(&other_turns, OTHER_TURN));
         plan.turn = Some(end.id.clone());
         Ok(TurnPlan {
             plan,
@@ -181,12 +248,17 @@ impl Store {
 
     // Whether the folder's disk ignores case, told from the turn's paths
     // without writing anything: one the walk didn't list that the disk
-    // still finds, under a name that differs in case.
+    // still finds, or a folder on the way to it, under a name that differs
+    // in case. The `DIR` you wrote where the turn deleted `dir/a.txt` is
+    // found as `dir`.
     fn ignores_case(&self, turn: &Diff, now: &Files) -> bool {
         let paths = turn.changed.iter().chain(&turn.added).chain(&turn.deleted);
         paths.filter(|p| !now.contains_key(*p)).any(|p| {
-            fs::symlink_metadata(walk::join(&self.folder, p)).is_ok()
-                && walk::on_disk(&self.folder, p).is_some_and(|real| real != *p)
+            let ends = p.match_indices('/').map(|(i, _)| i).chain([p.len()]);
+            ends.map(|i| &p[..i]).any(|p| {
+                fs::symlink_metadata(walk::join(&self.folder, p)).is_ok()
+                    && walk::on_disk(&self.folder, p).is_some_and(|real| real != p)
+            })
         })
     }
 
@@ -289,4 +361,34 @@ fn find<'a>(
 fn inside(path: &str, folder: &str) -> bool {
     path.strip_prefix(folder)
         .is_some_and(|rest| rest.starts_with('/'))
+}
+
+// Whether paths `a` and `b` are the same or one is inside the other, on a
+// disk that ignores case (`blind`) whatever their case: the `DIR` you wrote
+// is in the way of the turn's `dir/a.txt` there.
+pub(super) fn overlaps(a: &str, b: &str, blind: bool) -> bool {
+    let (a, b) = match blind {
+        true => (a.to_lowercase(), b.to_lowercase()),
+        false => (a.to_string(), b.to_string()),
+    };
+    a == b || inside(&a, &b) || inside(&b, &a)
+}
+
+// Whether a file the turn's last copy has and its first doesn't was there
+// before the turn began (`start`, in milliseconds since 1970). Its change
+// stamp in the last copy (`stamp`), which any write moves on and nothing
+// sets back, says it was last written before then; when it was made
+// (`born`, where the disk keeps it), that it was there then though the turn
+// may have written to it since. Nanoseconds since 1970, 0 for none. A file
+// the turn made from nothing is newer than the turn on both counts.
+pub(super) fn there_before(stamp: i64, born: Option<i64>, start: u64) -> bool {
+    let start = (start as i64).saturating_mul(1_000_000);
+    (stamp != 0 && stamp < start) || born.is_some_and(|b| b != 0 && b < start)
+}
+
+// When the file or link at `path` was made, where the disk keeps that.
+fn born(path: &Path) -> Option<i64> {
+    let made = fs::symlink_metadata(path).ok()?.created().ok()?;
+    let made = made.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+    Some(made.min(i64::MAX as u128) as i64)
 }

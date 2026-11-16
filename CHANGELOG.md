@@ -240,8 +240,14 @@ The first release. Everything below is new.
   file you wrote under another case of a name the turn deleted, and a file you wrote where the
   turn deleted one that is too big to copy, ignored by git or its name spelled in another
   Unicode form, with a preview first and an
-  Undo after; a file changed after the preview showed is left as it is then. What another tab
-  changed in the folder during the turn counts as the turn's.
+  Undo after; a file changed after the preview showed is left as it is then, and so is one
+  changed before an undo kennel was stopped in the middle of is finished. A file that was
+  there before the turn but left out of its first copy, as git ignored it then, is no file the
+  turn added, even when the turn took it out of `.gitignore`: the undo leaves it. On a disk
+  that ignores case, a file in the way of one the turn deleted under another case leaves out
+  only that file, not the whole undo. What a turn in another tab changed while this one ran is
+  left too; anything else another tab changed in the folder during the turn counts as the
+  turn's.
   Asking you to approve a command is the middle
   of a turn, not its end, and a turn whose first copy was taken late, or read a file changed
   after it began, or whose last copy was taken after the agent went back to work, gets no
