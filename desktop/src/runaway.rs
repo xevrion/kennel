@@ -26,8 +26,8 @@ const SHORTEST: Duration = Duration::from_secs(1);
 // Back under this share of the limit, the memory mark goes.
 const UNDER: f64 = 0.9;
 // With the window hidden, kennel reads for this warning only while a tab
-// came this close to the memory limit at the last reading (or was warm:
-// idle at COOL or more).
+// not told about yet came this close to the memory limit at the last
+// reading (or was warm: idle at COOL or more).
 const NEAR: f64 = 0.5;
 
 // Why a tab is marked.
@@ -59,39 +59,60 @@ pub fn doing(activity: Activity, busy: Option<bool>) -> Option<&'static str> {
     }
 }
 
-// Why "Sleep it" isn't offered, or doesn't sleep the tab when clicked, by
-// the same rules idle tabs are slept by (app.rs Idle::may_sleep): an agent
-// at work or waiting on you, a command running, a tree that couldn't be
-// read, a codex tab that hasn't found its session yet (waking it would
-// resume your last one), or a tab armed to continue when its usage limit
-// resets, which asleep it would miss. None when it may sleep. Said after
-// the tab's name.
-pub fn kept(
-    activity: Activity,
-    busy: Option<bool>,
-    resumable: bool,
-    armed: bool,
-) -> Option<&'static str> {
-    if activity == Activity::Blocked {
+// The tab "Sleep it" is about, when it is offered (right after a reading)
+// and again when it is clicked (after a reading of its own, ui/runaway.rs).
+#[derive(Clone, Copy, Debug)]
+pub struct Now {
+    pub activity: Activity,
+    // From that reading of its process tree; None when it couldn't be read.
+    pub busy: Option<bool>,
+    // The pid of the program it runs now; None when it is asleep or exited.
+    pub running: Option<u32>,
+    // Since it last printed, changed status or you left it, whichever came
+    // last (app.rs Idle).
+    pub quiet: Duration,
+    pub resumable: bool,
+    pub armed: bool,
+}
+
+// What "Sleep it" for run `ran` of the tab's program does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Verdict {
+    Sleep,
+    // Something keeps it awake, said after the tab's name.
+    Kept(&'static str),
+    // It runs another program now (woken since), or none: nothing to say.
+    Gone,
+}
+
+// Whether "Sleep it", offered for run `ran` of the tab's program, sleeps
+// it, by the same rules idle tabs are slept by (app.rs Idle::may_sleep): an
+// agent at work or waiting on you, a command running, a tree that couldn't
+// be read, a tab that printed less than `quiet_for` ago (an agent that
+// reports no status may be at work, as sleeping idle tabs by hand finds), a
+// tab armed to continue when its usage limit resets, which asleep it would
+// miss, or a codex tab that hasn't found its session yet (waking it would
+// resume your last one) keeps it awake. kennel never sleeps on a guess.
+pub fn sleep_it(ran: u32, now: Now, quiet_for: Duration) -> Verdict {
+    if now.running != Some(ran) {
+        return Verdict::Gone;
+    }
+    let kept = if now.activity == Activity::Blocked {
         Some("is waiting on you")
-    } else if activity == Activity::Working || busy == Some(true) {
+    } else if now.activity == Activity::Working || now.busy == Some(true) {
         Some("is at work")
-    } else if busy.is_none() {
+    } else if now.busy.is_none() {
         Some("may be at work")
-    } else if armed {
+    } else if now.quiet < quiet_for {
+        Some("printed just now")
+    } else if now.armed {
         Some("is set to continue when its limit resets")
-    } else if !resumable {
+    } else if !now.resumable {
         Some("hasn't found its session yet")
     } else {
         None
-    }
-}
-
-// Whether "Sleep it", offered for run `ran` of the tab's program, still
-// applies when clicked: the tab still runs that same program (not one woken
-// since), and `kept` finds nothing that keeps it awake now.
-pub fn may_sleep(ran: u32, running: Option<u32>, kept: Option<&str>) -> bool {
-    running == Some(ran) && kept.is_none()
+    };
+    kept.map_or(Verdict::Sleep, Verdict::Kept)
 }
 
 // What one reading says of a running tab.
@@ -176,13 +197,16 @@ impl Watch {
             return;
         };
         let wall = now.saturating_duration_since(then);
+        // A reading too close to the last, or one where a command that
+        // ended took its CPU time with it, says nothing about how hard the
+        // tab worked, but one that found it at work still ends the stretch.
         if wall < SHORTEST {
+            self.cool_unless_idle(seen);
             return;
         }
         self.cpu = Some((now, after));
-        // A command that ended took its CPU time with it: this stretch
-        // says nothing either way, and isn't counted.
         if after < before {
+            self.cool_unless_idle(seen);
             return;
         }
         let used = after - before;
@@ -212,13 +236,22 @@ impl Watch {
         }
     }
 
+    fn cool_unless_idle(&mut self, seen: &Seen) {
+        if !seen.idle {
+            self.hot = None;
+            self.warm = false;
+        }
+    }
+
     // Close enough to a limit to keep reading while the window is hidden.
+    // Once told, nothing more is said for this process, and showing the
+    // window reads at once anyway, so it needs no more readings.
     fn near(&self, limit: u64) -> bool {
-        self.flag.is_some()
-            || self.warm
-            || self
-                .bytes
-                .is_some_and(|bytes| bytes as f64 >= limit as f64 * NEAR)
+        !self.told
+            && (self.warm
+                || self
+                    .bytes
+                    .is_some_and(|bytes| bytes as f64 >= limit as f64 * NEAR))
     }
 }
 
@@ -269,8 +302,9 @@ impl Runaways {
     }
 
     // Whether the warning needs readings while the window is hidden: some
-    // tab was marked, idle at 40% of a core or more, or at least half way
-    // to the memory limit at the last one. Otherwise a hidden kennel reads nothing for it.
+    // tab not told about yet was idle at 40% of a core or more, or at least
+    // half way to the memory limit, at the last one. Otherwise a hidden
+    // kennel reads nothing for it.
     pub fn near(&self, limit: Option<u64>) -> bool {
         limit.is_some_and(|limit| self.tabs.values().any(|w| w.near(limit)))
     }
@@ -490,39 +524,96 @@ mod tests {
         assert_eq!(doing(Blocked, Some(true)), Some("while waiting on you"));
     }
 
+    const QUIET_FOR: Duration = Duration::from_secs(10);
+
+    // Run 7 of an idle tab with its session, quiet for a minute.
+    fn now() -> Now {
+        Now {
+            activity: Activity::Idle,
+            busy: Some(false),
+            running: Some(7),
+            quiet: MINUTE,
+            resumable: true,
+            armed: false,
+        }
+    }
+
+    fn kept(now: Now) -> Verdict {
+        sleep_it(7, now, QUIET_FOR)
+    }
+
     #[test]
     fn sleep_it_follows_the_idle_sleep_rules() {
         use Activity::*;
-        assert_eq!(kept(Idle, Some(false), true, false), None);
+        assert_eq!(kept(now()), Verdict::Sleep);
+        let at = |activity, busy| Now {
+            activity,
+            busy,
+            ..now()
+        };
         assert_eq!(
-            kept(Blocked, Some(false), true, false),
-            Some("is waiting on you")
+            kept(at(Blocked, Some(false))),
+            Verdict::Kept("is waiting on you")
         );
-        assert_eq!(kept(Working, Some(false), true, false), Some("is at work"));
-        assert_eq!(kept(Idle, Some(true), true, false), Some("is at work"));
-        assert_eq!(kept(Idle, None, true, false), Some("may be at work"));
+        assert_eq!(kept(at(Working, Some(false))), Verdict::Kept("is at work"));
+        assert_eq!(kept(at(Idle, Some(true))), Verdict::Kept("is at work"));
+        // A tree kennel couldn't read is never slept on a guess.
+        assert_eq!(kept(at(Idle, None)), Verdict::Kept("may be at work"));
         // A new codex tab without its session id: waking would resume
         // your last session, not its own.
-        assert_eq!(
-            kept(Idle, Some(false), false, false),
-            Some("hasn't found its session yet")
-        );
+        let unfound = Now {
+            resumable: false,
+            ..now()
+        };
+        assert_eq!(kept(unfound), Verdict::Kept("hasn't found its session yet"));
         // Armed to type continue at its limit's reset, which asleep it
         // would miss.
+        let armed = Now {
+            armed: true,
+            ..now()
+        };
         assert_eq!(
-            kept(Idle, Some(false), true, true),
-            Some("is set to continue when its limit resets")
+            kept(armed),
+            Verdict::Kept("is set to continue when its limit resets")
         );
     }
 
     #[test]
-    fn sleep_it_applies_only_to_the_same_run_nothing_keeps_awake() {
-        assert!(may_sleep(7, Some(7), None));
-        // At work since: sleeping would end that work.
-        assert!(!may_sleep(7, Some(7), Some("is at work")));
-        // Slept and woken since, or asleep now.
-        assert!(!may_sleep(7, Some(8), None));
-        assert!(!may_sleep(7, None, None));
+    fn sleep_it_leaves_a_tab_that_printed_just_now() {
+        // A command started since the toast came up, in a tab whose agent
+        // reports no status: it printed, so it may be at work.
+        let printing = Now {
+            quiet: Duration::from_secs(3),
+            ..now()
+        };
+        assert_eq!(kept(printing), Verdict::Kept("printed just now"));
+        let quiet = Now {
+            quiet: QUIET_FOR,
+            ..now()
+        };
+        assert_eq!(kept(quiet), Verdict::Sleep);
+    }
+
+    #[test]
+    fn sleep_it_applies_only_to_the_same_run() {
+        // Slept and woken since, or asleep now: nothing is said, even when
+        // the new run is at work.
+        let woken = Now {
+            running: Some(8),
+            ..now()
+        };
+        assert_eq!(kept(woken), Verdict::Gone);
+        let working = Now {
+            running: Some(8),
+            activity: Activity::Working,
+            ..now()
+        };
+        assert_eq!(kept(working), Verdict::Gone);
+        let asleep = Now {
+            running: None,
+            ..now()
+        };
+        assert_eq!(kept(asleep), Verdict::Gone);
     }
 
     #[test]
@@ -659,7 +750,49 @@ mod tests {
             LIMIT,
             now + 6 * MINUTE,
         );
+        assert_eq!(r.flag(1), Some(Flag::Memory(5 * GB)));
+        // Told once, nothing more can be said for this process, so a
+        // hidden kennel stops reading for it, however long it stays over.
+        assert!(!r.near(LIMIT));
+        for m in 7..107 {
+            let cpu = Duration::from_secs(91 + 50 * (m - 6));
+            r.read(&[seen(5 * GB, cpu, true)], LIMIT, now + MINUTE * m as u32);
+            assert!(!r.near(LIMIT), "minute {m}");
+        }
+        // Woken since, it runs a new process, which may be told about.
+        let woken = Seen {
+            pid: 8,
+            ..seen(3 * GB, Duration::ZERO, true)
+        };
+        r.read(&[woken], LIMIT, now + 107 * MINUTE);
         assert!(r.near(LIMIT));
+    }
+
+    #[test]
+    fn a_reading_at_work_ends_the_stretch_even_when_it_says_nothing_of_cpu() {
+        let start = Instant::now();
+        let at_work = |cpu, at| {
+            let mut r = Runaways::default();
+            // Hot from minute 1; minutes 2 to 4 counted.
+            run(&mut r, start, 0.9, true, 4);
+            // At work, and a command it ran ended and took its CPU time
+            // with it, or read too soon after the last reading.
+            let work = seen(GB, cpu, false);
+            assert!(r.read(&[work], LIMIT, at).is_empty());
+            assert_eq!(r.flag(1), None);
+            // Three more hot idle minutes are no five-minute stretch.
+            let mut told = Vec::new();
+            let mut used = cpu;
+            for m in 1..=3u32 {
+                used += Duration::from_secs(54);
+                let idle = seen(GB, used, true);
+                told.extend(r.read(&[idle], LIMIT, at + MINUTE * m));
+            }
+            assert!(told.is_empty(), "{told:?}");
+        };
+        at_work(Duration::from_secs(10), start + 5 * MINUTE);
+        let close = start + 4 * MINUTE + Duration::from_millis(500);
+        at_work(Duration::from_secs(4 * 54), close);
     }
 
     #[test]

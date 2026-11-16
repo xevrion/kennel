@@ -16,8 +16,9 @@ use crate::procs::{self, Reading, Sample};
 const EVERY: Duration = Duration::from_secs(5);
 const HIDDEN_EVERY: Duration = Duration::from_secs(60);
 // Sleeping idle tabs by hand still skips a tab that printed this recently:
-// an agent that reports no status may be at work.
-const QUIET_NOW: Duration = Duration::from_secs(10);
+// an agent that reports no status may be at work. So does "Sleep it" on a
+// tab that ran away (ui/runaway.rs).
+pub(super) const QUIET_NOW: Duration = Duration::from_secs(10);
 
 // The last readings of every running tab's process tree and of kennel itself.
 #[derive(Default)]

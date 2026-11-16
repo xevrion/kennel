@@ -8,12 +8,13 @@ use std::time::Instant;
 use gpui_kit::*;
 use kennel::text::fit;
 
+use super::meter::QUIET_NOW;
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::Tab;
 use crate::notify::News;
 use crate::procs;
-use crate::runaway::{self, Seen};
+use crate::runaway::{self, Now, Seen, Verdict};
 
 impl Workspace {
     // After every reading of the meter (meter.rs), which is the only time
@@ -46,9 +47,9 @@ impl Workspace {
     // Says so once: a toast if the window is open then (it keeps no timer
     // while the window is in the background, and none comes later), and a
     // notification unless you are looking at the tab. The toast offers to
-    // sleep it only when nothing keeps it awake (runaway::kept): a build,
-    // a test run or an agent's turn or question over the memory limit
-    // would end if it slept, so then it only says so.
+    // sleep it only when runaway::sleep_it would, by the reading just
+    // taken: a build, a test run or an agent's turn or question over the
+    // memory limit would end if it slept, so then it only says so.
     fn ran_away(&mut self, seen: Seen, flag: runaway::Flag, cx: &mut Context<Workspace>) {
         let Some(tab) = self.kennel.by_id(seen.tab) else {
             return;
@@ -62,25 +63,34 @@ impl Workspace {
         let body = format!("{} is {what}", tab.spec.label());
         if self.has_window() {
             let name = fit(&tab.name(), 24);
-            let act = self
-                .kept(tab, busy)
-                .is_none()
-                .then_some(Act::Sleep(seen.tab, seen.pid));
+            let verdict = runaway::sleep_it(seen.pid, self.runaway_now(tab, busy, cx), QUIET_NOW);
+            let act = (verdict == Verdict::Sleep).then_some(Act::Sleep(seen.tab, seen.pid));
             self.notice(Note::Warn, format!("{name} is {what}"), act, cx);
         }
         self.announce_with(seen.tab, News::Runaway, body, cx);
         cx.notify();
     }
 
-    // What keeps the tab awake now, by its process tree's `busy`.
-    fn kept(&self, tab: &Tab, busy: Option<bool>) -> Option<&'static str> {
-        let armed = self.resume.stalls.get(tab.id).is_some_and(|s| s.armed);
-        runaway::kept(tab.activity, busy, tab.resumable(), armed)
+    // The tab as "Sleep it" sees it, with `busy` from a reading of its
+    // process tree.
+    fn runaway_now(&self, tab: &Tab, busy: Option<bool>, cx: &App) -> Now {
+        let view = tab.view().filter(|_| tab.running()).map(|v| v.read(cx));
+        let last = view.map_or(tab.quiet_since, |v| tab.quiet_since.max(v.last_output()));
+        Now {
+            activity: tab.activity,
+            busy,
+            running: view.and_then(|v| v.pid()),
+            quiet: Instant::now().saturating_duration_since(last),
+            resumable: tab.resumable(),
+            armed: self.resume.stalls.get(tab.id).is_some_and(|s| s.armed),
+        }
     }
 
-    // "Sleep it", clicked maybe minutes after the toast came up: only the
-    // same run of the tab's program, and only while nothing keeps it awake,
-    // by the last reading.
+    // "Sleep it", clicked maybe minutes after the toast came up. A command
+    // started since would die with the tab, so the last reading (up to a
+    // few seconds old) won't do: like sleeping idle tabs by hand, it reads
+    // the tab's process tree again, off the UI thread, and decides from
+    // that.
     pub(super) fn sleep_runaway(
         &mut self,
         id: u64,
@@ -88,27 +98,44 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        let roots = [(id, ran)];
+        cx.spawn_in(window, async move |this, cx| {
+            let sample = cx
+                .background_spawn(async move { procs::sample(&roots) })
+                .await;
+            let busy = sample
+                .tabs
+                .iter()
+                .find(|(tab, pid, _)| *tab == id && *pid == ran)
+                .and_then(|(.., reading)| reading.busy);
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.sleep_runaway_read(id, ran, busy, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    fn sleep_runaway_read(
+        &mut self,
+        id: u64,
+        ran: u32,
+        busy: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
-        let running = tab
-            .view()
-            .filter(|_| tab.running())
-            .and_then(|view| view.read(cx).pid());
-        let busy = running
-            .and_then(|pid| self.reading(id, pid))
-            .and_then(|r| r.busy);
-        let kept = self.kept(tab, busy);
-        if runaway::may_sleep(ran, running, kept) {
-            self.sleep(id, window, cx);
-        } else if let Some(why) = kept.filter(|_| running == Some(ran)) {
-            let name = fit(&tab.name(), 24);
-            self.notice(
+        let name = fit(&tab.name(), 24);
+        match runaway::sleep_it(ran, self.runaway_now(tab, busy, cx), QUIET_NOW) {
+            Verdict::Sleep => self.sleep(id, window, cx),
+            Verdict::Kept(why) => self.notice(
                 Note::Info,
                 format!("{name} {why}, so kennel left it running"),
                 None,
                 cx,
-            );
+            ),
+            Verdict::Gone => {}
         }
     }
 

@@ -92,9 +92,10 @@ The first release. Everything below is new.
   usage limit resets is never slept for being idle.
 - A tab whose programs use more than 4 GB of memory, or average 80% or more of a CPU core over
   5 minutes while the tab is idle (never dropping under 40% in that time), gets its figure in
-  the warning color on its row and one toast and notification. The toast offers to sleep it
-  only when the rules for sleeping idle tabs allow it. kennel never stops it by itself. Set the
-  limit to 2, 8 or 16 GB, or turn it off, in Settings › Tabs.
+  the warning color on its row and one toast and notification, snoozed or not. The toast offers
+  to sleep it only when the rules for sleeping idle tabs allow it and it printed nothing in the
+  last 10 seconds, and checks again with a fresh reading when you click. kennel never stops it
+  by itself. Set the limit to 2, 8 or 16 GB, or turn it off, in Settings › Tabs.
 - A sleeping tab's card shows its last screen, dimmed. Waking the tab, or opening kennel on it,
   keeps that screen in the pane, a little dimmed and with a "Starting" badge, for at most
   2.5 s: until the live terminal has filled about as many rows and printed nothing for 0.7 s,
