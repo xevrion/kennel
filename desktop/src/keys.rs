@@ -753,8 +753,10 @@ const WINDOWS: Table = &[
     ("focus-pane-right", &["ctrl+shift+right"]),
     ("focus-pane-up", &["ctrl+shift+up"]),
     ("focus-pane-down", &["ctrl+shift+down"]),
-    // Every ctrl+shift letter left is a recorder's; the pane's menu has it.
-    ("zoom-pane", &[]),
+    // Every ctrl+shift letter left is a recorder's. f11 makes a window
+    // fill the screen in Windows' own apps; with ctrl, since console
+    // programs take f11 itself.
+    ("zoom-pane", &["ctrl+f11"]),
     // f6 goes round the parts of a window in Windows' own apps; with ctrl,
     // as on Linux, since console programs take f6 itself.
     ("focus-controls", &["ctrl+f6"]),

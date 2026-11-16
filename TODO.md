@@ -455,11 +455,19 @@ checked 2026-10-20)
       dragging, double click to maximize, the Mac's lights in the top left
       pane, Windows' snap layouts and kennel's own buttons in the top right
       one. CPU at rest with four panes of idle claude tabs, and while the
-      ring glides. A screen reader reading "Pane 2 of 3, api" and the
-      dividers. Still to build: the "new output" pill in panes without
-      the keys (only the focused pane has it), the onboarding tip, and
-      dragging tabs into the split with a preview (stage 3 of
-      docs/design/splits-and-workspaces.md).
+      ring glides, and the ring staying on its pane's edges during a
+      divider drag, a window resize and the sidebar's slide. One click on
+      a header button (close, sleep, wake, more) or a side card's Wake in
+      a pane without the keys does its job and gives the pane the keys.
+      `ctrl+shift+left` and `right` still selecting words in PowerShell on
+      Windows with one pane. A tab finishing in a pane hidden by zoom
+      gets its unseen mark and notification. A screen reader reading
+      "Pane 2 of 3, api" and the dividers. Still to build: the "new
+      output" pill in panes without the keys (only the focused pane has
+      it), the onboarding tip, dividers reached and moved from the
+      keyboard (they are a splitter role only), focus moves between panes
+      announced to a screen reader, and dragging tabs into the split with
+      a preview (stage 3 of docs/design/splits-and-workspaces.md).
 - [ ] **Transcripts kennel hasn't checked, the rest**: edits.rs and share.rs
       count the records they can't read and leave a session from a version
       past `formats::CLAUDE` / `CODEX` unread (why, Who wrote this?, lsp,

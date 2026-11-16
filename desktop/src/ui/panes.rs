@@ -60,8 +60,6 @@ pub struct Frame {
 pub struct Panes {
     // The focused pane's frame while there is more than one pane.
     pub frame: Option<Frame>,
-    // The tabs drawn last frame, to tell which just came into view.
-    drawn: Vec<u64>,
     // A divider is held; the layout is saved once it is let go.
     resizing: bool,
     // The pane area as last laid out, for the dividers.
@@ -103,7 +101,7 @@ impl Workspace {
         let Some(layout) = self.kennel.shown().filter(|l| l.places() > 1) else {
             self.kennel.zoomed = false;
             self.fx.drop_ring();
-            self.panes.drawn = self.kennel.tab().map(|t| vec![t.id]).unwrap_or_default();
+            self.kennel.drawn = self.kennel.tab().map(|t| vec![t.id]).unwrap_or_default();
             return self.render_pane(mode, width, window, cx).into_any_element();
         };
         let t = theme::tokens(cx).clone();
@@ -131,13 +129,13 @@ impl Workspace {
             .map(|&(p, _)| self.kennel.tabs[layout.shown[p]].id)
             .collect();
         for (&(p, _), id) in shown.iter().zip(&ids) {
-            if !self.panes.drawn.contains(id)
+            if !self.kennel.drawn.contains(id)
                 && let Some(view) = self.kennel.tabs[layout.shown[p]].view().cloned()
             {
                 view.update(cx, |view, cx| view.came_into_view(cx));
             }
         }
-        self.panes.drawn = ids;
+        self.kennel.drawn = ids;
         self.in_pane = self.kennel.tab().map(|t| t.id);
         let count = layout.places();
         let mut panes = Vec::new();
@@ -195,7 +193,11 @@ impl Workspace {
                 w: r.w,
                 h: r.h,
             };
-            let at = self.fx.ring(to, self.calm(cx));
+            // It glides when the keys go to another tab's pane, and keeps
+            // to its pane's edges while a divider, the window or the
+            // sidebar moves them.
+            let holder = self.kennel.tab().map_or(0, |t| t.id);
+            let at = self.fx.ring(holder, to, self.calm(cx));
             if self.fx.ring_moving() {
                 window.request_animation_frame();
             }
@@ -239,6 +241,11 @@ impl Workspace {
 
     // A pane that doesn't have the keys: its header, quieter, over its
     // terminal or a short card. A press anywhere in it gives it the keys.
+    // The press redraws it as the focused pane before it is let go, so a
+    // button only sees its click if it is the same element there: this
+    // wrapper has no id of its own, as render_pane's has none, and the
+    // header's buttons keep theirs. The card's button is drawn only here,
+    // so a press on it leaves the keys to its click.
     fn render_side_pane(
         &mut self,
         mode: SidebarMode,
@@ -247,8 +254,9 @@ impl Workspace {
         window: &mut Window,
         t: &Tokens,
         cx: &mut Context<Workspace>,
-    ) -> Stateful<Div> {
+    ) -> Div {
         let id = self.kennel.tabs[index].id;
+        let button: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
         let body = match self.kennel.tabs[index].view().cloned() {
             Some(view) => {
                 let held = self.render_held_of(index, t, cx);
@@ -260,10 +268,9 @@ impl Workspace {
                     .child(drop)
                     .into_any_element()
             }
-            None => self.render_side_card(index, t, cx),
+            None => self.render_side_card(index, button.clone(), t, cx),
         };
         div()
-            .id(("side-pane", id))
             .relative()
             .flex()
             .flex_col()
@@ -271,8 +278,10 @@ impl Workspace {
             .w(frame.w)
             .h_full()
             .bg(t.bg_pane)
-            .capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
-                this.focus_pane_by_press(id, window, cx);
+            .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                if !button.get().is_some_and(|b| b.contains(&e.position)) {
+                    this.focus_pane_by_press(id, window, cx);
+                }
             }))
             .child(self.render_header(mode, index, frame, false, window, t, cx))
             .child(div().relative().flex_1().min_h_0().child(body))
@@ -281,9 +290,11 @@ impl Workspace {
     // A sleeping, exited or failed tab in a pane without the keys: what it
     // is, how it is, and the way back. Its pane taking the keys shows the
     // whole card.
+    // `button` is where its button was drawn.
     fn render_side_card(
         &mut self,
         index: usize,
+        button: Rc<Cell<Option<Bounds<Pixels>>>>,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
@@ -336,11 +347,20 @@ impl Workspace {
             )
             .child(div().typ(Type::Small).text_color(color).child(state))
             .when(!holding, |el| {
-                el.child(div().mt(px(S6)).child(
-                    button_sized(("side-wake", id), action, Kind::Secondary, Size::Md, t).on_click(
-                        cx.listener(move |this, _, window, cx| this.wake(id, window, cx)),
-                    ),
-                ))
+                el.child(
+                    div()
+                        .mt(px(S6))
+                        .on_children_prepainted(move |children, _, _| {
+                            button.set(children.first().copied())
+                        })
+                        .child(
+                            button_sized(("side-wake", id), action, Kind::Secondary, Size::Md, t)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.focus_pane_by_press(id, window, cx);
+                                    this.wake(id, window, cx);
+                                })),
+                        ),
+                )
             })
             .into_any_element()
     }
@@ -516,10 +536,7 @@ impl Workspace {
         else {
             return;
         };
-        let space = self.kennel.space;
-        let off_screen = (0..self.kennel.tabs.len())
-            .any(|i| self.kennel.space_of(i) == space && !self.kennel.on_screen(i));
-        if !off_screen {
+        if !self.kennel.any_off_screen() {
             self.toast(
                 "Every tab is on screen. Open another to show it beside this one".into(),
                 false,
@@ -548,7 +565,8 @@ impl Workspace {
         }
     }
 
-    // The pane showing tab `id` goes; its tab keeps running.
+    // The pane showing tab `id` goes; its tab keeps running, and the keys
+    // stay where they were unless they were in it.
     pub(super) fn close_pane_of(
         &mut self,
         id: u64,
@@ -558,9 +576,8 @@ impl Workspace {
         let Some(index) = self.kennel.index_of(id) else {
             return;
         };
-        self.show_quietly(index, cx);
         let before = self.view_now();
-        if self.kennel.close_pane() {
+        if self.kennel.close_pane_of(index) {
             self.after_layout(before, window, cx);
         }
     }
@@ -586,19 +603,15 @@ impl Workspace {
         }
     }
 
+    // With no pane that way, the key goes on to the terminal or the
+    // overlay: ctrl+shift+left selects a word in PowerShell, and with one
+    // pane nothing changes.
     fn focus_pane(&mut self, side: Side, window: &mut Window, cx: &mut Context<Workspace>) {
-        if !self.idle() {
-            return;
-        }
-        let Some(place) = self.kennel.neighbor_place(side) else {
-            return;
-        };
-        if let Some(index) = self
-            .kennel
-            .shown()
-            .and_then(|l| l.shown.get(place).copied())
-        {
-            self.show(index, window, cx);
+        let index = (self.kennel.neighbor_place(side).filter(|_| self.idle()))
+            .and_then(|place| self.kennel.shown()?.shown.get(place).copied());
+        match index {
+            Some(index) => self.show(index, window, cx),
+            None => cx.propagate(),
         }
     }
 
@@ -619,12 +632,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if !self.idle() {
-            return;
-        }
         let before = self.view_now();
-        if self.kennel.close_pane() {
+        if self.idle() && self.kennel.close_pane() {
             self.after_layout(before, window, cx);
+        } else {
+            cx.propagate();
         }
     }
 
@@ -665,8 +677,10 @@ impl Workspace {
     }
 
     pub(super) fn zoom_pane(&mut self, _: &ZoomPane, _: &mut Window, cx: &mut Context<Workspace>) {
-        if self.idle() {
+        if self.idle() && self.kennel.places() > 1 {
             self.toggle_zoom(cx);
+        } else {
+            cx.propagate();
         }
     }
 }

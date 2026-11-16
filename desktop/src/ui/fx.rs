@@ -378,6 +378,8 @@ pub struct Fx {
     // The focus ring of a split, gliding from pane to pane: x, y, width and
     // height in design px within the pane area. None with one pane.
     ring: Option<[Spring; 4]>,
+    // The tab whose pane the ring was last around.
+    ring_holder: TabId,
 }
 
 impl Fx {
@@ -401,19 +403,26 @@ impl Fx {
             new_output: Presence::new(NEW_OUTPUT_RISE, 0.),
             chips: Presence::new(0., 0.).paced(QUICK, QUICK_FROM),
             ring: None,
+            ring_holder: TabId::default(),
         }
     }
 
-    // Where the focus ring is this frame, heading for `to`. A ring seen for
-    // the first time is just there, and calm jumps it.
-    pub fn ring(&mut self, to: Rect, calm: bool) -> Rect {
+    // Where the focus ring is this frame, heading for `to`, the pane of the
+    // tab `holder` that has the keys. It glides only when the keys go to
+    // another tab: a pane that only changed size takes the ring with it,
+    // or it would trail its edges while a divider or the window moves. A
+    // ring seen for the first time is just there, and calm jumps it.
+    pub fn ring(&mut self, holder: TabId, to: Rect, calm: bool) -> Rect {
         let target = [to.x, to.y, to.w, to.h];
+        let moved = std::mem::replace(&mut self.ring_holder, holder) != holder;
         let ring = self
             .ring
             .get_or_insert_with(|| target.map(|v| Spring::new(v, super::style::OPEN, 1.)));
         for (spring, value) in ring.iter_mut().zip(target) {
+            // A glide already under way goes on to the pane's new place.
+            let gliding = !spring.is_settled();
             spring.set_target(value);
-            if calm {
+            if calm || !(moved || gliding) {
                 spring.snap();
             }
         }
@@ -632,6 +641,40 @@ mod tests {
             t += FRAME;
         }
         t
+    }
+
+    #[test]
+    fn the_ring_glides_to_another_pane_and_keeps_to_its_own_as_it_resizes() {
+        let mut fx = Fx::new();
+        let left = Rect {
+            x: 0.,
+            y: 0.,
+            w: 400.,
+            h: 600.,
+        };
+        let right = Rect { x: 400., ..left };
+        // Just there the first time.
+        assert_eq!(fx.ring(1, left, false).x, 0.);
+        assert!(!fx.ring_moving());
+        // The keys go to the other pane: it glides.
+        assert_eq!(fx.ring(2, right, false).x, 0.);
+        assert!(fx.ring_moving());
+        for _ in 0..120 {
+            fx.step(FRAME, Instant::now(), false);
+        }
+        assert!(!fx.ring_moving());
+        // A divider drag moves its pane's edge: the ring is on it at once.
+        let wider = Rect {
+            x: 300.,
+            w: 500.,
+            ..right
+        };
+        let at = fx.ring(2, wider, false);
+        assert_eq!((at.x, at.w), (300., 500.));
+        assert!(!fx.ring_moving());
+        // Calm jumps a move between panes too.
+        assert_eq!(fx.ring(1, left, true).x, 0.);
+        assert!(!fx.ring_moving());
     }
 
     #[test]

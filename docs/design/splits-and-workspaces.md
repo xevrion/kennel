@@ -339,7 +339,7 @@ TODO.md asks of new keys.
 | `split-pane` | Splits the focused pane along its longer side and opens the quick switcher to pick what goes in it; esc takes the new pane away again | `ctrl+shift+\` | `ctrl+shift+\` | `cmd+\` |
 | `close-pane` | Takes the focused pane away; its tab keeps running | `alt+shift+w` | `ctrl+f4` | `alt+cmd+w` |
 | `focus-pane-left`, `-right`, `-up`, `-down` | Moves the keys to the pane that way | `alt+shift+left` and so on | `ctrl+shift+left` and so on | `alt+cmd+left` and so on |
-| `zoom-pane` | Shows only the focused pane until pressed again (this run only) | `alt+shift+f` | none | `shift+cmd+enter` |
+| `zoom-pane` | Shows only the focused pane until pressed again (this run only) | `alt+shift+f` | `ctrl+f11` | `shift+cmd+enter` |
 | `workspaces` | Opens the workspace switcher | `alt+shift+o` | `ctrl+shift+home` | `alt+cmd+o` |
 | `next-workspace`, `prev-workspace` | The next or previous workspace | `alt+shift+pagedown`, `alt+shift+pageup` | `ctrl+alt+pagedown`, `ctrl+alt+pageup` | `ctrl+cmd+]`, `ctrl+cmd+[` |
 

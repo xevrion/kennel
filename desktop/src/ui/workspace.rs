@@ -1194,9 +1194,9 @@ impl Workspace {
         // While another app is in front the spinners hold still: each step
         // redraws the whole window, which a window you aren't using doesn't
         // need many times a second.
-        // Every tab on screen, in each pane of a split.
+        // Every tab you can see, in each pane of a split that is drawn.
         let on_screen: Vec<&Tab> = (0..self.kennel.tabs.len())
-            .filter(|&i| i == self.kennel.active || self.kennel.on_screen(i))
+            .filter(|&i| self.kennel.in_sight(i))
             .map(|i| &self.kennel.tabs[i])
             .collect();
         let visible = self.window_active(cx)

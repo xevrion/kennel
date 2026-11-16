@@ -183,7 +183,8 @@ impl Workspace {
         let colors = theme::tokens(cx).terminal.query;
         let look = self.term_look();
         let listen = Listen::of(&self.kennel.tabs[index].spec);
-        let spawned = TerminalView::spawn(launch, listen, self.kennel.grid, colors, look, cx);
+        let grid = self.kennel.start_grid(index);
+        let spawned = TerminalView::spawn(launch, listen, grid, colors, look, cx);
         let links = self.link_context(index, &launch.cwd);
         let window_active = self.window_active(cx);
         let tab = &mut self.kennel.tabs[index];
@@ -311,13 +312,8 @@ impl Workspace {
             }
             // Hidden tabs keep their size until they show (render_pane), so
             // a drag of the window's edge doesn't make every awake program
-            // redraw on every frame. A new tab starts in the focused pane,
-            // so only the focused pane's size is the one it starts at.
-            TerminalEvent::GridChanged(size) => {
-                if self.kennel.tab().map(|t| t.id) == Some(id) {
-                    self.kennel.grid = *size;
-                }
-            }
+            // redraw on every frame.
+            TerminalEvent::GridChanged(size) => self.kennel.grid_changed(id, *size),
             TerminalEvent::Open(target) => {
                 let target = target.clone();
                 self.if_shown(cx, move |this, window, cx| {
@@ -392,10 +388,8 @@ impl Workspace {
         if !notify::wanted(self.prefs.notify, id, active, focused) {
             return false;
         }
-        // A tab that finishes in another pane on screen did it where you
-        // can see it. One that waits there still needs your keys.
-        let in_view = (self.kennel.index_of(id)).is_some_and(|i| self.kennel.on_screen(i));
-        if focused && in_view && news == News::Finished {
+        let in_sight = (self.kennel.index_of(id)).is_some_and(|i| self.kennel.in_sight(i));
+        if seen_finishing(focused, in_sight, news) {
             return;
         }
         let snoozed = self.kennel.nudges.snoozed(id, SystemTime::now()).is_some();
@@ -1103,12 +1097,22 @@ pub(super) fn opened(open: Open, program: Program, folder: Option<String>) -> Op
     }
 }
 
+// A tab that finishes in a pane you can see, in the window you are in,
+// did it in front of you. One that waits there still needs your keys, and
+// one in a pane hidden by zoom or a small window is out of sight.
+fn seen_finishing(focused: bool, in_sight: bool, news: News) -> bool {
+    focused && in_sight && news == News::Finished
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
-    use super::{HOLD_SAYS, HeldKey, Status, WakeKey, held_key, offers_start_now, put_to_sleep};
+    use super::{
+        HOLD_SAYS, HeldKey, Status, WakeKey, held_key, offers_start_now, put_to_sleep,
+        seen_finishing,
+    };
     use super::{open_program, opened};
     use crate::doorbell::Open;
     use kennel::agents::Program;
@@ -1216,6 +1220,7 @@ mod tests {
         assert!(place("(opened.typed, view)") < place("write_once_started(line)"));
     }
     use crate::app::Tab;
+    use crate::notify::News;
     use crate::queue::Queue;
     use kennel::state::{NotRun, TabSpec};
     use kennel::term::Activity;
@@ -1457,5 +1462,15 @@ mod tests {
         key.went_down("enter");
         assert_eq!(held_key(&waiting, later, &key, 1, &[1, 2]), HeldKey::Pass);
         assert_eq!(held_key(&waiting, later, &key, 1, &[2]), HeldKey::Pass);
+    }
+
+    #[test]
+    fn only_a_tab_finishing_in_sight_goes_without_a_notification() {
+        assert!(seen_finishing(true, true, News::Finished));
+        // In a pane hidden by zoom, or in a window you aren't in.
+        assert!(!seen_finishing(true, false, News::Finished));
+        assert!(!seen_finishing(false, true, News::Finished));
+        // Waiting on you, it still needs your keys.
+        assert!(!seen_finishing(true, true, News::Waiting));
     }
 }

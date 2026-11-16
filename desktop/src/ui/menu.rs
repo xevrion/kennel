@@ -456,9 +456,7 @@ fn pane_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     let mut out = Vec::new();
     match kennel.place_of(index) {
         Some(place) => {
-            let space = kennel.space;
-            let more =
-                (0..kennel.tabs.len()).any(|i| kennel.space_of(i) == space && !kennel.on_screen(i));
+            let more = kennel.any_off_screen();
             for (down, side) in sides {
                 if more && can_split(place, side) {
                     out.push(Some((Item::SplitHere(down), true)));
@@ -1964,6 +1962,51 @@ mod tests {
         assert_eq!(label(&menu, &kennel), "Copy folder path");
         assert!(!menu.jump('q', &kennel, &branches));
         assert_eq!(label(&menu, &kennel), "Copy folder path");
+    }
+
+    #[test]
+    fn splitting_a_pane_is_offered_only_with_a_tab_to_put_beside_it() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let shell = TabSpec {
+            name: None,
+            cwd: "/".into(),
+            provider: Provider::Shell,
+            session: None,
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            pane: None,
+        };
+        kennel.insert(shell.clone(), None);
+        kennel.insert(shell.clone(), None);
+        let on = kennel.active;
+        let splits = |kennel: &Kennel| {
+            super::pane_entries(kennel, on)
+                .into_iter()
+                .flatten()
+                .filter(|(item, _)| matches!(item, Item::SplitHere(_)))
+                .count()
+        };
+        assert_eq!(splits(&kennel), 2);
+        assert!(kennel.split_pane(kennel::spaces::Side::Right, 1 - on));
+        // Both tabs on screen: nothing to split in.
+        assert_eq!(splits(&kennel), 0);
+        kennel.insert(shell, None);
+        kennel.focus_place(0);
+        let on = kennel.active;
+        let offered = super::pane_entries(&kennel, on)
+            .into_iter()
+            .flatten()
+            .any(|(item, _)| matches!(item, Item::SplitHere(_)));
+        assert!(offered);
     }
 
     #[test]

@@ -200,6 +200,8 @@ pub struct Tab {
     // The account claude or codex was last started on, which it keeps
     // until it starts again however its folder changes. Only for this run.
     account: Option<Started>,
+    // The size its terminal last measured its pane at, for this run only.
+    pub grid: Option<GridSize>,
     discovery: Option<Discovery>,
     title_due: Option<Instant>,
 }
@@ -231,6 +233,7 @@ impl Tab {
             cut_off: None,
             held: None,
             account: None,
+            grid: None,
             discovery: None,
             title_due: None,
         }
@@ -422,6 +425,10 @@ pub struct Kennel {
     // The focused pane alone fills the pane area (zoom-pane), for this run
     // only; the layout itself stays as saved.
     pub zoomed: bool,
+    // The tabs drawn in a pane last frame. Fewer than on_screen while
+    // zoomed, or in a window too small for every pane (spaces::fitted):
+    // what finishes where you can see it goes by these.
+    pub drawn: Vec<u64>,
     pub home: PathBuf,
     pub default_dir: PathBuf,
     pub grid: GridSize,
@@ -474,6 +481,7 @@ impl Kennel {
             active: saved.active,
             hide_asleep: false,
             zoomed: false,
+            drawn: Vec::new(),
             home,
             default_dir,
             grid: GridSize::default(),
@@ -1725,9 +1733,9 @@ impl Kennel {
     // like an unread message, until you switch to it. Returns what the
     // change is worth a notification for, if anything.
     pub fn set_activity(&mut self, id: u64, activity: Activity) -> Option<News> {
-        // A tab in another pane on screen finished where you can see it.
+        // A tab in another pane you can see finished where you saw it.
         let index = self.index_of(id)?;
-        let looking = index == self.active || self.on_screen(index);
+        let looking = self.in_sight(index);
         let tab = &mut self.tabs[index];
         let news = match (tab.activity, activity) {
             (Activity::Working, Activity::Idle) => Some(News::Finished),
@@ -2263,6 +2271,19 @@ impl Kennel {
         spaces::on_screen(&self.spaces, self.space, self.active, &self.tabs, index)
     }
 
+    // Whether you can see the tab: the one with the keys, or one drawn in
+    // another pane last frame. A pane hidden by zoom or a small window
+    // is on screen but out of sight.
+    pub fn in_sight(&self, index: usize) -> bool {
+        index == self.active || (self.tabs.get(index)).is_some_and(|t| self.drawn.contains(&t.id))
+    }
+
+    // A tab of the workspace on screen that no pane shows, which a split
+    // could bring in.
+    pub fn any_off_screen(&self) -> bool {
+        (0..self.tabs.len()).any(|i| self.space_of(i) == self.space && !self.on_screen(i))
+    }
+
     pub fn space_of(&self, index: usize) -> usize {
         spaces::space_of(&self.spaces, &self.tabs[index])
     }
@@ -2347,6 +2368,39 @@ impl Kennel {
             self.focus_moved(before);
         }
         closed
+    }
+
+    // The pane showing the tab at `index` goes, from its header's button.
+    // The keys stay where they are, unless they were in it.
+    pub fn close_pane_of(&mut self, index: usize) -> bool {
+        if !self.on_screen(index) || self.places() <= 1 {
+            return false;
+        }
+        let before = self.active;
+        self.world().unshow(index);
+        self.focus_moved(before);
+        true
+    }
+
+    // A terminal measured its pane. A new tab starts in the focused pane,
+    // so the focused one's size is the one it starts at.
+    pub fn grid_changed(&mut self, id: u64, size: GridSize) {
+        if self.tab().map(|t| t.id) == Some(id) {
+            self.grid = size;
+        }
+        if let Some(tab) = self.by_id_mut(id) {
+            tab.grid = Some(size);
+        }
+    }
+
+    // The size the tab at `index` starts at: its pane's last measure while
+    // it has one on screen, else the focused pane's. The keys moving to a
+    // pane of another size need not have measured anything.
+    pub fn start_grid(&self, index: usize) -> GridSize {
+        let own = (self.tabs.get(index)).filter(|_| self.on_screen(index));
+        (own.and_then(|t| t.grid))
+            .or_else(|| self.tab().and_then(|t| t.grid))
+            .unwrap_or(self.grid)
     }
 
     // Two to four tabs of the workspace on screen in a fresh layout, the
@@ -3254,7 +3308,10 @@ mod tests {
         k.focus(index(&k, "a"));
         k.split_pane(Side::Right, index(&k, "b"));
         k.focus_place(0);
-        let b = id_of(&k, "b");
+        let (a, b) = (id_of(&k, "a"), id_of(&k, "b"));
+        // Both panes drawn, as render_panes leaves it.
+        k.drawn = vec![a, b];
+        assert!(k.in_sight(index(&k, "b")));
         k.set_activity(b, Activity::Working);
         assert_eq!(k.set_activity(b, Activity::Idle), Some(News::Finished));
         assert!(!k.by_id(b).unwrap().unseen);
@@ -3263,6 +3320,16 @@ mod tests {
         k.set_activity(c, Activity::Working);
         k.set_activity(c, Activity::Idle);
         assert!(k.by_id(c).unwrap().unseen);
+        // Zoomed, or in a window too small for both, only a is drawn: b is
+        // on screen, but finishes out of sight.
+        k.drawn = vec![a];
+        assert!(k.on_screen(index(&k, "b")) && !k.in_sight(index(&k, "b")));
+        assert!(k.in_sight(index(&k, "a")));
+        k.set_activity(b, Activity::Working);
+        k.set_activity(b, Activity::Idle);
+        assert!(k.by_id(b).unwrap().unseen);
+        let at = index(&k, "b");
+        k.tabs[at].unseen = false;
         // Asleep and hidden, a tab on screen still has its row.
         k.hide_asleep = true;
         let at = index(&k, "b");
@@ -3272,6 +3339,68 @@ mod tests {
         k.tabs[c].status = Status::Sleeping;
         k.tabs[c].unseen = false;
         assert!(k.hidden(c));
+    }
+
+    #[test]
+    fn a_folder_with_a_tab_on_screen_is_never_asleep() {
+        let mut k = kennel(&["a", "b", "c"]);
+        let work = k.new_folder("work");
+        for name in ["b", "c"] {
+            let at = index(&k, name);
+            k.tabs[at].spec.folder = Some(work.clone());
+        }
+        k.focus(index(&k, "a"));
+        k.hide_asleep = true;
+        assert!(k.folder_asleep(&work));
+        // b beside a, asleep: its folder still shows it.
+        k.split_pane(Side::Right, index(&k, "b"));
+        k.focus_place(0);
+        assert!(!k.folder_asleep(&work));
+    }
+
+    #[test]
+    fn closing_another_pane_leaves_the_keys_where_they_are() {
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        k.split_pane(Side::Down, index(&k, "c"));
+        // a | b over c, the keys on a.
+        k.focus_place(0);
+        assert!(k.any_off_screen());
+        assert!(k.close_pane_of(index(&k, "c")));
+        assert_eq!((k.places(), active_name(&k)), (2, "a".into()));
+        assert!(!k.on_screen(index(&k, "c")));
+        // A tab not in a pane has none to close.
+        assert!(!k.close_pane_of(index(&k, "d")));
+        // Closing the pane with the keys hands them to the one beside.
+        assert!(k.close_pane_of(index(&k, "a")));
+        assert_eq!((k.places(), active_name(&k)), (1, "b".into()));
+        // The last pane stays.
+        assert!(!k.close_pane_of(index(&k, "b")));
+        assert_eq!(k.tabs.len(), 4);
+    }
+
+    #[test]
+    fn a_new_tab_starts_at_the_size_of_the_pane_with_the_keys() {
+        let size = |cols| GridSize {
+            cols,
+            ..GridSize::default()
+        };
+        let mut k = kennel(&["a", "b", "c"]);
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        let (a, b) = (id_of(&k, "a"), id_of(&k, "b"));
+        // The keys on b: a measuring its pane doesn't change the start size.
+        k.grid_changed(b, size(60));
+        k.grid_changed(a, size(100));
+        assert_eq!(k.grid.cols, 60);
+        let c = index(&k, "c");
+        assert_eq!(k.start_grid(c).cols, 60);
+        // The keys go to a with nothing measured again: a's size now.
+        k.focus_place(0);
+        assert_eq!(k.start_grid(c).cols, 100);
+        // A tab in a pane starts at its own pane's size.
+        assert_eq!(k.start_grid(index(&k, "b")).cols, 60);
     }
 
     #[test]
