@@ -389,7 +389,7 @@ impl Workspace {
             return false;
         }
         if finish_seen(&self.kennel, id, focused, news) {
-            return;
+            return false;
         }
         let snoozed = self.kennel.nudges.snoozed(id, SystemTime::now()).is_some();
         if snoozed && !matches!(news, News::Braked | News::Runaway | News::Printed) {

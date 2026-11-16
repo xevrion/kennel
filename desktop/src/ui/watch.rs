@@ -171,9 +171,9 @@ impl Workspace {
         if self.send_news(id, News::Printed, body, Some(said.clone()), cx) {
             return;
         }
-        let active = self.kennel.tab().map(|t| t.id);
-        let focused = self.window_active(cx);
-        let looking = focused && active == Some(id);
+        // A tab in any pane on screen is one you are looking at.
+        let in_sight = (self.kennel.index_of(id)).is_some_and(|i| self.kennel.in_sight(i));
+        let looking = self.window_active(cx) && in_sight;
         let act = (!looking).then_some(Act::Inbox);
         self.notice(Note::Info, said, act, cx);
     }

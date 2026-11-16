@@ -1232,7 +1232,7 @@ mod tests {
         assert!(workspace.contains("let on_screen = self.kennel.tabs_in_sight();"));
         let tabs = read("tabs.rs");
         assert!(
-            body(&tabs, "pub(super) fn announce_with(")
+            body(&tabs, "pub(super) fn send_news(")
                 .contains("if finish_seen(&self.kennel, id, focused, news)")
         );
     }
