@@ -124,7 +124,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 29] = [
+const TABS: [Line; 30] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -155,6 +155,11 @@ const TABS: [Line; 29] = [
     Line::new(
         "There, search inside the sessions and tabs",
         Keys::Fixed(&["tab"]),
+        TEXT,
+    ),
+    Line::new(
+        "Picker and library: narrow the list with words",
+        Keys::Fixed(&["agent: in: acct: since: live cut file:"]),
         TEXT,
     ),
     Line::new(
@@ -913,7 +918,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 46);
+        assert_eq!(found("  ").len(), 47);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -925,7 +930,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 46] = [
+        let before: [(&str, &[&str]); 47] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -937,6 +942,10 @@ mod tests {
             ),
             ("Open a session", &["alt+g"]),
             ("There, search inside the sessions and tabs", &["tab"]),
+            (
+                "Picker and library: narrow the list with words",
+                &["agent: in: acct: since: live cut file:"],
+            ),
             (
                 "Every session, by project, by day or what it used",
                 &["alt+shift+g"],

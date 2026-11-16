@@ -45,7 +45,7 @@ pub(super) const MARK_GAP: f32 = S10;
 // The search icon sits 16 px in. With the same gap after it as after a
 // row's mark, the query starts where the titles under it do: 16 + 16 + 10
 // = 6 + 12 + 14 + 10.
-const SEARCH_X: f32 = S16;
+pub(super) const SEARCH_X: f32 = S16;
 const SEARCH_ICON: f32 = 16.;
 const FOOTER: f32 = 36.;
 

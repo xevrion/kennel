@@ -13,6 +13,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::facts::{self, Preview};
+use kennel::filter::{self, Facts, Filter};
 use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::search::{self, End, Hit, Index};
@@ -22,9 +23,10 @@ use kennel::term::{self, Found, Screen};
 use kennel::text::age;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge_button,
+    Kind, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge, badge_button,
     button_sized, divider, empty_state, hint, ringed, section_label, start, tooltip,
 };
+use super::filters::{FileLookup, Owner};
 use super::marks::{self, Shape};
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, ROW_X, emphasized, palette_empty, palette_footer, palette_list,
@@ -71,7 +73,7 @@ const DEBOUNCE: Duration = Duration::from_millis(120);
 // tab and this many in all, so a chatty dev server can't fill the list.
 const PER_TAB: usize = 3;
 const IN_TABS: usize = 30;
-const TITLES: &str = "Search by title or folder";
+const TITLES: &str = "Search by title or folder, or agent: in: acct: since: live cut file:";
 const INSIDE: &str = "Search what was said and what your tabs printed";
 
 // One row of the picker. The headings only show when there are closed tabs
@@ -141,6 +143,8 @@ pub struct Picker {
     end: End,
     search: Option<Task<()>>,
     previews: Previews,
+    // The sessions a `file:` in the query edited (ui/filters.rs).
+    pub(super) file: Option<FileLookup>,
     _changes: Subscription,
 }
 
@@ -196,6 +200,7 @@ impl Picker {
             end: End::All,
             search: None,
             previews: Previews::default(),
+            file: None,
             _changes: changes,
         }
     }
@@ -204,8 +209,9 @@ impl Picker {
         self.query.read(cx).value().to_string()
     }
 
+    // Searching inside, or reading which sessions edited a `file:`.
     pub fn searching(&self) -> bool {
-        self.searching
+        self.searching || self.file.as_ref().is_some_and(|f| f.reading().is_some())
     }
 
     pub fn inside(&self) -> bool {
@@ -530,7 +536,7 @@ impl Workspace {
         .detach();
     }
 
-    fn highlighted(&self) -> Option<Keep> {
+    pub(super) fn highlighted(&self) -> Option<Keep> {
         let Some(Overlay::Picker(picker)) = &self.overlay else {
             return None;
         };
@@ -606,6 +612,15 @@ impl Workspace {
 
     // Selects the row `keep` names if it still matches, else the first.
     pub(super) fn refilter(&mut self, keep: Option<Keep>, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Picker(picker)) = &self.overlay else {
+            return;
+        };
+        let query = picker.query(cx);
+        let known = self.known();
+        let words = known.filter(&query);
+        let file = (words.file.as_deref())
+            .map(|f| filter::resolve(f, &self.file_base(None), &self.kennel.home));
+        self.want_file(Owner::Picker, file, cx);
         let Some(Overlay::Picker(picker)) = &mut self.overlay else {
             return;
         };
@@ -623,7 +638,9 @@ impl Workspace {
         picker.printed.clear();
         picker.end = End::All;
         let list = self.sessions.as_deref().unwrap_or_default();
-        picker.matches = filter(list, &self.kennel, &picker.query(cx));
+        let edited = picker.file.as_ref().and_then(FileLookup::found);
+        let facts = known.facts(&self.kennel.home, &self.cut_left, edited.as_deref());
+        picker.matches = filter_with(list, &self.kennel, &words, &facts);
         let index = keep
             .and_then(|keep| {
                 picker.matches.iter().position(|&item| match (&keep, item) {
@@ -654,12 +671,16 @@ impl Workspace {
     // rows found for the last query stay until it starts, so they don't
     // blink away on every key. What the tabs printed is searched first, in
     // one go; matches in sessions stream in under it as files are read.
+    // Filter words narrow the sessions searched, and leave out what the
+    // tabs printed, which no session's words describe.
     fn search_inside(&mut self, keep: Option<String>, cx: &mut Context<Workspace>) {
+        let known = self.known();
         let Some(Overlay::Picker(picker)) = &mut self.overlay else {
             return;
         };
         picker.keep = keep;
-        let query = picker.query(cx);
+        let typed = picker.query(cx);
+        let query = filter::plain(&typed);
         let list = self.sessions.as_deref().unwrap_or_default();
         if search::needle(&query).is_none() {
             picker.search = None;
@@ -667,7 +688,16 @@ impl Workspace {
             picker.clear_hits();
             return;
         }
-        let targets: Vec<_> = list.iter().map(|s| (s.provider, s.path.clone())).collect();
+        let words = known.filter(&typed);
+        let edited = picker.file.as_ref().and_then(FileLookup::found);
+        let facts = known.facts(&self.kennel.home, &self.cut_left, edited.as_deref());
+        let places: Vec<usize> = (0..list.len())
+            .filter(|&i| filter::keeps(&words, &list[i], &facts))
+            .collect();
+        let tabs_too = !words.narrows();
+        let targets: Vec<_> = (places.iter())
+            .map(|&i| (list[i].provider, list[i].path.clone()))
+            .collect();
         let index = picker.index.clone();
         let dir = self.kennel.state_dir().to_path_buf();
         picker.searching = true;
@@ -699,13 +729,13 @@ impl Workspace {
             let _stop = Stop(stop.clone());
             let (found, hits) = async_channel::unbounded();
             let work = cx.background_spawn(async move {
-                search::search(&targets, &query, &index, &stop, &|i, hit| {
-                    let _ = found.send_blocking((i, hit));
+                search::search(&targets, &query, &index, &stop, &|at, hit| {
+                    let _ = found.send_blocking((places[at], hit));
                 })
             });
             let _ = this.update(cx, |this, cx| {
                 let printed = match &this.overlay {
-                    Some(Overlay::Picker(picker)) => {
+                    Some(Overlay::Picker(picker)) if tabs_too => {
                         this.search_tabs(&tabs_query, &picker.slept, cx)
                     }
                     _ => Vec::new(),
@@ -756,7 +786,7 @@ impl Workspace {
             }
             Some(Item::Printed(at)) => {
                 let printed = picker.printed.get(at).cloned();
-                let query = search::needle(&picker.query(cx)).unwrap_or_default();
+                let query = search::needle(&filter::plain(&picker.query(cx))).unwrap_or_default();
                 self.overlay = Some(Overlay::Picker(picker));
                 self.close_overlay(window, cx);
                 if let Some(printed) = printed {
@@ -812,11 +842,17 @@ impl Workspace {
 
     pub(super) fn render_picker(
         &mut self,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         self.want_preview(cx);
+        let typed = match &self.overlay {
+            Some(Overlay::Picker(picker)) => picker.query(cx),
+            _ => return Empty.into_any_element(),
+        };
+        let words = self.known().filter(&typed);
+        let chips = self.filter_chips(&words, Owner::Picker, window, cx);
         let Some(Overlay::Picker(picker)) = &self.overlay else {
             return Empty.into_any_element();
         };
@@ -922,6 +958,7 @@ impl Workspace {
             .flex_col()
             .min_h_0()
             .child(header)
+            .children(chips)
             .child(body)
             .children(preview)
             .child(footer);
@@ -1164,6 +1201,9 @@ impl Workspace {
         if self.sessions.is_none() && !picker.matches.is_empty() {
             return "Reading sessions…".into();
         }
+        if let Some(reading) = picker.file.as_ref().and_then(FileLookup::reading) {
+            return reading;
+        }
         if picker.matches.is_empty() || (picker.inside && query.trim().is_empty()) {
             return String::new();
         }
@@ -1205,7 +1245,17 @@ impl Workspace {
         // Only gpui-kit's bundled icons load, so a page of text stands for
         // what was said.
         let inside_icon = IconName::FileText.path();
-        if self.sessions.is_none() {
+        let said = filter::plain(query);
+        let file = match &self.overlay {
+            Some(Overlay::Picker(p)) => p.file.as_ref(),
+            _ => None,
+        };
+        let reading = file.and_then(FileLookup::reading);
+        if self.sessions.is_some()
+            && let Some(reading) = reading
+        {
+            busy(reading)
+        } else if self.sessions.is_none() {
             // The empty state's look, with the spinner in the icon's place.
             div()
                 .flex()
@@ -1228,18 +1278,22 @@ impl Workspace {
                         .child("Claude and Codex keep them on this machine"),
                 )
                 .into_any_element()
-        } else if inside && query.is_empty() {
+        } else if inside && said.trim().is_empty() {
             let line = "Type a word from a conversation or from what a tab printed";
             empty_state(inside_icon, "Search inside every session", line, t).into_any_element()
         } else if inside && searching {
             let count = self.sessions.as_ref().map_or(0, Vec::len);
             busy(format!("Searching {count} sessions…"))
         } else if inside {
-            let title = format!("Nothing said or printed matches “{query}”");
+            let title = format!("Nothing said or printed matches “{}”", said.trim());
             let line = searched(end);
             empty_state(inside_icon, title, line, t).into_any_element()
         } else if query.is_empty() {
             empty_state("icons/inbox.svg", NO_SESSIONS, no_sessions_line(), t).into_any_element()
+        } else if file.is_some() {
+            let title = format!("No session matches “{query}”");
+            let line = "file: reads the sessions that worked in or around its folder";
+            empty_state(IconName::Search.path(), title, line, t).into_any_element()
         } else {
             let title = format!("No session mentions “{query}”");
             let line = "tab searches inside every session";
@@ -1264,11 +1318,11 @@ impl Workspace {
         let path_width = row_width * PATH_SHARE;
         let path_chars = (path_width / px(MONO_12)).floor().max(6.) as usize;
         // Searching titles, the words typed show in bold where they matched.
-        let query = picker.query(cx).to_lowercase();
         let words: Vec<String> = match picker.inside {
             true => Vec::new(),
-            false => query.split_whitespace().map(String::from).collect(),
+            false => filter::parse(&picker.query(cx)).words,
         };
+        let edited = picker.file.as_ref().and_then(FileLookup::found);
         let now = SystemTime::now();
         let home = &self.kennel.home;
         // No wider than the longest path listed needs, so short paths leave
@@ -1321,6 +1375,7 @@ impl Workspace {
                             path_width,
                             open: None,
                             live: false,
+                            unknown: false,
                             age: String::new(),
                             hit: Some(&printed.found.hit),
                             words: &words,
@@ -1337,6 +1392,7 @@ impl Workspace {
                             path_width,
                             open,
                             live: false,
+                            unknown: false,
                             age: age(closed.closed_at(), now),
                             hit: None,
                             words: &words,
@@ -1354,6 +1410,7 @@ impl Workspace {
                             open,
                             // Probably still open in another terminal.
                             live: open.is_none() && session.is_live(),
+                            unknown: edited.as_ref().is_some_and(|e| e.unknown(session)),
                             age: age(session.modified, now),
                             hit: picker.inside.then(|| picker.session_hit(ix)).flatten(),
                             words: &words,
@@ -1487,6 +1544,9 @@ struct Row<'a> {
     open: Option<Shape>,
     // Another terminal is probably writing the session.
     live: bool,
+    // Under `file:`, kennel can't fully read the session, so it may have
+    // edited the file or not.
+    unknown: bool,
     age: String,
     // Searching inside: where the query was found.
     hit: Option<&'a Hit>,
@@ -1520,6 +1580,14 @@ impl Row<'_> {
             ),
             (None, false) => None,
         };
+        let unknown = self.unknown.then(|| {
+            badge("Unknown", Tone::Warn, t)
+                .id("unknown")
+                .tooltip(tooltip(
+                    "kennel can't fully read this session, so it may have edited the file",
+                    None,
+                ))
+        });
         let marks = word_marks(&self.label, self.words);
         let title = div()
             .flex()
@@ -1535,6 +1603,7 @@ impl Row<'_> {
                     .text_color(t.text_primary)
                     .child(emphasized(self.label, marks, None)),
             )
+            .children(unknown)
             .children(tag);
         let line = div()
             .flex()
@@ -1610,16 +1679,12 @@ impl Row<'_> {
     }
 }
 
-// Every word of the query has to appear in the title, the folder or the
-// provider; no fuzzy matching, so results never surprise. Closed tabs that
-// match come first, under their own heading, and a session listed there is
-// not listed again below.
-fn filter(list: &[Session], kennel: &Kennel, query: &str) -> Vec<Item> {
-    let words: Vec<String> = query
-        .to_lowercase()
-        .split_whitespace()
-        .map(String::from)
-        .collect();
+// Every plain word of the query has to appear in the title, the folder or
+// the provider; no fuzzy matching, so results never surprise. Filter words
+// (kennel::filter) narrow the sessions further, and a closed tab by the
+// session it ran. Closed tabs that match come first, under their own
+// heading, and a session listed there is not listed again below.
+fn filter_with(list: &[Session], kennel: &Kennel, words: &Filter, facts: &Facts) -> Vec<Item> {
     let fits = |label: &str, cwd: &Path, program: &str| {
         let hay = format!(
             "{} {} {}",
@@ -1627,8 +1692,9 @@ fn filter(list: &[Session], kennel: &Kennel, query: &str) -> Vec<Item> {
             tilde(cwd, &kennel.home).to_lowercase(),
             program.to_lowercase()
         );
-        words.iter().all(|w| hay.contains(w.as_str()))
+        filter::fits(&words.words, &hay)
     };
+    let narrows = words.narrows();
     // A closed tab matches on its own name and its session's title both: a
     // renamed tab is still found by the title its plain session row shows.
     let closed: Vec<usize> = (0..kennel.closed.len())
@@ -1636,6 +1702,9 @@ fn filter(list: &[Session], kennel: &Kennel, query: &str) -> Vec<Item> {
             let c = &kennel.closed[i];
             let label = format!("{} {}", c.name(), c.title.as_deref().unwrap_or(""));
             fits(&label, &c.tab.cwd, c.tab.label())
+                && (!narrows
+                    || session_of(Item::Closed(i), list, kennel)
+                        .is_some_and(|s| filter::keeps(words, s, facts)))
         })
         .collect();
     let listed: Vec<&str> = closed
@@ -1644,7 +1713,9 @@ fn filter(list: &[Session], kennel: &Kennel, query: &str) -> Vec<Item> {
         .collect();
     let sessions = (0..list.len()).filter(|&i| {
         let s = &list[i];
-        !listed.contains(&s.id.as_str()) && fits(kennel.label(s), &s.cwd, s.provider.label())
+        !listed.contains(&s.id.as_str())
+            && fits(kennel.label(s), &s.cwd, s.provider.label())
+            && filter::keeps(words, s, facts)
     });
     if closed.is_empty() {
         return sessions.map(Item::Session).collect();
@@ -1664,10 +1735,167 @@ mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
     use super::{
-        Item, PREVIEWS_KEPT, Previews, Who, filter, first_selectable, preview_lines, session_of,
-        stepped,
+        Item, PREVIEWS_KEPT, Previews, Who, filter_with, first_selectable, preview_lines,
+        session_of, stepped,
     };
     use crate::app::Kennel;
+    use kennel::filter::{self, Facts};
+    use kennel::paths::tilde;
+    use std::path::Path;
+
+    // The picker's list for `query` with nothing more to go on: no
+    // accounts, no turns cut off, no file read.
+    fn filter(list: &[Session], kennel: &Kennel, query: &str) -> Vec<Item> {
+        let facts = Facts {
+            now: SystemTime::now(),
+            today: SystemTime::UNIX_EPOCH,
+            home: &kennel.home,
+            accounts: &[],
+            cut: &[],
+            edited: None,
+        };
+        filter_with(list, kennel, &filter::parse(query), &facts)
+    }
+
+    // The picker's filter as it was before filter words, word for word.
+    fn as_before(list: &[Session], kennel: &Kennel, query: &str) -> Vec<Item> {
+        let words: Vec<String> = query
+            .to_lowercase()
+            .split_whitespace()
+            .map(String::from)
+            .collect();
+        let fits = |label: &str, cwd: &Path, program: &str| {
+            let hay = format!(
+                "{} {} {}",
+                label.to_lowercase(),
+                tilde(cwd, &kennel.home).to_lowercase(),
+                program.to_lowercase()
+            );
+            words.iter().all(|w| hay.contains(w.as_str()))
+        };
+        let closed: Vec<usize> = (0..kennel.closed.len())
+            .filter(|&i| {
+                let c = &kennel.closed[i];
+                let label = format!("{} {}", c.name(), c.title.as_deref().unwrap_or(""));
+                fits(&label, &c.tab.cwd, c.tab.label())
+            })
+            .collect();
+        let listed: Vec<&str> = closed
+            .iter()
+            .filter_map(|&i| kennel.closed[i].tab.session.as_deref())
+            .collect();
+        let sessions = (0..list.len()).filter(|&i| {
+            let s = &list[i];
+            !listed.contains(&s.id.as_str()) && fits(kennel.label(s), &s.cwd, s.provider.label())
+        });
+        if closed.is_empty() {
+            return sessions.map(Item::Session).collect();
+        }
+        let mut items = vec![Item::Heading("Recently closed")];
+        items.extend(closed.into_iter().map(Item::Closed));
+        let sessions: Vec<Item> = sessions.map(Item::Session).collect();
+        if !sessions.is_empty() {
+            items.push(Item::Heading("Sessions"));
+            items.extend(sessions);
+        }
+        items
+    }
+
+    #[test]
+    fn plain_queries_list_exactly_what_they_did_before_filter_words() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let mut codex = session("s3", "Port the CLI");
+        codex.provider = Provider::Codex;
+        codex.cwd = "/srv/tools".into();
+        let mut web = session("s4", "http://localhost fix");
+        web.cwd = "/home/me/web".into();
+        let list = [
+            session("s1", "fix the parser"),
+            session("s2", "write docs"),
+            codex,
+            web,
+        ];
+        let tab = TabSpec {
+            name: Some("parser work".into()),
+            cwd: "/home/me/api".into(),
+            provider: Provider::Claude,
+            session: Some("s1".into()),
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+        };
+        closed::remember(
+            &mut k.closed,
+            Closed::new(tab, Some("fix the parser".into())),
+        );
+        for query in [
+            "",
+            "   ",
+            "fix",
+            "FIX The",
+            "parser work",
+            "api",
+            "~/api",
+            "/srv",
+            "codex",
+            "claude",
+            "docs  write",
+            "http://localhost",
+            "a:b",
+            "zzz",
+            "me",
+        ] {
+            assert_eq!(
+                filter(&list, &k, query),
+                as_before(&list, &k, query),
+                "{query:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn filter_words_narrow_sessions_and_closed_tabs_by_their_session() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let mut codex = session("s2", "fix the cli");
+        codex.provider = Provider::Codex;
+        let list = [session("s1", "fix the parser"), codex];
+        assert_eq!(filter(&list, &k, "agent:codex"), [Item::Session(1)]);
+        assert_eq!(filter(&list, &k, "fix agent:claude"), [Item::Session(0)]);
+        // A word kennel can't read filters nothing.
+        assert_eq!(
+            filter(&list, &k, "since:soon"),
+            [Item::Session(0), Item::Session(1)]
+        );
+        let tab = TabSpec {
+            name: None,
+            cwd: "/home/me/api".into(),
+            provider: Provider::Claude,
+            session: Some("s1".into()),
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+        };
+        closed::remember(&mut k.closed, Closed::new(tab, None));
+        assert_eq!(filter(&list, &k, "agent:codex"), [Item::Session(1)]);
+        assert_eq!(
+            filter(&list, &k, "agent:claude"),
+            [Item::Heading("Recently closed"), Item::Closed(0)]
+        );
+    }
     use kennel::closed::{self, Closed};
     use kennel::facts::{Preview, Said};
     use kennel::provider::Provider;

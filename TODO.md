@@ -877,8 +877,20 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
 - [x] **Preview in the session picker** (M): See a session's first prompt and
       last few turns before you open it. Left: a look on the real screen at
       the picker's new height in a short window.
-- [ ] **Picker filters and sort** (M): Cut hundreds of sessions down to this
-      folder, one agent or one account with a single key.
+- [x] **Picker filters and sort** (M): Cut hundreds of sessions down to this
+      folder, one agent or one account. Built as filter words in the picker's
+      and the library's search (`agent:`, `in:`, `acct:`, `since:`, `live`,
+      `cut`, `file:`), each shown as a chip, with a warning chip for a word
+      kennel can't read (src/filter.rs, ui/filters.rs). `file:` keeps the
+      sessions that edited a file, from the same replay as Who wrote this?.
+      Tested without a screen: parse and keeps on hand-built sessions, plain
+      queries listing exactly what they did before, and `file:` on Claude and
+      Codex fixture transcripts (a moved file, an unreadable session marked
+      unknown). The list still sorts newest first only; no other sort is
+      built. Left: a look on the real screen with
+      `KENNEL_DEMO=picker,query=agent:codex_file:src/a.rs` (and
+      `library,query=...`), and timing `file:` on a project with 500
+      sessions.
 - [x] **Search live tabs and old sessions together** (M): One query finds text
       in what your tabs printed and in every past session. Built and tested
       without a screen (term.rs on real grids, the picker's order and caps).

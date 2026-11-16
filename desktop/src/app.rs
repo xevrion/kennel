@@ -476,6 +476,24 @@ impl Kennel {
         folders::accounts(&self.folders, &tabs, &self.home)
     }
 
+    // Each sidebar folder's name with the claude or codex directory its
+    // environment moves away from kennel's own, for `acct:` in the picker
+    // (kennel::filter).
+    pub fn account_names(&self) -> Vec<(String, PathBuf)> {
+        let own = self.roots(None);
+        let mut out = Vec::new();
+        for folder in &self.folders {
+            let roots = self.roots(Some(&folder.id));
+            if roots.claude != own.claude {
+                out.push((folder.name.clone(), roots.claude.clone()));
+            }
+            if roots.codex != own.codex {
+                out.push((folder.name.clone(), roots.codex));
+            }
+        }
+        out
+    }
+
     // The folder a session from the picker opens in: `wanted` when its
     // account is the session's, else the first place whose account is, so
     // claude or codex finds the session to resume.

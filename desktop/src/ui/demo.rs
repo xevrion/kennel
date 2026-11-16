@@ -118,6 +118,11 @@ impl Workspace {
                     query.update(cx, |q, cx| q.set_value(arg.replace('_', " "), window, cx));
                     // Setting the value is not typing: no change event comes.
                     self.refilter(None, cx);
+                } else if let Some(Overlay::Library(library)) = &self.overlay {
+                    // Filter words and their chips, as in the picker.
+                    let query = library.query.clone();
+                    query.update(cx, |q, cx| q.set_value(arg.replace('_', " "), window, cx));
+                    self.refilter_library(cx);
                 }
             }
             "inside" => self.toggle_inside(window, cx),

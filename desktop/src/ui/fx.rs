@@ -368,6 +368,9 @@ pub struct Fx {
     // The "new output" pill over a terminal scrolled back while lines
     // arrive under it.
     pub new_output: Presence,
+    // The filter words' chips under the picker's or the library's search
+    // field (ui/filters.rs).
+    pub chips: Presence,
 }
 
 impl Fx {
@@ -389,6 +392,7 @@ impl Fx {
             calm: false,
             copied: None,
             new_output: Presence::new(NEW_OUTPUT_RISE, 0.),
+            chips: Presence::new(0., 0.).paced(QUICK, QUICK_FROM),
         }
     }
 
@@ -444,6 +448,7 @@ impl Fx {
             .welcome
             .filter(|at| !calm && now.duration_since(*at) < WELCOME);
         self.new_output.step(dt);
+        self.chips.step(dt);
     }
 
     // Whether another frame is needed.
@@ -461,6 +466,7 @@ impl Fx {
             || self.locate.is_some()
             || self.welcome.is_some()
             || self.new_output.moving()
+            || self.chips.moving()
     }
 
     fn halo_for(&self) -> Duration {
@@ -1001,7 +1007,7 @@ mod tests {
 
     #[test]
     fn the_quick_surfaces_settle_and_then_ask_for_no_frames() {
-        let surfaces: [(&str, Of); 7] = [
+        let surfaces: [(&str, Of); 8] = [
             ("overlay", |fx| &mut fx.overlay),
             ("popover", |fx| &mut fx.popover),
             ("submenu", |fx| &mut fx.submenu),
@@ -1009,6 +1015,7 @@ mod tests {
             ("more_list", |fx| &mut fx.more_list),
             ("recent", |fx| &mut fx.recent),
             ("new_output", |fx| &mut fx.new_output),
+            ("chips", |fx| &mut fx.chips),
         ];
         for (name, of) in surfaces {
             let mut fx = Fx::new();

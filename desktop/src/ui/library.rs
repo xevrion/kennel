@@ -14,6 +14,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::facts::{self, Facts};
+use kennel::filter;
 use kennel::launch;
 use kennel::paths::tilde;
 use kennel::provider::Provider;
@@ -26,6 +27,7 @@ use super::controls::{
     Kind, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge, badge_button,
     divider, empty_state, hint, icon, key_button, ringed, segment, segmented, start, tooltip,
 };
+use super::filters::{FileLookup, Owner};
 use super::fx::SlideKey;
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -94,7 +96,7 @@ const COMMANDS_SHOWN: usize = 6;
 const SAID_LINES: usize = 3;
 const FINAL_LINES: usize = 6;
 const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const TITLES: &str = "Search sessions by title or folder";
+const TITLES: &str = "Search by title or folder, or agent: in: acct: since: live cut file:";
 const INSIDE: &str = "Search what you and the agents said";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -442,6 +444,8 @@ pub struct Library {
     // transcript (want_chain).
     chain_read: Option<(PathBuf, Task<()>)>,
     stop: Stop,
+    // The sessions a `file:` in the query edited (ui/filters.rs).
+    pub(super) file: Option<FileLookup>,
     _changes: Subscription,
 }
 
@@ -506,6 +510,7 @@ impl Library {
             },
             chain_read: None,
             stop: Stop(Arc::default()),
+            file: None,
             _changes: changes,
         }
     }
@@ -516,7 +521,15 @@ impl Library {
 
     // Searching, or reading a transcript: a spinner on the page turns.
     pub fn busy(&self) -> bool {
-        self.searching || self.reader.is_some() || self.usage.reading.is_some()
+        self.searching
+            || self.reader.is_some()
+            || self.usage.reading.is_some()
+            || self.reading_file().is_some()
+    }
+
+    // How far a `file:` in the query has been read, while it is.
+    fn reading_file(&self) -> Option<String> {
+        self.file.as_ref().and_then(FileLookup::reading)
     }
 
     // Whether esc has something to clear before it closes the page.
@@ -999,6 +1012,15 @@ impl Workspace {
     // to, keeping the selected session selected when it is still there.
     pub(super) fn refilter_library(&mut self, cx: &mut Context<Workspace>) {
         self.find_projects(cx);
+        let Some(Overlay::Library(library)) = &self.overlay else {
+            return;
+        };
+        let typed = library.query(cx);
+        let known = self.known();
+        let words = known.filter(&typed);
+        let base = self.file_base(library.folder.as_deref());
+        let file = (words.file.as_deref()).map(|f| filter::resolve(f, &base, &self.kennel.home));
+        self.want_file(Owner::Library, file, cx);
         let Some(Overlay::Library(library)) = &mut self.overlay else {
             return;
         };
@@ -1016,16 +1038,12 @@ impl Workspace {
         library.search = None;
         library.searching = false;
         library.hits.clear();
-        let words: Vec<String> = library
-            .query(cx)
-            .to_lowercase()
-            .split_whitespace()
-            .map(String::from)
-            .collect();
         let home = &self.kennel.home;
         let kennel = &self.kennel;
         let shelf = &self.shelf;
         let (folder, agent) = (library.folder.clone(), library.agent);
+        let edited = library.file.as_ref().and_then(FileLookup::found);
+        let facts = known.facts(home, &self.cut_left, edited.as_deref());
         let keep = |i: usize| {
             let s = &list[i];
             if folder
@@ -1041,7 +1059,7 @@ impl Workspace {
                 tilde(&s.cwd, home).to_lowercase(),
                 s.provider.label()
             );
-            words.iter().all(|w| hay.contains(w.as_str()))
+            filter::fits(&words.words, &hay) && filter::keeps(&words, s, &facts)
         };
         let today = local_day(SystemTime::now());
         let days_ago = |at: SystemTime| match (today, local_day(at)) {
@@ -1050,10 +1068,11 @@ impl Workspace {
         };
         // The overview lists each project's newest few; typing or narrowing
         // to a project lists all it has.
-        let cap = (words.is_empty() && folder.is_none()).then_some(NEWEST);
+        let typed_words = !words.words.is_empty() || words.narrows();
+        let cap = (!typed_words && folder.is_none()).then_some(NEWEST);
         if library.view == View::Usage {
             library.usage.rows.clear();
-            let narrowed = !words.is_empty() || folder.is_some() || agent.is_some();
+            let narrowed = typed_words || folder.is_some() || agent.is_some();
             library.lines = match library.usage.history.clone() {
                 Some(history) => {
                     let at: HashMap<&Path, usize> = list
@@ -1244,10 +1263,15 @@ impl Workspace {
     // are read, newest first; the rows found so far stay until the new
     // search starts, so they don't blink away on every key.
     fn search_library(&mut self, cx: &mut Context<Workspace>) {
+        let known = self.known();
         let Some(Overlay::Library(library)) = &mut self.overlay else {
             return;
         };
-        let query = library.query(cx);
+        let typed = library.query(cx);
+        let query = filter::plain(&typed);
+        let words = known.filter(&typed);
+        let edited = library.file.as_ref().and_then(FileLookup::found);
+        let facts = known.facts(&self.kennel.home, &self.cut_left, edited.as_deref());
         let list = self.sessions.as_deref().unwrap_or_default();
         let (folder, agent) = (library.folder.clone(), library.agent);
         let shelf = &self.shelf;
@@ -1258,6 +1282,7 @@ impl Workspace {
                     .is_none_or(|f| f == shelf.project(&list[i].cwd))
             })
             .filter(|&i| agent.is_none_or(|a| a == list[i].provider))
+            .filter(|&i| filter::keeps(&words, &list[i], &facts))
             .collect();
         if search::needle(&query).is_none() || places.is_empty() {
             library.search = None;
@@ -1721,9 +1746,16 @@ impl Workspace {
         let Some(Overlay::Library(library)) = &self.overlay else {
             return Empty.into_any_element();
         };
-        let busy =
-            (scanning && !first_scan) || library.searching || library.usage.reading.is_some();
+        let busy = (scanning && !first_scan)
+            || library.searching
+            || library.usage.reading.is_some()
+            || library.reading_file().is_some();
         let query = library.query(cx);
+        let words = self.known().filter(&query);
+        let chips = self.filter_chips(&words, Owner::Library, window, cx);
+        let Some(Overlay::Library(library)) = &self.overlay else {
+            return Empty.into_any_element();
+        };
         let header = self.library_header(library, busy, &slides, &t, cx);
         let strip = days_slide.map(|slide| usage_strip(&library.usage, &slide, &t, cx));
         let body = if let Some(detail) = detail {
@@ -1768,6 +1800,7 @@ impl Workspace {
             .w(width)
             .h(height)
             .child(header)
+            .children(chips)
             .child(divider(false, &t))
             .children(strip)
             .child(body)
@@ -1898,6 +1931,17 @@ impl Workspace {
                 )
                 .into_any_element();
         }
+        if let Some(reading) = library.reading_file() {
+            return div()
+                .flex()
+                .items_center()
+                .gap(px(S8))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(marks::spinner(t.text_muted))
+                .child(reading)
+                .into_any_element();
+        }
         let inside_icon = IconName::FileText.path();
         let narrowed = library.folder.is_some() || library.agent.is_some();
         if library.view == View::Usage && !library.inside {
@@ -1927,8 +1971,10 @@ impl Workspace {
                 .into_any_element();
             }
         }
+        let said = filter::plain(query);
+        let said = said.trim();
         let (path, title, line): (SharedString, String, String) =
-            if library.inside && query.is_empty() {
+            if library.inside && said.is_empty() {
                 (
                     inside_icon,
                     "Search inside every session".into(),
@@ -1944,8 +1990,14 @@ impl Workspace {
             } else if library.inside {
                 (
                     inside_icon,
-                    format!("Nothing said matches “{query}”"),
+                    format!("Nothing said matches “{said}”"),
                     picker::searched(library.end),
+                )
+            } else if library.file.is_some() {
+                (
+                    IconName::Search.path(),
+                    format!("No session matches “{query}”"),
+                    "file: reads the sessions that worked in or around its folder".into(),
                 )
             } else if !query.is_empty() {
                 let line = if narrowed {
@@ -1997,13 +2049,9 @@ impl Workspace {
         let inside = library.inside;
         let words: Vec<String> = match inside {
             true => Vec::new(),
-            false => library
-                .query(cx)
-                .to_lowercase()
-                .split_whitespace()
-                .map(String::from)
-                .collect(),
+            false => filter::parse(&library.query(cx)).words,
         };
+        let edited = library.file.as_ref().and_then(FileLookup::found);
         let inner = list_width - px(2. * (LIST_PAD + INSET_X));
         let lengths = inner >= px(LENGTH_FROM);
         let by_day = library.view == View::Days && !inside;
@@ -2086,6 +2134,7 @@ impl Workspace {
                     open,
                     live: open.is_none() && s.is_live(),
                     gone: open.is_none() && self.shelf.folder_gone(s),
+                    unknown: edited.as_ref().is_some_and(|e| e.unknown(s)),
                     hit: library.hits.get(&i).filter(|_| inside),
                     words: &words,
                     selected,
@@ -2948,6 +2997,8 @@ struct Row<'a> {
     live: bool,
     // Its folder is gone, so it can't start.
     gone: bool,
+    // Under `file:`, kennel can't fully read it (picker.rs has the same).
+    unknown: bool,
     hit: Option<&'a Hit>,
     words: &'a [String],
     selected: bool,
@@ -2985,6 +3036,14 @@ impl Row<'_> {
             ),
             (None, false, false) => None,
         };
+        let unknown = self.unknown.then(|| {
+            badge("Unknown", Tone::Warn, t)
+                .id("unknown")
+                .tooltip(tooltip(
+                    "kennel can't fully read this session, so it may have edited the file",
+                    None,
+                ))
+        });
         let marks = word_marks(&self.label, self.words);
         let title = div()
             .flex()
@@ -3000,6 +3059,7 @@ impl Row<'_> {
                     .text_color(t.text_primary)
                     .child(emphasized(self.label, marks, None)),
             )
+            .children(unknown)
             .children(tag);
         let column = |width: f32, text: String| {
             div()

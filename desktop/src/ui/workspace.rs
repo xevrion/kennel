@@ -209,6 +209,9 @@ pub struct Workspace {
     // What the transcripts said about edits, for "Who wrote this?", kept
     // between lookups so the next one reads only what changed.
     pub(super) who_cache: Arc<kennel::edits::Cache>,
+    // The sessions the last run left mid-turn, for `cut` in the picker and
+    // the library (kennel::filter).
+    pub(super) cut_left: Vec<(kennel::provider::Provider, String)>,
     // The session and question for a tab woken to be asked it, until its
     // program is up (who_wrote.rs).
     pub(super) asks: HashMap<u64, (String, String)>,
@@ -385,6 +388,7 @@ impl Workspace {
             editor_field: None,
             shelf: Shelf::default(),
             who_cache: Arc::default(),
+            cut_left: Vec::new(),
             asks: HashMap::new(),
             typed: false,
             waiting_offer: None,
@@ -428,6 +432,9 @@ impl Workspace {
         workspace.say_key_problems(keys::take_problems(), cx);
         // Read before any tab starts, as the first report rewrites it.
         let left = workspace.kennel.take_mid_turn();
+        workspace.cut_left = (left.iter())
+            .map(|turn| (turn.provider, turn.session.clone()))
+            .collect();
         match open {
             Some(open) => workspace.open_dir(open, window, cx),
             None if !workspace.kennel.tabs.is_empty() => {

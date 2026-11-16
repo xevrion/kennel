@@ -20,6 +20,7 @@ mod copies;
 pub mod demo;
 mod editor_setting;
 mod elsewhere;
+mod filters;
 mod footprint;
 mod forms;
 #[allow(dead_code)]

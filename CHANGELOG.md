@@ -58,6 +58,14 @@ The first release. Everything below is new.
   session titles too, and a message Claude Code wrote in the agent's place, such as its
   usage limit notice, is left out there and in the picker's preview), and once a day at start an offer to pick up yesterday's sessions
   that no tab has.
+- Filter words in the picker's and the library's search: `agent:codex`, `in:api` (a project
+  or folder), `acct:work` (a sidebar folder whose environment sets the account), `since:2d`
+  (also `30m`, `2h`, `1w`, `today`), `live`, `cut` (sessions cut off mid-turn when kennel last
+  quit) and `file:src/auth.rs`, which keeps only the sessions that edited that file, read from
+  every Claude and Codex transcript on disk the way "Who wrote this?" reads them. Each word at
+  work shows as a chip under the field, and a click on it takes it out; a word kennel can't
+  read, like `since:soon`, shows as a warning chip and filters nothing. Plain words match
+  titles and folders as before.
 - A status dot on claude and codex tabs (working, waiting on you, finished), read from what
   those two CLIs report themselves; every tab also shows awake, asleep, exited or couldn't
   start. `alt+u` jumps to the tab that has waited longest, and the inbox (`alt+i`) lists

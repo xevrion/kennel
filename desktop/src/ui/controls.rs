@@ -2,8 +2,9 @@
 // surfaces, badges and the rest. A view that needs something new adds it
 // here rather than drawing its own, so the app keeps one look.
 
-use gpui_kit::component::ActiveTheme;
+use gpui_kit::assets::IconNamed;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{ActiveTheme, IconName};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -818,6 +819,36 @@ pub fn badge_button(
                 .group_active(BADGE, move |s| s.bg(pressed)),
         )
         .child(div().relative().child(text))
+}
+
+// A badge with an x after its text: a click anywhere on it takes it away,
+// as the filter words under a search field do (ui/filters.rs). `label` is
+// what a screen reader calls the click.
+pub fn drop_badge(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    tone: Tone,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, pressed) = (t.hover, t.pressed);
+    let (_, fg) = tone.colors(t);
+    ringed(badge_face(tone, t).id(id), Role::Button, label.into(), t)
+        .group(BADGE)
+        .relative()
+        .gap(px(S4))
+        .cursor_pointer()
+        .child(
+            div()
+                .id("face")
+                .absolute()
+                .inset_0()
+                .rounded_full()
+                .group_hover(BADGE, move |s| s.bg(hover))
+                .group_active(BADGE, move |s| s.bg(pressed)),
+        )
+        .child(div().relative().child(text.into()))
+        .child(icon(IconName::Close.path(), ICON_XS, fg).relative())
 }
 
 // A thin bar, `fraction` of it filled.

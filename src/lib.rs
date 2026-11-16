@@ -14,6 +14,7 @@ pub mod commits;
 pub mod edits;
 pub mod facts;
 pub mod file_links;
+pub mod filter;
 pub mod folders;
 pub mod formats;
 pub mod git;
