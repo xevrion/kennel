@@ -275,6 +275,8 @@ mod tests {
                 content: String::new(),
                 files: 0,
                 bytes: 0,
+                done: None,
+                refs: None,
                 skipped: Vec::new(),
             },
             since,
