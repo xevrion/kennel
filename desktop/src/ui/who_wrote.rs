@@ -570,6 +570,17 @@ fn ago(ms: i64, now: SystemTime) -> String {
     }
 }
 
+// What happened to lines taken out of a file of `lines` lines, and where,
+// as `why --was` says it (why.rs, `gone_place`): lines with others put in
+// their place were changed, not only taken out.
+fn removed_place(gone: &Gone, lines: usize) -> (&'static str, String) {
+    match gone.put.first() {
+        None if gone.line > lines => ("removed", "at the end".to_string()),
+        None => ("removed", format!("above line {}", gone.line)),
+        Some(first) => ("changed", format!("at line {first}")),
+    }
+}
+
 fn sure(confidence: Confidence) -> &'static str {
     match confidence {
         Confidence::Exact => "Exact",
@@ -1541,12 +1552,7 @@ impl Workspace {
             };
             let first = gone.lines.iter().find(|l| !l.trim().is_empty());
             let first = first.map(|l| fit(&mask_secrets(l.trim()), REMOVED_CHARS));
-            // Lines with others put in their place were changed, not only
-            // taken out.
-            let (verb, place) = match gone.put.first() {
-                None => ("removed", format!("above line {}", gone.line)),
-                Some(first) => ("changed", format!("at line {first}")),
-            };
+            let (verb, place) = removed_place(gone, found.lines.len());
             let row = div()
                 .id(("who-removed", i))
                 .flex()
@@ -1710,16 +1716,35 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, SystemTime};
 
-    use kennel::edits::Confidence;
+    use kennel::edits::{Confidence, Gone};
     use kennel::platform;
 
     use super::{
-        Found, Group, Listed, Look, Row, Who, asked_tab, list_files, pasted, question, ranked, rows,
+        Found, Group, Listed, Look, Row, Who, asked_tab, list_files, pasted, question, ranked,
+        removed_place, rows,
     };
     use crate::app::Kennel;
     use crate::doorbell::Resume;
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
+
+    #[test]
+    fn lines_taken_out_at_the_end_say_so() {
+        let gone = |line, put: &[usize]| Gone {
+            edit: 0,
+            lines: vec!["x".into()],
+            put: put.to_vec(),
+            line,
+            confidence: Confidence::Exact,
+        };
+        let place = |g: Gone| {
+            let (verb, place) = removed_place(&g, 10);
+            format!("{verb} {place}")
+        };
+        assert_eq!(place(gone(11, &[])), "removed at the end");
+        assert_eq!(place(gone(4, &[])), "removed above line 4");
+        assert_eq!(place(gone(4, &[4, 5])), "changed at line 4");
+    }
 
     #[test]
     fn the_question_goes_only_to_the_tab_that_has_the_session_now() {
