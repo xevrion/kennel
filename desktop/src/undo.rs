@@ -399,7 +399,9 @@ impl Keeper {
 // queued only for it is not taken. One that was also asked for as an agent
 // went to work goes back to being that. Another tab waiting on the folder
 // keeps the queued copy only if it needs it: one that asked before the
-// folder's copy now running began is let go by that one (`released`).
+// folder's copy now running began is let go by that one (`released`). A
+// copy kept that spoke for this tab speaks for the earliest of them from
+// then on, as in `rush`, so starting that one early marks it late.
 fn cancel(queue: &mut Queue, tab: u64) {
     let Some(Held { folder, .. }) = queue.held.remove(&tab) else {
         return;
@@ -407,9 +409,18 @@ fn cancel(queue: &mut Queue, tab: u64) {
     let began = (queue.copying.as_ref())
         .filter(|c| c.folder == folder && c.holds)
         .map(|c| c.began);
-    let needed = (queue.held.values())
-        .any(|held| held.folder == folder && began.is_none_or(|began| held.asked > began));
-    if needed {
+    let heir = (queue.held.iter())
+        .filter(|(_, held)| held.folder == folder && began.is_none_or(|began| held.asked > began))
+        .min_by_key(|(id, _)| **id)
+        .map(|(id, held)| (*id, held.label.clone()));
+    if let Some((id, label)) = heir {
+        let queued = (queue.jobs.iter_mut()).find(|w| {
+            w.job.folder == folder && w.job.tab == tab && w.job.label.why == Why::Started
+        });
+        if let Some(waiting) = queued {
+            waiting.job.tab = id;
+            waiting.job.label = label;
+        }
         return;
     }
     let at = (queue.jobs.iter()).position(|w| w.job.folder == folder && w.job.holds);
@@ -898,6 +909,49 @@ mod tests {
         // Once no tab waits on it, it is from after they started.
         keeper.rush(7);
         assert!(running(&keeper));
+    }
+
+    // Two tabs share a queued copy; the one it was asked for sleeps. The
+    // other keeps the copy, which speaks for it from then on: started
+    // early, its copy says "After" of it, not "Before" of the slept one.
+    #[test]
+    fn a_shared_copy_kept_for_the_tab_left_waiting_speaks_for_it() {
+        let (busy, folder) = (Path::new("/busy"), Path::new("/p"));
+        let mut keeper = idle();
+        assert!(keeper.hold(started(1, busy)));
+        assert!(keeper.hold(started(2, folder)));
+        assert!(keeper.hold(started(3, folder)));
+        keeper.cancel(2);
+        keeper.rush(3);
+        let queue = lock(&keeper.queue);
+        let waiting = queue.jobs.iter().find(|w| w.job.folder == folder).unwrap();
+        assert_eq!(waiting.job.tab, 3);
+        assert_eq!(waiting.job.label.tab.as_deref(), Some("tab 3"));
+        assert!(waiting.started.load(Ordering::Acquire), "not marked late");
+    }
+
+    // The same, as the thread takes the copies.
+    #[test]
+    fn a_shared_copy_started_early_after_its_first_tab_slept_says_after() {
+        let state = tempfile::tempdir().unwrap();
+        let busy = project(200);
+        let folder = project(10);
+        let mut keeper = Keeper::start(state.path().to_path_buf());
+        assert!(keeper.hold(started(1, busy.path())));
+        assert!(keeper.hold(started(2, folder.path())));
+        assert!(keeper.hold(started(3, folder.path())));
+        keeper.cancel(2);
+        keeper.rush(3);
+        let mut late = None;
+        for _ in 0..2 {
+            let kept = next_kept(&keeper);
+            if kept.folder == folder.path() {
+                late = Some(kept.result.unwrap());
+            }
+        }
+        let late = late.expect("no copy of the folder");
+        assert!(late.snapshot().label.late);
+        assert_eq!(describe(late.snapshot()), "After claude in tab 3 started");
     }
 
     // Tab 1 waits on the copy running now, which lets it go; tab 2 asked
