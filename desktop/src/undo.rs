@@ -776,6 +776,13 @@ mod tests {
         });
     }
 
+    // The job the thread would take next, as it begins. `next` waits for
+    // one, so with none queued the test fails here instead of hanging.
+    fn next_job(keeper: &Keeper) -> (Waiting, Instant) {
+        assert!(!lock(&keeper.queue).jobs.is_empty(), "no copy is queued");
+        next(&keeper.queue).unwrap()
+    }
+
     // What the thread hands back for a copy a tab waited on, of `folder`,
     // that began then.
     fn done(folder: &Path, began: Instant) -> Kept {
@@ -792,7 +799,7 @@ mod tests {
     fn taken(keeper: &Keeper) -> Vec<(PathBuf, bool)> {
         let mut jobs = Vec::new();
         while !lock(&keeper.queue).jobs.is_empty() {
-            let (waiting, _) = next(&keeper.queue).unwrap();
+            let (waiting, _) = next_job(keeper);
             jobs.push((waiting.job.folder.clone(), runs_in_background(&waiting.job)));
         }
         jobs
@@ -1122,7 +1129,7 @@ mod tests {
             let copy = Some(started(id, &folder));
             assert!(hold_or_run(&mut keeper, tab, copy, launch(&folder), None).is_none());
         }
-        let (_, began) = next(&keeper.queue).unwrap();
+        let (_, began) = next_job(&keeper);
         let turn = Kept {
             holds: false,
             ..done(a, began)
@@ -1152,7 +1159,7 @@ mod tests {
         assert_eq!(cleared.launch().cwd, folder);
         assert!(!tab.holding());
         assert_eq!(keeper.wait(1), None);
-        let (waiting, _) = next(&keeper.queue).unwrap();
+        let (waiting, _) = next_job(&keeper);
         assert!(waiting.started.load(Ordering::Acquire));
         assert!(start_now(&mut keeper, &mut tab).is_none());
     }
@@ -1348,7 +1355,7 @@ mod tests {
         assert!(keeper.hold(started(2, folder)));
         assert_eq!(keeper.released(&done(folder, began)), vec![1]);
         lock(&keeper.queue).copying = None;
-        let (_, again) = next(&keeper.queue).unwrap();
+        let (_, again) = next_job(&keeper);
         assert_eq!(keeper.released(&done(folder, again)), vec![2]);
     }
 
@@ -1472,7 +1479,7 @@ mod tests {
         // Asked before the copy below begins, and only held once it runs.
         let second = started(2, folder);
         assert!(keeper.hold(started(1, folder)));
-        let (_, began) = next(&keeper.queue).unwrap();
+        let (_, began) = next_job(&keeper);
         assert!(keeper.hold(second));
         assert!(lock(&keeper.queue).jobs.is_empty(), "a second walk");
         assert_eq!(keeper.released(&done(folder, began)), vec![1, 2]);
@@ -1488,7 +1495,7 @@ mod tests {
         let mut keeper = idle();
         let asking = started(2, folder);
         assert_eq!(keeper.keep(working(1, folder)), Asked::Queued);
-        let (_, began) = next(&keeper.queue).unwrap();
+        let (_, began) = next_job(&keeper);
         assert!(keeper.hold(asking));
         let turn = Kept {
             holds: false,
@@ -1497,7 +1504,7 @@ mod tests {
         assert_eq!(keeper.released(&turn), Vec::<u64>::new());
         assert_eq!(keeper.wait(2), Some(Wait::Own));
         lock(&keeper.queue).copying = None;
-        let (own, again) = next(&keeper.queue).unwrap();
+        let (own, again) = next_job(&keeper);
         assert!(!runs_in_background(&own.job));
         assert_eq!(own.job.label.why, Why::Started);
         assert_eq!(keeper.released(&done(folder, again)), vec![2]);
