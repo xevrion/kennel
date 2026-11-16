@@ -215,6 +215,8 @@ kennel/desktop/packaging/install.sh
   terminal. No import step, no date limit.
 - `tab` in there searches inside every session: what you said and what the agent answered,
   without tool output. A few seconds the first time over gigabytes, milliseconds after.
+  What your tabs printed (a dev server's error, a test run) is listed first, and `enter`
+  goes to that tab with the line found.
 - Closed a tab by accident? `ctrl+shift+t` brings it back into the same session. The last 20
   sit under "Recently closed" in `alt+g`.
 

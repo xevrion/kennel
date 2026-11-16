@@ -80,7 +80,10 @@ belong to Claude and Codex.
 
 - **Your session transcripts**, from where Claude and Codex keep them (`~/.claude/projects`,
   `~/.codex/sessions`), to list your sessions in `alt+g` and to search inside them. The search
-  index lives in memory only and is never written to disk. The session library
+  index lives in memory only and is never written to disk. The same search looks through
+  what your tabs printed, in each awake tab's scrollback in memory and in the last screens
+  sleeping tabs already keep; what it finds is kept only while the picker is open and never
+  written anywhere. The session library
   (`alt+shift+g`) reads them too, for what a session did (its prompts and answers, the files
   it edited and the commands it ran), and keeps that in memory only until kennel quits.
   The welcome counts the sessions it found, in memory only.

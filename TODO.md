@@ -612,8 +612,15 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       the picker's new height in a short window.
 - [ ] **Picker filters and sort** (M): Cut hundreds of sessions down to this
       folder, one agent or one account with a single key.
-- [ ] **Search live tabs and old sessions together** (M): One query finds text
-      in what your tabs printed and in every past session.
+- [x] **Search live tabs and old sessions together** (M): One query finds text
+      in what your tabs printed and in every past session. Built and tested
+      without a screen (term.rs on real grids, the picker's order and caps).
+      Left: a look on the real screen with `KENNEL_DEMO=wait=1,picker,query=EADDRINUSE,inside`
+      and a stand-in shell tab that printed `EADDRINUSE` (a custom agent running
+      `sh -c 'printf "error: listen EADDRINUSE :::3000\n"; exec sh'`), then
+      `enter` to check the find bar opens on the match; the time a search takes
+      with 20 tabs of full scrollback; that a line pushed up by output between
+      the search and `enter` still lands the find bar on a match near it.
 - [x] **Copy session id and transcript path** (S): Hand a session to a bug
       report or another terminal without hunting for its file.
 - [x] **Fork a session into a new tab** (M): Try a second approach from the

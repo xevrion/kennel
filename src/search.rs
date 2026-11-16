@@ -349,8 +349,9 @@ fn tail(path: &Path, from: u64, cap: u64) -> Option<(u64, u64, impl BufRead)> {
 }
 
 // The match and what is around it, starting at a word where one starts
-// shortly before it.
-fn snippet(text: &str, hit: Range<usize>) -> Hit {
+// shortly before it. Lines a tab printed are cut the same way
+// (term::Screen::find_first).
+pub(crate) fn snippet(text: &str, hit: Range<usize>) -> Hit {
     let mut from = text[..hit.start]
         .char_indices()
         .rev()

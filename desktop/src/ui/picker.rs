@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::iter;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -16,6 +17,8 @@ use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::search::{self, End, Hit, Index};
 use kennel::sessions::{self, Session};
+use kennel::still;
+use kennel::term::{self, Found, Screen};
 use kennel::text::age;
 
 use super::controls::{
@@ -34,7 +37,7 @@ use super::style::{
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{CopySessionId, CopyTranscriptPath, ForkSession, HandOffSession};
-use crate::app::{Confirm, Kennel, Tab};
+use crate::app::{Confirm, Kennel, Status, Tab};
 use crate::keys;
 
 const ROW: f32 = H_LIST_ROW;
@@ -64,8 +67,12 @@ const AGE: f32 = 40.;
 const PATH_SHARE: f32 = 0.3;
 // Typing a word does not start a search per letter.
 const DEBOUNCE: Duration = Duration::from_millis(120);
+// Searching inside also lists lines the tabs printed, this many from each
+// tab and this many in all, so a chatty dev server can't fill the list.
+const PER_TAB: usize = 3;
+const IN_TABS: usize = 30;
 const TITLES: &str = "Search by title or folder";
-const INSIDE: &str = "Search what you and the agents said";
+const INSIDE: &str = "Search what was said and what your tabs printed";
 
 // One row of the picker. The headings only show when there are closed tabs
 // to list, and the selection steps over them.
@@ -74,8 +81,20 @@ enum Item {
     Heading(&'static str),
     // An index into Kennel::closed.
     Closed(usize),
+    // An index into Picker::printed.
+    Printed(usize),
     // An index into Workspace::sessions.
     Session(usize),
+}
+
+// A line a tab printed that search inside found, in the tab's scrollback or,
+// for a sleeping tab, in the last screen it kept (ui/screens.rs).
+#[derive(Clone, Debug, PartialEq)]
+struct Printed {
+    tab: u64,
+    name: String,
+    asleep: bool,
+    found: Found,
 }
 
 impl Item {
@@ -102,8 +121,14 @@ pub struct Picker {
     scroll: UniformListScrollHandle,
     // Searching inside the sessions instead of their titles and folders.
     inside: bool,
-    // In there, the snippet for each of `matches`.
+    // In there, the snippet for each session in `matches`, in order.
     hits: Vec<Hit>,
+    // And the lines the tabs printed, listed above the sessions.
+    printed: Vec<Printed>,
+    // Sleeping tabs' last screens read from disk to search, by file name,
+    // or None when one couldn't be read. Kept while the picker is open, so
+    // only the first search reads them.
+    slept: HashMap<String, Option<Rc<Screen>>>,
     // The text of every transcript read so far. It lives as long as the
     // picker, so only the first search reads the disk.
     index: Arc<Index>,
@@ -163,6 +188,8 @@ impl Picker {
             scroll: UniformListScrollHandle::new(),
             inside: false,
             hits: Vec::new(),
+            printed: Vec::new(),
+            slept: HashMap::new(),
             index: Arc::default(),
             searching: false,
             keep: None,
@@ -221,22 +248,77 @@ impl Picker {
     fn clear_hits(&mut self) {
         self.matches.clear();
         self.hits.clear();
+        self.printed.clear();
         self.end = End::All;
         self.select(0);
     }
 
+    // The lines the tabs printed, at the top of a search inside that is
+    // starting over, with the highlight on the first.
+    fn set_printed(&mut self, printed: Vec<Printed>) {
+        self.printed = printed;
+        self.matches = inside_items(self.printed.len(), &[]);
+        self.select(first_selectable(&self.matches, 0));
+    }
+
+    // Where the sessions start in `matches`, under the tabs' lines.
+    fn lead(&self) -> usize {
+        (self.matches.iter())
+            .position(|item| matches!(item, Item::Session(_)))
+            .unwrap_or(self.matches.len())
+    }
+
+    // session_of, and for a tab's line the session that tab runs.
+    fn session_of<'a>(
+        &self,
+        item: Item,
+        list: &'a [Session],
+        kennel: &Kennel,
+    ) -> Option<&'a Session> {
+        let Item::Printed(at) = item else {
+            return session_of(item, list, kennel);
+        };
+        let tab = kennel.by_id(self.printed.get(at)?.tab)?;
+        let id = tab.spec.session.as_deref()?;
+        (list.iter()).find(|s| s.provider == tab.spec.provider && s.id == id)
+    }
+
+    // The snippet for the session row at `ix`.
+    fn session_hit(&self, ix: usize) -> Option<&Hit> {
+        self.hits.get(ix.checked_sub(self.lead())?)
+    }
+
+    // The highlight among the sessions only, None while it is on a tab's
+    // line, which stays where it is as sessions land under it.
+    fn session_selected(&self) -> Option<usize> {
+        self.selected.checked_sub(self.lead())
+    }
+
+    // Puts the rows back together around `found`, the sessions; `index`
+    // is the highlighted one among them.
+    fn set_found(&mut self, found: &[usize], index: Option<usize>) {
+        let on_printed = self.selected;
+        self.matches = inside_items(self.printed.len(), found);
+        let index = match index {
+            Some(index) => index + self.lead(),
+            None => on_printed,
+        };
+        self.select(first_selectable(&self.matches, index));
+    }
+
     fn add_hits(&mut self, batch: Vec<(usize, Hit)>, list: &[Session]) {
         let mut found = self.found();
-        let mut index = add_hits(&mut found, &mut self.hits, self.selected, batch);
+        let selected = self.session_selected();
+        let index = add_hits(&mut found, &mut self.hits, selected, batch);
+        let mut index = selected.map(|_| index);
         let is_kept = |m: &usize| list.get(*m).map(|s| &s.id) == self.keep.as_ref();
         if self.keep.is_some()
             && let Some(at) = found.iter().position(is_kept)
         {
-            index = at;
+            index = Some(at);
             self.keep = None;
         }
-        self.matches = found.into_iter().map(Item::Session).collect();
-        self.select(index);
+        self.set_found(&found, index);
     }
 
     // The session list was read again, in a new order.
@@ -248,9 +330,9 @@ impl Picker {
             .collect();
         let moved = |m: usize| at.get(old.get(m)?.path.as_path()).copied();
         let mut found = self.found();
-        let index = follow(&mut found, &mut self.hits, self.selected, moved);
-        self.matches = found.into_iter().map(Item::Session).collect();
-        self.select(index);
+        let selected = self.session_selected();
+        let index = follow(&mut found, &mut self.hits, selected, moved);
+        self.set_found(&found, selected.map(|_| index));
     }
 }
 
@@ -276,6 +358,58 @@ fn first_selectable(items: &[Item], at: usize) -> usize {
         return at;
     }
     items.iter().position(|i| i.selectable()).unwrap_or(0)
+}
+
+// The rows of a search inside: what the tabs printed first, under their own
+// heading, then the sessions. With no tab's line there are no headings, as
+// before tabs were searched.
+fn inside_items(printed: usize, sessions: &[usize]) -> Vec<Item> {
+    let rows = sessions.iter().copied().map(Item::Session);
+    if printed == 0 {
+        return rows.collect();
+    }
+    let mut items = vec![Item::Heading("In your tabs")];
+    items.extend((0..printed).map(Item::Printed));
+    if !sessions.is_empty() {
+        items.push(Item::Heading("Sessions"));
+        items.extend(rows);
+    }
+    items
+}
+
+// Each tab's lines, in the sidebar's order, PER_TAB from a tab and IN_TABS
+// in all at most.
+fn printed_in(tabs: Vec<(u64, String, bool, Vec<Found>)>) -> Vec<Printed> {
+    let lines = tabs.into_iter().flat_map(|(tab, name, asleep, found)| {
+        found.into_iter().take(PER_TAB).map(move |found| Printed {
+            tab,
+            name: name.clone(),
+            asleep,
+            found,
+        })
+    });
+    lines.take(IN_TABS).collect()
+}
+
+// The footer's word for `n` lines found in the tabs.
+fn lines_in_tabs(n: usize) -> String {
+    match n {
+        1 => "1 line in your tabs".into(),
+        n => format!("{n} lines in your tabs"),
+    }
+}
+
+// A row number as people write it: 4,210.
+fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 // What a search inside that found nothing left out, under its title.
@@ -319,10 +453,10 @@ fn sessions_count(end: End, inside: bool, n: usize) -> String {
 fn add_hits(
     matches: &mut Vec<usize>,
     hits: &mut Vec<Hit>,
-    selected: usize,
+    selected: Option<usize>,
     batch: Vec<(usize, Hit)>,
 ) -> usize {
-    let kept = matches.get(selected).copied();
+    let kept = selected.and_then(|at| matches.get(at)).copied();
     for (session, hit) in batch {
         let at = matches.partition_point(|&m| m < session);
         matches.insert(at, session);
@@ -338,10 +472,10 @@ fn add_hits(
 fn follow(
     matches: &mut Vec<usize>,
     hits: &mut Vec<Hit>,
-    selected: usize,
+    selected: Option<usize>,
     moved: impl Fn(usize) -> Option<usize>,
 ) -> usize {
-    let kept = matches.get(selected).copied();
+    let kept = selected.and_then(|at| matches.get(at)).copied();
     let mut rows: Vec<(usize, Hit, bool)> = matches
         .drain(..)
         .zip(hits.drain(..))
@@ -403,8 +537,71 @@ impl Workspace {
         match picker.selected()? {
             Item::Closed(at) => Some(Keep::Closed(at)),
             Item::Session(i) => Some(Keep::Session(self.sessions.as_ref()?.get(i)?.id.clone())),
-            Item::Heading(_) => None,
+            Item::Printed(_) | Item::Heading(_) => None,
         }
+    }
+
+    // Searches what every tab printed for `query`: an awake tab's
+    // scrollback and screen, a sleeping tab's last screen when it kept one.
+    // Each awake tab's terminal is read for the moment its search takes, on
+    // this thread, where its output lands too.
+    fn search_tabs(
+        &self,
+        query: &str,
+        slept: &HashMap<String, Option<Rc<Screen>>>,
+        cx: &App,
+    ) -> Vec<Printed> {
+        let Some(mut regex) = term::search_query(query) else {
+            return Vec::new();
+        };
+        let mut tabs = Vec::new();
+        for tab in &self.kennel.tabs {
+            let found = match &tab.status {
+                Status::Running(run) => run.view.read(cx).find_first(&mut regex, PER_TAB),
+                Status::Sleeping => match self.last_screen(tab, slept) {
+                    Some(screen) => screen.find_first(&mut regex, PER_TAB),
+                    None => Vec::new(),
+                },
+                _ => Vec::new(),
+            };
+            if !found.is_empty() {
+                tabs.push((tab.id, tab.name(), !tab.running(), found));
+            }
+        }
+        printed_in(tabs)
+    }
+
+    // A sleeping tab's last screen, in memory already for its card or read
+    // for the picker.
+    fn last_screen(
+        &self,
+        tab: &Tab,
+        slept: &HashMap<String, Option<Rc<Screen>>>,
+    ) -> Option<Rc<Screen>> {
+        let name = tab
+            .spec
+            .screen
+            .as_deref()
+            .filter(|_| self.prefs.keep_screens)?;
+        self.screens
+            .kept(name)
+            .or_else(|| slept.get(name).cloned().flatten())
+    }
+
+    // The sleeping tabs' screens neither a card nor an earlier search has
+    // read yet.
+    fn unread_screens(&self) -> Vec<String> {
+        let Some(Overlay::Picker(picker)) = &self.overlay else {
+            return Vec::new();
+        };
+        if !self.prefs.keep_screens {
+            return Vec::new();
+        }
+        (self.kennel.tabs.iter())
+            .filter(|tab| matches!(tab.status, Status::Sleeping))
+            .filter_map(|tab| tab.spec.screen.clone())
+            .filter(|name| self.screens.kept(name).is_none() && !picker.slept.contains_key(name))
+            .collect()
     }
 
     // Selects the row `keep` names if it still matches, else the first.
@@ -423,6 +620,7 @@ impl Workspace {
         picker.search = None;
         picker.searching = false;
         picker.hits.clear();
+        picker.printed.clear();
         picker.end = End::All;
         let list = self.sessions.as_deref().unwrap_or_default();
         picker.matches = filter(list, &self.kennel, &picker.query(cx));
@@ -454,7 +652,8 @@ impl Workspace {
 
     // Starts the search for the current query over, once typing pauses. The
     // rows found for the last query stay until it starts, so they don't
-    // blink away on every key. Matches stream in as files are read.
+    // blink away on every key. What the tabs printed is searched first, in
+    // one go; matches in sessions stream in under it as files are read.
     fn search_inside(&mut self, keep: Option<String>, cx: &mut Context<Workspace>) {
         let Some(Overlay::Picker(picker)) = &mut self.overlay else {
             return;
@@ -462,7 +661,7 @@ impl Workspace {
         picker.keep = keep;
         let query = picker.query(cx);
         let list = self.sessions.as_deref().unwrap_or_default();
-        if search::needle(&query).is_none() || list.is_empty() {
+        if search::needle(&query).is_none() {
             picker.search = None;
             picker.searching = false;
             picker.clear_hits();
@@ -470,9 +669,32 @@ impl Workspace {
         }
         let targets: Vec<_> = list.iter().map(|s| (s.provider, s.path.clone())).collect();
         let index = picker.index.clone();
+        let dir = self.kennel.state_dir().to_path_buf();
         picker.searching = true;
         picker.search = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(DEBOUNCE).await;
+            // Sleeping tabs' screens are read once, on the first search.
+            let unread = (this.update(cx, |this, _| this.unread_screens())).unwrap_or_default();
+            if !unread.is_empty() {
+                let read = cx
+                    .background_spawn(async move {
+                        (unread.into_iter())
+                            .map(|name| {
+                                let screen = still::load(&dir, &name);
+                                (name, screen)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .await;
+                let _ = this.update(cx, |this, _| {
+                    if let Some(Overlay::Picker(picker)) = &mut this.overlay {
+                        for (name, screen) in read {
+                            picker.slept.insert(name, screen.map(Rc::new));
+                        }
+                    }
+                });
+            }
+            let tabs_query = query.clone();
             let stop = Arc::new(AtomicBool::new(false));
             let _stop = Stop(stop.clone());
             let (found, hits) = async_channel::unbounded();
@@ -482,8 +704,15 @@ impl Workspace {
                 })
             });
             let _ = this.update(cx, |this, cx| {
+                let printed = match &this.overlay {
+                    Some(Overlay::Picker(picker)) => {
+                        this.search_tabs(&tabs_query, &picker.slept, cx)
+                    }
+                    _ => Vec::new(),
+                };
                 if let Some(Overlay::Picker(picker)) = &mut this.overlay {
                     picker.clear_hits();
+                    picker.set_printed(printed);
                 }
                 cx.notify();
             });
@@ -525,6 +754,16 @@ impl Workspace {
                 self.locate_active();
                 return;
             }
+            Some(Item::Printed(at)) => {
+                let printed = picker.printed.get(at).cloned();
+                let query = search::needle(&picker.query(cx)).unwrap_or_default();
+                self.overlay = Some(Overlay::Picker(picker));
+                self.close_overlay(window, cx);
+                if let Some(printed) = printed {
+                    self.go_to_printed(&printed, &query, window, cx);
+                }
+                return;
+            }
             Some(Item::Session(i)) => list.get(i).cloned(),
             _ => None,
         };
@@ -543,6 +782,29 @@ impl Workspace {
         self.close_overlay(window, cx);
         self.open(&session, window, cx);
         self.locate_active();
+    }
+
+    // To the tab that printed the line, with its find bar open on the match,
+    // the query in it as search inside took it. A sleeping tab shows its
+    // last screen under its card, where the find bar has nothing to search,
+    // so going there is all.
+    fn go_to_printed(
+        &mut self,
+        printed: &Printed,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(index) = self.kennel.index_of(printed.tab) else {
+            return;
+        };
+        self.show(index, window, cx);
+        self.locate_active();
+        let view = self.kennel.tabs.get(index).and_then(Tab::view).cloned();
+        if let Some(view) = view.filter(|_| !printed.asleep) {
+            let at = printed.found.at;
+            view.update(cx, |view, cx| view.open_at(query, at, window, cx));
+        }
     }
 
     // A ring on the row of the tab a session landed in, new or already
@@ -678,7 +940,7 @@ impl Workspace {
         match &self.overlay {
             Some(Overlay::Picker(picker)) => picker
                 .selected()
-                .and_then(|item| session_of(item, list, &self.kennel))
+                .and_then(|item| picker.session_of(item, list, &self.kennel))
                 .cloned(),
             Some(Overlay::Library(library)) => library
                 .selected_session()
@@ -779,7 +1041,7 @@ impl Workspace {
         };
         let Some(s) = picker
             .selected()
-            .and_then(|item| session_of(item, list, &self.kennel))
+            .and_then(|item| picker.session_of(item, list, &self.kennel))
         else {
             picker.previews.reading = None;
             return;
@@ -818,7 +1080,7 @@ impl Workspace {
         };
         let session = picker
             .selected()
-            .and_then(|item| session_of(item, list, &self.kennel));
+            .and_then(|item| picker.session_of(item, list, &self.kennel));
         let note = |text: &'static str| {
             div()
                 .h(px(PREVIEW_LINE))
@@ -886,6 +1148,12 @@ impl Workspace {
         let id = match item {
             Item::Closed(at) => self.kennel.closed.get(at)?.tab.session.as_deref()?,
             Item::Session(i) => self.sessions.as_ref()?.get(i)?.id.as_str(),
+            Item::Printed(at) => {
+                let Some(Overlay::Picker(picker)) = self.listed_overlay() else {
+                    return None;
+                };
+                return self.kennel.by_id(picker.printed.get(at)?.tab);
+            }
             Item::Heading(_) => return None,
         };
         self.kennel.tabs.get(self.kennel.with_session(id)?)
@@ -906,10 +1174,13 @@ impl Workspace {
         }
         let of = |want: fn(&Item) -> bool| picker.matches.iter().filter(|i| want(i)).count();
         let closed = of(|i| matches!(i, Item::Closed(_)));
+        let printed = of(|i| matches!(i, Item::Printed(_)));
         let sessions = of(|i| matches!(i, Item::Session(_)));
         let sessions = sessions_count(picker.end, picker.inside, sessions);
         if closed > 0 {
             format!("{closed} closed · {sessions}")
+        } else if printed > 0 {
+            format!("{} · {sessions}", lines_in_tabs(printed))
         } else {
             sessions
         }
@@ -963,13 +1234,13 @@ impl Workspace {
                 )
                 .into_any_element()
         } else if inside && query.is_empty() {
-            let line = "Type a word from the conversation";
+            let line = "Type a word from a conversation or from what a tab printed";
             empty_state(inside_icon, "Search inside every session", line, t).into_any_element()
         } else if inside && searching {
             let count = self.sessions.as_ref().map_or(0, Vec::len);
             busy(format!("Searching {count} sessions…"))
         } else if inside {
-            let title = format!("Nothing said matches “{query}”");
+            let title = format!("Nothing said or printed matches “{query}”");
             let line = searched(end);
             empty_state(inside_icon, title, line, t).into_any_element()
         } else if query.is_empty() {
@@ -1014,6 +1285,9 @@ impl Workspace {
             .filter_map(|&item| match item {
                 Item::Closed(at) => self.kennel.closed.get(at).map(|c| tilde(&c.tab.cwd, home)),
                 Item::Session(i) => list.get(i).map(|s| tilde(&s.cwd, home)),
+                Item::Printed(at) => (picker.printed.get(at))
+                    .and_then(|p| self.kennel.by_id(p.tab))
+                    .map(|tab| tilde(&tab.spec.cwd, home)),
                 Item::Heading(_) => None,
             })
             .map(|path| path.chars().count().min(path_chars))
@@ -1023,13 +1297,41 @@ impl Workspace {
         // The row under the pointer is the selected one, so a press deepens
         // the selected fill.
         let pressed = t.selected_hover;
+        // Every row of a list stands as tall, headings too.
+        let height = if picker.inside { HIT_ROW } else { ROW };
         range
             .filter_map(|ix| {
                 let selected = ix == picker.selected;
                 let item = *picker.matches.get(ix)?;
                 let open = self.open_tab_of(item).map(Shape::of);
                 let row = match item {
-                    Item::Heading(title) => return Some(heading(title, &t).into_any_element()),
+                    Item::Heading(title) => {
+                        return Some(heading(title, height, &t).into_any_element());
+                    }
+                    // "web dev · line 4,210", and the line under it. A
+                    // sleeping tab's row says it is its last screen.
+                    Item::Printed(at) => {
+                        let printed = picker.printed.get(at)?;
+                        let tab = self.kennel.by_id(printed.tab)?;
+                        let place = if printed.asleep {
+                            "last screen".to_string()
+                        } else {
+                            format!("line {}", grouped(printed.found.row))
+                        };
+                        Row {
+                            label: format!("{} · {place}", printed.name),
+                            mark: marks::tab(&tab.spec, &self.kennel.agents, t.text_muted)
+                                .into_any_element(),
+                            path: start(&tilde(&tab.spec.cwd, home), path_chars),
+                            path_width,
+                            open: None,
+                            live: false,
+                            age: String::new(),
+                            hit: Some(&printed.found.hit),
+                            words: &words,
+                            selected,
+                        }
+                    }
                     Item::Closed(at) => {
                         let closed = self.kennel.closed.get(at)?;
                         Row {
@@ -1058,7 +1360,7 @@ impl Workspace {
                             // Probably still open in another terminal.
                             live: open.is_none() && session.is_live(),
                             age: age(session.modified, now),
-                            hit: picker.inside.then(|| picker.hits.get(ix)).flatten(),
+                            hit: picker.inside.then(|| picker.session_hit(ix)).flatten(),
                             words: &words,
                             selected,
                         }
@@ -1101,7 +1403,8 @@ fn session_of<'a>(item: Item, list: &'a [Session], kennel: &Kennel) -> Option<&'
             list.iter()
                 .find(|s| s.provider == tab.provider && s.id == id)
         }
-        Item::Heading(_) => None,
+        // Picker::session_of knows the tabs' lines.
+        Item::Printed(_) | Item::Heading(_) => None,
     }
 }
 
@@ -1170,13 +1473,13 @@ fn said_line(who: Who, provider: Provider, text: &str, t: &Tokens) -> AnyElement
 
 // A section's name. The list needs every row the same height, so the label
 // sits at the bottom of a row's height, next to the rows it names.
-fn heading(title: &'static str, t: &Tokens) -> Div {
+fn heading(title: &'static str, height: f32, t: &Tokens) -> Div {
     div()
         .flex()
         .flex_col()
         .justify_end()
         .w_full()
-        .h(px(ROW))
+        .h(px(height))
         .child(section_label(title, t))
 }
 
@@ -1578,7 +1881,10 @@ mod tests {
 
 #[cfg(test)]
 mod search_tests {
-    use super::{End, Hit, add_hits, follow, no_sessions_line, sessions_count};
+    use super::{
+        End, Hit, add_hits, follow, grouped, inside_items, lines_in_tabs, no_sessions_line,
+        printed_in, sessions_count,
+    };
 
     #[test]
     fn going_back_to_titles_counts_every_session_listed() {
@@ -1613,13 +1919,13 @@ mod search_tests {
     fn the_highlight_stays_on_its_session_as_rows_land() {
         let (mut matches, mut hits) = (Vec::new(), Vec::new());
         // The first batch: the top row is highlighted.
-        let selected = add_hits(&mut matches, &mut hits, 0, vec![(5, hit("five"))]);
+        let selected = add_hits(&mut matches, &mut hits, Some(0), vec![(5, hit("five"))]);
         assert_eq!((selected, matches.as_slice()), (0, [5].as_slice()));
         // A newer session lands above it: the highlight moves down with it.
         let selected = add_hits(
             &mut matches,
             &mut hits,
-            selected,
+            Some(selected),
             vec![(2, hit("two")), (9, hit("nine"))],
         );
         assert_eq!(matches, [2, 5, 9]);
@@ -1637,13 +1943,13 @@ mod search_tests {
             3 => Some(0),
             _ => None,
         };
-        let selected = follow(&mut matches, &mut hits, 0, moved);
+        let selected = follow(&mut matches, &mut hits, Some(0), moved);
         assert_eq!(matches, [0, 2]);
         assert_eq!(snippets(&hits), ["d", "a"]);
         assert_eq!(selected, 1);
 
         // With the highlighted one gone it goes back to the top.
-        let selected = follow(&mut matches, &mut hits, 1, |m| (m == 0).then_some(4));
+        let selected = follow(&mut matches, &mut hits, Some(1), |m| (m == 0).then_some(4));
         assert_eq!((matches.as_slice(), selected), ([4].as_slice(), 0));
         assert_eq!(snippets(&hits), ["d"]);
     }
@@ -1657,5 +1963,91 @@ mod search_tests {
         let line = no_sessions_line();
         assert_eq!(line, with);
         assert!(!line.contains("no key") && !line.ends_with('.'));
+    }
+
+    // A tab's terminal that printed `lines`.
+    fn printed(lines: &[&str]) -> kennel::term::Screen {
+        let mut screen = kennel::term::Screen::new(40, 5);
+        let black = kennel::term::Rgb { r: 0, g: 0, b: 0 };
+        let colors = kennel::term::Colors {
+            fg: black,
+            bg: black,
+        };
+        for line in lines {
+            screen.feed(format!("{line}\r\n").as_bytes(), &colors);
+        }
+        screen
+    }
+
+    #[test]
+    fn what_the_tabs_printed_comes_before_the_sessions() {
+        use super::Item::{Heading, Printed, Session};
+        assert_eq!(
+            inside_items(2, &[4, 7]),
+            [
+                Heading("In your tabs"),
+                Printed(0),
+                Printed(1),
+                Heading("Sessions"),
+                Session(4),
+                Session(7)
+            ]
+        );
+        // Before any session matched, and with no tab's line at all.
+        assert_eq!(inside_items(1, &[]), [Heading("In your tabs"), Printed(0)]);
+        assert_eq!(inside_items(0, &[3]), [Session(3)]);
+        // The highlight starts on the first tab's line, past the heading.
+        assert_eq!(super::first_selectable(&inside_items(1, &[3]), 0), 1);
+    }
+
+    #[test]
+    fn each_tab_gives_three_lines_and_all_of_them_thirty_in_the_sidebars_order() {
+        let mut query = kennel::term::search_query("EADDRINUSE").unwrap();
+        let tabs: Vec<_> = (0..12)
+            .map(|id| {
+                let lines: Vec<String> = (0..5).map(|i| format!("eaddrinuse {id} {i}")).collect();
+                let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+                let screen = if id == 0 {
+                    printed(&["ok", "error: listen EADDRINUSE :::3000"])
+                } else {
+                    printed(&lines)
+                };
+                (
+                    id,
+                    format!("tab {id}"),
+                    false,
+                    screen.find_first(&mut query, 99),
+                )
+            })
+            .collect();
+        let found = printed_in(tabs);
+        assert_eq!(found.len(), 30);
+        // The first tab printed it once; each of the rest gives its newest
+        // three, newest first.
+        assert_eq!(found[0].name, "tab 0");
+        assert_eq!(
+            found[0].found.hit.snippet,
+            "error: listen EADDRINUSE :::3000"
+        );
+        let second: Vec<&str> = found[1..4]
+            .iter()
+            .map(|p| p.found.hit.snippet.as_str())
+            .collect();
+        assert_eq!(
+            second,
+            ["eaddrinuse 1 4", "eaddrinuse 1 3", "eaddrinuse 1 2"]
+        );
+        let ids: Vec<u64> = found.iter().map(|p| p.tab).collect();
+        assert!(ids.is_sorted());
+        assert_eq!(found[29].tab, 10);
+    }
+
+    #[test]
+    fn row_numbers_and_the_footer_read_as_people_write_them() {
+        assert_eq!(grouped(7), "7");
+        assert_eq!(grouped(4210), "4,210");
+        assert_eq!(grouped(1_234_567), "1,234,567");
+        assert_eq!(lines_in_tabs(1), "1 line in your tabs");
+        assert_eq!(lines_in_tabs(30), "30 lines in your tabs");
     }
 }

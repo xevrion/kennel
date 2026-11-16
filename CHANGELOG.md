@@ -17,6 +17,10 @@ The first release. Everything below is new.
   terminal, and `tab` in there searches inside all of them. Under the list, the highlighted
   session's first prompt and last four messages show as plain lines, read from the start
   and the last 2 MB of its transcript.
+- Searching inside in `alt+g` also finds what your tabs printed (a dev server, a test run,
+  a shell), listed above the sessions as "web dev · line 4,210" with the line under it, 3
+  lines from a tab and 30 in all at most. `enter` goes to that tab with its find bar open
+  on that match; a sleeping tab is searched in the last screen it kept.
 - In the picker and the library, `alt+shift+b` forks a claude session into a new tab
   (`claude --resume <id> --fork-session --session-id <new id>`), asking first when another
   terminal is probably still writing it; until claude has written the fork, waking its tab

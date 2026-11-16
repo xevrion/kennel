@@ -149,7 +149,7 @@ const TABS: [Line; 28] = [
     ),
     Line::new("Open a session", Keys::Main(&["open-session"]), RUNS),
     Line::new(
-        "There, search inside the sessions",
+        "There, search inside the sessions and tabs",
         Keys::Fixed(&["tab"]),
         TEXT,
     ),
@@ -930,7 +930,7 @@ mod tests {
                 &["alt+shift+n"],
             ),
             ("Open a session", &["alt+g"]),
-            ("There, search inside the sessions", &["tab"]),
+            ("There, search inside the sessions and tabs", &["tab"]),
             ("Every session, by project or by day", &["alt+shift+g"]),
             (
                 "Library: this project, agent, by day",

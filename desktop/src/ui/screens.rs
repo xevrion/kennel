@@ -81,6 +81,13 @@ impl Screens {
         Some(screen)
     }
 
+    // A screen in memory, for the picker to search, without counting as
+    // used: searching every tab must not push out the ones cards show.
+    pub(super) fn kept(&self, name: &str) -> Option<Rc<Screen>> {
+        let (_, screen) = self.kept.iter().find(|(n, _)| n == name)?;
+        Some(screen.clone())
+    }
+
     fn put(&mut self, name: String, screen: Screen) {
         self.forget(&name);
         self.kept.push((name, Rc::new(screen)));

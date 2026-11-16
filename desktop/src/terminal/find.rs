@@ -208,6 +208,23 @@ impl TerminalView {
         cx.notify();
     }
 
+    // The picker's search inside found `query` in this tab, its match
+    // starting at `at`: the bar opens with the query typed and that match
+    // current, scrolled into view. Output since may have pushed it up; then
+    // the nearest match above where it was is current.
+    pub fn open_at(&mut self, query: &str, at: Point, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_find(&OpenFind, window, cx);
+        if let Some(find) = &self.find {
+            let query = query.to_string();
+            find.input.update(cx, |input, cx| {
+                input.set_value(query, window, cx);
+                input.select_all(window, cx);
+            });
+        }
+        self.refind_from(Some(at), true, cx);
+        cx.notify();
+    }
+
     pub fn step_find(&mut self, older: bool, cx: &mut Context<Self>) {
         self.refresh_find(cx);
         let Some(find) = self.find.as_mut().filter(|f| !f.closing) else {
@@ -263,6 +280,12 @@ impl TerminalView {
     // is scrolled into view; after output the view stays put. The caller
     // redraws.
     pub(super) fn refind(&mut self, jump: bool, cx: &App) {
+        self.refind_from(None, jump, cx);
+    }
+
+    // refind, with the current match the nearest one at or above `at` when
+    // that is given.
+    fn refind_from(&mut self, at: Option<Point>, jump: bool, cx: &App) {
         let Some(find) = self.find.as_mut().filter(|f| !f.closing) else {
             return;
         };
@@ -271,13 +294,15 @@ impl TerminalView {
             find.query = query.to_string();
             find.regex = find_query(&find.query);
         }
-        let anchor = match (find.current.and_then(|i| find.matches.get(i)), find.moved) {
-            (Some(found), Some(moved)) => {
+        let current = find.current.and_then(|i| find.matches.get(i));
+        let anchor = match (at, current, find.moved) {
+            (Some(at), _, _) => Some(at),
+            (None, Some(found), Some(moved)) => {
                 let start = found.start();
                 Some(Point::new(start.line - moved as i32, start.column))
             }
-            (Some(_), None) => None,
-            (None, _) => {
+            (None, Some(_), None) => None,
+            (None, None, _) => {
                 let grid = self.screen.grid();
                 let bottom = grid.screen_lines() as i32 - 1 - grid.display_offset() as i32;
                 Some(Point::new(Line(bottom), grid.last_column()))

@@ -11,6 +11,7 @@ use alacritty_terminal::term::search::{RegexIter, RegexSearch};
 use alacritty_terminal::term::{Config, RenderableContent, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, NamedColor, Processor};
 
+use crate::search::{self, Hit};
 use crate::text::{FirstLine, clean_copy};
 
 pub use alacritty_terminal::term::search::Match;
@@ -322,6 +323,80 @@ impl Screen {
         found
     }
 
+    // The newest `cap` lines the query `search_query` compiled appears in,
+    // looking back from the end, each with its last match: what a program
+    // printed last is what you are looking for. A line that wraps is one
+    // line. Gives up after FIND_LIMIT matches, as `find` does.
+    pub fn find_first(&self, query: &mut RegexSearch, cap: usize) -> Vec<Found> {
+        let grid = self.term.grid();
+        let top = Point::new(grid.topmost_line(), Column(0));
+        let bottom = Point::new(grid.bottommost_line(), grid.last_column());
+        let mut found: Vec<Found> = Vec::new();
+        let mut last_line = None;
+        for at in RegexIter::new(bottom, top, Direction::Left, &self.term, query).take(FIND_LIMIT) {
+            if found.len() >= cap {
+                break;
+            }
+            let (first, text, cells) = self.line_text(at.start().line);
+            if last_line == Some(first) {
+                continue;
+            }
+            last_line = Some(first);
+            let start = cells.iter().find(|(p, _)| p >= at.start());
+            let end = cells.iter().rev().find(|(p, _)| p <= at.end());
+            let (Some(&(point, start)), Some(&(_, end))) = (start, end) else {
+                continue;
+            };
+            let end = end + text[end..].chars().next().map_or(0, char::len_utf8);
+            // The indent and the padding to the edge only take room.
+            let lead = text.len() - text.trim_start().len();
+            let text = &text[lead.min(start)..text.trim_end().len().max(end)];
+            let shift = lead.min(start);
+            found.push(Found {
+                at: point,
+                row: (point.line.0 - grid.topmost_line().0) as usize + 1,
+                hit: search::snippet(text, start - shift..end - shift),
+            });
+        }
+        found
+    }
+
+    // The logical line a row is part of, the rows it wraps from and onto,
+    // as text, with where each cell's char starts in it: its first row too.
+    fn line_text(&self, line: Line) -> (Line, String, Vec<(Point, usize)>) {
+        let grid = self.term.grid();
+        let cols = grid.columns();
+        let wraps = |y: i32| {
+            grid[Line(y)][Column(cols - 1)]
+                .flags
+                .contains(Flags::WRAPLINE)
+        };
+        let (mut first, mut last) = (line.0, line.0);
+        while first > grid.topmost_line().0 && wraps(first - 1) {
+            first -= 1;
+        }
+        while last < grid.bottommost_line().0 && wraps(last) {
+            last += 1;
+        }
+        let mut text = String::new();
+        let mut cells = Vec::new();
+        for y in first..=last {
+            let row = &grid[Line(y)];
+            for x in 0..cols {
+                let cell = &row[Column(x)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                cells.push((Point::new(Line(y), Column(x)), text.len()));
+                text.push(cell.c);
+            }
+        }
+        (Line(first), text, cells)
+    }
+
     // Scrolls the view so `line` is on screen. A line that was off screen
     // lands in the middle, with the lines around it for context.
     pub fn reveal(&mut self, line: Line) {
@@ -599,6 +674,23 @@ pub fn find_query(text: &str) -> Option<RegexSearch> {
         return None;
     }
     RegexSearch::new(&literal(text)).ok()
+}
+
+// A query for Screen::find_first, taken the way search inside takes one
+// (search::needle): the words in order, one space apart, in lower case, so
+// RegexSearch ignores case. None when there is nothing to look for.
+pub fn search_query(text: &str) -> Option<RegexSearch> {
+    find_query(&search::needle(text)?)
+}
+
+// A line `find_first` found: where its match starts, which row that is
+// counted from the top of the scrollback (the oldest row kept is 1), and the
+// line around the match.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub at: Point,
+    pub row: usize,
+    pub hit: Hit,
 }
 
 // The regex that matches `text` and nothing else: every char with a meaning
@@ -1563,5 +1655,100 @@ mod tests {
         let text: String = s.content().display_iter.map(|cell| cell.c).collect();
         assert_eq!(text, "ab  cd  ");
         assert_eq!(s.grid()[Line(1)][Column(1)].c, 'd');
+    }
+
+    // What find_first gives for `query`: each line's row, where its match
+    // starts and the match as the snippet marks it.
+    fn first(s: &Screen, query: &str, cap: usize) -> Vec<(usize, (i32, usize), String)> {
+        let Some(mut query) = search_query(query) else {
+            return Vec::new();
+        };
+        s.find_first(&mut query, cap)
+            .into_iter()
+            .map(|f| {
+                let marked = f.hit.snippet[f.hit.mark.clone()].to_string();
+                (f.row, (f.at.line.0, f.at.column.0), marked)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn what_a_tab_printed_is_found_in_its_scrollback_newest_first() {
+        let mut s = Screen::new(40, 4);
+        s.feed(b"error: listen EADDRINUSE :::3000\r\n", &COLORS);
+        for i in 0..30 {
+            s.feed(format!("GET /page/{i} 200\r\n").as_bytes(), &COLORS);
+        }
+        s.feed(b"  Error: address already in use", &COLORS);
+        // The first line has gone up into the scrollback, row 1 of 32.
+        assert_eq!(
+            first(&s, "eaddrinuse", 3),
+            [(1, (-28, 14), "EADDRINUSE".to_string())]
+        );
+        // Case is ignored either way, the newest line comes first, and the
+        // indent is left out of the snippet.
+        let found = first(&s, "ERROR:", 3);
+        assert_eq!(found[0], (32, (3, 2), "Error:".to_string()));
+        assert_eq!(found[1].0, 1);
+        let Some(mut query) = search_query("address") else {
+            panic!("no query");
+        };
+        let hit = &s.find_first(&mut query, 1)[0].hit;
+        assert_eq!(hit.snippet, "Error: address already in use");
+        assert!(first(&s, "not printed", 3).is_empty());
+        assert!(first(&s, "   ", 3).is_empty());
+    }
+
+    #[test]
+    fn a_line_that_wraps_is_found_once_and_whole() {
+        let mut s = Screen::new(10, 4);
+        // "address already in use" wraps from the first row onto the next
+        // two, with the match cut across them.
+        s.feed(b"x: address already in use\r\nok", &COLORS);
+        let Some(mut query) = search_query("already in") else {
+            panic!("no query");
+        };
+        let found = s.find_first(&mut query, 3);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].hit.snippet, "x: address already in use");
+        assert_eq!(
+            &found[0].hit.snippet[found[0].hit.mark.clone()],
+            "already in"
+        );
+        assert_eq!((found[0].at.line.0, found[0].at.column.0), (1, 1));
+        // Two matches on one line count as one.
+        s.feed(b"\r\nuse use use", &COLORS);
+        assert_eq!(first(&s, "use", 3).len(), 2);
+    }
+
+    #[test]
+    fn finding_stops_at_the_cap() {
+        let mut s = Screen::new(20, 5);
+        for i in 0..50 {
+            s.feed(format!("fail {i}\r\n").as_bytes(), &COLORS);
+        }
+        let found = first(&s, "fail", 3);
+        assert_eq!(found.len(), 3);
+        let rows: Vec<usize> = found.iter().map(|f| f.0).collect();
+        // The newest three, counted from the top of the scrollback.
+        assert_eq!(rows, [50, 49, 48]);
+        assert!(first(&s, "fail", 0).is_empty());
+    }
+
+    #[test]
+    fn a_cleared_screen_and_scrollback_find_nothing_of_before() {
+        let mut s = Screen::new(30, 4);
+        for i in 0..10 {
+            s.feed(format!("EADDRINUSE {i}\r\n").as_bytes(), &COLORS);
+        }
+        assert_eq!(first(&s, "eaddrinuse", 30).len(), 10);
+        // What clear prints: home, erase the screen, erase the scrollback.
+        s.feed(b"\x1b[H\x1b[2J\x1b[3J$ ", &COLORS);
+        assert!(first(&s, "eaddrinuse", 30).is_empty());
+        s.feed(b"EADDRINUSE again", &COLORS);
+        assert_eq!(
+            first(&s, "eaddrinuse", 30),
+            [(1, (0, 2), "EADDRINUSE".to_string())]
+        );
     }
 }

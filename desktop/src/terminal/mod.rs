@@ -24,12 +24,13 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use alacritty_terminal::term::search::RegexSearch;
 use async_channel::Receiver;
 use gpui_kit::*;
 use kennel::keys;
 use kennel::launch::Launch;
 use kennel::signs::{Listen, Reader, Source, Told};
-use kennel::term::{Activity, Colors, Link, Screen};
+use kennel::term::{Activity, Colors, Found, Link, Screen};
 
 use crate::open_file::Place;
 use crate::platform::{self, System};
@@ -446,6 +447,12 @@ impl TerminalView {
     // What the screen shows now, as a screen file (see kennel::still).
     pub fn still(&self) -> Vec<u8> {
         kennel::still::capture(&self.screen)
+    }
+
+    // The lines this tab printed that the picker's search inside lists
+    // (see printed_in in ui/picker.rs).
+    pub fn find_first(&self, query: &mut RegexSearch, cap: usize) -> Vec<Found> {
+        self.screen.find_first(query, cap)
     }
 
     // Types `bytes` once the program is up (see typeahead).
