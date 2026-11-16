@@ -12,7 +12,7 @@ use super::style::px;
 use super::style::{
     H_BUTTON, H_BUTTON_MD, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SECTION, H_SEGMENT, H_SEGMENTED,
     ICON, ICON_EMPTY, ICON_XS, R_LG, R_MD, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12,
-    SWITCH_H, SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt, design, hairline,
+    SWITCH_H, SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
@@ -249,9 +249,35 @@ pub fn keycap_on(combo: &str, fg: Hsla) -> Div {
     cap(combo, Some(fg.opacity(0.25)), None, fg.opacity(0.7))
 }
 
-// The keycap inside a tooltip, which is drawn inverted.
-pub fn keycap_inverted(combo: &str, t: &Tokens) -> Div {
-    cap(combo, Some(t.bg_pane.opacity(0.3)), None, t.bg_pane)
+// A combo as plain text, the way native menus show keys at a line's right
+// end: no box, Small in text_muted, arrows still drawn. "alt+shift+k" keeps
+// its pluses and a Mac's "⇧⌘K" stays one run of glyphs.
+pub fn key_text(combo: &str, color: Hsla) -> Div {
+    let parts = split_keys(combo);
+    let joiner = key_joiner(combo);
+    let mut text = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .typ(Type::Small)
+        .text_color(color);
+    for (i, part) in parts.into_iter().enumerate() {
+        if i > 0 && !joiner.is_empty() {
+            text = text.child(joiner);
+        }
+        text = text.child(key_face(part, color));
+    }
+    text
+}
+
+// What goes between a combo's keys when it is written out: the plus it was
+// written with, or nothing for a Mac's glyphs.
+fn key_joiner(combo: &str) -> &'static str {
+    if split_keys(combo).join("+") == combo {
+        "+"
+    } else {
+        ""
+    }
 }
 
 // A keyboard hint's label over a terminal's text: filled with the accent,
@@ -710,7 +736,9 @@ pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
 }
 
 // What a list or a surface says when it has nothing to show, and what to
-// do next. Add a row of hints as a further child.
+// do next. Add a row of hints, or at most one action, as a further child.
+// The line wraps at W_EMPTY_LINE, so a wide sheet doesn't stretch it into
+// one long row.
 pub fn empty_state(
     path: impl Into<SharedString>,
     title: impl Into<SharedString>,
@@ -727,14 +755,15 @@ pub fn empty_state(
         .child(
             div()
                 .mt(px(S12))
-                .typ(Type::Body)
+                .typ(Type::Heading)
                 .text_color(t.text_primary)
                 .child(title),
         )
         .child(
             div()
                 .mt(px(S2))
-                .typ(Type::Small)
+                .max_w(px(W_EMPTY_LINE))
+                .typ(Type::Prose)
                 .text_color(t.text_muted)
                 .child(line),
         )
@@ -1025,19 +1054,12 @@ struct Tip {
     keys: Option<SharedString>,
 }
 
-// Inverted, so it never reads as part of the surface under it.
+// A small floating surface like a menu's, not an inverted block, so a dark
+// theme doesn't flash near-white under the pointer. The edge and the
+// popover shadow keep it apart from the surface under it.
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Tip>) -> impl IntoElement {
         let t = theme::tokens(cx);
-        let shadow = t
-            .shadow(Elevation::Popover)
-            .into_iter()
-            .filter(|s| !s.inset)
-            .map(|s| BoxShadow {
-                color: s.color.opacity(s.color.a / 2.),
-                ..s
-            })
-            .collect::<Vec<_>>();
         div()
             .flex()
             .items_center()
@@ -1045,15 +1067,15 @@ impl Render for Tip {
             .px(px(S8))
             .py(px(S4))
             .rounded(px(R_SM))
-            .bg(t.text_primary)
-            .shadow(shadow)
+            .bg(t.bg_elevated)
+            .border_1()
+            .border_color(t.border_float)
+            .shadow(t.shadow(Elevation::Popover))
             .font_family(cx.theme().font_family.clone())
             .typ(Type::Small)
-            .text_color(t.bg_pane)
+            .text_color(t.text_secondary)
             .child(self.text.clone())
-            .when_some(self.keys.clone(), |el, combo| {
-                el.child(keycap_inverted(&combo, t))
-            })
+            .when_some(self.keys.clone(), |el, combo| el.child(keycap(&combo, t)))
     }
 }
 
@@ -1174,7 +1196,16 @@ pub fn step_button(
 
 #[cfg(test)]
 mod tests {
-    use super::{middle, split_keys, start};
+    use super::{key_joiner, middle, split_keys, start};
+
+    #[test]
+    fn keys_written_out_keep_their_pluses_and_mac_glyphs_stay_together() {
+        assert_eq!(key_joiner("alt+shift+k"), "+");
+        assert_eq!(key_joiner("ctrl++"), "+");
+        assert_eq!(key_joiner("f2"), "+");
+        assert_eq!(key_joiner("⇧⌘K"), "");
+        assert_eq!(key_joiner("⇧⌘ down"), "");
+    }
 
     #[test]
     fn truncation_keeps_the_ends() {

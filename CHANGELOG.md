@@ -272,6 +272,9 @@ The first release. Everything below is new.
   link. A new toast sends passing word away before a toast with an Undo or an error, and
   hovering a toast with an action shows its whole text. Mistakes in keys.json fit the two:
   every warning in one, then the first error, counting any others.
+- Tooltips are a small raised surface with an edge, like a menu, instead of a near-white block
+  in dark themes. Menus show each line's key as plain gray text at its right end, without a
+  box. An empty list's title is a little bolder, and its line wraps at a readable width.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.

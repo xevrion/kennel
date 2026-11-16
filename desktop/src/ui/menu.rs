@@ -9,7 +9,7 @@ use kennel::launch;
 use kennel::text::fit;
 
 use super::branches::Branches;
-use super::controls::{icon, keycap, keycap_disabled, popover_surface};
+use super::controls::{icon, key_text, popover_surface};
 use super::style::px;
 use super::style::{H_MENU_ITEM, ICON, ICON_SM, R_SM, S4, S8, Type, TypeExt, hairline};
 use super::tab_row::Renaming;
@@ -1351,11 +1351,14 @@ fn draw_line(
                 .child(line.label.clone()),
         )
         .when(!keys.is_empty(), |el| {
-            el.child(if line.enabled {
-                keycap(keys, t)
-            } else {
-                keycap_disabled(keys, t)
-            })
+            el.child(key_text(
+                keys,
+                if line.enabled {
+                    t.text_muted
+                } else {
+                    t.text_disabled
+                },
+            ))
         })
         .when(item.opens_sub(), |el| {
             el.child(icon("icons/chevron-right.svg", ICON_SM, t.text_muted))
