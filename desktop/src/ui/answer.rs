@@ -5,7 +5,7 @@
 //! gutter in it. The tab menu, the key and the picker's and the library's
 //! "Copy answer" all end in `read_answer`, which reads off the UI thread.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use gpui_kit::*;
@@ -60,28 +60,22 @@ impl Workspace {
 
     pub(super) fn copy_session_answer(&mut self, session: &Session, cx: &mut Context<Self>) {
         // Open in a tab that is at work, its last turn is still going. A tab
-        // names the session it started; after a /clear it writes to a newer
-        // transcript, so the tabs at work that name another one are checked
-        // off the UI thread for whether this is the file they write to now.
-        let mut working = false;
-        let mut busy = Vec::new();
-        for t in &self.kennel.tabs {
-            if t.activity != Activity::Working || t.spec.provider != session.provider {
-                continue;
-            }
-            match t.spec.session.as_deref() {
-                Some(id) if id == session.id => working = true,
-                Some(id) => {
-                    busy.push((self.kennel.roots(t.spec.folder.as_deref()), id.to_string()))
-                }
-                None => {}
-            }
-        }
-        if working {
-            busy.clear();
-        }
+        // names the session it started, and for a while after a /clear it
+        // still names the old one while it writes to a newer transcript, so
+        // the file each tab at work writes to now is looked up off the UI
+        // thread, rather than trusting the name.
+        let busy = self
+            .kennel
+            .tabs
+            .iter()
+            .filter(|t| t.activity == Activity::Working && t.spec.provider == session.provider)
+            .filter_map(|t| {
+                let id = t.spec.session.clone()?;
+                Some((self.kennel.roots(t.spec.folder.as_deref()), id))
+            })
+            .collect();
         let from = From::File(session.path.clone());
-        self.read_answer(session.provider, from, working, busy, cx);
+        self.read_answer(session.provider, from, false, busy, cx);
     }
 
     fn read_answer(
@@ -97,26 +91,52 @@ impl Workspace {
             let found = cx
                 .background_spawn(async move {
                     let path = match from {
-                        From::Tab(roots, session) => turn::transcript(&roots, provider, &session)?,
+                        From::Tab(roots, session) => {
+                            let Some(path) = turn::transcript(&roots, provider, &session) else {
+                                return Found::Nothing;
+                            };
+                            path
+                        }
+                        // The picker and the library list what they found
+                        // when they opened; it may have been deleted since.
+                        From::File(path) if !path.is_file() => return Found::Gone,
                         From::File(path) => path,
                     };
-                    let working = working
-                        || busy.iter().any(|(roots, session)| {
-                            turn::transcript(roots, provider, session).as_ref() == Some(&path)
-                        });
-                    facts::last_answer(provider, &path, &AtomicBool::new(false), working)
+                    let working = working || written_by(&path, &busy, provider);
+                    match facts::last_answer(provider, &path, &AtomicBool::new(false), working) {
+                        Some(answer) => Found::Answer(answer),
+                        None => Found::Nothing,
+                    }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| match found {
-                Some(answer) => {
+                Found::Answer(answer) => {
                     cx.write_to_clipboard(ClipboardItem::new_string(answer.text.clone()));
                     this.done(copied(provider, &answer), cx);
                 }
-                None => this.toast(nothing(provider), false, cx),
+                Found::Nothing => this.toast(nothing(provider), false, cx),
+                Found::Gone => this.toast(GONE.into(), false, cx),
             });
         })
         .detach();
     }
+}
+
+enum Found {
+    Answer(Answer),
+    // No turn has answered yet, or the tab's transcript isn't written yet.
+    Nothing,
+    // The session's transcript was deleted after it was listed.
+    Gone,
+}
+
+const GONE: &str = "That session's transcript isn't there any more";
+
+// Whether one of the tabs at work writes to `path` now: the newest
+// transcript its session leads to after a /clear, as resuming finds it.
+fn written_by(path: &Path, busy: &[(Roots, String)], provider: Provider) -> bool {
+    busy.iter()
+        .any(|(roots, session)| turn::transcript(roots, provider, session).as_deref() == Some(path))
 }
 
 // "Copied claude's last answer, 42 lines".
@@ -139,7 +159,11 @@ fn nothing(provider: Provider) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Answer, Provider, copied, nothing};
+    use std::fs;
+
+    use kennel::launch::Roots;
+
+    use super::{Answer, Provider, copied, nothing, written_by};
 
     fn answer(text: &str, earlier_turn: bool) -> Answer {
         Answer {
@@ -161,5 +185,42 @@ mod tests {
             "Copied codex's answer from the turn before this one, 1 line"
         );
         assert_eq!(nothing(Provider::Codex), "No answer from codex to copy yet");
+    }
+
+    #[test]
+    fn a_session_counts_as_still_going_only_in_the_file_a_tab_at_work_writes_now() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join(".claude/projects/-home-me-proj");
+        fs::create_dir_all(&dir).unwrap();
+        let old = "0b5a8a5e-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
+        let new = "7d1e2f3a-4b5c-4d6e-9f0a-1b2c3d4e5f6a";
+        let other = "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f";
+        let user = |id: &str| {
+            format!(
+                r#"{{"type":"user","sessionId":"{id}","message":{{"role":"user","content":"hi"}}}}"#
+            )
+        };
+        // The tab ran /clear: its old transcript says where it went on.
+        let cont = format!(
+            r#"{{"type":"continued-in","sessionId":"{old}","continuedInSessionId":"{new}"}}"#
+        );
+        fs::write(
+            dir.join(format!("{old}.jsonl")),
+            format!("{}\n{cont}\n", user(old)),
+        )
+        .unwrap();
+        fs::write(dir.join(format!("{new}.jsonl")), user(new) + "\n").unwrap();
+        fs::write(dir.join(format!("{other}.jsonl")), user(other) + "\n").unwrap();
+        let roots = Roots::home(home.path());
+        let path = |id: &str| dir.join(format!("{id}.jsonl"));
+        // The tab at work still names the old session.
+        let busy = vec![(roots.clone(), old.to_string())];
+        assert!(!written_by(&path(old), &busy, Provider::Claude));
+        assert!(written_by(&path(new), &busy, Provider::Claude));
+        assert!(!written_by(&path(other), &busy, Provider::Claude));
+        // A tab that never ran /clear writes the file it names.
+        let busy = vec![(roots, other.to_string())];
+        assert!(written_by(&path(other), &busy, Provider::Claude));
+        assert!(!written_by(&path(other), &[], Provider::Claude));
     }
 }
