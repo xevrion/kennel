@@ -172,7 +172,10 @@ impl Element for TermElement {
         let font_size = view.font.size;
         let shape_segment = |segment: Segment| shape(&text, segment, &geometry, font_size);
         let lines = grid.segments.into_iter().map(shape_segment).collect();
-        let cursor = grid.cursor.map(|c| cursor(c, &geometry, shape_segment));
+        let cursor = grid
+            .cursor
+            .filter(|_| view.cursor_shown())
+            .map(|c| cursor(c, &geometry, shape_segment));
         let preedit = preedit(view, &text, &geometry);
         let badge = badge(view.screen.scrolled(), bounds, &text, view.font.get(0), cx)
             .filter(|_| !view.find_open() && !view.hints_open());

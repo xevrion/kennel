@@ -566,7 +566,7 @@ fn run(
         // Before any window, which on Windows takes its taskbar
         // grouping from the identity its toasts go by.
         notify::identify(cx);
-        assets::pick_terminal_family(&mut installed);
+        assets::pick_terminal_family(&prefs.font_family, &mut installed);
         profile::step("terminal font family");
         // Before the theme, which hands gpui-component sizes at it.
         ui::style::set_scale(prefs.interface_scale());

@@ -45,8 +45,11 @@ users already. In it:
   agent you last opened a tab with (for the new tab dialog's row), the brake for while
   you're away, the share of the 5-hour window you keep for yourself, whether the loop
   stop is on, after how many minutes a waiting tab reminds you (`remind_after_min`), and
-  how far you got in getting started and which tips you've seen. Which tabs you snoozed
-  is kept in memory only and never written anywhere, so a restart clears it.
+  how far you got in getting started and which tips you've seen, and the terminal's font
+  family, line height, cursor, blink and scrollback length from Settings › Terminal. To
+  offer the fonts there, kennel lists the font families installed on this computer as it
+  starts and keeps their names in memory only. Which tabs you snoozed is kept in memory
+  only and never written anywhere, so a restart clears it.
 - `sets.json`: the project sets you saved from a folder's menu. Each keeps the folder it was
   saved from, the environment variables of that folder, values included, as you typed them
   (those can be secrets, as in `tabs.json`), and for each tab what it runs, its folder under

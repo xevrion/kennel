@@ -274,6 +274,10 @@ pub enum SlideKey {
     AwayAfter,
     RemindAfter,
     UndoCap,
+    FontFamily,
+    LineHeight,
+    Cursor,
+    Scrollback,
     LibraryView,
     LibraryAgent,
     UsageDays,
@@ -748,6 +752,10 @@ mod tests {
             | SlideKey::AwayAfter
             | SlideKey::RemindAfter
             | SlideKey::UndoCap
+            | SlideKey::FontFamily
+            | SlideKey::LineHeight
+            | SlideKey::Cursor
+            | SlideKey::Scrollback
             | SlideKey::LibraryView
             | SlideKey::LibraryAgent
             | SlideKey::UsageDays
@@ -764,6 +772,10 @@ mod tests {
             SlideKey::AwayAfter,
             SlideKey::RemindAfter,
             SlideKey::UndoCap,
+            SlideKey::FontFamily,
+            SlideKey::LineHeight,
+            SlideKey::Cursor,
+            SlideKey::Scrollback,
             SlideKey::LibraryView,
             SlideKey::LibraryAgent,
             SlideKey::UsageDays,

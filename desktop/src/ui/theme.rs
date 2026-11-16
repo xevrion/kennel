@@ -132,8 +132,9 @@ impl Global for Tokens {}
 
 // Paths, ages and keys are machine data, so they are set in mono; the contrast
 // with the sans names separates them without a fourth color. The family is
-// the grid's, picked at start (assets::load_fonts) before any of it is drawn.
-pub fn mono() -> &'static str {
+// the grid's, picked at start (assets::load_fonts) before any of it is drawn
+// and changed with it in the settings.
+pub fn mono() -> SharedString {
     crate::terminal::family()
 }
 
@@ -373,7 +374,7 @@ fn push(t: &Tokens, cx: &mut App) {
         theme.scrollbar = transparent_black();
         theme.scrollbar_thumb = t.scrollbar_thumb;
         theme.scrollbar_thumb_hover = t.scrollbar_thumb_hover;
-        theme.mono_font_family = mono().into();
+        theme.mono_font_family = mono();
     });
     push_sizes(cx);
 }

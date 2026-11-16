@@ -180,9 +180,9 @@ impl Workspace {
     ) {
         let launch = cleared.launch();
         let colors = theme::tokens(cx).terminal.query;
-        let font = self.font_size();
+        let look = self.term_look();
         let listen = Listen::of(&self.kennel.tabs[index].spec);
-        let spawned = TerminalView::spawn(launch, listen, self.kennel.grid, colors, font, cx);
+        let spawned = TerminalView::spawn(launch, listen, self.kennel.grid, colors, look, cx);
         let links = self.link_context(index, &launch.cwd);
         let window_active = self.window_active(cx);
         let tab = &mut self.kennel.tabs[index];

@@ -267,7 +267,7 @@ pub trait TypeExt: Styled + Sized {
     fn typ(self, role: Type) -> Self {
         let (size, line, weight) = role.metrics();
         let family = if role.mono() {
-            Some(SharedString::from(mono()))
+            Some(mono())
         } else {
             SANS.get().cloned()
         };

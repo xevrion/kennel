@@ -408,6 +408,16 @@ The first release. Everything below is new.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.
+- Settings › Terminal: the font (Default, which is kennel's pick, or any monospace font
+  installed), its size, the line height (1.0 to 1.4), the cursor (block, bar or underline)
+  where the program doesn't choose its own, whether it blinks, and how many lines each tab
+  keeps to scroll back through (1,000 to 20,000; 2,000 to start with). Each change reaches
+  every open tab at once. A blinking cursor stops 10 seconds after your last key and never
+  blinks with reduce motion on, so a terminal left alone draws nothing.
+- On Linux without JetBrains Mono the terminal draws in Adwaita Mono, Noto Sans Mono,
+  Liberation Mono, Ubuntu Mono, any installed font whose name says it is monospace, or DejaVu
+  Sans Mono, instead of asking for a font that isn't there, which GPUI draws in a
+  proportional sans.
 - Keyboard hints (`alt+h`, `shift+cmd+j` on a Mac, `ctrl+shift+;` on Windows): every file path,
   URL, git hash and session id on screen gets a one- or two-letter label, the shortest nearest
   the prompt. Typing a label opens a path in your editor at its line, a URL in your browser and

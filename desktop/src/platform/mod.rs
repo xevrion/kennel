@@ -249,8 +249,9 @@ pub use imp::input;
 // The terminal's fonts.
 //
 // - `MONO`: the families to draw the grid in, best first. The first one
-//   installed is used, and the last is always there, so a grid never falls
-//   back to a sans; a list of one is used as it is.
+//   installed is used, else any installed family that says it is monospace,
+//   else the last, so a grid never falls back to a sans. A family chosen in
+//   the settings comes before all of them while it is installed.
 // - `SYMBOLS`: fallbacks for the symbols claude and codex draw as text.
 // - `EMOJI_FAMILY`: the color emoji family, first for wide characters.
 // - `BUNDLED`: font files kennel carries and loads at start.

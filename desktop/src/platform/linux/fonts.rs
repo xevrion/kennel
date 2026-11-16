@@ -1,6 +1,17 @@
-//! The terminal's fonts on Linux.
+//! The terminal's fonts on Linux. No one family is on every distribution:
+//! JetBrains Mono where it is installed, else the monospace families the
+//! big desktops ship (GNOME's Adwaita Mono, Noto, Liberation, Ubuntu's),
+//! else any installed family that says it is monospace
+//! (terminal/metrics.rs pick), else DejaVu Sans Mono, which most have.
 
-pub const MONO: &[&str] = &["JetBrains Mono"];
+pub const MONO: &[&str] = &[
+    "JetBrains Mono",
+    "Adwaita Mono",
+    "Noto Sans Mono",
+    "Liberation Mono",
+    "Ubuntu Mono",
+    "DejaVu Sans Mono",
+];
 
 // Monospace fonts with the symbols claude and codex draw (⏺ ⎿ ✳ ⏵) as
 // text. Families that are not installed are skipped.

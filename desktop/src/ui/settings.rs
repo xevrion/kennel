@@ -33,9 +33,11 @@ use crate::brake;
 use crate::keys;
 use crate::platform::{self, System};
 use crate::prefs::{
-    self, AccentChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, OptionAsMeta, Prefs, RunawayAt,
-    SleepAfter, THEME_DARK, THEME_LIGHT, ThemeChoice, UndoCap,
+    self, AccentChoice, CursorChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, LINE_HEIGHTS,
+    OptionAsMeta, Prefs, RunawayAt, SCROLLBACKS, SleepAfter, THEME_DARK, THEME_LIGHT, ThemeChoice,
+    UndoCap,
 };
+use crate::terminal;
 
 // The sheet: a nav down the left, the settings scrolling on the right.
 const NAV: f32 = 184.;
@@ -73,7 +75,8 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 17] = [
+pub(super) const SWITCHES: [&str; 18] = [
+    "cursor-blink",
     "sidebar",
     "asleep",
     "confirm",
@@ -96,6 +99,7 @@ pub(super) const SWITCHES: [&str; 17] = [
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Section {
     Appearance,
+    Terminal,
     Tabs,
     Background,
     Undo,
@@ -105,8 +109,9 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 7] = [
+    const ALL: [Section; 8] = [
         Section::Appearance,
+        Section::Terminal,
         Section::Tabs,
         Section::Background,
         Section::Undo,
@@ -127,6 +132,7 @@ impl Section {
     fn label(self) -> &'static str {
         match self {
             Section::Appearance => "Appearance",
+            Section::Terminal => "Terminal",
             Section::Tabs => "Tabs",
             Section::Background => "Background",
             Section::Undo => "Undo",
@@ -142,7 +148,12 @@ enum Setting {
     Mode,
     Accent,
     InterfaceSize,
+    FontFamily,
     FontSize,
+    LineHeight,
+    Cursor,
+    CursorBlink,
+    Scrollback,
     DarkThemes,
     LightThemes,
     NewTabsRun,
@@ -223,12 +234,49 @@ const ENTRIES: &[Entry] = &[
         description: "[{interface-bigger} bigger, ][{interface-smaller} smaller, ][{interface-reset} resets]",
         keywords: "scale zoom ui size bigger smaller sidebar text dpi",
     },
+    // The description names kennel's own pick when drawn
+    // (font_family_description).
+    Entry {
+        setting: Setting::FontFamily,
+        section: Section::Terminal,
+        label: "Font",
+        description: "",
+        keywords: "terminal font family typeface monospace mono",
+    },
     Entry {
         setting: Setting::FontSize,
-        section: Section::Appearance,
-        label: "Terminal font size",
+        section: Section::Terminal,
+        label: "Font size",
         description: "[{zoom-in} bigger, ][{zoom-out} smaller, ][{zoom-reset} resets]",
-        keywords: "zoom text font size bigger smaller",
+        keywords: "terminal zoom text font size bigger smaller",
+    },
+    Entry {
+        setting: Setting::LineHeight,
+        section: Section::Terminal,
+        label: "Line height",
+        description: "Room between rows, as a multiple of the font's own height",
+        keywords: "terminal line height spacing leading rows",
+    },
+    Entry {
+        setting: Setting::Cursor,
+        section: Section::Terminal,
+        label: "Cursor",
+        description: "Where the program in the tab doesn't choose its own",
+        keywords: "terminal cursor shape block bar beam underline caret",
+    },
+    Entry {
+        setting: Setting::CursorBlink,
+        section: Section::Terminal,
+        label: "Blink the cursor",
+        description: "It stops 10 seconds after your last key, and never blinks with reduce motion on",
+        keywords: "terminal cursor blink blinking caret",
+    },
+    Entry {
+        setting: Setting::Scrollback,
+        section: Section::Terminal,
+        label: "Scrollback",
+        description: "Lines each tab keeps to scroll back through. More takes more memory: 10,000 lines of a 200 column tab are about 48 MB once full",
+        keywords: "terminal scrollback history lines buffer memory scroll back",
     },
     Entry {
         setting: Setting::DarkThemes,
@@ -1131,6 +1179,10 @@ impl Workspace {
                 self.sync_awake(cx);
             }
             "keep-screens" => return self.set_keep_screens(!self.prefs.keep_screens, cx),
+            "cursor-blink" => {
+                self.prefs.cursor_blink = !self.prefs.cursor_blink;
+                self.restyle_terminals(cx);
+            }
             "plain-click" => {
                 self.prefs.plain_click = !self.prefs.plain_click;
                 cx.set_global(crate::terminal::PlainClick(self.prefs.plain_click));
@@ -1582,6 +1634,7 @@ impl Workspace {
                             Setting::KeepRunning => self.how_to_quit(),
                             Setting::Footprint => self.footprint_description(),
                             Setting::PlainClick => plain_click_description(),
+                            Setting::FontFamily => font_family_description(),
                             _ => entry.description(),
                         };
                         blocks.push(
@@ -1695,6 +1748,74 @@ impl Workspace {
             Setting::Accent => self.accent_control(window, t, cx),
             Setting::InterfaceSize => self.interface_control(t, cx),
             Setting::FontSize => self.font_control(t, cx),
+            Setting::FontFamily => self.font_family_control(window, t, cx),
+            Setting::LineHeight => {
+                let now = self.prefs.line_height();
+                let chosen = LINE_HEIGHTS.iter().position(|h| *h == now);
+                let slide = self.slide(SlideKey::LineHeight, chosen, window, cx);
+                segmented(
+                    LINE_HEIGHTS.into_iter().enumerate().map(|(i, height)| {
+                        segment(
+                            ("line-height", i),
+                            format!("{height:.1}"),
+                            None,
+                            height == now,
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.prefs.line_height = height;
+                            this.terminal_changed(cx);
+                        }))
+                    }),
+                    &slide,
+                    t,
+                )
+                .into_any_element()
+            }
+            Setting::Cursor => {
+                let now = self.prefs.cursor;
+                let chosen = CursorChoice::ALL.iter().position(|c| *c == now);
+                let slide = self.slide(SlideKey::Cursor, chosen, window, cx);
+                segmented(
+                    CursorChoice::ALL.map(|cursor| {
+                        segment(
+                            ("cursor", cursor as usize),
+                            cursor.label(),
+                            None,
+                            cursor == now,
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.prefs.cursor = cursor;
+                            this.terminal_changed(cx);
+                        }))
+                    }),
+                    &slide,
+                    t,
+                )
+                .into_any_element()
+            }
+            Setting::CursorBlink => {
+                let on = self.prefs.cursor_blink;
+                knob(self, "cursor-blink", on)
+            }
+            Setting::Scrollback => {
+                let now = self.prefs.scrollback;
+                let chosen = SCROLLBACKS.iter().position(|lines| *lines == now);
+                let slide = self.slide(SlideKey::Scrollback, chosen, window, cx);
+                segmented(
+                    SCROLLBACKS.into_iter().enumerate().map(|(i, lines)| {
+                        segment(("scrollback", i), lines_label(lines), None, lines == now, t)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.prefs.scrollback = lines;
+                                this.terminal_changed(cx);
+                            }))
+                    }),
+                    &slide,
+                    t,
+                )
+                .into_any_element()
+            }
             Setting::NewTabsRun => {
                 let default = self.default_program();
                 let chosen = Program::all(&self.kennel.agents)
@@ -2234,6 +2355,56 @@ impl Workspace {
         self.stepper(Stepper::Interface, format!("{size}%"), ends, t, cx)
     }
 
+    // A terminal setting changed: every terminal takes it at once, and the
+    // still screens of sleeping tabs with them.
+    fn terminal_changed(&mut self, cx: &mut Context<Workspace>) {
+        self.restyle_terminals(cx);
+        self.save_prefs();
+        cx.notify();
+    }
+
+    // Default, which is kennel's own pick, then each monospace family
+    // installed, wrapping onto more rows as there are more. One you chose
+    // that no longer is installed reads as default, and stays in the file
+    // for when it is again.
+    fn font_family_control(
+        &mut self,
+        window: &mut Window,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let wanted = self.prefs.font_family.trim().to_string();
+        let families = terminal::monospace_families(&wanted);
+        let now = families
+            .iter()
+            .position(|f| *f == wanted)
+            .map_or(0, |i| i + 1);
+        let slide = self.slide(SlideKey::FontFamily, Some(now), window, cx);
+        let choices = std::iter::once(String::new()).chain(families);
+        segmented(
+            choices.enumerate().map(|(i, family)| {
+                let label = if family.is_empty() {
+                    "Default".to_string()
+                } else {
+                    family.clone()
+                };
+                segment(("font-family", i), label, None, i == now, t).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.prefs.font_family = family.clone();
+                        terminal::set_family(&family);
+                        this.terminal_changed(cx);
+                        // Paths and keys in the interface are set in it too.
+                        cx.refresh_windows();
+                    },
+                ))
+            }),
+            &slide,
+            t,
+        )
+        .max_w(px(PROGRAMS))
+        .into_any_element()
+    }
+
     // Minus, the value and plus in one well like a segmented control,
     // `ends` saying whether each way has a step left. A button steps as it
     // is pressed and keeps stepping while held.
@@ -2587,6 +2758,26 @@ fn plain_click_description() -> String {
 }
 
 // Element ids for the switches, by their names.
+fn font_family_description() -> String {
+    format!(
+        "The monospace fonts on this computer. Default is {}, kennel's pick",
+        terminal::own_family()
+    )
+}
+
+// A count of lines as the settings write it: 10,000.
+fn lines_label(lines: u32) -> String {
+    let digits = lines.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn name_index(name: &str) -> usize {
     SWITCHES
         .iter()
@@ -2829,8 +3020,8 @@ fn theme_card(
 mod tests {
     use super::Prefs;
     use super::{
-        ENTRIES, PALETTES, Section, Setting, THEME_DARK, THEME_LIGHT, galleries, in_view, moved,
-        picked,
+        ENTRIES, PALETTES, Section, Setting, THEME_DARK, THEME_LIGHT, galleries, in_view,
+        lines_label, moved, picked,
     };
 
     fn ids(n: usize, from: usize) -> Vec<&'static str> {
@@ -2925,6 +3116,45 @@ mod tests {
                 Setting::Reserve,
                 Setting::LoopStop
             ]
+        );
+    }
+
+    #[test]
+    fn the_terminal_settings_are_found_under_terminal() {
+        let section: Vec<_> = ENTRIES
+            .iter()
+            .filter(|e| e.section == Section::Terminal)
+            .collect();
+        assert_eq!(
+            section.iter().map(|e| e.setting).collect::<Vec<_>>(),
+            [
+                Setting::FontFamily,
+                Setting::FontSize,
+                Setting::LineHeight,
+                Setting::Cursor,
+                Setting::CursorBlink,
+                Setting::Scrollback,
+            ]
+        );
+        assert!(section.iter().all(|e| e.matches("terminal")));
+        assert_eq!(lines_label(1_000), "1,000");
+        assert_eq!(lines_label(20_000), "20,000");
+        assert_eq!(lines_label(500), "500");
+    }
+
+    // The scrollback's note says what 10,000 lines of a 200 column tab
+    // take, from the size of a cell (kennel::term's tests check it).
+    #[test]
+    fn the_scrollback_note_says_what_a_full_one_takes() {
+        let cell = std::mem::size_of::<alacritty_terminal::term::cell::Cell>();
+        let megabytes = 10_000 * 200 * cell / 1_000_000;
+        let entry = ENTRIES
+            .iter()
+            .find(|e| e.setting == Setting::Scrollback)
+            .unwrap();
+        assert!(
+            entry.description.contains(&format!("about {megabytes} MB")),
+            "{megabytes}"
         );
     }
 

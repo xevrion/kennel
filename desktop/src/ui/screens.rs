@@ -290,7 +290,7 @@ impl Workspace {
                 .absolute()
                 .inset_0()
                 .opacity(DIM)
-                .child(terminal::still(screen, self.font_size()))
+                .child(terminal::still(screen, self.term_look()))
                 .into_any_element(),
         )
     }
@@ -451,7 +451,7 @@ impl Workspace {
                 div()
                     .size_full()
                     .opacity(HELD_DIM)
-                    .child(terminal::still(screen, self.font_size())),
+                    .child(terminal::still(screen, self.term_look())),
             )
             .child(badge)
     }

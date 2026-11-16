@@ -1539,6 +1539,13 @@ Kept from the original PRD, so new ideas stay small:
 
 - [x] Desktop app on GPUI, folders, settings page, font zoom, color emoji
       (7dd5e95)
+- [x] **Terminal settings** (S-M): Settings › Terminal with the font family
+      (installed monospace fonts, by name), size, line height, cursor shape and
+      blink (stops 10 s after the last key), and scrollback length (1,000 to
+      20,000 lines, with what it costs in memory). Linux's font list falls back
+      past JetBrains Mono. Unit tested; still to try on a screen: each choice
+      reaching open tabs, the blink stopping, a long font list wrapping, and the
+      Linux fallback on a system without JetBrains Mono.
 - [x] Spinner no longer sticks when claude's idle report is split or lost
       (4632b48)
 - [x] Clickable links, OSC 8 hyperlinks (5c6db27)

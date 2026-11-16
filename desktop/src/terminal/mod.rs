@@ -1,3 +1,4 @@
+mod blink;
 mod blocks;
 mod child_size;
 mod element;
@@ -17,7 +18,7 @@ mod spots;
 pub use find::{FIND_CONTEXT, OpenFind};
 pub use hints::{Picked, ShowHints};
 pub use input::{PlainClick, link_click, link_held, plain_click};
-pub use metrics::{family, pick_family};
+pub use metrics::{Look, family, monospace_families, own_family, pick_family, set_family};
 pub use spots::{CLICK_WAIT, LinkContext, Target, on_own_thread};
 
 use std::cell::Cell;
@@ -37,8 +38,10 @@ use crate::open_file::Place;
 use crate::platform::{self, System};
 use crate::prefs::OptionAsMeta;
 use crate::pty::{Pty, PtyEvent};
+use crate::ui::motion;
 use crate::ui::style::px;
 use crate::ui::theme;
+use blink::Blink;
 use child_size::ChildSize;
 use element::TermElement;
 use metrics::{Geometry, Metrics, PAD_X, PAD_Y, TermFont};
@@ -330,8 +333,19 @@ pub struct TerminalView {
     // The theme the palette and colors came from, to notice when another
     // one is picked or the desktop switches between light and dark.
     theme: &'static str,
+    // The settings every terminal shares (Look), the font built from them.
+    look: Look,
     font: TermFont,
     metrics: Option<(f32, Metrics)>,
+    // The cursor's blink, when the settings ask for it: whether it is in
+    // its hidden half now, and the timer, which runs only while it blinks.
+    // It blinks only while the pane has the keys in the window in front
+    // (`has_keys`) and motion isn't reduced (`calm`, as last drawn).
+    blink: Blink,
+    blink_hidden: bool,
+    blink_timer: Option<Task<()>>,
+    has_keys: bool,
+    calm: bool,
     geometry: Option<Geometry>,
     // IME composition in progress, drawn at the cursor and not yet sent.
     preedit: String,
@@ -409,13 +423,13 @@ impl TerminalView {
         listen: Listen,
         size: GridSize,
         colors: Colors,
-        font_size: Pixels,
+        look: Look,
         cx: &mut App,
     ) -> Result<Entity<TerminalView>, String> {
         let (pty, events) = Pty::spawn(launch, size)?;
         let quoting = Quoting::of(platform::SYSTEM, &launch.program);
         Ok(cx.new(|cx| {
-            let mut view = TerminalView::new(pty, events, listen, size, colors, font_size, cx);
+            let mut view = TerminalView::new(pty, events, listen, size, colors, look, cx);
             view.quoting = quoting;
             view
         }))
@@ -427,11 +441,12 @@ impl TerminalView {
         listen: Listen,
         size: GridSize,
         colors: Colors,
-        font_size: Pixels,
+        look: Look,
         cx: &mut Context<TerminalView>,
     ) -> TerminalView {
         let mut screen = Screen::new(size.cols, size.rows);
         screen.set_cell_px(size.cell_width, size.cell_height);
+        screen.configure(look.scrollback, look.cursor);
         let pump = cx.spawn(async move |this, cx| {
             while let Ok(first) = events.recv().await {
                 let batch = take_batch(first, &events);
@@ -460,8 +475,14 @@ impl TerminalView {
             news_below: false,
             palette: Palette::new(&theme::tokens(cx).terminal),
             theme: theme::tokens(cx).id,
-            font: TermFont::new(font_size),
+            look,
+            font: TermFont::new(look.size, look.line_height),
             metrics: None,
+            blink: Blink::default(),
+            blink_hidden: false,
+            blink_timer: None,
+            has_keys: false,
+            calm: false,
             geometry: None,
             preedit: String::new(),
             ime_cell: (0, 0),
@@ -606,14 +627,66 @@ impl TerminalView {
         cx.notify();
     }
 
-    // The next paint measures the new font and refits the grid, which
+    // The settings changed, or the family (metrics::set_family). A new
+    // font is measured on the next paint, which refits the grid and so
     // resizes the child to match.
-    pub fn set_font_size(&mut self, size: Pixels, cx: &mut Context<TerminalView>) {
-        if self.font.size != size {
-            self.font = TermFont::new(size);
+    pub fn set_look(&mut self, look: Look, cx: &mut Context<TerminalView>) {
+        if !self.font.matches(&look) {
+            self.font = TermFont::new(look.size, look.line_height);
             self.metrics = None;
-            cx.notify();
         }
+        if (look.scrollback, look.cursor) != (self.look.scrollback, self.look.cursor) {
+            self.screen.configure(look.scrollback, look.cursor);
+            // A shorter scrollback drops lines the find bar's matches were on.
+            self.find_after_resize();
+        }
+        let blink = look.blink != self.look.blink;
+        self.look = look;
+        if blink {
+            self.wake_blink(cx);
+        }
+        cx.notify();
+    }
+
+    // A key, focus or the setting changed: the cursor shows at once, and
+    // blinks from now while it should, with one timer for as long as it
+    // does (blink.rs).
+    fn wake_blink(&mut self, cx: &mut Context<TerminalView>) {
+        self.blink_hidden = false;
+        if !self.look.blink || !self.has_keys || self.calm {
+            self.blink.stop();
+            self.blink_timer = None;
+            return;
+        }
+        self.blink.wake(Instant::now());
+        if self.blink_timer.is_some() {
+            return;
+        }
+        self.blink_timer = Some(cx.spawn(async |this, cx| {
+            loop {
+                cx.background_executor().timer(blink::HALF).await;
+                let going = this.update(cx, |this, cx| {
+                    let hidden = !this.blink.shown(Instant::now());
+                    if hidden != this.blink_hidden {
+                        this.blink_hidden = hidden;
+                        cx.notify();
+                    }
+                    let going = this.blink.blinking();
+                    if !going {
+                        this.blink_timer = None;
+                    }
+                    going
+                });
+                if !matches!(going, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    // Whether the cursor is drawn now: not in a blink's hidden half.
+    fn cursor_shown(&self) -> bool {
+        !self.blink_hidden
     }
 
     pub fn scroll(&mut self, lines: i32, cx: &mut Context<TerminalView>) {
@@ -1018,6 +1091,7 @@ impl TerminalView {
         self.screen.clear_selection();
         self.unsent = unsent_after(self.unsent, &bytes, edits);
         self.write(bytes);
+        self.wake_blink(cx);
         self.answered(cx);
         self.scroll_to_bottom(cx);
         cx.emit(TerminalEvent::Typed { edits });
@@ -1229,6 +1303,13 @@ impl TerminalView {
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<TerminalView>) -> impl IntoElement {
         self.watch_focus(window, cx);
+        // Focus coming or going redraws (watch_focus), and so does reduce
+        // motion changing: the blink starts or stops with them.
+        let (has_keys, calm) = (self.focused(window), motion::calm(window, cx));
+        if (has_keys, calm) != (self.has_keys, self.calm) {
+            (self.has_keys, self.calm) = (has_keys, calm);
+            self.wake_blink(cx);
+        }
         // The find bar is the terminal's sibling, not its child: keys typed
         // into it must never bubble up to the terminal and on to the program.
         let terminal = div()

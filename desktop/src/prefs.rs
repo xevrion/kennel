@@ -18,6 +18,17 @@ pub const FONT_DEFAULT: f32 = 14.;
 pub const FONT_MIN: f32 = 8.;
 pub const FONT_MAX: f32 = 32.;
 
+// The terminal's rows as a multiple of the font's own height: the steps the
+// settings offer. A hand-edited value lands on the nearest.
+pub const LINE_HEIGHTS: [f32; 5] = [1.0, 1.1, 1.2, 1.3, 1.4];
+
+// How many lines each tab keeps to scroll back through: the steps the
+// settings offer, and the most and fewest a hand edit may ask for.
+pub const SCROLLBACKS: [u32; 5] = [1_000, 2_000, 5_000, 10_000, 20_000];
+pub const SCROLLBACK_DEFAULT: u32 = kennel::term::SCROLLBACK as u32;
+const SCROLLBACK_LEAST: u32 = 100;
+const SCROLLBACK_MOST: u32 = 100_000;
+
 // The interface size, in percent of the app as designed: the steps the keys
 // and the settings stepper move between.
 pub const INTERFACE_SIZES: [u32; 8] = [80, 90, 100, 110, 120, 130, 140, 150];
@@ -46,6 +57,33 @@ impl ThemeChoice {
             ThemeChoice::System => "System",
             ThemeChoice::Dark => "Dark",
             ThemeChoice::Light => "Light",
+        }
+    }
+}
+
+// The terminal's cursor where the program in the tab doesn't ask for one of
+// its own (most shells don't; claude hides it and draws its own).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CursorChoice {
+    #[default]
+    Block,
+    Bar,
+    Underline,
+}
+
+impl CursorChoice {
+    pub const ALL: [CursorChoice; 3] = [
+        CursorChoice::Block,
+        CursorChoice::Bar,
+        CursorChoice::Underline,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CursorChoice::Block => "Block",
+            CursorChoice::Bar => "Bar",
+            CursorChoice::Underline => "Underline",
         }
     }
 }
@@ -409,6 +447,17 @@ pub struct Prefs {
     pub window_width: f32,
     pub window_height: f32,
     pub font_size: f32,
+    // The terminal's font family. Empty, or one that isn't installed, is
+    // the one kennel picks (platform/*/fonts.rs MONO).
+    pub font_family: String,
+    // The terminal's rows as a multiple of the font's height (LINE_HEIGHTS).
+    pub line_height: f32,
+    // How many lines each tab keeps to scroll back through.
+    pub scrollback: u32,
+    // The cursor where the program doesn't set one, and whether it blinks
+    // (terminal/blink.rs), which stops a while after the last key.
+    pub cursor: CursorChoice,
+    pub cursor_blink: bool,
     // How big everything is, in percent: the sidebar, dialogs, settings and
     // text, and the terminal on top of its own font size. A number, like
     // font_size, so a hand-edited 125.0 still loads.
@@ -588,6 +637,11 @@ impl Default for Prefs {
             window_width: 1280.,
             window_height: 800.,
             font_size: FONT_DEFAULT,
+            font_family: String::new(),
+            line_height: LINE_HEIGHTS[0],
+            scrollback: SCROLLBACK_DEFAULT,
+            cursor: CursorChoice::Block,
+            cursor_blink: false,
             interface_size: INTERFACE_DEFAULT as f32,
             theme: ThemeChoice::System,
             theme_dark: THEME_DARK.into(),
@@ -634,6 +688,21 @@ impl Default for Prefs {
 impl Prefs {
     pub fn font_size(&self) -> f32 {
         self.font_size.round().clamp(FONT_MIN, FONT_MAX)
+    }
+
+    // The step nearest what the file says.
+    pub fn line_height(&self) -> f32 {
+        let wanted = self.line_height;
+        LINE_HEIGHTS
+            .into_iter()
+            .min_by(|a, b| (a - wanted).abs().total_cmp(&(b - wanted).abs()))
+            .unwrap_or(LINE_HEIGHTS[0])
+    }
+
+    // As written, inside what a tab can sensibly keep: a hand-written 3000
+    // stays 3000, a million is held to the most.
+    pub fn scrollback(&self) -> usize {
+        self.scrollback.clamp(SCROLLBACK_LEAST, SCROLLBACK_MOST) as usize
     }
 
     // The step nearest what the file says, so a hand-written 117 or 300
@@ -1410,5 +1479,58 @@ mod tests {
         assert_eq!(interface_step(150, 1), 150);
         assert_eq!(interface_step(80, -1), 80);
         assert_eq!(interface_step(80, 7), 150);
+    }
+
+    // A file from before the terminal settings draws the terminal as it
+    // always did, and what you choose comes back as chosen.
+    #[test]
+    fn terminal_settings_load_old_files_and_round_trip() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join(FILE), r#"{"font_size": 16}"#).unwrap();
+        let older = load(tmp.path()).0;
+        assert_eq!(older.font_family, "");
+        assert_eq!(older.line_height(), 1.0);
+        assert_eq!(older.scrollback(), kennel::term::SCROLLBACK);
+        assert_eq!(older.cursor, CursorChoice::Block);
+        assert!(!older.cursor_blink);
+        assert!(older.unread.is_empty(), "{:?}", older.unread);
+        let chosen = Prefs {
+            font_family: "Fira Code".into(),
+            line_height: 1.2,
+            scrollback: 10_000,
+            cursor: CursorChoice::Bar,
+            cursor_blink: true,
+            ..Prefs::default()
+        };
+        save(tmp.path(), &chosen).unwrap();
+        assert_eq!(load(tmp.path()).0, chosen);
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(text.contains(r#""cursor": "bar""#), "{text}");
+        // A cursor this version doesn't know costs only itself.
+        fs::write(
+            tmp.path().join(FILE),
+            r#"{"cursor": "hollow", "scrollback": 5000}"#,
+        )
+        .unwrap();
+        let loaded = load(tmp.path()).0;
+        assert_eq!(
+            (loaded.cursor, loaded.scrollback()),
+            (CursorChoice::Block, 5000)
+        );
+    }
+
+    #[test]
+    fn line_height_and_scrollback_stay_in_range() {
+        let prefs = |line_height, scrollback| Prefs {
+            line_height,
+            scrollback,
+            ..Prefs::default()
+        };
+        assert_eq!(prefs(1.17, 3_000).line_height(), 1.2);
+        assert_eq!(prefs(9., 3_000).line_height(), 1.4);
+        assert_eq!(prefs(0., 3_000).line_height(), 1.0);
+        assert_eq!(prefs(1., 3_000).scrollback(), 3_000);
+        assert_eq!(prefs(1., 0).scrollback(), 100);
+        assert_eq!(prefs(1., u32::MAX).scrollback(), 100_000);
     }
 }

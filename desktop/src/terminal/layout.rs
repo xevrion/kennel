@@ -402,7 +402,7 @@ mod tests {
         Fixture {
             screen,
             palette: Palette::new(&tokens.terminal),
-            font: TermFont::new(px(14.)),
+            font: TermFont::new(px(14.), 1.),
             ansi: tokens.terminal.ansi,
         }
     }

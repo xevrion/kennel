@@ -824,8 +824,18 @@ impl Workspace {
         self.kennel.save_prefs(&prefs);
     }
 
-    pub(super) fn font_size(&self) -> Pixels {
-        px(self.prefs.font_size())
+    // The settings every terminal shares, its font sized through the
+    // interface size.
+    pub(super) fn term_look(&self) -> crate::terminal::Look {
+        crate::terminal::Look::of(&self.prefs, px(self.prefs.font_size()))
+    }
+
+    // Every running terminal takes the settings as they are now.
+    pub(super) fn restyle_terminals(&mut self, cx: &mut Context<Workspace>) {
+        let look = self.term_look();
+        for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
+            view.update(cx, |view, cx| view.set_look(look, cx));
+        }
     }
 
     pub(super) fn save(&mut self, cx: &mut Context<Workspace>) {

@@ -128,9 +128,10 @@ pub fn load_fonts(cx: &mut gpui_kit::App) -> Installed {
     }
 }
 
-// The terminal's family, from what is installed.
-pub fn pick_terminal_family(installed: &mut Installed) {
-    terminal::pick_family(|| installed.get().to_vec());
+// The terminal's family, from what is installed: `wanted` (the settings')
+// where it is.
+pub fn pick_terminal_family(wanted: &str, installed: &mut Installed) {
+    terminal::pick_family(wanted, || installed.get().to_vec());
 }
 
 pub struct Assets;

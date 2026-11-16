@@ -9,7 +9,7 @@ use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::search::{RegexIter, RegexSearch};
 use alacritty_terminal::term::{Config, RenderableContent, Term, TermMode};
-use alacritty_terminal::vte::ansi::{CursorShape, NamedColor, Processor};
+use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, NamedColor, Processor};
 
 use crate::search::{self, Hit};
 use crate::text::{FirstLine, clean_copy};
@@ -107,6 +107,8 @@ pub struct Screen {
     rows: u16,
     cell_px: (u16, u16),
     hold: Option<Hold>,
+    // The most lines the scrollback keeps (configure).
+    scrollback: usize,
     // Bells rung since `take_bells` last looked (kennel::signs). Counted
     // here, as alacritty parses them, so the BEL that ends an OSC string,
     // like a window title, is never taken for one.
@@ -145,6 +147,7 @@ impl Screen {
             rows,
             cell_px: DEFAULT_CELL_PX,
             hold: None,
+            scrollback: SCROLLBACK,
             bells: 0,
         }
     }
@@ -299,6 +302,27 @@ impl Screen {
 
     pub fn set_cell_px(&mut self, width: u16, height: u16) {
         self.cell_px = (width, height);
+    }
+
+    // How many lines the scrollback keeps and the cursor shown where the
+    // program sets none. Fewer lines than it holds drops the oldest; a
+    // cursor the program chose (CSI q) stays until it resets it.
+    pub fn configure(&mut self, scrollback: usize, cursor: CursorShape) {
+        let config = Config {
+            scrolling_history: scrollback,
+            default_cursor_style: CursorStyle {
+                shape: cursor,
+                blinking: false,
+            },
+            ..Config::default()
+        };
+        self.term.set_options(config);
+        self.scrollback = scrollback;
+    }
+
+    // The most lines the scrollback keeps.
+    pub fn scrollback(&self) -> usize {
+        self.scrollback
     }
 
     // A scroll of your own ends any looking for where you were.
@@ -1548,6 +1572,46 @@ mod tests {
 
     fn view_top(s: &Screen) -> String {
         s.row_text(Line(-(s.scrolled() as i32)))
+    }
+
+    #[test]
+    fn the_scrollback_keeps_as_many_lines_as_configured() {
+        let mut s = Screen::new(40, 5);
+        assert_eq!(s.scrollback(), SCROLLBACK);
+        s.configure(300, CursorShape::Block);
+        s.feed(&transcript(0, 1000), &COLORS);
+        assert_eq!(s.grid().history_size(), 300);
+        // Fewer drops the oldest, and the newest lines are still there.
+        s.configure(100, CursorShape::Block);
+        assert_eq!((s.grid().history_size(), s.scrollback()), (100, 100));
+        assert!(s.last_lines(6).iter().any(|l| l.contains("turn 999")));
+        s.scroll(1000);
+        assert_eq!(s.scrolled(), 100);
+    }
+
+    #[test]
+    fn the_cursor_is_the_configured_one_until_a_program_picks_its_own() {
+        let mut s = Screen::new(20, 3);
+        let shape = |s: &Screen| s.content().cursor.shape;
+        assert_eq!(shape(&s), CursorShape::Block);
+        s.configure(SCROLLBACK, CursorShape::Beam);
+        assert_eq!(shape(&s), CursorShape::Beam);
+        // CSI 4 SP q: a steady underline, by the program's own choice.
+        s.feed(b"\x1b[4 q", &COLORS);
+        assert_eq!(shape(&s), CursorShape::Underline);
+        s.configure(SCROLLBACK, CursorShape::Block);
+        assert_eq!(shape(&s), CursorShape::Underline);
+        // CSI 0 SP q goes back to the configured one.
+        s.feed(b"\x1b[0 q", &COLORS);
+        assert_eq!(shape(&s), CursorShape::Block);
+    }
+
+    // The settings say what a full scrollback costs (desktop/src/ui/
+    // settings.rs, Setting::Scrollback): a cell is this big, so 10,000
+    // lines of a 200 column tab are about 48 MB.
+    #[test]
+    fn a_cell_is_24_bytes_as_the_scrollback_note_says() {
+        assert_eq!(std::mem::size_of::<Cell>(), 24);
     }
 
     // What alacritty does by itself, which kennel's Screen sets right: a

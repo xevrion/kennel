@@ -10,7 +10,7 @@ use kennel::term::Screen;
 
 use super::element::{Line, paint_block, shape};
 use super::layout::{self, BgRect, BlockCell, Segment};
-use super::metrics::{Geometry, Metrics, PAD_X, PAD_Y, TermFont};
+use super::metrics::{Geometry, Look, Metrics, PAD_X, PAD_Y, TermFont};
 use super::palette::Palette;
 use crate::ui::style::px;
 use crate::ui::theme;
@@ -20,11 +20,12 @@ pub struct StillElement {
     font: TermFont,
 }
 
-// The saved screen at the terminal's font size, filling its parent.
-pub fn still(screen: Rc<Screen>, font_size: Pixels) -> StillElement {
+// The saved screen in the terminal's font and line height, filling its
+// parent.
+pub fn still(screen: Rc<Screen>, look: Look) -> StillElement {
     StillElement {
         screen,
-        font: TermFont::new(font_size),
+        font: TermFont::new(look.size, look.line_height),
     }
 }
 

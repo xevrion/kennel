@@ -342,7 +342,10 @@ tests:
   (`desktop/assets/fonts`).
 - GPUI draws a font family it can't find in a sans, which would break the
   terminal's grid, so each system's `fonts::MONO` ends with a family that
-  system always has (Menlo, Consolas). Linux names only JetBrains Mono.
+  system always has (Menlo, Consolas, DejaVu Sans Mono), and before that
+  `terminal/metrics.rs` takes any installed family whose name says it is
+  monospace. A family chosen in Settings › Terminal is used only while it
+  is installed.
 - A Mac app opened from Finder or the Dock gets launchd's bare PATH, so
   `main` copies the login shell's environment in, and leaves the `/` such
   an app starts in for the home folder

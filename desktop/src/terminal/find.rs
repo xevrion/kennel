@@ -15,7 +15,7 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::term::{FIND_LIMIT, Found, Match, SCROLLBACK, Screen, find_query};
+use kennel::term::{FIND_LIMIT, Found, Match, Screen, find_query};
 
 use super::TerminalView;
 use crate::ui::controls::{
@@ -261,7 +261,8 @@ impl TerminalView {
         let after = self.scroll_mark();
         if let Some(find) = &mut self.find {
             find.stale = true;
-            find.moved = find.moved.zip(pushed(before, after)).map(|(a, b)| a + b);
+            let lines = pushed(before, after, self.screen.scrollback());
+            find.moved = find.moved.zip(lines).map(|(a, b)| a + b);
         }
     }
 
@@ -535,11 +536,12 @@ fn nearest(matches: &[Match], anchor: Point) -> Option<usize> {
 // scroll_marks. While the view is scrolled up alacritty raises its offset by
 // that much to hold it still, up to the scrollback's size. At the bottom the
 // scrollback grows by it until it is full, and after that nothing tells.
-fn pushed(before: (usize, usize), after: (usize, usize)) -> Option<usize> {
+// `most` is the lines the scrollback keeps (the settings choose it).
+fn pushed(before: (usize, usize), after: (usize, usize), most: usize) -> Option<usize> {
     let ((offset, history), (new_offset, new_history)) = (before, after);
-    if offset > 0 && offset < SCROLLBACK {
+    if offset > 0 && offset < most {
         new_offset.checked_sub(offset)
-    } else if offset == 0 && history < SCROLLBACK {
+    } else if offset == 0 && history < most {
         new_history.checked_sub(history)
     } else {
         None
@@ -553,7 +555,7 @@ fn pushed(before: (usize, usize), after: (usize, usize)) -> Option<usize> {
 fn moved_since(screen: &Screen, query: &str, found: &Found) -> Point {
     let grid = screen.grid();
     let now = (grid.display_offset(), grid.history_size());
-    let at = match pushed(found.mark, now) {
+    let at = match pushed(found.mark, now, screen.scrollback()) {
         Some(lines) => Point::new(found.at.line - lines as i32, found.at.column),
         None => found.at,
     };
@@ -645,11 +647,11 @@ mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
     use super::{
-        FIND_LIMIT, Hit, Line, Match, Point, SCROLLBACK, SHAKE, SHAKE_PX, count, hits, moved_since,
-        nearest, pushed, shake_offset, step,
+        FIND_LIMIT, Hit, Line, Match, Point, SHAKE, SHAKE_PX, count, hits, moved_since, nearest,
+        pushed, shake_offset, step,
     };
     use alacritty_terminal::index::Column;
-    use kennel::term::{Colors, Rgb, Screen, find_query, search_query};
+    use kennel::term::{Colors, Rgb, SCROLLBACK, Screen, find_query, search_query};
 
     // Prints a dev server's errors after `before` lines of requests, picks
     // the oldest error as search inside would, prints four more requests,
@@ -724,20 +726,21 @@ mod tests {
 
     #[test]
     fn output_moves_are_known_until_the_scrollback_fills() {
+        let most = SCROLLBACK;
         // Scrolled up: the offset rose to hold the view still.
-        assert_eq!(pushed((5, 900), (8, 903)), Some(3));
-        assert_eq!(pushed((5, SCROLLBACK), (8, SCROLLBACK)), Some(3));
+        assert_eq!(pushed((5, 900), (8, 903), most), Some(3));
+        assert_eq!(pushed((5, most), (8, most), most), Some(3));
         // At the bottom: the scrollback grew.
-        assert_eq!(pushed((0, 10), (0, 14)), Some(4));
-        assert_eq!(pushed((0, 10), (0, 10)), Some(0));
+        assert_eq!(pushed((0, 10), (0, 14), most), Some(4));
+        assert_eq!(pushed((0, 10), (0, 10), most), Some(0));
         // A full scrollback at the bottom, or a view at its very top.
-        assert_eq!(pushed((0, SCROLLBACK), (0, SCROLLBACK)), None);
-        assert_eq!(
-            pushed((SCROLLBACK, SCROLLBACK), (SCROLLBACK, SCROLLBACK)),
-            None
-        );
+        assert_eq!(pushed((0, most), (0, most), most), None);
+        assert_eq!(pushed((most, most), (most, most), most), None);
         // The scrollback was cleared.
-        assert_eq!(pushed((5, 900), (0, 0)), None);
+        assert_eq!(pushed((5, 900), (0, 0), most), None);
+        // A shorter scrollback from the settings is full sooner.
+        assert_eq!(pushed((0, 500), (0, 500), 500), None);
+        assert_eq!(pushed((0, 500), (0, 504), 10_000), Some(4));
     }
 
     #[test]

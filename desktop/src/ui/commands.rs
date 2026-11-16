@@ -179,10 +179,7 @@ impl Workspace {
             return;
         }
         self.prefs.font_size = size;
-        let font = self.font_size();
-        for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
-            view.update(cx, |view, cx| view.set_font_size(font, cx));
-        }
+        self.restyle_terminals(cx);
         self.save_prefs();
         self.toast(format!("Terminal font {size} px"), false, cx);
         cx.notify();
@@ -232,10 +229,7 @@ impl Workspace {
         self.prefs.interface_size = size as f32;
         style::set_scale(self.prefs.interface_scale());
         theme::push_sizes(cx);
-        let font = self.font_size();
-        for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
-            view.update(cx, |view, cx| view.set_font_size(font, cx));
-        }
+        self.restyle_terminals(cx);
         self.save_prefs();
         self.toast(format!("Interface size {size}%"), false, cx);
         cx.refresh_windows();

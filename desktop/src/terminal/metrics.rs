@@ -1,13 +1,16 @@
 use alacritty_terminal::index::Side;
+use alacritty_terminal::vte::ansi::CursorShape;
+use gpui_kit::SharedString;
 use gpui_kit::{
     Bounds, Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, Pixels, Point, Size, Window,
     font, point, size,
 };
-use std::sync::OnceLock;
+use std::sync::{OnceLock, PoisonError, RwLock};
 
 use kennel::term::{GRID_MIN_COLS, GRID_MIN_ROWS};
 
 use crate::platform::fonts;
+use crate::prefs::{CursorChoice, Prefs};
 use crate::ui::style::px;
 
 // Space between the pane's edge and the grid: the same 12 px the header and
@@ -15,35 +18,142 @@ use crate::ui::style::px;
 pub const PAD_X: f32 = 12.;
 pub const PAD_Y: f32 = 8.;
 
-static FAMILY: OnceLock<&'static str> = OnceLock::new();
-
-// The grid's font family, picked once at start from the system's list.
-pub fn pick_family(installed: impl FnOnce() -> Vec<String>) {
-    let _ = FAMILY.set(first_installed(fonts::MONO, installed));
+// How every terminal looks and keeps its lines, from the settings: one for
+// all of them, so their grids stay the same. The family is set apart
+// (set_family), since the still screens of sleeping tabs draw in it too.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub size: Pixels,
+    pub line_height: f32,
+    pub cursor: CursorShape,
+    pub blink: bool,
+    pub scrollback: usize,
 }
 
-pub fn family() -> &'static str {
-    FAMILY.get().copied().unwrap_or(fonts::MONO[0])
-}
-
-// The first of `choices` that is installed, else the last, which the system
-// always has. GPUI would draw a family that is missing in a sans, so the
-// grid would come apart. One choice is taken as it is, without asking.
-fn first_installed(
-    choices: &[&'static str],
-    installed: impl FnOnce() -> Vec<String>,
-) -> &'static str {
-    let [rest @ .., last] = choices else {
-        return "";
-    };
-    if rest.is_empty() {
-        return last;
+impl Look {
+    // `size` is the font size with the interface size already in it.
+    pub fn of(prefs: &Prefs, size: Pixels) -> Look {
+        Look {
+            size,
+            line_height: prefs.line_height(),
+            cursor: match prefs.cursor {
+                CursorChoice::Block => CursorShape::Block,
+                CursorChoice::Bar => CursorShape::Beam,
+                CursorChoice::Underline => CursorShape::Underline,
+            },
+            blink: prefs.cursor_blink,
+            scrollback: prefs.scrollback(),
+        }
     }
-    let installed = installed();
-    rest.iter()
-        .copied()
-        .find(|family| installed.iter().any(|name| name == family))
-        .unwrap_or(last)
+}
+
+// Every family installed, listed once at start (assets::load_fonts), and
+// the one the grid draws in now, which the settings can change.
+static INSTALLED: OnceLock<Vec<String>> = OnceLock::new();
+static FAMILY: RwLock<Option<SharedString>> = RwLock::new(None);
+
+// The grid's font family at start: `wanted` (desktop.json's font_family)
+// where it is installed, else kennel's own pick.
+pub fn pick_family(wanted: &str, installed: impl FnOnce() -> Vec<String>) {
+    let installed = INSTALLED.get_or_init(installed);
+    set(pick(wanted, fonts::MONO, installed));
+}
+
+// A family chosen in the settings, or "" for kennel's own pick. True when
+// the grid's family changed, so the terminals need their fonts again.
+pub fn set_family(wanted: &str) -> bool {
+    let installed = INSTALLED.get().map_or(&[][..], Vec::as_slice);
+    let picked = pick(wanted, fonts::MONO, installed);
+    if family() == picked.as_str() {
+        return false;
+    }
+    set(picked);
+    true
+}
+
+fn set(family: String) {
+    *FAMILY.write().unwrap_or_else(PoisonError::into_inner) = Some(family.into());
+}
+
+pub fn family() -> SharedString {
+    FAMILY
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .unwrap_or(SharedString::new_static(fonts::MONO[0]))
+}
+
+// What kennel picks with no family of yours: the first of the system's
+// list that is installed.
+pub fn own_family() -> String {
+    let installed = INSTALLED.get().map_or(&[][..], Vec::as_slice);
+    pick("", fonts::MONO, installed)
+}
+
+// The installed families the settings offer, in name order: those whose
+// names say they are monospace, the system's own list, and `chosen`, the
+// one in desktop.json, which may have been written in by hand.
+pub fn monospace_families(chosen: &str) -> Vec<String> {
+    let installed = INSTALLED.get().map_or(&[][..], Vec::as_slice);
+    let mut own = fonts::MONO.to_vec();
+    own.push(chosen.trim());
+    monospace(installed, &own)
+}
+
+// Words in a family's name that mark it as monospace. GPUI doesn't say
+// which fonts are, and measuring each would load every font on the system.
+const MONO_WORDS: [&str; 13] = [
+    "mono",
+    "code",
+    "consol",
+    "courier",
+    "menlo",
+    "monaco",
+    "fixed",
+    "hack",
+    "iosevka",
+    "inconsolata",
+    "typewriter",
+    "term",
+    "nerd font",
+];
+
+fn looks_monospace(name: &str) -> bool {
+    let name = name.to_lowercase();
+    !name.contains("emoji")
+        && !name.contains("symbol")
+        && MONO_WORDS.iter().any(|word| name.contains(word))
+}
+
+fn monospace(installed: &[String], own: &[&str]) -> Vec<String> {
+    let mut found: Vec<String> = installed
+        .iter()
+        .filter(|name| looks_monospace(name) || own.contains(&name.as_str()))
+        .cloned()
+        .collect();
+    found.sort_by_key(|name| name.to_lowercase());
+    found.dedup();
+    found
+}
+
+// `wanted` where it is installed; else the first of `own` that is; else
+// the first installed family whose name says it is monospace; else the
+// last of `own`, which that system nearly always has. GPUI would draw a
+// family that is missing in a sans, so the grid would come apart.
+fn pick(wanted: &str, own: &[&str], installed: &[String]) -> String {
+    let has = |family: &str| installed.iter().any(|name| name == family);
+    let wanted = wanted.trim();
+    if !wanted.is_empty() && has(wanted) {
+        return wanted.to_string();
+    }
+    if let Some(family) = own.iter().find(|family| has(family)) {
+        return family.to_string();
+    }
+    if let Some(family) = monospace(installed, &[]).into_iter().next() {
+        return family;
+    }
+    own.last()
+        .map_or_else(String::new, |family| family.to_string())
 }
 
 // Regular, bold, italic and bold italic, built once. Ligatures stay off
@@ -56,10 +166,13 @@ pub struct TermFont {
     // own. Text-style symbols like ⏺ stay on the text chain.
     emoji: [Font; 4],
     pub size: Pixels,
+    // Rows as a multiple of the font's own height.
+    pub line_height: f32,
+    pub family: SharedString,
 }
 
 impl TermFont {
-    pub fn new(size: Pixels) -> TermFont {
+    pub fn new(size: Pixels, line_height: f32) -> TermFont {
         let family = family();
         let text_chain: Vec<String> = fonts::SYMBOLS.iter().map(|f| f.to_string()).collect();
         let mut emoji_chain = vec![fonts::EMOJI_FAMILY.to_string()];
@@ -77,14 +190,21 @@ impl TermFont {
                 fallbacks: Some(fallbacks.clone()),
                 weight,
                 style,
-                ..font(family)
+                ..font(family.clone())
             })
         };
         TermFont {
             text: variants(text_chain),
             emoji: variants(emoji_chain),
             size,
+            line_height,
+            family,
         }
+    }
+
+    // Whether it was built from `look` and the family the grid has now.
+    pub fn matches(&self, look: &Look) -> bool {
+        self.size == look.size && self.line_height == look.line_height && self.family == family()
     }
 
     pub fn get(&self, variant: usize) -> &Font {
@@ -124,8 +244,10 @@ impl Metrics {
         // pixels and leave seams between box drawing glyphs. Shaping forces
         // each glyph to this width (element.rs shape), so glyphs follow.
         let cell_w = on_pixels(advance, scale);
-        // The font's own height, so box drawing glyphs meet from row to row.
-        let line_h = ((ascent + descent) * scale).round() / scale;
+        // The font's own height, so box drawing glyphs meet from row to row,
+        // unless you asked for more room between rows. The baseline below
+        // keeps the text in the middle of the taller row.
+        let line_h = ((ascent + descent) * font.line_height * scale).round() / scale;
         Metrics {
             cell_w,
             line_h,
@@ -217,27 +339,70 @@ mod tests {
         }
     }
 
+    fn have(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
     #[test]
     fn the_grid_takes_the_first_font_installed() {
         let windows = &["JetBrains Mono", "Cascadia Mono", "Consolas"];
-        let have = |names: &[&str]| {
-            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
-            move || names
-        };
         assert_eq!(
-            first_installed(windows, have(&["Arial", "Cascadia Mono", "Consolas"])),
+            pick("", windows, &have(&["Arial", "Cascadia Mono", "Consolas"])),
             "Cascadia Mono"
         );
         assert_eq!(
-            first_installed(windows, have(&["JetBrains Mono", "Consolas"])),
+            pick("", windows, &have(&["JetBrains Mono", "Consolas"])),
             "JetBrains Mono"
         );
         // Nothing found: the one every system of that kind has.
-        assert_eq!(first_installed(windows, have(&[])), "Consolas");
-        // Linux names one and never asks what is installed.
+        assert_eq!(pick("", windows, &[]), "Consolas");
+    }
+
+    #[test]
+    fn a_family_you_chose_is_used_where_it_is_installed() {
+        let own = &["JetBrains Mono", "Menlo"];
+        let installed = have(&["Menlo", "Fira Code", "Helvetica"]);
+        assert_eq!(pick("Fira Code", own, &installed), "Fira Code");
+        assert_eq!(pick(" Fira Code ", own, &installed), "Fira Code");
+        // Uninstalled since, or never there: kennel's own pick.
+        assert_eq!(pick("Iosevka", own, &installed), "Menlo");
+        assert_eq!(pick("", own, &installed), "Menlo");
+    }
+
+    // A Linux without any of the families kennel names still gets a
+    // monospace grid, from whatever monospace family it has.
+    #[test]
+    fn with_none_of_its_own_the_grid_takes_any_monospace_family() {
+        let linux = &["JetBrains Mono", "Adwaita Mono", "DejaVu Sans Mono"];
+        let installed = have(&["Cantarell", "Noto Sans", "Source Code Pro", "Hack"]);
+        assert_eq!(pick("", linux, &installed), "Hack");
+        assert_eq!(pick("", linux, &have(&["Cantarell"])), "DejaVu Sans Mono");
+    }
+
+    #[test]
+    fn the_settings_offer_the_monospace_families_installed() {
+        let installed = have(&[
+            "Helvetica",
+            "Menlo",
+            "Fira Code",
+            "Noto Sans Mono",
+            "Noto Color Emoji",
+            "Noto Sans Symbols 2",
+            "Kennel Emoji",
+            "Iosevka Term",
+            "Courier New",
+            "Funnel Sans",
+            "Fira Code",
+        ]);
         assert_eq!(
-            first_installed(&["JetBrains Mono"], || panic!("asked")),
-            "JetBrains Mono"
+            monospace(&installed, &["Menlo"]),
+            [
+                "Courier New",
+                "Fira Code",
+                "Iosevka Term",
+                "Menlo",
+                "Noto Sans Mono"
+            ]
         );
     }
 
