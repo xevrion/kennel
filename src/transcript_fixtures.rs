@@ -1,5 +1,5 @@
 //! Every reader of Claude Code and Codex transcripts (sessions, edits,
-//! share, facts, search) on hand-written transcripts of many shapes, kept in
+//! share, facts, search, turn) on hand-written transcripts of many shapes, kept in
 //! tests/fixtures/transcripts with @ROOT@ standing for the project folder.
 //! A line in a shape kennel doesn't know is skipped, never read as something
 //! it isn't, and nothing in a transcript can make a reader panic. CRLF line
@@ -9,6 +9,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::time::SystemTime;
 
 use crate::edits::{Cache, Confidence, Index};
 use crate::facts;
@@ -20,6 +21,7 @@ use crate::search::Doc;
 use crate::sessions;
 use crate::share::{self, Book, Tokens};
 use crate::text::parse_iso;
+use crate::turn::{self, Turn};
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/transcripts");
 
@@ -758,6 +760,55 @@ fn the_versions_kennel_says_it_checked_are_the_ones_in_the_fixtures() {
     }
 }
 
+// The state an Elsewhere row shows for the one session in `bytes`, written
+// just now.
+fn turn_of(provider: Provider, bytes: &[u8]) -> Option<Turn> {
+    let h = Home::new();
+    match provider {
+        Provider::Codex => h.codex("x", bytes),
+        _ => h.claude("x", bytes),
+    };
+    let found = sessions::scan(&h.roots());
+    assert_eq!(found.len(), 1);
+    turn::turn(&found[0], SystemTime::now())
+}
+
+#[test]
+fn a_turn_is_told_only_for_a_cli_version_kennel_was_checked_on() {
+    let h = Home::new();
+    // Each ends on a tool's output, so its turn is at work while written.
+    for (provider, name) in [
+        (Provider::Claude, "claude/deletes.jsonl"),
+        (Provider::Codex, "codex/function-call.jsonl"),
+    ] {
+        assert_eq!(turn_of(provider, &h.fixture(name)), Some(Turn::Working));
+    }
+    // From a version past the range, the same records tell nothing, since
+    // the marks they are read by may mean something else there.
+    for (provider, name, from, checked) in [
+        (
+            Provider::Claude,
+            "claude/newer-format.jsonl",
+            "3.0.0",
+            "2.1.3",
+        ),
+        (
+            Provider::Codex,
+            "codex/newer-format.jsonl",
+            "9.0.0",
+            "0.60.0",
+        ),
+    ] {
+        let text = h.fixture(name);
+        assert_eq!(turn_of(provider, &text), None, "{name}");
+        assert_eq!(
+            turn_of(provider, &as_version(&text, from, checked)),
+            Some(Turn::Working),
+            "{name} as {checked}"
+        );
+    }
+}
+
 // What edits took out of `file`, newest first: the prompt, the lines, the
 // line they were above now, how many put in their place are still there,
 // and how sure.
@@ -859,7 +910,11 @@ fn what_a_session_kennel_cant_read_took_out_is_unknown() {
 
 // Every reader, on one transcript, to the end.
 fn read_everything(h: &Home, provider: Provider, path: &Path, file: &str) {
-    sessions::scan(&h.roots());
+    for session in sessions::scan(&h.roots()) {
+        turn::turn(&session, SystemTime::now());
+    }
+    turn::pending(provider, path, at("2026-10-01T12:00:00Z"));
+    turn::ending(provider, path);
     let index = h.index(file, &Cache::default());
     let origins = index.origins_in(&h.root.join(file), "one\ntwo\nthree\n");
     index.spans(&origins, None);

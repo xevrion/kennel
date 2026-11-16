@@ -11,7 +11,8 @@
 //! for sure is told: a turn still going while it is being written, or a turn
 //! that ended by the CLI's own mark for that. A tool call that may be
 //! running or may be waiting for you to allow it, or text that may be
-//! followed by more, is no answer, since a wrong state is worse than none.
+//! followed by more, is no answer, since a wrong state is worse than none,
+//! and so is a session from a CLI version kennel wasn't checked on.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -21,6 +22,7 @@ use std::time::SystemTime;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::formats;
 use crate::launch::{self, Roots};
 use crate::provider::Provider;
 use crate::sessions::{self, Session, typed};
@@ -155,8 +157,15 @@ pub fn ending(provider: Provider, path: &Path) -> Ending {
 // written nothing for sessions::LIVE may have been killed in the middle of
 // it, so it is no longer said to be working. Only the CLI's own end of a
 // turn, or you stopping it, is done: text alone can be a note before a slow
-// tool call, and an open call may be waiting for you to allow it.
+// tool call, and an open call may be waiting for you to allow it. A
+// session from a CLI version kennel wasn't checked on, or that names none,
+// tells nothing: the marks read here may mean something else there
+// (formats.rs).
 pub fn turn(session: &Session, now: SystemTime) -> Option<Turn> {
+    let version = session.version.as_deref()?;
+    if !formats::checked(session.provider, version) {
+        return None;
+    }
     let last = match session.provider {
         Provider::Claude => {
             let tail = read(&session.path)?;
@@ -925,9 +934,44 @@ mod tests {
             config: dir.path().to_path_buf(),
             path,
             headless: false,
-            version: None,
+            // The newest version kennel was checked on.
+            version: Some(match provider {
+                Provider::Codex => formats::CODEX.1.into(),
+                _ => formats::CLAUDE.1.into(),
+            }),
         };
         (dir, session)
+    }
+
+    #[test]
+    fn a_session_from_a_cli_version_kennel_was_not_checked_on_tells_no_turn() {
+        let lines = [prompt("fix it"), ended("Done.")];
+        for (version, want) in [
+            (Some("2.1.3"), Some(Turn::Done)),
+            (Some("1.0.40"), Some(Turn::Done)),
+            (Some("3.0.0"), None),
+            (Some("0.9.1"), None),
+            (Some("next"), None),
+            (None, None),
+        ] {
+            let (_dir, mut s) = outside(Provider::Claude, &lines, 2);
+            s.version = version.map(String::from);
+            assert_eq!(turn(&s, SystemTime::now()), want, "claude {version:?}");
+        }
+        let lines = [
+            rollout("event_msg", "task_started"),
+            rollout("event_msg", "task_complete"),
+        ];
+        for (version, want) in [
+            (Some("0.60.0"), Some(Turn::Done)),
+            (Some("0.30.2"), Some(Turn::Done)),
+            (Some("0.61.0"), None),
+            (None, None),
+        ] {
+            let (_dir, mut s) = outside(Provider::Codex, &lines, 2);
+            s.version = version.map(String::from);
+            assert_eq!(turn(&s, SystemTime::now()), want, "codex {version:?}");
+        }
     }
 
     fn claude_turn(lines: &[Value], age: u64) -> Option<Turn> {

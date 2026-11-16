@@ -87,7 +87,8 @@ The first release. Everything below is new.
 - Sessions running outside kennel, in the sidebar: a claude or codex session written to in
   another terminal or editor in the last 10 minutes, that no tab has, shows dimmed under
   "Elsewhere" at the foot of the sidebar, with its folder and, read from the end of its
-  transcript, "working" or "done" when the transcript marks it (nothing otherwise). A click
+  transcript, "working" or "done" when the transcript marks it (nothing otherwise, or for a
+  claude or codex version kennel wasn't checked on). A click
   opens it in a tab on its exact session, after kennel looks through the programs running
   now: when a claude or codex may have it open (one that names it, any in its folder, since
   `/clear` and `/resume` change the session, a codex in any folder, or a claude in another

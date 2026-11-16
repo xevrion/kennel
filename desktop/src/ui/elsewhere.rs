@@ -1144,7 +1144,7 @@ mod tests {
                 .join(format!(".claude/projects/-app/{id}.jsonl"));
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             let line = serde_json::json!({
-                "type": "user", "cwd": cwd, "entrypoint": extra,
+                "type": "user", "cwd": cwd, "entrypoint": extra, "version": "2.1.3",
                 "message": {"role": "user", "content": "fix it"},
             });
             fs::write(&path, format!("{line}\n")).unwrap();
