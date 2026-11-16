@@ -58,12 +58,6 @@ pub fn margins(window: &Window) -> Edges<Pixels> {
     }
 }
 
-// The resize edge last painted under the pointer, so a move that crosses
-// into another zone, and only such a move, redraws to change the cursor.
-struct UnderPointer(Option<ResizeEdge>);
-
-impl Global for UnderPointer {}
-
 // `content` inside the frame, or as it is when the compositor draws one.
 pub fn frame(window: &mut Window, look: FrameLook, content: AnyElement) -> AnyElement {
     let Decorations::Client { tiling } = window.window_decorations() else {
@@ -83,15 +77,6 @@ pub fn frame(window: &mut Window, look: FrameLook, content: AnyElement) -> AnyEl
         .pb(margin.bottom)
         .pl(margin.left)
         .pr(margin.right)
-        // Moves over the content bubble up to here too, so the one that
-        // leaves a zone redraws and the arrow goes. Nothing inside may stop
-        // them, or the arrow stays over the content until the next redraw.
-        .on_mouse_move(move |e, window, cx| {
-            let edge = edge_at(e.position, window);
-            if cx.try_global::<UnderPointer>().map(|under| under.0) != Some(edge) {
-                window.refresh();
-            }
-        })
         .on_mouse_down(MouseButton::Left, move |e, window, _| {
             if let Some(edge) = edge_at(e.position, window) {
                 window.start_window_resize(edge);
@@ -108,16 +93,21 @@ pub fn frame(window: &mut Window, look: FrameLook, content: AnyElement) -> AnyEl
                 .when(!tiling.is_tiled(), |el| el.shadow(lift(look.shadow)))
                 .child(content),
         )
+        // Each zone's arrow belongs to a hitbox over that zone alone, so GPUI
+        // drops it by itself once the pointer is off the margin, with no
+        // redraw: a move onto a dialog's scrim never reaches this frame.
         .child(
             canvas(
-                |_, window, _| {
-                    let all = Bounds::new(Point::default(), window.viewport_size());
-                    window.insert_hitbox(all, HitboxBehavior::Normal)
+                move |_, window, _| {
+                    zones(window.viewport_size(), inset, tiling)
+                        .into_iter()
+                        .map(|(bounds, edge)| {
+                            (window.insert_hitbox(bounds, HitboxBehavior::Normal), edge)
+                        })
+                        .collect::<Vec<_>>()
                 },
-                move |_, hitbox, window, cx| {
-                    let edge = edge_at(window.mouse_position(), window);
-                    cx.set_global(UnderPointer(edge));
-                    if let Some(edge) = edge {
+                |_, zones, window, _| {
+                    for (hitbox, edge) in zones {
                         window.set_cursor_style(cursor(edge), &hitbox);
                     }
                 },
@@ -188,6 +178,57 @@ pub fn resize_edge(
     }
 }
 
+// The same zones as `resize_edge`, as rectangles to hang each one's cursor
+// on: the four edges, then each corner as the two strips it reaches along
+// its edges. A corner comes after the edges it overlaps, since GPUI takes
+// the last cursor set over the pointer.
+pub fn zones(
+    size: Size<Pixels>,
+    inset: Pixels,
+    tiling: Tiling,
+) -> Vec<(Bounds<Pixels>, ResizeEdge)> {
+    let (w, h, i, c) = (size.width, size.height, inset, inset * 1.5);
+    let rect = |x, y, width, height| Bounds::new(point(x, y), Size { width, height });
+    let zero = px(0.);
+    let edges = [
+        (tiling.top, ResizeEdge::Top, rect(zero, zero, w, i)),
+        (tiling.bottom, ResizeEdge::Bottom, rect(zero, h - i, w, i)),
+        (tiling.left, ResizeEdge::Left, rect(zero, zero, i, h)),
+        (tiling.right, ResizeEdge::Right, rect(w - i, zero, i, h)),
+    ];
+    let corners = [
+        (
+            tiling.top || tiling.left,
+            ResizeEdge::TopLeft,
+            [rect(zero, zero, c, i), rect(zero, zero, i, c)],
+        ),
+        (
+            tiling.top || tiling.right,
+            ResizeEdge::TopRight,
+            [rect(w - c, zero, c, i), rect(w - i, zero, i, c)],
+        ),
+        (
+            tiling.bottom || tiling.left,
+            ResizeEdge::BottomLeft,
+            [rect(zero, h - i, c, i), rect(zero, h - c, i, c)],
+        ),
+        (
+            tiling.bottom || tiling.right,
+            ResizeEdge::BottomRight,
+            [rect(w - c, h - i, c, i), rect(w - i, h - c, i, c)],
+        ),
+    ];
+    let edges = edges
+        .into_iter()
+        .filter(|(tiled, ..)| !tiled)
+        .map(|(_, edge, bounds)| (bounds, edge));
+    let corners = corners
+        .into_iter()
+        .filter(|(tiled, ..)| !tiled)
+        .flat_map(|(_, edge, strips)| strips.map(|bounds| (bounds, edge)));
+    edges.chain(corners).collect()
+}
+
 // The window buttons to draw at the header's start and at its end: the
 // desktop's layout where it gives one (GNOME's default is close alone, on
 // the right, and people move them left), else minimize, maximize and close
@@ -223,7 +264,7 @@ pub fn buttons(
 #[cfg(test)]
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
-    use super::{INSET, buttons, lift, margins_for, resize_edge};
+    use super::{INSET, buttons, lift, margins_for, resize_edge, zones};
     use gpui_kit::{
         Pixels, ResizeEdge, Size, Tiling, WindowButton, WindowButtonLayout, WindowControls, black,
         point, px,
@@ -291,6 +332,51 @@ mod tests {
             resize_edge(point(px(4.), px(4.)), SIZE, px(INSET), Tiling::tiled()),
             None
         );
+    }
+
+    // The arrow GPUI shows at a point: the last zone's cursor whose hitbox
+    // holds it, as `frame` sets them.
+    fn arrow(x: f32, y: f32, tiling: Tiling) -> Option<ResizeEdge> {
+        let at = point(px(x), px(y));
+        zones(SIZE, px(INSET), tiling)
+            .into_iter()
+            .rev()
+            .find(|(bounds, _)| bounds.contains(&at))
+            .map(|(_, edge)| edge)
+    }
+
+    #[test]
+    fn the_resize_arrow_belongs_only_to_the_margin() {
+        // Off the margin no hitbox holds an arrow, so it goes when the
+        // pointer moves onto the content or a dialog's scrim over it, even
+        // with nothing redrawn. Points sit between pixels, off the strips'
+        // borders, where `resize_edge` and `Bounds::contains` agree.
+        let tilings = [
+            Tiling::default(),
+            Tiling {
+                left: true,
+                top: true,
+                ..Tiling::default()
+            },
+            Tiling {
+                right: true,
+                bottom: true,
+                ..Tiling::default()
+            },
+            Tiling::tiled(),
+        ];
+        for tiling in tilings {
+            for x in 0..800 {
+                for y in 0..600 {
+                    let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+                    assert_eq!(
+                        arrow(x, y, tiling),
+                        resize_edge(point(px(x), px(y)), SIZE, px(INSET), tiling),
+                        "{x}, {y}, {tiling:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
