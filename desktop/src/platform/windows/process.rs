@@ -343,6 +343,13 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
     Some(kennel::platform::canonical(&path))
 }
 
+// Not read yet: Windows names a process's open files only through its
+// handle table (NtQuerySystemInformation), and a codex tab then learns its
+// session by time alone (launch::discover_codex).
+pub fn open_files(_: u32) -> Option<Vec<PathBuf>> {
+    None
+}
+
 // The processes running now, from a Toolhelp snapshot. Only one that may
 // be a claude or codex by its name (platform::may_run_agent) has its
 // command line and folder read, from its PEB; other users' processes

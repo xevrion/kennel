@@ -27,7 +27,9 @@ kennel left readable when it starts. On Windows your own `%LOCALAPPDATA%` is clo
 users already. In it:
 
 - `tabs.json`: each tab's name, folder and place in the sidebar, program, session id, note,
-  its brake if you set one, the name of the file that holds its last screen, and for a
+  its brake if you set one, the name of the file that holds its last screen, for a claude or
+  codex tab the path of the account folder its session last ran under (`~/.claude`, or
+  where `CLAUDE_CONFIG_DIR` or `CODEX_HOME` pointed), and for a
   forked tab whose fork claude hasn't written yet, the id of the session it was forked from;
   the pane it is in while the window is split, and the split's layout (each column's share
   of the width, where its two panes divide, and which pane had the keys); once you make a
@@ -296,6 +298,11 @@ belong to Claude and Codex.
   its command line program in `/Applications` or `~/Applications`, asked once a run and each
   time Settings › Editor opens. The answers stay in memory only, and kennel never lists what
   else is installed. The editor's command you pick is saved in `desktop.json`.
+- **The files a codex tab's programs hold open, on Linux and macOS**: the paths only, read
+  from the system for the tab's own processes, a few times while a new codex tab looks for its
+  session and once each time a codex tab starts working, to find the rollout its codex
+  writes. Everything but that rollout's path is dropped at once; nothing is stored but the
+  session id it names.
 
 kennel never writes to `~/.claude`, `~/.codex` or any other tool's files, never installs
 hooks or plugins, and never reads your Claude or Codex login.

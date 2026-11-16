@@ -845,6 +845,7 @@ impl Workspace {
                 }
                 cx.notify();
             }
+            Confirm::DeleteFolder(id) => self.delete_folder(&id, cx),
         }
     }
 }

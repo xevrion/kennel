@@ -1436,34 +1436,47 @@ impl Workspace {
             }
             Item::SpaceNew => self.ask_new_workspace(Vec::new(), Some(id), window, cx),
             // Deleting a folder closes nothing, so it needs no question:
-            // what was in it stays where it was.
-            Item::DeleteFolder => {
-                let name = self.kennel.folders[index].name.clone();
-                let (held, pinned, inner) = self.kennel.delete_folder(&id);
-                self.save(cx);
-                let tabs = match (held, inner) {
-                    (0, 0) => String::new(),
-                    (1, 0) => ", its tab stays".into(),
-                    (n, 0) => format!(", its {n} tabs stay"),
-                    (0, 1) => ", the folder in it stays".into(),
-                    (0, f) => format!(", the {f} folders in it stay"),
-                    (n, f) => {
-                        let tabs = if n == 1 { "tab" } else { "tabs" };
-                        let folders = if f == 1 { "folder" } else { "folders" };
-                        format!(", its {n} {tabs} and {f} {folders} stay")
-                    }
-                };
-                // Pinned tabs drawn above it were in it too, and lose its
-                // settings without a sign.
-                let pins = match pinned {
-                    0 => String::new(),
-                    1 => ", 1 pinned tab leaves it".into(),
-                    n => format!(", {n} pinned tabs leave it"),
-                };
-                self.done(format!("Deleted {}{tabs}{pins}", fit(&name, 24)), cx);
+            // what was in it stays where it was. Unless its environment
+            // names the account its tabs' sessions are under: they would
+            // move off it.
+            Item::DeleteFolder if self.kennel.leaving_if_deleted(&id) > 0 => {
+                self.confirm(Confirm::DeleteFolder(id), window, cx);
             }
+            Item::DeleteFolder => self.delete_folder(&id, cx),
             _ => {}
         }
+        cx.notify();
+    }
+
+    pub(super) fn delete_folder(&mut self, id: &str, cx: &mut Context<Workspace>) {
+        let Some(index) = self.kennel.folder_index(id) else {
+            return;
+        };
+        let name = self.kennel.folders[index].name.clone();
+        let (held, pinned, inner) = self.kennel.delete_folder(id);
+        // Asked about already, so not said again (Workspace::save).
+        self.kennel.newly_off_account();
+        self.save(cx);
+        let tabs = match (held, inner) {
+            (0, 0) => String::new(),
+            (1, 0) => ", its tab stays".into(),
+            (n, 0) => format!(", its {n} tabs stay"),
+            (0, 1) => ", the folder in it stays".into(),
+            (0, f) => format!(", the {f} folders in it stay"),
+            (n, f) => {
+                let tabs = if n == 1 { "tab" } else { "tabs" };
+                let folders = if f == 1 { "folder" } else { "folders" };
+                format!(", its {n} {tabs} and {f} {folders} stay")
+            }
+        };
+        // Pinned tabs drawn above it were in it too, and lose its
+        // settings without a sign.
+        let pins = match pinned {
+            0 => String::new(),
+            1 => ", 1 pinned tab leaves it".into(),
+            n => format!(", {n} pinned tabs leave it"),
+        };
+        self.done(format!("Deleted {}{tabs}{pins}", fit(&name, 24)), cx);
         cx.notify();
     }
 
@@ -1989,6 +2002,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         };
         kennel.insert(shell, None);
         let id = kennel.tabs[0].id;
@@ -2035,6 +2049,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         };
         kennel.insert(shell.clone(), None);
         kennel.insert(shell.clone(), None);
@@ -2080,6 +2095,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         };
         for s in [
             spec(Provider::Claude, None),

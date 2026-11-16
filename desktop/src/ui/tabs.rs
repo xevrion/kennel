@@ -204,7 +204,8 @@ impl Workspace {
                 let events = cx.subscribe(&view, move |this, _, event, cx| {
                     this.on_terminal(id, event, cx);
                 });
-                tab.launched(Run::new(view, events), Instant::now());
+                let pid = view.read(cx).pid();
+                tab.launched(Run::new(view, events, pid), Instant::now());
                 if let Some(screen) = held {
                     self.hold_screen(id, screen, cx);
                 }
@@ -683,6 +684,7 @@ impl Workspace {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         };
         self.add(spec, window, cx);
     }
@@ -785,6 +787,7 @@ impl Workspace {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         };
         self.report_blur(cx);
         let listed = self.kennel.closed.len();
@@ -1083,6 +1086,7 @@ pub(super) fn opened(open: Open, program: Program, folder: Option<String>) -> Op
         not_run: None,
         workspace: None,
         pane: None,
+        account: None,
     };
     let first_prompt = launch::takes_task(&spec);
     Opened {
@@ -1259,6 +1263,7 @@ mod tests {
                 }),
                 workspace: None,
                 pane: None,
+                account: None,
             },
         );
         tab.status = holding(Instant::now());
@@ -1502,6 +1507,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         };
         let a = k.insert(spec("a"), None);
         let a_id = k.tabs[a].id;

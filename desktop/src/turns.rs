@@ -535,6 +535,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         };
         let tabs = [
             (
@@ -625,6 +626,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         }
     }
 

@@ -118,6 +118,7 @@ mod tests {
                 not_run: None,
                 workspace: None,
                 pane: None,
+                account: None,
             },
             title: None,
             at: 0,

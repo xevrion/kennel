@@ -64,6 +64,23 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
+// The files the processes in a tab's tree hold open: what each one's
+// descriptors in /proc/PID/fd link to. Sockets and pipes link to names like
+// "socket:[123]", which are no paths.
+pub fn open_files(pid: u32) -> Option<Vec<PathBuf>> {
+    let pids = super::memory::tab_tree(pid);
+    if pids.is_empty() {
+        return None;
+    }
+    let files = pids
+        .into_iter()
+        .filter_map(|pid| fs::read_dir(format!("/proc/{pid}/fd")).ok())
+        .flat_map(|fds| fds.flatten().filter_map(|fd| fs::read_link(fd.path()).ok()))
+        .filter(|path| path.is_absolute())
+        .collect();
+    Some(files)
+}
+
 // The user's own processes, from /proc: each one's owner from its folder
 // there, its parent and name from `status`, its command line from
 // `cmdline` (just its new name, for a program that renamed itself).
@@ -165,5 +182,26 @@ mod tests {
         assert_eq!(me.args.as_ref(), Some(&args));
         assert_eq!(me.cwd, Some(std::env::current_dir().unwrap()));
         assert_eq!(me.ppid, std::os::unix::process::parent_id());
+    }
+
+    // The file is only the child's: the test lets go of its own copy.
+    #[test]
+    fn a_file_a_child_holds_open_is_the_tabs() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("rollout-held.jsonl");
+        let file = std::fs::File::create(&path).unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .stdout(file)
+            .spawn()
+            .unwrap();
+        let open = super::open_files(std::process::id()).unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(
+            open.contains(&std::fs::canonicalize(&path).unwrap()),
+            "{open:?}"
+        );
+        assert_eq!(super::open_files(u32::MAX), None);
     }
 }

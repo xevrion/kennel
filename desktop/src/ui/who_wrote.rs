@@ -1818,6 +1818,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         };
         k.insert(spec("aaaa"), None);
         k.insert(spec("bbbb"), None);

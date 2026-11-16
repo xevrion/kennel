@@ -82,6 +82,12 @@ pub struct TabSpec {
         deserialize_with = "spaces::lenient_pane"
     )]
     pub pane: Option<u8>,
+    // The claude or codex folder (CLAUDE_CONFIG_DIR, CODEX_HOME) the tab's
+    // session last ran under. A tab moved to a folder with another account
+    // is woken there only after the session is looked for here too, so it
+    // never starts blank under the other account (launch::moved_from).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -653,6 +659,7 @@ mod tests {
                     not_run: None,
                     workspace: None,
                     pane: None,
+                    account: None,
                 },
                 TabSpec {
                     name: None,
@@ -670,6 +677,7 @@ mod tests {
                     not_run: None,
                     workspace: None,
                     pane: None,
+                    account: None,
                 },
             ],
             ..State::default()

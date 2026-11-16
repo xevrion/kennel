@@ -637,11 +637,19 @@ The first release. Everything below is new.
 - An empty `keys.json` says so, and changing a key in settings keeps a line of `keys.json`
   that kennel can't read (a typo, or a key only a newer kennel knows) as you wrote it, so
   it's still there to fix.
-- A new codex tab learns its session once codex has started working, and only when no other
-  session that began in its folder since the tab opened could be it. One whose session
-  kennel never learned wakes into a new session and says so.
+- A new codex tab learns its session once codex has started working: on Linux and macOS by
+  the rollout its own codex holds open, so two codex tabs opened a second apart in one
+  folder, or a codex started in a terminal there, no longer leave it guessing; on Windows,
+  and as a fallback, only when no other session that began in its folder since the tab
+  opened could be it. A codex tab follows codex's `/new` and `/resume` the same way. One
+  whose session kennel never learned wakes into a new session and says so.
 - The folder dialog asks for a full path (`~/` works) for `CLAUDE_CONFIG_DIR` and
   `CODEX_HOME`, since claude and codex would read a relative one from each tab's folder.
+- A claude or codex tab remembers which account its session is under. Moved out of the
+  folder that sets that account, by a drag, a key, its folder being deleted or a change to
+  the folder's environment, it says so, and waking it finds the session where it is instead
+  of starting a blank one under the other account: its card offers "Move back" and "New
+  session". Deleting the folder or saving the new environment asks first.
 - A link to a `file://` address in a tab opens like a file path does, in your editor (or
   shown in its folder when no editor is found), and its card names the file, since the
   link's text may say something else. A link to a folder, or to no file at all

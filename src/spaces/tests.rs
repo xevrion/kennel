@@ -19,6 +19,7 @@ fn tab(name: &str) -> TabSpec {
         not_run: None,
         workspace: None,
         pane: None,
+        account: None,
     }
 }
 

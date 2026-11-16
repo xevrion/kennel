@@ -329,6 +329,7 @@ pub fn open(set: &Set, base: &Path) -> Result<Vec<TabSpec>, String> {
                 not_run: None,
                 workspace: None,
                 pane: None,
+                account: None,
             })
         })
         .collect()
@@ -409,6 +410,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         }
     }
 

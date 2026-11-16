@@ -54,6 +54,7 @@ impl ConfirmDialog {
                 | Confirm::ClearCopies
                 | Confirm::DeleteSet(_)
                 | Confirm::LeaveAccount { .. }
+                | Confirm::DeleteFolder(_)
         ) && !careful;
         let loses = match &kind {
             Confirm::Close(id) => match kennel.by_id(*id) {
@@ -244,7 +245,33 @@ impl ConfirmDialog {
                     yes: "Move anyway",
                 }
             }
+            Confirm::DeleteFolder(id) => {
+                let name = kennel
+                    .folder(id)
+                    .map(|f| f.name.clone())
+                    .unwrap_or_default();
+                Wording {
+                    title: format!("Delete the folder “{}”?", fit(&name, 30)),
+                    body: moving_text(kennel.leaving_if_deleted(id)),
+                    no: "Keep it",
+                    yes: "Delete folder",
+                }
+            }
         }
+    }
+}
+
+// What moving tabs off their sessions' account does, for a question asked
+// before it happens (a deleted folder, an edited environment).
+pub(super) fn moving_text(tabs: usize) -> String {
+    match tabs {
+        1 => "1 tab would move to another account. Its conversation stays where it is, \
+              and the tab wakes into it again only once you move it back."
+            .into(),
+        n => format!(
+            "{n} tabs would move to another account. Their conversations stay where they \
+             are, and the tabs wake into them again only once you move them back."
+        ),
     }
 }
 

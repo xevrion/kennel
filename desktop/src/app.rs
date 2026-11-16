@@ -40,15 +40,19 @@ pub struct Run {
     // What the view's output is watched for (ui/watch.rs), said here for
     // the row and the menu. It goes with the run, as the view's watch does.
     pub watching: Option<Watching>,
+    // The tab's program, whose open files say which rollout a codex tab
+    // writes (Lookups::look_up).
+    pub pid: Option<u32>,
     _events: Subscription,
 }
 
 impl Run {
-    pub fn new(view: Entity<TerminalView>, events: Subscription) -> Run {
+    pub fn new(view: Entity<TerminalView>, events: Subscription, pid: Option<u32>) -> Run {
         Run {
             view,
             started: false,
             watching: None,
+            pid,
             _events: events,
         }
     }
@@ -203,7 +207,23 @@ pub struct Tab {
     // The size its terminal last measured its pane at, for this run only.
     pub grid: Option<GridSize>,
     discovery: Option<Discovery>,
+    // When a codex tab that knows its session looks again at the rollout
+    // its codex holds open, which /new and /resume change: once, soon after
+    // each time it starts working (look_again).
+    recheck: Option<Instant>,
     title_due: Option<Instant>,
+    // Why it failed to start, when that is its session being under another
+    // account than its folder gives it now (Kennel::launch).
+    pub moved: Option<Moved>,
+}
+
+// A tab whose saved session is under another claude or codex account than
+// the one its place in the sidebar gives it (launch::moved_from): where the
+// session is, and the place whose account that is, for the card's way back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moved {
+    pub account: PathBuf,
+    pub back: Option<Group>,
 }
 
 // Where a tab's agent keeps its sessions, and what that account was called
@@ -235,7 +255,9 @@ impl Tab {
             account: None,
             grid: None,
             discovery: None,
+            recheck: None,
             title_due: None,
+            moved: None,
         }
     }
 
@@ -331,6 +353,7 @@ impl Tab {
         self.quiet_since = now;
         self.slept = None;
         self.title_due = Some(now);
+        self.moved = None;
         // It looks once codex is at work (look_again), not before.
         if self.spec.provider == Provider::Codex && self.spec.session.is_none() {
             self.discovery = Some(Discovery::new(SystemTime::now(), now));
@@ -346,6 +369,7 @@ impl Tab {
         self.source = None;
         self.asked = None;
         self.discovery = None;
+        self.recheck = None;
         self.title_due = None;
     }
 }
@@ -411,6 +435,9 @@ pub enum Confirm {
         before: Option<u64>,
         var: &'static str,
     },
+    // A folder whose tabs would move to another claude or codex account
+    // than their sessions are under (Kennel::leaving_if_deleted), by its id.
+    DeleteFolder(String),
 }
 
 // What was asked to move to another workspace: tabs, or a folder, by id.
@@ -531,6 +558,9 @@ pub struct Kennel {
     // out, so rows drawn many times a second don't look at every folder
     // each time (account_label).
     labels: RefCell<Option<(Vec<Folder>, AccountLabels)>>,
+    // The tabs already said to be off their session's account, so moving
+    // another tab doesn't say it of them again (Kennel::newly_off_account).
+    off_account: HashSet<u64>,
 }
 
 impl Kennel {
@@ -571,6 +601,7 @@ impl Kennel {
             next_id: 0,
             earlier: HashMap::new(),
             labels: RefCell::default(),
+            off_account: HashSet::new(),
         };
         let now = Instant::now();
         for spec in saved.tabs {
@@ -600,6 +631,148 @@ impl Kennel {
     // Where claude and codex keep sessions for tabs in `folder`.
     pub fn roots(&self, folder: Option<&str>) -> Roots {
         Roots::new(&self.home, &self.vars(folder))
+    }
+
+    // Where the tab's saved session is, when the account its place in the
+    // sidebar gives it doesn't have it (launch::moved_from), and the place
+    // whose account that is.
+    fn moved(&self, index: usize) -> Option<Moved> {
+        let spec = &self.tabs.get(index)?.spec;
+        let roots = self.roots(spec.folder.as_deref()).at(&spec.cwd);
+        let accounts: Vec<PathBuf> = (self.accounts().iter())
+            .filter_map(|r| r.dir(spec.provider).map(Path::to_path_buf))
+            .collect();
+        let account = launch::moved_from(spec, &roots, &accounts)?;
+        Some(Moved {
+            back: self.account_place(spec.provider, &account),
+            account,
+        })
+    }
+
+    // The first place in the sidebar whose tabs run under `account`.
+    fn account_place(&self, provider: Provider, account: &Path) -> Option<Group> {
+        let fits = |folder: Option<&str>| {
+            (self.roots(folder).dir(provider))
+                .is_some_and(|dir| kennel::platform::same_path(dir, account))
+        };
+        if fits(None) {
+            return Some(Group::Loose(None));
+        }
+        (self.folders.iter())
+            .find(|f| fits(Some(&f.id)))
+            .map(|f| Group::In(f.id.clone()))
+    }
+
+    // What a tab moved off its session's account says when it won't wake.
+    fn moved_text(&self, index: usize, moved: &Moved) -> String {
+        let at = tilde(&moved.account, &self.home);
+        let codex = self.tabs.get(index).map(|t| t.spec.provider) == Some(Provider::Codex);
+        match &moved.back {
+            Some(Group::In(id)) => {
+                let name = self.folder(id).map(|f| f.name.clone()).unwrap_or_default();
+                format!(
+                    "This session is in {at}. Move the tab back to {name}, or start a new session."
+                )
+            }
+            Some(_) => format!(
+                "This session is in {at}. Move the tab out of its folder, or start a new session."
+            ),
+            None => {
+                let var = if codex {
+                    "CODEX_HOME"
+                } else {
+                    "CLAUDE_CONFIG_DIR"
+                };
+                format!(
+                    "This session is in {at}, and no folder points there now. Set a folder's {var} to it and move the tab there, or start a new session."
+                )
+            }
+        }
+    }
+
+    // How many tabs with a saved session would wake under another claude or
+    // codex account than the one it is under, were the sidebar's folders
+    // `folders` and each tab in the folder `folder_of` gives it. A tab not
+    // woken since kennel started recording accounts counts by where its
+    // session is now.
+    fn leaving_account(
+        &self,
+        folders: &[Folder],
+        folder_of: impl Fn(&Tab) -> Option<String>,
+    ) -> usize {
+        let leaves = |tab: &Tab| {
+            let account = match &tab.spec.account {
+                Some(account) => account.clone(),
+                None => {
+                    let roots = self.roots(tab.spec.folder.as_deref()).at(&tab.spec.cwd);
+                    match roots.dir(tab.spec.provider) {
+                        Some(dir) if tab.saved(&roots) => dir.to_path_buf(),
+                        _ => return false,
+                    }
+                }
+            };
+            let now = tab.spec.folder.clone();
+            !self.off(tab, &account, &self.folders, now.as_deref())
+                && self.off(tab, &account, folders, folder_of(tab).as_deref())
+        };
+        self.tabs.iter().filter(|t| leaves(t)).count()
+    }
+
+    // Whether the tab, in `folder` among `folders`, would wake under another
+    // account than `account`, where its session is.
+    fn off(&self, tab: &Tab, account: &Path, folders: &[Folder], folder: Option<&str>) -> bool {
+        if tab.spec.session.is_none() || tab.spec.agent.is_some() {
+            return false;
+        }
+        let vars = folders::env_of(folders, folder, &self.home);
+        let roots = Roots::new(&self.home, &vars).at(&tab.spec.cwd);
+        (roots.dir(tab.spec.provider)).is_some_and(|dir| !kennel::platform::same_path(dir, account))
+    }
+
+    // How many tabs deleting the folder would move to another account.
+    pub fn leaving_if_deleted(&self, id: &str) -> usize {
+        let Some(index) = self.folder_index(id) else {
+            return 0;
+        };
+        let up = folders::parent(&self.folders, index).map(|p| self.folders[p].id.clone());
+        let mut after = self.folders.clone();
+        for folder in &mut after {
+            if folder.parent.as_deref() == Some(id) {
+                folder.parent = up.clone();
+            }
+        }
+        after.remove(index);
+        self.leaving_account(&after, |t| match t.spec.folder.as_deref() == Some(id) {
+            true => up.clone(),
+            false => t.spec.folder.clone(),
+        })
+    }
+
+    // How many tabs the folder's new environment would move to another
+    // account.
+    pub fn leaving_if_env(&self, id: &str, env: &BTreeMap<String, String>) -> usize {
+        let mut after = self.folders.clone();
+        if let Some(folder) = after.iter_mut().find(|f| f.id == id) {
+            folder.env = env.clone();
+        }
+        self.leaving_account(&after, |t| t.spec.folder.clone())
+    }
+
+    // The tabs that have gone off their session's account since this was
+    // last asked, by a move, a deleted folder or an edited environment.
+    // Each is counted once, until it is back.
+    pub fn newly_off_account(&mut self) -> usize {
+        let off: HashSet<u64> = (self.tabs.iter())
+            .filter(|t| {
+                (t.spec.account.as_deref()).is_some_and(|account| {
+                    self.off(t, account, &self.folders, t.spec.folder.as_deref())
+                })
+            })
+            .map(|t| t.id)
+            .collect();
+        let new = off.difference(&self.off_account).count();
+        self.off_account = off;
+        new
     }
 
     // Every account the picker lists sessions from: kennel's own, then any
@@ -1744,6 +1917,7 @@ impl Kennel {
                 not_run: None,
                 workspace: None,
                 pane: None,
+                account: None,
             };
             // Over there first, so the tab its focused pane shows is known
             // and goes back in that pane after insert puts the new one in it.
@@ -1926,6 +2100,8 @@ impl Kennel {
     // gone fails the tab instead, with a message that says what to do.
     pub fn launch(&mut self, index: usize, fresh: bool) -> Option<Launch> {
         let home = self.home.clone();
+        let moved = (!fresh).then(|| self.moved(index)).flatten();
+        let failed = moved.as_ref().map(|m| self.moved_text(index, m));
         let tab = self.tabs.get_mut(index).filter(|t| !t.awake())?;
         let cwd = tab.spec.cwd.clone();
         if !cwd.is_dir() {
@@ -1935,11 +2111,21 @@ impl Kennel {
             ));
             return None;
         }
+        // Waking it here would start a blank session under this account,
+        // under the same id for claude, and strand the conversation.
+        if let (Some(moved), Some(text)) = (moved, failed) {
+            tab.status = Status::Failed(text);
+            tab.moved = Some(moved);
+            return None;
+        }
         let folder = tab.spec.folder.clone();
         let vars = folders::env_of(&self.folders, folder.as_deref(), &home);
         // A fork whose own transcript is there, or a new session in its
         // tab, is no longer a fork: it resumes like any other tab.
         let roots = Roots::new(&home, &vars).at(&cwd);
+        if tab.spec.agent.is_none() {
+            tab.spec.account = roots.dir(tab.spec.provider).map(Path::to_path_buf);
+        }
         if fresh || launch::fork_pending(&tab.spec, &roots).is_none() {
             tab.spec.forked_from = None;
         }
@@ -2037,7 +2223,8 @@ impl Kennel {
     }
 
     // A codex tab with no session yet looks for it once codex is at work,
-    // which is when it has written one (see Discovery).
+    // which is when it has written one (see Discovery). One that has its
+    // session looks once whether its codex went on in another (recheck).
     // Returns whether it does, so the caller schedules the look.
     pub fn look_again(&mut self, id: u64, now: Instant) -> bool {
         let Some(tab) = self
@@ -2046,9 +2233,17 @@ impl Kennel {
         else {
             return false;
         };
+        let follows = tab.spec.provider == Provider::Codex
+            && tab.spec.session.is_some()
+            && tab.running()
+            && tab.recheck.is_none();
         match &mut tab.discovery {
             Some(d) if !d.looking() => {
                 (d.until, d.next) = (now + DISCOVER_FOR, now + DISCOVER_EVERY);
+                true
+            }
+            None if follows => {
+                tab.recheck = Some(now + DISCOVER_EVERY);
                 true
             }
             _ => false,
@@ -2120,6 +2315,7 @@ impl Kennel {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         };
         self.insert(spec, Some(session.title.clone()))
     }
@@ -2156,6 +2352,7 @@ impl Kennel {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         };
         let index = self.insert(spec, Some(session.title.clone()));
         self.tabs[index].held = held;
@@ -2220,7 +2417,7 @@ impl Kennel {
             .iter()
             .flat_map(|t| {
                 let codex = t.discovery.as_ref().filter(|d| d.looking());
-                [t.title_due, codex.map(|d| d.next)]
+                [t.title_due, codex.map(|d| d.next), t.recheck]
             })
             .flatten()
             .min()
@@ -2256,7 +2453,11 @@ impl Kennel {
                     d.next = now + DISCOVER_EVERY;
                     d.since
                 });
-            if title || codex.is_some() {
+            let recheck = tab.recheck.is_some_and(|at| at <= now);
+            if recheck {
+                tab.recheck = None;
+            }
+            if title || codex.is_some() || recheck {
                 jobs.push(Job {
                     tab: tab.id,
                     roots,
@@ -2267,6 +2468,8 @@ impl Kennel {
                     follow: title && live,
                     hold,
                     codex,
+                    recheck,
+                    pid: tab.run().and_then(|run| run.pid),
                 });
             }
         }
@@ -2396,6 +2599,11 @@ struct Job {
     hold: Hold,
     // Look for a new codex tab's rollout written since then.
     codex: Option<SystemTime>,
+    // Whether a codex tab with a session looks at which rollout its codex
+    // holds open now, after /new or /resume.
+    recheck: bool,
+    // The tab's program, whose tree's open files name its rollout.
+    pid: Option<u32>,
 }
 
 // A session a claude tab ran before one of its /clears, as its menu's
@@ -2470,13 +2678,39 @@ impl Lookups {
         self.jobs.is_empty()
     }
 
-    pub fn look_up(mut self) -> Vec<Found> {
+    pub fn look_up(self) -> Vec<Found> {
+        self.look_up_with(crate::platform::process::open_files)
+    }
+
+    // `open_files` names the files a tab's program and its children hold
+    // open. A codex tab's own codex holds its rollout open, which tells it
+    // apart from one another tab or a terminal started in the same folder
+    // at the same moment; only where that can't be read does a new tab go
+    // by time (launch::discover_codex). Every tab's own rollout is taken
+    // first, so the ones left to go by time have fewer to choose from.
+    fn look_up_with(mut self, open_files: impl Fn(u32) -> Option<Vec<PathBuf>>) -> Vec<Found> {
+        let mut held: HashMap<u64, String> = HashMap::new();
+        for job in &self.jobs {
+            if job.provider != Provider::Codex || (job.codex.is_none() && !job.recheck) {
+                continue;
+            }
+            let Some(open) = job.pid.and_then(&open_files) else {
+                continue;
+            };
+            if let Some(id) = launch::codex_held(&job.roots, &open, &self.taken) {
+                self.taken.push(id.clone());
+                held.insert(job.tab, id);
+            }
+        }
         let mut found = Vec::new();
         for job in self.jobs {
             let roots = &job.roots;
             let mut session = None;
             let mut discovered = false;
-            if let Some(since) = job.codex
+            if let Some(id) = held.remove(&job.tab) {
+                session = Some(id);
+                discovered = true;
+            } else if let Some(since) = job.codex
                 && let Some(id) = launch::discover_codex(roots, &job.cwd, since, &self.taken)
             {
                 self.taken.push(id.clone());
@@ -3043,6 +3277,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            account: None,
         }
     }
 
@@ -5590,6 +5825,8 @@ mod tests {
                 follow: true,
                 hold: k.hold(tab.id),
                 codex: None,
+                recheck: false,
+                pid: None,
             }],
         }
         .look_up()
@@ -5769,5 +6006,215 @@ mod tests {
         let names: Vec<&str> = file.sets.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["First"]);
         assert_eq!(k.sets, file.sets);
+    }
+
+    const ACME_ID: &str = "acacacac-0000-4000-8000-00000000000a";
+
+    // kennel with a home of its own, a folder "acme" whose tabs use the
+    // claude account in `home`/.claude-acme, and a claude tab in it whose
+    // conversation is there.
+    fn acme(home: &Path) -> (Kennel, String, u64) {
+        let account = home.join(".claude-acme");
+        let project = account.join("projects/-w");
+        fs::create_dir_all(&project).unwrap();
+        let line = format!(r#"{{"type":"user","sessionId":"{ACME_ID}"}}"#);
+        fs::write(project.join(format!("{ACME_ID}.jsonl")), line + "\n").unwrap();
+        let missing = home.join("no-state");
+        let (mut k, _) = Kennel::load(missing, home.into(), "/".into());
+        let folder = k.new_folder("acme");
+        let env = BTreeMap::from([(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            account.display().to_string(),
+        )]);
+        k.set_folder_env(&folder, env);
+        let mut tab = spec("acme");
+        tab.cwd = home.into();
+        tab.provider = Provider::Claude;
+        tab.session = Some(ACME_ID.into());
+        tab.folder = Some(folder.clone());
+        k.insert(tab, None);
+        let id = k.tabs[0].id;
+        let launch = k.launch(0, false).unwrap();
+        assert_eq!(launch.args, ["--resume", ACME_ID]);
+        assert_eq!(k.tabs[0].spec.account, Some(account));
+        (k, folder, id)
+    }
+
+    // What waking the tab does now: the command, or why it failed.
+    fn wake(k: &mut Kennel, id: u64) -> Result<Vec<String>, String> {
+        let index = k.index_of(id).unwrap();
+        k.tabs[index].status = Status::Sleeping;
+        match k.launch(index, false) {
+            Some(launch) => Ok(launch.args),
+            None => match &k.tabs[index].status {
+                Status::Failed(text) => Err(text.clone()),
+                _ => Err(String::new()),
+            },
+        }
+    }
+
+    #[test]
+    fn a_tab_dragged_off_its_account_fails_with_the_way_back_instead_of_starting_blank() {
+        let home = tempfile::tempdir().unwrap();
+        let (mut k, folder, id) = acme(home.path());
+        assert!(k.place(id, Group::Loose(None), None));
+        assert_eq!(k.newly_off_account(), 1);
+        assert_eq!(k.newly_off_account(), 0, "said once");
+        let text = wake(&mut k, id).unwrap_err();
+        assert!(text.contains(".claude-acme"), "{text}");
+        assert!(text.contains("Move the tab back to acme"), "{text}");
+        let moved = k.by_id(id).unwrap().moved.clone().unwrap();
+        assert_eq!(moved.back, Some(Group::In(folder.clone())));
+        // The card's way back.
+        k.place(id, moved.back.unwrap(), None);
+        assert_eq!(wake(&mut k, id).unwrap(), ["--resume", ACME_ID]);
+        assert_eq!(k.newly_off_account(), 0);
+        // Or a new session where it is now, which never reuses the id.
+        k.place(id, Group::Loose(None), None);
+        let index = k.index_of(id).unwrap();
+        k.tabs[index].status = Status::Sleeping;
+        let fresh = k.launch(index, true).unwrap();
+        assert!(!fresh.args.iter().any(|a| a == ACME_ID), "{:?}", fresh.args);
+    }
+
+    #[test]
+    fn deleting_a_folder_that_holds_an_account_asks_and_its_tab_finds_its_session_there() {
+        let home = tempfile::tempdir().unwrap();
+        let (mut k, folder, id) = acme(home.path());
+        let empty = k.new_folder("empty");
+        assert_eq!(k.leaving_if_deleted(&empty), 0);
+        assert_eq!(k.leaving_if_deleted(&folder), 1);
+        k.delete_folder(&folder);
+        let text = wake(&mut k, id).unwrap_err();
+        // No folder points there any more: the tab still knows where it ran.
+        assert!(text.contains("no folder points there"), "{text}");
+        assert_eq!(k.by_id(id).unwrap().moved.as_ref().unwrap().back, None);
+    }
+
+    #[test]
+    fn editing_a_folders_account_asks_and_its_tab_finds_its_session_there() {
+        let home = tempfile::tempdir().unwrap();
+        let (mut k, folder, id) = acme(home.path());
+        let typo = BTreeMap::from([(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            home.path().join(".claude-acem").display().to_string(),
+        )]);
+        let same = k.folder(&folder).unwrap().env.clone();
+        assert_eq!(k.leaving_if_env(&folder, &same), 0);
+        assert_eq!(k.leaving_if_env(&folder, &typo), 1);
+        k.set_folder_env(&folder, typo);
+        let text = wake(&mut k, id).unwrap_err();
+        assert!(text.contains(".claude-acme"), "{text}");
+        k.set_folder_env(&folder, same);
+        assert_eq!(wake(&mut k, id).unwrap(), ["--resume", ACME_ID]);
+    }
+
+    // A rollout under the codex folder `codex`, its path for a tab's open
+    // files.
+    fn held_rollout(codex: &Path, id: &str, cwd: &Path, stamp: &str) -> PathBuf {
+        let day = codex.join("sessions/2026/11/16");
+        fs::create_dir_all(&day).unwrap();
+        let path = day.join(format!("rollout-2026-11-16T10-00-00-{id}.jsonl"));
+        let meta = serde_json::json!({
+            "type": "session_meta",
+            "payload": { "id": id, "timestamp": stamp, "cwd": cwd },
+        });
+        fs::write(&path, format!("{meta}\n")).unwrap();
+        path
+    }
+
+    fn codex_job(k: &Kennel, index: usize, since: Option<SystemTime>, pid: u32) -> Job {
+        let tab = &k.tabs[index];
+        Job {
+            tab: tab.id,
+            roots: k.roots(tab.spec.folder.as_deref()).at(&tab.spec.cwd),
+            provider: Provider::Codex,
+            cwd: tab.spec.cwd.clone(),
+            session: tab.spec.session.clone(),
+            title: false,
+            follow: false,
+            hold: k.hold(tab.id),
+            codex: since,
+            recheck: since.is_none(),
+            pid: Some(pid),
+        }
+    }
+
+    #[test]
+    fn two_codex_tabs_opened_a_second_apart_each_learn_the_session_their_codex_writes() {
+        let home = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let missing = home.path().join("no-state");
+        let (mut k, _) = Kennel::load(missing, home.path().into(), "/".into());
+        for name in ["one", "two"] {
+            let mut tab = spec(name);
+            tab.cwd = work.path().into();
+            tab.provider = Provider::Codex;
+            k.insert(tab, None);
+        }
+        let since = SystemTime::now() - Duration::from_secs(60);
+        // Far in the future, so by time alone both began after either tab.
+        let stamp = |secs| format!("2999-01-01T00:00:0{secs}.000Z");
+        let codex = home.path().join(".codex");
+        let first = held_rollout(
+            &codex,
+            "c0dec0de-0000-4000-8000-000000000001",
+            work.path(),
+            &stamp(2),
+        );
+        let second = held_rollout(
+            &codex,
+            "c0dec0de-0000-4000-8000-000000000002",
+            work.path(),
+            &stamp(3),
+        );
+        let lookups = Lookups {
+            taken: Vec::new(),
+            jobs: vec![
+                codex_job(&k, 1, Some(since), 2),
+                codex_job(&k, 0, Some(since + Duration::from_secs(1)), 1),
+            ],
+        };
+        let open = |pid| match pid {
+            1 => Some(vec![PathBuf::from("/dev/null"), first.clone()]),
+            2 => Some(vec![second.clone()]),
+            _ => None,
+        };
+        let found = lookups.look_up_with(open);
+        assert!(k.learn(found, Instant::now()));
+        let sessions: Vec<&str> = k
+            .tabs
+            .iter()
+            .filter_map(|t| t.spec.session.as_deref())
+            .collect();
+        assert_eq!(
+            sessions,
+            [
+                "c0dec0de-0000-4000-8000-000000000001",
+                "c0dec0de-0000-4000-8000-000000000002"
+            ]
+        );
+        // After /resume in the first tab its codex holds another rollout,
+        // and the tab follows it there.
+        let resumed = held_rollout(
+            &codex,
+            "c0dec0de-0000-4000-8000-000000000003",
+            work.path(),
+            &stamp(0),
+        );
+        let lookups = Lookups {
+            taken: k
+                .tabs
+                .iter()
+                .filter_map(|t| t.spec.session.clone())
+                .collect(),
+            jobs: vec![codex_job(&k, 0, None, 1)],
+        };
+        let found = lookups.look_up_with(|_| Some(vec![resumed.clone()]));
+        assert!(k.learn(found, Instant::now()));
+        assert_eq!(
+            k.tabs[0].spec.session.as_deref(),
+            Some("c0dec0de-0000-4000-8000-000000000003")
+        );
     }
 }

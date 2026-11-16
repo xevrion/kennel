@@ -619,14 +619,14 @@ commit once it lands and is tried on a real screen.
       `ui/task.rs`) have unit tests on a Mac only. Run
       `desktop/packaging/windows/build.sh clippy` on Linux, then give each its
       line in CHANGELOG.md under 0.1.0.
-- [ ] **Codex tabs that can't tell their session from another**: a tab
+- [ ] **Codex tabs that can't tell their session from another, on Windows**:
+      on Linux and macOS a codex tab now learns the rollout its own codex
+      holds open (`platform::process::open_files`, `launch::codex_held`) and
+      follows `/new` and `/resume`. Windows still goes by time alone: a tab
       learns none while a second unclaimed rollout in its folder began after
       it started, so it starts a new session on its next wake and says so.
-      That happens to two codex tabs opened a few seconds apart in
-      one folder whose codex both wrote a rollout, to a tab whose folder has a
-      codex in a terminal started after it, and to a tab started before a
-      later one in its folder that closed before claiming its rollout. Telling
-      them apart needs which process has which rollout open, on each system.
+      Filling `open_files` there needs the process's handle table
+      (NtQuerySystemInformation) or the Restart Manager, tried on a PC.
 - [ ] **Tasks for an npm claude or codex on Windows refuse too much**: any
       `(` or `)` leaves the task out, so plain ones like "rename foo() to
       bar" have to be typed in the tab. Quoting for cmd's own rules would let

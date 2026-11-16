@@ -848,6 +848,16 @@ impl Workspace {
         if let Err(err) = self.kennel.save() {
             self.toast(format!("Could not save tabs: {err}"), true, cx);
         }
+        // Every move goes through here: dragged, moved by key or from the
+        // menu, or out of a deleted folder.
+        let text = match self.kennel.newly_off_account() {
+            0 => return,
+            1 => "1 tab moved to another account than its conversation's. Move it back to wake into it again.".to_string(),
+            n => format!(
+                "{n} tabs moved to another account than their conversations'. Move them back to wake into them again."
+            ),
+        };
+        self.toast(text, false, cx);
     }
 
     // The next title refresh or codex lookup; nothing is scheduled while

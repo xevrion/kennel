@@ -94,6 +94,9 @@ pub struct EnvForm {
     pub account: Entity<InputState>,
     error: Option<String>,
     account_error: Option<String>,
+    // The text that was said to move tabs to another account: saving it
+    // again as it is goes ahead (submit_env).
+    warned: Option<String>,
 }
 
 impl EnvForm {
@@ -121,6 +124,7 @@ impl EnvForm {
             account,
             error: None,
             account_error: None,
+            warned: None,
         }
     }
 
@@ -209,10 +213,29 @@ impl Workspace {
                 self.overlay = Some(Overlay::Env(form));
                 cx.notify();
             }
+            // Tabs whose sessions are under the account the old variables
+            // named would wake under another: said first, and saving the
+            // same text again goes ahead.
+            Ok(env)
+                if form.warned.as_ref() != Some(&text)
+                    && self.kennel.leaving_if_env(&form.folder, &env) > 0 =>
+            {
+                let tabs = self.kennel.leaving_if_env(&form.folder, &env);
+                form.error = Some(format!(
+                    "{} Save again to change it anyway.",
+                    super::confirm::moving_text(tabs)
+                ));
+                form.account_error = None;
+                form.warned = Some(text);
+                self.overlay = Some(Overlay::Env(form));
+                cx.notify();
+            }
             Ok(env) => {
                 let count = env.len();
                 self.kennel.set_folder_env(&form.folder, env);
                 self.kennel.set_folder_account(&form.folder, &account);
+                // Asked about already, so not said again (Workspace::save).
+                self.kennel.newly_off_account();
                 self.save(cx);
                 // Back in its place, so it fades out like any dialog.
                 self.overlay = Some(Overlay::Env(form));

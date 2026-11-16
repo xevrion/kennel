@@ -16,6 +16,15 @@ use crate::platform::tree::{self, Stat};
 use crate::platform::unix::cpu_time;
 use crate::platform::{Reading, Sample, mac_tight};
 
+// The tab's processes, its program first, by the rules sample counts them by.
+pub(super) fn tab_tree(pid: u32) -> Vec<u32> {
+    let (table, children) = tree::walk([pid], children, stat);
+    match table.contains_key(&pid) {
+        true => tree::tree(pid, &table, &children),
+        false => Vec::new(),
+    }
+}
+
 pub fn sample(roots: &[(u64, u32)]) -> Sample {
     let (table, children) = tree::walk(roots.iter().map(|&(_, pid)| pid), children, stat);
     let tabs = roots

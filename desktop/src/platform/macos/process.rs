@@ -145,6 +145,91 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
     (!path.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(&path)))
 }
 
+// The files the processes in a tab's tree hold open, from libproc: each
+// one's descriptors (PROC_PIDLISTFDS), and for each that is a file its path
+// (PROC_PIDFDVNODEPATHINFO). Allowed for the user's own processes.
+pub fn open_files(pid: u32) -> Option<Vec<PathBuf>> {
+    let pids = super::memory::tab_tree(pid);
+    if pids.is_empty() {
+        return None;
+    }
+    Some(pids.into_iter().flat_map(files_of).collect())
+}
+
+// struct vnode_fdinfowithpath from sys/proc_info.h, which libc leaves out:
+// a proc_fileinfo (open flags, status, offset, type, guard flags), then the
+// vnode and its path.
+#[repr(C)]
+struct VnodeWithPath {
+    open_flags: u32,
+    status: u32,
+    offset: i64,
+    kind: i32,
+    guard_flags: u32,
+    path: libc::vnode_info_path,
+}
+
+const PROC_PIDFDVNODEPATHINFO: c_int = 2;
+
+fn files_of(pid: u32) -> Vec<PathBuf> {
+    let Ok(pid) = c_int::try_from(pid) else {
+        return Vec::new();
+    };
+    // SAFETY: a null buffer asks only for the size the list needs.
+    let room = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, ptr::null_mut(), 0) };
+    let Ok(room) = usize::try_from(room) else {
+        return Vec::new();
+    };
+    // Room for a few more, opened since the size was read.
+    let count = room / mem::size_of::<libc::proc_fdinfo>() + 16;
+    let empty = libc::proc_fdinfo {
+        proc_fd: 0,
+        proc_fdtype: 0,
+    };
+    let mut fds = vec![empty; count];
+    let bytes = mem::size_of_val(fds.as_slice()) as c_int;
+    // SAFETY: the buffer is `bytes` long.
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDLISTFDS,
+            0,
+            fds.as_mut_ptr().cast(),
+            bytes,
+        )
+    };
+    let Ok(read) = usize::try_from(read) else {
+        return Vec::new();
+    };
+    fds.truncate(read / mem::size_of::<libc::proc_fdinfo>());
+    fds.iter()
+        .filter(|fd| fd.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32)
+        .filter_map(|fd| {
+            // SAFETY: an all-zero VnodeWithPath is valid, and the pointer
+            // and size describe it.
+            let mut info: VnodeWithPath = unsafe { mem::zeroed() };
+            let size = mem::size_of_val(&info) as c_int;
+            let read = unsafe {
+                libc::proc_pidfdinfo(
+                    pid,
+                    fd.proc_fd,
+                    PROC_PIDFDVNODEPATHINFO,
+                    ptr::from_mut(&mut info).cast(),
+                    size,
+                )
+            };
+            if read != size {
+                return None;
+            }
+            let path: Vec<u8> = (info.path.vip_path.as_flattened().iter())
+                .take_while(|&&c| c != 0)
+                .map(|&c| c as u8)
+                .collect();
+            (!path.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(&path)))
+        })
+        .collect()
+}
+
 // The user's own processes, from libproc: each one's parent and name from
 // proc_bsdinfo, its command line from KERN_PROCARGS2, its folder as cwd()
 // reads it.
@@ -298,5 +383,26 @@ mod tests {
         let here = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
         assert_eq!(me.cwd, Some(here));
         assert_eq!(me.ppid, std::os::unix::process::parent_id());
+    }
+
+    // The file is only the child's: the test lets go of its own copy.
+    #[test]
+    fn a_file_a_child_holds_open_is_the_tabs() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("rollout-held.jsonl");
+        let file = std::fs::File::create(&path).unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .stdout(file)
+            .spawn()
+            .unwrap();
+        let open = super::open_files(std::process::id()).unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(
+            open.contains(&std::fs::canonicalize(&path).unwrap()),
+            "{open:?}"
+        );
+        assert_eq!(super::open_files(u32::MAX), None);
     }
 }
