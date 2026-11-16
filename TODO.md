@@ -1172,7 +1172,9 @@ before it is built.
       transcript, and the text byte for byte. Still left: a try on a real
       screen (the menu line greyed out with its reason, the fourth button
       beside "Copy id" in the picker, the toast) and against a real
-      claude and codex session, on Linux, macOS and Windows; whether
+      claude and codex session, on Linux, macOS and Windows, including
+      whether codex writes an image-only prompt as an empty user_message
+      with `images` or `local_images`, as the fixture guesses; whether
       `shift+cmd+y` reaches kennel on a Mac with the Stickies service on,
       and `ctrl+shift+insert` on Windows.
 - [ ] **Pick the account per tab** (M): Start one tab on your work account

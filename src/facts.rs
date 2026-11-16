@@ -595,16 +595,20 @@ impl Reader {
                 Some("agent_message") => false,
                 _ => return,
             };
-            if let Some(message) = r.payload.message {
-                if !head && let Some(answers) = &mut self.answers {
-                    match user {
-                        true if !message.trim().is_empty() => answers.prompt(),
-                        true => {}
-                        false => answers.said(&message, self.now),
-                    }
+            // A prompt that is only an image has an empty message and the
+            // image beside it. Codex answers it, so it starts a turn too.
+            let image = [&r.payload.images, &r.payload.local_images]
+                .iter()
+                .any(|list| list.as_ref().is_some_and(|l| !l.is_empty()));
+            let message = r.payload.message.unwrap_or_default();
+            if !head && let Some(answers) = &mut self.answers {
+                match user {
+                    true if image || !message.trim().is_empty() => answers.prompt(),
+                    true => {}
+                    false => answers.said(&message, self.now),
                 }
-                self.said(user, &message, head);
             }
+            self.said(user, &message, head);
         } else if !head && self.find.calls.iter().any(|f| f.find(line).is_some()) {
             let Ok(r) = serde_json::from_slice::<CodexLine>(line) else {
                 return;
@@ -932,6 +936,9 @@ struct CodexPayload {
     #[serde(rename = "type")]
     kind: Option<String>,
     message: Option<String>,
+    // A user message's images: inline ones, and files from the disk.
+    images: Option<Vec<Value>>,
+    local_images: Option<Vec<Value>>,
     name: Option<String>,
     call_id: Option<String>,
     // A function call's arguments, as a JSON string.
@@ -1569,6 +1576,59 @@ mod tests {
         assert!(!a.earlier_turn);
         let a = answer(Provider::Codex, &path, true);
         assert_eq!(a, None);
+    }
+
+    #[test]
+    fn a_codex_prompt_that_is_only_an_image_starts_a_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let event = |payload: Value| json!({"type": "event_msg", "timestamp": "2026-10-17T10:00:00.000Z", "payload": payload});
+        let said = |message: &str| event(json!({"type": "agent_message", "message": message}));
+        let mut lines = vec![
+            json!({"type": "session_meta", "payload": {"id": "019a", "cwd": "/w"}}),
+            event(json!({"type": "user_message", "message": "first", "images": []})),
+            said("First answer."),
+            // Empty and without images, it is not a prompt.
+            event(json!({"type": "user_message", "message": "", "images": []})),
+            said("More of the first answer."),
+        ];
+        let path = write(dir.path(), "rollout.jsonl", &lines);
+        let a = answer(Provider::Codex, &path, false).unwrap();
+        assert_eq!(a.text, "First answer.\n\nMore of the first answer.");
+        for image in [
+            json!({"type": "user_message", "message": "", "images": ["data:image/png;base64,iVBORw0KGgo="]}),
+            json!({"type": "user_message", "message": "", "local_images": ["/w/shot.png"]}),
+        ] {
+            lines.push(event(image));
+            lines.push(said("That screenshot shows an error."));
+            let path = write(dir.path(), "rollout.jsonl", &lines);
+            let a = answer(Provider::Codex, &path, false).unwrap();
+            assert_eq!(
+                (a.text.as_str(), a.earlier_turn),
+                ("That screenshot shows an error.", false)
+            );
+        }
+    }
+
+    #[test]
+    fn a_tool_output_made_of_text_blocks_is_not_a_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = vec![
+            claude_prompt("first", "2026-10-17T10:00:00.000Z"),
+            claude_text("First answer.", "2026-10-17T10:00:01.000Z"),
+            claude_prompt("second", "2026-10-17T10:01:00.000Z"),
+            // Words after a call in the same record, then the call's output
+            // as text blocks: still the second turn, not yet answered.
+            json!({"type": "assistant", "timestamp": "2026-10-17T10:01:01.000Z", "message": {"content": [
+                {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}},
+                {"type": "text", "text": "Running it."}
+            ]}}),
+            json!({"type": "user", "timestamp": "2026-10-17T10:01:02.000Z", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t1", "content": [{"type": "text", "text": "a.rs"}]}
+            ]}}),
+        ];
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let a = answer(Provider::Claude, &path, true).unwrap();
+        assert_eq!((a.text.as_str(), a.earlier_turn), ("First answer.", true));
     }
 
     #[test]
