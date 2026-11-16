@@ -157,6 +157,18 @@ fn pushed_out(showing: &[Showing]) -> Option<u64> {
         .map(|s| s.serial)
 }
 
+// Whether a new toast updates the newest one where it is instead of
+// stacking, each given as its text, note and whether it offers an action:
+// the same words again, or newer passing word after passing word. Passing
+// word that offers something, like "Continue in…" for a stopped tab
+// (hand_off.rs), neither takes another's place nor gives up its own, or
+// its button would vanish or act on the wrong tab.
+fn merges(last: (&str, Note, bool), new: (&str, Note, bool)) -> bool {
+    let (last_text, last_note, last_act) = last;
+    let (text, note, act) = new;
+    last_text == text || (note == Note::Info && last_note == Note::Info && !last_act && !act)
+}
+
 // The stack, oldest first, so the newest sits at the bottom where the eye
 // already is.
 #[derive(Default)]
@@ -187,10 +199,11 @@ impl Workspace {
         act: Option<Act>,
         cx: &mut Context<Workspace>,
     ) {
-        // The same words again, or newer passing word after passing word,
-        // update the newest toast where it is instead of stacking.
         if let Some(last) = self.toasts.list.iter_mut().rev().find(|t| !t.leaving)
-            && (last.text == text || (note == Note::Info && last.note == Note::Info))
+            && merges(
+                (&last.text, last.note, last.act.is_some()),
+                (&text, note, act.is_some()),
+            )
         {
             last.text = text;
             last.note = note;
@@ -679,7 +692,19 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 
 #[cfg(test)]
 mod tests {
-    use super::{Showing, pushed_out, split};
+    use super::{Note, Showing, merges, pushed_out, split};
+
+    #[test]
+    fn passing_word_never_replaces_an_offer_to_continue_elsewhere() {
+        let offer = ("api stopped at its usage limit", Note::Info, true);
+        let other = ("web stopped at its usage limit", Note::Info, true);
+        let word = ("Font size 14", Note::Info, false);
+        assert!(!merges(offer, word));
+        assert!(!merges(offer, other));
+        assert!(!merges(word, offer));
+        // Plain passing word still updates in place.
+        assert!(merges(word, ("Font size 15", Note::Info, false)));
+    }
 
     fn showing(list: &[(u64, bool, bool)]) -> Vec<Showing> {
         list.iter()
