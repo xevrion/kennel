@@ -675,10 +675,14 @@ impl Workspace {
         // Two columns fit a laptop screen; stacked, or in a window too short,
         // the list scrolls.
         let body = if found {
+            // min_w_0 here and on the box around it: without them the list
+            // is as wide as its longest line, since lines don't wrap, and the
+            // right column runs off the sheet with its keys.
             let list = div()
                 .id("keys")
                 .flex()
                 .flex_1()
+                .min_w_0()
                 .min_h_0()
                 .overflow_y_scroll()
                 .track_scroll(&self.help_scroll)
@@ -697,6 +701,7 @@ impl Workspace {
                 .relative()
                 .flex()
                 .flex_1()
+                .min_w_0()
                 .min_h_0()
                 .child(list)
                 .vertical_scrollbar(&self.help_scroll)
