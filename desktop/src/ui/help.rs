@@ -10,7 +10,7 @@ use super::controls::{
     sheet_header,
 };
 use super::style::px;
-use super::style::{ICON, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
+use super::style::{H_MENU_ITEM, ICON, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::toasts;
 use super::workspace::Workspace;
@@ -350,7 +350,8 @@ fn mouse_tips() -> Vec<String> {
 
 // Below this window width the two columns stack and the sheet scrolls.
 const TWO_COLUMNS: f32 = 760.;
-const ROW: f32 = 26.;
+// A line is a menu item's height, so a key sheet line and a menu line match.
+const ROW: f32 = H_MENU_ITEM;
 // The share of a line its keys may take before they wrap.
 const KEYS_MAX: f32 = 0.6;
 // The fade over the bottom of the sheet, hinting at more below when the

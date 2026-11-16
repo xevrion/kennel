@@ -25,7 +25,7 @@ use super::hand_off::HandOff;
 use super::marks;
 use super::style::px;
 use super::style::{
-    H_INPUT, H_MENU_ITEM, R_SEGMENT, R_SM, S2, S4, S6, S8, S16, S20, Type, TypeExt,
+    H_INPUT, H_MENU_ITEM, ICON_SM, R_SEGMENT, R_SM, S2, S4, S6, S8, S16, S20, Type, TypeExt,
 };
 use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
@@ -558,7 +558,7 @@ impl NewTab {
             // Over the dialog's own controls: they take no pointer under it.
             .occlude()
             .when(listed.recent, |el| {
-                el.child(section_label("Recent", t).h(px(24.)).pl(px(S6)))
+                el.child(section_label("Recent", t).pl(px(S6)))
             })
             .children(rows)
             .when(rest > 0, |el| {
@@ -571,7 +571,7 @@ impl NewTab {
                         .px(px(S6))
                         .typ(Type::Small)
                         .text_color(t.text_muted)
-                        .child(icon(IconName::ChevronDown.path(), 12., t.text_muted))
+                        .child(icon(IconName::ChevronDown.path(), ICON_SM, t.text_muted))
                         .child(format!("{rest} more")),
                 )
             })
@@ -1501,7 +1501,7 @@ impl NewTab {
                         .px(px(S6))
                         .typ(Type::Small)
                         .text_color(t.text_muted)
-                        .child(icon(IconName::ChevronDown.path(), 12., t.text_muted))
+                        .child(icon(IconName::ChevronDown.path(), ICON_SM, t.text_muted))
                         .child(format!("{rest} more")),
                 )
             })

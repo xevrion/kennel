@@ -280,6 +280,8 @@ The first release. Everything below is new.
   sheet has an icon.
 - On Windows, a dialog's main button comes first in its footer, before Cancel, as in
   Windows' own dialogs. On macOS and Linux it stays last.
+- The keys sheet's lines are as tall as a menu's, and the new tab dialog's "Recent" heading
+  as tall as every other list heading.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.
