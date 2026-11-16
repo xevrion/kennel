@@ -100,7 +100,7 @@ export function Footer() {
           <Dashes className="absolute inset-x-0 top-0 z-10" />
           <div className="relative mt-6 h-[min(23vw,296px)] sm:mt-8">
             <div className="absolute inset-0">
-              <Glow seed="footer" span={2.6} />
+              <Glow seed="footer" span={2.6} liveAt={0.5} />
             </div>
             {/* A faint floor, so the letters still read where the light is
                 dark. */}

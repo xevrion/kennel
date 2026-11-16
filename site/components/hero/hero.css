@@ -14,6 +14,21 @@
   }
 }
 
+/* On a phone the lede is the first big paint, so it rises at once and from
+   a little way in, not from nothing. */
+@media (pointer: coarse) {
+  .kh-lede {
+    animation-name: kh-in-soft;
+    animation-delay: 0ms;
+  }
+}
+@keyframes kh-in-soft {
+  from {
+    opacity: 0.25;
+    transform: translateY(12px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kh-in {
     animation-name: kh-fade;

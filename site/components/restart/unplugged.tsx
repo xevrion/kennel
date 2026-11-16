@@ -445,8 +445,8 @@ export function Unplugged({ head }: { head: React.ReactNode }) {
             <g className="transition-transform duration-200 ease-(--ease-ui) group-hover/plug:-translate-y-1">
               {/* Hanging from its cord, it sways a little. */}
               <motion.g
-                animate={!seated && !grabbed && !reduce ? { y: [0, -2.5, 0] } : { y: 0 }}
-                transition={!seated && !grabbed ? { duration: 2.4, ease: "easeInOut", repeat: Infinity } : { duration: 0.2 }}
+                animate={on && !seated && !grabbed && !reduce ? { y: [0, -2.5, 0] } : { y: 0 }}
+                transition={on && !seated && !grabbed ? { duration: 2.4, ease: "easeInOut", repeat: Infinity } : { duration: 0.2 }}
               >
                 <g transform={`scale(${K})`} strokeWidth={1 / K}>
                   <Plug seated={seated} />

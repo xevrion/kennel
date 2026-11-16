@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useActiveSection } from "@/lib/active-section";
 import { GLOWS } from "@/lib/glows";
+import { Budget, fieldScale, lowPower, palette, paletteTexture, TINT_GLSL } from "@/lib/gpu";
 
 // A section's own light: the hero's silk field, in the colours of the seed
 // lib/glows.ts gives the section. Every <Glow> on the page shares one WebGL
@@ -11,7 +12,8 @@ import { GLOWS } from "@/lib/glows";
 // what you can see is drawn. Most are still frames, drawn once; only the
 // section being read moves. In the dark it is light on black; in the light
 // it is ink on white; unlit pixels are exactly the page. Reduced motion
-// holds a still frame.
+// holds a still frame. Each is drawn at a fraction of its CSS pixels, fewer
+// on a phone, and fewer again if frames run slow (lib/gpu.ts).
 
 const VERTEX = `#version 300 es
 void main() {
@@ -27,8 +29,8 @@ uniform float uTime;
 uniform float uLight;
 uniform vec2 uFit;
 uniform float uP[32];
+uniform sampler2D uPal;
 out vec4 fragColor;
-const float TAU = 6.28318530718;
 #define HUE uP[0]
 #define HUE_SPREAD uP[1]
 #define HUE_TRAVEL uP[2]
@@ -62,16 +64,7 @@ const float TAU = 6.28318530718;
 #define SOFTNESS uP[30]
 #define LIGHT_SWING uP[31]
 
-vec3 oklchToLinear(float L, float C, float h) {
-  float a = C * cos(h), b = C * sin(h);
-  vec3 lms = vec3(L + 0.3963377774 * a + 0.2158037573 * b,
-                  L - 0.1055613458 * a - 0.0638541728 * b,
-                  L - 0.0894841775 * a - 1.2914855480 * b);
-  lms = lms * lms * lms;
-  return mat3(4.0767416621, -1.2684380046, -0.0041960863,
-              -3.3077115913, 2.6097574011, -0.7034186147,
-              0.2309699292, -0.3413193965, 1.7076147010) * lms;
-}
+${TINT_GLSL}
 
 void main() {
   vec2 R = uResolution;
@@ -82,7 +75,6 @@ void main() {
   float ct = cos(TILT), st = sin(TILT);
   u = mat2(ct, st, -st, ct) * u;
   mat2 fold = mat2(cos(THETA), sin(THETA), -SHEAR, cos(THETA));
-  float hue0 = HUE * TAU, hue1 = hue0 + HUE_SPREAD * TAU;
   vec3 color = vec3(0.0);
   for (float i = 1.0; i <= 96.0; i += 1.0) {
     if (i > LAYERS) break;
@@ -95,8 +87,7 @@ void main() {
     glow *= 0.25 + breath * 0.4;
     float r = length(u);
     float k = sin(i * COLOUR_CYCLE + t * 1.2 + r * HUE_TRAVEL) * 0.5 + 0.5;
-    vec3 tint = clamp(oklchToLinear(LIGHTNESS + LIGHT_SWING * k, CHROMA * (0.75 + 0.35 * k), mix(hue0, hue1, k)), 0.0, 1.0);
-    color += glow * tint * exp2(-r * FALLOFF);
+    color += glow * tintAt(uPal, k) * exp2(-r * FALLOFF);
   }
   vec3 x = max(color, 0.0);
   vec3 c = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);   // ACES fit
@@ -113,22 +104,29 @@ void main() {
   fragColor = vec4(mix(c, paper, uLight), 1.0);
 }`;
 
-// Soft fields, so each is drawn at a fraction of its pixels and scaled up.
-const RES = 0.4;
-const MAX_PIXELS = 600_000;
-// Ambient light needn't run at the screen's rate.
-const FRAME_MS = 1000 / 24;
+// Soft fields, so each is drawn at a fraction of its CSS pixels and scaled
+// up.
+const RES = 0.5;
+const MAX_PIXELS = 300_000;
+const LOW_PIXELS = 150_000;
+const FLOOR_PIXELS = 60_000;
 const STILL = 7;
 
 type Field = {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   p: Float32Array;
+  /** Its palette, read by the shader at every layer. */
+  pal: WebGLTexture | null;
+  palette: Float32Array;
   /** How wide a slice of the field to show across, or 0 for as it falls. */
   span: number;
   /** Drawn once (and again on a resize or a theme change), never animated. */
   still: boolean;
   on: boolean;
+  /** Moving only once this much of it is on screen (0: once any is). */
+  liveAt: number;
+  live: boolean;
   dirty: boolean;
 };
 
@@ -140,7 +138,11 @@ let glCanvas: HTMLCanvasElement | null = null;
 let program: WebGLProgram | null = null;
 let loc: Record<"res" | "time" | "light" | "fit" | "p", WebGLUniformLocation | null> | null = null;
 let raf = 0;
+let wait = 0;
 let last = 0;
+// Ambient light needn't run at the screen's rate; less still on a phone.
+let frameMs = 1000 / 24;
+let budget: Budget | null = null;
 let time = STILL;
 let light = -1;
 let reduce: MediaQueryList | null = null;
@@ -169,6 +171,9 @@ function setup() {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "link");
     gl.useProgram(program);
     gl.bindVertexArray(gl.createVertexArray());
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(gl.getUniformLocation(program, "uPal"), 0);
+    for (const f of fields) f.pal = null;
     loc = {
       res: gl.getUniformLocation(program, "uResolution"),
       time: gl.getUniformLocation(program, "uTime"),
@@ -190,6 +195,9 @@ function setup() {
     for (const f of fields) f.dirty = true;
     schedule();
   });
+  const low = lowPower();
+  frameMs = 1000 / (low ? 20 : 24);
+  budget ??= new Budget(low ? LOW_PIXELS : MAX_PIXELS, FLOOR_PIXELS, frameMs);
   reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   reduce.addEventListener("change", onMotion);
   document.addEventListener("visibilitychange", schedule);
@@ -197,7 +205,9 @@ function setup() {
 
 function teardown() {
   cancelAnimationFrame(raf);
+  clearTimeout(wait);
   raf = 0;
+  wait = 0;
   if (gl && program) gl.deleteProgram(program);
   reduce?.removeEventListener("change", onMotion);
   document.removeEventListener("visibilitychange", schedule);
@@ -215,9 +225,7 @@ function onMotion() {
 function draw(f: Field) {
   if (!gl || !glCanvas || !program || !loc) return;
   const r = f.canvas.getBoundingClientRect();
-  let scale = Math.min(window.devicePixelRatio || 1, 2) * RES;
-  const px = r.width * r.height * scale * scale;
-  if (px > MAX_PIXELS) scale *= Math.sqrt(MAX_PIXELS / px);
+  const scale = fieldScale(r.width, r.height, RES, budget?.pixels ?? MAX_PIXELS);
   const w = Math.max(1, Math.round(r.width * scale));
   const h = Math.max(1, Math.round(r.height * scale));
   if (f.canvas.width !== w || f.canvas.height !== h) {
@@ -238,10 +246,16 @@ function draw(f: Field) {
   // stretched, instead of a small piece in its middle.
   gl.uniform2f(loc.fit, f.span ? f.span / (w / h) : 1, 1);
   gl.uniform1fv(loc.p, f.p);
+  if (!f.pal) f.pal = paletteTexture(gl, f.palette);
+  else gl.bindTexture(gl.TEXTURE_2D, f.pal);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   // WebGL's rows start at the bottom: the drawn corner is the bottom left.
   f.ctx.drawImage(glCanvas, 0, glCanvas.height - h, w, h, 0, 0, w, h);
   f.dirty = false;
+}
+
+function moves(f: Field) {
+  return f.on && f.live && !f.still && !reduce?.matches;
 }
 
 function tick(now: number) {
@@ -252,24 +266,38 @@ function tick(now: number) {
     light = nowLight;
     for (const f of fields) f.dirty = true;
   }
-  if (moving && now - last < FRAME_MS - 1) {
-    schedule();
-    return;
-  }
   // A long gap (a background tab) moves time on by a frame, not a jump.
-  if (moving) time += last ? Math.min((now - last) / 1000, 0.1) : 0;
+  const gap = last ? now - last : 0;
+  if (moving) time += Math.min(gap / 1000, 0.1);
   last = now;
-  for (const f of fields) if (f.on && ((moving && !f.still) || f.dirty)) draw(f);
-  schedule();
+  const any = [...fields].some(moves);
+  if (any && gap && budget?.note(now, gap)) for (const f of fields) f.dirty = true;
+  for (const f of fields) if (f.on && (moves(f) || f.dirty)) draw(f);
+  // Between frames it sleeps on a timer, not on every screen refresh.
+  if (any) {
+    wait = window.setTimeout(() => {
+      wait = 0;
+      schedule();
+    }, frameMs - 12);
+  } else {
+    last = 0;
+    schedule();
+  }
 }
 
 function schedule() {
-  const any = [...fields].some((f) => f.on && (f.dirty || (!reduce?.matches && !f.still)));
-  if (any && !document.hidden && program && !raf) {
-    raf = requestAnimationFrame(tick);
-  } else if ((!any || document.hidden) && raf) {
+  const moving = [...fields].some(moves);
+  const any = moving || [...fields].some((f) => f.on && f.dirty);
+  if (any && !document.hidden && program) {
+    if (!raf && !wait) {
+      if (!last) budget?.restart();
+      raf = requestAnimationFrame(tick);
+    }
+  } else {
     cancelAnimationFrame(raf);
+    clearTimeout(wait);
     raf = 0;
+    wait = 0;
     last = 0;
   }
 }
@@ -279,6 +307,7 @@ export function Glow({
   span = 0,
   still: alwaysStill = false,
   liveIn,
+  liveAt = 0,
   className = "",
 }: {
   seed: string;
@@ -287,6 +316,8 @@ export function Glow({
   still?: boolean;
   /** Animated only while this section is the one being read; a still frame otherwise. */
   liveIn?: string;
+  /** Moving only once this share of it is on screen; a still frame before. */
+  liveAt?: number;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -308,13 +339,29 @@ export function Glow({
     const ctx = canvas?.getContext("2d");
     if (!canvas || !params || !ctx) return;
     if (!fields.size) setup();
-    const field: Field = { canvas, ctx, p: new Float32Array(params), span, still, on: false, dirty: true };
+    const field: Field = {
+      canvas,
+      ctx,
+      p: new Float32Array(params),
+      pal: null,
+      palette: palette({ hue: params[0], hueSpread: params[1], chroma: params[3], lightness: params[4], lightSwing: params[31] }),
+      span,
+      still,
+      on: false,
+      liveAt,
+      live: liveAt === 0,
+      dirty: true,
+    };
     fieldRef.current = field;
     fields.add(field);
-    const seen = new IntersectionObserver(([e]) => {
-      field.on = e.isIntersecting;
-      schedule();
-    });
+    const seen = new IntersectionObserver(
+      ([e]) => {
+        field.on = e.isIntersecting;
+        field.live = !liveAt || e.intersectionRatio >= liveAt;
+        schedule();
+      },
+      { threshold: liveAt ? [0, liveAt] : 0 },
+    );
     seen.observe(canvas);
     const resize = new ResizeObserver(() => {
       field.dirty = true;
@@ -325,13 +372,14 @@ export function Glow({
       seen.disconnect();
       resize.disconnect();
       fields.delete(field);
+      if (field.pal) gl?.deleteTexture(field.pal);
       fieldRef.current = null;
       if (!fields.size) teardown();
       else schedule();
     };
     // `still` is followed by the effect above without remaking the field.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seed, span]);
+  }, [seed, span, liveAt]);
 
   return <canvas ref={ref} aria-hidden className={`pointer-events-none block size-full ${className}`} />;
 }

@@ -2,14 +2,17 @@
 
 import { useTheme } from "next-themes";
 import { useEffect, useRef } from "react";
+import { Budget, fieldScale, lowPower, palette, paletteTexture, TINT_GLSL } from "@/lib/gpu";
 
 // The hero's background: a ribbon of light, generated from the seed
 // "kennel" (an iterated fold with a Lorentzian glow at every layer). The
 // seed's parameters are baked in below, so it is the same picture on every
 // visit, in the seed's own colours. In the dark it is light on black; in
 // the light it is ink on white paper. Either way its unlit pixels are
-// exactly the page. It runs only while on screen, and stands
-// still for reduced motion.
+// exactly the page. Its fade into the page and its strength are drawn in
+// the shader, so the browser never has to mask or blend a moving layer. It
+// runs only while on screen and the tab is in front, and stands still for
+// reduced motion.
 
 // paramsFor("kennel") from the god-shaders kit, which picked it for 61%
 // coverage, a 0.27 mean and 5% blown highlights.
@@ -62,19 +65,11 @@ uniform vec2 uResolution;
 uniform float uTime;
 uniform float uGain;
 uniform float uLight;
+uniform float uAlpha;
+uniform sampler2D uPal;
 out vec4 fragColor;
-const float TAU = 6.28318530718;
 
-vec3 oklchToLinear(float L, float C, float h) {
-  float a = C * cos(h), b = C * sin(h);
-  vec3 lms = vec3(L + 0.3963377774 * a + 0.2158037573 * b,
-                  L - 0.1055613458 * a - 0.0638541728 * b,
-                  L - 0.0894841775 * a - 1.2914855480 * b);
-  lms = lms * lms * lms;
-  return mat3(4.0767416621, -1.2684380046, -0.0041960863,
-              -3.3077115913, 2.6097574011, -0.7034186147,
-              0.2309699292, -0.3413193965, 1.7076147010) * lms;
-}
+${TINT_GLSL}
 
 void main() {
   vec2 R = uResolution;
@@ -85,7 +80,6 @@ void main() {
   float ct = cos(${f(P.tilt)}), st = sin(${f(P.tilt)});
   u = mat2(ct, st, -st, ct) * u;
   mat2 fold = mat2(cos(${f(P.theta)}), sin(${f(P.theta)}), ${f(-P.shear)}, cos(${f(P.theta)}));
-  float hue0 = ${f(P.hue)} * TAU, hue1 = hue0 + ${f(P.hueSpread)} * TAU;
   vec3 color = vec3(0.0);
   for (float i = 1.0; i <= ${P.layers.toFixed(1)}; i += 1.0) {
     u.x += -sin(u.y * ${f(P.warpFreqX)} + t + i * 0.007) * ${f(P.warpAmpX)};
@@ -97,8 +91,7 @@ void main() {
     glow *= 0.25 + breath * 0.4;
     float r = length(u);
     float k = sin(i * ${f(P.colourCycle)} + t * 1.2 + r * ${f(P.hueTravel)}) * 0.5 + 0.5;
-    vec3 tint = clamp(oklchToLinear(${f(P.lightness)} + ${f(P.lightSwing)} * k, ${f(P.chroma)} * (0.75 + 0.35 * k), mix(hue0, hue1, k)), 0.0, 1.0);
-    color += glow * tint * exp2(-r * ${f(P.falloff)});
+    color += glow * tintAt(uPal, k) * exp2(-r * ${f(P.falloff)});
   }
   vec3 x = max(color * uGain, 0.0);
   vec3 c = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);   // ACES fit
@@ -112,14 +105,21 @@ void main() {
   c = max(c + (n - 0.5) / 255.0 * step(1.0 / 255.0, max(c.r, max(c.g, c.b))), 0.0);
   float strength = max(c.r, max(c.g, c.b));
   vec3 paper = vec3(1.0) * (1.0 - strength) + c * 0.96;
-  fragColor = vec4(mix(c, paper, uLight), 1.0);
+  // Its strength, and a fade into the page from halfway down: what the
+  // section's opacity and mask used to do.
+  float fade = uAlpha * clamp(2.0 * gl_FragCoord.y / R.y, 0.0, 1.0);
+  fragColor = vec4(mix(vec3(uLight), mix(c, paper, uLight), fade), 1.0);
 }`;
 
-// The field is soft, so it is drawn at a fraction of the screen's pixels
-// and the browser scales it up; this keeps it far under a frame's budget.
-const RES = 0.5;
-const MAX_PIXELS = 1_200_000;
-const FRAME_MS = 1000 / 60;
+// The field is soft, so it is drawn at a fraction of its CSS pixels and the
+// browser scales it up (lib/gpu.ts). Its flow is slow, so 30 frames a
+// second read the same as 60.
+const RES = 0.6;
+const MAX_PIXELS = 520_000;
+const LOW_PIXELS = 220_000;
+const FLOOR_PIXELS = 90_000;
+const FRAME_MS = 1000 / 30;
+const TINT = palette(P);
 // Where a still frame (reduced motion, or before the first tick) sits.
 const STILL = 7;
 
@@ -131,7 +131,7 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string) {
   return s;
 }
 
-export function Silk({ className = "", gain = 1 }: { className?: string; gain?: number }) {
+export function Silk({ className = "", gain = 1, alpha = 1 }: { className?: string; gain?: number; alpha?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const light = useTheme().resolvedTheme === "light" ? 1 : 0;
 
@@ -142,7 +142,7 @@ export function Silk({ className = "", gain = 1 }: { className?: string; gain?: 
     if (!gl) return;
 
     let program: WebGLProgram | null = null;
-    let loc: Record<"res" | "time" | "gain" | "light", WebGLUniformLocation | null>;
+    let loc: Record<"res" | "time" | "gain" | "light" | "alpha", WebGLUniformLocation | null>;
     const setup = () => {
       try {
         const vs = compile(gl, gl.VERTEX_SHADER, VERTEX);
@@ -156,11 +156,15 @@ export function Silk({ className = "", gain = 1 }: { className?: string; gain?: 
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "link");
         gl.useProgram(program);
         gl.bindVertexArray(gl.createVertexArray());
+        gl.activeTexture(gl.TEXTURE0);
+        paletteTexture(gl, TINT);
+        gl.uniform1i(gl.getUniformLocation(program, "uPal"), 0);
         loc = {
           res: gl.getUniformLocation(program, "uResolution"),
           time: gl.getUniformLocation(program, "uTime"),
           gain: gl.getUniformLocation(program, "uGain"),
           light: gl.getUniformLocation(program, "uLight"),
+          alpha: gl.getUniformLocation(program, "uAlpha"),
         };
       } catch (e) {
         console.error("hero shader:", e);
@@ -170,13 +174,12 @@ export function Silk({ className = "", gain = 1 }: { className?: string; gain?: 
     setup();
 
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const budget = new Budget(lowPower() ? LOW_PIXELS : MAX_PIXELS, FLOOR_PIXELS, FRAME_MS);
     let width = 0;
     let height = 0;
     const size = () => {
       const r = canvas.getBoundingClientRect();
-      let scale = Math.min(window.devicePixelRatio || 1, 2) * RES;
-      const px = r.width * r.height * scale * scale;
-      if (px > MAX_PIXELS) scale *= Math.sqrt(MAX_PIXELS / px);
+      const scale = fieldScale(r.width, r.height, RES, budget.pixels);
       width = Math.max(1, Math.round(r.width * scale));
       height = Math.max(1, Math.round(r.height * scale));
       if (canvas.width !== width || canvas.height !== height) {
@@ -193,29 +196,39 @@ export function Silk({ className = "", gain = 1 }: { className?: string; gain?: 
       gl.uniform1f(loc.time, time);
       gl.uniform1f(loc.gain, gain);
       gl.uniform1f(loc.light, light);
+      gl.uniform1f(loc.alpha, alpha);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
+    // Between frames it sleeps on a timer, not on every screen refresh.
     let raf = 0;
+    let wait = 0;
     let last = 0;
     let onScreen = false;
     const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
-      if (now - last < FRAME_MS - 1) return;
+      raf = 0;
       // A long gap (a background tab) moves time on by a frame, not a jump.
-      const dt = last ? Math.min((now - last) / 1000, 0.1) : 0;
+      const gap = last ? now - last : 0;
       last = now;
-      time += dt;
+      time += Math.min(gap / 1000, 0.1);
+      if (gap && budget.note(now, gap)) size();
       draw();
+      wait = window.setTimeout(() => {
+        wait = 0;
+        raf = requestAnimationFrame(tick);
+      }, FRAME_MS - 12);
     };
     const run = () => {
       const go = onScreen && !document.hidden && !reduce.matches && program;
-      if (go && !raf) {
+      if (go && !raf && !wait) {
         last = 0;
+        budget.restart();
         raf = requestAnimationFrame(tick);
-      } else if (!go && raf) {
+      } else if (!go) {
         cancelAnimationFrame(raf);
+        clearTimeout(wait);
         raf = 0;
+        wait = 0;
       }
     };
 
@@ -254,6 +267,7 @@ export function Silk({ className = "", gain = 1 }: { className?: string; gain?: 
 
     return () => {
       cancelAnimationFrame(raf);
+      clearTimeout(wait);
       resize.disconnect();
       seen.disconnect();
       reduce.removeEventListener("change", onMotion);
@@ -264,7 +278,7 @@ export function Silk({ className = "", gain = 1 }: { className?: string; gain?: 
       // one to the next mount of the same canvas.
       if (program) gl.deleteProgram(program);
     };
-  }, [gain, light]);
+  }, [gain, light, alpha]);
 
   return <canvas ref={ref} aria-hidden className={`pointer-events-none block size-full ${className}`} />;
 }

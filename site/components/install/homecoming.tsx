@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { Mark } from "@/components/agents/logos";
 import { Box, FACES, Iso, LINE, onFront, onTop, p, poly } from "@/components/ui/iso";
+import { lowPower } from "@/lib/gpu";
 import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
 
 // The kennel itself, a doghouse with its door open, and the agent CLIs
@@ -116,18 +117,22 @@ function Agent({ pose, clip }: { pose: Pose; clip: string }) {
   );
 }
 
-// The clock: seconds of motion so far, ticking only while `live`.
+// The clock: seconds of motion so far, ticking only while `live`. Each tick
+// redraws the whole drawing, so a phone or a small machine ticks at 30 a
+// second, not the screen's rate.
 function useClock(live: boolean) {
   const [t, setT] = useState(0);
   useEffect(() => {
     if (!live) return;
+    const step = lowPower() ? 1000 / 30 - 2 : 0;
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (now - last < step) return;
       // A long gap (a dropped frame, a background tab) counts as one frame.
       setT((x) => x + Math.min(now - last, 50) / 1000);
       last = now;
-      raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);

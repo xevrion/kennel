@@ -33,7 +33,11 @@ export function SiteNav() {
   return (
     <header
       className={`sticky top-0 z-40 h-14 border-b transition-[background-color,border-color,backdrop-filter] duration-300 ease-(--ease-ui) ${
-        scrolled ? "border-rule bg-background/70 backdrop-blur-xl backdrop-saturate-150" : "border-transparent"
+        scrolled
+          ? // A lighter glass over the moving hero: a smaller blur, and on a
+            // phone a denser bar with none.
+            "border-rule bg-background/70 backdrop-blur-md backdrop-saturate-150 pointer-coarse:bg-background/85 pointer-coarse:backdrop-blur-none pointer-coarse:backdrop-saturate-100"
+          : "border-transparent"
       }`}
     >
       <Wrap className="grid h-full grid-cols-[1fr_auto] items-center lg:grid-cols-[1fr_auto_1fr]">
