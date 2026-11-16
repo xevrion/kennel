@@ -275,6 +275,17 @@ pub enum System {
     Windows,
 }
 
+// What a button that opens a folder calls the program that shows it, where
+// every machine has the same one: "Open in Finder". Linux's file manager
+// differs by desktop, so there the button just says it opens the folder.
+pub fn file_manager(system: System) -> Option<&'static str> {
+    match system {
+        System::Mac => Some("Finder"),
+        System::Windows => Some("File Explorer"),
+        System::Linux => None,
+    }
+}
+
 // How claude's status line command names `kennel-desktop statusline`.
 // A build makes only its own system's, and the tests not always the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -633,6 +644,13 @@ pub fn colorref(color: gpui_kit::Rgba) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_open_in_the_systems_own_file_manager_by_name() {
+        assert_eq!(file_manager(System::Mac), Some("Finder"));
+        assert_eq!(file_manager(System::Windows), Some("File Explorer"));
+        assert_eq!(file_manager(System::Linux), None);
+    }
 
     #[test]
     fn the_hash_is_fnv1a() {

@@ -1282,6 +1282,10 @@ impl Workspace {
                 )
         });
         let state_dir = self.kennel.state_dir().to_path_buf();
+        let open_folder = match crate::platform::file_manager(crate::platform::SYSTEM) {
+            Some(app) => format!("Open in {app}"),
+            None => "Open config folder".to_string(),
+        };
         let saved_in = tilde(
             &self.kennel.state_dir().join("desktop.json"),
             &self.kennel.home,
@@ -1335,18 +1339,12 @@ impl Workspace {
             .child(div().flex_1())
             .child(footer)
             .child(
-                button_sized(
-                    "settings-folder",
-                    "Open config folder",
-                    Kind::Ghost,
-                    Size::Md,
-                    &t,
-                )
-                .px(px(S12))
-                .justify_start()
-                .tooltip(tooltip(format!("Saved in {saved_in}"), None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
-                .on_click(move |_, _, cx| cx.open_with_system(&state_dir)),
+                button_sized("settings-folder", &open_folder, Kind::Ghost, Size::Md, &t)
+                    .px(px(S12))
+                    .justify_start()
+                    .tooltip(tooltip(format!("Saved in {saved_in}"), None))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(move |_, _, cx| cx.open_with_system(&state_dir)),
             );
 
         let body = if empty {
