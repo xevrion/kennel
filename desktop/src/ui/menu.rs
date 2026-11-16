@@ -908,9 +908,7 @@ impl Workspace {
         if let Some((item, _)) = item {
             match menu.target {
                 Target::Tab(id) if matches!(item, Item::EarlierAt(_)) => {
-                    // Held alt (option on a Mac) forks it too.
-                    let fork = menu.earlier_fork || window.modifiers().alt;
-                    self.pick_earlier(id, item, fork, window, cx);
+                    self.pick_earlier(id, item, menu.earlier_fork, window, cx);
                 }
                 Target::Tab(id) => self.run_item(id, item, window, cx),
                 Target::Tabs(ids) => self.run_picked_item(ids, item, window, cx),
@@ -975,11 +973,8 @@ impl Workspace {
 
     // An earlier session picked in a tab's menu: resumed in a new tab, or
     // forked through the fork path (ask_fork). One whose folder is gone is
-    // refused, as the picker would. The picker's "written in the last 2
-    // minutes" test would refuse every session just after its /clear, since
-    // writing the record is what claude did last; a session in the list
-    // ended with that record, so one written to since it was read is the
-    // one another terminal may have taken up.
+    // refused, as the picker would. A new tab starts only after the look
+    // through the processes (Workspace::open_earlier).
     fn pick_earlier(
         &mut self,
         id: u64,
@@ -1008,18 +1003,11 @@ impl Workspace {
             self.toast(format!("{folder} isn't there any more"), true, cx);
             return;
         }
+        // Written since the list was read, so the list is out of date too:
+        // the menu reads it again next time. Whether to ask is the look's.
         let written = std::fs::metadata(&session.path).and_then(|m| m.modified());
-        if self.kennel.with_session(&session.id).is_none()
-            && written.map_or(true, |at| at != session.modified)
-        {
-            // The list is out of date too: the menu reads it again next time.
+        if written.map_or(true, |at| at != session.modified) {
             self.kennel.forget_earlier(id);
-            self.toast(
-                "It may be open in another terminal. Fork it instead".into(),
-                false,
-                cx,
-            );
-            return;
         }
         self.open_earlier(&session, window, cx);
     }

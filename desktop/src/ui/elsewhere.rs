@@ -274,6 +274,25 @@ fn put_back(roots: &Roots, provider: Provider, id: String, cwd: PathBuf, title: 
     })
 }
 
+// What the look for a tab about to start found (start_after_look), with
+// `listed` as start_earlier_looked has it.
+struct Looked {
+    session: Session,
+    holder: Holder,
+    listed: Option<SystemTime>,
+    clicked: Instant,
+}
+
+// Whether a session about to start may be in use by a program kennel
+// can't name: written in the last 2 minutes, or for an earlier session
+// listed at `listed`, written since then.
+fn live_since(session: &Session, listed: Option<SystemTime>) -> bool {
+    match listed {
+        Some(at) => session.modified != at,
+        None => session.is_live(),
+    }
+}
+
 // What runs once a checked session opened without a question.
 pub(super) type Then = Box<dyn FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 
@@ -652,6 +671,31 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        self.start_after_look(index, None, window, cx);
+    }
+
+    // How a new tab on one of a tab's earlier sessions starts
+    // (Workspace::open_earlier): after the same look, with `listed` its
+    // transcript's time when the menu's list was read. That session ended
+    // with its /clear, so it was written just now and the 2 minute test
+    // would ask every time; it counts as live once written since instead.
+    pub(super) fn start_earlier_looked(
+        &mut self,
+        index: usize,
+        listed: SystemTime,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.start_after_look(index, Some(listed), window, cx);
+    }
+
+    fn start_after_look(
+        &mut self,
+        index: usize,
+        listed: Option<SystemTime>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let Some(tab) = self.kennel.tabs.get(index) else {
             return;
         };
@@ -678,7 +722,13 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.if_shown(cx, move |this, window, cx| {
-                    this.looked_before_start(tab_id, session, holder, clicked, window, cx)
+                    let looked = Looked {
+                        session,
+                        holder,
+                        listed,
+                        clicked,
+                    };
+                    this.looked_before_start(tab_id, looked, window, cx)
                 });
             });
         })
@@ -688,12 +738,17 @@ impl Workspace {
     fn looked_before_start(
         &mut self,
         tab_id: u64,
-        session: Session,
-        holder: Holder,
-        clicked: Instant,
+        looked: Looked,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        let live = live_since(&looked.session, looked.listed);
+        let Looked {
+            session,
+            holder,
+            clicked,
+            ..
+        } = looked;
         // Closed again, or woken by you, while kennel looked.
         let Some(index) = self.kennel.index_of(tab_id) else {
             return;
@@ -702,7 +757,7 @@ impl Workspace {
         let running = tab.running();
         let name = fit(&tab.name(), 30);
         let moved_on = went_on(self.input_since(clicked), self.overlay.as_ref());
-        let Some(step) = start_step(running, holder, session.is_live(), moved_on) else {
+        let Some(step) = start_step(running, holder, live, moved_on) else {
             return;
         };
         match step {
@@ -1031,8 +1086,8 @@ mod tests {
 
     use super::{
         Checked, Elsewhere, Holder, Holding, OwnTabs, Owners, Seen, Step, UsageState, in_tab_text,
-        keep, keep_free, look, own_tabs_of, row_tip, settle, shown_tab, start_step, step, to_wake,
-        who_may_hold,
+        keep, keep_free, live_since, look, own_tabs_of, row_tip, settle, shown_tab, start_step,
+        step, to_wake, who_may_hold,
     };
     use crate::platform::Running;
     use crate::usage::Report;
@@ -1505,6 +1560,33 @@ mod tests {
         let reopen = body(&tabs, "fn reopen_closed(");
         assert!(reopen.contains("self.start_looked(index, window, cx)"));
         assert!(!reopen.contains("self.start("));
+        // So does a new tab on one of a tab's earlier sessions, which the
+        // tab menu opens only through open_earlier.
+        let earlier = body(&tabs, "pub(super) fn open_earlier(");
+        assert!(earlier.contains("self.start_earlier_looked(index, session.modified, window, cx)"));
+        assert!(!earlier.contains("self.start("));
+        // Workspace::open_earlier in menu.rs, and Kennel's in tabs.rs and
+        // app.rs's own tests, nowhere else.
+        let earlier_call = [".open_earlier", "("].concat();
+        let menu = fs::read_to_string(ui.join("menu.rs")).unwrap();
+        let pick = body(&menu, "fn pick_earlier(");
+        let pick_call = format!("self{earlier_call}&session, window, cx)");
+        assert_eq!(pick.matches(&pick_call).count(), 1);
+        assert!(!pick.contains("self.start("));
+        for path in &files {
+            let name = path.strip_prefix(&src).unwrap().to_string_lossy();
+            let text = fs::read_to_string(path).unwrap();
+            let allowed = match name.as_ref() {
+                "ui/menu.rs" | "ui/tabs.rs" => 1,
+                "app.rs" => 3,
+                _ => 0,
+            };
+            let calls = text.matches(&earlier_call).count();
+            assert_eq!(
+                calls, allowed,
+                "{name} opens an earlier session another way"
+            );
+        }
         // The offer lists only what offerable leaves, and enter brings back
         // only what still_free leaves, looked at again since the offer may
         // have waited.
@@ -1536,7 +1618,7 @@ mod tests {
         // (look_now, put_back), and nothing counts as free without that.
         let click = body(&text, "fn open_checked(");
         assert!(click.contains("look_now(session, |s| holder_of(s, &tabs))"));
-        let start = body(&text, "pub(super) fn start_looked(");
+        let start = body(&text, "fn start_after_look(");
         assert!(start.contains("let session = put_back(&roots, provider, id, cwd, title);"));
         assert!(start.contains("let holder = holder_of(&session, &tabs);"));
         for (sig, look) in [("open_checked", click), ("start_looked", start)] {
@@ -1551,7 +1633,17 @@ mod tests {
             );
         }
         assert!(body(&text, "fn open_checked(").contains("this.checked_elsewhere(checked,"));
-        assert!(body(&text, "pub(super) fn start_looked(").contains("this.looked_before_start("));
+        assert!(body(&text, "fn start_after_look(").contains("this.looked_before_start("));
+        // Both ways in to that look go through it, and only it starts.
+        for (sig, listed) in [
+            ("pub(super) fn start_looked(", "None"),
+            ("pub(super) fn start_earlier_looked(", "Some(listed)"),
+        ] {
+            let way = body(&text, sig);
+            let call = format!("self.start_after_look(index, {listed}, window, cx);");
+            assert!(way.contains(&call), "{sig}");
+            assert!(!way.contains("self.start("), "{sig}");
+        }
         // Each answer that may be held asks, and only Open opens or starts.
         let ask = "Step::Ask(holder) => self.ask_open(session, holder, window, cx),";
         let checked = body(&text, "fn checked_elsewhere(");
@@ -1560,7 +1652,8 @@ mod tests {
         assert_eq!(checked.matches("self.bring_here(").count(), 1);
         assert!(checked.contains("Step::Open => {\n                self.bring_here("));
         let start = body(&text, "fn looked_before_start(");
-        assert!(start.contains("start_step(running, holder, session.is_live(), moved_on)"));
+        assert!(start.contains("let live = live_since(&looked.session, looked.listed);"));
+        assert!(start.contains("start_step(running, holder, live, moved_on)"));
         assert!(start.contains("let running = tab.running();"));
         assert!(start.contains(ask));
         assert_eq!(start.matches("self.start(").count(), 1);
@@ -1577,6 +1670,34 @@ mod tests {
             "if let Some(id) = super::elsewhere::to_wake(had) {\n                    \
              self.wake(id, window, cx);"
         ));
+    }
+
+    // An earlier session ended with its /clear, which claude wrote just
+    // now: it counts as live only once written since its list was read.
+    // A session the look can't find (put_back) never matches the list.
+    #[test]
+    fn an_earlier_session_is_live_once_written_since_its_list() {
+        let at = |secs| SystemTime::now() - Duration::from_secs(secs);
+        let session = |modified| Session {
+            provider: Provider::Claude,
+            id: "a".into(),
+            cwd: PathBuf::from("/p"),
+            title: String::new(),
+            modified,
+            config: PathBuf::new(),
+            path: PathBuf::new(),
+            headless: false,
+            version: None,
+        };
+        let just_now = at(5);
+        assert!(live_since(&session(just_now), None));
+        assert!(!live_since(&session(just_now), Some(just_now)));
+        assert!(live_since(&session(at(1)), Some(just_now)));
+        assert!(live_since(&session(SystemTime::UNIX_EPOCH), Some(just_now)));
+        let old = at(3600);
+        assert!(!live_since(&session(old), None));
+        assert!(!live_since(&session(old), Some(old)));
+        assert!(live_since(&session(old), Some(at(7200))));
     }
 
     #[test]

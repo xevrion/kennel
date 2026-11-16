@@ -758,7 +758,10 @@ impl Workspace {
     }
 
     // A session from before one of a tab's /clears, resumed in a new tab
-    // of its own (Kennel::open_earlier), or shown if it has one.
+    // of its own (Kennel::open_earlier), or shown if it has one. The new
+    // tab starts only after the processes running now say nothing else has
+    // the session open (start_earlier_looked); until then, or when kennel
+    // asks, it waits asleep.
     pub(super) fn open_earlier(
         &mut self,
         session: &Session,
@@ -770,7 +773,7 @@ impl Workspace {
         self.report_blur(cx);
         let (index, new) = self.kennel.open_earlier(session, wanted);
         if new {
-            self.start(index, false, window, cx);
+            self.start_earlier_looked(index, session.modified, window, cx);
             self.read_branches(cx);
             self.locate_active();
         } else {

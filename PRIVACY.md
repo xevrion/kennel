@@ -111,10 +111,15 @@ belong to Claude and Codex.
   transcript written in the last 10 minutes that no tab has, to tell whether that session
   is working or done; it keeps that in memory only, and `desktop.json` keeps only whether
   the group is shown and folded.
+  For "Earlier sessions" in a claude tab's menu, and the "Continued from" and "Continued
+  in" links in the library, kennel reads the end (the last 256 KB) of each claude
+  transcript in that session's project folder, when the menu opens or a session is
+  selected in the library, for the records claude writes at a `/clear`; it keeps the
+  sessions it found in memory only and writes nothing.
 - **The programs running on your computer**, when you open a session no tab has (from the
   sidebar's "Elsewhere" group, the picker, the library, the welcome, "Who wrote this?",
-  `why --open` or the session kennel is started with), when a closed claude or codex tab
-  is put back, and for the offer of yesterday's
+  `why --open`, "Earlier sessions" in a tab's menu or the session kennel is started with),
+  when a closed claude or codex tab is put back, and for the offer of yesterday's
   sessions once as kennel starts and again when you take it: their names, parents,
   command lines and folders (yours only on Linux and macOS; on Windows the command line and
   folder only of programs named like claude, codex, node, bun or deno), to tell whether a

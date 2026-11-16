@@ -937,6 +937,9 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       transcript on resume before you type (which would end the hold early).
       A tab held back on an earlier session is held only for the run; after
       a restart with no tab on the later session, it resumes that one.
+      Opening one asks whenever the tab it came from still runs claude in
+      that folder (that claude's `/resume` could reach it); on a real claude,
+      see whether that tab's status line can be trusted to skip the question.
 
 ### Wave C, before launch
 

@@ -29,8 +29,9 @@ The first release. Everything below is new.
   `alt+shift+p` its transcript's path.
 - "Earlier sessions" in a claude tab's menu lists the sessions it ran before each `/clear`,
   newest first, with their titles, when they ended and how many turns they had. Picking one
-  resumes it in a new tab, which stays on it until you type in it; holding `alt` (`option` on a Mac) or choosing "Fork instead"
-  forks it. In the library, a claude session says "Continued from" and "Continued in" the
+  resumes it in a new tab, which stays on it until you type in it, after the same look
+  through the running programs as any session no tab has; choosing "Fork instead" forks
+  it. In the library, a claude session says "Continued from" and "Continued in" the
   sessions on either side of a `/clear`, each a link to it. Read from the transcripts each
   time, nothing stored.
 - "Continue in…" (`alt+shift+n` on a tab or the highlighted session in the picker or the
