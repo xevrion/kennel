@@ -128,6 +128,11 @@ const NOTES = [
     text: "A waiting claude tab says what it wants, like “Run git push --force”, when its transcript is clear.",
   },
   { title: "Everything that happened", keys: "alt+i", text: "Every finish, question, failure and sleep, newest first." },
+  {
+    title: "A reminder, or a snooze",
+    keys: "alt+shift+s",
+    text: "A tab still waiting after 20 minutes, or the time you set, sends one more notification. Snooze one to let it wait; a restart clears snoozes.",
+  },
 ];
 
 export function Mailboxes({ head }: { head: React.ReactNode }) {

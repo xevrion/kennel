@@ -9,12 +9,14 @@ import { AccountsArt } from "./art/accounts";
 import { BranchesArt } from "./art/branches";
 import { ClosedArt } from "./art/closed";
 import { CodeArt } from "./art/code";
+import { ContinueArt } from "./art/continue";
 import { LimitsArt } from "./art/limits";
 import { OvernightArt } from "./art/overnight";
 import { QueueArt } from "./art/queue";
+import { ScriptsArt } from "./art/scripts";
 import { Themes } from "./themes";
 
-// 07 Small things: eight things kennel does for you, each a drawing of its
+// 07 Small things: ten things kennel does for you, each a drawing of its
 // own (./art, ./themes), shown one at a time beside the list of them.
 
 type Item = { title: string; text: React.ReactNode; keys?: string; Art: () => React.ReactNode };
@@ -39,15 +41,31 @@ const ITEMS: Item[] = [
     Art: AccountsArt,
   },
   {
+    title: "Hand it to the other agent",
+    text: "Continue a session in the other agent or another account, its task written for you to edit first. Keys are masked in that text, not in the transcript the new agent can read.",
+    keys: "alt+shift+n",
+    Art: ContinueArt,
+  },
+  {
     title: "Close the window, not the work",
     text: "Your agents keep working with the window closed, and kennel still tells you when one needs you.",
     Art: ClosedArt,
   },
   {
+    title: "Your tabs in your status bar",
+    text: (
+      <>
+        <span className="t-code whitespace-nowrap text-chalk/90">kennel-desktop tabs</span>, <span className="t-code whitespace-nowrap text-chalk/90">waiting</span> and{" "}
+        <span className="t-code whitespace-nowrap text-chalk/90">events</span>, with <span className="t-code whitespace-nowrap text-chalk/90">--json</span>, for scripts, bars and prompts. They only read, and answer only you.
+      </>
+    ),
+    Art: ScriptsArt,
+  },
+  {
     title: "A terminal that knows code",
     text: (
       <>
-        Click <span className="t-code text-chalk/90">src/main.rs:42</span> to open your editor there. A file link opens the same way and is never run; a link to a folder opens nothing. Hover an image to see it.
+        Click <span className="t-code text-chalk/90">src/main.rs:42</span> to open your editor there. A file link opens the same way and is never run; a link to a folder opens nothing. Hover an image to see it. <span className="t-code text-chalk/90">alt+h</span> labels paths, links, hashes and session ids to open by key (not yet tried on a screen).
       </>
     ),
     Art: CodeArt,
@@ -59,7 +77,7 @@ const ITEMS: Item[] = [
 // drawing to play its moment through.
 const TURN = 6500;
 
-// The heading and the eight as a list on the left; the one picked, drawn
+// The heading and the ten as a list on the left; the one picked, drawn
 // large, on the right. They take turns while the band is on screen, a bar
 // filling under the one showing; hovering a name shows it, and once you
 // click one they stop taking turns.
@@ -138,7 +156,7 @@ export function Tiles() {
                 <div className="flex h-[220px] justify-center sm:h-[330px]" aria-hidden>
                   <item.Art />
                 </div>
-                <p className="t-small mt-5 min-h-[3lh] max-w-[46ch] text-chalk/85">
+                <p className="t-small mt-5 min-h-[4lh] max-w-[46ch] text-chalk/85">
                   {item.text}
                   {item.keys && <span className="sr-only"> Key: {item.keys}.</span>}
                 </p>

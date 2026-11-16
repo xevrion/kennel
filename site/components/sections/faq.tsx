@@ -32,6 +32,10 @@ export const FAQ: { q: string; a: string }[] = [
         a: "kennel-desktop log lists it newest first, like git log: each thing you asked, the files its answer changed and every command it ran. --since and --file narrow it, and --json is for scripts. Tried only on a Mac so far.",
     },
     {
+        q: "Can I show my tabs in a status bar or a shell prompt?",
+        a: "kennel-desktop tabs lists every tab with its agent, state and folder, waiting lists the tabs waiting on you with what they ask, and events prints a line each time a tab changes. Add --json to any of them for scripts. They only read, and kennel answers them only for your own user, on its local socket.",
+    },
+    {
         q: "How does the brake count my usage?",
         a: "From each session's own token counts. Sessions from before kennel last started aren't counted.",
     },

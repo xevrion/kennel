@@ -28,7 +28,7 @@ const THREE = [
     keys: "alt+shift+y",
     title: "Ask who wrote a line",
     Scene: AskScene,
-    text: "Point at a line and open the session that wrote it, with the question typed in.",
+    text: "Point at a line and open the session that wrote it, with the question typed in. It shows the lines a session took out too, and which session.",
   },
   {
     word: "brake.",
