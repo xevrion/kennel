@@ -12,6 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io;
 
 use super::restore::Pick;
 use super::walk::{self, Entry, Files};
@@ -128,7 +129,9 @@ impl Store {
             false => Files::new(),
         };
         let blind = self.ignores_case(&turn, &now);
-        let (mut undo, since) = still_as_left(&turn, &after, &now, blind);
+        let (mut undo, since) = still_as_left(&turn, &after, &now, blind, |p| {
+            self.left_out_but_there(p, before.get(p))
+        });
         // A restore of a path also takes what is under it now, and clears a
         // file in the way of a folder it needs. When the turn turned a file
         // into a folder of the same name, or back, those can be files
@@ -186,6 +189,39 @@ impl Store {
                 && walk::on_disk(&self.folder, p).is_some_and(|real| real != *p)
         })
     }
+
+    // Whether a file or link is at `path` now though the walk of the folder
+    // listed none, other than the one the turn's first copy (`start`) has:
+    // one too big to copy, one git ignores, or one the disk finds by a name
+    // the walk lists spelled another way (in another case, or another
+    // Unicode form of the same letters, both of which macOS's disks match).
+    // The disk itself looks the name up, so it finds what comparing names
+    // would miss. A file or link on the way to it is not followed, and a
+    // folder there now is no file: the plan leaves out a path whose restore
+    // would take either, when the turn never touched it.
+    fn left_out_but_there(&self, path: &str, start: Option<&Entry>) -> bool {
+        let parts: Vec<&str> = path.split('/').collect();
+        for i in 0..parts.len() {
+            let last = i + 1 == parts.len();
+            match fs::symlink_metadata(walk::join(&self.folder, &parts[..=i].join("/"))) {
+                Ok(meta) if meta.is_dir() && !last => {}
+                Ok(meta) if meta.is_dir() || !last => return false,
+                Ok(_) => {}
+                // One kennel can't look at counts as there.
+                Err(err) => {
+                    return !matches!(
+                        err.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                    );
+                }
+            }
+        }
+        // As it was when the turn began: putting that back writes nothing.
+        let same = start.is_some_and(|start| {
+            walk::look_at(&self.folder, path, start.size).is_some_and(|now| now.same(start))
+        });
+        !same
+    }
 }
 
 // The turn's paths, split into those still as the turn left them and
@@ -193,11 +229,16 @@ impl Store {
 // looked up under the name it has on each side, which can differ from the
 // turn's in case: the `Readme.md` the turn deleted is the `README.md` you
 // wrote since, and a file whose name changed case since counts as changed.
+// A path missing from both counts as still gone only when `on_disk`, the
+// disk asked for that path, finds nothing either: the walk of now leaves
+// out files too big to copy and those git ignores, and lists each name
+// only as it is spelled on disk.
 pub(super) fn still_as_left(
     turn: &Diff,
     after: &Files,
     now: &Files,
     blind: bool,
+    on_disk: impl Fn(&str) -> bool,
 ) -> (Vec<String>, Vec<String>) {
     let (after_folded, now_folded) = match blind {
         true => (Some(folded(after)), Some(folded(now))),
@@ -211,7 +252,7 @@ pub(super) fn still_as_left(
             (Some((a, then)), Some((b, there))) => {
                 walk::last(a) == walk::last(b) && then.same(there)
             }
-            (None, None) => true,
+            (None, None) => !on_disk(path),
             _ => false,
         };
         match same {

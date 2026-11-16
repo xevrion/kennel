@@ -2310,6 +2310,7 @@ fn case_blind_disk() {
     // "Undo this turn" never takes a file you wrote since under a name the
     // disk takes for one the turn changed.
     undo_this_turn_on_a_disk_that_ignores_case(&Setup::on(&blind));
+    undo_this_turn_on_a_disk_that_matches_unicode_forms(&Setup::on(&blind));
 
     // And the random edits, restores and undos, with names that differ only
     // in case.
@@ -2865,10 +2866,144 @@ fn undo_this_turn_keeps_a_file_you_wrote_under_another_case_of_a_name_it_deleted
     undo_this_turn_on_a_disk_that_ignores_case(&Setup::new());
 }
 
-// The same as plain logic, with the disk's case folding passed in, so a
-// system whose disks tell case apart tests it too.
+// `café.txt` with the é as one letter, and as an e and its accent.
+const NFC: &str = "caf\u{e9}.txt";
+const NFD: &str = "cafe\u{301}.txt";
+
+// The turn deleted `café.txt` spelled one way, and you then wrote it
+// spelled the other, which a disk that matches Unicode forms, as macOS's
+// do, takes for the same name though no listing compare does: "Undo this
+// turn" leaves yours alone and says why. A disk that tells them apart has
+// the two side by side, and the turn's comes back beside yours.
+fn undo_this_turn_on_a_disk_that_matches_unicode_forms(s: &Setup) {
+    let f = s.folder();
+    let store = s.store();
+    let options = Options::default();
+    write(f, NFC, b"before the turn");
+    let alike = f.join(NFD).exists();
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_file(f.join(NFC)).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, NFD, b"yours, after the turn");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    if alike {
+        assert_eq!(planned.changed_since, [NFC]);
+        assert!(
+            planned
+                .plan
+                .blocked
+                .contains(&(NFC.to_string(), CHANGED_SINCE.to_string()))
+        );
+        assert!(planned.plan.changes.iter().all(|c| c.path == "b.txt"));
+    }
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join(NFD)).unwrap(), b"yours, after the turn");
+    assert!(!f.join("b.txt").exists());
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+    check_store(&store);
+}
+
+// On this disk: the temporary folder on a Mac matches Unicode forms, on
+// Linux it doesn't (case_blind_disk runs it on a disk that does).
 #[test]
-fn a_turn_s_path_is_looked_up_by_the_name_the_disk_has_it_by_now() {
+fn undo_this_turn_keeps_a_file_you_wrote_under_another_unicode_form_of_a_name_it_deleted() {
+    undo_this_turn_on_a_disk_that_matches_unicode_forms(&Setup::new());
+}
+
+// The turn deleted a small file, and you then wrote one by that name too
+// big to copy, which the folder's walk leaves out: "Undo this turn" leaves
+// yours alone.
+#[test]
+fn undo_this_turn_keeps_a_file_you_wrote_too_big_to_copy_where_it_deleted_one() {
+    let s = Setup::new();
+    let f = s.folder();
+    let store = s.store();
+    let options = Options {
+        max_file: 1000,
+        ..Options::default()
+    };
+    let take = |why| {
+        store
+            .take(turn_label("A", why), &options)
+            .unwrap()
+            .snapshot()
+            .clone()
+    };
+    write(f, "data.bin", b"small, before the turn");
+    let start = take(Why::Working);
+    fs::remove_file(f.join("data.bin")).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take(Why::TurnEnded);
+    let yours = vec![7u8; 5000];
+    write(f, "data.bin", &yours);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert_eq!(planned.changed_since, ["data.bin"]);
+    assert!(planned.plan.changes.iter().all(|c| c.path == "b.txt"));
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join("data.bin")).unwrap(), yours);
+    assert!(!f.join("b.txt").exists());
+}
+
+// The turn deleted `.env`, and you then wrote a new one and had git ignore
+// it, so the folder's walk leaves it out: "Undo this turn" leaves yours
+// alone. A file the turn only had git ignore, untouched, is no change of
+// yours, and putting it back writes nothing.
+#[test]
+fn undo_this_turn_keeps_a_file_you_wrote_and_git_ignores_where_it_deleted_one() {
+    let s = Setup::new();
+    let f = s.folder();
+    let store = s.store();
+    let options = Options::default();
+    write(f, ".env", b"OLD=1\n");
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_file(f.join(".env")).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, ".env", b"NEW=secret\n");
+    write(f, ".gitignore", b".env\n");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert_eq!(planned.changed_since, [".env"]);
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join(".env")).unwrap(), b"NEW=secret\n");
+    assert!(f.join(".gitignore").exists());
+    assert!(!f.join("b.txt").exists());
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+
+    // A turn that only wrote `secrets.txt` into .gitignore.
+    write(f, "secrets.txt", b"untouched");
+    let start = take_for(&store, "B", Why::Working);
+    write(f, ".gitignore", b".env\nsecrets.txt\n");
+    let end = take_for(&store, "B", Why::TurnEnded);
+    let turn = store
+        .turn_diff(&store.get(&start.id).unwrap(), &end)
+        .unwrap();
+    assert_eq!(turn.deleted, ["secrets.txt"]);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert!(
+        planned.changed_since.is_empty(),
+        "{:?}",
+        planned.changed_since
+    );
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join(".gitignore")).unwrap(), b".env\n");
+    assert_eq!(fs::read(f.join("secrets.txt")).unwrap(), b"untouched");
+}
+
+// Files by path and contents, as a copy lists them.
+fn files(list: &[(&str, &str)]) -> Files {
     let entry = |text: &str| Entry {
         kind: Kind::File,
         size: text.len() as u64,
@@ -2878,11 +3013,15 @@ fn a_turn_s_path_is_looked_up_by_the_name_the_disk_has_it_by_now() {
         hash: objects::hash(text.as_bytes()),
         target: String::new(),
     };
-    let files = |list: &[(&str, &str)]| -> Files {
-        list.iter()
-            .map(|(p, t)| (p.to_string(), entry(t)))
-            .collect()
-    };
+    list.iter()
+        .map(|(p, t)| (p.to_string(), entry(t)))
+        .collect()
+}
+
+// The same as plain logic, with the disk's case folding passed in, so a
+// system whose disks tell case apart tests it too.
+#[test]
+fn a_turn_s_path_is_looked_up_by_the_name_the_disk_has_it_by_now() {
     let before = files(&[("Readme.md", "old"), ("Notes.md", "notes")]);
     let after = files(&[("b.txt", "the turn's"), ("NOTES.md", "notes")]);
     let turn = diff(&before, &after);
@@ -2891,19 +3030,47 @@ fn a_turn_s_path_is_looked_up_by_the_name_the_disk_has_it_by_now() {
         ("b.txt", "the turn's"),
         ("NOTES.md", "notes"),
     ]);
-    let (undo, since) = turns::still_as_left(&turn, &after, &now, true);
+    // The disk finds README.md by the name Readme.md, where it ignores case.
+    let ignoring = |p: &str| p == "Readme.md";
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, true, ignoring);
     assert_eq!(undo, ["NOTES.md", "b.txt", "Notes.md"]);
     assert_eq!(since, ["Readme.md"]);
     // A disk that tells case apart has your README.md beside the turn's
     // Readme.md, which is gone as the turn left it, so it comes back.
-    let (undo, since) = turns::still_as_left(&turn, &after, &now, false);
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, false, |_| false);
     assert_eq!(undo, ["NOTES.md", "b.txt", "Notes.md", "Readme.md"]);
     assert!(since.is_empty());
-    // A name whose case changed since counts as changed.
+    // A name whose case changed since counts as changed. No README.md now.
     let now = files(&[("b.txt", "the turn's"), ("Notes.md", "notes")]);
-    let (undo, since) = turns::still_as_left(&turn, &after, &now, true);
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, true, |_| false);
     assert_eq!(undo, ["b.txt", "Readme.md"]);
     assert_eq!(since, ["NOTES.md", "Notes.md"]);
+}
+
+// A path the turn deleted that neither its last copy nor the walk of now
+// lists counts as gone only when the disk, asked for it, finds nothing.
+// As plain logic with the disk's lookup passed in, so a system whose disks
+// match no Unicode forms tests it too: there the walk lists your café.txt
+// spelled with an e and its accent, and the disk finds it by the turn's
+// spelling with an é. A file too big to copy now, or one git ignores now,
+// is left out of the walk the same way.
+#[test]
+fn a_path_gone_from_every_list_counts_as_gone_only_when_the_disk_finds_nothing() {
+    let before = files(&[
+        (NFC, "before the turn"),
+        ("data.bin", "small"),
+        (".env", "OLD=1"),
+    ]);
+    let after = files(&[("b.txt", "the turn's")]);
+    let turn = diff(&before, &after);
+    let now = files(&[(NFD, "yours"), ("b.txt", "the turn's")]);
+    let found = |p: &str| [NFC, "data.bin", ".env"].contains(&p);
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, false, found);
+    assert_eq!(undo, ["b.txt"]);
+    assert_eq!(since.len(), 3);
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, false, |_| false);
+    assert_eq!(undo.len(), 4);
+    assert!(since.is_empty());
 }
 
 // The preview of "Undo this turn" is planned while an agent may still be
