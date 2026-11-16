@@ -86,6 +86,9 @@ pub struct Tokens {
     pub asleep_muted: Hsla,
     pub hover: Hsla,
     pub pressed: Hsla,
+    // The faint face of a window button kennel draws, even at rest, as the
+    // desktop's own are on GNOME; hover and press lie over it.
+    pub fill_rest: Hsla,
     pub selected: Hsla,
     pub selected_hover: Hsla,
     // A press on a selected row that already shows selected_hover.
@@ -598,6 +601,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         asleep_muted: ensure(mix(chrome, text_muted, 0.6), &[chrome], 2.5, dark),
         hover,
         pressed: a(0.10, 0.08),
+        fill_rest: text_primary.opacity(0.08),
         selected: a(0.11, 0.12),
         selected_hover,
         selected_pressed: a(0.20, 0.19),
@@ -705,6 +709,25 @@ mod tests {
                 4.5,
             );
             check("asleep_text", t.asleep_text, &[t.bg_chrome], 3.);
+            // A window button's face shows on both headers, and its glyph
+            // reads on it at rest, hovered and pressed.
+            for under in [t.bg_chrome, t.bg_pane] {
+                let face = over(t.fill_rest, under);
+                let ratio = contrast(face, under);
+                assert!(ratio > 1.05, "{id}: window button face {ratio:.2}");
+                for (what, fill) in [
+                    ("at rest", t.fill_rest),
+                    ("hovered", t.fill_rest.blend(t.hover)),
+                    ("pressed", t.fill_rest.blend(t.pressed)),
+                ] {
+                    check(
+                        &format!("window button glyph {what}"),
+                        t.text_secondary,
+                        &[over(fill, under)],
+                        3.,
+                    );
+                }
+            }
             check("selection_fg", term.selection_fg, &[term.selection_bg], 4.5);
             check("selection_bg", term.selection_bg, &[term.background], 1.5);
             // The selected row still shows on the chrome.

@@ -17,7 +17,7 @@ use super::notes::HeaderNote;
 use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, MEMORY_WORTH_SHOWING,
-    R_XS, S2, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline,
+    R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline,
 };
 use super::tab_row::Renaming;
 use super::theme::{self, MONO_12, Tokens, UI_13};
@@ -31,6 +31,9 @@ const HEADER: f32 = H_PANE_HEADER;
 const NAME_MAX: f32 = 360.;
 // An icon button with its hit area, as the header lays them out.
 const BUTTON: f32 = H_ICON_BUTTON + 4.;
+// The window buttons' 24 px faces sit S6 apart, as GNOME's do; their hit
+// areas reach 2 px past each face, so the areas themselves are closer.
+const WINDOW_BUTTON_GAP: f32 = S6 - (BUTTON - H_ICON_BUTTON);
 // Where a card's top sits, and the welcome's, as a share of the pane's height:
 // a little above the middle, where the eye lands first.
 const CARD_TOP: f32 = 0.28;
@@ -386,7 +389,9 @@ impl Workspace {
             })
             // A right click on a title bar kennel draws opens the window
             // menu the compositor's own bars have (move, resize, always on
-            // top). Where the system draws the bar, it has that menu.
+            // top). Where the system draws the bar, it has that menu. The
+            // name, the path and the window buttons stop it, so only the
+            // header's empty parts open it.
             .when(csd && window.window_controls().window_menu, |el| {
                 el.on_mouse_down(MouseButton::Right, |e, window, _| {
                     window.show_window_menu(e.position)
@@ -628,6 +633,7 @@ fn tab_heading(
                 this.start_rename(Renaming::Tab(id), window, cx);
             }),
         )
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .child(name);
     // The path keeps its width while it says "copied", so nothing after it
     // moves; the words sit over it. Only `~` is narrower than the check,
@@ -661,6 +667,7 @@ fn tab_heading(
         ))
         .tooltip_show_delay(TOOLTIP_DELAY)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, _, cx| this.copy_path(id, cx)))
         .child(shown)
         .when(copied, |el| {
@@ -735,7 +742,7 @@ pub(super) fn window_buttons(buttons: &[WindowButton], maximized: bool, t: &Toke
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(S2))
+        .gap(px(WINDOW_BUTTON_GAP))
         .children(buttons.iter().map(|button| {
             match button {
                 WindowButton::Minimize => {
@@ -768,6 +775,6 @@ pub(super) fn window_buttons(buttons: &[WindowButton], maximized: bool, t: &Toke
 pub(super) fn window_buttons_width(count: usize) -> f32 {
     match count {
         0 => 0.,
-        n => n as f32 * BUTTON + (n - 1) as f32 * S2,
+        n => n as f32 * BUTTON + (n - 1) as f32 * WINDOW_BUTTON_GAP,
     }
 }

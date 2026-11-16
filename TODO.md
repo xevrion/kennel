@@ -557,9 +557,10 @@ checked 2026-10-20)
       (`gsettings set org.gnome.desktop.wm.preferences button-layout
       'close:'` puts close at the sidebar header's start, where it takes
       the "kennel" wordmark's place), show restore while maximized, and
-      have a hover and a press; a right click on either header opens the
-      window menu; menus, toasts and dialogs land where they should inside
-      the margin. Not done yet: rounded corners, since GPUI clips only to
+      have a hover and a press; a right click on either header's empty
+      part opens the window menu, and on the name, the path or a window
+      button it doesn't; menus, toasts and dialogs land where they should
+      inside the margin. Not done yet: rounded corners, since GPUI clips only to
       rectangles and the sidebar, the pane and the terminal would each
       have to round their own corner; and the header's room for the name
       still counts the margin as pane (`pane_width` reads the viewport,

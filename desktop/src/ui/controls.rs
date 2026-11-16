@@ -665,7 +665,8 @@ pub fn caption_button(
     path: impl Into<SharedString>,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (rest, hover, pressed, lit) = (t.hover, t.pressed, t.selected_pressed, t.text_primary);
+    let rest = t.fill_rest;
+    let (hover, pressed, lit) = (rest.blend(t.hover), rest.blend(t.pressed), t.text_primary);
     div()
         .id(id)
         .group(ICON_BUTTON)
@@ -675,6 +676,7 @@ pub fn caption_button(
         .justify_center()
         .size(px(H_ICON_BUTTON + 4.))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .child(
             div()
                 .id("face")
