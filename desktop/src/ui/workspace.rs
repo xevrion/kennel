@@ -1195,10 +1195,7 @@ impl Workspace {
         // redraws the whole window, which a window you aren't using doesn't
         // need many times a second.
         // Every tab you can see, in each pane of a split that is drawn.
-        let on_screen: Vec<&Tab> = (0..self.kennel.tabs.len())
-            .filter(|&i| self.kennel.in_sight(i))
-            .map(|i| &self.kennel.tabs[i])
-            .collect();
+        let on_screen = self.kennel.tabs_in_sight();
         let visible = self.window_active(cx)
             && (picker_busy
                 || on_screen.iter().any(|t| spins(t))

@@ -2420,6 +2420,21 @@ impl Kennel {
         self.world().swap(a, b)
     }
 
+    // What the focus ring is around (Fx::ring): the tab with the keys and
+    // the place of its pane. Either changing makes the ring glide.
+    pub fn ring_holder(&self) -> (u64, usize) {
+        (self.tab().map_or(0, |t| t.id), self.focused_place())
+    }
+
+    // Every tab you can see now (in_sight), for what moves only while it
+    // is seen, like the spinners.
+    pub fn tabs_in_sight(&self) -> Vec<&Tab> {
+        (0..self.tabs.len())
+            .filter(|&i| self.in_sight(i))
+            .map(|i| &self.tabs[i])
+            .collect()
+    }
+
     // The pane `side` of the focused one, if there is one.
     pub fn neighbor_place(&self, side: Side) -> Option<usize> {
         spaces::neighbor(self.columns(), self.focused_place(), side)
@@ -3378,6 +3393,45 @@ mod tests {
         // The last pane stays.
         assert!(!k.close_pane_of(index(&k, "b")));
         assert_eq!(k.tabs.len(), 4);
+    }
+
+    #[test]
+    fn the_ring_follows_the_tab_with_the_keys_and_its_place() {
+        let mut k = kennel(&["a", "b", "c"]);
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        let (a, b) = (id_of(&k, "a"), id_of(&k, "b"));
+        assert_eq!(k.ring_holder(), (b, 1));
+        k.focus_place(0);
+        assert_eq!(k.ring_holder(), (a, 0));
+        // A swap keeps the keys on a, now in the other pane.
+        assert!(k.swap_panes(0, 1));
+        assert_eq!(k.ring_holder(), (a, 1));
+    }
+
+    #[test]
+    fn a_pane_hidden_by_zoom_is_on_screen_but_out_of_sight() {
+        let mut k = kennel(&["a", "b", "c"]);
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        let (a, b, c) = (id_of(&k, "a"), id_of(&k, "b"), id_of(&k, "c"));
+        let ids = |k: &Kennel| {
+            let mut ids: Vec<u64> = k.tabs_in_sight().iter().map(|t| t.id).collect();
+            ids.sort();
+            ids
+        };
+        // Both panes drawn: both in sight, c in none.
+        k.drawn = vec![a, b];
+        let mut both = vec![a, b];
+        both.sort();
+        assert_eq!(ids(&k), both);
+        // Zoomed on b, a's pane is not drawn though it is still in the
+        // layout.
+        k.zoomed = true;
+        k.drawn = vec![b];
+        assert!(k.on_screen(index(&k, "a")));
+        assert_eq!(ids(&k), [b]);
+        assert!(!ids(&k).contains(&c));
     }
 
     #[test]

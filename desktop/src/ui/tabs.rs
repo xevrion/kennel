@@ -388,8 +388,7 @@ impl Workspace {
         if !notify::wanted(self.prefs.notify, id, active, focused) {
             return false;
         }
-        let in_sight = (self.kennel.index_of(id)).is_some_and(|i| self.kennel.in_sight(i));
-        if seen_finishing(focused, in_sight, news) {
+        if finish_seen(&self.kennel, id, focused, news) {
             return;
         }
         let snoozed = self.kennel.nudges.snoozed(id, SystemTime::now()).is_some();
@@ -1104,13 +1103,19 @@ fn seen_finishing(focused: bool, in_sight: bool, news: News) -> bool {
     focused && in_sight && news == News::Finished
 }
 
+// The same for tab `id`, wherever it is.
+fn finish_seen(kennel: &crate::app::Kennel, id: u64, focused: bool, news: News) -> bool {
+    let in_sight = (kennel.index_of(id)).is_some_and(|i| kennel.in_sight(i));
+    seen_finishing(focused, in_sight, news)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
     use super::{
-        HOLD_SAYS, HeldKey, Status, WakeKey, held_key, offers_start_now, put_to_sleep,
+        HOLD_SAYS, HeldKey, Status, WakeKey, finish_seen, held_key, offers_start_now, put_to_sleep,
         seen_finishing,
     };
     use super::{open_program, opened};
@@ -1219,9 +1224,10 @@ mod tests {
         assert!(place("self.add(opened.spec") < place("write_once_started(line)"));
         assert!(place("(opened.typed, view)") < place("write_once_started(line)"));
     }
-    use crate::app::Tab;
+    use crate::app::{Kennel, Tab};
     use crate::notify::News;
     use crate::queue::Queue;
+    use kennel::spaces::Side;
     use kennel::state::{NotRun, TabSpec};
     use kennel::term::Activity;
 
@@ -1472,5 +1478,43 @@ mod tests {
         assert!(!seen_finishing(false, true, News::Finished));
         // Waiting on you, it still needs your keys.
         assert!(!seen_finishing(true, true, News::Waiting));
+    }
+
+    // In a split zoomed on b, a's pane is still in the layout but not
+    // drawn: a finishing there is news, b finishing is not.
+    #[test]
+    fn a_tab_finishing_in_a_pane_hidden_by_zoom_is_news() {
+        let missing = PathBuf::from("/nonexistent/kennel-state");
+        let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let spec = |name: &str| TabSpec {
+            name: Some(name.to_string()),
+            cwd: format!("/home/me/{name}").into(),
+            provider: kennel::provider::Provider::Shell,
+            session: None,
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            pane: None,
+        };
+        let a = k.insert(spec("a"), None);
+        let a_id = k.tabs[a].id;
+        let b = k.insert(spec("b"), None);
+        let b_id = k.tabs[b].id;
+        k.focus(k.index_of(a_id).unwrap());
+        assert!(k.split_pane(Side::Right, k.index_of(b_id).unwrap()));
+        k.drawn = vec![a_id, b_id];
+        assert!(finish_seen(&k, a_id, true, News::Finished));
+        k.zoomed = true;
+        k.drawn = vec![b_id];
+        assert!(k.on_screen(k.index_of(a_id).unwrap()));
+        assert!(!finish_seen(&k, a_id, true, News::Finished));
+        assert!(finish_seen(&k, b_id, true, News::Finished));
     }
 }

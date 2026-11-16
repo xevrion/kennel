@@ -457,8 +457,11 @@ checked 2026-10-20)
       one. CPU at rest with four panes of idle claude tabs, and while the
       ring glides, and the ring staying on its pane's edges during a
       divider drag, a window resize and the sidebar's slide. One click on
-      a header button (close, sleep, wake, more) or a side card's Wake in
-      a pane without the keys does its job and gives the pane the keys.
+      a header button (sleep, wake, more) or a side card's Wake in a pane
+      without the keys does its job and gives the pane the keys; one on
+      its close closes it and leaves the keys and the ring where they were.
+      The ring gliding after a swap and after the focused tab is dropped
+      into another pane.
       `ctrl+shift+left` and `right` still selecting words in PowerShell on
       Windows with one pane. A tab finishing in a pane hidden by zoom
       gets its unseen mark and notification. A screen reader reading

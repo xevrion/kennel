@@ -8,7 +8,8 @@
 // moves is drawn over them (the focus ring), never the terminals frame by
 // frame, since every size is a redraw for the program inside.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder;
@@ -64,6 +65,9 @@ pub struct Panes {
     resizing: bool,
     // The pane area as last laid out, for the dividers.
     area: Rc<Cell<Option<Bounds<Pixels>>>>,
+    // Where each pane's close button was drawn, by its tab: a press there
+    // leaves the keys where they are (render_side_pane).
+    pub(super) closes: Rc<RefCell<HashMap<u64, Bounds<Pixels>>>>,
 }
 
 // What a divider's drag carries: the line it moves.
@@ -101,6 +105,7 @@ impl Workspace {
         let Some(layout) = self.kennel.shown().filter(|l| l.places() > 1) else {
             self.kennel.zoomed = false;
             self.fx.drop_ring();
+            self.panes.closes.borrow_mut().clear();
             self.kennel.drawn = self.kennel.tab().map(|t| vec![t.id]).unwrap_or_default();
             return self.render_pane(mode, width, window, cx).into_any_element();
         };
@@ -193,11 +198,10 @@ impl Workspace {
                 w: r.w,
                 h: r.h,
             };
-            // It glides when the keys go to another tab's pane, and keeps
-            // to its pane's edges while a divider, the window or the
-            // sidebar moves them.
-            let holder = self.kennel.tab().map_or(0, |t| t.id);
-            let at = self.fx.ring(holder, to, self.calm(cx));
+            // It glides when the keys go to another tab's pane or their
+            // tab to another pane, and keeps to its pane's edges while a
+            // divider, the window or the sidebar moves them.
+            let at = self.fx.ring(self.kennel.ring_holder(), to, self.calm(cx));
             if self.fx.ring_moving() {
                 window.request_animation_frame();
             }
@@ -245,7 +249,8 @@ impl Workspace {
     // button only sees its click if it is the same element there: this
     // wrapper has no id of its own, as render_pane's has none, and the
     // header's buttons keep theirs. The card's button is drawn only here,
-    // so a press on it leaves the keys to its click.
+    // so a press on it leaves the keys to its click, and the header's close
+    // leaves them where they are: closing this pane doesn't need them.
     fn render_side_pane(
         &mut self,
         mode: SidebarMode,
@@ -279,7 +284,8 @@ impl Workspace {
             .h_full()
             .bg(t.bg_pane)
             .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                if !button.get().is_some_and(|b| b.contains(&e.position)) {
+                let close = this.panes.closes.borrow().get(&id).copied();
+                if press_takes_keys(e.position, &[button.get(), close]) {
                     this.focus_pane_by_press(id, window, cx);
                 }
             }))
@@ -685,6 +691,12 @@ impl Workspace {
     }
 }
 
+// Whether a press at `at` in a pane without the keys gives it them: not
+// on one of the `spared` buttons, which do their own thing with the keys.
+fn press_takes_keys(at: Point<Pixels>, spared: &[Option<Bounds<Pixels>>]) -> bool {
+    !spared.iter().flatten().any(|b| b.contains(&at))
+}
+
 // What the map in a header says: where the pane is, and what is hidden.
 pub(super) fn map_label(kennel: &Kennel, place: usize, hiding: bool) -> String {
     let at = format!("Pane {} of {}", place + 1, kennel.places());
@@ -732,4 +744,83 @@ pub(super) fn layout_map(columns: &[Column], place: usize, focus: usize, t: &Tok
         .w(px(MAP_W))
         .h(px(MAP_H))
         .children(cells)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{Bounds, point, px, size};
+
+    use super::press_takes_keys;
+
+    #[test]
+    fn a_press_on_a_spared_button_leaves_the_keys_alone() {
+        let wake = Bounds::new(point(px(10.), px(10.)), size(px(80.), px(24.)));
+        let close = Bounds::new(point(px(200.), px(4.)), size(px(24.), px(24.)));
+        let on_wake = point(px(20.), px(20.));
+        let on_close = point(px(210.), px(10.));
+        let elsewhere = point(px(120.), px(200.));
+        let spared = [Some(wake), Some(close)];
+        assert!(!press_takes_keys(on_wake, &spared));
+        assert!(!press_takes_keys(on_close, &spared));
+        assert!(press_takes_keys(elsewhere, &spared));
+        // Before the buttons are drawn, or with no card and one pane's
+        // close, the press takes the keys.
+        assert!(press_takes_keys(on_close, &[None, None]));
+        assert!(press_takes_keys(on_close, &[Some(wake), None]));
+    }
+
+    // The lines that hook the panes into gpui, which no test can drive
+    // without a window. The decisions are Kennel's and tested in app.rs
+    // (ring_holder, tabs_in_sight, close_pane_of), tabs.rs (finish_seen)
+    // and above (press_takes_keys).
+    #[test]
+    fn the_panes_are_wired_to_what_decides_for_them() {
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let read = |name: &str| std::fs::read_to_string(ui.join(name)).unwrap();
+        // A function's body, from its name to the brace that closes it.
+        let body = |text: &str, name: &str| {
+            let at = text.find(name).unwrap_or_else(|| panic!("no {name}"));
+            let rest = &text[at..];
+            rest[..rest.find("\n    }\n").unwrap()].to_string()
+        };
+        let panes = read("panes.rs");
+        let code = &panes[..panes.find("#[cfg(test)]").unwrap()];
+        // The ring is around the tab with the keys, in its place.
+        assert!(code.contains("self.fx.ring(self.kennel.ring_holder(), to,"));
+        // A side pane's press spares the card's button and the close.
+        let side = body(code, "fn render_side_pane(");
+        assert!(side.contains("this.panes.closes.borrow().get(&id)"));
+        assert!(side.contains("press_takes_keys(e.position, &[button.get(), close])"));
+        assert!(body(code, "fn render_side_card(").contains("button.set(children.first()"));
+        let pane = read("pane.rs");
+        let buttons = body(&pane, "fn tab_buttons(");
+        assert!(buttons.contains("children.get(3).filter(|_| split)"));
+        assert!(buttons.contains("closes.insert(id, *bounds)"));
+        assert!(buttons.contains("this.close_pane_of(id, window, cx)"));
+        // A pane key with nowhere to go reaches the terminal.
+        for (name, guard) in [
+            ("fn focus_pane(", "None => cx.propagate()"),
+            (
+                "pub(super) fn close_pane(",
+                "} else {\n            cx.propagate();",
+            ),
+            (
+                "pub(super) fn zoom_pane(",
+                "} else {\n            cx.propagate();",
+            ),
+        ] {
+            assert!(
+                body(code, name).contains(guard),
+                "{name} no longer passes the key on"
+            );
+        }
+        // What is seen goes by what is drawn, not by what is in the layout.
+        let workspace = read("workspace.rs");
+        assert!(workspace.contains("let on_screen = self.kennel.tabs_in_sight();"));
+        let tabs = read("tabs.rs");
+        assert!(
+            body(&tabs, "pub(super) fn announce_with(")
+                .contains("if finish_seen(&self.kennel, id, focused, news)")
+        );
+    }
 }

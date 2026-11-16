@@ -378,8 +378,8 @@ pub struct Fx {
     // The focus ring of a split, gliding from pane to pane: x, y, width and
     // height in design px within the pane area. None with one pane.
     ring: Option<[Spring; 4]>,
-    // The tab whose pane the ring was last around.
-    ring_holder: TabId,
+    // The tab whose pane the ring was last around, and that pane's place.
+    ring_holder: (TabId, usize),
 }
 
 impl Fx {
@@ -403,16 +403,18 @@ impl Fx {
             new_output: Presence::new(NEW_OUTPUT_RISE, 0.),
             chips: Presence::new(0., 0.).paced(QUICK, QUICK_FROM),
             ring: None,
-            ring_holder: TabId::default(),
+            ring_holder: (TabId::default(), 0),
         }
     }
 
     // Where the focus ring is this frame, heading for `to`, the pane of the
-    // tab `holder` that has the keys. It glides only when the keys go to
-    // another tab: a pane that only changed size takes the ring with it,
-    // or it would trail its edges while a divider or the window moves. A
-    // ring seen for the first time is just there, and calm jumps it.
-    pub fn ring(&mut self, holder: TabId, to: Rect, calm: bool) -> Rect {
+    // tab that has the keys, with that pane's place (Kennel::ring_holder).
+    // It glides only when the keys go to another tab or their tab to
+    // another place, by a swap or a drop: a pane that only changed size
+    // takes the ring with it, or it would trail its edges while a divider
+    // or the window moves. A ring seen for the first time is just there,
+    // and calm jumps it.
+    pub fn ring(&mut self, holder: (TabId, usize), to: Rect, calm: bool) -> Rect {
         let target = [to.x, to.y, to.w, to.h];
         let moved = std::mem::replace(&mut self.ring_holder, holder) != holder;
         let ring = self
@@ -654,10 +656,10 @@ mod tests {
         };
         let right = Rect { x: 400., ..left };
         // Just there the first time.
-        assert_eq!(fx.ring(1, left, false).x, 0.);
+        assert_eq!(fx.ring((1, 0), left, false).x, 0.);
         assert!(!fx.ring_moving());
         // The keys go to the other pane: it glides.
-        assert_eq!(fx.ring(2, right, false).x, 0.);
+        assert_eq!(fx.ring((2, 1), right, false).x, 0.);
         assert!(fx.ring_moving());
         for _ in 0..120 {
             fx.step(FRAME, Instant::now(), false);
@@ -669,12 +671,16 @@ mod tests {
             w: 500.,
             ..right
         };
-        let at = fx.ring(2, wider, false);
+        let at = fx.ring((2, 1), wider, false);
         assert_eq!((at.x, at.w), (300., 500.));
         assert!(!fx.ring_moving());
         // Calm jumps a move between panes too.
-        assert_eq!(fx.ring(1, left, true).x, 0.);
+        assert_eq!(fx.ring((1, 0), left, true).x, 0.);
         assert!(!fx.ring_moving());
+        // A swap takes the tab with the keys to the other pane: it glides
+        // there too.
+        assert_eq!(fx.ring((1, 1), right, false).x, 0.);
+        assert!(fx.ring_moving());
     }
 
     #[test]

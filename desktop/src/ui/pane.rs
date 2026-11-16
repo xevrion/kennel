@@ -584,6 +584,7 @@ impl Workspace {
                 cx.listener(move |this, _, window, cx| this.open_folder_in_editor(id, window, cx)),
             );
         let drawn = self.more_button.clone();
+        let closes = self.panes.closes.clone();
         // The more button, third, is the one its menu opens under.
         div()
             .flex()
@@ -593,8 +594,15 @@ impl Workspace {
             .child(toggle.tooltip_show_delay(TOOLTIP_DELAY))
             .child(more)
             .children(close)
-            .when(focused, |el| {
-                el.on_children_prepainted(move |children, _, _| drawn.set(children.get(2).copied()))
+            .on_children_prepainted(move |children, _, _| {
+                if focused {
+                    drawn.set(children.get(2).copied());
+                }
+                let mut closes = closes.borrow_mut();
+                match children.get(3).filter(|_| split) {
+                    Some(bounds) => closes.insert(id, *bounds),
+                    None => closes.remove(&id),
+                };
             })
     }
 

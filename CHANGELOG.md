@@ -27,9 +27,12 @@ The first release. Everything below is new.
   a tab has "Show in Finder" ("Show in File Explorer" on Windows, "Show in folder" on Linux).
 - Split view: up to four tabs on screen at once, in up to three columns of one pane or two
   stacked. `ctrl+shift+\` (`cmd+\` on a Mac) splits the pane you are in and picks a tab to
-  show beside it, the tab menu splits, swaps and closes panes, `alt+shift` and an arrow
-  moves the keys between panes, `alt+shift+w` closes a pane and `alt+shift+f` shows one
-  alone. A ring in the accent marks the pane with the keys and glides when they move; the
+  show beside it, and the tab menu splits, swaps and closes panes. On Linux `alt+shift` and
+  an arrow moves the keys between panes, `alt+shift+w` closes a pane and `alt+shift+f`
+  shows one alone; on a Mac `alt+cmd` and an arrow, `alt+cmd+w` and `shift+cmd+enter`; on
+  Windows `ctrl+shift` and an arrow, `ctrl+f4` and `ctrl+f11`. A press on a pane's close
+  button leaves the keys where they were. A ring in the accent marks the pane with the
+  keys and glides when they move, or when a swap moves their tab; the
   sidebar fills the rows of tabs in other panes and maps where each one is. Dragging the
   line between panes resizes them, a double click evens them, and the layout is saved
   with the tabs. Closing a pane never stops its tab, a tab is only ever in one pane, and
