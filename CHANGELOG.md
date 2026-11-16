@@ -284,6 +284,11 @@ The first release. Everything below is new.
   as tall as every other list heading.
 - On a sleeping or exited tab's card, the line under the name starts right under it instead
   of 2 px short.
+- Undo's timeline reads as a time axis: a thin line runs down the copies with a dot for each,
+  the one you picked in the color of the open tab's bar, and a ring for a copy kept before a
+  restore, in place of the undo icon. Times
+  and counts are in mono, and what changed since a copy is signed like a diff ("3 changed +1
+  new −2 deleted"), new files in green and deleted ones in red.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.

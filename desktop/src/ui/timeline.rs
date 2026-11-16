@@ -19,12 +19,12 @@ use kennel::snapshots::{
 use kennel::term::Activity;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, Tone, accent_bar, badge, checkbox, divider, empty_state, icon, key_button,
-    ringed, section_label, sheet_header, start, tooltip,
+    Kind, TOOLTIP_DELAY, Tone, badge, checkbox, divider, empty_state, key_button, ringed,
+    section_label, sheet_header, start, tooltip,
 };
 use super::style::px;
-use super::style::{ICON_SM, TypeExt, W_SHEET};
-use super::style::{INSET_X, R_MD, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type};
+use super::style::{INSET_X, R_MD, R_SM, R_XS, S2, S6, S8, S12, S16, Type};
+use super::style::{TypeExt, W_SHEET, hairline, stroke};
 use super::theme::{self, MONO_12, Tokens};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -40,6 +40,11 @@ pub const ICON: &str = "icons/undo-2.svg";
 const LIST_W: f32 = 300.;
 const BODY_H: f32 = 420.;
 const MOMENT_ROW: f32 = 62.;
+// The rail's column at a copy's left, as wide as an icon, and the dot on it.
+const RAIL_COLUMN: f32 = super::style::ICON;
+const RAIL_DOT: f32 = 6.;
+// The group a copy's row and its ring answer the pointer as.
+const MOMENT: &str = "moment";
 const FILE_ROW: f32 = 28.;
 const FOOTER: f32 = 52.;
 // Files a "not kept" line names before it says how many more.
@@ -192,22 +197,31 @@ fn since_line(moment: &Moment, ix: usize) -> Option<Line<'_>> {
     Some(Line::File(kind, path?.as_str()))
 }
 
-// "3 changed · 2 deleted · 1 new", or that nothing did.
-fn counts(moment: &Moment) -> Vec<(String, bool)> {
+// What one part of a copy's tally counts, which picks its color.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Count {
+    Changed,
+    New,
+    Deleted,
+    Same,
+}
+
+// "3 changed +1 new −2 deleted", signed like a diff, or that nothing did.
+fn counts(moment: &Moment) -> Vec<(String, Count)> {
     let diff = &moment.since;
     let mut parts = Vec::new();
     if !diff.changed.is_empty() {
-        parts.push((format!("{} changed", diff.changed.len()), false));
+        parts.push((format!("{} changed", diff.changed.len()), Count::Changed));
+    }
+    if !diff.added.is_empty() {
+        parts.push((format!("+{} new", diff.added.len()), Count::New));
     }
     let deleted = diff.deleted.len() + diff.more_deleted;
     if deleted > 0 {
-        parts.push((format!("{deleted} deleted"), true));
-    }
-    if !diff.added.is_empty() {
-        parts.push((format!("{} new", diff.added.len()), false));
+        parts.push((format!("−{deleted} deleted"), Count::Deleted));
     }
     if parts.is_empty() {
-        parts.push(("Same as now".into(), false));
+        parts.push(("Same as now".into(), Count::Same));
     }
     parts
 }
@@ -608,7 +622,10 @@ impl Workspace {
         let rows: Vec<AnyElement> = moments
             .iter()
             .enumerate()
-            .map(|(ix, moment)| moment_row(ix, moment, ix == timeline.selected, now, t, cx))
+            .map(|(ix, moment)| {
+                let last = ix + 1 == moments.len();
+                moment_row(ix, last, moment, ix == timeline.selected, now, t, cx)
+            })
             .collect();
         let list = div()
             .relative()
@@ -1046,8 +1063,69 @@ fn centered(content: impl IntoElement) -> Div {
         .child(content)
 }
 
+// The time axis down the list of copies: a hairline through every row's
+// mark, from the first copy's dot to the last one's. Each row draws its own
+// piece of it, half above its dot and half below, so the line is unbroken
+// and nothing is drawn past either end.
+fn rail(first: bool, last: bool, t: &Tokens) -> Div {
+    let half = MOMENT_ROW / 2.;
+    let piece = |top: f32| {
+        div()
+            .absolute()
+            .top(px(top))
+            .left(px((RAIL_COLUMN - 1.) / 2.))
+            .w(hairline())
+            .h(px(half))
+            .bg(t.divider)
+    };
+    div()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(px(RAIL_COLUMN))
+        .h_full()
+        .when(!first, |el| el.child(piece(0.)))
+        .when(!last, |el| el.child(piece(half)))
+}
+
+// A copy's mark on the rail: a dot, or a ring for the copy kennel kept just
+// before a restore, so the points you could go back past stand out. The
+// picked copy's is in the marker color.
+fn rail_mark(restore_point: bool, selected: bool, t: &Tokens) -> Stateful<Div> {
+    let color = if selected { t.marker } else { t.text_muted };
+    let mark = div()
+        .id("rail-mark")
+        .relative()
+        .flex_none()
+        .size(px(RAIL_DOT))
+        .rounded_full();
+    if !restore_point {
+        return mark.bg(color);
+    }
+    // The ring is filled with the row's own color, hover and press too, made
+    // opaque over the sheet's surface so the rail doesn't show through it.
+    let over = |fill: Hsla| t.bg_elevated.blend(fill);
+    let (fill, hover, pressed) = if selected {
+        (
+            over(t.selected),
+            over(t.selected_hover),
+            over(t.selected_pressed),
+        )
+    } else {
+        (t.bg_elevated, over(t.hover), over(t.pressed))
+    };
+    mark.bg(fill)
+        .group_hover(MOMENT, move |s| s.bg(hover))
+        .group_active(MOMENT, move |s| s.bg(pressed))
+        .border(stroke(1.5))
+        .border_color(color)
+}
+
 fn moment_row(
     ix: usize,
+    last: bool,
     moment: &Moment,
     selected: bool,
     now: SystemTime,
@@ -1062,14 +1140,15 @@ fn moment_row(
     let mut tally = div()
         .flex()
         .items_baseline()
-        .gap(px(S4))
-        .typ(Type::Small)
+        .gap(px(S6))
+        .typ(Type::Mono)
         .text_color(t.text_muted);
-    for (i, (text, deleted)) in parts.into_iter().enumerate() {
-        if i > 0 {
-            tally = tally.child("·");
-        }
-        let color = if deleted { t.danger_text } else { t.text_muted };
+    for (text, count) in parts {
+        let color = match count {
+            Count::New => t.ok_text,
+            Count::Deleted => t.danger_text,
+            Count::Changed | Count::Same => t.text_muted,
+        };
         tally = tally.child(div().text_color(color).child(text));
     }
     let (hover, pressed) = if selected {
@@ -1079,53 +1158,59 @@ fn moment_row(
     };
     div()
         .id(("moment", ix))
+        .group(MOMENT)
         .relative()
         .flex()
-        .flex_col()
         .flex_none()
-        .justify_center()
-        .gap(px(S2))
+        .items_center()
+        .gap(px(S8))
         .h(px(MOMENT_ROW))
-        .px(px(INSET_X))
+        .pl(px(S6))
+        .pr(px(INSET_X))
         .rounded(px(R_SM))
         .cursor_pointer()
-        .when(selected, |el| {
-            el.bg(t.selected).child(accent_bar(MOMENT_ROW, t))
-        })
+        .when(selected, |el| el.bg(t.selected))
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(pressed))
+        .child(rail(ix == 0, last, t).child(rail_mark(restore_point, selected, t)))
         .child(
             div()
                 .flex()
-                .items_baseline()
-                .gap(px(S8))
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .justify_center()
+                .gap(px(S2))
                 .child(
                     div()
-                        .flex_none()
-                        .typ(Type::BodyStrong)
-                        .text_color(t.text_primary)
-                        .child(clock(at, now)),
+                        .flex()
+                        .items_baseline()
+                        .gap(px(S8))
+                        .child(
+                            div()
+                                .flex_none()
+                                .typ(Type::Mono)
+                                .text_color(t.text_primary)
+                                .child(clock(at, now)),
+                        )
+                        .child(div().flex_1())
+                        .child(
+                            div()
+                                .flex_none()
+                                .typ(Type::Mono)
+                                .text_color(t.text_muted)
+                                .child(age),
+                        ),
                 )
-                .when(restore_point, |el| {
-                    el.child(icon(super::timeline::ICON, ICON_SM, t.text_muted))
-                })
-                .child(div().flex_1())
                 .child(
                     div()
-                        .flex_none()
-                        .typ(Type::Mono)
-                        .text_color(t.text_muted)
-                        .child(age),
-                ),
+                        .truncate()
+                        .typ(Type::Small)
+                        .text_color(t.text_secondary)
+                        .child(undo::describe(snapshot)),
+                )
+                .child(tally),
         )
-        .child(
-            div()
-                .truncate()
-                .typ(Type::Small)
-                .text_color(t.text_secondary)
-                .child(undo::describe(snapshot)),
-        )
-        .child(tally)
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Some(Overlay::Timeline(timeline)) = &mut this.overlay
                 && timeline.preview.is_none()
@@ -1242,7 +1327,7 @@ fn plan_row(text: &str, chars: usize, t: &Tokens) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{Line, Moment, Since, bytes, counts, not_kept, since_count, since_line};
+    use super::{Count, Line, Moment, Since, bytes, counts, not_kept, since_count, since_line};
     use kennel::snapshots::{Diff, Label, Left, Skipped, Snapshot};
 
     fn moment(diff: Diff, skipped: Vec<Skipped>) -> Moment {
@@ -1275,9 +1360,9 @@ mod tests {
         assert_eq!(
             counts(&m),
             [
-                ("1 changed".to_string(), false),
-                ("42 deleted".to_string(), true),
-                ("1 new".to_string(), false)
+                ("1 changed".to_string(), Count::Changed),
+                ("+1 new".to_string(), Count::New),
+                ("−42 deleted".to_string(), Count::Deleted)
             ]
         );
         assert_eq!(since_count(&m), 5);
@@ -1293,7 +1378,7 @@ mod tests {
             ]
         );
         let same = moment(Diff::default(), Vec::new());
-        assert_eq!(counts(&same), [("Same as now".to_string(), false)]);
+        assert_eq!(counts(&same), [("Same as now".to_string(), Count::Same)]);
     }
 
     #[test]
