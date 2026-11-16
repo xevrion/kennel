@@ -6,12 +6,15 @@
 //! again since, by you or another agent, is listed and left alone. What
 //! another tab changed in the same folder during the turn is in the turn's
 //! copies too, so it counts as the turn's: the copies can't tell who wrote
-//! a file.
+//! a file. Leaving out what another session's copies show changed during
+//! the turn would leave in place whatever this turn wrote in that time,
+//! and the receipt would count too little, so it isn't done.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::fs;
 
 use super::restore::Pick;
-use super::walk::Files;
+use super::walk::{self, Entry, Files};
 use super::{Diff, Error, Options, Plan, Snapshot, Store, Why, diff};
 
 pub struct TurnPlan {
@@ -101,6 +104,16 @@ impl Store {
     // would take a file the turn never touched, with IN_THE_WAY.
     pub fn turn_plan(&self, start: &str, end: &str, options: &Options) -> Result<TurnPlan, Error> {
         let _lock = self.lock()?;
+        self.turn_plan_locked(start, end, options)
+    }
+
+    // The same, with the store's lock held.
+    pub(super) fn turn_plan_locked(
+        &self,
+        start: &str,
+        end: &str,
+        options: &Options,
+    ) -> Result<TurnPlan, Error> {
         let end = self.get(end)?;
         if end.label.late {
             return Err(Error::Blocked(LATE_END.into()));
@@ -112,37 +125,34 @@ impl Store {
             true => self.current_locked(options)?.files,
             false => Files::new(),
         };
-        let (mut undo, mut since) = (Vec::new(), Vec::new());
-        for path in turn.changed.iter().chain(&turn.added).chain(&turn.deleted) {
-            let same = match (after.get(path), now.get(path)) {
-                (Some(then), Some(now)) => then.same(now),
-                (None, None) => true,
-                _ => false,
-            };
-            match same {
-                true => undo.push(path.clone()),
-                false => since.push(path.clone()),
-            }
-        }
+        let blind = self.ignores_case(&turn, &now);
+        let (mut undo, since) = still_as_left(&turn, &after, &now, blind);
         // A restore of a path also takes what is under it now, and clears a
         // file in the way of a folder it needs. When the turn turned a file
         // into a folder of the same name, or back, those can be files
         // written since that the turn never touched, which the check above
         // never sees: the turn's path that would take them is left alone.
+        // So is one whose name on disk now, where the disk ignores case, is
+        // a file the turn never touched.
         let mut in_the_way = Vec::new();
         let mut plan = loop {
             let plan = self.plan_locked(start, &Pick::Paths(undo.clone()), true, options)?;
             let ours: HashSet<&str> = undo.iter().map(String::as_str).collect();
             let theirs: Vec<&str> = (plan.changes.iter())
+                .filter(|c| {
+                    !ours.contains(c.path.as_str())
+                        || c.now.as_deref().is_some_and(|n| !ours.contains(n))
+                })
                 .map(|c| c.path.as_str())
-                .filter(|p| !ours.contains(p))
                 .collect();
             if theirs.is_empty() {
                 break plan;
             }
-            let (out, keep): (Vec<String>, Vec<String>) = undo
-                .into_iter()
-                .partition(|p| theirs.iter().any(|q| inside(p, q) || inside(q, p)));
+            let (out, keep): (Vec<String>, Vec<String>) = undo.into_iter().partition(|p| {
+                theirs
+                    .iter()
+                    .any(|q| p == q || inside(p, q) || inside(q, p))
+            });
             if out.is_empty() {
                 return Err(Error::Blocked(IN_THE_WAY.into()));
             }
@@ -162,6 +172,73 @@ impl Store {
             changed_since: since,
         })
     }
+
+    // Whether the folder's disk ignores case, told from the turn's paths
+    // without writing anything: one the walk didn't list that the disk
+    // still finds, under a name that differs in case.
+    fn ignores_case(&self, turn: &Diff, now: &Files) -> bool {
+        let paths = turn.changed.iter().chain(&turn.added).chain(&turn.deleted);
+        paths.filter(|p| !now.contains_key(*p)).any(|p| {
+            fs::symlink_metadata(walk::join(&self.folder, p)).is_ok()
+                && walk::on_disk(&self.folder, p).is_some_and(|real| real != *p)
+        })
+    }
+}
+
+// The turn's paths, split into those still as the turn left them and
+// those changed since. Where the disk ignores case (`blind`), a path is
+// looked up under the name it has on each side, which can differ from the
+// turn's in case: the `Readme.md` the turn deleted is the `README.md` you
+// wrote since, and a file whose name changed case since counts as changed.
+pub(super) fn still_as_left(
+    turn: &Diff,
+    after: &Files,
+    now: &Files,
+    blind: bool,
+) -> (Vec<String>, Vec<String>) {
+    let (after_folded, now_folded) = match blind {
+        true => (Some(folded(after)), Some(folded(now))),
+        false => (None, None),
+    };
+    let (mut undo, mut since) = (Vec::new(), Vec::new());
+    for path in turn.changed.iter().chain(&turn.added).chain(&turn.deleted) {
+        let then = find(after, after_folded.as_ref(), path);
+        let there = find(now, now_folded.as_ref(), path);
+        let same = match (then, there) {
+            (Some((a, then)), Some((b, there))) => {
+                walk::last(a) == walk::last(b) && then.same(there)
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        match same {
+            true => undo.push(path.clone()),
+            false => since.push(path.clone()),
+        }
+    }
+    (undo, since)
+}
+
+// Every path of `files` by its lowercase name.
+fn folded(files: &Files) -> HashMap<String, &str> {
+    files
+        .keys()
+        .map(|p| (p.to_lowercase(), p.as_str()))
+        .collect()
+}
+
+// `path` in `files`, under the name it has there: itself, or with
+// `folded`, one that differs from it only in case.
+fn find<'a>(
+    files: &'a Files,
+    folded: Option<&HashMap<String, &'a str>>,
+    path: &str,
+) -> Option<(&'a str, &'a Entry)> {
+    if let Some((name, entry)) = files.get_key_value(path) {
+        return Some((name.as_str(), entry));
+    }
+    let name = *folded?.get(&path.to_lowercase())?;
+    Some((name, files.get(name)?))
 }
 
 // Is `path` inside the folder `folder`?

@@ -2307,6 +2307,10 @@ fn case_blind_disk() {
     assert_eq!(fs::read(f.join("src/Main.rs")).unwrap(), b"fn main() {}");
     check_store(&store);
 
+    // "Undo this turn" never takes a file you wrote since under a name the
+    // disk takes for one the turn changed.
+    undo_this_turn_on_a_disk_that_ignores_case(&Setup::on(&blind));
+
     // And the random edits, restores and undos, with names that differ only
     // in case.
     const CASES: [&str; 10] = [
@@ -2788,4 +2792,116 @@ fn undoing_one_of_two_interleaved_turns_takes_back_only_what_it_left() {
         undo(&store, &done);
         assert_eq!(disk(f), before, "seed {seed}");
     }
+}
+
+// Whether the disk `folder` is on ignores case, by a probe file there.
+fn ignores_case(folder: &Path) -> bool {
+    write(folder, "Case-probe", b"");
+    let blind = folder.join("CASE-PROBE").exists();
+    fs::remove_file(folder.join("Case-probe")).unwrap();
+    blind
+}
+
+// The turn deleted `Readme.md`, and you then wrote `README.md`, which a
+// disk that ignores case takes for the same name: "Undo this turn" leaves
+// yours alone and says why, where restoring the turn's file would have
+// replaced it. A turn that only renamed a file in case is still undone,
+// back to its old name.
+fn undo_this_turn_on_a_disk_that_ignores_case(s: &Setup) {
+    let f = s.folder();
+    let blind = ignores_case(f);
+    let store = s.store();
+    let options = Options::default();
+    write(f, "Readme.md", b"before the turn");
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_file(f.join("Readme.md")).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, "README.md", b"yours, after the turn");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    if blind {
+        assert_eq!(planned.changed_since, ["Readme.md"]);
+        assert!(planned.plan.changes.iter().all(|c| c.path == "b.txt"));
+    }
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    let after = disk(f);
+    assert_eq!(after["README.md"], before["README.md"]);
+    assert!(!after.contains_key("b.txt"));
+    assert_eq!(after.contains_key("Readme.md"), !blind);
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+    if !blind {
+        return;
+    }
+
+    // A turn that renamed `Notes.md` to `NOTES.md` and changed nothing else.
+    write(f, "Notes.md", b"notes");
+    let start = take_for(&store, "B", Why::Working);
+    fs::rename(f.join("Notes.md"), f.join("recasing")).unwrap();
+    fs::rename(f.join("recasing"), f.join("NOTES.md")).unwrap();
+    let end = take_for(&store, "B", Why::TurnEnded);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert!(
+        planned.plan.blocked.is_empty(),
+        "{:?}",
+        planned.plan.blocked
+    );
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert!(disk(f).contains_key("Notes.md"));
+    assert!(!disk(f).contains_key("NOTES.md"));
+    check_store(&store);
+}
+
+// On this disk, whichever way it matches names: the temporary folder on a
+// Mac ignores case, on Linux it doesn't (case_blind_disk runs it there on
+// a disk that does).
+#[test]
+fn undo_this_turn_keeps_a_file_you_wrote_under_another_case_of_a_name_it_deleted() {
+    undo_this_turn_on_a_disk_that_ignores_case(&Setup::new());
+}
+
+// The same as plain logic, with the disk's case folding passed in, so a
+// system whose disks tell case apart tests it too.
+#[test]
+fn a_turn_s_path_is_looked_up_by_the_name_the_disk_has_it_by_now() {
+    let entry = |text: &str| Entry {
+        kind: Kind::File,
+        size: text.len() as u64,
+        mode: 0o644,
+        mtime: 0,
+        stamp: 0,
+        hash: objects::hash(text.as_bytes()),
+        target: String::new(),
+    };
+    let files = |list: &[(&str, &str)]| -> Files {
+        list.iter()
+            .map(|(p, t)| (p.to_string(), entry(t)))
+            .collect()
+    };
+    let before = files(&[("Readme.md", "old"), ("Notes.md", "notes")]);
+    let after = files(&[("b.txt", "the turn's"), ("NOTES.md", "notes")]);
+    let turn = diff(&before, &after);
+    let now = files(&[
+        ("README.md", "yours"),
+        ("b.txt", "the turn's"),
+        ("NOTES.md", "notes"),
+    ]);
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, true);
+    assert_eq!(undo, ["NOTES.md", "b.txt", "Notes.md"]);
+    assert_eq!(since, ["Readme.md"]);
+    // A disk that tells case apart has your README.md beside the turn's
+    // Readme.md, which is gone as the turn left it, so it comes back.
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, false);
+    assert_eq!(undo, ["NOTES.md", "b.txt", "Notes.md", "Readme.md"]);
+    assert!(since.is_empty());
+    // A name whose case changed since counts as changed.
+    let now = files(&[("b.txt", "the turn's"), ("Notes.md", "notes")]);
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, true);
+    assert_eq!(undo, ["b.txt", "Readme.md"]);
+    assert_eq!(since, ["NOTES.md", "Notes.md"]);
 }
