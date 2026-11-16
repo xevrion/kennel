@@ -1105,6 +1105,122 @@ mod tests {
         assert_eq!(taken(&keeper), vec![(folder.into(), false)]);
     }
 
+    // Whether the copy being taken says it is late, and the tab it names.
+    fn running_says(keeper: &Keeper) -> (bool, Option<String>) {
+        let said = said(keeper);
+        (said.late, said.tab)
+    }
+
+    // Whether the copy queued for `folder` says it is late, and its tab.
+    fn queued_for(keeper: &Keeper, folder: &Path) -> (bool, u64) {
+        let queue = lock(&keeper.queue);
+        let waiting = queue.jobs.iter().find(|w| w.job.folder == folder);
+        let waiting = waiting.expect("no copy of the folder is queued");
+        (waiting.job.label.late, waiting.job.tab)
+    }
+
+    // Tab 1 waits on the copy running now; tab 2 asked after it began, so
+    // it waits on the next one, queued for it.
+    fn one_asked_before_and_one_after(folder: &Path) -> Keeper {
+        let mut keeper = idle();
+        let began = Instant::now() - Duration::from_secs(1);
+        copying(&keeper, 1, folder, began);
+        let mut first = started(1, folder);
+        first.asked = began - Duration::from_secs(1);
+        assert!(keeper.hold(first));
+        assert!(keeper.hold(started(2, folder)));
+        assert_eq!(queued_for(&keeper, folder), (false, 2));
+        keeper
+    }
+
+    // Tab 1, the one the running copy is named for, sleeps. Tab 2 asked
+    // after the copy began, so the copy never speaks for it, and starting
+    // tab 2 early marks only tab 2's own copy late.
+    #[test]
+    fn a_running_copy_never_speaks_for_a_tab_that_asked_after_it_began() {
+        let folder = Path::new("/p");
+        let mut keeper = one_asked_before_and_one_after(folder);
+        keeper.cancel(1);
+        assert_eq!(running_says(&keeper), (false, Some("tab 1".into())));
+        assert_eq!(queued_for(&keeper, folder), (false, 2));
+        keeper.rush(2);
+        assert_eq!(running_says(&keeper), (false, Some("tab 1".into())));
+        assert_eq!(queued_for(&keeper, folder), (true, 2));
+    }
+
+    // Tab 1 is started early. The running copy, named for it, can't pass to
+    // tab 2, whose own copy still comes before its agent starts: it says
+    // it is late instead, and tab 2's copy is left as it was.
+    #[test]
+    fn a_running_copy_started_early_passes_only_to_a_tab_it_lets_go() {
+        let folder = Path::new("/p");
+        let mut keeper = one_asked_before_and_one_after(folder);
+        keeper.rush(1);
+        assert_eq!(running_says(&keeper), (true, Some("tab 1".into())));
+        assert_eq!(queued_for(&keeper, folder), (false, 2));
+    }
+
+    // Tab 2 is started early. Its queued copy can't pass to tab 1, which
+    // the running copy lets go before then, so it says it is late.
+    #[test]
+    fn a_queued_copy_started_early_passes_only_to_a_tab_still_waiting_on_it() {
+        let folder = Path::new("/p");
+        let mut keeper = one_asked_before_and_one_after(folder);
+        keeper.rush(2);
+        assert_eq!(queued_for(&keeper, folder), (true, 2));
+        assert_eq!(running_says(&keeper), (false, Some("tab 1".into())));
+    }
+
+    // A copy taken as an agent went to work runs in the background and lets
+    // no held tab go, though tabs 1 and 2 asked before it began. Started
+    // early or put to sleep, tab 1 hands its queued copy to tab 2.
+    #[test]
+    fn a_background_copy_running_leaves_the_queued_one_to_the_tab_still_waiting() {
+        let folder = Path::new("/p");
+        for slept in [false, true] {
+            let mut keeper = idle();
+            let began = Instant::now() - Duration::from_secs(1);
+            lock(&keeper.queue).copying = Some(Copying {
+                folder: folder.to_path_buf(),
+                began,
+                tab: 9,
+                said: Arc::new(Mutex::new(working(9, folder).label)),
+                starts: false,
+                holds: false,
+            });
+            for tab in [1, 2] {
+                let mut job = started(tab, folder);
+                job.asked = began - Duration::from_secs(1);
+                assert!(keeper.hold(job));
+            }
+            assert_eq!(queued_for(&keeper, folder), (false, 1));
+            match slept {
+                true => keeper.cancel(1),
+                false => keeper.rush(1),
+            }
+            assert_eq!(queued_for(&keeper, folder), (false, 2));
+        }
+    }
+
+    // Tabs that ask at the same instant share one copy, named for the one
+    // that asked for it first. Another of them sleeping leaves it named for
+    // that tab, which still waits on it.
+    #[test]
+    fn a_running_copy_keeps_its_tab_when_another_tab_on_it_sleeps() {
+        let folder = Path::new("/p");
+        let mut keeper = idle();
+        let asked = Instant::now();
+        for tab in [9, 2, 3] {
+            let mut job = started(tab, folder);
+            job.asked = asked;
+            assert!(keeper.hold(job));
+        }
+        next_job(&keeper);
+        assert_eq!(running_says(&keeper), (false, Some("tab 9".into())));
+        keeper.cancel(3);
+        assert_eq!(running_says(&keeper), (false, Some("tab 9".into())));
+    }
+
     fn tab(id: u64, folder: &Path) -> Tab {
         let spec = kennel::state::TabSpec {
             name: Some(format!("tab {id}")),
