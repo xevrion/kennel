@@ -269,12 +269,14 @@ impl Workspace {
             TerminalEvent::FirstReport(activity) => self.continue_heard(id, *activity, cx),
             // sync_awake below notes it in mid-turn.json. Answered while a
             // background agent still waits, the tab stays blocked, so what
-            // the turn asked goes here and not in set_activity.
-            TerminalEvent::Asks => {
+            // the turn asked goes here and not in set_activity. The
+            // tripwire goes by it for the same reason.
+            TerminalEvent::Asks(asks) => {
                 let view = self.kennel.by_id(id).and_then(|t| t.view());
                 if !view.is_some_and(|view| view.read(cx).asks()) {
                     self.kennel.stopped_asking(id);
                 }
+                self.tripwire_asks(id, *asks, cx);
             }
             // Every key typed lands here, so it redraws nothing unless a
             // queued message went back to being a draft or a limit stop

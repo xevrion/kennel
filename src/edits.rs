@@ -140,6 +140,9 @@ pub struct Hunk {
     pub below: Vec<String>,
     pub at_end: bool,
     pub after: Option<usize>,
+    // From a unified patch: "\ No newline at end of file" came right after
+    // the last removed line, so the file before ended with it bare.
+    pub removed_bare: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2737,11 +2740,13 @@ fn runs(old_start: usize, old_lines: usize, lines: &[String]) -> Vec<Hunk> {
     };
     let mut out = Vec::new();
     let mut run = Hunk::default();
+    let mut last = ' ';
     for line in lines {
         let Some(mark) = line.chars().next() else {
             continue;
         };
         let body = line[mark.len_utf8()..].to_string();
+        let before = std::mem::replace(&mut last, mark);
         match mark {
             '-' | '+' => {
                 if run.at.is_none() {
@@ -2762,8 +2767,8 @@ fn runs(old_start: usize, old_lines: usize, lines: &[String]) -> Vec<Hunk> {
                 }
                 at = at.saturating_add(1);
             }
-            // "\ No newline at end of file"
-            _ => {}
+            // "\ No newline at end of file", about the line just above.
+            _ => run.removed_bare |= before == '-',
         }
     }
     if run.at.is_some() {
@@ -4405,6 +4410,265 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Object<T> {
             }
         }
         d.deserialize_any(Visit(PhantomData))
+    }
+}
+
+// A file as its last edit by a session left it, rebuilt from the copy of
+// the file Claude logged with that edit, for `kennel-desktop recover`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Rebuilt {
+    // Byte for byte what the edit at this index into the edits wrote.
+    Exact { bytes: Vec<u8>, edit: usize },
+    // Why it can't be had byte for byte. A wrong file is worse than none,
+    // so nothing is guessed.
+    Refused(String),
+}
+
+impl Index {
+    // Every file in the project that sessions edited, oldest edit first,
+    // each once.
+    pub fn edited_files(&self) -> Vec<PathBuf> {
+        let mut seen = HashSet::new();
+        (self.edits.iter())
+            .filter(|e| seen.insert(e.file.clone()))
+            .map(|e| e.file.clone())
+            .collect()
+    }
+
+    // `file` as the newest edit any session made to it left it. That edit
+    // must be claude's own Edit, MultiEdit or Write (not a command's, not a
+    // patch from codex, which logs no whole file), with the whole file
+    // before it in its outcome: a Write's content is the file, and an
+    // edit's patch, applied to the file before it, has to agree with the
+    // text it swapped, line endings and the last newline included.
+    // A command that took every line out last, as claude logs an `rm` it
+    // saw, is passed over: the file is the one the edit before it left, if
+    // that is exactly the lines the command took out.
+    pub fn rebuild(&self, file: &Path) -> Rebuilt {
+        let Some(last) = self.edits.iter().rposition(|e| e.file == file) else {
+            return Rebuilt::Refused("no session edited it".into());
+        };
+        let removal = &self.edits[last];
+        if !(removal.shell && !removal.carried && takes_all_out(removal)) {
+            return self.rebuild_at(file, last);
+        }
+        let Some(before) = self.edits[..last].iter().rposition(|e| e.file == file) else {
+            return Rebuilt::Refused("a command changed it last".into());
+        };
+        match self.rebuild_at(file, before) {
+            Rebuilt::Exact { bytes, edit } if took_out(&removal.hunks, &bytes) => {
+                Rebuilt::Exact { bytes, edit }
+            }
+            Rebuilt::Exact { .. } => Rebuilt::Refused(
+                "a command changed it last, and what it took out isn't the file before it".into(),
+            ),
+            refused => refused,
+        }
+    }
+
+    // The file as edit `at` left it.
+    fn rebuild_at(&self, file: &Path, at: usize) -> Rebuilt {
+        let refuse = |why: &str| Rebuilt::Refused(why.to_string());
+        let moved = |e: &Edit| {
+            (e.file == file && e.moved_to.is_some()) || e.moved_to.as_deref() == Some(file)
+        };
+        if self.edits.iter().any(moved) {
+            return refuse("a patch moved it");
+        }
+        let e = &self.edits[at];
+        if e.shell || e.carried {
+            return refuse("a command changed it last");
+        }
+        if e.change == Change::Deleted {
+            return refuse("its last edit deleted it");
+        }
+        if e.amended.is_some() {
+            return refuse("you changed its last edit before it was applied");
+        }
+        let transcript = &self.transcripts[e.transcript];
+        if transcript.provider != Provider::Claude {
+            return refuse("codex logs a patch, not the whole file");
+        }
+        let Some(spot) = e.spot else {
+            return refuse("its last edit logged no copy of the file");
+        };
+        let mut found = None;
+        lines_at(&transcript.path, &[spot], |_, line| {
+            found = Some(line.to_vec())
+        });
+        let outcome = found
+            .and_then(|line| serde_json::from_slice::<Value>(&line).ok())
+            .map(|mut record| record["toolUseResult"].take());
+        let Some(outcome) = outcome else {
+            return refuse("its transcript changed since it was read");
+        };
+        match rebuilt_from(&outcome, file) {
+            Ok(bytes) => Rebuilt::Exact { bytes, edit: at },
+            Err(why) => refuse(why),
+        }
+    }
+}
+
+// A command's edit that only took lines out, from the top: how claude logs
+// a file a command deleted or emptied.
+fn takes_all_out(e: &Edit) -> bool {
+    matches!(&e.hunks[..], [hunk] if hunk.at == Some(0) && hunk.inserted.is_empty() && !hunk.removed.is_empty())
+}
+
+// Whether what such an edit took out is every line of `bytes`, in order,
+// and the file it took them from ended the same way: with a newline or
+// without one, as "\ No newline at end of file" says. A patch that kept
+// a line's \r must match it too, so line endings changed by hand before
+// the command are not rebuilt as the edit before left them. A patch with
+// no \r in it at all can't tell them apart and is taken as it reads.
+fn took_out(hunks: &[Hunk], bytes: &[u8]) -> bool {
+    let (Ok(text), [hunk]) = (std::str::from_utf8(bytes), hunks) else {
+        return false;
+    };
+    let (body, bare) = match text.strip_suffix('\n') {
+        Some(body) => (body, false),
+        None => (text, true),
+    };
+    let lines: Vec<&str> = body.split('\n').collect();
+    let cr = hunk.removed.iter().any(|line| line.ends_with('\r'));
+    let same = |a: &str, b: &str| match cr {
+        true => a == b,
+        false => a.trim_end_matches('\r') == b,
+    };
+    !text.is_empty()
+        && bare == hunk.removed_bare
+        && lines.len() == hunk.removed.len()
+        && (lines.iter().zip(&hunk.removed)).all(|(a, b)| same(a, b))
+}
+
+// The file after an edit, from what Claude logged as its outcome.
+fn rebuilt_from(outcome: &Value, file: &Path) -> Result<Vec<u8>, &'static str> {
+    let named = outcome["filePath"].as_str().map(Path::new);
+    if named.is_some_and(|p| p != file) {
+        return Err("its last edit's outcome is about another file");
+    }
+    let original = outcome["originalFile"].as_str();
+    let patch = patch_of(&outcome["structuredPatch"]);
+    if let Some(content) = outcome["content"].as_str()
+        && matches!(outcome["type"].as_str(), Some("create" | "update"))
+    {
+        // A file written over: its patch from the old one must say the same.
+        if let (Some(original), Some(patch)) = (original, &patch)
+            && !patch.is_empty()
+            && apply_patch_exactly(original, patch)? != content
+        {
+            return Err("its last write's record doesn't agree with itself");
+        }
+        return Ok(content.as_bytes().to_vec());
+    }
+    let original = (original.or(outcome["originalFileContents"].as_str()))
+        .ok_or("its last edit logged no copy of the file before it")?;
+    let patch = patch.ok_or("its last edit's change is in a shape kennel doesn't read")?;
+    let after = apply_patch_exactly(original, &patch)?;
+    // The text it swapped, done again on the file before it, must give the
+    // same file as the patch: two records of one change that agree.
+    let swapped = match (outcome["oldString"].as_str(), outcome["newString"].as_str()) {
+        (Some(old), Some(new)) => {
+            let all = outcome["replaceAll"].as_bool().unwrap_or(false);
+            swap_exactly(original, old, new, all)?
+        }
+        _ => {
+            let edits = (outcome["edits"].as_array())
+                .ok_or("its last edit logged nothing to check its patch against")?;
+            let mut text = original.to_string();
+            for edit in edits {
+                let (Some(old), Some(new)) =
+                    (edit["old_string"].as_str(), edit["new_string"].as_str())
+                else {
+                    return Err("its last edit logged nothing to check its patch against");
+                };
+                let all = edit["replace_all"].as_bool().unwrap_or(false);
+                text = swap_exactly(&text, old, new, all)?;
+            }
+            text
+        }
+    };
+    if swapped != after {
+        return Err("its last edit's record doesn't agree with itself");
+    }
+    Ok(after.into_bytes())
+}
+
+// A unified patch applied to the whole file it was made on, byte for byte:
+// every line it keeps or takes out has to be there, new lines get the
+// file's own line ending, and "\ No newline at end of file" is honoured.
+fn apply_patch_exactly(original: &str, patch: &[PatchHunk]) -> Result<String, &'static str> {
+    let crlf = original.matches("\r\n").count();
+    let ending = match crlf {
+        0 => "\n",
+        n if n == original.matches('\n').count() => "\r\n",
+        _ => return Err("the file mixes line endings"),
+    };
+    let lines: Vec<&str> = original.split_inclusive('\n').collect();
+    let body = |line: &str| {
+        let line = line.strip_suffix('\n').unwrap_or(line);
+        line.strip_suffix('\r').unwrap_or(line).to_string()
+    };
+    let mut out = String::with_capacity(original.len());
+    let mut at = 0;
+    for hunk in patch {
+        // A hunk that only adds says the line it goes after.
+        let start = match hunk.old_lines {
+            0 => hunk.old_start,
+            _ => hunk.old_start.saturating_sub(1),
+        };
+        if start < at || start > lines.len() {
+            return Err("its patch doesn't fit the file before it");
+        }
+        out.extend(lines[at..start].iter().copied());
+        at = start;
+        let mut added_last = false;
+        for line in &hunk.lines {
+            let (mark, text) = line.split_at(line.len().min(1));
+            match mark {
+                " " | "-" => {
+                    let Some(old) = lines.get(at) else {
+                        return Err("its patch doesn't fit the file before it");
+                    };
+                    if body(old) != text {
+                        return Err("its patch doesn't fit the file before it");
+                    }
+                    if mark == " " {
+                        out.push_str(old);
+                    }
+                    at += 1;
+                    added_last = false;
+                }
+                "+" => {
+                    out.push_str(text);
+                    out.push_str(ending);
+                    added_last = true;
+                }
+                "\\" if added_last => {
+                    let cut = out.len() - ending.len();
+                    out.truncate(cut);
+                }
+                _ => {}
+            }
+        }
+    }
+    out.extend(lines[at..].iter().copied());
+    Ok(out)
+}
+
+// Claude's Edit as it works: `old` must be in the file once, or with
+// `all`, at least once.
+fn swap_exactly(original: &str, old: &str, new: &str, all: bool) -> Result<String, &'static str> {
+    let found = if old.is_empty() {
+        0
+    } else {
+        original.matches(old).count()
+    };
+    match (found, all) {
+        (0, _) => Err("its last edit's text isn't in the file before it"),
+        (_, true) => Ok(original.replace(old, new)),
+        (1, false) => Ok(original.replacen(old, new, 1)),
+        _ => Err("its last edit's text is in the file more than once"),
     }
 }
 
@@ -7363,5 +7627,264 @@ pub(crate) mod tests {
         assert!(trivial("});"));
         assert!(!trivial("x"));
         assert_eq!(key("  let a = 1;"), key("let a=1;"));
+    }
+
+    // A unified patch from `old` to `new` as Claude logs one (jsdiff's
+    // structuredPatch), as one hunk over the whole file, with "\ No newline
+    // at end of file" after a last line that has none.
+    fn structured_patch(old: &str, new: &str) -> Value {
+        let a: Vec<&str> = old.split_inclusive('\n').collect();
+        let b: Vec<&str> = new.split_inclusive('\n').collect();
+        let mut lines = Vec::new();
+        let mut push = |mark: char, line: &str| {
+            let text = line.strip_suffix('\n').unwrap_or(line);
+            let text = text.strip_suffix('\r').unwrap_or(text);
+            lines.push(format!("{mark}{text}"));
+            if !line.ends_with('\n') {
+                lines.push("\\ No newline at end of file".to_string());
+            }
+        };
+        for op in similar::capture_diff_slices(Algorithm::Myers, &a, &b) {
+            let (tag, old, new) = op.as_tag_tuple();
+            match tag {
+                DiffTag::Equal => old.for_each(|i| push(' ', a[i])),
+                DiffTag::Delete => old.for_each(|i| push('-', a[i])),
+                DiffTag::Insert => new.for_each(|j| push('+', b[j])),
+                DiffTag::Replace => {
+                    old.for_each(|i| push('-', a[i]));
+                    new.for_each(|j| push('+', b[j]));
+                }
+            }
+        }
+        let old_start = usize::from(!a.is_empty());
+        json!([{
+            "oldStart": old_start, "oldLines": a.len(),
+            "newStart": 1, "newLines": b.len(), "lines": lines,
+        }])
+    }
+
+    // What a real Claude Edit logs: the file before, the patch, and the
+    // text it swapped.
+    fn edit_outcome(file: &Path, old: &str, swap: (&str, &str)) -> Value {
+        let new = old.replacen(swap.0, swap.1, 1);
+        json!({
+            "filePath": file, "oldString": swap.0, "newString": swap.1, "replaceAll": false,
+            "originalFile": old, "structuredPatch": structured_patch(old, &new), "userModified": false,
+        })
+    }
+
+    #[test]
+    fn a_deleted_file_is_rebuilt_byte_for_byte_from_its_last_edit() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("main.rs");
+        let s = f.claude(&app, "rbld-0001");
+        // Windows line endings and no newline at the end, kept as they are.
+        let v1 = "fn main() {\r\n    start();\r\n}";
+        let v2 = "fn main() {\r\n    start();\r\n    serve();\r\n}";
+        let lines = [
+            prompt(&mut f, &app, "write main"),
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "t1", created(&file, v1), false),
+            prompt(&mut f, &app, "add serve"),
+            call(
+                &mut f,
+                &app,
+                "t2",
+                "Edit",
+                json!({"file_path": file, "old_string": "start();", "new_string": "start();\r\n    serve();"}),
+            ),
+            result(
+                &mut f,
+                "t2",
+                edit_outcome(&file, v1, ("start();", "start();\r\n    serve();")),
+                false,
+            ),
+        ];
+        append(&s, &lines);
+        let index = f.build(&app.join("x"), &Cache::default());
+        assert_eq!(index.edited_files(), vec![file.clone()]);
+        match index.rebuild(&file) {
+            Rebuilt::Exact { bytes, edit } => {
+                assert_eq!(bytes, v2.as_bytes());
+                assert_eq!(index.prompt(&index.edits()[edit]), Some("add serve"));
+            }
+            refused => panic!("{refused:?}"),
+        }
+    }
+
+    // What a logged `rm` took out has to be the rebuilt file to the byte
+    // where its patch can tell: the last newline always, and the \r of
+    // each line when the patch kept them.
+    #[test]
+    fn what_a_logged_rm_took_out_must_end_as_the_rebuilt_file_does() {
+        let taken = |lines: &[&str]| {
+            runs(
+                1,
+                lines.len(),
+                &lines.iter().map(|l| l.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        let plain = taken(&["-one", "-two"]);
+        assert!(took_out(&plain, b"one\ntwo\n"));
+        assert!(!took_out(&plain, b"one\ntwo"));
+        assert!(!took_out(&plain, b"one\ntwo\n\n"));
+        let bare = taken(&["-one", "-two", "\\ No newline at end of file"]);
+        assert!(bare[0].removed_bare);
+        assert!(took_out(&bare, b"one\ntwo"));
+        assert!(!took_out(&bare, b"one\ntwo\n"));
+        // You changed the line endings by hand before the command.
+        let crlf = taken(&["-one\r", "-two\r"]);
+        assert!(took_out(&crlf, b"one\r\ntwo\r\n"));
+        assert!(!took_out(&crlf, b"one\ntwo\n"));
+        assert!(!took_out(&crlf, b"one\r\ntwo\n"));
+        // A patch with no \r at all reads the same either way.
+        assert!(took_out(&plain, b"one\r\ntwo\r\n"));
+        assert!(!took_out(&plain, b""));
+    }
+
+    #[test]
+    fn a_file_whose_record_cant_be_checked_is_refused() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("a.txt");
+        let s = f.claude(&app, "rbld-0002");
+        let v1 = "one\ntwo\n";
+        // The fixtures' own outcome logs no swapped text to check by.
+        let lines = [
+            prompt(&mut f, &app, "p"),
+            call(
+                &mut f,
+                &app,
+                "t1",
+                "Edit",
+                json!({"file_path": file, "old_string": "two", "new_string": "2"}),
+            ),
+            result(&mut f, "t1", outcome(&file, v1, "one\n2\n"), false),
+        ];
+        append(&s, &lines);
+        let index = f.build(&file, &Cache::default());
+        assert!(matches!(index.rebuild(&file), Rebuilt::Refused(_)));
+        // A record whose patch and swapped text disagree.
+        let mut lying = edit_outcome(&file, v1, ("two", "2"));
+        lying["newString"] = json!("3");
+        assert!(rebuilt_from(&lying, &file).is_err());
+        // A patch made on another file before it.
+        let mut other = edit_outcome(&file, v1, ("two", "2"));
+        other["originalFile"] = json!("zero\none\ntwo\n");
+        assert!(rebuilt_from(&other, &file).is_err());
+        // Text in the file twice, which Claude's Edit refuses too.
+        assert!(rebuilt_from(&edit_outcome(&file, "x\nx\n", ("x", "y")), &file).is_err());
+        // Mixed line endings.
+        let mixed = edit_outcome(&file, "a\r\nb\nc\n", ("b", "B"));
+        assert!(rebuilt_from(&mixed, &file).is_err());
+        // About another file.
+        assert!(
+            rebuilt_from(
+                &edit_outcome(Path::new("/w/b.txt"), v1, ("two", "2")),
+                &file
+            )
+            .is_err()
+        );
+        // A codex patch logs no whole file.
+        let mut f = Fixture::new();
+        let w = f.dir("w");
+        let codex_file = w.join("c.txt");
+        let c = f.codex("rbld-cx");
+        let patch = format!(
+            "*** Begin Patch\n*** Add File: {}\n+hi\n*** End Patch",
+            codex_file.display()
+        );
+        append(
+            &c,
+            &[
+                codex_meta(&mut f, "rbld-cx", &w),
+                codex_user(&mut f, "add c"),
+                codex_function(&mut f, "p1", "apply_patch", json!({"input": patch})),
+                codex_output(&mut f, "p1", "Success"),
+            ],
+        );
+        let index = f.build(&codex_file, &Cache::default());
+        if index.edited_files().contains(&codex_file) {
+            assert!(matches!(index.rebuild(&codex_file), Rebuilt::Refused(_)));
+        }
+    }
+
+    // Random files, with either line ending, with or without a last
+    // newline, and random edits of them, logged as Claude logs them, some
+    // with their record damaged: every rebuild is the file the edit really
+    // wrote, byte for byte, or refused. Never a different file.
+    #[test]
+    fn every_rebuild_is_byte_exact_or_refused() {
+        let file = Path::new("/w/f.txt");
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let (mut exact, mut refused) = (0, 0);
+        for _ in 0..2000 {
+            let ending = if next() % 3 == 0 { "\r\n" } else { "\n" };
+            let words = ["a", "b", "fn x", "", "  }", "let y = 1;", "ünï"];
+            let count = 1 + next() as usize % 8;
+            let mut old: String = (0..count)
+                .map(|i| format!("{}{i}", words[next() as usize % words.len()]))
+                .collect::<Vec<_>>()
+                .join(ending);
+            if next() % 2 == 0 {
+                old.push_str(ending);
+            }
+            let lines: Vec<&str> = old.split(ending).filter(|l| !l.is_empty()).collect();
+            let Some(&target) = lines.get(next() as usize % lines.len().max(1)) else {
+                continue;
+            };
+            let replacement = match next() % 4 {
+                0 => String::new(),
+                1 => format!("{target}{ending}added"),
+                2 => format!("changed{}", next() % 10),
+                _ => format!("{target}{ending}"),
+            };
+            let truth = match old.matches(target).count() {
+                1 => old.replacen(target, &replacement, 1),
+                _ => String::new(),
+            };
+            let mut outcome = edit_outcome(file, &old, (target, &replacement));
+            match next() % 6 {
+                0 => outcome["newString"] = json!(format!("{replacement}!")),
+                // A copy before that isn't the one the patch was made on
+                // where the patch reads it.
+                1 => outcome["originalFile"] = json!(old.replacen(target, "zz", 1)),
+                2 => {
+                    if let Some(hunk) = outcome["structuredPatch"][0]["lines"].as_array_mut() {
+                        hunk.pop();
+                    }
+                }
+                _ => {}
+            }
+            match rebuilt_from(&outcome, file) {
+                Ok(bytes) => {
+                    assert_eq!(
+                        String::from_utf8(bytes).unwrap(),
+                        truth,
+                        "{old:?} {target:?}"
+                    );
+                    exact += 1;
+                }
+                Err(_) => refused += 1,
+            }
+        }
+        // Both happen, so the test checks something either way.
+        assert!(
+            exact > 500 && refused > 300,
+            "{exact} exact, {refused} refused"
+        );
     }
 }

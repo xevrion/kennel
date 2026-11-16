@@ -113,8 +113,9 @@ pub enum TerminalEvent {
     FirstReport(Activity),
     // The program's own turn started or stopped waiting on you, which a
     // background agent waiting may leave the activity unchanged by
-    // (ui/turns.rs's sync_mid_turn).
-    Asks,
+    // (ui/turns.rs's sync_mid_turn), and whether it waits now. It comes
+    // after the Activity of the same change.
+    Asks(bool),
     Exited { code: u32, last_lines: Vec<String> },
     // The element measured a new grid for this pane. The shell starts new
     // tabs at this size; a hidden tab measures its own when it comes into
@@ -836,8 +837,8 @@ impl TerminalView {
         if let Some(activity) = self.status.take_first_report() {
             cx.emit(TerminalEvent::FirstReport(activity));
         }
-        if self.status.take_asks().is_some() {
-            cx.emit(TerminalEvent::Asks);
+        if let Some(asks) = self.status.take_asks() {
+            cx.emit(TerminalEvent::Asks(asks));
         }
     }
 

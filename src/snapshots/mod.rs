@@ -21,8 +21,10 @@
 //! fails its restore with an error instead of writing a wrong file.
 
 mod objects;
+pub mod refs;
 mod restore;
 mod tree;
+mod turns;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -37,6 +39,7 @@ use serde::{Deserialize, Serialize};
 
 pub use objects::Hash;
 pub use restore::{Change, ChangeKind, Pick, Plan, Restored};
+pub use turns::{CHANGED_SINCE, TurnPlan};
 pub use walk::{Entry, Files, Kind, Left, Skipped};
 
 use objects::{Objects, Written};
@@ -109,6 +112,12 @@ pub enum Why {
     // same for undoing a restore.
     BeforeRestore,
     BeforeUndo,
+    // An agent queued a command that can destroy files (kennel::risk), and
+    // this was taken before it ran, unless `late` says it ran meanwhile.
+    BeforeCommand,
+    // An agent's turn ended: what the turn left, for its receipt and for
+    // undoing only that turn (turns.rs).
+    TurnEnded,
     // From a newer kennel.
     #[default]
     #[serde(other)]
@@ -142,6 +151,9 @@ pub struct Label {
     // tab had started, or its agent gone to work, before this was taken.
     #[serde(default, skip_serializing_if = "is_false")]
     pub late: bool,
+    // For BeforeCommand: the command, secrets masked and cut short.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -150,9 +162,14 @@ fn is_false(b: &bool) -> bool {
 
 impl Label {
     // Kept a day whatever else is near it (see `doomed`): a restore's own,
-    // or the folder as a tab or a turn found it.
+    // the folder as a tab or a turn found it, as it was just before a
+    // command that can destroy files, and as a turn left it, which undoing
+    // only that turn needs.
     fn marks(&self) -> bool {
-        self.why.restores() || (self.why.starts_turn() && !self.late)
+        self.why.restores()
+            || (self.why.starts_turn() && !self.late)
+            || (self.why == Why::BeforeCommand && !self.late)
+            || self.why == Why::TurnEnded
     }
 }
 
@@ -160,8 +177,12 @@ impl Label {
 pub struct Snapshot {
     pub version: u32,
     pub id: String,
-    // Milliseconds since 1970.
+    // Milliseconds since 1970, as it began reading the folder.
     pub at: u64,
+    // And once it had read all of it: nothing done to the folder after this
+    // is in the copy. None in a record from before kennel kept it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<u64>,
     #[serde(flatten)]
     pub label: Label,
     // The top folder listing, and what the files hold (tree::content).
@@ -171,6 +192,10 @@ pub struct Snapshot {
     pub bytes: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<Skipped>,
+    // Where the repository's branches and stash pointed (refs.rs). None
+    // outside a repository, and in a record from before kennel kept them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refs: Option<refs::Refs>,
 }
 
 // One line of a folder's timeline: a snapshot, and what changed since.
@@ -580,6 +605,9 @@ impl Store {
             .and_then(|s| Some((self.files(s).ok()?, s.at)));
         let mut keep = Keep::Store(&self.objects, written);
         let before = before.as_ref().map(|(files, at)| (files, *at));
+        // The branches and stash as the copy begins, like the files: a
+        // `git branch -D` run while it reads the folder is after it.
+        let refs = refs::read(&self.folder);
         let mut walked = walk::walk(&self.folder, options, before, &mut keep, &self.root)?;
         for path in extra {
             if !walked.files.contains_key(path) {
@@ -589,14 +617,16 @@ impl Store {
         // Read whole by now, so nothing the agent does from here on is in
         // it, and what the label says from here on is too late to matter.
         let label = label.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let done = now_ms();
         let content = tree::content(&walked.files);
         // The same files as the newest are no new snapshot, unless this one
         // marks something the newest doesn't (a restore's own, an agent's
-        // turn after copies taken while one worked): then a record of its
-        // own names the same listing, so pruning keeps it as long as such
-        // a mark is kept.
+        // turn after copies taken while one worked), or the branches or the
+        // stash moved (a `git branch -D` changes no file): then a record of
+        // its own names the same listing, so pruning keeps it as long as
+        // such a mark is kept.
         let root = match newest.filter(|s| s.content == content) {
-            Some(newest) if !marks_more(&label, &newest.label) => {
+            Some(newest) if !marks_more(&label, &newest.label) && newest.refs == refs => {
                 return Ok(Taken::Unchanged(newest));
             }
             Some(newest) => newest.root,
@@ -609,12 +639,14 @@ impl Store {
             version: VERSION,
             id: format!("{at:015}-{}", &random[..6]),
             at,
+            done: Some(done),
             label,
             root,
             content,
             files: walked.files.len() as u64,
             bytes: walked.files.values().map(|e| e.size).sum(),
             skipped: walked.skipped,
+            refs,
         };
         let record = serde_json::to_vec_pretty(&snapshot).map_err(io::Error::other);
         let record = record.map_err(failed("write the snapshot's record"))?;
@@ -785,11 +817,13 @@ impl Store {
     // Thins old snapshots out (see `doomed`), then drops the oldest until
     // the store is under its cap, always keeping the newest, and what a
     // restore that was cut short needs until it is finished: the snapshot
-    // it restores and the one its undo goes back to. Returns how many went.
+    // it restores and the one its undo goes back to, and for "Undo this
+    // turn" the copy that ended the turn, which finishing it checks against.
+    // Returns how many went.
     fn prune_locked(&self, options: &Options, now: u64) -> io::Result<usize> {
-        let needed = self
-            .journal()
-            .map_or_else(Vec::new, |j| vec![j.snapshot, j.before]);
+        let needed = self.journal().map_or_else(Vec::new, |j| {
+            [j.snapshot, j.before].into_iter().chain(j.turn).collect()
+        });
         let mut list = self.list();
         let mut doomed = doomed(&list, now);
         doomed.retain(|id| !needed.contains(id));
@@ -854,9 +888,25 @@ impl Store {
 // Whether a snapshot taken for `new` needs a record of its own when the
 // newest, taken for `newest`, has the same files: a restore's undo needs a
 // restore point, and an agent's turn the folder as it found it, which a
-// copy taken while an agent worked would not keep a day.
+// copy taken while an agent worked would not keep a day. A turn's first
+// and last copies are each session's own (turns.rs finds a turn by them),
+// so another session's mark, or the other end of a turn, doesn't stand in
+// for one. A late first copy keeps its record too: without it, turns.rs
+// would go back to an older start of that session and count what was done
+// in between as the turn's, where the late one is refused.
 fn marks_more(new: &Label, newest: &Label) -> bool {
-    (new.why.restores() && !newest.why.restores()) || (new.marks() && !newest.marks())
+    let turn_end = |l: &Label| l.why == Why::TurnEnded;
+    let ends = (new.why.starts_turn() || (turn_end(new) && !new.late))
+        && (turn_end(new) != turn_end(newest) || !same_owner(new, newest));
+    (new.why.restores() && !newest.why.restores()) || (new.marks() && !newest.marks()) || ends
+}
+
+// Taken for the same session, or with none named, the same tab.
+fn same_owner(a: &Label, b: &Label) -> bool {
+    match (&a.session, &b.session) {
+        (Some(x), Some(y)) => x == y,
+        _ => a.tab == b.tab,
+    }
 }
 
 // Which snapshots to let go of, `list` newest first: the newest always

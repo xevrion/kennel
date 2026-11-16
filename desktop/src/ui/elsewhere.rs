@@ -1531,7 +1531,9 @@ mod tests {
         // file opened for writing don't.
         let call = [".open", "("].concat();
         let not_a_session = |line: &str| {
-            line.contains(&["editor", &call].concat()) || line.contains(&[&call, "&path)"].concat())
+            line.contains(&["editor", &call].concat())
+                || line.contains(&[&call, "&path)"].concat())
+                || line.contains(&[&call, "path)"].concat())
         };
         for path in &files {
             let name = path.strip_prefix(&src).unwrap().to_string_lossy();

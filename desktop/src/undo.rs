@@ -49,6 +49,9 @@ pub struct Job {
 pub struct Kept {
     pub folder: PathBuf,
     pub began: Instant,
+    // When it had read the folder, or a moment after: what was done to the
+    // folder later is not in it (the tripwire goes by this).
+    pub done: Instant,
     // Whether a tab waited on it as it began, so it ran at the usual
     // priority (`runs_in_background`). Only such a copy lets a held tab
     // start (`released`).
@@ -218,6 +221,7 @@ impl Keeper {
                 let mut stores: HashMap<PathBuf, Store> = HashMap::new();
                 while let Some((waiting, said, began)) = next(&shared) {
                     let background = runs_in_background(&waiting.job);
+                    let holds = waiting.job.holds;
                     let Job {
                         folder, options, ..
                     } = waiting.job;
@@ -238,7 +242,8 @@ impl Keeper {
                     let kept = Kept {
                         folder,
                         began,
-                        holds: !background,
+                        done: Instant::now(),
+                        holds,
                         result,
                     };
                     if tell.send_blocking(kept).is_err() {
@@ -258,6 +263,12 @@ impl Keeper {
         }
         self.last.insert(job.tab, Instant::now());
         let mut queue = lock(&self.queue);
+        if matches!(
+            job.label.why,
+            Why::Working | Why::StillWorking | Why::BeforeCommand
+        ) {
+            back_at_work(&mut queue, &job);
+        }
         // A copy of the folder that began after the tab asked frees it
         // (`released`), so a second one would only read it again. Only one
         // a tab waits on: a copy begun as an agent went to work, in the
@@ -270,10 +281,91 @@ impl Keeper {
         }
         if let Some(at) = queue.jobs.iter().position(|w| w.job.folder == job.folder) {
             let there = &mut queue.jobs[at];
-            if !job.holds && there.job.holds && there.besides.is_none() {
+            let there_holds = there.job.holds;
+            let ends = job.label.why == Why::TurnEnded;
+            let there_ends = there.job.label.why == Why::TurnEnded;
+            if ends && !there_holds && there.job.label.why == Why::StillWorking {
+                // Not begun yet, so it will see the folder as the turn left
+                // it: it marks the turn's end instead.
+                there.job.tab = job.tab;
+                there.job.label = job.label;
+                there.job.asked = job.asked;
+            } else if there_ends && !job.holds && !ends {
+                // A copy waiting to mark the end of a turn is no copy from
+                // before the one going on now: joined to it, this turn would
+                // have no start, and that copy, saying the turn before it
+                // had ended, would hold some of this one. So it gets a copy
+                // of its own, after that one, or ahead of it before a
+                // command.
+                match urgent(&job) {
+                    true => ahead(&mut queue.jobs, Waiting { job, besides: None }),
+                    false => queue.jobs.push_back(Waiting { job, besides: None }),
+                }
+                self.queue.1.notify_one();
+                return Asked::Queued;
+            } else if ends {
+                // The copy waiting marks something else (another tab's
+                // turn, or a tab waiting on it). Joined to it, this turn
+                // would have no end and no receipt, so its end is a copy of
+                // its own after that one, unless one is queued already.
+                let marked = (queue.jobs.iter()).any(|w| {
+                    w.job.folder == job.folder
+                        && w.job.tab == job.tab
+                        && w.job.label.why == Why::TurnEnded
+                });
+                if !marked {
+                    queue.jobs.push_back(Waiting { job, besides: None });
+                    self.queue.1.notify_one();
+                    return Asked::Queued;
+                }
+            } else if job.label.why == Why::Working
+                && !job.holds
+                && !there_holds
+                && there.job.label.why == Why::StillWorking
+            {
+                // Not begun yet, so it will see the folder as this agent
+                // found it: it marks this turn's start instead.
+                there.job.tab = job.tab;
+                there.job.label = job.label;
+                there.job.asked = job.asked;
+            } else if job.label.why == Why::Working
+                && !job.holds
+                && (there_holds || there.job.tab != job.tab || !there.job.label.why.starts_turn())
+            {
+                // The copy waiting marks something else: another tab's turn,
+                // a tab waiting on it, or a command. Joined to it, this turn
+                // would have no start of its own, and Store::turn_start
+                // would go back to an older one, holding what was done in
+                // between. So it gets a copy of its own after that one,
+                // unless one is queued already.
+                let marked = (queue.jobs.iter()).any(|w| {
+                    w.job.folder == job.folder
+                        && w.job.tab == job.tab
+                        && !w.job.holds
+                        && w.job.label.why == Why::Working
+                });
+                if !marked {
+                    queue.jobs.push_back(Waiting { job, besides: None });
+                    self.queue.1.notify_one();
+                    return Asked::Queued;
+                }
+            } else if !job.holds && there.job.holds && there.besides.is_none() {
                 there.besides = Some((job.label, job.asked));
+            } else if urgent(&job)
+                && !there_holds
+                && let Some(mut waiting) = queue.jobs.remove(at)
+            {
+                // Not begun yet, so it is still the folder before the
+                // command: it goes ahead, and says so unless it marks an
+                // agent's turn, which it keeps.
+                if !waiting.job.label.why.starts_turn() {
+                    waiting.job.tab = job.tab;
+                    waiting.job.label = job.label;
+                    waiting.job.asked = job.asked;
+                }
+                ahead(&mut queue.jobs, waiting);
             } else if job.holds
-                && !there.job.holds
+                && !there_holds
                 && let Some(mut waiting) = queue.jobs.remove(at)
             {
                 // It keeps the label of the agent that went to work: that
@@ -285,7 +377,7 @@ impl Keeper {
             return Asked::Joined;
         }
         let waiting = Waiting { job, besides: None };
-        match waiting.job.holds {
+        match waiting.job.holds || urgent(&waiting.job) {
             true => ahead(&mut queue.jobs, waiting),
             false => queue.jobs.push_back(waiting),
         }
@@ -380,6 +472,32 @@ impl Keeper {
         }
     }
 
+    // You approved a command an agent in `folder` asked to run: a copy
+    // before a command there that hasn't read the whole folder yet, queued
+    // or being taken, may now see it run, and says late. Every one in the
+    // folder, whichever tab asked for it, since saying After of a copy
+    // that is whole only undersells it.
+    pub fn went_on(&mut self, folder: &Path) {
+        let mut queue = lock(&self.queue);
+        let queue = &mut *queue;
+        if let Some(copying) = (queue.copying.as_ref()).filter(|c| c.folder == folder) {
+            let mut said = copying.said.lock().unwrap_or_else(PoisonError::into_inner);
+            if said.why == Why::BeforeCommand {
+                said.late = true;
+            }
+        }
+        for waiting in queue.jobs.iter_mut().filter(|w| w.job.folder == folder) {
+            if waiting.job.label.why == Why::BeforeCommand {
+                waiting.job.label.late = true;
+            }
+            if let Some((label, _)) = waiting.besides.as_mut()
+                && label.why == Why::BeforeCommand
+            {
+                label.late = true;
+            }
+        }
+    }
+
     // A held tab put to sleep or closed (`cancel` below). Its Ticket does
     // this as the tab stops; tests call it on tabs they hold by hand.
     #[cfg(test)]
@@ -451,6 +569,25 @@ fn cancel(queue: &mut Queue, tab: u64) {
     }
 }
 
+// A tab's agent is at work again. A copy marking the end of its last turn
+// that hasn't read the whole folder yet, queued or being taken, would hold
+// some of this turn too: it says late, and has no receipt or undo
+// (Store::turn_start).
+fn back_at_work(queue: &mut Queue, job: &Job) {
+    let ours = |tab: u64, folder: &Path| tab == job.tab && folder == job.folder;
+    if let Some(copying) = (queue.copying.as_ref()).filter(|c| ours(c.tab, &c.folder)) {
+        let mut said = copying.said.lock().unwrap_or_else(PoisonError::into_inner);
+        if said.why == Why::TurnEnded {
+            said.late = true;
+        }
+    }
+    for waiting in queue.jobs.iter_mut() {
+        if ours(waiting.job.tab, &waiting.job.folder) && waiting.job.label.why == Why::TurnEnded {
+            waiting.job.label.late = true;
+        }
+    }
+}
+
 // Of the tabs still waiting on a copy of `folder` that it `serves` (by
 // when each asked), the one that asked first, with the label a copy for
 // it carries: who a copy speaks for once its own tab no longer waits.
@@ -490,7 +627,13 @@ fn next(shared: &Shared) -> Option<(Waiting, Arc<Mutex<Label>>, Instant)> {
             // A held agent hasn't started, however long its copy waited;
             // one that went to work already has, and keeps its mark when a
             // held tab joined its copy.
-            if !(job.holds && label.why == Why::Started) {
+            // A copy before a command says late unless it was asked for
+            // while the command waited on you, and stays so only until you
+            // approve it (`went_on`), however long it waits.
+            // A turn's end says late only once its agent went back to work
+            // (`back_at_work`).
+            let keeps = matches!(label.why, Why::BeforeCommand | Why::TurnEnded);
+            if !(job.holds && label.why == Why::Started) && !keeps {
                 label.late = label.why.starts_turn() && job.asked.elapsed() > LATE;
             }
             let said = Arc::new(Mutex::new(label));
@@ -513,7 +656,15 @@ fn next(shared: &Shared) -> Option<(Waiting, Arc<Mutex<Label>>, Instant)> {
 // one whose waiting tabs all slept or closed (`cancel`) does again. A tab
 // that joins a copy already running (`keep`) leaves it as it began.
 fn runs_in_background(job: &Job) -> bool {
-    !job.holds
+    !job.holds && !urgent(job)
+}
+
+// The tripwire's copy (ui/tripwire.rs): the agent may run the command any
+// moment, so the copy goes ahead of the ones taken while agents work, right
+// behind those a starting tab waits on, at the usual priority. It holds no
+// tab back.
+fn urgent(job: &Job) -> bool {
+    job.label.why == Why::BeforeCommand
 }
 
 // The system's background priority for one copy (platform::process). Not
@@ -690,16 +841,27 @@ pub fn uncovered_line(why: Uncovered) -> &'static str {
 }
 
 // The copy a tab's status going from `before` to `now` asks for: one as
-// its agent goes to work. Read from its output (kennel::signs), a turn is
-// known only seconds after it began, so that copy is the folder while it
-// worked, not before.
+// its agent goes to work, and one as it stops, for the turn's receipt and
+// its undo (kennel::snapshots::turns). Read from its output
+// (kennel::signs), a turn is known only seconds after it began, so that
+// copy is the folder while it worked, not before. A turn runs until the
+// agent is idle again: waiting on you to approve a command, or answer it,
+// is part of it, so that neither ends it nor starts another.
 pub fn turn_copy(before: Activity, now: Told) -> Option<Why> {
     match now {
-        (Activity::Working, _) if before == Activity::Working => None,
-        (Activity::Working, None) => Some(Why::Working),
+        _ if in_turn(before) && in_turn(now.0) => None,
+        (Activity::Working | Activity::Blocked, None) => Some(Why::Working),
         (Activity::Working, Some(_)) => Some(Why::StillWorking),
+        // Only a turn the CLI reported itself has a first copy from before
+        // it, which its receipt and undo start from.
+        (_, None) if in_turn(before) => Some(Why::TurnEnded),
         _ => None,
     }
+}
+
+// At work, or stopped in the middle of a turn to ask you something.
+pub fn in_turn(activity: Activity) -> bool {
+    matches!(activity, Activity::Working | Activity::Blocked)
 }
 
 pub fn label(tab: &Tab, why: Why) -> Label {
@@ -709,6 +871,18 @@ pub fn label(tab: &Tab, why: Why) -> Label {
         agent: Some(tab.spec.label().to_string()),
         session: tab.spec.session.clone(),
         late: false,
+        command: None,
+    }
+}
+
+// The copy the tripwire asks for when a tab's agent queues `command`
+// (ui/tripwire.rs): before it runs, or `late` when it may be running
+// already (crate::tripwire::Tripwire::seen says which).
+pub fn before_command(tab: &Tab, command: &str, late: bool) -> Label {
+    Label {
+        late,
+        command: Some(crate::tripwire::shown(command)),
+        ..label(tab, Why::BeforeCommand)
     }
 }
 
@@ -729,6 +903,15 @@ pub fn describe(snapshot: &Snapshot) -> String {
         Why::StillWorking => format!("While {who} worked"),
         Why::BeforeRestore => "Before a restore".into(),
         Why::BeforeUndo => "Before undoing a restore".into(),
+        Why::TurnEnded if label.late => format!("After {who} finished a turn and began another"),
+        Why::TurnEnded => format!("After {who} finished a turn"),
+        Why::BeforeCommand => {
+            let command = label.command.as_deref().unwrap_or("a command");
+            match label.late {
+                true => format!("After {who} ran {command}"),
+                false => format!("Before {who} ran {command}"),
+            }
+        }
         Why::Other => "A copy from a newer kennel".into(),
     }
 }
@@ -753,12 +936,14 @@ mod tests {
             version: 1,
             id: "x".into(),
             at: 0,
+            done: None,
             label,
             root: String::new(),
             content: String::new(),
             files: 0,
             bytes: 0,
             skipped: Vec::new(),
+            refs: None,
         }
     }
 
@@ -772,6 +957,7 @@ mod tests {
                 tab: Some(format!("tab {tab}")),
                 session: None,
                 late: false,
+                command: None,
             },
             options: Options::default(),
             asked: Instant::now(),
@@ -872,6 +1058,7 @@ mod tests {
         Kept {
             folder: folder.to_path_buf(),
             began,
+            done: began,
             holds: true,
             result: Err(Error::Full),
         }
@@ -892,6 +1079,285 @@ mod tests {
         let mut job = started(tab, folder);
         job.label.why = Why::Working;
         job
+    }
+
+    fn before_command(tab: u64, folder: &Path) -> Job {
+        let mut job = started(tab, folder);
+        job.label.why = Why::BeforeCommand;
+        job.label.command = Some("rm -rf build".into());
+        job
+    }
+
+    #[test]
+    fn a_copy_before_a_command_goes_ahead_of_working_copies_at_the_usual_priority() {
+        let (a, b, c) = (Path::new("/a"), Path::new("/b"), Path::new("/c"));
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
+        assert!(keeper.hold(started(2, b)));
+        assert_eq!(keeper.keep(before_command(3, c)), Asked::Queued);
+        // Behind the copy a starting tab waits on, ahead of the one taken
+        // as an agent went to work, and not in the background.
+        assert_eq!(
+            taken(&keeper),
+            vec![(b.into(), false), (c.into(), false), (a.into(), true)]
+        );
+    }
+
+    #[test]
+    fn a_command_queued_behind_a_working_copy_of_its_folder_moves_it_ahead() {
+        let (a, b) = (Path::new("/a"), Path::new("/b"));
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
+        let mut still = working(2, b);
+        still.label.why = Why::StillWorking;
+        assert_eq!(keeper.keep(still), Asked::Queued);
+        assert_eq!(keeper.keep(before_command(2, b)), Asked::Joined);
+        let (first, _) = next_job(&keeper);
+        assert_eq!(first.job.folder, b);
+        // A copy taken while the agent worked now says what it is for.
+        assert_eq!(first.job.label.why, Why::BeforeCommand);
+        assert!(!runs_in_background(&first.job));
+        // One that marks an agent's turn keeps its mark.
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
+        assert_eq!(keeper.keep(working(2, b)), Asked::Queued);
+        assert_eq!(keeper.keep(before_command(2, b)), Asked::Joined);
+        let (first, _) = next_job(&keeper);
+        assert_eq!(
+            (first.job.folder.as_path(), first.job.label.why),
+            (b, Why::Working)
+        );
+    }
+
+    #[test]
+    fn a_turn_ending_while_a_working_copy_waits_makes_that_copy_its_end() {
+        let (a, b) = (Path::new("/a"), Path::new("/b"));
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
+        let mut still = working(2, b);
+        still.label.why = Why::StillWorking;
+        assert_eq!(keeper.keep(still), Asked::Queued);
+        let mut ended = working(2, b);
+        ended.label.why = Why::TurnEnded;
+        assert_eq!(keeper.keep(ended), Asked::Joined);
+        let (_, _) = next_job(&keeper);
+        let (second, _) = next_job(&keeper);
+        assert_eq!(second.job.label.why, Why::TurnEnded);
+        // Another agent's turn mark keeps its own, and the turn's end gets
+        // a copy of its own after it, once.
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
+        let ended = || {
+            let mut job = working(2, a);
+            job.label.why = Why::TurnEnded;
+            job
+        };
+        assert_eq!(keeper.keep(ended()), Asked::Queued);
+        assert_eq!(keeper.keep(ended()), Asked::Joined);
+        assert_eq!(next_job(&keeper).0.job.label.why, Why::Working);
+        let (end, _) = next_job(&keeper);
+        assert_eq!((end.job.tab, end.job.label.why), (2, Why::TurnEnded));
+    }
+
+    fn ended(tab: u64, folder: &Path) -> Job {
+        let mut job = working(tab, folder);
+        job.label.why = Why::TurnEnded;
+        job
+    }
+
+    // A turn's end waits behind another folder's copy, and the next turn
+    // begins before it is taken: that turn gets a first copy of its own,
+    // after the end, and the end, taken after the agent went back to work,
+    // says late, so no receipt counts the next turn's changes as its own.
+    #[test]
+    fn a_turn_begun_while_the_last_one_s_end_waits_gets_a_first_copy_of_its_own() {
+        let (a, b) = (Path::new("/a"), Path::new("/b"));
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
+        assert_eq!(keeper.keep(ended(2, b)), Asked::Queued);
+        assert_eq!(keeper.keep(working(2, b)), Asked::Queued);
+        let said = |keeper: &Keeper| {
+            let (waiting, said, _) = next(&keeper.queue).unwrap();
+            let label = said.lock().unwrap().clone();
+            (waiting.job.folder, label.why, label.late)
+        };
+        assert_eq!(said(&keeper), (a.to_path_buf(), Why::Working, false));
+        assert_eq!(said(&keeper), (b.to_path_buf(), Why::TurnEnded, true));
+        assert_eq!(said(&keeper), (b.to_path_buf(), Why::Working, false));
+        // One still reading the folder as the agent goes back to work says
+        // late too.
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(ended(2, b)), Asked::Queued);
+        let (_, reading, _) = next(&keeper.queue).unwrap();
+        assert_eq!(keeper.keep(working(2, b)), Asked::Queued);
+        assert!(reading.lock().unwrap().late);
+        // Another tab going to work leaves a turn's end as it is.
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(ended(2, b)), Asked::Queued);
+        let (_, reading, _) = next(&keeper.queue).unwrap();
+        assert_eq!(keeper.keep(ended(2, b)), Asked::Queued);
+        assert_eq!(keeper.keep(working(3, b)), Asked::Queued);
+        assert!(!reading.lock().unwrap().late);
+        let (end, _) = next_job(&keeper);
+        assert_eq!(
+            (end.job.tab, end.job.label.why, end.job.label.late),
+            (2, Why::TurnEnded, false)
+        );
+        assert_eq!(next_job(&keeper).0.job.label.why, Why::Working);
+    }
+
+    // A copy before a command goes ahead of a turn's end waiting in the
+    // queue as a copy of its own, and the end keeps its label, so that turn
+    // still has its end, on time unless it is the same tab's.
+    #[test]
+    fn a_copy_before_a_command_leaves_another_turn_s_end_its_own() {
+        let b = Path::new("/b");
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(ended(2, b)), Asked::Queued);
+        assert_eq!(keeper.keep(before_command(3, b)), Asked::Queued);
+        let (first, _) = next_job(&keeper);
+        assert_eq!(
+            (first.job.tab, first.job.label.why),
+            (3, Why::BeforeCommand)
+        );
+        let (end, _) = next_job(&keeper);
+        assert_eq!(
+            (end.job.tab, end.job.label.why, end.job.label.late),
+            (2, Why::TurnEnded, false)
+        );
+        // The same tab's agent queuing a command is at work again.
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(ended(2, b)), Asked::Queued);
+        assert_eq!(keeper.keep(before_command(2, b)), Asked::Queued);
+        let _ = next_job(&keeper);
+        assert!(next_job(&keeper).0.job.label.late);
+    }
+
+    // An agent going to work while another tab's copy of the folder waits
+    // its turn, behind a bigger folder's, gets a copy that names it: joined
+    // to the other one, its turn would have no start of its own.
+    #[test]
+    fn a_turn_starting_while_another_tab_s_copy_waits_gets_its_own() {
+        let (a, b) = (Path::new("/a"), Path::new("/b"));
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(9, a)), Asked::Queued);
+        assert_eq!(keeper.keep(working(1, b)), Asked::Queued);
+        assert_eq!(keeper.keep(working(2, b)), Asked::Queued);
+        assert_eq!(keeper.keep(working(2, b)), Asked::Joined);
+        let marks = |keeper: &Keeper| {
+            let mut marks = Vec::new();
+            while !lock(&keeper.queue).jobs.is_empty() {
+                let (waiting, _) = next_job(keeper);
+                marks.push((
+                    waiting.job.folder.clone(),
+                    waiting.job.tab,
+                    waiting.job.label.why,
+                ));
+            }
+            marks
+        };
+        assert_eq!(
+            marks(&keeper),
+            vec![
+                (a.into(), 9, Why::Working),
+                (b.into(), 1, Why::Working),
+                (b.into(), 2, Why::Working),
+            ]
+        );
+        // Behind a copy a starting tab waits on, too.
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(9, a)), Asked::Queued);
+        assert!(keeper.hold(started(1, b)));
+        assert_eq!(keeper.keep(working(2, b)), Asked::Queued);
+        assert_eq!(
+            marks(&keeper),
+            vec![
+                (b.into(), 1, Why::Started),
+                (a.into(), 9, Why::Working),
+                (b.into(), 2, Why::Working),
+            ]
+        );
+        // A copy queued only because another agent kept working becomes
+        // this turn's start, since it hasn't begun.
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(9, a)), Asked::Queued);
+        let mut still = working(1, b);
+        still.label.why = Why::StillWorking;
+        assert_eq!(keeper.keep(still), Asked::Queued);
+        assert_eq!(keeper.keep(working(2, b)), Asked::Joined);
+        assert_eq!(
+            marks(&keeper),
+            vec![(a.into(), 9, Why::Working), (b.into(), 2, Why::Working)]
+        );
+    }
+
+    // A tab's StillWorking copy that a turn's end takes over says it is
+    // that tab's, so the end is found as the tab's own.
+    #[test]
+    fn a_still_working_copy_that_marks_a_turn_s_end_is_that_tab_s() {
+        let b = Path::new("/b");
+        let mut keeper = idle();
+        let mut still = working(1, b);
+        still.label.why = Why::StillWorking;
+        assert_eq!(keeper.keep(still), Asked::Queued);
+        assert_eq!(keeper.keep(ended(2, b)), Asked::Joined);
+        assert_eq!(keeper.keep(working(2, b)), Asked::Queued);
+        let (end, _) = next_job(&keeper);
+        assert_eq!(
+            (end.job.tab, end.job.label.why, end.job.label.late),
+            (2, Why::TurnEnded, true)
+        );
+    }
+
+    // A copy asked for while the command waits on you is the folder before
+    // it however long it waits its turn, until you approve the command:
+    // then one queued, or one still reading the folder, says After.
+    #[test]
+    fn a_copy_before_a_command_says_after_once_you_approve_it() {
+        let a = Path::new("/a");
+        let mut keeper = idle();
+        let mut job = before_command(1, a);
+        job.asked = Instant::now() - LATE * 2;
+        keeper.keep(job);
+        let (_, _) = next_job(&keeper);
+        assert!(!said(&keeper).late);
+        // Approved while it reads the folder.
+        keeper.went_on(a);
+        assert!(said(&keeper).late);
+        // Approved while it waits behind another copy.
+        let mut keeper = idle();
+        keeper.keep(working(2, Path::new("/b")));
+        keeper.keep(before_command(1, a));
+        keeper.went_on(Path::new("/elsewhere"));
+        keeper.went_on(a);
+        let (first, _) = next_job(&keeper);
+        assert_eq!(first.job.folder, a);
+        assert!(first.job.label.late);
+        assert!(said(&keeper).late);
+        // A copy that isn't one before a command keeps what it says.
+        let mut keeper = idle();
+        keeper.keep(working(1, a));
+        keeper.went_on(a);
+        let (first, _) = next_job(&keeper);
+        assert!(!first.job.label.late);
+    }
+
+    // A command one tab queues in a folder whose copy another tab's
+    // StillWorking asked for speaks for the tab that queued it, so that
+    // tab's approval reaches it.
+    #[test]
+    fn a_command_that_takes_over_a_queued_copy_names_its_own_tab() {
+        let a = Path::new("/a");
+        let mut keeper = idle();
+        let mut still = working(2, a);
+        still.label.why = Why::StillWorking;
+        keeper.keep(still);
+        assert_eq!(keeper.keep(before_command(1, a)), Asked::Joined);
+        let (first, _) = next_job(&keeper);
+        assert_eq!(
+            (first.job.tab, first.job.label.why),
+            (1, Why::BeforeCommand)
+        );
     }
 
     #[test]
@@ -1820,15 +2286,35 @@ mod tests {
         use kennel::signs::Source;
         use kennel::term::Activity::*;
         assert_eq!(turn_copy(Idle, (Working, None)), Some(Why::Working));
-        assert_eq!(turn_copy(Blocked, (Working, None)), Some(Why::Working));
         assert_eq!(
             turn_copy(Idle, (Working, Some(Source::Output))),
             Some(Why::StillWorking)
         );
-        // Only going to work asks for one.
+        // Read from output, only going to work asks for one.
         assert_eq!(turn_copy(Working, (Working, Some(Source::Output))), None);
         assert_eq!(turn_copy(Working, (Idle, Some(Source::Output))), None);
         assert_eq!(turn_copy(Idle, (Blocked, Some(Source::Bell))), None);
+        // A turn the CLI reported ends with a copy of its own.
+        assert_eq!(turn_copy(Working, (Idle, None)), Some(Why::TurnEnded));
+        assert_eq!(turn_copy(Blocked, (Idle, None)), Some(Why::TurnEnded));
+    }
+
+    // claude asks before running a command by reporting itself blocked.
+    // That is the middle of the turn: asking neither ends it, which would
+    // give the turn a receipt and an undo of only its first half, nor does
+    // going on after you answer start another, which would leave the undo
+    // only what came after the prompt.
+    #[test]
+    fn a_permission_prompt_neither_ends_a_turn_nor_starts_one() {
+        use kennel::term::Activity::*;
+        let turn = [Idle, Working, Blocked, Working, Blocked, Working, Idle];
+        let copies: Vec<Why> = (turn.windows(2))
+            .filter_map(|w| turn_copy(w[0], (w[1], None)))
+            .collect();
+        assert_eq!(copies, [Why::Working, Why::TurnEnded]);
+        // One that asks before it does anything at all starts the turn there.
+        assert_eq!(turn_copy(Idle, (Blocked, None)), Some(Why::Working));
+        assert_eq!(turn_copy(Blocked, (Working, None)), None);
     }
 
     #[test]
@@ -1839,6 +2325,7 @@ mod tests {
             tab: tab.map(String::from),
             session: None,
             late: false,
+            command: None,
         };
         let say = |l| describe(&snapshot(l));
         assert_eq!(
@@ -1857,6 +2344,26 @@ mod tests {
             say(label(Why::BeforeRestore, None, None)),
             "Before a restore"
         );
+        let command = Label {
+            command: Some("rm -rf build".into()),
+            ..label(Why::BeforeCommand, Some("claude"), Some("api"))
+        };
+        assert_eq!(
+            say(command.clone()),
+            "Before claude in api ran rm -rf build"
+        );
+        let late = Label {
+            late: true,
+            ..command
+        };
+        assert_eq!(say(late), "After claude in api ran rm -rf build");
+        let end = label(Why::TurnEnded, Some("claude"), Some("api"));
+        assert_eq!(say(end.clone()), "After claude in api finished a turn");
+        let late = Label { late: true, ..end };
+        assert_eq!(
+            say(late),
+            "After claude in api finished a turn and began another"
+        );
     }
 
     #[test]
@@ -1871,6 +2378,7 @@ mod tests {
             tab: Some("api-fix".into()),
             session: None,
             late: false,
+            command: None,
         };
         // Asked for as the agent went to work, but taken seconds later,
         // behind a big folder's first copy: the agent was at work by then.

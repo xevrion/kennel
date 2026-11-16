@@ -114,6 +114,9 @@ pub struct Plan {
     pub unchanged: usize,
     // What it won't touch, and why.
     pub blocked: Vec<(String, String)>,
+    // For "Undo this turn", the copy that ended the turn: the restore checks
+    // again which paths are still as the turn left them.
+    pub turn: Option<String>,
 }
 
 impl Plan {
@@ -150,6 +153,14 @@ enum Now {
     Blocked(String),
 }
 
+// What a restore carries over into its note: the snapshot its undo goes
+// back to, when it finishes one cut short, and for "Undo this turn" the
+// copy that ended the turn.
+struct Resume {
+    before: Option<String>,
+    turn: Option<String>,
+}
+
 // The note a restore leaves while it runs.
 #[derive(Serialize, Deserialize)]
 pub(super) struct Journal {
@@ -159,6 +170,11 @@ pub(super) struct Journal {
     pub before: String,
     // Only these were in the plan; see `Store::restore`.
     pub paths: Vec<String>,
+    // For "Undo this turn", the copy that ended the turn, so finishing it
+    // checks again which paths are still as the turn left them. None in a
+    // note from before kennel kept it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
 }
 
 impl Store {
@@ -173,7 +189,7 @@ impl Store {
         self.plan_locked(snapshot, pick, remove, options)
     }
 
-    fn plan_locked(
+    pub(super) fn plan_locked(
         &self,
         id: &str,
         pick: &Pick,
@@ -195,6 +211,7 @@ impl Store {
             changes: Vec::new(),
             unchanged: 0,
             blocked: Vec::new(),
+            turn: None,
         };
         // What removal would take: only what a snapshot would keep, never
         // what git ignores.
@@ -269,18 +286,31 @@ impl Store {
 
     // Does what `plan` previewed. Files that changed again since then are
     // dealt with as they are now, but only the paths the preview listed are
-    // touched, and the snapshot taken first keeps whatever they hold.
+    // touched, and the snapshot taken first keeps whatever they hold. For
+    // "Undo this turn", a path changed again since the preview, by an agent
+    // still at work or by you, is left as it is now.
     pub fn restore(&self, plan: &Plan, label: Label, options: &Options) -> Result<Restored, Error> {
         let _lock = self.lock()?;
-        let paths: Vec<String> = plan.changes.iter().map(|c| c.path.clone()).collect();
+        let mut paths: Vec<String> = plan.changes.iter().map(|c| c.path.clone()).collect();
+        let mut pick = plan.pick.clone();
+        if let Some(end) = &plan.turn {
+            let again = self.turn_plan_locked(&plan.snapshot.id, end, options)?.plan;
+            let still: HashSet<&str> = again.changes.iter().map(|c| c.path.as_str()).collect();
+            paths.retain(|p| still.contains(p.as_str()));
+            pick = again.pick;
+        }
+        let resume = Resume {
+            before: None,
+            turn: plan.turn.clone(),
+        };
         self.restore_locked(
             &plan.snapshot.id,
-            &plan.pick,
+            &pick,
             plan.remove,
             &paths,
             label,
             options,
-            None,
+            resume,
         )
     }
 
@@ -293,8 +323,9 @@ impl Store {
         paths: &[String],
         label: Label,
         options: &Options,
-        before: Option<String>,
+        resume: Resume,
     ) -> Result<Restored, Error> {
+        let Resume { before, turn } = resume;
         let mut fresh = self.plan_locked(id, pick, remove, options)?;
         let previewed: HashSet<&str> = paths.iter().map(String::as_str).collect();
         fresh
@@ -331,6 +362,7 @@ impl Store {
             remove,
             before: undo_to,
             paths: paths.to_vec(),
+            turn,
         };
         let note = serde_json::to_vec_pretty(&journal).map_err(io::Error::other);
         let note = note.map_err(failed("start the restore"))?;
@@ -382,15 +414,45 @@ impl Store {
             return Ok(None);
         };
         clear_temps(&self.folder, &journal.paths);
+        let (mut paths, mut pick) = (journal.paths.clone(), journal.pick.clone());
+        // "Undo this turn" is checked again, as at `enter`: a file changed
+        // since, between the stop and now, is left as it is. What the cut
+        // short undo already put back no longer is as the turn left it, so
+        // it drops out here too, with nothing left to do for it.
+        if let Some(end) = &journal.turn {
+            match self.turn_plan_locked(&journal.snapshot, end, options) {
+                Ok(again) => {
+                    let still: HashSet<&str> = (again.plan.changes.iter())
+                        .map(|c| c.path.as_str())
+                        .collect();
+                    paths.retain(|p| still.contains(p.as_str()));
+                    pick = again.plan.pick;
+                }
+                Err(Error::Blocked(_)) => paths.clear(),
+                Err(Error::NoSnapshot(_)) => {
+                    let _ = fs::remove_file(self.root.join(JOURNAL));
+                    return Ok(None);
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        let resume = Resume {
+            before: Some(journal.before.clone()),
+            turn: journal.turn.clone(),
+        };
         let done = self.restore_locked(
             &journal.snapshot,
-            &journal.pick,
+            &pick,
             journal.remove,
-            &journal.paths,
+            &paths,
             label,
             options,
-            Some(journal.before.clone()),
+            resume,
         );
+        // A restore with nothing left to do writes no note of its own.
+        if done.as_ref().is_ok_and(|d| d.touched.is_empty()) {
+            let _ = fs::remove_file(self.root.join(JOURNAL));
+        }
         match done {
             Ok(done) => Ok(Some(done)),
             Err(Error::NoSnapshot(_)) => {

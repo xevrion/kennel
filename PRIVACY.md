@@ -66,9 +66,11 @@ users already. In it:
   exclude, read even in a folder that isn't a repository (not `.git`, not files over 50 MB, not
   what Settings › Undo › "Leave out" names) into
   `snapshots/<folder key>/`, each file's contents kept once and compressed, with a record of when
-  each copy was taken and which tab, agent and session id was about to work, and a file naming the
-  project folder. Anything in your project is copied this way, secrets in files git doesn't
-  ignore included. They take at most what Settings › Undo › "Room for each folder's copies" allows
+  each copy began and finished reading the folder and which tab, agent and session id was about to work (for a copy the
+  tripwire took, the first 60 characters of the command on one line, with what is plainly a
+  key, a token or a password masked), in a git repository the name and commit id of each branch and each stash entry's
+  commit id and message, and a file naming the project folder. Anything in your project is
+  copied this way, secrets in files git doesn't ignore included. They take at most what Settings › Undo › "Room for each folder's copies" allows
   per folder (2 GB to start with). Settings › Undo turns the copies off and clears them all, and
   deleting `snapshots/` does the same. **The copies include files like `.env` that git doesn't
   ignore**, with whatever keys are in them. They are kept only on this computer and never sent
@@ -84,6 +86,9 @@ users already. In it:
   sets), so Time Machine leaves the copies out of its backups; other backup apps may not read
   it. Linux and Windows have no such mark that every backup tool reads, so there a backup of
   your home folder includes the copies unless you leave out kennel's state folder yourself.
+- `drill/`: only while `kennel-desktop drill` runs, a throwaway project of files kennel makes
+  up, its copies, and a stand-in's transcript with made-up token counts. The drill removes it
+  when it ends (`--keep` leaves it). It holds nothing of yours, and its report is only printed.
 - `mid-turn.json`: the program and session id of each claude tab whose agent is working or
   waiting on you right now, and whether it waits, so that after a crash, a power cut or a
   quit the next start can offer to continue the turns that were cut off. It is rewritten
@@ -178,6 +183,11 @@ belong to Claude and Codex.
   it keeps that and what the transcripts said in memory only while the editor runs it, and
   opens no socket and no network connection. Opening a session from it asks the running
   kennel through its doorbell, as `why --open` does.
+- **The same, for `kennel-desktop recover`.** It reads the edits your Claude sessions recorded
+  in the project you name, and for the last edit to each file, the line its outcome is on
+  again, with the whole file in it. It reads the project's files to leave out those that are
+  as rebuilt, and writes only into the new `<folder>.recovered-<time>` folder it makes beside
+  the project, never into the project or the transcripts.
 - **The end of a claude tab's transcript**, its last megabyte at most: when the tab starts
   waiting on you, for the tool call it waits on (the command, the file, the address or the
   question, with anything that looks like a key, a token or a password masked by its
@@ -196,6 +206,18 @@ belong to Claude and Codex.
   transcripts written in the last 7, 14 or 30 days, with each session's folder, title and
   account, when the view opens or the command runs. Nothing of it is stored: the view lets
   go of it when you leave it or close the library, and the command when it exits.
+- **The shell commands a working tab's agent queues**, for the tripwire, while undo is on: the
+  session file of each claude or codex tab that is in a turn (working, or waiting on you to
+  approve a command), read every half second from where the last read stopped (the last 64 KB
+  the first time) and at once when it starts waiting on you, for the commands its shell tool
+  was given, when each was logged, and which have a result. Only where the last read stopped
+  is kept, in memory, with when you approved a command in each tab's turn; a command that can
+  destroy files is kept in memory until its turn ends, and named in the copy taken for it (see
+  `snapshots/` above).
+- **What a turn asked and ran**, for its receipt, while undo is on: when a claude or codex
+  tab's turn ends, the last 8 MB of its session file, for the last prompt you typed before
+  the turn ended and the commands run during it. Only the receipt's one line is kept, with
+  keys and tokens masked, in memory until kennel quits.
 - **The tool calls in a tab's session**, only with "Stop a tab stuck in a loop" on: the end of
   the session file each claude or codex tab runs now (its last 512 KB, then what it gains),
   for which tool was called with what input, whether it failed and what its result said, and
@@ -207,8 +229,12 @@ belong to Claude and Codex.
   systemd-logind tells it.
 - **The files in your agent tabs' folders**, to keep the copies above, and your git ignore rules
   (the folder's `.gitignore` files, `.git/info/exclude` and your global excludes) to leave out
-  what git leaves out. kennel writes into your project only when you restore from the timeline
-  or undo a restore, and to finish a restore a stopped kennel left halfway.
+  what git leaves out, and where the repository's branches and stash point (`packed-refs`,
+  `refs/heads`, `refs/stash` and the stash's log). With the timeline open, kennel runs
+  `git cat-file` and `git rev-list --count` in the repository to tell lost commits from new
+  work. kennel writes into your project only when you restore from the timeline or undo a
+  restore, to finish a restore a stopped kennel left halfway, and when you pick "Bring back"
+  on a lost branch or stash entry, which runs `git branch` or `git stash store` to add one.
 - **Claude's own settings files**, read only, to find and run your status line command (see
   "Usage limits" in the [full guide](desktop/README.md)), and the one usage entry Claude Code
   caches in `.claude.json`.

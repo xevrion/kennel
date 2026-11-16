@@ -352,6 +352,82 @@ checked 2026-10-20)
 
 ## Next up
 
+- [ ] **The tripwire, the rest** (M): built on a branch (src/risk.rs,
+      desktop/src/tripwire.rs, ui/tripwire.rs): a copy as soon as a working
+      tab's agent queues a command that can destroy files, and a toast after
+      the turn past 50 files deleted or emptied. Tested on a Mac with a
+      stand-in agent that logs `rm -rf` and runs it with `sh`, the classifier
+      on a table of commands, and the state of a turn that asks before a
+      command (copy taken while it waits, judged once idle). Left: measure
+      whether claude writes a tool_use to its transcript before it reports
+      itself blocked and before it runs the command, and how long before, in
+      auto mode and in prompt mode; check that a permission prompt reaches
+      kennel as `state=blocked` with no source, and a background agent's as
+      `state=blocked:id=...` (the tripwire goes by the agent's own prompt
+      only, tested with the signs alone); how often a command run
+      without asking finds no copy done before its logged time; a real claude and a
+      real codex tab on a screen, the toast and "Open undo" in screenshots
+      (no KENNEL_DEMO step drives it yet); the red state on the tab row the
+      design asked for (only the toast is built); Linux and Windows builds
+      and runs (`scripts/check.sh --all`); undo's full disk and case-blind
+      tests on Linux, since the copy goes through the keeper's queue; how
+      often the half-second reads cost CPU with ten tabs at work.
+- [ ] **The drill, the rest** (M): `kennel-desktop drill` built on a branch
+      (desktop/src/drill.rs) and the "Drill report" issue template; it runs
+      undo's store, a restore and its undo, the tripwire's classifier and
+      the brake's share and trip on a throwaway project in the state
+      folder's drill/, and prints a Markdown report. Run on a Mac. Left:
+      Linux and Windows runs (Windows without `sh` takes the fallback that
+      removes files itself; untried); a "Try it safely" row in Settings ›
+      Undo that opens a tab running the stand-in agent and walks the
+      timeline on screen, with "Copy report"; esc and sleep on a real tab
+      for the brake half; the casefold probe on a disk that ignores case on
+      Linux.
+- [ ] **Rebuild from the transcripts, the rest** (M): `kennel-desktop
+      recover FOLDER` built on a branch (edits::Index::rebuild,
+      desktop/src/recover.rs), writing only into a new folder beside the
+      project. Tested on hand-written transcripts and a property test of
+      random edits with damaged records. Left: real claude transcripts of
+      Edit, MultiEdit and Write from several versions, whether claude logs
+      an `rm` as a `bashEditDiff` that takes every line out (the one command
+      `rebuild` passes over), and whether its lines keep a CRLF file's \r
+      and say "\ No newline at end of file" (a patch with no \r can't tell
+      line endings changed by hand before the `rm`), above all whether
+      MultiEdit's outcome logs `edits` and `originalFile` as read here (a
+      MultiEdit without them is refused now); whether Write's logged content
+      is byte for byte what landed on disk (line endings on Windows); the
+      timeline's "12 files newer than this copy can be rebuilt" with a
+      preview, going through restore with its own copy first, which waits
+      for undo's full test bar and a review that tries to break it; Linux
+      and Windows runs; a big history's speed.
+- [ ] **Turn receipts, the rest** (M): built on a branch
+      (snapshots/turns.rs, receipt.rs, ui/receipts.rs): a copy as each
+      claude or codex turn ends, a receipt on the inbox row and the copy, and
+      "Undo this turn…" in the timeline. Tested on a Mac: the turn's plan
+      and restore in throwaway folders, a property test of two sessions
+      interleaving turns in one folder, facts::turn on a fixture. Left: the
+      turn's share of the 5-hour window in the receipt (the design asked for
+      it; share::Book::spent_by is the place); the start-up digest and
+      grouping the timeline's copies by turn; a key for "Undo this turn"
+      (a click only now) and screenshots of the receipt, the button and the
+      preview; a real claude and codex turn, a turn that asks for permission
+      mid-way on a screen (a prompt is the middle of a turn now, tested only
+      on the status steps); how often a turn's first copy is late on a big
+      folder, which leaves it with no receipt or undo; Linux and Windows runs;
+      undo's full disk and case-blind tests on Linux with the new copy at
+      each turn's end; whether a copy at every turn's end costs too much on
+      a big folder with many short turns.
+- [ ] **Git refs in undo, the rest** (S): built on a branch
+      (src/snapshots/refs.rs): each copy notes the branches and the stash,
+      the timeline lists what moved back, was deleted or dropped, and "Bring
+      back" adds a branch or a stash entry. Tested on a Mac with real git in
+      throwaway repos. Left: the rows and the button in screenshots (no
+      KENNEL_DEMO step makes a lost branch yet); a keyboard way to bring one
+      back (it is a click only); Linux and Windows runs, a Windows git on the
+      PATH portable-pty gives kennel; a repo whose refs are a reftable (read
+      as none for now); how long `git rev-list --count` takes on a big repo
+      with 60 copies open in the timeline; telling a `git stash pop` from a
+      drop (both read as "popped or dropped").
 - [ ] **Transcripts kennel hasn't checked, the rest**: edits.rs and share.rs
       count the records they can't read and leave a session from a version
       past `formats::CLAUDE` / `CODEX` unread (why, Who wrote this?, lsp,

@@ -1,0 +1,39 @@
+name: Drill report
+description: What `kennel-desktop drill` printed on your machine
+labels: ['drill']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for running the drill. It works on a throwaway project in kennel's state folder
+        and prints only made-up files' results, so the report holds nothing of yours.
+
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: Paste everything `kennel-desktop drill` printed.
+      render: markdown
+    validations:
+      required: true
+
+  - type: input
+    id: distro
+    attributes:
+      label: System version
+      placeholder: Fedora 43, Ubuntu 24.04, macOS 26, Windows 11
+    validations:
+      required: true
+
+  - type: input
+    id: disk
+    attributes:
+      label: The disk kennel's state folder is on
+      description: Its filesystem, if you know it.
+      placeholder: ext4, btrfs, APFS, NTFS
+
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: A part that failed, or took much longer than you'd expect.

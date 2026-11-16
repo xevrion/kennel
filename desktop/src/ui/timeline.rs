@@ -13,14 +13,15 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
+use kennel::snapshots::refs::{self, RefChange};
 use kennel::snapshots::{
     self, Change, ChangeKind, Label, Left, Moment, Pick, Plan, Restored, Skipped, Store, Why,
 };
 use kennel::term::Activity;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, Tone, badge, checkbox, divider, empty_state, key_button, ringed,
-    section_label, sheet_header, start, tooltip,
+    Kind, Size, TOOLTIP_DELAY, Tone, badge, button_sized, checkbox, divider, empty_state,
+    key_button, ringed, section_label, sheet_header, start, tooltip,
 };
 use super::style::px;
 use super::style::{INSET_X, R_MD, R_SM, R_XS, S2, S6, S8, S12, S16, Type};
@@ -70,6 +71,15 @@ pub struct Timeline {
     // Which opening this is, so a read started for an earlier one is
     // dropped.
     serial: u64,
+    // The copy to show first once the list is read, by its id: the one the
+    // tripwire took before a command (ui/tripwire.rs).
+    wanted: Option<String>,
+    // For each copy, in the list's order, the branches and stash entries
+    // lost since (kennel::snapshots::refs).
+    git: Vec<Vec<RefChange>>,
+    // The preview is of undoing only the turn the selected copy ended
+    // (Store::turn_plan), not of restoring that copy.
+    undoing_turn: bool,
 }
 
 enum Load {
@@ -101,6 +111,10 @@ impl Timeline {
             Load::Ready(moments) => moments.len(),
             _ => 0,
         }
+    }
+
+    fn lost_refs(&self) -> &[RefChange] {
+        self.git.get(self.selected).map_or(&[], Vec::as_slice)
     }
 
     pub fn step(&mut self, step: isize) {
@@ -278,6 +292,17 @@ impl Workspace {
     // From the tab's menu, its key, or the key sheet: the timeline of the
     // tab's folder.
     pub(super) fn open_timeline(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_timeline_at(id, None, window, cx);
+    }
+
+    // The same, on the copy `wanted` names once the list is read.
+    pub(super) fn open_timeline_at(
+        &mut self,
+        id: u64,
+        wanted: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
@@ -294,6 +319,9 @@ impl Workspace {
             files: UniformListScrollHandle::new(),
             planned: UniformListScrollHandle::new(),
             serial: self.opened + 1,
+            wanted,
+            git: Vec::new(),
+            undoing_turn: false,
         };
         self.open_overlay(Overlay::Timeline(Box::new(timeline)), window, cx);
         self.read_timeline(cx);
@@ -329,16 +357,25 @@ impl Workspace {
             let read = cx
                 .background_spawn(async move {
                     if let Some(why) = snapshots::uncovered(&folder, &home) {
-                        return Load::Uncovered(why);
+                        return (Load::Uncovered(why), Vec::new());
                     }
                     let read = Store::open(&state, &folder)
                         .and_then(|store| store.timeline(&options).map(|(moments, _)| moments));
                     match read {
-                        Ok(moments) => Load::Ready(moments),
-                        Err(err) => Load::Failed(err.to_string()),
+                        Ok(moments) => {
+                            let seen: Vec<_> =
+                                moments.iter().map(|m| m.snapshot.refs.as_ref()).collect();
+                            let git = match seen.iter().any(Option::is_some) {
+                                true => refs::changes(&folder, &seen),
+                                false => Vec::new(),
+                            };
+                            (Load::Ready(moments), git)
+                        }
+                        Err(err) => (Load::Failed(err.to_string()), Vec::new()),
                     }
                 })
                 .await;
+            let (read, git) = read;
             let _ = this.update(cx, |this, cx| {
                 let Some(Overlay::Timeline(timeline)) = &mut this.overlay else {
                     return;
@@ -346,12 +383,14 @@ impl Workspace {
                 if timeline.serial != serial {
                     return;
                 }
-                let kept = timeline.moment().map(|m| m.snapshot.id.clone());
+                let kept = (timeline.wanted.take())
+                    .or_else(|| timeline.moment().map(|m| m.snapshot.id.clone()));
                 if let Load::Ready(moments) = &read {
                     timeline.selected = kept
                         .and_then(|id| moments.iter().position(|m| m.snapshot.id == id))
                         .unwrap_or(0);
                 }
+                timeline.git = git;
                 timeline.load = read;
                 cx.notify();
             });
@@ -386,6 +425,7 @@ impl Workspace {
         let (pick, remove) = (timeline.pick(), timeline.remove);
         let (serial, folder) = (timeline.serial, timeline.folder.clone());
         timeline.preview = Some(Preview::Planning);
+        timeline.undoing_turn = false;
         let state = self.kennel.state_dir().to_path_buf();
         let options = self.prefs.undo_options();
         cx.spawn(async move |this, cx| {
@@ -479,6 +519,82 @@ impl Workspace {
             true => agent,
             false => format!("{agent} in {name}"),
         })
+    }
+
+    // "Undo this turn" on the copy that ended a turn: a preview of putting
+    // back, from the turn's first copy, only what the turn changed and is
+    // still as it left it. `enter` then restores it like any other plan,
+    // with its own copy first, so it can be undone from the toast.
+    fn plan_turn(&mut self, cx: &mut Context<Self>) {
+        let Some(Overlay::Timeline(timeline)) = &mut self.overlay else {
+            return;
+        };
+        let Some(moment) = timeline.moment() else {
+            return;
+        };
+        if moment.snapshot.label.why != Why::TurnEnded {
+            return;
+        }
+        let end = moment.snapshot.clone();
+        let (serial, folder) = (timeline.serial, timeline.folder.clone());
+        timeline.preview = Some(Preview::Planning);
+        timeline.undoing_turn = true;
+        let state = self.kennel.state_dir().to_path_buf();
+        let options = self.prefs.undo_options();
+        cx.spawn(async move |this, cx| {
+            let planned = cx
+                .background_spawn(async move {
+                    let store = Store::open(&state, &folder)?;
+                    let start = (store.turn_start(&end))
+                        .map_err(|why| snapshots::Error::Blocked(why.into()))?;
+                    store
+                        .turn_plan(&start.id, &end.id, &options)
+                        .map(|t| t.plan)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(Overlay::Timeline(timeline)) = &mut this.overlay else {
+                    return;
+                };
+                if timeline.serial != serial || !matches!(timeline.preview, Some(Preview::Planning))
+                {
+                    return;
+                }
+                timeline.preview = Some(match planned {
+                    Ok(plan) => Preview::Ready(plan),
+                    Err(err) => Preview::Failed(err.to_string(), None),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    // "Bring back" on a branch or stash entry lost since the copy: a new
+    // branch at the old commit, or the entry back in the stash, never a
+    // branch moved (refs::bring_back). The list is read again after.
+    fn bring_back_ref(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(Overlay::Timeline(timeline)) = &self.overlay else {
+            return;
+        };
+        let Some(change) = timeline.lost_refs().get(ix).cloned() else {
+            return;
+        };
+        let folder = timeline.folder.clone();
+        cx.spawn(async move |this, cx| {
+            let done = cx
+                .background_spawn(async move { refs::bring_back(&folder, &change) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match done {
+                    Ok(text) => this.done(text, cx),
+                    Err(err) => this.toast(format!("Couldn't bring it back: {err}"), true, cx),
+                }
+                this.read_timeline(cx);
+            });
+        })
+        .detach();
     }
 
     // The label the snapshot taken just before a restore gets.
@@ -681,7 +797,22 @@ impl Workspace {
             .pt(px(S12))
             .pb(px(S8))
             .child(title)
-            .child(div().typ(Type::Small).text_color(t.text_muted).child(kept));
+            .child(div().typ(Type::Small).text_color(t.text_muted).child(kept))
+            .children(self.receipts.get(&snapshot.id).map(|receipt| {
+                div()
+                    .typ(Type::Small)
+                    .text_color(t.text_secondary)
+                    .child(receipt.clone())
+            }));
+        let ends_turn = snapshot.label.why == Why::TurnEnded;
+        let undo_turn = button_sized(
+            "timeline-undo-turn",
+            "Undo this turn…",
+            Kind::Secondary,
+            Size::Lg,
+            t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.plan_turn(cx)));
         let count = since_count(moment);
         let remove = timeline.remove;
         let any_new = !moment.since.added.is_empty();
@@ -724,6 +855,32 @@ impl Workspace {
                 .typ(Type::Small)
                 .text_color(t.text_muted)
                 .child(text)
+        });
+        let git = timeline.lost_refs().iter().enumerate().map(|(ix, change)| {
+            let bring = button_sized(
+                ("timeline-git", ix),
+                "Bring back",
+                Kind::Secondary,
+                Size::Md,
+                t,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.bring_back_ref(ix, cx)));
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S8))
+                .px(px(S16))
+                .pt(px(S8))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .typ(Type::Small)
+                        .text_color(t.text_secondary)
+                        .child(change.describe()),
+                )
+                .child(bring)
         });
         let label = match timeline.picked.len() {
             0 => "Restore everything…".to_string(),
@@ -771,6 +928,7 @@ impl Workspace {
             .h(px(FOOTER))
             .px(px(S16))
             .child(div().flex_1().min_w_0().children(remove_box))
+            .when(ends_turn, |el| el.child(undo_turn))
             .when(count > 0, |el| el.child(restore));
         div()
             .flex()
@@ -778,6 +936,7 @@ impl Workspace {
             .child(top)
             .child(list)
             .children(skipped)
+            .children(git)
             .child(divider(false, t))
             .child(footer)
     }
@@ -794,7 +953,10 @@ impl Workspace {
             return div();
         };
         let now = SystemTime::now();
-        let title = format!("Restore to {}", clock(wall(moment.snapshot.at), now));
+        let title = match timeline.undoing_turn {
+            true => "Undo this turn".to_string(),
+            false => format!("Restore to {}", clock(wall(moment.snapshot.at), now)),
+        };
         let top = div()
             .flex()
             .flex_col()
@@ -1346,12 +1508,14 @@ mod tests {
                 version: 1,
                 id: "x".into(),
                 at: 0,
+                done: None,
                 label: Label::default(),
                 root: String::new(),
                 content: String::new(),
                 files: 0,
                 bytes: 0,
                 skipped,
+                refs: None,
             },
             since: diff,
         }

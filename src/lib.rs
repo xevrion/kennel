@@ -25,6 +25,7 @@ pub mod launch;
 pub mod paths;
 pub mod platform;
 pub mod provider;
+pub mod risk;
 pub mod search;
 pub mod sessions;
 pub mod sets;

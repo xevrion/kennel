@@ -171,6 +171,9 @@ fresh.
     already fit the window.
 
 **Undo** (only in a throwaway folder, never in real work)
+First run `kennel-desktop drill` in a terminal and paste what it prints into a "Drill report"
+issue: it tries undo and the brake on a throwaway project in kennel's own state folder, never
+on yours.
 31. Make a folder with a few files and a subfolder, and start a claude tab there. In another
     terminal, delete the subfolder and empty one of the files. Open the tab's timeline
     (Windows `ctrl+shift+backspace`, Mac `shift+cmd+u`, or "Undo changes…" in the tab's menu): the copy at

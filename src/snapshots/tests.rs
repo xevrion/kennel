@@ -89,6 +89,7 @@ fn label(why: Why) -> Label {
         agent: Some("claude".into()),
         session: Some("0123".into()),
         late: false,
+        command: None,
     }
 }
 
@@ -931,6 +932,7 @@ fn a_restore_cut_short_is_finished_next_time() {
         remove: false,
         before: kept.snapshot().id.clone(),
         paths,
+        turn: None,
     };
     super::write_atomic(
         &store.root.join("restore.json"),
@@ -967,6 +969,7 @@ fn snapshot_at(id: &str, at: u64, why: Why) -> Snapshot {
         version: VERSION,
         id: id.into(),
         at,
+        done: None,
         label: Label {
             why,
             ..Label::default()
@@ -976,6 +979,7 @@ fn snapshot_at(id: &str, at: u64, why: Why) -> Snapshot {
         files: 0,
         bytes: 0,
         skipped: Vec::new(),
+        refs: None,
     }
 }
 
@@ -1102,6 +1106,47 @@ fn the_folder_as_each_turn_found_it_outlives_the_copies_taken_while_the_agent_wo
     // Waking a tab over a turn's copy adds nothing.
     let woke = store.take(label(Why::Started), &options).unwrap();
     assert!(matches!(woke, Taken::Unchanged(ref s) if s.id == turn.snapshot().id));
+}
+
+#[test]
+fn the_folder_before_a_destructive_command_is_kept_a_day_and_read_by_any_kennel() {
+    let now = 100 * WEEK;
+    let start = now - 8 * HOUR;
+    let mut list = vec![snapshot_at("before-rm", start, Why::BeforeCommand)];
+    let mut late = snapshot_at("after-rm", start + MINUTE, Why::BeforeCommand);
+    late.label.late = true;
+    list.insert(0, late);
+    for i in 1..=30 {
+        let id = format!("w{i:03}");
+        list.insert(
+            0,
+            snapshot_at(&id, start + i * 5 * MINUTE, Why::StillWorking),
+        );
+    }
+    let gone = doomed(&list, now);
+    assert!(!gone.contains(&"before-rm".to_string()));
+    assert!(gone.contains(&"after-rm".to_string()));
+
+    // Its record, with the command, as a kennel from before the tripwire
+    // reads it: a copy from a newer kennel, still restorable.
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let taken = store
+        .take(
+            Label {
+                command: Some("rm -rf src".into()),
+                ..label(Why::BeforeCommand)
+            },
+            &Options::default(),
+        )
+        .unwrap();
+    let text = serde_json::to_string(taken.snapshot()).unwrap();
+    assert!(text.contains(r#""why":"before_command""#), "{text}");
+    assert!(text.contains(r#""command":"rm -rf src""#), "{text}");
+    let older = text.replace("before_command", "something_newer");
+    let read: Snapshot = serde_json::from_str(&older).unwrap();
+    assert_eq!(read.label.why, Why::Other);
 }
 
 #[test]
@@ -1340,6 +1385,242 @@ fn real_damage_is_undone() {
         write(f, "target/debug/app", b"build output");
     }
     check_store(&store);
+}
+
+// Runs git in `folder` with no config of the user's, and gives its output.
+fn git_in(folder: &Path) -> Option<impl Fn(&[&str]) -> String> {
+    let git = platform::find_program("git")?;
+    let folder = folder.to_path_buf();
+    Some(move |args: &[&str]| {
+        let out = Command::new(&git)
+            .args(args)
+            .current_dir(&folder)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("HOME", &folder)
+            .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+            .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    })
+}
+
+// A repo with three commits on main, a feature branch and a stash entry.
+fn refs_repo(s: &Setup) -> Option<impl Fn(&[&str]) -> String> {
+    let git = git_in(s.folder())?;
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.email", "t@t"]);
+    git(&["config", "user.name", "t"]);
+    for n in 1..=3 {
+        write(s.folder(), "notes.md", format!("note {n}\n").as_bytes());
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", &format!("note {n}")]);
+    }
+    git(&["branch", "feature"]);
+    write(s.folder(), "notes.md", b"half done\n");
+    git(&["stash", "push", "-qm", "half done"]);
+    Some(git)
+}
+
+fn lost_since(store: &Store, snapshot: &Snapshot) -> Vec<refs::RefChange> {
+    refs::changes(store.folder(), &[snapshot.refs.as_ref()]).remove(0)
+}
+
+// What the test bar names for git, done for real: `reset --hard HEAD~2`,
+// `branch -D`, `stash drop` and a rebase that dropped a commit. Each shows
+// as lost since the copy before it, and bringing it back adds a branch or
+// a stash entry with the old commits, leaving the branch that moved and the
+// checkout where they are.
+#[test]
+fn branches_and_stashes_an_agent_moved_or_dropped_come_back() {
+    let s = Setup::new();
+    let Some(git) = refs_repo(&s) else {
+        return;
+    };
+    let store = s.store();
+    let main = git(&["rev-parse", "main"]);
+    let stash = git(&["rev-parse", "stash@{0}"]);
+    let before = take(&store);
+    let refs = before.refs.clone().unwrap();
+    assert_eq!(refs.branches["main"], main);
+    assert_eq!(refs.branches["feature"], main);
+    assert_eq!(refs.stash[0].commit, stash);
+    assert!(refs.stash[0].message.contains("half done"));
+
+    // reset --hard HEAD~2: main moved back, two commits off it.
+    git(&["reset", "-q", "--hard", "HEAD~2"]);
+    let lost = lost_since(&store, &before);
+    assert_eq!(lost.len(), 1, "{lost:?}");
+    assert_eq!(
+        lost[0].describe(),
+        format!(
+            "main moved from {} to {}, 2 commits off it",
+            refs::short(&main),
+            refs::short(&git(&["rev-parse", "main"]))
+        )
+    );
+    let said = refs::bring_back(s.folder(), &lost[0]).unwrap();
+    let name = format!("main-before-{}", refs::short(&main));
+    assert_eq!(
+        said,
+        format!("Made branch {name} at {}", refs::short(&main))
+    );
+    assert_eq!(git(&["rev-parse", &name]), main);
+    // main itself stays where the agent left it, and so does the checkout.
+    assert_ne!(git(&["rev-parse", "main"]), main);
+    assert_eq!(git(&["rev-parse", "--abbrev-ref", "HEAD"]), "main");
+    // Its row goes, and a second click makes nothing and moves nothing.
+    assert!(lost_since(&store, &before).is_empty());
+    assert_eq!(
+        refs::bring_back(s.folder(), &lost[0]).unwrap(),
+        format!("Branch {name} is at {} already", refs::short(&main))
+    );
+    assert_eq!(git(&["rev-parse", &name]), main);
+    // With the name taken by another commit, git refuses it.
+    git(&["branch", "-qf", &name, "HEAD"]);
+    assert!(refs::bring_back(s.folder(), &lost[0]).is_err());
+    git(&["branch", "-qf", &name, &main]);
+
+    // branch -D feature.
+    let before = take(&store);
+    git(&["branch", "-qD", "feature"]);
+    let lost = lost_since(&store, &before);
+    assert!(
+        matches!(&lost[..], [refs::RefChange::Deleted { branch, at }] if branch == "feature" && *at == main),
+        "{lost:?}"
+    );
+    refs::bring_back(s.folder(), &lost[0]).unwrap();
+    assert_eq!(
+        git(&[
+            "rev-parse",
+            &format!("feature-before-{}", refs::short(&main))
+        ]),
+        main
+    );
+    // Its row goes too, though feature itself is still gone.
+    assert!(lost_since(&store, &before).is_empty());
+
+    // stash drop.
+    let before = take(&store);
+    git(&["stash", "drop", "-q"]);
+    assert_eq!(git(&["stash", "list"]), "");
+    let lost = lost_since(&store, &before);
+    assert!(
+        matches!(&lost[..], [refs::RefChange::Dropped(s)] if s.commit == stash),
+        "{lost:?}"
+    );
+    assert!(
+        lost[0].describe().contains("half done"),
+        "{}",
+        lost[0].describe()
+    );
+    refs::bring_back(s.folder(), &lost[0]).unwrap();
+    assert_eq!(git(&["rev-parse", "stash@{0}"]), stash);
+    assert!(git(&["stash", "list"]).contains("half done"));
+    // Its row goes, and a second click stores it no second time.
+    assert!(lost_since(&store, &before).is_empty());
+    refs::bring_back(s.folder(), &lost[0]).unwrap();
+    assert_eq!(git(&["stash", "list"]).lines().count(), 1);
+
+    // A rebase that dropped a commit: main is rewritten without a.md's,
+    // and b.md's is made again on top, so both old commits are off it.
+    for file in ["a.md", "b.md"] {
+        write(s.folder(), file, b"x\n");
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", file]);
+    }
+    let before = take(&store);
+    git(&["rebase", "-q", "--onto", "HEAD~2", "HEAD~1"]);
+    let lost = lost_since(&store, &before);
+    assert!(
+        matches!(&lost[..], [refs::RefChange::Moved { branch, lost: 2, .. }] if branch == "main"),
+        "{lost:?}"
+    );
+    // Work that only added commits is no loss.
+    let before = take(&store);
+    write(s.folder(), "more.md", b"more\n");
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "more"]);
+    assert_eq!(lost_since(&store, &before), Vec::new());
+}
+
+#[test]
+fn a_branch_deleted_with_no_file_changed_is_still_a_new_copy() {
+    let s = Setup::new();
+    let Some(git) = refs_repo(&s) else {
+        return;
+    };
+    let store = s.store();
+    let options = Options::default();
+    let first = store.take(label(Why::StillWorking), &options).unwrap();
+    git(&["branch", "-qD", "feature"]);
+    let second = store.take(label(Why::StillWorking), &options).unwrap();
+    assert!(matches!(second, Taken::New(_)));
+    assert_eq!(second.snapshot().root, first.snapshot().root);
+    assert!(
+        !second
+            .snapshot()
+            .refs
+            .as_ref()
+            .unwrap()
+            .branches
+            .contains_key("feature")
+    );
+    // Nothing moved since: no new copy.
+    let third = store.take(label(Why::StillWorking), &options).unwrap();
+    assert!(matches!(third, Taken::Unchanged(_)));
+}
+
+#[test]
+fn refs_are_read_from_packed_refs_loose_refs_and_the_stash_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = dir.path().join(".git");
+    let a = "a".repeat(40);
+    let b = "b".repeat(40);
+    let c = "c".repeat(40);
+    fs::create_dir_all(git.join("refs/heads/fix")).unwrap();
+    fs::create_dir_all(git.join("logs/refs")).unwrap();
+    fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(
+        git.join("packed-refs"),
+        format!("# pack-refs with: peeled\n{a} refs/heads/main\n{a} refs/heads/old\n{a} refs/tags/v1\n^{b}\n"),
+    )
+    .unwrap();
+    fs::write(git.join("refs/heads/main"), format!("{b}\n")).unwrap();
+    fs::write(git.join("refs/heads/fix/login"), format!("{c}\n")).unwrap();
+    fs::write(
+        git.join("logs/refs/stash"),
+        format!(
+            "{} {a} t <t@t> 1 +0000\tOn main: one\n{a} {b} t <t@t> 2 +0000\tOn main: two\n",
+            "0".repeat(40)
+        ),
+    )
+    .unwrap();
+    let refs = refs::read(dir.path()).unwrap();
+    let branches: Vec<(&str, &str)> = refs
+        .branches
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(
+        branches,
+        vec![
+            ("fix/login", c.as_str()),
+            ("main", b.as_str()),
+            ("old", a.as_str())
+        ]
+    );
+    let stash: Vec<&str> = refs.stash.iter().map(|s| s.message.as_str()).collect();
+    assert_eq!(stash, vec!["On main: two", "On main: one"]);
+    // Outside a repository there are none, and a reftable isn't read.
+    assert!(refs::read(tempfile::tempdir().unwrap().path()).is_none());
+    fs::create_dir_all(git.join("reftable")).unwrap();
+    assert!(refs::read(dir.path()).is_none());
+    // A record from before refs were kept loads with none.
+    let old = r#"{"version":1,"id":"x","at":1,"why":"working","root":"r","content":"c","files":0,"bytes":0}"#;
+    assert_eq!(serde_json::from_str::<Snapshot>(old).unwrap().refs, None);
 }
 
 #[test]
@@ -2070,6 +2351,12 @@ fn case_blind_disk() {
     assert_eq!(fs::read(f.join("src/Main.rs")).unwrap(), b"fn main() {}");
     check_store(&store);
 
+    // "Undo this turn" never takes a file you wrote since under a name the
+    // disk takes for one the turn changed.
+    undo_this_turn_on_a_disk_that_ignores_case(&Setup::on(&blind));
+    undo_this_turn_on_a_disk_that_matches_unicode_forms(&Setup::on(&blind));
+    undo_this_turn_with_a_file_in_the_way_in_another_case(&Setup::on(&blind));
+
     // And the random edits, restores and undos, with names that differ only
     // in case.
     const CASES: [&str; 10] = [
@@ -2181,4 +2468,934 @@ fn restore_bench() {
             undone.removed
         );
     }
+}
+
+// A copy for one session's turn: `who` names the session and the tab.
+fn turn_label(who: &str, why: Why) -> Label {
+    Label {
+        why,
+        tab: Some(format!("tab {who}")),
+        agent: Some("claude".into()),
+        session: Some(format!("session {who}")),
+        late: false,
+        command: None,
+    }
+}
+
+fn take_for(store: &Store, who: &str, why: Why) -> Snapshot {
+    store
+        .take(turn_label(who, why), &Options::default())
+        .unwrap()
+        .snapshot()
+        .clone()
+}
+
+#[test]
+fn undo_this_turn_takes_back_only_the_turn_and_keeps_what_changed_since() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    let start = take_for(&store, "A", Why::Working);
+    write(f, "src/main.rs", b"fn main() { turn(); }\n");
+    write(f, "src/turn.rs", b"pub fn turn() {}\n");
+    write(f, "README.md", b"# api, by the turn\n");
+    fs::remove_file(f.join("notes/with space.txt")).unwrap();
+    let end = take_for(&store, "A", Why::TurnEnded);
+    assert_eq!(store.turn_start(&end).unwrap().id, start.id);
+    let turn = store.turn_diff(&start, &end).unwrap();
+    assert_eq!(
+        (turn.changed.len(), turn.added.len(), turn.deleted.len()),
+        (2, 1, 1)
+    );
+    // After the turn you edit README.md yourself and another file the turn
+    // never touched.
+    write(f, "README.md", b"# api, by you\n");
+    write(f, "src/lib/util.rs", b"pub fn util() { yours(); }\n");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert_eq!(planned.changed_since, vec!["README.md".to_string()]);
+    assert!(
+        planned
+            .plan
+            .blocked
+            .contains(&("README.md".to_string(), CHANGED_SINCE.to_string()))
+    );
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    let after = disk(f);
+    assert_eq!(
+        after["src/main.rs"],
+        Thing::File(b"fn main() {}\n".to_vec(), false)
+    );
+    assert!(!after.contains_key("src/turn.rs"));
+    assert!(after.contains_key("notes/with space.txt"));
+    assert_eq!(after["README.md"], before["README.md"]);
+    assert_eq!(after["src/lib/util.rs"], before["src/lib/util.rs"]);
+    // And undoing that puts the folder back as it was just before.
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+    check_store(&store);
+}
+
+// A turn that turned the file `a` into a folder of that name: a file you
+// wrote in that folder since was never the turn's, so "Undo this turn"
+// leaves it, and `a` with it, and still takes back the turn's own `a/x`.
+#[test]
+fn undo_this_turn_keeps_a_file_you_wrote_in_a_folder_the_turn_made_of_a_file() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    write(f, "a", b"a file, before the turn");
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_file(f.join("a")).unwrap();
+    write(f, "a/x", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, "a/mine.txt", b"yours, after the turn");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert!(
+        planned
+            .plan
+            .blocked
+            .contains(&("a".to_string(), turns::IN_THE_WAY.to_string()))
+    );
+    assert!(planned.plan.changes.iter().all(|c| c.path == "a/x"));
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    let after = disk(f);
+    assert_eq!(after["a/mine.txt"], before["a/mine.txt"]);
+    assert!(!after.contains_key("a/x"));
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+    check_store(&store);
+}
+
+// The other way round: the turn deleted the folder `a`, and you then wrote
+// a file `a`. Putting back the turn's `a/x` would clear your file, so it is
+// left out.
+#[test]
+fn undo_this_turn_keeps_a_file_you_wrote_where_the_turn_deleted_a_folder() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    write(f, "a/x", b"in a folder, before the turn");
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_dir_all(f.join("a")).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, "a", b"yours, after the turn");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert!(
+        planned
+            .plan
+            .blocked
+            .contains(&("a/x".to_string(), turns::IN_THE_WAY.to_string()))
+    );
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    let after = disk(f);
+    assert_eq!(after["a"], before["a"]);
+    assert!(!after.contains_key("b.txt"));
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+    check_store(&store);
+}
+
+#[test]
+fn each_session_has_its_own_turn_copies_though_the_files_are_the_same() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let a = take_for(&store, "A", Why::Working);
+    let b = take_for(&store, "B", Why::Working);
+    assert_ne!(a.id, b.id);
+    let b_end = take_for(&store, "B", Why::TurnEnded);
+    let a_end = take_for(&store, "A", Why::TurnEnded);
+    assert_ne!(b_end.id, a_end.id);
+    assert_eq!(store.turn_start(&a_end).unwrap().id, a.id);
+    assert_eq!(store.turn_start(&b_end).unwrap().id, b.id);
+    // The same session ending again with nothing changed adds nothing, and
+    // a turn whose first copy is missing has no start.
+    let again = store.take(turn_label("A", Why::TurnEnded), &Options::default());
+    assert!(matches!(again.unwrap(), Taken::Unchanged(s) if s.id == a_end.id));
+    write(s.folder(), "x", b"x");
+    let c_end = take_for(&store, "C", Why::TurnEnded);
+    assert_eq!(store.turn_start(&c_end).err(), Some(turns::START_GONE));
+}
+
+// A turn whose first copy began after its agent was at work (it waited
+// behind another copy) may hold some of the turn's edits already: its
+// receipt would leave them out and its undo leave them in place, so it has
+// neither, and says why.
+#[test]
+fn a_turn_whose_first_copy_was_late_has_no_start() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    write(s.folder(), "early.txt", b"made before the late copy began");
+    let late = Label {
+        late: true,
+        ..turn_label("A", Why::Working)
+    };
+    store.take(late, &Options::default()).unwrap();
+    write(s.folder(), "x", b"x");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    assert_eq!(store.turn_start(&end).err(), Some(turns::LATE_START));
+    // A turn of another session, with its first copy on time, is untouched.
+    let b = take_for(&store, "B", Why::Working);
+    write(s.folder(), "y", b"y");
+    let b_end = take_for(&store, "B", Why::TurnEnded);
+    assert_eq!(store.turn_start(&b_end).unwrap().id, b.id);
+    // A first copy that began on time but read a file the agent changed
+    // after it began (stood in for by a time ahead of now) has no start
+    // either.
+    let path = s.folder().join("slow.txt");
+    write(
+        s.folder(),
+        "slow.txt",
+        b"changed while the copy read the folder",
+    );
+    let ahead = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(ahead).unwrap();
+    drop(file);
+    take_for(&store, "C", Why::Working);
+    write(s.folder(), "z", b"z");
+    let c_end = take_for(&store, "C", Why::TurnEnded);
+    assert_eq!(store.turn_start(&c_end).err(), Some(turns::SLOW_START));
+}
+
+// A tab's copy from when it started or woke can be hours older than its
+// turn. With another session's copy in between, what was done before that
+// one (by you, or another tab) was not this turn's: neither the receipt nor
+// "Undo this turn" may count it, so the turn has no start.
+#[test]
+fn a_turn_never_goes_back_past_another_session_s_copy_to_its_tab_s_start() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    take_for(&store, "B", Why::Started);
+    write(f, "yours.txt", b"written by hand, before any turn");
+    take_for(&store, "A", Why::Working);
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "B", Why::TurnEnded);
+    assert_eq!(store.turn_start(&end).err(), Some(turns::START_GONE));
+    // With nothing in between, the tab's start is the turn's.
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let started = take_for(&store, "B", Why::Started);
+    write(s.folder(), "b.txt", b"the turn's");
+    let end = take_for(&store, "B", Why::TurnEnded);
+    assert_eq!(store.turn_start(&end).unwrap().id, started.id);
+}
+
+// A first copy taken late, with the same files as another session's copy
+// just before it, still keeps a record of its own, so its turn is refused
+// as late rather than going back to an older start.
+#[test]
+fn a_late_first_copy_with_nothing_new_keeps_its_own_record() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    take_for(&store, "B", Why::Working);
+    let b_end = take_for(&store, "B", Why::TurnEnded);
+    write(f, "yours.txt", b"written by hand, between turns");
+    take_for(&store, "A", Why::Working);
+    let late = Label {
+        late: true,
+        ..turn_label("B", Why::Working)
+    };
+    let taken = store.take(late, &Options::default()).unwrap();
+    assert!(matches!(taken, Taken::New(ref s) if s.label.late));
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "B", Why::TurnEnded);
+    assert_ne!(end.id, b_end.id);
+    assert_eq!(store.turn_start(&end).err(), Some(turns::LATE_START));
+}
+
+// A turn's last copy that waited behind another until the agent had gone
+// back to work holds some of the next turn: no receipt counts it, and
+// "Undo this turn" on it, which would put back what the next turn changed,
+// is refused.
+#[test]
+fn a_turn_whose_last_copy_was_late_has_no_receipt_or_undo() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let start = take_for(&store, "A", Why::Working);
+    write(s.folder(), "turn.txt", b"the turn's");
+    write(
+        s.folder(),
+        "next.txt",
+        b"the next turn's, before the copy began",
+    );
+    let late = Label {
+        late: true,
+        ..turn_label("A", Why::TurnEnded)
+    };
+    let end = store
+        .take(late, &Options::default())
+        .unwrap()
+        .snapshot()
+        .clone();
+    assert_eq!(store.turn_start(&end).err(), Some(turns::LATE_END));
+    let refused = store.turn_plan(&start.id, &end.id, &Options::default());
+    assert!(matches!(refused, Err(Error::Blocked(why)) if why == turns::LATE_END));
+    assert_eq!(
+        fs::read(s.folder().join("next.txt")).unwrap(),
+        b"the next turn's, before the copy began"
+    );
+}
+
+// Two sessions take turns in one folder, interleaved at random, with edits
+// and deletes during and after: undoing A's turn puts back, from A's first
+// copy, exactly the paths that differ between A's two copies and are still
+// as A's turn left them and that B's turn, when it ran inside A's, didn't
+// change, leaves every other path as it was, and is itself undone whole.
+#[test]
+fn undoing_one_of_two_interleaved_turns_takes_back_only_what_it_left() {
+    let names = ["a", "b.txt", "d/e", "d/f", "g/h/i", "spa ce", "x"];
+    for seed in 1..=16u64 {
+        let s = Setup::new();
+        let f = s.folder();
+        let store = s.store();
+        let options = Options::default();
+        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        for name in names {
+            if rng.below(2) == 0 {
+                write(f, name, &rng.bytes());
+            }
+        }
+        let edit = |rng: &mut Rng| {
+            let name = names[rng.below(names.len())];
+            match rng.below(3) {
+                0 | 1 => write(f, name, &rng.bytes()),
+                _ => {
+                    let _ = fs::remove_file(walk::join(f, name));
+                }
+            }
+        };
+        let a_start = take_for(&store, "A", Why::Working);
+        for _ in 0..rng.below(6) {
+            edit(&mut rng);
+        }
+        let mut b_turn = None;
+        if rng.below(2) == 0 {
+            let b_start = take_for(&store, "B", Why::Working);
+            for _ in 0..rng.below(4) {
+                edit(&mut rng);
+            }
+            let b_end = take_for(&store, "B", Why::TurnEnded);
+            b_turn = Some((disk_of(&store, &b_start.id), disk_of(&store, &b_end.id)));
+        }
+        for _ in 0..rng.below(6) {
+            edit(&mut rng);
+        }
+        let a_end = take_for(&store, "A", Why::TurnEnded);
+        for _ in 0..rng.below(5) {
+            edit(&mut rng);
+        }
+        assert_eq!(
+            store.turn_start(&a_end).unwrap().id,
+            a_start.id,
+            "seed {seed}"
+        );
+        let then = disk_of(&store, &a_start.id);
+        let left = disk_of(&store, &a_end.id);
+        let before = disk(f);
+        let planned = store.turn_plan(&a_start.id, &a_end.id, &options).unwrap();
+        let done = store
+            .restore(&planned.plan, label(Why::BeforeRestore), &options)
+            .unwrap();
+        let after = disk(f);
+        let mut paths: Vec<&String> = (then.keys())
+            .chain(left.keys())
+            .chain(before.keys())
+            .chain(after.keys())
+            .collect();
+        paths.sort();
+        paths.dedup();
+        for path in paths {
+            let turned = then.get(path) != left.get(path);
+            let as_left = left.get(path) == before.get(path);
+            let by_b = (b_turn.as_ref()).is_some_and(|(b0, b1)| b0.get(path) != b1.get(path));
+            let want = match turned && as_left && !by_b {
+                true => then.get(path),
+                false => before.get(path),
+            };
+            assert_eq!(after.get(path), want, "seed {seed}, {path}");
+        }
+        undo(&store, &done);
+        assert_eq!(disk(f), before, "seed {seed}");
+    }
+}
+
+// Whether the disk `folder` is on ignores case, by a probe file there.
+fn ignores_case(folder: &Path) -> bool {
+    write(folder, "Case-probe", b"");
+    let blind = folder.join("CASE-PROBE").exists();
+    fs::remove_file(folder.join("Case-probe")).unwrap();
+    blind
+}
+
+// The turn deleted `Readme.md`, and you then wrote `README.md`, which a
+// disk that ignores case takes for the same name: "Undo this turn" leaves
+// yours alone and says why, where restoring the turn's file would have
+// replaced it. A turn that only renamed a file in case is still undone,
+// back to its old name.
+fn undo_this_turn_on_a_disk_that_ignores_case(s: &Setup) {
+    let f = s.folder();
+    let blind = ignores_case(f);
+    let store = s.store();
+    let options = Options::default();
+    write(f, "Readme.md", b"before the turn");
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_file(f.join("Readme.md")).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, "README.md", b"yours, after the turn");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    if blind {
+        assert_eq!(planned.changed_since, ["Readme.md"]);
+        assert!(planned.plan.changes.iter().all(|c| c.path == "b.txt"));
+    }
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    let after = disk(f);
+    assert_eq!(after["README.md"], before["README.md"]);
+    assert!(!after.contains_key("b.txt"));
+    assert_eq!(after.contains_key("Readme.md"), !blind);
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+    if !blind {
+        return;
+    }
+
+    // A turn that renamed `Notes.md` to `NOTES.md` and changed nothing else.
+    write(f, "Notes.md", b"notes");
+    let start = take_for(&store, "B", Why::Working);
+    fs::rename(f.join("Notes.md"), f.join("recasing")).unwrap();
+    fs::rename(f.join("recasing"), f.join("NOTES.md")).unwrap();
+    let end = take_for(&store, "B", Why::TurnEnded);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert!(
+        planned.plan.blocked.is_empty(),
+        "{:?}",
+        planned.plan.blocked
+    );
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert!(disk(f).contains_key("Notes.md"));
+    assert!(!disk(f).contains_key("NOTES.md"));
+    check_store(&store);
+}
+
+// On this disk, whichever way it matches names: the temporary folder on a
+// Mac ignores case, on Linux it doesn't (case_blind_disk runs it there on
+// a disk that does).
+#[test]
+fn undo_this_turn_keeps_a_file_you_wrote_under_another_case_of_a_name_it_deleted() {
+    undo_this_turn_on_a_disk_that_ignores_case(&Setup::new());
+}
+
+// `café.txt` with the é as one letter, and as an e and its accent.
+const NFC: &str = "caf\u{e9}.txt";
+const NFD: &str = "cafe\u{301}.txt";
+
+// The turn deleted `café.txt` spelled one way, and you then wrote it
+// spelled the other, which a disk that matches Unicode forms, as macOS's
+// do, takes for the same name though no listing compare does: "Undo this
+// turn" leaves yours alone and says why. A disk that tells them apart has
+// the two side by side, and the turn's comes back beside yours.
+fn undo_this_turn_on_a_disk_that_matches_unicode_forms(s: &Setup) {
+    let f = s.folder();
+    let store = s.store();
+    let options = Options::default();
+    write(f, NFC, b"before the turn");
+    let alike = f.join(NFD).exists();
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_file(f.join(NFC)).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, NFD, b"yours, after the turn");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    if alike {
+        assert_eq!(planned.changed_since, [NFC]);
+        assert!(
+            planned
+                .plan
+                .blocked
+                .contains(&(NFC.to_string(), CHANGED_SINCE.to_string()))
+        );
+        assert!(planned.plan.changes.iter().all(|c| c.path == "b.txt"));
+    }
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join(NFD)).unwrap(), b"yours, after the turn");
+    assert!(!f.join("b.txt").exists());
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+    check_store(&store);
+}
+
+// On this disk: the temporary folder on a Mac matches Unicode forms, on
+// Linux it doesn't (case_blind_disk runs it on a disk that does).
+#[test]
+fn undo_this_turn_keeps_a_file_you_wrote_under_another_unicode_form_of_a_name_it_deleted() {
+    undo_this_turn_on_a_disk_that_matches_unicode_forms(&Setup::new());
+}
+
+// The turn deleted a small file, and you then wrote one by that name too
+// big to copy, which the folder's walk leaves out: "Undo this turn" leaves
+// yours alone.
+#[test]
+fn undo_this_turn_keeps_a_file_you_wrote_too_big_to_copy_where_it_deleted_one() {
+    let s = Setup::new();
+    let f = s.folder();
+    let store = s.store();
+    let options = Options {
+        max_file: 1000,
+        ..Options::default()
+    };
+    let take = |why| {
+        store
+            .take(turn_label("A", why), &options)
+            .unwrap()
+            .snapshot()
+            .clone()
+    };
+    write(f, "data.bin", b"small, before the turn");
+    let start = take(Why::Working);
+    fs::remove_file(f.join("data.bin")).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take(Why::TurnEnded);
+    let yours = vec![7u8; 5000];
+    write(f, "data.bin", &yours);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert_eq!(planned.changed_since, ["data.bin"]);
+    assert!(planned.plan.changes.iter().all(|c| c.path == "b.txt"));
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join("data.bin")).unwrap(), yours);
+    assert!(!f.join("b.txt").exists());
+}
+
+// The turn deleted `.env`, and you then wrote a new one and had git ignore
+// it, so the folder's walk leaves it out: "Undo this turn" leaves yours
+// alone. A file the turn only had git ignore, untouched, is no change of
+// yours, and putting it back writes nothing.
+#[test]
+fn undo_this_turn_keeps_a_file_you_wrote_and_git_ignores_where_it_deleted_one() {
+    let s = Setup::new();
+    let f = s.folder();
+    let store = s.store();
+    let options = Options::default();
+    write(f, ".env", b"OLD=1\n");
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_file(f.join(".env")).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, ".env", b"NEW=secret\n");
+    write(f, ".gitignore", b".env\n");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert_eq!(planned.changed_since, [".env"]);
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join(".env")).unwrap(), b"NEW=secret\n");
+    assert!(f.join(".gitignore").exists());
+    assert!(!f.join("b.txt").exists());
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+
+    // A turn that only wrote `secrets.txt` into .gitignore.
+    write(f, "secrets.txt", b"untouched");
+    let start = take_for(&store, "B", Why::Working);
+    write(f, ".gitignore", b".env\nsecrets.txt\n");
+    let end = take_for(&store, "B", Why::TurnEnded);
+    let turn = store
+        .turn_diff(&store.get(&start.id).unwrap(), &end)
+        .unwrap();
+    assert_eq!(turn.deleted, ["secrets.txt"]);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert!(
+        planned.changed_since.is_empty(),
+        "{:?}",
+        planned.changed_since
+    );
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join(".gitignore")).unwrap(), b".env\n");
+    assert_eq!(fs::read(f.join("secrets.txt")).unwrap(), b"untouched");
+}
+
+// Files by path and contents, as a copy lists them.
+fn files(list: &[(&str, &str)]) -> Files {
+    let entry = |text: &str| Entry {
+        kind: Kind::File,
+        size: text.len() as u64,
+        mode: 0o644,
+        mtime: 0,
+        stamp: 0,
+        hash: objects::hash(text.as_bytes()),
+        target: String::new(),
+    };
+    list.iter()
+        .map(|(p, t)| (p.to_string(), entry(t)))
+        .collect()
+}
+
+// The same as plain logic, with the disk's case folding passed in, so a
+// system whose disks tell case apart tests it too.
+#[test]
+fn a_turn_s_path_is_looked_up_by_the_name_the_disk_has_it_by_now() {
+    let before = files(&[("Readme.md", "old"), ("Notes.md", "notes")]);
+    let after = files(&[("b.txt", "the turn's"), ("NOTES.md", "notes")]);
+    let turn = diff(&before, &after);
+    let now = files(&[
+        ("README.md", "yours"),
+        ("b.txt", "the turn's"),
+        ("NOTES.md", "notes"),
+    ]);
+    // The disk finds README.md by the name Readme.md, where it ignores case.
+    let ignoring = |p: &str| p == "Readme.md";
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, true, ignoring);
+    assert_eq!(undo, ["NOTES.md", "b.txt", "Notes.md"]);
+    assert_eq!(since, ["Readme.md"]);
+    // A disk that tells case apart has your README.md beside the turn's
+    // Readme.md, which is gone as the turn left it, so it comes back.
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, false, |_| false);
+    assert_eq!(undo, ["NOTES.md", "b.txt", "Notes.md", "Readme.md"]);
+    assert!(since.is_empty());
+    // A name whose case changed since counts as changed. No README.md now.
+    let now = files(&[("b.txt", "the turn's"), ("Notes.md", "notes")]);
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, true, |_| false);
+    assert_eq!(undo, ["b.txt", "Readme.md"]);
+    assert_eq!(since, ["NOTES.md", "Notes.md"]);
+}
+
+// A path the turn deleted that neither its last copy nor the walk of now
+// lists counts as gone only when the disk, asked for it, finds nothing.
+// As plain logic with the disk's lookup passed in, so a system whose disks
+// match no Unicode forms tests it too: there the walk lists your café.txt
+// spelled with an e and its accent, and the disk finds it by the turn's
+// spelling with an é. A file too big to copy now, or one git ignores now,
+// is left out of the walk the same way.
+#[test]
+fn a_path_gone_from_every_list_counts_as_gone_only_when_the_disk_finds_nothing() {
+    let before = files(&[
+        (NFC, "before the turn"),
+        ("data.bin", "small"),
+        (".env", "OLD=1"),
+    ]);
+    let after = files(&[("b.txt", "the turn's")]);
+    let turn = diff(&before, &after);
+    let now = files(&[(NFD, "yours"), ("b.txt", "the turn's")]);
+    let found = |p: &str| [NFC, "data.bin", ".env"].contains(&p);
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, false, found);
+    assert_eq!(undo, ["b.txt"]);
+    assert_eq!(since.len(), 3);
+    let (undo, since) = turns::still_as_left(&turn, &after, &now, false, |_| false);
+    assert_eq!(undo.len(), 4);
+    assert!(since.is_empty());
+}
+
+// The turn deleted `dir/a.txt`, and you then wrote a file `DIR`, which a
+// disk that ignores case takes for the folder `dir`: putting back the
+// turn's file would clear yours, so that one path is left out, and the rest
+// of the turn is still undone. A disk that tells case apart has room for
+// both, and the turn's file comes back beside yours.
+fn undo_this_turn_with_a_file_in_the_way_in_another_case(s: &Setup) {
+    let f = s.folder();
+    let blind = ignores_case(f);
+    let store = s.store();
+    let options = Options::default();
+    write(f, "dir/a.txt", b"before the turn");
+    let start = take_for(&store, "A", Why::Working);
+    fs::remove_dir_all(f.join("dir")).unwrap();
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    write(f, "DIR", b"yours, after the turn");
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    if blind {
+        assert!(
+            (planned.plan.blocked)
+                .contains(&("dir/a.txt".to_string(), turns::IN_THE_WAY.to_string()))
+        );
+        assert!(planned.plan.changes.iter().all(|c| c.path == "b.txt"));
+    }
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join("DIR")).unwrap(), b"yours, after the turn");
+    assert!(!f.join("b.txt").exists());
+    if !blind {
+        assert_eq!(fs::read(f.join("dir/a.txt")).unwrap(), b"before the turn");
+    }
+}
+
+// On this disk: the temporary folder on a Mac ignores case, on Linux it
+// doesn't (case_blind_disk runs it there on a disk that does).
+#[test]
+fn undo_this_turn_leaves_out_only_the_path_a_file_in_another_case_is_in_the_way_of() {
+    undo_this_turn_with_a_file_in_the_way_in_another_case(&Setup::new());
+}
+
+// The same as plain logic, with the disk's case folding passed in.
+#[test]
+fn a_file_in_another_case_is_in_the_way_only_where_the_disk_ignores_case() {
+    assert!(turns::overlaps("dir/a.txt", "DIR", true));
+    assert!(turns::overlaps("DIR", "dir/a.txt", true));
+    assert!(turns::overlaps("Notes.md", "NOTES.md", true));
+    assert!(!turns::overlaps("dir/a.txt", "DIR", false));
+    assert!(!turns::overlaps("dirt", "DIR", true));
+    assert!(turns::overlaps("dir/a.txt", "dir", false));
+}
+
+// Your `.env` was there before the turn and git ignored it, so the turn's
+// first copy left it out; the turn only took it out of .gitignore. Its
+// last copy has it, but the turn never made it: the receipt doesn't count
+// it as added, and "Undo this turn" puts .gitignore back and leaves your
+// .env, saying why. So with a turn that deleted .gitignore whole, and with
+// one that wrote to a file git ignored before it took it out of
+// .gitignore, where the disk keeps when a file was made.
+#[test]
+fn undo_this_turn_never_removes_a_file_that_was_there_before_it_but_ignored() {
+    let s = Setup::new();
+    let f = s.folder();
+    let store = s.store();
+    let options = Options::default();
+    write(f, ".gitignore", b".env\n");
+    write(f, ".env", b"SECRET=1\n");
+    let mut git = Command::new("git");
+    git.arg("init").arg("-q").arg(f);
+    assert!(git.status().unwrap().success());
+    // A copy reads time in whole milliseconds.
+    std::thread::sleep(Duration::from_millis(5));
+    let start = take_for(&store, "A", Why::Working);
+    assert!(!store.files(&start).unwrap().contains_key(".env"));
+    write(f, ".gitignore", b"");
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    let turn = store.turn_diff(&start, &end).unwrap();
+    assert_eq!(turn.added, ["b.txt"]);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert!(
+        (planned.plan.blocked).contains(&(".env".to_string(), turns::THERE_BEFORE.to_string()))
+    );
+    assert!(planned.plan.changes.iter().all(|c| c.path != ".env"));
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join(".env")).unwrap(), b"SECRET=1\n");
+    assert_eq!(fs::read(f.join(".gitignore")).unwrap(), b".env\n");
+    assert!(!f.join("b.txt").exists());
+
+    // A turn that deleted .gitignore, under which more of yours hid.
+    write(f, ".gitignore", b".env*\ntarget/\n");
+    write(f, ".env.local", b"LOCAL=1\n");
+    write(f, "target/build.log", b"yours");
+    std::thread::sleep(Duration::from_millis(5));
+    let start = take_for(&store, "B", Why::Working);
+    fs::remove_file(f.join(".gitignore")).unwrap();
+    write(f, "c.txt", b"the turn's");
+    let end = take_for(&store, "B", Why::TurnEnded);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    let mut left: Vec<&str> = (planned.plan.blocked.iter())
+        .filter(|(_, why)| why == turns::THERE_BEFORE)
+        .map(|(p, _)| p.as_str())
+        .collect();
+    left.sort();
+    assert_eq!(left, [".env", ".env.local", "target/build.log"]);
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join(".env.local")).unwrap(), b"LOCAL=1\n");
+    assert_eq!(fs::read(f.join("target/build.log")).unwrap(), b"yours");
+    assert_eq!(fs::read(f.join(".env")).unwrap(), b"SECRET=1\n");
+    assert!(f.join(".gitignore").exists());
+    assert!(!f.join("c.txt").exists());
+
+    // A turn that wrote to your ignored .env, then took it out of
+    // .gitignore: the copies never had what it held before, so the undo
+    // can't put that back, and leaves the file rather than remove it.
+    let made = fs::metadata(f.join(".env")).unwrap().created().is_ok();
+    std::thread::sleep(Duration::from_millis(5));
+    let start = take_for(&store, "C", Why::Working);
+    let mut env = fs::OpenOptions::new()
+        .append(true)
+        .open(f.join(".env"))
+        .unwrap();
+    std::io::Write::write_all(&mut env, b"MORE=2\n").unwrap();
+    drop(env);
+    write(f, ".gitignore", b"target/\n");
+    let end = take_for(&store, "C", Why::TurnEnded);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(f.join(".env").exists(), made);
+}
+
+// The same as plain logic: a file last changed, or made, before the turn's
+// first copy began was there before the turn; one the turn made is newer
+// on both counts; a disk that keeps neither says nothing.
+#[test]
+fn a_file_older_than_the_turn_was_there_before_it() {
+    let start = 1_700_000_000_000u64;
+    let ns = |ms: u64| (ms as i64) * 1_000_000;
+    assert!(turns::there_before(ns(start - 10), None, start));
+    assert!(turns::there_before(
+        ns(start + 10),
+        Some(ns(start - 10)),
+        start
+    ));
+    assert!(!turns::there_before(
+        ns(start + 10),
+        Some(ns(start + 5)),
+        start
+    ));
+    assert!(!turns::there_before(ns(start + 10), None, start));
+    assert!(!turns::there_before(0, None, start));
+    assert!(!turns::there_before(0, Some(0), start));
+}
+
+// kennel stopped in the middle of "Undo this turn", and you then edited a
+// file the turn had changed: finishing the undo when kennel starts again
+// checks the turn again, as `enter` does, and leaves your file.
+#[test]
+fn undo_this_turn_cut_short_leaves_a_file_you_changed_before_it_was_finished() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    let start = take_for(&store, "A", Why::Working);
+    write(f, "src/main.rs", b"fn main() { turn(); }\n");
+    write(f, "src/turn.rs", b"pub fn turn() {}\n");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert_eq!(planned.plan.changes.len(), 2);
+    // What restore does up to the note, then stops.
+    let paths: Vec<String> = (planned.plan.changes.iter())
+        .map(|c| c.path.clone())
+        .collect();
+    let kept = store
+        .take_locked(&Mutex::new(label(Why::BeforeRestore)), &options, &paths)
+        .unwrap();
+    let journal = restore::Journal {
+        snapshot: start.id.clone(),
+        pick: planned.plan.pick.clone(),
+        remove: planned.plan.remove,
+        before: kept.snapshot().id.clone(),
+        paths,
+        turn: Some(end.id.clone()),
+    };
+    super::write_atomic(
+        &store.root.join("restore.json"),
+        &serde_json::to_vec(&journal).unwrap(),
+        &store.root.join("tmp"),
+    )
+    .unwrap();
+    // Copies pruned meanwhile still keep the turn's last one.
+    store.prune_locked(&options, now_ms() + 2 * WEEK).unwrap();
+    assert!(store.get(&end.id).is_ok());
+    write(f, "src/main.rs", b"fn main() { yours(); }\n");
+    let done = store.finish(label(Why::Other), &options).unwrap().unwrap();
+    assert_eq!(
+        fs::read(f.join("src/main.rs")).unwrap(),
+        b"fn main() { yours(); }\n"
+    );
+    assert!(!f.join("src/turn.rs").exists());
+    assert_eq!(done.touched, ["src/turn.rs"]);
+    assert!(store.pending().is_none());
+}
+
+// While A's turn ran, a turn in another tab, B, wrote `x.txt`, both of its
+// copies taken inside A's turn: "Undo this turn" on A takes back what A
+// wrote and leaves B's work, saying why. B's turn is still undone on its
+// own.
+#[test]
+fn undo_this_turn_leaves_what_a_turn_in_another_tab_changed_meanwhile() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    let a_start = take_for(&store, "A", Why::Working);
+    write(f, "a.txt", b"A's");
+    let b_start = take_for(&store, "B", Why::Working);
+    write(f, "x.txt", b"B's");
+    let b_end = take_for(&store, "B", Why::TurnEnded);
+    write(f, "src/main.rs", b"fn main() { a(); }\n");
+    let a_end = take_for(&store, "A", Why::TurnEnded);
+    let turn = store.turn_diff(&a_start, &a_end).unwrap();
+    assert_eq!(turn.added, ["a.txt", "x.txt"]);
+    let planned = store.turn_plan(&a_start.id, &a_end.id, &options).unwrap();
+    assert_eq!(
+        planned.plan.blocked,
+        [("x.txt".to_string(), turns::OTHER_TURN.to_string())]
+    );
+    store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    assert_eq!(fs::read(f.join("x.txt")).unwrap(), b"B's");
+    assert!(!f.join("a.txt").exists());
+    assert_eq!(fs::read(f.join("src/main.rs")).unwrap(), b"fn main() {}\n");
+    let planned = store.turn_plan(&b_start.id, &b_end.id, &options).unwrap();
+    assert!(
+        planned.plan.blocked.is_empty(),
+        "{:?}",
+        planned.plan.blocked
+    );
+}
+
+// The preview of "Undo this turn" is planned while an agent may still be
+// at work: a file changed between it and `enter` is left as it is then,
+// never put back over.
+#[test]
+fn undo_this_turn_leaves_a_file_changed_after_its_preview() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    let start = take_for(&store, "A", Why::Working);
+    write(f, "src/main.rs", b"fn main() { turn(); }\n");
+    write(f, "src/turn.rs", b"pub fn turn() {}\n");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert_eq!(planned.plan.changes.len(), 2);
+    write(f, "src/main.rs", b"fn main() { yours(); }\n");
+    let before = disk(f);
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    let after = disk(f);
+    assert_eq!(after["src/main.rs"], before["src/main.rs"]);
+    assert!(!after.contains_key("src/turn.rs"));
+    assert_eq!(done.touched, ["src/turn.rs"]);
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
 }

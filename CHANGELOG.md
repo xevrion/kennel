@@ -232,6 +232,41 @@ The first release. Everything below is new.
   usual priority, and after 1.5 s "Start now" (`enter`) starts the agent anyway. A new session
   put to sleep while it waits, or left waiting when kennel quits, starts new with the task
   typed for it when you wake it.
+- Each claude or codex turn ends with an undo copy, and its inbox row and that copy in the
+  timeline say what it did: "3 added, 2 changed, 1,204 deleted · ran cargo test and 4 more ·
+  14 min · you asked "clean up the tests"". "Undo this turn…" on that copy puts back only what
+  the turn changed and is still as the turn left it, keeping what you or another agent changed
+  or wrote since, a file in a folder the turn made included, and on a disk that ignores case a
+  file you wrote under another case of a name the turn deleted, and a file you wrote where the
+  turn deleted one that is too big to copy, ignored by git or its name spelled in another
+  Unicode form, with a preview first and an
+  Undo after; a file changed after the preview showed is left as it is then, and so is one
+  changed before an undo kennel was stopped in the middle of is finished. A file that was
+  there before the turn but left out of its first copy, as git ignored it then, is no file the
+  turn added, even when the turn took it out of `.gitignore`: the undo leaves it. On a disk
+  that ignores case, a file in the way of one the turn deleted under another case leaves out
+  only that file, not the whole undo. What a turn in another tab changed while this one ran is
+  left too; anything else another tab changed in the folder during the turn counts as the
+  turn's.
+  Asking you to approve a command is the middle
+  of a turn, not its end, and a turn whose first copy was taken late, or read a file changed
+  after it began, or whose last copy was taken after the agent went back to work, gets no
+  receipt and says why instead of undoing part of it.
+- Undo's copies note where the repository's branches and stash pointed, so the timeline lists
+  a branch an agent moved back (`git reset --hard HEAD~3`, a rebase) with how many commits it
+  left behind, a branch it deleted and a stash entry it popped or dropped, and "Bring back"
+  puts the old commits back as a new branch, or the entry back in the stash, never moving
+  anything that is there; the row goes once it has.
+- The tripwire: while a claude or codex tab is in a turn, working or waiting on you, kennel
+  reads the shell commands its agent queues, and one that can destroy files (`rm -rf`,
+  `git reset --hard`, `git clean -fdx`, `git checkout .`, `find -delete`, a `>` over a file and
+  more) gets a fresh undo copy at once. Taken while the command waits for your approval, it is
+  "Before claude in api-fix ran rm -rf build"; one that runs without asking may already be
+  running, and its copy says "After", even while a background agent of the tab waits on you.
+  If the turn then deleted or emptied 50 files or more, a toast says how many, counted from
+  the copy before the command, and opens the timeline on it; a command aimed outside the
+  tab's folder says undo doesn't cover where it reaches. A best effort that never stops a
+  command.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that
@@ -289,6 +324,18 @@ The first release. Everything below is new.
   that line there. Commits are signed when `commit.gpgsign` is
   set, and while another Git command holds the index nothing is committed. `--dry-run` only
   shows the plan. Tried only on a Mac, in throwaway repositories, so far.
+- `kennel-desktop recover FOLDER` rebuilds files Claude sessions wrote in a project that are
+  gone or differ now, from what each session recorded with its last edit, and only when that
+  checks out byte for byte; the rest are listed with why. They go into a new folder beside the
+  project (`api.recovered-<time>`), never into the project, so it works even where undo kept
+  no copy. A file a command logged as taking every line out comes back as the edit before it
+  left it, when that is exactly those lines. Tested on hand-written transcripts on a Mac, not
+  yet on real ones.
+- `kennel-desktop drill` shows undo and the brake working on your machine, on a throwaway
+  project in kennel's state folder: a copy, `rm -rf` by the system's shell, every byte back and
+  the restore undone, the tripwire reading the command, and a stand-in agent burning tokens
+  until the brake's code would stop it. It prints a report to paste into an issue and removes
+  the throwaway folder.
 - `kennel-desktop lsp` is a language server: hover a line to see which session wrote it and
   what you had asked, or "unknown" when kennel isn't sure, and open that session in kennel
   from the code lens above it. It is tested by scripted sessions over pipes on a Mac, not yet
