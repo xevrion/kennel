@@ -46,7 +46,10 @@ impl Store {
     // refused the same way. A file deleted in that time leaves no such
     // sign. An end taken late, after the agent went back to work, may hold
     // some of the next turn, which the receipt would count and its undo put
-    // back: it is refused too.
+    // back: it is refused too. A copy taken as the tab started or woke can
+    // be hours older than the turn: it stands in for the turn's start only
+    // when no copy of another session, or of none, lies between it and the
+    // end, since what was done before such a copy was not this turn's.
     pub fn turn_start(&self, end: &Snapshot) -> Result<Snapshot, &'static str> {
         if end.label.late {
             return Err(LATE_END);
@@ -57,11 +60,13 @@ impl Store {
         };
         let list = self.list();
         let at = list.iter().position(|s| s.id == end.id).ok_or(START_GONE)?;
+        let mut others = false;
         for s in &list[at + 1..] {
             if !ours(s) {
+                others = true;
                 continue;
             }
-            if s.label.why == Why::TurnEnded {
+            if s.label.why == Why::TurnEnded || (s.label.why == Why::Started && others) {
                 return Err(START_GONE);
             }
             if s.label.why.starts_turn() {

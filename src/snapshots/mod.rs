@@ -831,11 +831,12 @@ impl Store {
 // copy taken while an agent worked would not keep a day. A turn's first
 // and last copies are each session's own (turns.rs finds a turn by them),
 // so another session's mark, or the other end of a turn, doesn't stand in
-// for one.
+// for one. A late first copy keeps its record too: without it, turns.rs
+// would go back to an older start of that session and count what was done
+// in between as the turn's, where the late one is refused.
 fn marks_more(new: &Label, newest: &Label) -> bool {
     let turn_end = |l: &Label| l.why == Why::TurnEnded;
-    let ends = (new.why.starts_turn() || turn_end(new))
-        && !new.late
+    let ends = (new.why.starts_turn() || (turn_end(new) && !new.late))
         && (turn_end(new) != turn_end(newest) || !same_owner(new, newest));
     (new.why.restores() && !newest.why.restores()) || (new.marks() && !newest.marks()) || ends
 }

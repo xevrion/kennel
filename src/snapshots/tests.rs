@@ -2554,6 +2554,57 @@ fn a_turn_whose_first_copy_was_late_has_no_start() {
     assert_eq!(store.turn_start(&c_end).err(), Some(turns::SLOW_START));
 }
 
+// A tab's copy from when it started or woke can be hours older than its
+// turn. With another session's copy in between, what was done before that
+// one (by you, or another tab) was not this turn's: neither the receipt nor
+// "Undo this turn" may count it, so the turn has no start.
+#[test]
+fn a_turn_never_goes_back_past_another_session_s_copy_to_its_tab_s_start() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    take_for(&store, "B", Why::Started);
+    write(f, "yours.txt", b"written by hand, before any turn");
+    take_for(&store, "A", Why::Working);
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "B", Why::TurnEnded);
+    assert_eq!(store.turn_start(&end).err(), Some(turns::START_GONE));
+    // With nothing in between, the tab's start is the turn's.
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let started = take_for(&store, "B", Why::Started);
+    write(s.folder(), "b.txt", b"the turn's");
+    let end = take_for(&store, "B", Why::TurnEnded);
+    assert_eq!(store.turn_start(&end).unwrap().id, started.id);
+}
+
+// A first copy taken late, with the same files as another session's copy
+// just before it, still keeps a record of its own, so its turn is refused
+// as late rather than going back to an older start.
+#[test]
+fn a_late_first_copy_with_nothing_new_keeps_its_own_record() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    take_for(&store, "B", Why::Working);
+    let b_end = take_for(&store, "B", Why::TurnEnded);
+    write(f, "yours.txt", b"written by hand, between turns");
+    take_for(&store, "A", Why::Working);
+    let late = Label {
+        late: true,
+        ..turn_label("B", Why::Working)
+    };
+    let taken = store.take(late, &Options::default()).unwrap();
+    assert!(matches!(taken, Taken::New(ref s) if s.label.late));
+    write(f, "b.txt", b"the turn's");
+    let end = take_for(&store, "B", Why::TurnEnded);
+    assert_ne!(end.id, b_end.id);
+    assert_eq!(store.turn_start(&end).err(), Some(turns::LATE_START));
+}
+
 // A turn's last copy that waited behind another until the agent had gone
 // back to work holds some of the next turn: no receipt counts it, and
 // "Undo this turn" on it, which would put back what the next turn changed,
