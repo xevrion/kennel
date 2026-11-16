@@ -115,6 +115,10 @@ The first release. Everything below is new.
 - A new tab's task that Windows would change on its way to an npm install of claude or codex
   (a quote, a line break or one of `% & | < > ^ ( )`) is typed into the tab once the agent is
   ready, instead of left out. Not tried on a Windows PC yet.
+- On Windows, an agent installed while kennel runs, with `npm i -g` say, is found by the
+  welcome screen, the new tab dialog and the tab it starts without restarting kennel: they
+  look on the PATH a tab gets, which Windows reads fresh, not on the one kennel started with.
+  Not tried on a Windows PC yet.
 - `alt+shift+a` (`shift+cmd+y` on a Mac, `ctrl+shift+insert` on Windows), or "Copy last
   answer" in the tab menu, copies the agent's latest reply exactly as the model wrote it,
   Markdown and code fences intact, with no box drawing, wrapped lines or gutter. It is read

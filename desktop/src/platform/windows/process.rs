@@ -246,15 +246,17 @@ pub fn spawn_detached(command: &mut Command) -> io::Result<()> {
 
 // The PATH the tab's program will see, its own when its variables set one
 // (a folder's settings, or the status line putting kennel's folder first),
-// else kennel's, searched by PATHEXT so npm's extension-less shim is never
-// picked (see pty.rs).
+// else the one portable-pty reads from the registry for every tab
+// (procs::tab_path), so a program installed since kennel started starts as
+// the new tab dialog said it would. Searched by PATHEXT so npm's
+// extension-less shim is never picked (see pty.rs).
 pub fn program_path(program: &str, env: &[(String, String)]) -> Option<PathBuf> {
     if kennel::platform::names_a_path(program) {
         return None;
     }
     match tree::windows_tab_path(env) {
         Some(path) => kennel::platform::find_program_on(program, Some(OsStr::new(path))),
-        None => kennel::platform::find_program(program),
+        None => kennel::platform::find_program_on(program, crate::procs::tab_path().as_deref()),
     }
 }
 

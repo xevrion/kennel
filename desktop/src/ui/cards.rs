@@ -549,7 +549,10 @@ impl Workspace {
             });
             cx.spawn(async move |this, cx| {
                 let found = cx
-                    .background_spawn(async move { commands.map(|c| procs::installed(&c)) })
+                    .background_spawn(async move {
+                        let path = procs::tab_path();
+                        commands.map(|c| procs::installed(&c, path.as_deref()))
+                    })
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     this.welcome.agents = Some(found);

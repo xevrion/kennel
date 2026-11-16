@@ -1,5 +1,5 @@
 use std::env;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -81,14 +81,7 @@ fn bridge_as(
         // own: on Windows portable-pty builds it from the registry, so every
         // tab sees what was installed after kennel started, and none sees
         // what the terminal kennel was started from added.
-        Bridge::ByName => on_path(
-            exe,
-            &launch.env,
-            portable_pty::CommandBuilder::new_default_prog()
-                .get_env("PATH")
-                .map(OsStr::to_os_string),
-            Path::is_file,
-        ),
+        Bridge::ByName => on_path(exe, &launch.env, crate::procs::tab_path(), Path::is_file),
         Bridge::Quoted => None,
     };
     let settings = match by_name {

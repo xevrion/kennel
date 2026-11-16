@@ -1139,9 +1139,12 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let missing = cx
                 .background_spawn(async move {
+                    // Read each time the dialog opens, so on Windows a
+                    // program installed since kennel started is found.
+                    let path = procs::tab_path();
                     commands
                         .into_iter()
-                        .filter(|(_, command)| !procs::installed(command))
+                        .filter(|(_, command)| !procs::installed(command, path.as_deref()))
                         .map(|(program, _)| program)
                         .collect::<Vec<_>>()
                 })

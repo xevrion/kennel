@@ -461,9 +461,10 @@ impl Workspace {
 // For each place, whether its agent is there. Reads the disk, so off the UI
 // thread.
 fn agents_there(looks: &[(String, Vec<(String, String)>)]) -> Vec<bool> {
+    let path = procs::tab_path();
     looks
         .iter()
-        .map(|(command, vars)| procs::installed_with(command, vars))
+        .map(|(command, vars)| procs::installed_with(command, vars, path.as_deref()))
         .collect()
 }
 
