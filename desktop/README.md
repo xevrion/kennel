@@ -295,7 +295,7 @@ These are the keys on Linux. macOS uses `cmd` keys and Windows stays off `alt` (
 | `alt+shift+w` | close the pane; its tab keeps running |
 | `alt+shift+left` / `right` / `up` / `down` | the keys go to the pane that way |
 | `alt+shift+f` | show only this pane, or every pane again |
-| `alt+shift+o` | every workspace: go to one, make, rename, reorder or delete one (see [workspaces](#workspaces)) |
+| `alt+shift+space` | every workspace: go to one, make, rename, reorder or delete one (see [workspaces](#workspaces)) |
 | `alt+shift+pgdn` / `alt+shift+pgup` | the next / previous workspace |
 | `ctrl+f6` | the keys go from the terminal to the window's buttons: `tab` / `shift+tab` to the next / previous one, `enter` or `space` to press it, `esc` (or `ctrl+f6` again) back to the terminal |
 | `alt+shift+h`, or click "3 asleep" under the tabs | hide sleeping tabs in the sidebar, or show them again |
@@ -345,7 +345,7 @@ A workspace is a set of folders, tabs and a split layout of its own: "Client wor
 
 From two workspaces on, a strip under the sidebar's header names each one, its thumb on the one on screen. A dot on a name says a tab there needs you: amber while one waits on you, quieter while one finished and you haven't looked. Click a name to go there, double-click it to rename it, and drop a dragged tab on it to move the tab there. With more workspaces than four, or names too long for the sidebar, the strip shows the one on screen and opens the switcher. Going to another workspace gives its focused pane the keys at once, and its rows and panes slide in from the side it sits on in the strip, every terminal already at its own size, so nothing in them redraws; with reduced motion it is a cut. Each workspace keeps its folders, tabs and layout, and its agents keep running while you are elsewhere. Going to a tab by any way in (`alt+u`, the quick switcher, a notification, `kennel-desktop open`) brings its workspace on screen; the quick switcher lists every workspace's tabs, each from another workspace tagged with its name. A new tab, a session opened from the picker and the doorbell open in the workspace on screen, and a workspace with no tabs says so in its pane and its list.
 
-`alt+shift+o` (`alt+cmd+o` on a Mac, `ctrl+shift+home` on Windows) opens the switcher: every workspace with how many tabs it has, how many are awake and how many wait on you. `up` / `down` and `enter`, or a digit from 1 to 9, go to one; `n` makes one, `r` renames the selected one, `delete` deletes it and `shift+up` / `shift+down` move it in the list. `alt+shift+pgdn` and `alt+shift+pgup` (`ctrl+cmd+]` and `ctrl+cmd+[` on a Mac, `ctrl+f12` and `ctrl+shift+f12` on Windows) go to the next and previous one, round from the last to the first. Deleting a workspace asks once and moves its tabs and folders to the first workspace (the second, when you delete the first); no tab closes and no session is touched. The last workspace stays.
+`alt+shift+space` (`ctrl+cmd+o` on a Mac, `ctrl+shift+f11` on Windows) opens the switcher: every workspace with how many tabs it has, how many are awake and how many wait on you. `up` / `down` and `enter`, or a digit from 1 to 9, go to one; `n` makes one, `r` renames the selected one, `delete` deletes it and `shift+up` / `shift+down` move it in the list. `alt+shift+pgdn` and `alt+shift+pgup` (`ctrl+cmd+]` and `ctrl+cmd+[` on a Mac, `ctrl+f12` and `ctrl+shift+f12` on Windows) go to the next and previous one, round from the last to the first. Deleting a workspace asks once and moves its tabs and folders to the first workspace (the second, when you delete the first); no tab closes and no session is touched. The last workspace stays.
 
 A folder's variables can give its tabs their account (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). A claude or codex tab moved alone out of such a folder would look for its session under another account and not find it, so moving one to another workspace offers to move its whole folder instead (with several picked, the question names every folder that holds one, and the rest move alone with them), and so does moving a folder inside such a folder on its own. Nothing moves, and no new workspace is made, until you say. Dragging it, or moving it from its menu, out of the folder in the sidebar asks first. The window's title names the tab, then the workspace, then kennel. Workspaces live in `tabs.json` with the tabs; an older kennel opens that file with every workspace's tabs in one list and forgets the workspaces when it saves, keeping every tab.
 
@@ -411,6 +411,12 @@ The actions, with their keys:
 | `timeline` | the tab's timeline, to undo what an agent did | `alt+shift+u` | `shift+cmd+u` | `ctrl+shift+backspace` |
 | `new-folder` | new folder | `ctrl+shift+n` | `shift+cmd+n` | `ctrl+shift+d` |
 | `toggle-sidebar` | show or hide the sidebar | `alt+s` | `cmd+b` | `ctrl+shift+b` |
+| `split-pane` | split the pane and pick a tab to show beside it | `ctrl+shift+\`, `ctrl+\|` | `cmd+\` | `ctrl+shift+\`, `ctrl+\|` |
+| `close-pane` | close the pane; its tab keeps running | `alt+shift+w` | `alt+cmd+w` | `ctrl+f4` |
+| `focus-pane-left`, `-right`, `-up`, `-down` | the keys to the pane that way | `alt+shift` and an arrow | `alt+cmd` and an arrow | `ctrl+shift` and an arrow |
+| `zoom-pane` | show only this pane, or every pane again | `alt+shift+f` | `shift+cmd+enter` | `ctrl+f11` |
+| `workspaces` | every workspace, to go to, make, rename, reorder or delete one | `alt+shift+space` | `ctrl+cmd+o` | `ctrl+shift+f11` |
+| `next-workspace`, `prev-workspace` | the next / previous workspace | `alt+shift+pgdn` / `alt+shift+pgup` | `ctrl+cmd+]` / `ctrl+cmd+[` | `ctrl+f12` / `ctrl+shift+f12` |
 | `focus-controls` | the keys to the window's buttons and back | `ctrl+f6` | `cmd+f6` | `ctrl+f6` |
 | `show-images` | look at the tab's images | `alt+shift+i` | `shift+cmd+i` | `ctrl+shift+space` |
 | `hide-sleeping` | hide or show sleeping tabs | `alt+shift+h` | `shift+cmd+h` | `ctrl+shift+h` |

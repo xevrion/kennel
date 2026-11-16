@@ -506,6 +506,12 @@ Where the build differs from the design below, and what is left:
   dialog (ui/sets.rs).
 - Windows' next and previous workspace are `ctrl+f12` and
   `ctrl+shift+f12`: `ctrl+alt` is AltGr there, which keys.rs refuses.
+- The switcher's key is `alt+shift+space` on Linux, `ctrl+shift+f11` on
+  Windows and `ctrl+cmd+o` on a Mac. The proposal's keys went to "Notify
+  me when it prints" (`alt+shift+o`, `alt+cmd+o`), and a branch for
+  opening the editor asks for `ctrl+shift+home`. keys.rs's
+  `no_two_actions_share_a_default_key_in_one_context` fails when two
+  actions meet on one key.
 - The folder functions work on the workspace on screen alone
   (`Kennel::scoped`, `Kennel::here`), so moving a tab at a folder's edge,
   a folder at the top level or a tab between folders never lands among

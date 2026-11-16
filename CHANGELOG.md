@@ -57,8 +57,8 @@ The first release. Everything below is new.
   an amber dot while a tab there waits on you, and a click on one switches. Switching moves
   the keys at once, and the sidebar's list and the panes of the one coming in slide in from
   its side, each terminal at its final size, so no program redraws; with reduced motion it
-  is a cut. `alt+shift+o` (`alt+cmd+o` on a Mac, `ctrl+shift+home` on Windows) opens every
-  workspace with what it holds: a digit goes to one, `n` makes one, `r` renames,
+  is a cut. `alt+shift+space` (`ctrl+cmd+o` on a Mac, `ctrl+shift+f11` on Windows) opens
+  every workspace with what it holds: a digit goes to one, `n` makes one, `r` renames,
   `delete` deletes and `shift` with an arrow moves one up or down. `alt+shift+pgdn` and
   `alt+shift+pgup` go to the next and previous one (`ctrl+cmd+]` and `ctrl+cmd+[` on a
   Mac, `ctrl+f12` and `ctrl+shift+f12` on Windows). Drop a dragged tab on a name in the
@@ -69,8 +69,8 @@ The first release. Everything below is new.
   (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is never moved out of it without a question: to
   another workspace kennel offers to move the whole folder instead, for every such tab
   picked and for a folder moved out of the one that sets it, and makes no new workspace
-  until you say; dragged or moved out of the folder in the sidebar it asks first. The window's title names the workspace
-  after the tab. An older kennel opening `tabs.json` shows every tab of every workspace in
+  until you say; dragged or moved out of the folder in the sidebar it asks first. The
+  window's title names the workspace after the tab. An older kennel opening `tabs.json` shows every tab of every workspace in
   one list and forgets the workspaces when it saves; no tab is lost.
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
   terminal, and `tab` in there searches inside all of them. Under the list, the highlighted

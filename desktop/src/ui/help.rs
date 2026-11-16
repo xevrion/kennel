@@ -1120,7 +1120,10 @@ mod tests {
                 ],
             ),
             ("Show only this pane, or every pane again", &["alt+shift+f"]),
-            ("Workspaces: switch, make, rename, delete", &["alt+shift+o"]),
+            (
+                "Workspaces: switch, make, rename, delete",
+                &["alt+shift+space"],
+            ),
             (
                 "Next and previous workspace",
                 &["alt+shift+pgdn", "alt+shift+pgup"],

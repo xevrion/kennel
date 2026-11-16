@@ -501,10 +501,11 @@ checked 2026-10-20)
       not have redrawn. The switcher's rows, their rename and delete
       buttons on hover, digits, `n`, `r`, `delete` and `shift` with an
       arrow. A tab dropped on a name in the strip. The workspace keys
-      inside claude, codex and a shell on each system: `alt+shift+o` and
-      `alt+shift+pgdn` / `pgup` on Linux, `alt+cmd+o` and `ctrl+cmd+]` /
-      `[` on a Mac, `ctrl+shift+home` and `ctrl+f12` / `ctrl+shift+f12`
-      on Windows. The question for a claude tab dragged out of a folder
+      inside claude, codex and a shell on each system: `alt+shift+space`
+      and `alt+shift+pgdn` / `pgup` on Linux (and that no desktop takes
+      `alt+shift+space`), `ctrl+cmd+o` and `ctrl+cmd+]` / `[` on a Mac,
+      `ctrl+shift+f11` and `ctrl+f12` / `ctrl+shift+f12` on Windows,
+      inside PowerShell and console programs. The question for a claude tab dragged out of a folder
       that sets `CLAUDE_CONFIG_DIR`, for one moved to another workspace,
       for several picked from two such folders, and for a folder inside
       one moved on its own, from its menu and to a new workspace
@@ -517,10 +518,9 @@ checked 2026-10-20)
       Focus rings on the sidebar's header, strip and footer field where
       they meet the panel's edge, which now clips what is drawn past it,
       and the same at the pane area's edge. A double-click on a
-      name you aren't on, which switches and then opens the rename.
-      `ctrl+shift+home` on Windows inside PowerShell and console programs,
-      which may read it as selecting to the start. The window title naming the workspace in the taskbar,
-      the Dock and alt+tab. Still to build: holding a dragged tab over a
+      name you aren't on, which switches and then opens the rename. The
+      window title naming the workspace in the taskbar, the Dock and
+      alt+tab. Still to build: holding a dragged tab over a
       name to slide that workspace in and drop there (only a drop on the
       name, which moves it without switching, is built), dragging the
       switcher's rows to reorder them (`shift` with an arrow does it), the

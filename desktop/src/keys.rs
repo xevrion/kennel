@@ -611,10 +611,11 @@ const LINUX: Table = &[
     ("focus-pane-down", &["alt+shift+down"]),
     // f for full.
     ("zoom-pane", &["alt+shift+f"]),
-    // o for overview. claude, codex and a shell's line editor leave
-    // alt+shift+o alone, and with page down and up alt+shift moves
-    // between workspaces as alt+j and alt+k move between tabs.
-    ("workspaces", &["alt+shift+o"]),
+    // Space for a list to pick from, as a launcher opens. claude, codex
+    // and a shell's line editor leave alt+shift+space alone (alt+shift+o
+    // watches a tab), and with page down and up alt+shift moves between
+    // workspaces as alt+j and alt+k move between tabs.
+    ("workspaces", &["alt+shift+space"]),
     ("next-workspace", &["alt+shift+pagedown"]),
     ("prev-workspace", &["alt+shift+pageup"]),
     // f6 moves between the parts of a window in browsers and file
@@ -780,11 +781,12 @@ const WINDOWS: Table = &[
     // fill the screen in Windows' own apps; with ctrl, since console
     // programs take f11 itself.
     ("zoom-pane", &["ctrl+f11"]),
-    // Every ctrl+shift letter left is a recorder's, so home, where the
-    // workspaces start. ctrl+pagedown and ctrl+pageup are the next and
-    // previous tab, with shift they move one, and ctrl+alt is AltGr, so
-    // the next workspace is ctrl+f12, with shift the one before.
-    ("workspaces", &["ctrl+shift+home"]),
+    // Every ctrl+shift letter left is a recorder's and ctrl+alt is AltGr,
+    // so the workspaces go on f11 and f12 beside zoom-pane's ctrl+f11:
+    // ctrl+shift+f11 lists them, ctrl+f12 is the next one and with shift
+    // the one before (ctrl+pagedown and ctrl+pageup are the next and
+    // previous tab, with shift they move one).
+    ("workspaces", &["ctrl+shift+f11"]),
     ("next-workspace", &["ctrl+f12"]),
     ("prev-workspace", &["ctrl+shift+f12"]),
     // f6 goes round the parts of a window in Windows' own apps; with ctrl,
@@ -908,9 +910,9 @@ const MAC: Table = &[
     ("focus-pane-up", &["alt+cmd+up"]),
     ("focus-pane-down", &["alt+cmd+down"]),
     ("zoom-pane", &["shift+cmd+enter"]),
-    // Beside the pane keys on option and cmd. ctrl+cmd with a bracket, as
-    // shift+cmd with one is the next and previous tab.
-    ("workspaces", &["alt+cmd+o"]),
+    // All three on ctrl+cmd: o for overview (alt+cmd+o watches a tab), and
+    // a bracket, as shift+cmd with one is the next and previous tab.
+    ("workspaces", &["ctrl+cmd+o"]),
     ("next-workspace", &["ctrl+cmd+]"]),
     ("prev-workspace", &["ctrl+cmd+["]),
     // With cmd, since a terminal's programs take f6 itself, and not
@@ -2003,8 +2005,8 @@ mod tests {
             "QuickLook alt-shift-i quicklook::CloseLook",
             "Inbox m receipt::CopyReceipt",
             "Timeline m receipt::CopyReceipt",
-            "Kennel alt-shift-o workspaces::ShowWorkspaces",
-            "Spaces alt-shift-o workspaces::ShowWorkspaces",
+            "Kennel alt-shift-space workspaces::ShowWorkspaces",
+            "Spaces alt-shift-space workspaces::ShowWorkspaces",
             "Kennel alt-shift-pagedown workspaces::NextWorkspace",
             "Kennel alt-shift-pageup workspaces::PrevWorkspace",
             "Kennel ctrl-shift-\\ pane::SplitPane",
@@ -2021,6 +2023,31 @@ mod tests {
         before.extend((1..=9).map(|n| format!("Kennel ctrl-{n} kennel::SelectTab")));
         before.sort();
         assert_eq!(bound, before);
+    }
+
+    // Two actions bound in one place on the same key leave one of them
+    // dead, so no default does that, on any system. A branch that gives a
+    // key away twice fails here when it meets main.
+    #[test]
+    fn no_two_actions_share_a_default_key_in_one_context() {
+        for system in SYSTEMS {
+            let mut owner: std::collections::HashMap<(&str, String), &str> = Default::default();
+            for (entry, keys) in ENTRIES.iter().zip(default_keys(system)) {
+                for key in &keys {
+                    for &(context, _) in entry.binds {
+                        let at = (context, key.gpui(system));
+                        let first = *owner.entry(at).or_insert(entry.id);
+                        assert_eq!(
+                            first,
+                            entry.id,
+                            "{system:?}: {} in {context} is {first}'s and {}'s",
+                            key.spelling(),
+                            entry.id
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
