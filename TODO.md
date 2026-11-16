@@ -273,7 +273,8 @@ The repo goes public when every box here is ticked.
       on the open tab) and an inbox line, and the eye on the row goes. Check the eye with
       a pin beside it, a long name, `watch-keep=error` with a loop printing error
       every second (one notice per 10 s), and nothing ticking at rest
-      (`.claude/bench/run.sh`). Only the matcher (src/watch.rs) and the texts are
+      (`.claude/bench/run.sh`). The matcher, the echo skip and the end of a
+      one-time watch (src/watch.rs, src/signs.rs, ui/watch.rs) and the texts are
       tested; nothing has been seen on a screen yet. The Windows key
       `ctrl+shift+f3` and the macOS one `alt+cmd+o` need a try there.
 

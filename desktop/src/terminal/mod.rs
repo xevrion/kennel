@@ -31,7 +31,7 @@ use kennel::keys;
 use kennel::launch::Launch;
 use kennel::signs::{Listen, Reader, Source, Told};
 use kennel::term::{Activity, Colors, Found, Link, Screen};
-use kennel::watch::{Watch, Watching};
+use kennel::watch::{self, Watch, Watching};
 
 use crate::open_file::Place;
 use crate::platform::{self, System};
@@ -492,17 +492,13 @@ impl TerminalView {
     // On each chunk only while a watch is set, so it costs nothing else. A
     // watch for one match ends with it.
     fn watch_output(&mut self, bytes: &[u8], now: Instant, cx: &mut Context<TerminalView>) {
-        let Some(watch) = &mut self.watch else {
-            return;
-        };
-        if !watch.feed(bytes, self.status.echoing(now), now) {
+        if self.watch.is_none() {
             return;
         }
-        let watching = watch.watching().clone();
-        if !watching.keep {
-            self.watch = None;
+        let echo = self.status.echoing(now);
+        if let Some(watching) = watch::read(&mut self.watch, bytes, echo, now) {
+            cx.emit(TerminalEvent::Printed(watching));
         }
-        cx.emit(TerminalEvent::Printed(watching));
     }
 
     // Set for a claude tab: copies leave out the indentation its layout

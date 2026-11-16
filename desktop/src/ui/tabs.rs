@@ -366,28 +366,53 @@ impl Workspace {
         body: String,
         cx: &mut Context<Workspace>,
     ) {
+        self.send_news(id, news, body, None, cx);
+    }
+
+    // The same, returning whether a notification went: false when the
+    // settings, the snooze or the gap (notify::Shown) held it back. When
+    // `refused` is given, it is a toast to show instead if the system then
+    // refuses the notification.
+    pub(super) fn send_news(
+        &mut self,
+        id: u64,
+        news: News,
+        body: String,
+        refused: Option<String>,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
         let active = self.kennel.tab().map(|t| t.id);
         let focused = self.window_active(cx);
         if !notify::wanted(self.prefs.notify, id, active, focused) {
-            return;
+            return false;
         }
         let snoozed = self.kennel.nudges.snoozed(id, SystemTime::now()).is_some();
         if snoozed && !matches!(news, News::Braked | News::Runaway | News::Printed) {
-            return;
+            return false;
         }
         let (Some(bus), Some(tab)) = (self.bus.clone(), self.kennel.by_id(id)) else {
-            return;
+            return false;
         };
         let title = tab.name();
         let Some(replaces) = self.shown.claim(id, news, Instant::now()) else {
-            return;
+            return false;
         };
-        cx.spawn(async move |this, cx| {
-            if let Ok(shown) = notify::show(&bus, replaces, &title, &body).await {
-                let _ = this.update(cx, |this, _| this.shown.shown(id, shown));
-            }
-        })
+        cx.spawn(
+            async move |this, cx| match notify::show(&bus, replaces, &title, &body).await {
+                Ok(shown) => {
+                    let _ = this.update(cx, |this, _| this.shown.shown(id, shown));
+                }
+                Err(_) => {
+                    if let Some(text) = refused {
+                        let _ = this.update(cx, |this, cx| {
+                            this.notice(Note::Info, text, Some(Act::Inbox), cx)
+                        });
+                    }
+                }
+            },
+        )
         .detach();
+        true
     }
 
     // Connects to the session bus for notifications, then follows clicks on

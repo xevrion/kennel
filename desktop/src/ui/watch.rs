@@ -147,8 +147,9 @@ impl Workspace {
 
     // The tab printed what it was watched for: a line in the inbox, and a
     // notification, or a toast when none goes (notifications off, none on
-    // this system, or you are looking at the tab), so a match is never
-    // missed. A snooze doesn't hold it back: you asked for it.
+    // this system, one with the same news about the tab went moments ago,
+    // the system refused it, or you are looking at the tab). A snooze
+    // doesn't hold it back: you asked for it.
     pub(super) fn watch_matched(
         &mut self,
         id: u64,
@@ -158,10 +159,8 @@ impl Workspace {
         let Some(tab) = self.kennel.by_id_mut(id) else {
             return;
         };
-        if !watching.keep
-            && let Status::Running(run) = &mut tab.status
-        {
-            run.watching = None;
+        if let Status::Running(run) = &mut tab.status {
+            matched(&mut run.watching, &watching);
         }
         let body = notify::printed(tab.spec.label(), &watching.text);
         // A toast is in the window, so it names the tab.
@@ -169,13 +168,11 @@ impl Workspace {
         self.attend(id, What::Printed, cx);
         self.attention
             .detail(id, What::Printed, watching.text.clone());
-        let active = self.kennel.tab().map(|t| t.id);
-        let focused = self.window_active(cx);
-        let notifies = self.bus.is_some() && notify::wanted(self.prefs.notify, id, active, focused);
-        if notifies {
-            self.announce_with(id, News::Printed, body, cx);
+        if self.send_news(id, News::Printed, body, Some(said.clone()), cx) {
             return;
         }
+        let active = self.kennel.tab().map(|t| t.id);
+        let focused = self.window_active(cx);
         let looking = focused && active == Some(id);
         let act = (!looking).then_some(Act::Inbox);
         self.notice(Note::Info, said, act, cx);
@@ -277,6 +274,14 @@ impl Workspace {
     }
 }
 
+// The row's watch once it matched: gone when it was for one match, as the
+// terminal's is (kennel::watch::read). A watch set again since stays.
+fn matched(now: &mut Option<Watching>, watching: &Watching) {
+    if !watching.keep && now.as_ref() == Some(watching) {
+        *now = None;
+    }
+}
+
 // "Watching for “tests passed”", the toast once it is set, and the eye's
 // tooltip.
 fn watching_said(watching: &Watching) -> String {
@@ -308,8 +313,26 @@ pub(super) fn watch_mark(tab: &Tab, color: Hsla) -> Option<Stateful<Div>> {
 
 #[cfg(test)]
 mod tests {
-    use super::watching_said;
+    use super::{matched, watching_said};
     use kennel::watch::Watching;
+
+    #[test]
+    fn a_watch_for_one_match_leaves_the_row_when_it_matches() {
+        let once = Watching::new("tests passed", false).unwrap();
+        let mut row = Some(once.clone());
+        matched(&mut row, &once);
+        assert_eq!(row, None);
+        // Kept watching, the eye stays.
+        let kept = Watching::new("error", true).unwrap();
+        let mut row = Some(kept.clone());
+        matched(&mut row, &kept);
+        assert_eq!(row, Some(kept));
+        // A new watch set since the match is not the one that ended.
+        let new = Watching::new("deployed", false).unwrap();
+        let mut row = Some(new.clone());
+        matched(&mut row, &once);
+        assert_eq!(row, Some(new));
+    }
 
     #[test]
     fn the_watch_says_what_it_watches_for_and_how_often() {

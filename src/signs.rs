@@ -424,6 +424,7 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::watch::{self, Watch, Watching};
     use std::path::PathBuf;
 
     const FRAME: Duration = Duration::from_millis(100);
@@ -815,6 +816,28 @@ mod tests {
         let mut reader = Reader::new(Listen::Calls);
         reader.output(b"\x07", 1, t0);
         assert_eq!(reader.own(), Activity::Blocked);
+    }
+
+    #[test]
+    fn output_just_after_kennel_sent_something_is_an_echo() {
+        let t0 = Instant::now();
+        let reader = Reader::new(Listen::All);
+        assert!(!reader.echoing(t0));
+        reader.sent(t0);
+        assert!(reader.echoing(t0));
+        assert!(reader.echoing(t0 + ECHO - ms(1)));
+        assert!(!reader.echoing(t0 + ECHO));
+        assert!(!reader.echoing(t0 + ms(5000)));
+        reader.sent(t0 + ms(5000));
+        // A watch reads past what the echo shows (watch.rs).
+        let mut once = Some(Watch::new(Watching::new("done", false).unwrap()));
+        let at = t0 + ms(5010);
+        assert_eq!(
+            watch::read(&mut once, b"echo done\r\n", reader.echoing(at), at),
+            None
+        );
+        let at = t0 + ms(5000) + ECHO;
+        assert!(watch::read(&mut once, b"done\r\n", reader.echoing(at), at).is_some());
     }
 
     #[test]

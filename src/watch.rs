@@ -6,8 +6,9 @@
 //! What is matched is the text the program prints, with its escape
 //! sequences left out: colors, titles and the like. A line break, or the
 //! cursor sent somewhere else, ends a line; a cursor moved right is a
-//! space, since some programs draw spaces that way. Case doesn't matter,
-//! and `*` stands for anything on the same line. Chunks can end anywhere,
+//! space, since some programs draw spaces that way, and a run of spaces is
+//! one space, as in the text you type. Case doesn't matter, and `*` stands
+//! for anything on the same line. Chunks can end anywhere,
 //! inside a sequence or a character, so everything half read is carried
 //! to the next one. Only output from after the watch began counts.
 
@@ -99,6 +100,24 @@ pub struct Watch {
     // A character's first bytes, while the rest are still to come.
     utf8: Vec<u8>,
     last_hit: Option<Instant>,
+    // The last character read was a space: a run of spaces is read as one,
+    // as the text you typed is, so aligned output still matches.
+    space: bool,
+}
+
+// What the terminal does with each chunk while a watch is set: feeds it,
+// and returns what was watched for when it matched. A watch for one match
+// ends with it.
+pub fn read(watch: &mut Option<Watch>, bytes: &[u8], echo: bool, now: Instant) -> Option<Watching> {
+    let w = watch.as_mut()?;
+    if !w.feed(bytes, echo, now) {
+        return None;
+    }
+    let watching = w.watching.clone();
+    if !watching.keep {
+        *watch = None;
+    }
+    Some(watching)
 }
 
 impl Watch {
@@ -117,6 +136,7 @@ impl Watch {
             seq: Seq::Text,
             utf8: Vec::new(),
             last_hit: None,
+            space: false,
         }
     }
 
@@ -161,6 +181,7 @@ impl Watch {
     fn new_line(&mut self) {
         self.piece = 0;
         self.at = 0;
+        self.space = false;
     }
 
     // Reads one byte. Returns the character it finished, if any: '\n' for
@@ -266,18 +287,27 @@ impl Watch {
             self.new_line();
             return false;
         }
+        if c == ' ' && self.space {
+            return false;
+        }
+        self.space = c == ' ';
         let mut hit = false;
         for c in c.to_lowercase() {
-            let piece = &self.pieces[self.piece];
-            self.at = piece.step(self.at, c);
-            if self.at < piece.chars.len() {
-                continue;
-            }
-            self.piece += 1;
-            self.at = 0;
-            if self.piece == self.pieces.len() {
-                self.new_line();
-                hit = true;
+            self.at = self.pieces[self.piece].step(self.at, c);
+            while self.at == self.pieces[self.piece].chars.len() {
+                self.piece += 1;
+                self.at = 0;
+                if self.piece == self.pieces.len() {
+                    self.new_line();
+                    hit = true;
+                    break;
+                }
+                // With runs of spaces read as one, the space that ended a
+                // piece may also be the one the next begins with: "a * b"
+                // finds "a  b".
+                if c == ' ' {
+                    self.at = self.pieces[self.piece].step(0, ' ');
+                }
             }
         }
         hit
@@ -290,6 +320,10 @@ mod tests {
 
     fn watch(text: &str) -> Watch {
         Watch::new(Watching::new(text, true).unwrap())
+    }
+
+    fn watch_once(text: &str) -> Watch {
+        Watch::new(Watching::new(text, false).unwrap())
     }
 
     // Feeds the chunks at moments REST apart, so every match is told, and
@@ -417,6 +451,49 @@ mod tests {
         assert!(w.feed(b"error 1\n", false, t));
         assert!(!w.feed(b"error 2\n", false, t + Duration::from_secs(1)));
         assert!(w.feed(b"error 3\n", false, t + REST));
+    }
+
+    #[test]
+    fn runs_of_spaces_match_one_space() {
+        // Aligned output, as test runners print it.
+        assert_eq!(
+            hits(&mut watch("PASS   src"), &[b"PASS   src/a.test.ts\n"]),
+            1
+        );
+        assert_eq!(hits(&mut watch("ok done"), &[b"ok  done\n"]), 1);
+        assert!(found_however_cut(
+            "tests: 12 passed",
+            b"Tests:       12 passed, 12 total\n"
+        ));
+        // Spaces, tabs and cursor moves right, mixed, are one space too.
+        assert_eq!(hits(&mut watch("a b"), &[b"a \t\x1b[3C b"]), 1);
+        // A space either side of a star.
+        assert_eq!(hits(&mut watch("a * b"), &[b"a  b\n"]), 1);
+        assert_eq!(hits(&mut watch("a * b"), &[b"a x  b\n"]), 1);
+        assert_eq!(hits(&mut watch("a * * b"), &[b"a  b\n"]), 1);
+        // But a space is still needed where one was typed.
+        assert_eq!(hits(&mut watch("ok done"), &[b"okdone\n"]), 0);
+    }
+
+    #[test]
+    fn a_watch_for_one_match_ends_with_it() {
+        let t = Instant::now();
+        let mut once = Some(watch_once("done"));
+        assert_eq!(read(&mut once, b"not yet\n", false, t), None);
+        assert!(once.is_some());
+        let matched = read(&mut once, b"done\n", false, t);
+        assert_eq!(matched, Some(Watching::new("done", false).unwrap()));
+        assert!(once.is_none());
+        assert_eq!(read(&mut once, b"done\n", false, t + REST), None);
+        // A kept one goes on.
+        let mut kept = Some(watch("done"));
+        assert!(read(&mut kept, b"done\n", false, t).is_some());
+        assert!(kept.is_some());
+        assert!(read(&mut kept, b"done\n", false, t + REST).is_some());
+        // An echo never ends it.
+        let mut once = Some(watch_once("done"));
+        assert_eq!(read(&mut once, b"done\n", true, t), None);
+        assert!(once.is_some());
     }
 
     #[test]
