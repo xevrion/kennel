@@ -5,8 +5,9 @@
 // same header, quieter, over their own terminal or a short card.
 //
 // A layout change resizes each terminal once, to its final size: what
-// moves is drawn over them (the focus ring), never the terminals frame by
-// frame, since every size is a redraw for the program inside.
+// moves is drawn over them (the focus ring, a held tab's preview), never
+// the terminals frame by frame, since every size is a redraw for the
+// program inside.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
