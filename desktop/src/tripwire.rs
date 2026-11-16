@@ -17,7 +17,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kennel::paths::tilde;
 use kennel::provider::Provider;
@@ -32,6 +32,8 @@ use crate::undo::in_turn;
 pub const ALARM: u32 = 50;
 // How much of a command a toast shows.
 const SHOWN: usize = 60;
+// How many approvals in a folder are remembered (Tripwire::approved_in).
+const APPROVALS_KEPT: usize = 64;
 
 // One tab's transcript, read from where the last read stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,9 +68,15 @@ pub enum Copy {
     Unsure,
     // One was, then: the turn is judged once it is kept.
     Asked(Instant),
-    // And it had read the folder before you approved the command.
-    Before(String),
+    // And it had read the folder, by the Instant given, before you
+    // approved the command.
+    Before(String, Instant),
 }
+
+// How long after you approve a command kennel may hear of it: the tab's
+// status says so a moment later. A copy done that soon before an approval
+// kennel hears of may have read the folder while the command ran.
+pub const APPROVAL_LAG: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub struct Tripwire {
@@ -81,6 +89,10 @@ pub struct Tripwire {
     // When you approved a command in each tab's turn: its own turn stopped
     // waiting on you and went on.
     pub approved: HashMap<u64, Vec<Instant>>,
+    // When you approved a command in each folder, in any tab: a command
+    // another tab's agent runs there may run into a copy too. The last
+    // APPROVALS_KEPT of each.
+    pub approved_in: HashMap<PathBuf, Vec<Instant>>,
     // The tabs whose agent's own turn waits on you now. A background agent
     // waiting keeps the tab Blocked without that, and its question is no
     // command in the transcript.
@@ -263,10 +275,11 @@ impl Tripwire {
     // A copy of `folder` that began reading it at `began` and was done by
     // `done` was kept, as `snapshot`. It is the copy before the command a
     // tab's turn waits on when it began after that was asked for and you
-    // approved nothing in that tab before it was done; with an approval in
-    // between, the command may have run while it read, and the turn goes
-    // by an older copy, as it does when the copy failed (`snapshot` None).
-    // Returns the tabs whose turn can be judged now.
+    // approved nothing in that tab or folder before it was done, nor in the
+    // APPROVAL_LAG after (`went_on` checks for one heard later); with an
+    // approval in between, the command may have run while it read, and the
+    // turn goes by an older copy, as it does when the copy failed
+    // (`snapshot` None). Returns the tabs whose turn can be judged now.
     pub fn kept(
         &mut self,
         folder: &Path,
@@ -275,6 +288,10 @@ impl Tripwire {
         snapshot: Option<&str>,
     ) -> Vec<u64> {
         let mut ids = Vec::new();
+        let until = done + APPROVAL_LAG;
+        let during = |list: Option<&Vec<Instant>>, asked: Instant| {
+            list.is_some_and(|list| list.iter().any(|t| *t >= asked && *t <= until))
+        };
         for (id, fired) in self.fired.iter_mut().filter(|(_, f)| f.folder == folder) {
             let Copy::Asked(asked) = fired.copy else {
                 continue;
@@ -282,16 +299,36 @@ impl Tripwire {
             if began < asked {
                 continue;
             }
-            let approved = (self.approved.get(id))
-                .is_some_and(|list| list.iter().any(|t| *t >= asked && *t <= done));
+            let approved =
+                during(self.approved.get(id), asked) || during(self.approved_in.get(folder), asked);
             fired.copy = match snapshot {
-                Some(id) if !approved => Copy::Before(id.to_string()),
+                Some(id) if !approved => Copy::Before(id.to_string(), done),
                 _ => Copy::Unsure,
             };
             ids.push(*id);
         }
         ids.sort_unstable();
         ids
+    }
+
+    // You approved a command in `folder`, in any tab, and kennel heard of
+    // it at `at`. A copy before a command there that was done within
+    // APPROVAL_LAG of it may have read the folder after you approved, so
+    // the turn goes by an older copy. Its timeline label, saved already,
+    // still says Before.
+    pub fn went_on(&mut self, folder: &Path, at: Instant) {
+        let list = self.approved_in.entry(folder.to_path_buf()).or_default();
+        list.push(at);
+        if list.len() > APPROVALS_KEPT {
+            list.remove(0);
+        }
+        for fired in self.fired.values_mut().filter(|f| f.folder == folder) {
+            if let Copy::Before(_, done) = fired.copy
+                && at <= done + APPROVAL_LAG
+            {
+                fired.copy = Copy::Unsure;
+            }
+        }
     }
 
     // Whether tab `id`'s turn is over and has the copy it is judged by.
@@ -307,7 +344,7 @@ impl Tripwire {
 // began. None when there is no such copy.
 pub fn baseline<'a>(fired: &Fired, list: &'a [Snapshot]) -> Option<&'a Snapshot> {
     match &fired.copy {
-        Copy::Before(id) => list.iter().find(|s| s.id == *id),
+        Copy::Before(id, _) => list.iter().find(|s| s.id == *id),
         _ => {
             let logged = fired.logged?;
             list.iter().find(|s| s.done.unwrap_or(s.at) <= logged)
@@ -550,7 +587,7 @@ mod tests {
         assert_eq!(t.fired[&1].copy, Copy::Asked(at(30)));
         // The sure copy is whole before you approve.
         assert_eq!(t.kept(folder, at(35), at(50), Some("sure")), vec![1]);
-        assert_eq!(t.fired[&1].copy, Copy::Before("sure".into()));
+        assert_eq!(t.fired[&1].copy, Copy::Before("sure".into(), at(50)));
         // You approve: copies still to read the folder say late. The turn
         // goes on, and keeps its command.
         assert!(!t.heard(1, Blocked, Working, 1_160).ended);
@@ -670,6 +707,54 @@ mod tests {
         assert_eq!(t.kept(folder, at(15), at(18), None), vec![1]);
         // With no time in the record, the turn's start stands in for it.
         assert_eq!(t.fired[&1].logged, Some(1_000));
+    }
+
+    // kennel hears of an approval a moment after you give it, and a
+    // command another tab's agent runs in the folder can run into the copy
+    // too: a copy done just before an approval kennel hears of, or while
+    // you approved one in another tab there, is not the one before.
+    #[test]
+    fn a_copy_done_just_before_an_approval_or_during_another_tab_s_is_not_the_one_before() {
+        let folder = Path::new("/w/api");
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let waits = |t: &mut Tripwire| {
+            t.heard(1, Idle, Blocked, 1_000);
+            t.asked(1, true, Blocked, at(0));
+            t.seen(
+                (1, folder),
+                vec![rm("t1", None)],
+                &[],
+                true,
+                (at(10), 1_010),
+            );
+        };
+        // Approved 200 ms after the copy was done: heard of late.
+        let mut t = Tripwire::default();
+        waits(&mut t);
+        t.kept(folder, at(15), at(100), Some("close"));
+        assert_eq!(t.fired[&1].copy, Copy::Before("close".into(), at(100)));
+        t.went_on(folder, at(300));
+        assert_eq!(t.fired[&1].copy, Copy::Unsure);
+        // Approved well after: it stays the one before.
+        let mut t = Tripwire::default();
+        waits(&mut t);
+        t.kept(folder, at(15), at(100), Some("whole"));
+        t.went_on(folder, at(100) + APPROVAL_LAG + Duration::from_millis(1));
+        assert_eq!(t.fired[&1].copy, Copy::Before("whole".into(), at(100)));
+        // You approve a command in tab 2, in the same folder, while the copy
+        // reads it.
+        let mut t = Tripwire::default();
+        waits(&mut t);
+        t.went_on(folder, at(50));
+        t.kept(folder, at(15), at(100), Some("other"));
+        assert_eq!(t.fired[&1].copy, Copy::Unsure);
+        // One in another folder doesn't count.
+        let mut t = Tripwire::default();
+        waits(&mut t);
+        t.went_on(Path::new("/w/web"), at(50));
+        t.kept(folder, at(15), at(100), Some("elsewhere"));
+        assert!(matches!(t.fired[&1].copy, Copy::Before(..)));
     }
 
     // A command that runs without asking may run the moment it is logged,

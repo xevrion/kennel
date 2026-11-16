@@ -56,9 +56,11 @@ impl Workspace {
             return;
         };
         let (now, folder) = (tab.activity, tab.spec.cwd.clone());
-        let heard = self.tripwire.asked(id, asks, now, Instant::now());
+        let at = Instant::now();
+        let heard = self.tripwire.asked(id, asks, now, at);
         if heard.approved {
             self.keeper.went_on(&folder);
+            self.tripwire.went_on(&folder, at);
         }
         if heard.look {
             self.read_tripwire(cx);
