@@ -332,6 +332,7 @@ impl Workspace {
                     )
                     .tooltip(action_tooltip("Show sidebar", "toggle-sidebar"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(true, cx))),
                 )
             })
@@ -368,10 +369,20 @@ impl Workspace {
                     note,
                     front: self.front,
                 };
+                // The marks and buttons keep a right click from the window
+                // menu, as the name and path do.
                 el.child(tab_heading(tab, &self.kennel.home, place, t, cx))
-                    .children(self.queue_mark(tab, t, cx))
-                    .children(self.resume_mark(tab, t, cx))
-                    .child(self.tab_buttons(tab, t, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(S8))
+                            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                            .children(self.queue_mark(tab, t, cx))
+                            .children(self.resume_mark(tab, t, cx))
+                            .child(self.tab_buttons(tab, t, cx)),
+                    )
             })
             .when(tab.is_none(), |el| el.child(div().flex_1()))
             // Under client decorations, or with the Mac's lights in kennel's
@@ -390,8 +401,8 @@ impl Workspace {
             // A right click on a title bar kennel draws opens the window
             // menu the compositor's own bars have (move, resize, always on
             // top). Where the system draws the bar, it has that menu. The
-            // name, the path and the window buttons stop it, so only the
-            // header's empty parts open it.
+            // name, the path, the status, the memory, the marks and every
+            // button stop it, so only the header's empty parts open it.
             .when(csd && window.window_controls().window_menu, |el| {
                 el.on_mouse_down(MouseButton::Right, |e, window, _| {
                     window.show_window_menu(e.position)
@@ -721,6 +732,7 @@ fn tab_heading(
                     .flex_none()
                     .items_center()
                     .h(px(18.))
+                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .tooltip(tooltip(tip, None))
                     .tooltip_show_delay(TOOLTIP_DELAY_STATUS),
             )
@@ -730,6 +742,7 @@ fn tab_heading(
                 .flex_none()
                 .typ(Type::Mono)
                 .text_color(t.text_muted)
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .child(memory)
         }))
 }
@@ -746,27 +759,30 @@ pub(super) fn window_buttons(buttons: &[WindowButton], maximized: bool, t: &Toke
         .children(buttons.iter().map(|button| {
             match button {
                 WindowButton::Minimize => {
-                    caption_button("window-min", IconName::WindowMinimize.path(), t)
+                    caption_button("window-min", IconName::WindowMinimize.path(), "Minimize", t)
                         .window_control_area(WindowControlArea::Min)
                         .on_click(|_, window, _| window.minimize_window())
                 }
                 WindowButton::Maximize => {
-                    let glyph = if maximized {
-                        IconName::WindowRestore
+                    let (glyph, label) = if maximized {
+                        (IconName::WindowRestore, "Restore")
                     } else {
-                        IconName::WindowMaximize
+                        (IconName::WindowMaximize, "Maximize")
                     };
-                    caption_button("window-max", glyph.path(), t)
+                    caption_button("window-max", glyph.path(), label, t)
                         .window_control_area(WindowControlArea::Max)
                         .on_click(|_, window, _| window.zoom_window())
                 }
-                WindowButton::Close => {
-                    caption_button("window-close", IconName::WindowClose.path(), t)
-                        .window_control_area(WindowControlArea::Close)
-                        .on_click(|_, window, cx| {
-                            window.dispatch_action(Box::new(crate::actions::CloseWindow), cx)
-                        })
-                }
+                WindowButton::Close => caption_button(
+                    "window-close",
+                    IconName::WindowClose.path(),
+                    "Close the window",
+                    t,
+                )
+                .window_control_area(WindowControlArea::Close)
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::actions::CloseWindow), cx)
+                }),
             }
         }))
 }

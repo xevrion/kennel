@@ -659,17 +659,20 @@ pub fn icon_button_tinted(
 
 // A window button kennel draws where the compositor leaves them to it: a
 // 24 px circle with a faint fill even at rest, as the desktop's own are on
-// GNOME, in the 28 px hit area of an icon button.
+// GNOME, in the 28 px hit area of an icon button. The keys reach it like
+// any button; the hit area is round so the ring follows the face, and its
+// 2 px spread fits in the 2 px between buttons, where nothing is drawn.
 pub fn caption_button(
     id: impl Into<ElementId>,
     path: impl Into<SharedString>,
+    label: impl Into<SharedString>,
     t: &Tokens,
 ) -> Stateful<Div> {
     let rest = t.fill_rest;
     let (hover, pressed, lit) = (rest.blend(t.hover), rest.blend(t.pressed), t.text_primary);
-    div()
-        .id(id)
+    ringed(div().id(id), Role::Button, label, t)
         .group(ICON_BUTTON)
+        .rounded_full()
         .flex()
         .flex_none()
         .items_center()
