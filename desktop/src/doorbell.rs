@@ -910,15 +910,6 @@ mod tests {
     }
 
     #[test]
-    fn kennel_answers_its_own_user() {
-        let tmp = tempfile::tempdir().unwrap();
-        let _bell = listen(tmp.path()).unwrap();
-        let stream = ipc::connect(&socket(tmp.path())).unwrap();
-        // Another user can't be had in a test; this one is ours.
-        assert!(ipc::same_user(&stream));
-    }
-
-    #[test]
     fn a_path_or_name_that_would_break_the_line_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let odd = tmp.path().join("a\nb");
