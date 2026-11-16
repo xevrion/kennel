@@ -441,6 +441,17 @@ pub struct Instead {
     pub vars: Vec<&'static str>,
 }
 
+// What a move to another workspace comes to (Kennel::plan_tabs_move,
+// plan_folder_move): nothing, because it is all there already; the
+// question about an account first, for these tabs; or the move, of these
+// tabs alone (none listed for a folder, which moves whole).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpaceMove {
+    Nothing,
+    Ask(Vec<u64>, Instead),
+    Alone(Vec<u64>),
+}
+
 // Would a tab started with `from`'s accounts look for its session under
 // another one with `to`'s? The variable that says so. Only a claude or
 // codex tab with a session minds.
@@ -2583,6 +2594,34 @@ impl Kennel {
             .collect()
     }
 
+    // What moving tabs to workspace `space` comes to, decided here so the
+    // UI (move_tabs_to_space) only does what it says.
+    pub fn plan_tabs_move(&self, ids: &[u64], space: usize) -> SpaceMove {
+        let ids = self.leaving(ids, space);
+        if ids.is_empty() {
+            return SpaceMove::Nothing;
+        }
+        match self.tabs_instead(&ids) {
+            Some(instead) => SpaceMove::Ask(ids, instead),
+            None => SpaceMove::Alone(ids),
+        }
+    }
+
+    // The same for a folder (move_folder_to_space): one already in `space`
+    // moves nothing and asks nothing.
+    pub fn plan_folder_move(&self, folder: &str, space: usize) -> SpaceMove {
+        let Some(f) = self.folder_index(folder) else {
+            return SpaceMove::Nothing;
+        };
+        if spaces::folder_space(&self.spaces, &self.folders, f) == space {
+            return SpaceMove::Nothing;
+        }
+        match self.folder_instead(folder) {
+            Some(instead) => SpaceMove::Ask(Vec::new(), instead),
+            None => SpaceMove::Alone(Vec::new()),
+        }
+    }
+
     // A folder inside another, moved to another workspace, leaves the one
     // it is in for the top, and with it the variables that folder gives
     // its tabs. When that would take a claude or codex tab out of its
@@ -4195,6 +4234,50 @@ mod tests {
         assert!(instead.rest.is_empty());
         assert_eq!(k.move_instead(&instead, side), 1);
         assert_eq!(workspace_of(&k, "a"), "Side");
+    }
+
+    #[test]
+    fn a_move_to_where_it_all_is_already_plans_nothing() {
+        let mut k = kennel(&["loose"]);
+        let outer = account_folder(&mut k, "outer", "CLAUDE_CONFIG_DIR");
+        let inner = k.new_folder("inner");
+        assert!(k.place_folder(&inner, &FolderAt::Into(outer.clone())));
+        let a = agent_in(&mut k, "a", Provider::Claude, Some(&inner));
+        let loose = id_of(&k, "loose");
+        let main = k.space;
+        // Everything is in Main, so a move there neither asks nor moves,
+        // though the same move elsewhere would ask about the account.
+        assert_eq!(k.plan_tabs_move(&[a, loose], main), SpaceMove::Nothing);
+        assert_eq!(k.plan_folder_move(&inner, main), SpaceMove::Nothing);
+        assert_eq!(
+            k.plan_folder_move("no-such-folder", main),
+            SpaceMove::Nothing
+        );
+        let side = k.new_workspace("Side");
+        let SpaceMove::Ask(asked, instead) = k.plan_tabs_move(&[a, loose], side) else {
+            panic!("moving a's tab alone should ask");
+        };
+        assert_eq!(asked, vec![a, loose]);
+        assert_eq!(instead.folders, vec![outer.clone()]);
+        assert!(matches!(
+            k.plan_folder_move(&inner, side),
+            SpaceMove::Ask(..)
+        ));
+        assert_eq!(
+            k.plan_folder_move(&outer, side),
+            SpaceMove::Alone(Vec::new())
+        );
+        // With the loose tab moved, only the tab still in Main is asked
+        // about, and once the folder is there too nothing is left to do.
+        k.move_to_workspace(loose, side);
+        assert_eq!(k.plan_tabs_move(&[loose], side), SpaceMove::Nothing);
+        assert_eq!(
+            k.plan_tabs_move(&[loose], main),
+            SpaceMove::Alone(vec![loose])
+        );
+        k.move_folder_to_workspace(&outer, side);
+        assert_eq!(k.plan_tabs_move(&[a, loose], side), SpaceMove::Nothing);
+        assert_eq!(k.plan_folder_move(&inner, side), SpaceMove::Nothing);
     }
 
     #[test]

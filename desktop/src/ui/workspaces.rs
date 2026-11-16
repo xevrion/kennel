@@ -29,7 +29,7 @@ use crate::actions::{
     DeleteWorkspace, NewWorkspace, NextWorkspace, PickWorkspace, PrevWorkspace, RenameWorkspace,
     ShowWorkspaces, WorkspaceDown, WorkspaceUp,
 };
-use crate::app::{Confirm, Instead, Kennel, MoveAsked, SpaceCount, SpaceTo};
+use crate::app::{Confirm, Instead, Kennel, MoveAsked, SpaceCount, SpaceMove, SpaceTo};
 
 pub const ICON: &str = "icons/layers.svg";
 const ROW: f32 = H_LIST_ROW;
@@ -575,19 +575,19 @@ impl Workspace {
         };
         // Tabs already there stay out of it, both of the question and of
         // the toast.
-        let ids = self.kennel.leaving(ids, space);
-        if ids.is_empty() {
-            return;
-        }
-        if let Some(instead) = self.kennel.tabs_instead(&ids) {
-            let ask = Confirm::MoveFolderInstead {
-                asked: MoveAsked::Tabs(ids),
-                instead,
-                to: SpaceTo::Id(to),
-            };
-            self.confirm(ask, window, cx);
-            return;
-        }
+        let ids = match self.kennel.plan_tabs_move(ids, space) {
+            SpaceMove::Nothing => return,
+            SpaceMove::Ask(ids, instead) => {
+                let ask = Confirm::MoveFolderInstead {
+                    asked: MoveAsked::Tabs(ids),
+                    instead,
+                    to: SpaceTo::Id(to),
+                };
+                self.confirm(ask, window, cx);
+                return;
+            }
+            SpaceMove::Alone(ids) => ids,
+        };
         let before = self.kennel.tab().map(|t| t.id);
         let mut moved = Vec::new();
         for &id in &ids {
@@ -635,20 +635,18 @@ impl Workspace {
             return;
         };
         // A folder already there moves nothing, so asks nothing.
-        let k = &self.kennel;
-        let here = (k.folder_index(folder))
-            .map(|f| kennel::spaces::folder_space(&k.spaces, &k.folders, f));
-        if here == Some(space) {
-            return;
-        }
-        if let Some(instead) = self.kennel.folder_instead(folder) {
-            let ask = Confirm::MoveFolderInstead {
-                asked: MoveAsked::Folder(folder.to_string()),
-                instead,
-                to: SpaceTo::Id(to.to_string()),
-            };
-            self.confirm(ask, window, cx);
-            return;
+        match self.kennel.plan_folder_move(folder, space) {
+            SpaceMove::Nothing => return,
+            SpaceMove::Ask(_, instead) => {
+                let ask = Confirm::MoveFolderInstead {
+                    asked: MoveAsked::Folder(folder.to_string()),
+                    instead,
+                    to: SpaceTo::Id(to.to_string()),
+                };
+                self.confirm(ask, window, cx);
+                return;
+            }
+            SpaceMove::Alone(_) => {}
         }
         let before = self.kennel.tab().map(|t| t.id);
         self.kennel.move_folder_to_workspace(folder, space);
@@ -1132,6 +1130,31 @@ mod tests {
         assert_eq!(yes, "Move folders");
         let (title, _, _) = instead_words(&k, &MoveAsked::Folder(play), &one, &to);
         assert_eq!(title, "Move “play” with the folder it is in?");
+    }
+
+    // The moves are decided by Kennel::plan_tabs_move and plan_folder_move
+    // (tested in app.rs); no test can drive the window, so this holds the
+    // UI to asking them, and to doing nothing when they say so.
+    #[test]
+    fn moves_to_a_workspace_go_by_what_kennel_plans() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/workspaces.rs");
+        let text = std::fs::read_to_string(path).unwrap();
+        let code = &text[..text.find("#[cfg(test)]").unwrap()];
+        let body = |name: &str| {
+            let at = code.find(name).unwrap_or_else(|| panic!("no {name}"));
+            let rest = &code[at..];
+            rest[..rest.find("\n    }\n").unwrap()].to_string()
+        };
+        let tabs = body("pub(super) fn move_tabs_to_space(");
+        assert!(tabs.contains("match self.kennel.plan_tabs_move(ids, space) {"));
+        assert!(tabs.contains("SpaceMove::Nothing => return,"));
+        assert!(!tabs.contains("tabs_instead"));
+        let folder = body("pub(super) fn move_folder_to_space(");
+        assert!(folder.contains("match self.kennel.plan_folder_move(folder, space) {"));
+        assert!(folder.contains("SpaceMove::Nothing => return,"));
+        assert!(!folder.contains("folder_instead"));
+        let drop = body("fn drop_on_space(");
+        assert!(drop.contains("self.move_tabs_to_space(&drag.tabs, space, window, cx);"));
     }
 
     #[test]
