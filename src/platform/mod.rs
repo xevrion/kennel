@@ -22,6 +22,7 @@
 //! | a program | on PATH with an exec bit | the same | on PATH with an extension from PATHEXT |
 //! | comparing paths | as they are | without case | without case, either slash, no `\\?\` |
 //! | undo's copies: permissions, links, syncing | mode bits, symlinks, one syncfs for many files | mode bits, symlinks, fsync each | the read-only flag, file or folder links (developer mode), FlushFileBuffers |
+//! | undo's copies left out of backups | no | Time Machine's exclusion mark | no |
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -152,6 +153,11 @@ pub use imp::free_space;
 // power cut: one sync of the whole disk on Linux when there are many, else
 // each file and the folders holding them. Windows can't sync a folder.
 pub use imp::sync_written;
+
+// Marks the folder of undo's copies so backups leave it out: Time Machine's
+// own mark on macOS. Linux and Windows have no mark every backup tool reads,
+// so there it does nothing.
+pub use imp::leave_out_of_backups;
 
 // For tests: whether a file was made private, and a link to a folder.
 #[cfg(test)]

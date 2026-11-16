@@ -209,6 +209,12 @@ pub fn sync_written(files: &[PathBuf]) -> io::Result<()> {
     Ok(())
 }
 
+// File History and the other backup tools keep lists of their own, which
+// kennel doesn't touch, so nothing is set.
+pub fn leave_out_of_backups(_: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 #[cfg(test)]
 pub fn is_private(_: &Path) -> bool {
     true

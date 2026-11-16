@@ -41,6 +41,21 @@ impl Workspace {
         }
     }
 
+    // A tab starting in a folder undo refuses to copy (your home folder, a
+    // whole disk, ~/.ssh) says so once a folder, so nobody counts on a copy
+    // that isn't there. Its timeline says the same.
+    pub(super) fn refuse_copies(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        let tab = self.kennel.by_id(id);
+        let Some(tab) = tab.filter(|tab| !self.keeper.failing.contains_key(&tab.spec.cwd)) else {
+            return;
+        };
+        if let Some(text) = undo::refused(&self.prefs, tab, &self.kennel.home) {
+            let folder = tab.spec.cwd.clone();
+            self.keeper.failing.insert(folder, text.clone());
+            self.toast(text, false, cx);
+        }
+    }
+
     // A tab's status changed (`now`, with where kennel read it): going to
     // work is worth a copy, and while any agent works the timer below asks
     // for more.

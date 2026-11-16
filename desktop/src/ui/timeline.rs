@@ -76,8 +76,9 @@ enum Load {
     Reading,
     Ready(Vec<Moment>),
     Failed(String),
-    // The home folder itself or a whole disk, which kennel never copies.
-    Uncovered,
+    // The home folder itself, a whole disk or a folder of keys, which
+    // kennel never copies.
+    Uncovered(snapshots::Uncovered),
 }
 
 enum Preview {
@@ -327,11 +328,15 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let read = cx
                 .background_spawn(async move {
-                    if !snapshots::covers(&folder, &home) {
-                        return Err(snapshots::Error::TooBig);
+                    if let Some(why) = snapshots::uncovered(&folder, &home) {
+                        return Load::Uncovered(why);
                     }
-                    let store = Store::open(&state, &folder)?;
-                    store.timeline(&options).map(|(moments, _)| moments)
+                    let read = Store::open(&state, &folder)
+                        .and_then(|store| store.timeline(&options).map(|(moments, _)| moments));
+                    match read {
+                        Ok(moments) => Load::Ready(moments),
+                        Err(err) => Load::Failed(err.to_string()),
+                    }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -342,17 +347,12 @@ impl Workspace {
                     return;
                 }
                 let kept = timeline.moment().map(|m| m.snapshot.id.clone());
-                timeline.load = match read {
-                    Ok(moments) => {
-                        let at = kept
-                            .and_then(|id| moments.iter().position(|m| m.snapshot.id == id))
-                            .unwrap_or(0);
-                        timeline.selected = at;
-                        Load::Ready(moments)
-                    }
-                    Err(snapshots::Error::TooBig) => Load::Uncovered,
-                    Err(err) => Load::Failed(err.to_string()),
-                };
+                if let Load::Ready(moments) = &read {
+                    timeline.selected = kept
+                        .and_then(|id| moments.iter().position(|m| m.snapshot.id == id))
+                        .unwrap_or(0);
+                }
+                timeline.load = read;
                 cx.notify();
             });
         })
@@ -578,11 +578,10 @@ impl Workspace {
                     .text_color(t.text_muted)
                     .child("Reading the copies…"),
             ),
-            Load::Uncovered => centered(empty_state(
+            Load::Uncovered(why) => centered(empty_state(
                 ICON,
                 "No copies of this folder",
-                "kennel doesn't keep copies of your whole home folder or a whole disk. \
-                     Start the tab in a project folder",
+                undo::uncovered_line(*why),
                 &t,
             )),
             Load::Failed(err) => centered(empty_state(

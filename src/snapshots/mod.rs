@@ -271,13 +271,71 @@ pub fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-// Whether kennel keeps copies of this folder at all: not of the home folder
-// itself or a folder holding it (a tab started in ~ would copy everything
-// you have), nor of the top of a disk.
+// Folders under the home folder that hold keys, tokens or passwords, on any
+// system. A copy of one would put them in a second place on the disk, and
+// into every backup of kennel's state folder.
+pub const SECRETS: [&str; 14] = [
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".config/gcloud",
+    ".kube",
+    ".azure",
+    ".docker",
+    ".password-store",
+    ".local/share/keyrings",
+    ".config/gh",
+    "Library/Keychains",
+    "AppData/Roaming/Microsoft/Credentials",
+    "AppData/Local/Microsoft/Credentials",
+    "AppData/Roaming/Microsoft/Protect",
+];
+
+// Why kennel keeps no copies of a folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Uncovered {
+    // The home folder itself or a folder holding it: a tab started in ~
+    // would copy everything you have.
+    Home,
+    // The top of a disk, `/` or `C:\`.
+    Disk,
+    // One of SECRETS, a folder inside one, or a folder holding one (~/.config
+    // holds gcloud's tokens).
+    Secrets,
+}
+
+// Whether kennel keeps copies of this folder at all (see Uncovered).
 pub fn covers(folder: &Path, home: &Path) -> bool {
+    uncovered(folder, home).is_none()
+}
+
+pub fn uncovered(folder: &Path, home: &Path) -> Option<Uncovered> {
     let folder = real_path(folder);
     let home = platform::canonical(home);
-    folder.parent().is_some() && !platform::same_path(&folder, &home) && !home.starts_with(&folder)
+    if folder.parent().is_none() {
+        return Some(Uncovered::Disk);
+    }
+    if platform::same_path(&folder, &home) || home.starts_with(&folder) {
+        return Some(Uncovered::Home);
+    }
+    let secret = SECRETS.iter().any(|rel| {
+        let secret = platform::canonical(&home.join(rel));
+        inside(&folder, &secret) || inside(&secret, &folder)
+    });
+    secret.then_some(Uncovered::Secrets)
+}
+
+// Whether `path` is `folder` or inside it, by name without case, so
+// `~/.SSH` counts on a disk that ignores case. On one that doesn't it is
+// another folder, and leaving it uncopied loses nothing that matters.
+fn inside(path: &Path, folder: &Path) -> bool {
+    let parts = |p: &Path| -> Vec<String> {
+        p.components()
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
+    };
+    let (path, folder) = (parts(path), parts(folder));
+    path.len() >= folder.len() && path[..folder.len()] == folder[..]
 }
 
 // A folder's canonical path, also once an agent deleted it: the nearest
@@ -885,6 +943,10 @@ fn make_store(root: &Path, folder: &Path) -> io::Result<()> {
     // older kennel left readable are closed too.
     if let Some(all) = root.parent() {
         platform::set_file_mode(all, 0o700)?;
+        // Kept out of backups too, where the system has a mark for it: a
+        // backup would carry those files on to another disk. Best effort,
+        // since the copies work as well without it.
+        let _ = platform::leave_out_of_backups(all);
     }
     platform::set_file_mode(root, 0o700)?;
     let named = root.join("folder");

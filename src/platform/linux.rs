@@ -59,6 +59,11 @@ pub fn sync_written(files: &[PathBuf]) -> io::Result<()> {
     Ok(())
 }
 
+// Linux has no one mark every backup tool reads, so nothing is set.
+pub fn leave_out_of_backups(_: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;

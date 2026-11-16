@@ -84,6 +84,7 @@ impl Workspace {
         // which `begin` hands back when there is no copy to wait for, so
         // running the program before calling `begin` doesn't build, and
         // `begin` decides from the settings whether a copy comes first.
+        self.refuse_copies(id, cx);
         let tab = &mut self.kennel.tabs[index];
         match undo::begin(
             &mut self.keeper,
@@ -1136,6 +1137,8 @@ mod tests {
         let tabs = read("tabs.rs");
         assert!(body(&tabs, "pub(super) fn create(").contains("self.add(spec, window, cx)"));
         assert!(body(&tabs, "pub(super) fn add(").contains("self.start(index, true"));
+        // Every start in a folder undo won't copy says so (undo::refused).
+        assert!(body(&tabs, "pub(super) fn start(").contains("self.refuse_copies(id, cx)"));
         let new_tab = read("new_tab.rs");
         let handed = new_tab
             .find("dialog.handoff.as_ref().and_then(|h| h.from_tab)")

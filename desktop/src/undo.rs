@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use kennel::launch::Launch;
 use kennel::signs::Told;
-use kennel::snapshots::{self, Error, Label, Options, Snapshot, Store, Taken, Why};
+use kennel::snapshots::{self, Error, Label, Options, Snapshot, Store, Taken, Uncovered, Why};
 use kennel::state::NotRun;
 use kennel::term::Activity;
 
@@ -651,9 +651,42 @@ fn let_go(tab: &mut Tab) -> Option<Cleared> {
 }
 
 // Which tabs get copies: agents, not plain shells, and only in a folder
-// kennel covers (not the home folder itself, nor a whole disk).
+// kennel covers (not the home folder itself, a whole disk, or a folder of
+// keys and tokens, see snapshots::Uncovered).
 pub fn covers(tab: &Tab, home: &Path) -> bool {
     !tab.spec.is_shell() && tab.spec.cwd.is_dir() && snapshots::covers(&tab.spec.cwd, home)
+}
+
+// What an agent tab undo would copy, but whose folder kennel refuses to,
+// says in a toast (once a folder, see refuse_copies in ui/copies.rs).
+pub fn refused(prefs: &Prefs, tab: &Tab, home: &Path) -> Option<String> {
+    if !prefs.undo || tab.spec.is_shell() || !tab.spec.cwd.is_dir() {
+        return None;
+    }
+    let why = snapshots::uncovered(&tab.spec.cwd, home)?;
+    let name = kennel::paths::tilde(&tab.spec.cwd, home);
+    let reason = match why {
+        Uncovered::Home => "it is your home folder, or holds it. Start the tab in a project folder",
+        Uncovered::Disk => "it is a whole disk. Start the tab in a project folder",
+        Uncovered::Secrets => "it holds keys, tokens or passwords, like ~/.ssh or ~/.aws",
+    };
+    Some(format!("Undo keeps no copies of {name}: {reason}"))
+}
+
+// The timeline's line for a folder kennel keeps no copies of.
+pub fn uncovered_line(why: Uncovered) -> &'static str {
+    match why {
+        Uncovered::Home => {
+            "kennel doesn't keep copies of your whole home folder. Start the tab in a project folder"
+        }
+        Uncovered::Disk => {
+            "kennel doesn't keep copies of a whole disk. Start the tab in a project folder"
+        }
+        Uncovered::Secrets => {
+            "This folder holds keys, tokens or passwords (like ~/.ssh or ~/.aws), \
+             and kennel never copies those"
+        }
+    }
 }
 
 // The copy a tab's status going from `before` to `now` asks for: one as
@@ -1347,6 +1380,46 @@ mod tests {
         let job = &queue.jobs[0].job;
         assert_eq!((job.tab, job.folder.as_path()), (1, folder.path()));
         assert_eq!((job.label.why, job.holds), (Why::Started, true));
+    }
+
+    // A claude tab opened in ~/.ssh runs at once, with no copy asked for,
+    // and says why undo has none; one in a project says nothing.
+    #[test]
+    fn an_agent_in_a_folder_of_keys_gets_no_copy_and_says_why() {
+        let home = tempfile::tempdir().unwrap();
+        let keys = home.path().join(".ssh");
+        let api = home.path().join("api");
+        std::fs::create_dir_all(&keys).unwrap();
+        std::fs::create_dir_all(&api).unwrap();
+        let mut keeper = idle();
+        let prefs = Prefs::default();
+        let mut agent = tab(1, &keys);
+        let cleared = begin(
+            &mut keeper,
+            &mut agent,
+            &prefs,
+            home.path(),
+            starting(&keys, true),
+        );
+        assert!(cleared.is_some());
+        assert!(lock(&keeper.queue).jobs.is_empty());
+        let said = refused(&prefs, &agent, home.path()).unwrap();
+        assert_eq!(
+            said,
+            "Undo keeps no copies of ~/.ssh: it holds keys, tokens or passwords, like ~/.ssh or ~/.aws"
+        );
+        let at_home = tab(2, home.path());
+        assert!(
+            refused(&prefs, &at_home, home.path())
+                .unwrap()
+                .contains("home folder")
+        );
+        assert_eq!(refused(&prefs, &tab(3, &api), home.path()), None);
+        let off = Prefs {
+            undo: false,
+            ..Prefs::default()
+        };
+        assert_eq!(refused(&off, &agent, home.path()), None);
     }
 
     // Only the tabs a finished copy was taken for start, each with its own

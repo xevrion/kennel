@@ -1164,6 +1164,49 @@ fn the_home_folder_and_a_disk_are_not_covered() {
     // A folder holding the home folder (/home, /Users) holds all of it.
     assert!(!covers(home.path().parent().unwrap(), home.path()));
     assert!(!covers(Path::new("/"), home.path()));
+    assert_eq!(uncovered(home.path(), home.path()), Some(Uncovered::Home));
+    assert_eq!(
+        uncovered(Path::new("/"), home.path()),
+        Some(Uncovered::Disk)
+    );
+}
+
+#[test]
+fn folders_of_keys_and_tokens_are_never_copied() {
+    let home = tempfile::tempdir().unwrap();
+    let secret = |p: &str| {
+        let folder = home.path().join(p);
+        fs::create_dir_all(&folder).unwrap();
+        uncovered(&folder, home.path())
+    };
+    for rel in SECRETS {
+        assert_eq!(secret(rel), Some(Uncovered::Secrets), "{rel}");
+    }
+    // Inside one, or holding one, the same.
+    assert_eq!(secret(".ssh/old"), Some(Uncovered::Secrets));
+    assert_eq!(secret(".config"), Some(Uncovered::Secrets));
+    assert_eq!(secret("Library"), Some(Uncovered::Secrets));
+    // By name without case, as a Mac or Windows disk reads it.
+    assert_eq!(secret(".SSH"), Some(Uncovered::Secrets));
+    // Gone already, as after an rm -rf: still refused.
+    assert_eq!(
+        uncovered(&home.path().join(".aws/gone"), home.path()),
+        Some(Uncovered::Secrets)
+    );
+    // Folders beside them are copied as usual.
+    assert_eq!(secret(".config/nvim"), None);
+    assert_eq!(secret("Coding/ssh-tools"), None);
+    assert_eq!(secret("Coding/api/.aws"), None);
+}
+
+#[test]
+fn a_secrets_folder_reached_through_a_link_is_never_copied() {
+    let home = tempfile::tempdir().unwrap();
+    let keys = home.path().join(".ssh");
+    fs::create_dir_all(&keys).unwrap();
+    let link = home.path().join("keys");
+    platform::make_link(&keys, &link).unwrap();
+    assert_eq!(uncovered(&link, home.path()), Some(Uncovered::Secrets));
 }
 
 #[test]

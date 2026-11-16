@@ -70,9 +70,20 @@ users already. In it:
   project folder. Anything in your project is copied this way, secrets in files git doesn't
   ignore included. They take at most what Settings › Undo › "Room for each folder's copies" allows
   per folder (2 GB to start with). Settings › Undo turns the copies off and clears them all, and
-  deleting `snapshots/` does the same. They never leave your machine, and on Linux and macOS
-  only your user can open `snapshots/` (mode 0700), since the copies can include files git
-  doesn't track, such as a `.env`.
+  deleting `snapshots/` does the same. **The copies include files like `.env` that git doesn't
+  ignore**, with whatever keys are in them. They are kept only on this computer and never sent
+  anywhere, and only you can read them: on Linux and macOS `snapshots/` is mode 0700, and on
+  Windows it is in your own `%LOCALAPPDATA%`, which other users can't open (an administrator
+  can, as with any of your files). To keep a file out, add it to `.gitignore` or to Settings ›
+  Undo › "Leave out". kennel keeps no copies of folders made for keys and tokens: a tab in
+  `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.kube`, `~/.azure`, `~/.docker`,
+  `~/.password-store`, `~/.config/gh`, `~/.local/share/keyrings`, `~/Library/Keychains` or
+  Windows' `Credentials` and `Protect` folders, in a folder inside one or holding one (such as
+  `~/.config`), in your home folder itself or at the top of a disk gets none, and says so once.
+  On macOS `snapshots/` carries Time Machine's exclusion mark (the one `tmutil addexclusion`
+  sets), so Time Machine leaves the copies out of its backups; other backup apps may not read
+  it. Linux and Windows have no such mark that every backup tool reads, so there a backup of
+  your home folder includes the copies unless you leave out kennel's state folder yourself.
 - `mid-turn.json`: the program and session id of each claude tab whose agent is working or
   waiting on you right now, and whether it waits, so that after a crash, a power cut or a
   quit the next start can offer to continue the turns that were cut off. It is rewritten

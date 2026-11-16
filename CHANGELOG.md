@@ -330,6 +330,10 @@ The first release. Everything below is new.
   on a screen.
 - Undo's copies are readable only by you on Linux and macOS, since they can include files git
   doesn't track; a store an earlier build left readable is closed the next time it is used.
+- Undo keeps no copies of folders made for keys and tokens (`~/.ssh`, `~/.aws`, `~/.gnupg`,
+  `~/.config/gcloud`, `~/.kube` and the like, a keychain or Windows' credential folders), nor of
+  your home folder or a whole disk: a tab started in one says so once in a toast, and its
+  timeline says why it is empty. On macOS Time Machine leaves undo's copies out of its backups.
 - Searching inside always lists the newest sessions that said it, however long an older one
   takes to read, and finds what a running session said since the search before, reading only
   what it added. It keeps 256 MB of text at most: past that it searches the newest sessions
@@ -452,12 +456,12 @@ The first release. Everything below is new.
   none of the indentation claude's layout adds, while a code block keeps its own.
 - Packages for any distro (`.tar.xz`), Debian and Ubuntu (`.deb`), and Fedora and openSUSE
   (`.rpm`), and a one-line install: `curl -fsSL https://getkennel.dev/install.sh | sh`.
+  When there is no release to download yet, it says "no kennel release is published yet",
+  not that it couldn't reach GitHub, which it says only when the network is the problem.
 - On Windows, tabs run on kennel's own copy of ConPTY, beside the app, instead of
   the older one Windows ships.
 - kennel never saves over a file of yours it couldn't read. A `tabs.json`, `closed.json`,
   `agents.json` or `desktop.json` that is broken is moved aside to `.bad` and kennel says so.
-  When there is no release to download yet, it says "no kennel release is published yet",
-  not that it couldn't reach GitHub, which it says only when the network is the problem.
   One it can't read for a moment (a failing disk, or another program holding it) stays where
   it is, untouched until kennel starts again, and kennel says so; for `desktop.json` that
   means every setting is at its default until then, undo and the brake for while you're away
