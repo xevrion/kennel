@@ -238,7 +238,8 @@ The first release. Everything below is new.
   the turn changed and is still as the turn left it, keeping what you or another agent changed
   since, with a preview first and an Undo after. Asking you to approve a command is the middle
   of a turn, not its end, and a turn whose first copy was taken late, or read a file changed
-  after it began, gets no receipt and says why instead of undoing part of it.
+  after it began, or whose last copy was taken after the agent went back to work, gets no
+  receipt and says why instead of undoing part of it.
 - Undo's copies note where the repository's branches and stash pointed, so the timeline lists
   a branch an agent moved back (`git reset --hard HEAD~3`, a rebase) with how many commits it
   left behind, a branch it deleted and a stash entry it popped or dropped, and "Bring back"

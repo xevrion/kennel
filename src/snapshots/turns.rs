@@ -28,6 +28,8 @@ pub const CHANGED_SINCE: &str = "changed since the turn ended";
 pub const START_GONE: &str = "the copy from when this turn began is gone";
 pub const LATE_START: &str = "the copy from when this turn began was taken after the agent \
      had started, so it may hold some of the turn's changes already";
+pub const LATE_END: &str = "the copy from when this turn ended was taken after the agent \
+     had gone back to work, so it may hold some of the next turn's changes";
 pub const SLOW_START: &str = "a file changed while the copy from when this turn began was \
      still reading the folder, so it may hold some of the turn's changes already";
 
@@ -42,8 +44,13 @@ impl Store {
     // on time can still be slow to read a big folder while the agent works:
     // one holding a file changed in a later millisecond than it began is
     // refused the same way. A file deleted in that time leaves no such
-    // sign.
+    // sign. An end taken late, after the agent went back to work, may hold
+    // some of the next turn, which the receipt would count and its undo put
+    // back: it is refused too.
     pub fn turn_start(&self, end: &Snapshot) -> Result<Snapshot, &'static str> {
+        if end.label.late {
+            return Err(LATE_END);
+        }
         let ours = |s: &Snapshot| match (&end.label.session, &s.label.session) {
             (Some(a), Some(b)) => a == b,
             _ => end.label.tab.is_some() && s.label.tab == end.label.tab,
@@ -85,8 +92,12 @@ impl Store {
     // plan's `blocked`, with CHANGED_SINCE.
     pub fn turn_plan(&self, start: &str, end: &str, options: &Options) -> Result<TurnPlan, Error> {
         let _lock = self.lock()?;
+        let end = self.get(end)?;
+        if end.label.late {
+            return Err(Error::Blocked(LATE_END.into()));
+        }
         let before = self.files(&self.get(start)?)?;
-        let after = self.files(&self.get(end)?)?;
+        let after = self.files(&end)?;
         let turn = diff(&before, &after);
         let now: Files = match self.folder.is_dir() {
             true => self.current_locked(options)?.files,

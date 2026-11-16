@@ -2554,6 +2554,40 @@ fn a_turn_whose_first_copy_was_late_has_no_start() {
     assert_eq!(store.turn_start(&c_end).err(), Some(turns::SLOW_START));
 }
 
+// A turn's last copy that waited behind another until the agent had gone
+// back to work holds some of the next turn: no receipt counts it, and
+// "Undo this turn" on it, which would put back what the next turn changed,
+// is refused.
+#[test]
+fn a_turn_whose_last_copy_was_late_has_no_receipt_or_undo() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let start = take_for(&store, "A", Why::Working);
+    write(s.folder(), "turn.txt", b"the turn's");
+    write(
+        s.folder(),
+        "next.txt",
+        b"the next turn's, before the copy began",
+    );
+    let late = Label {
+        late: true,
+        ..turn_label("A", Why::TurnEnded)
+    };
+    let end = store
+        .take(late, &Options::default())
+        .unwrap()
+        .snapshot()
+        .clone();
+    assert_eq!(store.turn_start(&end).err(), Some(turns::LATE_END));
+    let refused = store.turn_plan(&start.id, &end.id, &Options::default());
+    assert!(matches!(refused, Err(Error::Blocked(why)) if why == turns::LATE_END));
+    assert_eq!(
+        fs::read(s.folder().join("next.txt")).unwrap(),
+        b"the next turn's, before the copy began"
+    );
+}
+
 // Two sessions take turns in one folder, interleaved at random, with edits
 // and deletes during and after: undoing A's turn puts back, from A's first
 // copy, exactly the paths that differ between A's two copies and are still
