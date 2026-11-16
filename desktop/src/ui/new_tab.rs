@@ -98,6 +98,22 @@ pub struct NewTab {
     // "Continue in...": where the session goes on, and the brief that
     // takes the task field's place (ui/hand_off.rs).
     pub handoff: Option<HandOff>,
+    // The project sets the recent list offers under its own heading, and
+    // the one picked, by name, which opens in the folder instead of one
+    // tab (ui/sets.rs).
+    pub sets: Vec<SetOffer>,
+    pub set: Option<String>,
+}
+
+// A project set as the dialog lists it.
+#[derive(Clone)]
+pub struct SetOffer {
+    pub name: String,
+    // "3 tabs".
+    pub tabs: String,
+    // The folder it was saved from, while that is there.
+    pub root: Option<String>,
+    pub worktree: bool,
 }
 
 // The agents past the run choice's row: a filter field, which has the keys
@@ -117,9 +133,16 @@ struct Listed {
     text: String,
     names: Vec<String>,
     recent: bool,
+    // Under the recent folders, the sets; their rows come after the
+    // folders' in the highlight's order.
+    sets: Vec<SetOffer>,
 }
 
 impl Listed {
+    fn len(&self) -> usize {
+        self.names.len() + self.sets.len()
+    }
+
     // The folder a row names, as typed: a recent folder whole, a subfolder
     // after the folder typed so far.
     fn folder(&self, name: &str) -> String {
@@ -128,6 +151,30 @@ impl Listed {
         }
         let parent = self.text.rfind('/').map_or("", |i| &self.text[..=i]);
         format!("{parent}{name}")
+    }
+}
+
+// What enter takes from the folder list (see submit_new_tab).
+#[derive(Debug, PartialEq)]
+enum EnterTakes {
+    // The folder as typed.
+    Typed,
+    // The highlighted folder: a recent one, or the subfolder, which take()
+    // leaves as a whole path.
+    Folder,
+    // The highlighted set, and the dialog stays for the folder and the
+    // worktree.
+    Set,
+}
+
+// Only enter in the folder field takes the highlighted row. Enter
+// elsewhere, like in a hand-off's brief, opens the folder as typed, never a
+// folder or set the list happens to highlight.
+fn enter_takes(listed: Option<&Listed>, selected: usize, in_field: bool) -> EnterTakes {
+    match listed {
+        Some(listed) if in_field && selected >= listed.names.len() => EnterTakes::Set,
+        Some(_) if in_field => EnterTakes::Folder,
+        _ => EnterTakes::Typed,
     }
 }
 
@@ -193,7 +240,42 @@ impl NewTab {
             listed_seen: None,
             more_seen: None,
             handoff: None,
+            sets: Vec::new(),
+            set: None,
         }
+    }
+
+    // A set picked from the list: the dialog opens it instead of one tab,
+    // in the folder it was saved from when that is still there, and in a
+    // new worktree when it was saved from one.
+    fn pick_set(&mut self, offer: &SetOffer, window: &mut Window, cx: &mut App) {
+        self.set = Some(offer.name.clone());
+        if let Some(root) = &offer.root {
+            self.set_text(root.clone(), window, cx);
+        }
+        if offer.worktree {
+            self.worktree = true;
+        }
+    }
+
+    // Back to opening one tab.
+    pub fn clear_set(&mut self) {
+        self.set = None;
+    }
+
+    // What git or the branch check said about the set's worktree.
+    pub fn refuse(&mut self, branch: String, message: String) {
+        self.making = false;
+        self.refused = Some((branch, message));
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn pick_set_named(&mut self, name: &str, window: &mut Window, cx: &mut App) -> bool {
+        let Some(offer) = self.sets.iter().find(|s| s.name == name).cloned() else {
+            return false;
+        };
+        self.pick_set(&offer, window, cx);
+        true
     }
 
     // "Continue in...": the dialog with the agent, the kennel folder that
@@ -358,7 +440,8 @@ impl NewTab {
 
     // Recent folders are offered while the text is the one it opened with.
     fn offers_recent(&self, cx: &App) -> bool {
-        self.recent.as_ref().is_some_and(|r| !r.is_empty()) && self.text(cx) == self.start
+        let any = self.recent.as_ref().is_some_and(|r| !r.is_empty()) || !self.sets.is_empty();
+        any && self.text(cx) == self.start
     }
 
     // Only inside a git checkout that isn't a submodule, unless it is
@@ -405,7 +488,7 @@ impl NewTab {
         let text = self.text(cx);
         self.listed
             .as_ref()
-            .filter(|listed| listed.text == text && !listed.names.is_empty())
+            .filter(|listed| listed.text == text && listed.len() > 0)
     }
 
     // Esc closes the folder list before it closes the dialog.
@@ -442,7 +525,7 @@ impl NewTab {
     // is open, and through the run choice's row otherwise, past the ones
     // that aren't installed.
     pub fn step(&mut self, step: isize, agents: &[Agent], cx: &App) {
-        if let Some(count) = self.listed(cx).map(|l| l.names.len()) {
+        if let Some(count) = self.listed(cx).map(Listed::len) {
             self.selected = (self.selected as isize + step).clamp(0, count as isize - 1) as usize;
             return;
         }
@@ -489,10 +572,12 @@ impl NewTab {
                 text,
                 names,
                 recent: true,
+                sets: self.sets.clone(),
             });
             self.selected = 0;
             return;
         }
+        let sets = matching_sets(&self.sets, &text);
         let (completed, names) = paths::complete_dir(&text, home);
         let text = completed.unwrap_or(text);
         self.set_text(text.clone(), window, cx);
@@ -500,6 +585,7 @@ impl NewTab {
             text,
             names,
             recent: false,
+            sets,
         });
         self.selected = 0;
     }
@@ -510,6 +596,13 @@ impl NewTab {
         let Some(listed) = self.listed.take() else {
             return;
         };
+        if let Some(offer) = index
+            .checked_sub(listed.names.len())
+            .and_then(|i| listed.sets.get(i))
+        {
+            self.pick_set(offer, window, cx);
+            return;
+        }
         let Some(name) = listed.names.get(index) else {
             return;
         };
@@ -536,28 +629,42 @@ impl NewTab {
         cx: &mut Context<Workspace>,
     ) -> Div {
         let first = self.selected.saturating_sub(MATCH_ROWS - 1);
-        let rest = listed.names.len().saturating_sub(first + MATCH_ROWS);
-        let rows = listed
-            .names
-            .iter()
-            .enumerate()
-            .skip(first)
-            .take(MATCH_ROWS)
-            .map(|(i, name)| {
-                let row = Row {
+        let rest = listed.len().saturating_sub(first + MATCH_ROWS);
+        let folders = listed.names.len();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for i in (first..listed.len()).take(MATCH_ROWS) {
+            let row = match listed.names.get(i) {
+                Some(name) => Row {
                     index: i,
                     name,
                     recent: listed.recent,
+                    set: false,
                     selected: i == self.selected,
                     used: used(&listed.folder(name)),
-                };
-                list_row(row, t, cx)
-            });
+                },
+                None => {
+                    let offer = &listed.sets[i - folders];
+                    // The sets' heading sits over the first of them.
+                    if i == folders {
+                        rows.push(section_label("Sets", t).pl(px(S6)).into_any_element());
+                    }
+                    Row {
+                        index: i,
+                        name: &offer.name,
+                        recent: true,
+                        set: true,
+                        selected: i == self.selected,
+                        used: Some(offer.tabs.clone()),
+                    }
+                }
+            };
+            rows.push(list_row(row, t, cx).into_any_element());
+        }
         popover_surface(t)
             .w_full()
             // Over the dialog's own controls: they take no pointer under it.
             .occlude()
-            .when(listed.recent, |el| {
+            .when(listed.recent && folders > 0, |el| {
                 el.child(section_label("Recent", t).pl(px(S6)))
             })
             .children(rows)
@@ -616,6 +723,20 @@ fn matches_filter(agent: &Agent, filter: &str) -> bool {
     agent.name.to_lowercase().contains(&filter) || agent.command.to_lowercase().contains(&filter)
 }
 
+// The sets whose names have `text` in them, without case, listed under the
+// folders tab completes, as "More agents" filters agents. A path is
+// never a set's name, so text with a / or a ~ in it lists none.
+fn matching_sets(sets: &[SetOffer], text: &str) -> Vec<SetOffer> {
+    let filter = text.trim().to_lowercase();
+    if filter.is_empty() || filter.contains(['/', '\\', '~']) {
+        return Vec::new();
+    }
+    sets.iter()
+        .filter(|s| s.name.to_lowercase().contains(&filter))
+        .cloned()
+        .collect()
+}
+
 // A path's last folder is the part being typed, so a long one scrolls to
 // its end. The input clamps the offset to the text.
 fn show_end(input: &mut InputState, cx: &mut Context<InputState>) {
@@ -627,8 +748,10 @@ struct Row<'a> {
     index: usize,
     name: &'a str,
     recent: bool,
+    // A project set's name, set like other names rather than a path.
+    set: bool,
     selected: bool,
-    // "2 tabs" or "5 sessions" already in the folder.
+    // "2 tabs" or "5 sessions" already in the folder, or a set's tabs.
     used: Option<String>,
 }
 
@@ -637,6 +760,7 @@ fn list_row(row: Row, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> 
         index,
         name,
         recent,
+        set,
         selected,
         used,
     } = row;
@@ -657,7 +781,7 @@ fn list_row(row: Row, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> 
         .h(px(H_MENU_ITEM))
         .px(px(S6))
         .rounded(px(R_SM))
-        .typ(Type::Mono)
+        .typ(if set { Type::Body } else { Type::Mono })
         .text_color(if selected {
             t.text_primary
         } else {
@@ -719,15 +843,26 @@ impl Workspace {
             cx.notify();
             return;
         }
-        // Enter in the folder field with the list open opens the highlighted
-        // folder: a recent one, or the subfolder, which take() leaves as a
-        // whole path. Enter elsewhere, like in a hand-off's brief, opens the
-        // folder as typed, never one the list happens to highlight.
-        if dialog.listed(cx).is_some() && dialog.input.focus_handle(cx).is_focused(window) {
-            dialog.take(dialog.selected, window, cx);
+        let in_field = dialog.input.focus_handle(cx).is_focused(window);
+        match enter_takes(dialog.listed(cx), dialog.selected, in_field) {
+            EnterTakes::Typed => {}
+            EnterTakes::Folder => dialog.take(dialog.selected, window, cx),
+            EnterTakes::Set => {
+                dialog.take(dialog.selected, window, cx);
+                self.overlay = Some(Overlay::NewTab(dialog));
+                cx.notify();
+                return;
+            }
         }
         let text = dialog.text(cx);
         let path = expand_home(text.trim(), &self.kennel.home);
+        if path.is_dir()
+            && let Some(name) = dialog.set.clone()
+        {
+            let path = platform::canonical(&path);
+            self.submit_set(dialog, name, path, window, cx);
+            return;
+        }
         if path.is_dir() {
             let path = platform::canonical(&path);
             // Handing a session on, the tab goes in the folder whose
@@ -819,6 +954,35 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    // Enter with a set picked: its tabs open in the folder, or in one new
+    // worktree of it for them all, on the branch in the branch field. The
+    // dialog stays open while git works (Workspace::open_set_in).
+    fn submit_set(
+        &mut self,
+        mut dialog: Box<NewTab>,
+        name: String,
+        dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if !dialog.worktree {
+            self.open_set(&name, dir, window, cx);
+            self.leave(Overlay::NewTab(dialog), cx);
+            return;
+        }
+        let branch = dialog.branch_text(cx);
+        if let Err(message) = git::check_branch(&branch) {
+            dialog.refuse(branch, message.to_string());
+            self.overlay = Some(Overlay::NewTab(dialog));
+            cx.notify();
+            return;
+        }
+        dialog.making = true;
+        self.overlay = Some(Overlay::NewTab(dialog));
+        cx.notify();
+        self.open_set_in(name, dir, branch, window, cx);
     }
 
     fn worktree_made(
@@ -1138,7 +1302,9 @@ impl Workspace {
                     .child(bare_input(&dialog.input, 13., 30.)),
             )
             .child(browse);
-        let folder_hint = if dialog.offers_recent(cx) {
+        let folder_hint = if dialog.offers_recent(cx) && !dialog.sets.is_empty() {
+            hint("tab", "Recent and sets", &t)
+        } else if dialog.offers_recent(cx) {
             hint("tab", "Recent folders", &t)
         } else {
             hint("tab", "Complete", &t)
@@ -1211,13 +1377,21 @@ impl Workspace {
             Some(_) => "Continue in a new tab",
             None => "New tab",
         };
+        let picked = dialog
+            .set
+            .as_ref()
+            .and_then(|name| dialog.sets.iter().find(|s| s.name == *name))
+            .cloned();
+        let open = if picked.is_some() { "Open set" } else { "Open" };
+        let set = picked.map(|offer| set_section(&offer, &t, cx));
+        let one_tab = set.is_none();
         let footer = dialog_footer()
             .child(
                 key_button("new-cancel", "Cancel", "esc", Kind::Ghost, &t)
                     .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
             )
             .child(
-                key_button("new-create", "Open", "enter", Kind::Primary, &t).on_click(cx.listener(
+                key_button("new-create", open, "enter", Kind::Primary, &t).on_click(cx.listener(
                     |this, _, window, cx| {
                         if let Some(Overlay::NewTab(dialog)) = this.overlay.take() {
                             this.submit_new_tab(dialog, window, cx);
@@ -1225,11 +1399,11 @@ impl Workspace {
                     },
                 )),
             );
+        // A picked set says what each tab runs and starts on itself.
         dialog_body(title, None, &t)
             .child(folder)
-            .child(run)
-            .children(targets)
-            .child(task)
+            .children(set)
+            .when(one_tab, |el| el.child(run).children(targets).child(task))
             .children(worktree)
             .child(footer)
             .on_action(cx.listener(Self::focus_task))
@@ -1612,6 +1786,56 @@ fn folder_use(dir: &Path, kennel: &Kennel, sessions: &[Session]) -> Option<Strin
     }
 }
 
+// A picked set, in the run choice's place: its name and tabs, a button back
+// to opening one tab, and what opening it does.
+fn set_section(offer: &SetOffer, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+    let what = "Open one tab instead";
+    let clear = icon_button("set-clear", IconName::Close.path(), what, t)
+        .mr(px(-S6))
+        .tooltip(tooltip(what, None))
+        .tooltip_show_delay(TOOLTIP_DELAY)
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                dialog.clear_set();
+                cx.notify();
+            }
+        }));
+    let row = input_frame(t, false)
+        .gap(px(S8))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .typ(Type::Body)
+                .text_color(t.text_primary)
+                .child(offer.name.clone()),
+        )
+        .child(
+            div()
+                .flex_none()
+                .typ(Type::Mono)
+                .text_color(t.text_muted)
+                .child(offer.tabs.clone()),
+        )
+        .child(clear);
+    div()
+        .flex()
+        .flex_col()
+        .mt(px(S16))
+        .child(label_row("Set", div(), t))
+        .child(row)
+        .child(
+            div()
+                .mt(px(S6))
+                .typ(Type::Prose)
+                .text_color(t.text_muted)
+                .child(
+                    "Its tabs open in a new sidebar folder named after it, each on a new session",
+                ),
+        )
+}
+
 // A field's label with what its keys do at the right.
 fn label_row(text: &'static str, aside: Div, t: &Tokens) -> Div {
     div()
@@ -1749,9 +1973,56 @@ fn worktree_section(
 
 #[cfg(test)]
 mod tests {
-    use super::{matches_filter, others, top_row};
+    use super::{
+        EnterTakes, Listed, SetOffer, enter_takes, matches_filter, matching_sets, others, top_row,
+    };
     use kennel::agents::{self, Agent, Program};
     use kennel::provider::Provider;
+
+    #[test]
+    fn enter_in_a_hand_offs_brief_opens_neither_the_highlighted_folder_nor_set() {
+        let listed = Listed {
+            text: String::new(),
+            names: vec!["~/api".into(), "~/site".into()],
+            recent: true,
+            sets: vec![SetOffer {
+                name: "API and tests".into(),
+                tabs: "3 tabs".into(),
+                root: None,
+                worktree: false,
+            }],
+        };
+        // In the brief: the folder as typed, whatever is highlighted.
+        assert_eq!(enter_takes(Some(&listed), 1, false), EnterTakes::Typed);
+        assert_eq!(enter_takes(Some(&listed), 2, false), EnterTakes::Typed);
+        // In the folder field: the highlighted folder, or the set.
+        assert_eq!(enter_takes(Some(&listed), 1, true), EnterTakes::Folder);
+        assert_eq!(enter_takes(Some(&listed), 2, true), EnterTakes::Set);
+        // With no list open, the folder as typed.
+        assert_eq!(enter_takes(None, 0, true), EnterTakes::Typed);
+    }
+
+    #[test]
+    fn typing_part_of_a_sets_name_lists_it_and_a_path_lists_none() {
+        let offer = |name: &str| SetOffer {
+            name: name.into(),
+            tabs: "3 tabs".into(),
+            root: None,
+            worktree: false,
+        };
+        let sets = [offer("API and tests"), offer("site")];
+        let names = |text: &str| -> Vec<String> {
+            matching_sets(&sets, text)
+                .into_iter()
+                .map(|s| s.name)
+                .collect()
+        };
+        assert_eq!(names("api"), ["API and tests"]);
+        assert_eq!(names(" TESTS "), ["API and tests"]);
+        assert!(names("~/api").is_empty());
+        assert!(names("work/site").is_empty());
+        assert!(names("  ").is_empty());
+    }
 
     // Every preset kennel knows, as if all were on PATH, and one more of
     // your own: more agents than the dialog ever had room for.

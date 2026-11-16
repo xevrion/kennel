@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::folders::{self, Group, Slot};
 use kennel::launch;
+use kennel::sets;
 use kennel::text::fit;
 
 use super::branches::Branches;
@@ -65,6 +66,10 @@ enum Item {
     FolderUp,
     FolderDown,
     DeleteFolder,
+    // The folder's tabs as a project set, and the set named like the
+    // folder, which a set it opened is (ui/sets.rs).
+    SaveSet,
+    DeleteSet,
     AddNote,
     EditNote,
     Pin,
@@ -141,6 +146,8 @@ impl Item {
             Item::Fold => "Collapse".into(),
             Item::Unfold => "Expand".into(),
             Item::DeleteFolder => "Delete folder".into(),
+            Item::SaveSet => "Save tabs as a set…".into(),
+            Item::DeleteSet => "Delete set…".into(),
             Item::AddNote => "Add a note…".into(),
             Item::EditNote => "Edit the note…".into(),
             Item::Pin => "Pin to the top".into(),
@@ -214,7 +221,8 @@ impl Item {
             Item::CopyPath => "icons/copy.svg",
             Item::CopyResume => "icons/square-terminal.svg",
             Item::NewWorktreeTab => assets::GIT_BRANCH,
-            Item::RemoveWorktree | Item::DeleteFolder => assets::TRASH,
+            Item::RemoveWorktree | Item::DeleteFolder | Item::DeleteSet => assets::TRASH,
+            Item::SaveSet => assets::LIST_CHECKS,
             Item::Close | Item::CloseTabs(_) => "icons/close.svg",
             Item::NewTabHere => "icons/plus.svg",
             Item::Environment => "icons/settings-2.svg",
@@ -238,7 +246,11 @@ impl Item {
     fn danger(self) -> bool {
         matches!(
             self,
-            Item::Close | Item::CloseTabs(_) | Item::DeleteFolder | Item::RemoveWorktree
+            Item::Close
+                | Item::CloseTabs(_)
+                | Item::DeleteFolder
+                | Item::RemoveWorktree
+                | Item::DeleteSet
         )
     }
 }
@@ -473,6 +485,11 @@ fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     ];
     if kennel.folder_out(&folder.id).is_some() {
         entries.push(Some((Item::TakeOut, true)));
+    }
+    let has_tabs = kennel.in_folder(&folder.id).next().is_some();
+    entries.extend([None, Some((Item::SaveSet, has_tabs))]);
+    if sets::find(&kennel.sets, &folder.name).is_some() {
+        entries.push(Some((Item::DeleteSet, true)));
     }
     entries.extend([None, Some((Item::DeleteFolder, true))]);
     entries
@@ -1169,6 +1186,14 @@ impl Workspace {
             Item::Rename => self.start_rename(Renaming::Folder(id), window, cx),
             Item::NewTabHere => self.open_new_tab_in(id, window, cx),
             Item::Environment => self.open_env(id, window, cx),
+            Item::SaveSet => self.open_save_set(id, window, cx),
+            Item::DeleteSet => {
+                let name = self.kennel.folders[index].name.clone();
+                if let Some(set) = sets::find(&self.kennel.sets, &name) {
+                    let name = set.name.clone();
+                    self.ask_delete_set(name, window, cx);
+                }
+            }
             Item::Fold | Item::Unfold => {
                 self.kennel.toggle_folder(&id);
                 self.save(cx);

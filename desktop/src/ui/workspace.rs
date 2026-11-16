@@ -33,6 +33,7 @@ use super::quicklook::QuickLook;
 use super::resume::Resume;
 use super::screens::Screens;
 use super::selection::Selection;
+use super::sets::SetForm;
 use super::settings::SettingsPage;
 use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
 use super::snooze::Reminder;
@@ -75,6 +76,8 @@ pub enum Overlay {
     Agent(AgentForm),
     // A folder's environment, from its menu.
     Env(EnvForm),
+    // A project set's name, saving a folder's tabs or renaming (sets.rs).
+    SetName(SetForm),
     // Usage limits and memory, a popover under the sidebar's header.
     Usage,
     // What happened across tabs (alt+i).
@@ -943,6 +946,7 @@ impl Workspace {
             Overlay::Switcher(switcher) => switcher.query.focus_handle(cx),
             Overlay::Agent(form) => form.focus(cx),
             Overlay::Env(form) => form.input.focus_handle(cx),
+            Overlay::SetName(form) => form.input.focus_handle(cx),
             Overlay::Settings(page) => page.focus(cx),
             Overlay::Help => self.help_filter.focus_handle(cx),
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),

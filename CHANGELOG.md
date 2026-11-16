@@ -183,6 +183,15 @@ The first release. Everything below is new.
   folder, first or last, and drop it on another folder's header to put it inside. Folding one
   hides the folders in it too, its count includes them, and an inner folder starts from the
   outer one's environment. Deleting a folder keeps its tabs and folders where it was.
+- Project sets: a folder's menu has "Save tabs as a set…", which asks only for a name and
+  keeps what each tab runs, its folder under the folder they share, its name, note, brake and
+  pin, and the folder's environment, in `sets.json`. The new tab dialog lists sets under
+  "Sets", below the recent folders, and `tab` on part of a set's name finds it. Picking one
+  and a folder, and "in a new worktree" if you like (one branch for every tab), opens all its
+  tabs in a new sidebar folder named after the set, each on a new session that resumes by its
+  own id from then on. A tab's task, written into `sets.json`, is a claude or codex tab's
+  first prompt; any other tab gets it typed in once it is up, never entered. Settings › Tabs
+  lists the sets to rename or delete.
 - Select several tabs with `ctrl+click` (`⌘-click` on a Mac) and `shift+click`, then drag,
   sleep, wake, close or move them to a folder together.
 - Every key can be changed in Settings › Keys: pick an action, press its new key, and a key

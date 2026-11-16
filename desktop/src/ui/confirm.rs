@@ -52,6 +52,7 @@ impl ConfirmDialog {
                 | Confirm::OpenElsewhere(..)
                 | Confirm::RemoveWorktree { .. }
                 | Confirm::ClearCopies
+                | Confirm::DeleteSet(_)
         ) && !careful;
         let loses = match &kind {
             Confirm::Close(id) => match kennel.by_id(*id) {
@@ -194,6 +195,14 @@ impl ConfirmDialog {
                     .into(),
                 no: "Keep them",
                 yes: "Clear copies",
+            },
+            Confirm::DeleteSet(name) => Wording {
+                title: format!("Delete the set “{}”?", fit(name, 30)),
+                body: "The new tab dialog stops offering it. Tabs and folders it opened \
+                       stay, and so do their sessions."
+                    .into(),
+                no: "Keep it",
+                yes: "Delete set",
             },
         }
     }

@@ -8,6 +8,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::{self, Agent, Program};
 use kennel::paths::tilde;
+use kennel::sets;
 
 use super::controls::{
     Kind, Size, Slide, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state,
@@ -160,6 +161,7 @@ enum Setting {
     Reserve,
     LoopStop,
     Agents,
+    Sets,
     GettingStarted,
     Tips,
     KeepAwake,
@@ -332,6 +334,13 @@ const ENTRIES: &[Entry] = &[
         label: "Open links with a plain click",
         description: "",
         keywords: "links url browser open click cmd ctrl hyperlink path mouse",
+    },
+    Entry {
+        setting: Setting::Sets,
+        section: Section::Tabs,
+        label: "Project sets",
+        description: "A folder's tabs saved from its menu, opened again from the new tab dialog",
+        keywords: "set sets template project layout workspace save open tabs folder",
     },
     // Only on a Mac (see the filter in blocks).
     Entry {
@@ -1569,6 +1578,9 @@ impl Workspace {
                         if setting == Setting::Footprint {
                             blocks.extend(self.footprint_rows(t, cx));
                         }
+                        if setting == Setting::Sets {
+                            blocks.extend(self.set_rows(t, cx));
+                        }
                         first = false;
                     }
                 }
@@ -1974,10 +1986,84 @@ impl Workspace {
                 .text_color(t.text_secondary)
                 .child(env!("CARGO_PKG_VERSION"))
                 .into_any_element(),
-            Setting::DarkThemes | Setting::LightThemes | Setting::Agents | Setting::Keys => {
-                div().into_any_element()
-            }
+            Setting::DarkThemes
+            | Setting::LightThemes
+            | Setting::Agents
+            | Setting::Keys
+            | Setting::Sets => div().into_any_element(),
         }
+    }
+
+    // Each project set with its tabs and where it was saved from, and a
+    // button to rename it and one to delete it, which asks first. Changes
+    // go to sets.json at once (Kennel::rename_set, delete_set).
+    fn set_rows(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
+        let home = &self.kennel.home;
+        if self.kennel.sets.is_empty() {
+            let none = div()
+                .flex_none()
+                .pb(px(S10))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child("No sets yet. A folder's menu saves its tabs as one");
+            return vec![none.into_any_element()];
+        }
+        self.kennel
+            .sets
+            .iter()
+            .enumerate()
+            .map(|(i, set)| {
+                let name = set.name.clone();
+                let rename = format!("Rename {name}");
+                let delete = format!("Delete {name}");
+                let renamed = name.clone();
+                let rename = icon_button(("set-rename", i), assets::PENCIL, &rename, t)
+                    .tooltip(tooltip(rename, None))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_rename_set(renamed.clone(), window, cx)
+                    }));
+                let delete = icon_button(("set-delete", i), assets::TRASH, &delete, t)
+                    .tooltip(tooltip(delete, None))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.ask_delete_set(name.clone(), window, cx)
+                    }));
+                let tabs = super::sets::tab_count(set);
+                let what = match sets::root_dir(set, home) {
+                    Some(root) => format!("{tabs}  ·  {}", tilde(&root, home)),
+                    None => tabs,
+                };
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(S10))
+                    .min_h(px(H_SETTING_ROW))
+                    .py(px(S10))
+                    .border_t_1()
+                    .border_color(t.divider)
+                    .child(
+                        div()
+                            .flex_none()
+                            .typ(Type::Body)
+                            .text_color(t.text_primary)
+                            .child(set.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .typ(Type::Mono)
+                            .text_color(t.text_muted)
+                            .child(what),
+                    )
+                    .child(rename)
+                    .child(delete)
+                    .into_any_element()
+            })
+            .collect()
     }
 
     // The theme's own accent, then six of the theme's own colors. In system

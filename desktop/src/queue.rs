@@ -224,10 +224,35 @@ pub fn paste(text: &str, bracketed: bool) -> Vec<u8> {
     keys::paste(&clean, bracketed)
 }
 
+// A set's task for a shell tab or an agent that takes none on its command
+// line (kennel::sets): typed in once the program has printed something
+// (TerminalView::write_once_started), on one line and with no control
+// characters at all, so no enter goes with it, nor a tab that would
+// complete, and nothing runs until you press enter yourself. None for a
+// blank one.
+pub fn typed_line(text: &str) -> Option<Vec<u8>> {
+    let line = text
+        .split(|c: char| c.is_control())
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!line.is_empty()).then(|| line.into_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use Activity::*;
+
+    #[test]
+    fn a_sets_shell_line_is_typed_but_never_entered() {
+        assert_eq!(typed_line("bun run dev").unwrap(), b"bun run dev");
+        let typed = typed_line("  bun run dev\n\rrm -rf build\t\x1b[A\x03 ").unwrap();
+        assert_eq!(typed, b"bun run dev rm -rf build [A");
+        assert!(!typed.iter().any(|b| b.is_ascii_control()));
+        assert_eq!(typed_line(" \n\t "), None);
+    }
 
     #[test]
     fn it_goes_in_once_when_the_turn_ends() {

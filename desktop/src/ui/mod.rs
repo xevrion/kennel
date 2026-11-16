@@ -50,6 +50,7 @@ mod resume;
 mod runaway;
 mod screens;
 mod selection;
+mod sets;
 mod settings;
 mod sidebar;
 mod snooze;

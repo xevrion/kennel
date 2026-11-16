@@ -47,13 +47,17 @@ users already. In it:
   stop is on, after how many minutes a waiting tab reminds you (`remind_after_min`), and
   how far you got in getting started and which tips you've seen. Which tabs you snoozed
   is kept in memory only and never written anywhere, so a restart clears it.
+- `sets.json`: the project sets you saved from a folder's menu. Each keeps the folder it was
+  saved from, the environment variables of that folder, values included, as you typed them
+  (those can be secrets, as in `tabs.json`), and for each tab what it runs, its folder under
+  that one, its name, note, brake, pin and any task you wrote in. No session ids.
 - `agents.json`: agent CLIs you added yourself, and the ones kennel knows that you opened a tab
   with, each with the commands it runs. kennel writes a known agent's commands as it ships
   them, and keeps the id lines it uses for qwen, pi and goose out of the file.
 - `statusline/`, on Windows: the `--settings` file claude tabs start with, which names kennel's
   status line bridge and keeps your status line's padding, refresh interval and whether it
   hides the vim mode indicator.
-- `tabs.json.bad`, `closed.json.bad`, `agents.json.bad` and `desktop.json.bad`: a file of
+- `tabs.json.bad`, `closed.json.bad`, `agents.json.bad`, `sets.json.bad` and `desktop.json.bad`: a file of
   these kennel found broken, moved aside as it was so nothing is saved over it (with the time
   added, as `.bad.<seconds>`, when there is one already). kennel says so when it moves one,
   never reads them again and never deletes them; delete them yourself once you've looked.

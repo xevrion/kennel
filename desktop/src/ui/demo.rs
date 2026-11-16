@@ -366,6 +366,29 @@ impl Workspace {
                     self.submit_env(form, window, cx);
                 }
             }
+            // save-set=NAME saves the first folder's tabs as a project set
+            // through its name dialog, as the folder menu's item and enter
+            // would; save-set alone leaves the dialog open for a screenshot.
+            "save-set" => {
+                if let Some(id) = self.kennel.folders.first().map(|f| f.id.clone()) {
+                    self.open_save_set(id, window, cx);
+                }
+                if !arg.is_empty()
+                    && let Some(Overlay::SetName(form)) = self.overlay.take()
+                {
+                    form.set(&arg.replace('_', " "), window, cx);
+                    self.submit_set_form(form, window, cx);
+                }
+            }
+            // open-set=NAME opens the new tab dialog with that set picked;
+            // enter then opens its tabs, with whatever stand-in agents are
+            // first on PATH.
+            "open-set" => {
+                self.open_new_tab(window, cx);
+                if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+                    dialog.pick_set_named(&arg.replace('_', " "), window, cx);
+                }
+            }
             "toast" => self.toast(arg.replace('_', " "), false, cx),
             "toast-act" => self.act_newest(window, cx),
             "error" => self.toast(arg.replace('_', " "), true, cx),

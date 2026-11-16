@@ -14,6 +14,7 @@ use kennel::launch::{self, Hold, Launch, Roots};
 use kennel::paths::{folder_name, tilde};
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
+use kennel::sets::{self, Set};
 use kennel::signs::Source;
 use kennel::state::{self, State, TabSpec};
 use kennel::term::Activity;
@@ -353,6 +354,8 @@ pub enum Confirm {
     RemoveWorktree { top: PathBuf, main: PathBuf },
     // Every copy kept for undo, from the settings.
     ClearCopies,
+    // A project set, by its name (ui/sets.rs).
+    DeleteSet(String),
 }
 
 // What forking a session needs first (Kennel::fork_check).
@@ -377,6 +380,8 @@ pub struct Kennel {
     pub agents: Vec<Agent>,
     // Tabs closed lately, newest first, from closed.json (see kennel::closed).
     pub closed: Vec<Closed>,
+    // Folders' tabs saved to open again, from sets.json (see kennel::sets).
+    pub sets: Vec<Set>,
     pub active: usize,
     // Sleeping and exited tabs have no row in the sidebar (alt+shift+h).
     // A desktop setting, saved in desktop.json, not tabs.json.
@@ -413,11 +418,13 @@ impl Kennel {
         let (saved, warning) = state::load(&state_dir);
         let (agents, agents_warning) = agents::load(&state_dir);
         let (closed, closed_warning) = closed::load(&state_dir);
+        let (sets, sets_warning) = sets::load(&state_dir);
         let mut kennel = Kennel {
             tabs: Vec::new(),
             folders: saved.folders,
             agents,
             closed,
+            sets: sets.sets,
             active: saved.active,
             hide_asleep: false,
             home,
@@ -446,6 +453,7 @@ impl Kennel {
             .into_iter()
             .chain(agents_warning)
             .chain(closed_warning)
+            .chain(sets_warning)
             .map(|t| t.text)
             .collect();
         (kennel, (!warnings.is_empty()).then(|| warnings.join("\n")))
@@ -543,6 +551,121 @@ impl Kennel {
             .map_err(|e| format!("Could not save agents: {e}"))?;
         self.agents = agents;
         Ok(())
+    }
+
+    // sets.json may have been edited by hand since kennel read it. A broken
+    // edit is moved aside and the sets kennel last knew are written back;
+    // the message says where the edit went. A file that could not be read
+    // at all stays as it is.
+    pub fn reload_sets(&mut self) -> Option<String> {
+        match sets::load(&self.state_dir) {
+            (file, None) => {
+                self.sets = file.sets;
+                None
+            }
+            (_, Some(trouble)) => {
+                if !trouble.unread {
+                    let file = sets::SetFile {
+                        sets: self.sets.clone(),
+                        ..sets::SetFile::default()
+                    };
+                    let _ = sets::save(&self.state_dir, &file);
+                }
+                Some(trouble.text)
+            }
+        }
+    }
+
+    // Like agents, every change starts from the file, so it never writes
+    // over a hand edit or what a newer kennel added, and the sets in memory
+    // only change once the file has.
+    fn change_sets(
+        &mut self,
+        change: impl FnOnce(&mut Vec<Set>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if let Some(warning) = self.reload_sets() {
+            return Err(warning);
+        }
+        let (mut file, _) = sets::load(&self.state_dir);
+        change(&mut file.sets)?;
+        sets::save(&self.state_dir, &file).map_err(|e| format!("Could not save sets: {e}"))?;
+        self.sets = file.sets;
+        Ok(())
+    }
+
+    // "Save tabs as a set…": the folder's own tabs under `name`. Returns
+    // the name as saved.
+    pub fn save_set(&mut self, folder: &str, name: &str) -> Result<String, String> {
+        let state = State {
+            active: self.active,
+            tabs: self.specs(),
+            folders: self.folders.clone(),
+        };
+        let mut set = sets::from_folder(&state, folder, &self.home);
+        if set.tabs.is_empty() {
+            return Err("This folder has no tabs of its own to save".into());
+        }
+        let mut saved = String::new();
+        self.change_sets(|list| {
+            saved = sets::check_name(name, list, None)?;
+            set.name = saved.clone();
+            list.push(set);
+            Ok(())
+        })?;
+        Ok(saved)
+    }
+
+    pub fn rename_set(&mut self, old: &str, name: &str) -> Result<String, String> {
+        let mut saved = String::new();
+        self.change_sets(|list| {
+            saved = sets::check_name(name, list, Some(old))?;
+            let set = list
+                .iter_mut()
+                .find(|s| s.name == old)
+                .ok_or_else(|| format!("There is no set named {old} any more"))?;
+            set.name = saved.clone();
+            Ok(())
+        })?;
+        Ok(saved)
+    }
+
+    // The tabs a set opened stay: they are ordinary tabs by then.
+    pub fn delete_set(&mut self, name: &str) -> Result<(), String> {
+        self.change_sets(|list| {
+            list.retain(|s| s.name != name);
+            Ok(())
+        })
+    }
+
+    // Opens `set` under `base`: one new sidebar folder named after it, with
+    // its environment, holding a new tab for each of its tabs, none with a
+    // session yet. A folder the set had that `base` lacks starts that tab
+    // in `base` itself, so it can still start. Returns each new tab's id
+    // with its task, in the set's order, for the caller to start them;
+    // tabs.json gets nothing but the folder and the tabs.
+    pub fn open_set(
+        &mut self,
+        set: &Set,
+        base: &Path,
+    ) -> Result<Vec<(u64, Option<String>)>, String> {
+        let specs = sets::open(set, base)?;
+        if specs.is_empty() {
+            return Err(format!("The set {} has no tabs", set.name));
+        }
+        let mut folder = Folder::new(&set.name);
+        folder.env = set.env.clone();
+        let id = folder.id.clone();
+        self.folders.push(folder);
+        let mut opened = Vec::new();
+        for (mut spec, tab) in specs.into_iter().zip(&set.tabs) {
+            if !spec.cwd.is_dir() {
+                spec.cwd = base.to_path_buf();
+            }
+            spec.folder = Some(id.clone());
+            let index = self.insert(spec, None);
+            opened.push((self.tabs[index].id, tab.task.clone()));
+        }
+        Ok(opened)
     }
 
     fn alloc_id(&mut self) -> u64 {
@@ -3618,5 +3741,129 @@ mod tests {
         let launch = k.launch(0, false).unwrap();
         assert_eq!(launch.args, ["--resume", AFTER]);
         assert_eq!(k.tabs[0].spec.session.as_deref(), Some(AFTER));
+    }
+
+    #[test]
+    fn a_saved_set_opens_its_tabs_in_one_new_folder_with_new_sessions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        let api = tmp.path().join("api");
+        fs::create_dir_all(api.join("web")).unwrap();
+        let (mut k, warning) = Kennel::load(state.clone(), "/home/me".into(), "/".into());
+        assert_eq!(warning, None);
+        let work = k.new_folder("api");
+        let mut env = BTreeMap::new();
+        env.insert(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "~/.claude-work".to_string(),
+        );
+        k.set_folder_env(&work, env.clone());
+        let mut tab = |provider: Provider, cwd: PathBuf, agent: Option<&str>| {
+            let mut spec = spec("x");
+            spec.name = None;
+            spec.provider = provider;
+            spec.cwd = cwd;
+            spec.agent = agent.map(String::from);
+            spec.folder = Some(work.clone());
+            spec.session = Some("old-session".into());
+            k.insert(spec, None)
+        };
+        let claude = tab(Provider::Claude, api.clone(), None);
+        tab(Provider::Codex, api.clone(), None);
+        tab(Provider::Shell, api.join("web"), None);
+        tab(Provider::Shell, api.clone(), Some("opencode"));
+        k.tabs[claude].spec.note = Some("the endpoints".into());
+        k.tabs[claude].spec.brake = Some(40);
+
+        assert_eq!(k.save_set(&work, " api  set ").unwrap(), "api set");
+        assert!(k.save_set(&work, "API SET").is_err());
+        assert!(state.join("sets.json").is_file());
+        // A hand edit gives the shell a task; kennel reads it again.
+        let (mut file, _) = sets::load(&state);
+        file.sets[0].tabs[2].task = Some("bun run dev".into());
+        file.sets[0].tabs[0].task = Some("fix the failing test".into());
+        sets::save(&state, &file).unwrap();
+        assert_eq!(k.reload_sets(), None);
+
+        let copy = tmp.path().join("api-copy");
+        fs::create_dir_all(copy.join("web")).unwrap();
+        let set = k.sets[0].clone();
+        let (tabs, folders) = (k.tabs.len(), k.folders.len());
+        let opened = k.open_set(&set, &copy).unwrap();
+        assert_eq!(opened.len(), 4);
+        assert_eq!(k.tabs.len(), tabs + 4);
+        assert_eq!(k.folders.len(), folders + 1);
+        let folder = k.folders.last().unwrap().clone();
+        assert_eq!(folder.name, "api set");
+        assert_eq!(folder.env, env);
+        let new: Vec<&Tab> = opened.iter().map(|(id, _)| k.by_id(*id).unwrap()).collect();
+        assert!(
+            new.iter()
+                .all(|t| t.spec.folder.as_deref() == Some(folder.id.as_str()))
+        );
+        assert!(new.iter().all(|t| t.spec.session.is_none()));
+        let providers: Vec<Provider> = new.iter().map(|t| t.spec.provider).collect();
+        assert_eq!(
+            providers,
+            [
+                Provider::Claude,
+                Provider::Codex,
+                Provider::Shell,
+                Provider::Shell
+            ]
+        );
+        assert_eq!(new[3].spec.agent.as_deref(), Some("opencode"));
+        assert_eq!(new[0].spec.note.as_deref(), Some("the endpoints"));
+        assert_eq!(new[0].spec.brake, Some(40));
+        assert_eq!(new[2].spec.cwd, copy.join("web"));
+        assert_eq!(opened[0].1.as_deref(), Some("fix the failing test"));
+        assert_eq!(opened[2].1.as_deref(), Some("bun run dev"));
+        // Tasks stay in sets.json: tabs.json has only ordinary tabs.
+        k.save().unwrap();
+        let text = fs::read_to_string(state.join("tabs.json")).unwrap();
+        assert!(!text.contains("bun run dev") && !text.contains("task"));
+        assert_eq!(state::load(&state).0.tabs.len(), tabs + 4);
+    }
+
+    #[test]
+    fn a_set_whose_folder_is_missing_here_starts_that_tab_in_the_base() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut k, _) = Kennel::load(tmp.path().join("state"), "/home/me".into(), "/".into());
+        let set = Set {
+            name: "web".into(),
+            tabs: vec![sets::SetTab {
+                rel_cwd: "gone".into(),
+                ..sets::SetTab::default()
+            }],
+            ..Set::default()
+        };
+        let opened = k.open_set(&set, tmp.path()).unwrap();
+        assert_eq!(k.by_id(opened[0].0).unwrap().spec.cwd, tmp.path());
+        let mut escapes = set.clone();
+        escapes.tabs[0].rel_cwd = "../x".into();
+        let folders = k.folders.len();
+        assert!(k.open_set(&escapes, tmp.path()).is_err());
+        assert_eq!(k.folders.len(), folders);
+    }
+
+    #[test]
+    fn sets_are_renamed_and_deleted_in_the_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = tmp.path().join("state");
+        let (mut k, _) = Kennel::load(state.clone(), "/home/me".into(), "/".into());
+        let work = k.new_folder("work");
+        let mut one = spec("a");
+        one.folder = Some(work.clone());
+        k.insert(one, None);
+        assert!(k.save_set("no-such-folder", "x").is_err());
+        k.save_set(&work, "first").unwrap();
+        k.save_set(&work, "second").unwrap();
+        assert!(k.rename_set("first", "Second").is_err());
+        assert_eq!(k.rename_set("first", "First").unwrap(), "First");
+        k.delete_set("second").unwrap();
+        let (file, _) = sets::load(&state);
+        let names: Vec<&str> = file.sets.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["First"]);
+        assert_eq!(k.sets, file.sets);
     }
 }

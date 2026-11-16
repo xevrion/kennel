@@ -1170,7 +1170,20 @@ before it is built.
 - [ ] **Folder emoji, color and defaults** (S): Tell your work account folder
       from your personal one at a glance.
 - [ ] **Tab templates** (M): Open your usual set of tabs (claude, codex, a dev
-      server) for a project in one step.
+      server) for a project in one step. Built as project sets, saved from
+      the tabs you have (`src/sets.rs`, `desktop/src/ui/sets.rs`, the
+      folder menu, the new tab dialog's "Sets", Settings › Tabs): sets.json
+      loading, quarantine, unknown fields, refused paths and a worktree made
+      with real git have unit tests, and opening a set in a throwaway state
+      folder (folder, env, agents, notes, brakes, no sessions, the shell
+      line typed with no enter) has app tests, all on a Mac. Left: the
+      `KENNEL_DEMO` steps `save-set=NAME` and `open-set=NAME` screenshotted
+      with stand-in agents; a look on the real screen (the "Sets" heading,
+      the picked set in the dialog, the name dialog, the settings rows, a
+      task reaching claude as its first prompt and a shell's line waiting
+      unentered); Windows paths (`\` in a saved folder, drive letters) on a
+      Windows PC; and a way to write a tab's task in the app instead of in
+      sets.json.
 - [ ] **Start command for shell tabs** (M): A shell tab running your dev
       server offers to start it again after a restart.
 - [ ] **Name shell tabs by what runs** (S): Shell tabs show 'bun run dev' or

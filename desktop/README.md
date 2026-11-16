@@ -517,6 +517,14 @@ CODEX_HOME=~/.codex-work
 
 Everything kennel reads about sessions follows those two variables, from its own environment and from the folder: resuming, tab titles, finding a new codex session, and the picker, which lists every account's sessions and opens each one in a folder of its account.
 
+## Project sets
+
+Once a folder holds the tabs you like for a project (claude on the API, codex on the tests, a shell for the dev server), right-click it and choose "Save tabs as a set…". It asks only for a name. The set keeps what each tab runs, where it works under the folder the tabs share, its name, note, brake and pin, and the folder's environment as you typed it, so a second account comes along. It never keeps a session.
+
+The new tab dialog lists your sets under "Sets", below the recent folders (`tab` on the folder field shows them, and `tab` on part of a set's name finds it). Pick one, then the folder to open it in: the one it was saved from is filled in while it is there. `enter` opens every tab in a new sidebar folder named after the set, each on a new session that resumes by its own id from then on, like any tab. With "in a new worktree" on, git makes one worktree for the whole set on the branch you name. A folder the set had that isn't there starts that tab in the folder you picked.
+
+A tab can carry a task, written as `"task"` on its tab in `sets.json` (kennel reads the file again each time the dialog opens). For a claude or codex tab it is the first prompt, as "Start a tab with a task" gives it. For a shell or another agent it is typed in once the program is up and never entered, so nothing runs until you press enter. Settings › Tabs lists the sets with a button to rename and one to delete each; a folder opened from a set also has "Delete set…" in its menu. Deleting a set leaves the tabs and folders it opened.
+
 ## Usage limits
 
 The meter at the foot of the sidebar shows how much of the open tab's account's 5-hour window and week is used ("5h 42%", "Week 91%"; another agent's or a shell's tab shows its folder's Claude account). Hover it for when each resets. It turns porchlight at 80% and flare at 95%, and each window that reaches 80% gets one notification (a toast while you're in kennel). It shows once kennel has heard from the account.

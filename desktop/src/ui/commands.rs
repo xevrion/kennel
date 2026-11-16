@@ -104,6 +104,10 @@ impl Workspace {
         // the one the last tab opened with.
         dialog.fourth = self.prefs.last_agent.clone();
         dialog.choose(self.default_program());
+        // Handing a session on opens one tab, never a set.
+        if dialog.handoff.is_none() {
+            dialog.sets = self.set_offers(cx);
+        }
         self.open_overlay(Overlay::NewTab(Box::new(dialog)), window, cx);
     }
 
@@ -663,6 +667,7 @@ impl Workspace {
             Some(Overlay::Settings(_) | Overlay::Usage) => self.close_overlay(window, cx),
             Some(Overlay::Agent(form)) => self.submit_agent(form, window, cx),
             Some(Overlay::Env(form)) => self.submit_env(form, window, cx),
+            Some(Overlay::SetName(form)) => self.submit_set_form(form, window, cx),
             Some(Overlay::Inbox(inbox)) => self.submit_inbox(inbox, window, cx),
             Some(Overlay::Library(library)) => self.submit_library(library, window, cx),
             Some(Overlay::Who(view)) => {
@@ -705,6 +710,10 @@ impl Workspace {
         }
         if let Some(Overlay::Agent(_)) = &self.overlay {
             self.open_settings_at(Section::Agents, window, cx);
+            return;
+        }
+        if let Some(Overlay::SetName(_)) = &self.overlay {
+            self.cancel_set_form(window, cx);
             return;
         }
         if self.settings_escape(window, cx)
@@ -823,6 +832,7 @@ impl Workspace {
             }
             Confirm::RemoveWorktree { top, main } => self.remove_worktree(top, main, cx),
             Confirm::ClearCopies => self.clear_copies(cx),
+            Confirm::DeleteSet(name) => self.delete_set(&name, cx),
         }
     }
 }
