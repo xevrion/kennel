@@ -89,6 +89,7 @@ fn label(why: Why) -> Label {
         agent: Some("claude".into()),
         session: Some("0123".into()),
         late: false,
+        command: None,
     }
 }
 
@@ -1102,6 +1103,47 @@ fn the_folder_as_each_turn_found_it_outlives_the_copies_taken_while_the_agent_wo
     // Waking a tab over a turn's copy adds nothing.
     let woke = store.take(label(Why::Started), &options).unwrap();
     assert!(matches!(woke, Taken::Unchanged(ref s) if s.id == turn.snapshot().id));
+}
+
+#[test]
+fn the_folder_before_a_destructive_command_is_kept_a_day_and_read_by_any_kennel() {
+    let now = 100 * WEEK;
+    let start = now - 8 * HOUR;
+    let mut list = vec![snapshot_at("before-rm", start, Why::BeforeCommand)];
+    let mut late = snapshot_at("after-rm", start + MINUTE, Why::BeforeCommand);
+    late.label.late = true;
+    list.insert(0, late);
+    for i in 1..=30 {
+        let id = format!("w{i:03}");
+        list.insert(
+            0,
+            snapshot_at(&id, start + i * 5 * MINUTE, Why::StillWorking),
+        );
+    }
+    let gone = doomed(&list, now);
+    assert!(!gone.contains(&"before-rm".to_string()));
+    assert!(gone.contains(&"after-rm".to_string()));
+
+    // Its record, with the command, as a kennel from before the tripwire
+    // reads it: a copy from a newer kennel, still restorable.
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let taken = store
+        .take(
+            Label {
+                command: Some("rm -rf src".into()),
+                ..label(Why::BeforeCommand)
+            },
+            &Options::default(),
+        )
+        .unwrap();
+    let text = serde_json::to_string(taken.snapshot()).unwrap();
+    assert!(text.contains(r#""why":"before_command""#), "{text}");
+    assert!(text.contains(r#""command":"rm -rf src""#), "{text}");
+    let older = text.replace("before_command", "something_newer");
+    let read: Snapshot = serde_json::from_str(&older).unwrap();
+    assert_eq!(read.label.why, Why::Other);
 }
 
 #[test]

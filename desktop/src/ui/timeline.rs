@@ -70,6 +70,9 @@ pub struct Timeline {
     // Which opening this is, so a read started for an earlier one is
     // dropped.
     serial: u64,
+    // The copy to show first once the list is read, by its id: the one the
+    // tripwire took before a command (ui/tripwire.rs).
+    wanted: Option<String>,
 }
 
 enum Load {
@@ -277,6 +280,17 @@ impl Workspace {
     // From the tab's menu, its key, or the key sheet: the timeline of the
     // tab's folder.
     pub(super) fn open_timeline(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_timeline_at(id, None, window, cx);
+    }
+
+    // The same, on the copy `wanted` names once the list is read.
+    pub(super) fn open_timeline_at(
+        &mut self,
+        id: u64,
+        wanted: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
@@ -293,6 +307,7 @@ impl Workspace {
             files: UniformListScrollHandle::new(),
             planned: UniformListScrollHandle::new(),
             serial: self.opened + 1,
+            wanted,
         };
         self.open_overlay(Overlay::Timeline(Box::new(timeline)), window, cx);
         self.read_timeline(cx);
@@ -341,7 +356,8 @@ impl Workspace {
                 if timeline.serial != serial {
                     return;
                 }
-                let kept = timeline.moment().map(|m| m.snapshot.id.clone());
+                let kept = (timeline.wanted.take())
+                    .or_else(|| timeline.moment().map(|m| m.snapshot.id.clone()));
                 timeline.load = match read {
                     Ok(moments) => {
                         let at = kept

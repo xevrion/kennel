@@ -66,8 +66,9 @@ users already. In it:
   exclude, read even in a folder that isn't a repository (not `.git`, not files over 50 MB, not
   what Settings › Undo › "Leave out" names) into
   `snapshots/<folder key>/`, each file's contents kept once and compressed, with a record of when
-  each copy was taken and which tab, agent and session id was about to work, and a file naming the
-  project folder. Anything in your project is copied this way, secrets in files git doesn't
+  each copy was taken and which tab, agent and session id was about to work (for a copy the
+  tripwire took, the first 80 characters of the command, with keys, tokens and passwords
+  masked), and a file naming the project folder. Anything in your project is copied this way, secrets in files git doesn't
   ignore included. They take at most what Settings › Undo › "Room for each folder's copies" allows
   per folder (2 GB to start with). Settings › Undo turns the copies off and clears them all, and
   deleting `snapshots/` does the same. They never leave your machine, and on Linux and macOS
@@ -185,6 +186,12 @@ belong to Claude and Codex.
   transcripts written in the last 7, 14 or 30 days, with each session's folder, title and
   account, when the view opens or the command runs. Nothing of it is stored: the view lets
   go of it when you leave it or close the library, and the command when it exits.
+- **The shell commands a working tab's agent queues**, for the tripwire, while undo is on: the
+  session file of each claude or codex tab that is working, read every half second from where
+  the last read stopped (the last 64 KB the first time), for the commands its shell tool was
+  given and which have a result. Only where the last read stopped is kept, in memory; a command
+  that can destroy files is kept in memory until its turn ends, and named in the copy taken for
+  it (see `snapshots/` above).
 - **The tool calls in a tab's session**, only with "Stop a tab stuck in a loop" on: the end of
   the session file each claude or codex tab runs now (its last 512 KB, then what it gains),
   for which tool was called with what input, whether it failed and what its result said, and

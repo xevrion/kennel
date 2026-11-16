@@ -521,6 +521,10 @@ pub struct Prefs {
     // Lines like a .gitignore's, left out of the copies on top of what the
     // folder's own .gitignore says.
     pub undo_exclude: Vec<String>,
+    // How many files a command the tripwire saw has to delete or empty
+    // before kennel says so (ui/tripwire.rs). None is no alarm; the copy
+    // before the command is taken either way.
+    pub tripwire_alarm: Option<u32>,
     // Each setting the file had that this kennel read as something else (a
     // step a newer kennel added, or a hand edit) or doesn't know at all, as
     // written, and what it loaded as. Saving puts it back while the setting
@@ -617,6 +621,7 @@ impl Default for Prefs {
             undo: true,
             undo_cap: UndoCap::Gb2,
             undo_exclude: undo_exclude(),
+            tripwire_alarm: Some(crate::tripwire::ALARM),
             unread: Vec::new(),
         }
     }

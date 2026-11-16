@@ -70,6 +70,7 @@ pub mod theme;
 mod timeline;
 mod toasts;
 pub mod tray_model;
+mod tripwire;
 mod turns;
 mod undo_setting;
 mod usage;

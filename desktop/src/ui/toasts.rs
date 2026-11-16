@@ -83,12 +83,16 @@ pub enum Act {
     // Puts the tab that ran away to sleep (ui/runaway.rs), if it still
     // runs the program with this pid and nothing in it is at work.
     Sleep(u64, u32),
+    // Opens the tab's timeline on this copy, the newest when None
+    // (ui/tripwire.rs).
+    Timeline(u64, Option<String>),
 }
 
 impl Act {
     fn label(&self) -> &'static str {
         match self {
             Act::Reopen(_) | Act::Unpick(_) | Act::Unrestore(_) => "Undo",
+            Act::Timeline(..) => "Open undo",
             Act::HandOff(_) => "Continue in…",
             Act::Wake(_) => "Wake them",
             Act::Sleep(..) => "Sleep it",
@@ -354,6 +358,12 @@ impl Workspace {
             Some(Act::Unrestore(undo)) => {
                 let (folder, name, done) = *undo;
                 self.undo_restore(folder, name, done, cx);
+            }
+            Some(Act::Timeline(id, snapshot)) => {
+                if self.overlay.is_some() {
+                    self.close_overlay(window, cx);
+                }
+                self.open_timeline_at(id, snapshot, window, cx);
             }
             // A click always answers: whatever else is open gives way.
             Some(Act::Inbox)

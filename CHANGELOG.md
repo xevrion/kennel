@@ -232,6 +232,13 @@ The first release. Everything below is new.
   usual priority, and after 1.5 s "Start now" (`enter`) starts the agent anyway. A new session
   put to sleep while it waits, or left waiting when kennel quits, starts new with the task
   typed for it when you wake it.
+- The tripwire: while a claude or codex tab works, kennel reads the shell commands its agent
+  queues, and one that can destroy files (`rm -rf`, `git reset --hard`, `git clean -fdx`,
+  `git checkout .`, `find -delete`, a `>` over a file and more) gets a fresh undo copy at once,
+  "Before claude in api-fix ran rm -rf build". If the turn then deleted or emptied 50 files or
+  more, a toast says how many and opens the timeline on that copy; a command aimed outside the
+  tab's folder says undo doesn't cover where it reaches. A best effort that never stops a
+  command: one that runs at once can still start before the copy has read the folder.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that

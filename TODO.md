@@ -352,6 +352,20 @@ checked 2026-10-20)
 
 ## Next up
 
+- [ ] **The tripwire, the rest** (M): built on a branch (src/risk.rs,
+      desktop/src/tripwire.rs, ui/tripwire.rs): a copy as soon as a working
+      tab's agent queues a command that can destroy files, and a toast after
+      the turn past 50 files deleted or emptied. Tested on a Mac with a
+      stand-in agent that logs `rm -rf` and runs it with `sh`, the classifier
+      on a table of commands. Left: measure how long claude takes from
+      writing a tool_use to running it, in auto mode and in prompt mode,
+      before any copy promises more than "best effort"; a real claude and a
+      real codex tab on a screen, the toast and "Open undo" in screenshots
+      (no KENNEL_DEMO step drives it yet); the red state on the tab row the
+      design asked for (only the toast is built); Linux and Windows builds
+      and runs (`scripts/check.sh --all`); undo's full disk and case-blind
+      tests on Linux, since the copy goes through the keeper's queue; how
+      often the half-second reads cost CPU with ten tabs at work.
 - [ ] **Transcripts kennel hasn't checked, the rest**: edits.rs and share.rs
       count the records they can't read and leave a session from a version
       past `formats::CLAUDE` / `CODEX` unread (why, Who wrote this?, lsp,

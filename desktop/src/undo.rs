@@ -218,6 +218,7 @@ impl Keeper {
                 let mut stores: HashMap<PathBuf, Store> = HashMap::new();
                 while let Some((waiting, said, began)) = next(&shared) {
                     let background = runs_in_background(&waiting.job);
+                    let holds = waiting.job.holds;
                     let Job {
                         folder, options, ..
                     } = waiting.job;
@@ -238,7 +239,7 @@ impl Keeper {
                     let kept = Kept {
                         folder,
                         began,
-                        holds: !background,
+                        holds,
                         result,
                     };
                     if tell.send_blocking(kept).is_err() {
@@ -270,10 +271,23 @@ impl Keeper {
         }
         if let Some(at) = queue.jobs.iter().position(|w| w.job.folder == job.folder) {
             let there = &mut queue.jobs[at];
+            let there_holds = there.job.holds;
             if !job.holds && there.job.holds && there.besides.is_none() {
                 there.besides = Some((job.label, job.asked));
+            } else if urgent(&job)
+                && !there_holds
+                && let Some(mut waiting) = queue.jobs.remove(at)
+            {
+                // Not begun yet, so it is still the folder before the
+                // command: it goes ahead, and says so unless it marks an
+                // agent's turn, which it keeps.
+                if !waiting.job.label.why.starts_turn() {
+                    waiting.job.label = job.label;
+                    waiting.job.asked = job.asked;
+                }
+                ahead(&mut queue.jobs, waiting);
             } else if job.holds
-                && !there.job.holds
+                && !there_holds
                 && let Some(mut waiting) = queue.jobs.remove(at)
             {
                 // It keeps the label of the agent that went to work: that
@@ -285,7 +299,7 @@ impl Keeper {
             return Asked::Joined;
         }
         let waiting = Waiting { job, besides: None };
-        match waiting.job.holds {
+        match waiting.job.holds || urgent(&waiting.job) {
             true => ahead(&mut queue.jobs, waiting),
             false => queue.jobs.push_back(waiting),
         }
@@ -490,8 +504,13 @@ fn next(shared: &Shared) -> Option<(Waiting, Arc<Mutex<Label>>, Instant)> {
             // A held agent hasn't started, however long its copy waited;
             // one that went to work already has, and keeps its mark when a
             // held tab joined its copy.
-            if !(job.holds && label.why == Why::Started) {
+            if !(job.holds && label.why == Why::Started) && label.why != Why::BeforeCommand {
                 label.late = label.why.starts_turn() && job.asked.elapsed() > LATE;
+            }
+            // A command auto-approved runs as soon as it is logged: a copy
+            // that began later may have missed what it did, and says so.
+            if label.why == Why::BeforeCommand && job.asked.elapsed() > LATE {
+                label.late = true;
             }
             let said = Arc::new(Mutex::new(label));
             queue.copying = Some(Copying {
@@ -513,7 +532,15 @@ fn next(shared: &Shared) -> Option<(Waiting, Arc<Mutex<Label>>, Instant)> {
 // one whose waiting tabs all slept or closed (`cancel`) does again. A tab
 // that joins a copy already running (`keep`) leaves it as it began.
 fn runs_in_background(job: &Job) -> bool {
-    !job.holds
+    !job.holds && !urgent(job)
+}
+
+// The tripwire's copy (ui/tripwire.rs): the agent may run the command any
+// moment, so the copy goes ahead of the ones taken while agents work, right
+// behind those a starting tab waits on, at the usual priority. It holds no
+// tab back.
+fn urgent(job: &Job) -> bool {
+    job.label.why == Why::BeforeCommand
 }
 
 // The system's background priority for one copy (platform::process). Not
@@ -676,8 +703,25 @@ pub fn label(tab: &Tab, why: Why) -> Label {
         agent: Some(tab.spec.label().to_string()),
         session: tab.spec.session.clone(),
         late: false,
+        command: None,
     }
 }
+
+// The copy the tripwire asks for when a tab's agent queues `command`
+// (ui/tripwire.rs): before it runs, or `late` when it ran already.
+pub fn before_command(tab: &Tab, command: &str, ran: bool) -> Label {
+    Label {
+        late: ran,
+        command: Some(kennel::text::fit(
+            &kennel::text::mask_secrets(command),
+            COMMAND_CHARS,
+        )),
+        ..label(tab, Why::BeforeCommand)
+    }
+}
+
+// How much of a command a copy's label keeps.
+const COMMAND_CHARS: usize = 80;
 
 // "Before claude in api-fix started", for the timeline.
 pub fn describe(snapshot: &Snapshot) -> String {
@@ -696,6 +740,13 @@ pub fn describe(snapshot: &Snapshot) -> String {
         Why::StillWorking => format!("While {who} worked"),
         Why::BeforeRestore => "Before a restore".into(),
         Why::BeforeUndo => "Before undoing a restore".into(),
+        Why::BeforeCommand => {
+            let command = label.command.as_deref().unwrap_or("a command");
+            match label.late {
+                true => format!("After {who} ran {command}"),
+                false => format!("Before {who} ran {command}"),
+            }
+        }
         Why::Other => "A copy from a newer kennel".into(),
     }
 }
@@ -739,6 +790,7 @@ mod tests {
                 tab: Some(format!("tab {tab}")),
                 session: None,
                 late: false,
+                command: None,
             },
             options: Options::default(),
             asked: Instant::now(),
@@ -859,6 +911,64 @@ mod tests {
         let mut job = started(tab, folder);
         job.label.why = Why::Working;
         job
+    }
+
+    fn before_command(tab: u64, folder: &Path) -> Job {
+        let mut job = started(tab, folder);
+        job.label.why = Why::BeforeCommand;
+        job.label.command = Some("rm -rf build".into());
+        job
+    }
+
+    #[test]
+    fn a_copy_before_a_command_goes_ahead_of_working_copies_at_the_usual_priority() {
+        let (a, b, c) = (Path::new("/a"), Path::new("/b"), Path::new("/c"));
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
+        assert!(keeper.hold(started(2, b)));
+        assert_eq!(keeper.keep(before_command(3, c)), Asked::Queued);
+        // Behind the copy a starting tab waits on, ahead of the one taken
+        // as an agent went to work, and not in the background.
+        assert_eq!(
+            taken(&keeper),
+            vec![(b.into(), false), (c.into(), false), (a.into(), true)]
+        );
+    }
+
+    #[test]
+    fn a_command_queued_behind_a_working_copy_of_its_folder_moves_it_ahead() {
+        let (a, b) = (Path::new("/a"), Path::new("/b"));
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
+        let mut still = working(2, b);
+        still.label.why = Why::StillWorking;
+        assert_eq!(keeper.keep(still), Asked::Queued);
+        assert_eq!(keeper.keep(before_command(2, b)), Asked::Joined);
+        let (first, _) = next_job(&keeper);
+        assert_eq!(first.job.folder, b);
+        // A copy taken while the agent worked now says what it is for.
+        assert_eq!(first.job.label.why, Why::BeforeCommand);
+        assert!(!runs_in_background(&first.job));
+        // One that marks an agent's turn keeps its mark.
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
+        assert_eq!(keeper.keep(working(2, b)), Asked::Queued);
+        assert_eq!(keeper.keep(before_command(2, b)), Asked::Joined);
+        let (first, _) = next_job(&keeper);
+        assert_eq!(
+            (first.job.folder.as_path(), first.job.label.why),
+            (b, Why::Working)
+        );
+    }
+
+    #[test]
+    fn a_copy_before_a_command_that_waited_says_after() {
+        let mut keeper = idle();
+        let mut job = before_command(1, Path::new("/a"));
+        job.asked = Instant::now() - LATE * 2;
+        keeper.keep(job);
+        let (_, _) = next_job(&keeper);
+        assert!(said(&keeper).late);
     }
 
     #[test]
@@ -1766,6 +1876,7 @@ mod tests {
             tab: tab.map(String::from),
             session: None,
             late: false,
+            command: None,
         };
         let say = |l| describe(&snapshot(l));
         assert_eq!(
@@ -1784,6 +1895,19 @@ mod tests {
             say(label(Why::BeforeRestore, None, None)),
             "Before a restore"
         );
+        let command = Label {
+            command: Some("rm -rf build".into()),
+            ..label(Why::BeforeCommand, Some("claude"), Some("api"))
+        };
+        assert_eq!(
+            say(command.clone()),
+            "Before claude in api ran rm -rf build"
+        );
+        let late = Label {
+            late: true,
+            ..command
+        };
+        assert_eq!(say(late), "After claude in api ran rm -rf build");
     }
 
     #[test]
@@ -1798,6 +1922,7 @@ mod tests {
             tab: Some("api-fix".into()),
             session: None,
             late: false,
+            command: None,
         };
         // Asked for as the agent went to work, but taken seconds later,
         // behind a big folder's first copy: the agent was at work by then.

@@ -109,6 +109,9 @@ pub enum Why {
     // same for undoing a restore.
     BeforeRestore,
     BeforeUndo,
+    // An agent queued a command that can destroy files (kennel::risk), and
+    // this was taken before it ran, unless `late` says it ran meanwhile.
+    BeforeCommand,
     // From a newer kennel.
     #[default]
     #[serde(other)]
@@ -142,6 +145,9 @@ pub struct Label {
     // tab had started, or its agent gone to work, before this was taken.
     #[serde(default, skip_serializing_if = "is_false")]
     pub late: bool,
+    // For BeforeCommand: the command, secrets masked and cut short.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -150,9 +156,12 @@ fn is_false(b: &bool) -> bool {
 
 impl Label {
     // Kept a day whatever else is near it (see `doomed`): a restore's own,
-    // or the folder as a tab or a turn found it.
+    // the folder as a tab or a turn found it, and as it was just before a
+    // command that can destroy files.
     fn marks(&self) -> bool {
-        self.why.restores() || (self.why.starts_turn() && !self.late)
+        self.why.restores()
+            || (self.why.starts_turn() && !self.late)
+            || (self.why == Why::BeforeCommand && !self.late)
     }
 }
 

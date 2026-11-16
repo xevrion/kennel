@@ -744,7 +744,7 @@ impl Reader {
 
 // `bash -lc 'cargo test'` is the command `cargo test`, and so is
 // `powershell.exe -NoProfile -Command "cargo test"` or `cmd /c "cargo test"`.
-fn command_line(words: &[String]) -> String {
+pub(crate) fn command_line(words: &[String]) -> String {
     if let [shell, flags @ .., script] = words {
         // By its file name, wherever it lives and on whichever system.
         let name = shell.rsplit(['/', '\\']).next().unwrap_or(shell);

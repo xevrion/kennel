@@ -228,6 +228,10 @@ pub struct Workspace {
     pub(super) keeper: Keeper,
     // Asks for another copy every few minutes while an agent works.
     pub(super) keeping: Option<Task<()>>,
+    // The commands that can destroy files, read from working tabs'
+    // transcripts, and the reads while one works (ui/tripwire.rs).
+    pub(super) tripwire: crate::tripwire::Tripwire,
+    pub(super) tripping: Option<Task<()>>,
     // What all the copies take on disk, once the settings have counted it,
     // and the settings field for what they leave out.
     pub(super) undo_size: CopiesSize,
@@ -398,6 +402,8 @@ impl Workspace {
             waiting_offer: None,
             keeper,
             keeping: None,
+            tripwire: Default::default(),
+            tripping: None,
             undo_size: CopiesSize::Unknown,
             exclude_field: None,
             _kept: kept,

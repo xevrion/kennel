@@ -34,6 +34,7 @@ mod spend;
 mod statusline;
 mod terminal;
 mod tray;
+mod tripwire;
 mod turns;
 mod ui;
 mod undo;

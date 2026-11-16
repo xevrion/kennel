@@ -55,6 +55,7 @@ impl Workspace {
             self.keep_copy(id, why);
         }
         self.sync_keeping(cx);
+        self.tripwire_heard(id, before, now.0, cx);
     }
 
     // The timer runs only while some agent works, so an idle kennel never
@@ -113,6 +114,7 @@ impl Workspace {
         match kept.result {
             Ok(taken) => {
                 self.keeper.failing.remove(&kept.folder);
+                self.tripwire_kept(&kept.folder, kept.began, taken.snapshot(), cx);
                 let new = matches!(taken, Taken::New(_));
                 // The first copy kept gets a tip; the next frame shows it.
                 self.onboarding_kept(new, &kept.folder);
