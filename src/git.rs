@@ -272,6 +272,46 @@ pub(crate) fn git(dir: &Path) -> Command {
     git
 }
 
+// Whether the repository `dir` is in still has `sha` as a commit (undo's
+// refs, snapshots/refs.rs).
+pub fn has_commit(dir: &Path, sha: &str) -> bool {
+    let mut git = git(dir);
+    git.args(["cat-file", "-e"])
+        .arg(format!("{sha}^{{commit}}"));
+    run(git).is_ok()
+}
+
+// How many commits `to` lacks that `from` has: what moving a branch from
+// `from` to `to` left behind. None when git can't say.
+pub fn commits_between(dir: &Path, to: &str, from: &str) -> Option<usize> {
+    let mut git = git(dir);
+    git.args(["rev-list", "--count"])
+        .arg(format!("{to}..{from}"))
+        .stdout(Stdio::piped());
+    let out = git.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+// `git branch NAME SHA`: a new branch, never one moved. git refuses a name
+// that is taken.
+pub fn create_branch(dir: &Path, name: &str, sha: &str) -> Result<(), String> {
+    check_branch(name).map_err(str::to_string)?;
+    let mut git = git(dir);
+    git.args(["branch", "--no-track", name, sha]);
+    run(git)
+}
+
+// `git stash store -m MESSAGE SHA`: the stash entry back on top of the
+// stash. It leaves the files and the other entries as they are.
+pub fn store_stash(dir: &Path, sha: &str, message: &str) -> Result<(), String> {
+    let mut git = git(dir);
+    git.args(["stash", "store", "-m", message, sha]);
+    run(git)
+}
+
 fn run(mut git: Command) -> Result<(), String> {
     let out = git
         .output()

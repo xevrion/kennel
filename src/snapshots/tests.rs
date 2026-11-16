@@ -977,6 +977,7 @@ fn snapshot_at(id: &str, at: u64, why: Why) -> Snapshot {
         files: 0,
         bytes: 0,
         skipped: Vec::new(),
+        refs: None,
     }
 }
 
@@ -1339,6 +1340,228 @@ fn real_damage_is_undone() {
         write(f, "target/debug/app", b"build output");
     }
     check_store(&store);
+}
+
+// Runs git in `folder` with no config of the user's, and gives its output.
+fn git_in(folder: &Path) -> Option<impl Fn(&[&str]) -> String> {
+    let git = platform::find_program("git")?;
+    let folder = folder.to_path_buf();
+    Some(move |args: &[&str]| {
+        let out = Command::new(&git)
+            .args(args)
+            .current_dir(&folder)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("HOME", &folder)
+            .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+            .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    })
+}
+
+// A repo with three commits on main, a feature branch and a stash entry.
+fn refs_repo(s: &Setup) -> Option<impl Fn(&[&str]) -> String> {
+    let git = git_in(s.folder())?;
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.email", "t@t"]);
+    git(&["config", "user.name", "t"]);
+    for n in 1..=3 {
+        write(s.folder(), "notes.md", format!("note {n}\n").as_bytes());
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", &format!("note {n}")]);
+    }
+    git(&["branch", "feature"]);
+    write(s.folder(), "notes.md", b"half done\n");
+    git(&["stash", "push", "-qm", "half done"]);
+    Some(git)
+}
+
+fn lost_since(store: &Store, snapshot: &Snapshot) -> Vec<refs::RefChange> {
+    refs::changes(store.folder(), &[snapshot.refs.as_ref()]).remove(0)
+}
+
+// What the test bar names for git, done for real: `reset --hard HEAD~2`,
+// `branch -D`, `stash drop` and a rebase that dropped a commit. Each shows
+// as lost since the copy before it, and bringing it back adds a branch or
+// a stash entry with the old commits, leaving the branch that moved and the
+// checkout where they are.
+#[test]
+fn branches_and_stashes_an_agent_moved_or_dropped_come_back() {
+    let s = Setup::new();
+    let Some(git) = refs_repo(&s) else {
+        return;
+    };
+    let store = s.store();
+    let main = git(&["rev-parse", "main"]);
+    let stash = git(&["rev-parse", "stash@{0}"]);
+    let before = take(&store);
+    let refs = before.refs.clone().unwrap();
+    assert_eq!(refs.branches["main"], main);
+    assert_eq!(refs.branches["feature"], main);
+    assert_eq!(refs.stash[0].commit, stash);
+    assert!(refs.stash[0].message.contains("half done"));
+
+    // reset --hard HEAD~2: main moved back, two commits off it.
+    git(&["reset", "-q", "--hard", "HEAD~2"]);
+    let lost = lost_since(&store, &before);
+    assert_eq!(lost.len(), 1, "{lost:?}");
+    assert_eq!(
+        lost[0].describe(),
+        format!(
+            "main moved from {} to {}, 2 commits off it",
+            refs::short(&main),
+            refs::short(&git(&["rev-parse", "main"]))
+        )
+    );
+    let said = refs::bring_back(s.folder(), &lost[0]).unwrap();
+    let name = format!("main-before-{}", refs::short(&main));
+    assert_eq!(
+        said,
+        format!("Made branch {name} at {}", refs::short(&main))
+    );
+    assert_eq!(git(&["rev-parse", &name]), main);
+    // main itself stays where the agent left it, and so does the checkout.
+    assert_ne!(git(&["rev-parse", "main"]), main);
+    assert_eq!(git(&["rev-parse", "--abbrev-ref", "HEAD"]), "main");
+    // A second time, git refuses the taken name and nothing moves.
+    assert!(refs::bring_back(s.folder(), &lost[0]).is_err());
+    assert_eq!(git(&["rev-parse", &name]), main);
+
+    // branch -D feature.
+    let before = take(&store);
+    git(&["branch", "-qD", "feature"]);
+    let lost = lost_since(&store, &before);
+    assert!(
+        matches!(&lost[..], [refs::RefChange::Deleted { branch, at }] if branch == "feature" && *at == main),
+        "{lost:?}"
+    );
+    refs::bring_back(s.folder(), &lost[0]).unwrap();
+    assert_eq!(
+        git(&[
+            "rev-parse",
+            &format!("feature-before-{}", refs::short(&main))
+        ]),
+        main
+    );
+
+    // stash drop.
+    let before = take(&store);
+    git(&["stash", "drop", "-q"]);
+    assert_eq!(git(&["stash", "list"]), "");
+    let lost = lost_since(&store, &before);
+    assert!(
+        matches!(&lost[..], [refs::RefChange::Dropped(s)] if s.commit == stash),
+        "{lost:?}"
+    );
+    assert!(
+        lost[0].describe().contains("half done"),
+        "{}",
+        lost[0].describe()
+    );
+    refs::bring_back(s.folder(), &lost[0]).unwrap();
+    assert_eq!(git(&["rev-parse", "stash@{0}"]), stash);
+    assert!(git(&["stash", "list"]).contains("half done"));
+
+    // A rebase that dropped a commit: main is rewritten without a.md's,
+    // and b.md's is made again on top, so both old commits are off it.
+    for file in ["a.md", "b.md"] {
+        write(s.folder(), file, b"x\n");
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", file]);
+    }
+    let before = take(&store);
+    git(&["rebase", "-q", "--onto", "HEAD~2", "HEAD~1"]);
+    let lost = lost_since(&store, &before);
+    assert!(
+        matches!(&lost[..], [refs::RefChange::Moved { branch, lost: 2, .. }] if branch == "main"),
+        "{lost:?}"
+    );
+    // Work that only added commits is no loss.
+    let before = take(&store);
+    write(s.folder(), "more.md", b"more\n");
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "more"]);
+    assert_eq!(lost_since(&store, &before), Vec::new());
+}
+
+#[test]
+fn a_branch_deleted_with_no_file_changed_is_still_a_new_copy() {
+    let s = Setup::new();
+    let Some(git) = refs_repo(&s) else {
+        return;
+    };
+    let store = s.store();
+    let options = Options::default();
+    let first = store.take(label(Why::StillWorking), &options).unwrap();
+    git(&["branch", "-qD", "feature"]);
+    let second = store.take(label(Why::StillWorking), &options).unwrap();
+    assert!(matches!(second, Taken::New(_)));
+    assert_eq!(second.snapshot().root, first.snapshot().root);
+    assert!(
+        !second
+            .snapshot()
+            .refs
+            .as_ref()
+            .unwrap()
+            .branches
+            .contains_key("feature")
+    );
+    // Nothing moved since: no new copy.
+    let third = store.take(label(Why::StillWorking), &options).unwrap();
+    assert!(matches!(third, Taken::Unchanged(_)));
+}
+
+#[test]
+fn refs_are_read_from_packed_refs_loose_refs_and_the_stash_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = dir.path().join(".git");
+    let a = "a".repeat(40);
+    let b = "b".repeat(40);
+    let c = "c".repeat(40);
+    fs::create_dir_all(git.join("refs/heads/fix")).unwrap();
+    fs::create_dir_all(git.join("logs/refs")).unwrap();
+    fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(
+        git.join("packed-refs"),
+        format!("# pack-refs with: peeled\n{a} refs/heads/main\n{a} refs/heads/old\n{a} refs/tags/v1\n^{b}\n"),
+    )
+    .unwrap();
+    fs::write(git.join("refs/heads/main"), format!("{b}\n")).unwrap();
+    fs::write(git.join("refs/heads/fix/login"), format!("{c}\n")).unwrap();
+    fs::write(
+        git.join("logs/refs/stash"),
+        format!(
+            "{} {a} t <t@t> 1 +0000\tOn main: one\n{a} {b} t <t@t> 2 +0000\tOn main: two\n",
+            "0".repeat(40)
+        ),
+    )
+    .unwrap();
+    let refs = refs::read(dir.path()).unwrap();
+    let branches: Vec<(&str, &str)> = refs
+        .branches
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(
+        branches,
+        vec![
+            ("fix/login", c.as_str()),
+            ("main", b.as_str()),
+            ("old", a.as_str())
+        ]
+    );
+    let stash: Vec<&str> = refs.stash.iter().map(|s| s.message.as_str()).collect();
+    assert_eq!(stash, vec!["On main: two", "On main: one"]);
+    // Outside a repository there are none, and a reftable isn't read.
+    assert!(refs::read(tempfile::tempdir().unwrap().path()).is_none());
+    fs::create_dir_all(git.join("reftable")).unwrap();
+    assert!(refs::read(dir.path()).is_none());
+    // A record from before refs were kept loads with none.
+    let old = r#"{"version":1,"id":"x","at":1,"why":"working","root":"r","content":"c","files":0,"bytes":0}"#;
+    assert_eq!(serde_json::from_str::<Snapshot>(old).unwrap().refs, None);
 }
 
 #[test]

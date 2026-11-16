@@ -13,14 +13,15 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
+use kennel::snapshots::refs::{self, RefChange};
 use kennel::snapshots::{
     self, Change, ChangeKind, Label, Left, Moment, Pick, Plan, Restored, Skipped, Store, Why,
 };
 use kennel::term::Activity;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, Tone, badge, checkbox, divider, empty_state, key_button, ringed,
-    section_label, sheet_header, start, tooltip,
+    Kind, Size, TOOLTIP_DELAY, Tone, badge, button_sized, checkbox, divider, empty_state,
+    key_button, ringed, section_label, sheet_header, start, tooltip,
 };
 use super::style::px;
 use super::style::{INSET_X, R_MD, R_SM, R_XS, S2, S6, S8, S12, S16, Type};
@@ -73,6 +74,9 @@ pub struct Timeline {
     // The copy to show first once the list is read, by its id: the one the
     // tripwire took before a command (ui/tripwire.rs).
     wanted: Option<String>,
+    // For each copy, in the list's order, the branches and stash entries
+    // lost since (kennel::snapshots::refs).
+    git: Vec<Vec<RefChange>>,
 }
 
 enum Load {
@@ -103,6 +107,10 @@ impl Timeline {
             Load::Ready(moments) => moments.len(),
             _ => 0,
         }
+    }
+
+    fn lost_refs(&self) -> &[RefChange] {
+        self.git.get(self.selected).map_or(&[], Vec::as_slice)
     }
 
     pub fn step(&mut self, step: isize) {
@@ -308,6 +316,7 @@ impl Workspace {
             planned: UniformListScrollHandle::new(),
             serial: self.opened + 1,
             wanted,
+            git: Vec::new(),
         };
         self.open_overlay(Overlay::Timeline(Box::new(timeline)), window, cx);
         self.read_timeline(cx);
@@ -346,7 +355,13 @@ impl Workspace {
                         return Err(snapshots::Error::TooBig);
                     }
                     let store = Store::open(&state, &folder)?;
-                    store.timeline(&options).map(|(moments, _)| moments)
+                    let moments = store.timeline(&options)?.0;
+                    let seen: Vec<_> = moments.iter().map(|m| m.snapshot.refs.as_ref()).collect();
+                    let git = match seen.iter().any(Option::is_some) {
+                        true => refs::changes(&folder, &seen),
+                        false => Vec::new(),
+                    };
+                    Ok((moments, git))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -359,11 +374,12 @@ impl Workspace {
                 let kept = (timeline.wanted.take())
                     .or_else(|| timeline.moment().map(|m| m.snapshot.id.clone()));
                 timeline.load = match read {
-                    Ok(moments) => {
+                    Ok((moments, git)) => {
                         let at = kept
                             .and_then(|id| moments.iter().position(|m| m.snapshot.id == id))
                             .unwrap_or(0);
                         timeline.selected = at;
+                        timeline.git = git;
                         Load::Ready(moments)
                     }
                     Err(snapshots::Error::TooBig) => Load::Uncovered,
@@ -495,6 +511,32 @@ impl Workspace {
             true => agent,
             false => format!("{agent} in {name}"),
         })
+    }
+
+    // "Bring back" on a branch or stash entry lost since the copy: a new
+    // branch at the old commit, or the entry back in the stash, never a
+    // branch moved (refs::bring_back). The list is read again after.
+    fn bring_back_ref(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(Overlay::Timeline(timeline)) = &self.overlay else {
+            return;
+        };
+        let Some(change) = timeline.lost_refs().get(ix).cloned() else {
+            return;
+        };
+        let folder = timeline.folder.clone();
+        cx.spawn(async move |this, cx| {
+            let done = cx
+                .background_spawn(async move { refs::bring_back(&folder, &change) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match done {
+                    Ok(text) => this.done(text, cx),
+                    Err(err) => this.toast(format!("Couldn't bring it back: {err}"), true, cx),
+                }
+                this.read_timeline(cx);
+            });
+        })
+        .detach();
     }
 
     // The label the snapshot taken just before a restore gets.
@@ -742,6 +784,32 @@ impl Workspace {
                 .text_color(t.text_muted)
                 .child(text)
         });
+        let git = timeline.lost_refs().iter().enumerate().map(|(ix, change)| {
+            let bring = button_sized(
+                ("timeline-git", ix),
+                "Bring back",
+                Kind::Secondary,
+                Size::Md,
+                t,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.bring_back_ref(ix, cx)));
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S8))
+                .px(px(S16))
+                .pt(px(S8))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .typ(Type::Small)
+                        .text_color(t.text_secondary)
+                        .child(change.describe()),
+                )
+                .child(bring)
+        });
         let label = match timeline.picked.len() {
             0 => "Restore everything…".to_string(),
             n => format!("Restore {}…", files(n)),
@@ -795,6 +863,7 @@ impl Workspace {
             .child(top)
             .child(list)
             .children(skipped)
+            .children(git)
             .child(divider(false, t))
             .child(footer)
     }
@@ -1369,6 +1438,7 @@ mod tests {
                 files: 0,
                 bytes: 0,
                 skipped,
+                refs: None,
             },
             since: diff,
         }

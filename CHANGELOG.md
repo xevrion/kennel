@@ -232,6 +232,11 @@ The first release. Everything below is new.
   usual priority, and after 1.5 s "Start now" (`enter`) starts the agent anyway. A new session
   put to sleep while it waits, or left waiting when kennel quits, starts new with the task
   typed for it when you wake it.
+- Undo's copies note where the repository's branches and stash pointed, so the timeline lists
+  a branch an agent moved back (`git reset --hard HEAD~3`, a rebase) with how many commits it
+  left behind, a branch it deleted and a stash entry it dropped, and "Bring back" puts the old
+  commits back as a new branch, or the entry back in the stash, never moving anything that is
+  there.
 - The tripwire: while a claude or codex tab works, kennel reads the shell commands its agent
   queues, and one that can destroy files (`rm -rf`, `git reset --hard`, `git clean -fdx`,
   `git checkout .`, `find -delete`, a `>` over a file and more) gets a fresh undo copy at once,

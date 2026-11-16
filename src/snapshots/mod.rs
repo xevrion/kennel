@@ -21,6 +21,7 @@
 //! fails its restore with an error instead of writing a wrong file.
 
 mod objects;
+pub mod refs;
 mod restore;
 mod tree;
 mod walk;
@@ -180,6 +181,10 @@ pub struct Snapshot {
     pub bytes: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<Skipped>,
+    // Where the repository's branches and stash pointed (refs.rs). None
+    // outside a repository, and in a record from before kennel kept them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refs: Option<refs::Refs>,
 }
 
 // One line of a folder's timeline: a snapshot, and what changed since.
@@ -541,13 +546,15 @@ impl Store {
         // it, and what the label says from here on is too late to matter.
         let label = label.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let content = tree::content(&walked.files);
+        let refs = refs::read(&self.folder);
         // The same files as the newest are no new snapshot, unless this one
         // marks something the newest doesn't (a restore's own, an agent's
-        // turn after copies taken while one worked): then a record of its
-        // own names the same listing, so pruning keeps it as long as such
-        // a mark is kept.
+        // turn after copies taken while one worked), or the branches or the
+        // stash moved (a `git branch -D` changes no file): then a record of
+        // its own names the same listing, so pruning keeps it as long as
+        // such a mark is kept.
         let root = match newest.filter(|s| s.content == content) {
-            Some(newest) if !marks_more(&label, &newest.label) => {
+            Some(newest) if !marks_more(&label, &newest.label) && newest.refs == refs => {
                 return Ok(Taken::Unchanged(newest));
             }
             Some(newest) => newest.root,
@@ -566,6 +573,7 @@ impl Store {
             files: walked.files.len() as u64,
             bytes: walked.files.values().map(|e| e.size).sum(),
             skipped: walked.skipped,
+            refs,
         };
         let record = serde_json::to_vec_pretty(&snapshot).map_err(io::Error::other);
         let record = record.map_err(failed("write the snapshot's record"))?;

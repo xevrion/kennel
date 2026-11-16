@@ -366,6 +366,16 @@ checked 2026-10-20)
       and runs (`scripts/check.sh --all`); undo's full disk and case-blind
       tests on Linux, since the copy goes through the keeper's queue; how
       often the half-second reads cost CPU with ten tabs at work.
+- [ ] **Git refs in undo, the rest** (S): built on a branch
+      (src/snapshots/refs.rs): each copy notes the branches and the stash,
+      the timeline lists what moved back, was deleted or dropped, and "Bring
+      back" adds a branch or a stash entry. Tested on a Mac with real git in
+      throwaway repos. Left: the rows and the button in screenshots (no
+      KENNEL_DEMO step makes a lost branch yet); a keyboard way to bring one
+      back (it is a click only); Linux and Windows runs, a Windows git on the
+      PATH portable-pty gives kennel; a repo whose refs are a reftable (read
+      as none for now); how long `git rev-list --count` takes on a big repo
+      with 60 copies open in the timeline.
 - [ ] **Transcripts kennel hasn't checked, the rest**: edits.rs and share.rs
       count the records they can't read and leave a session from a version
       past `formats::CLAUDE` / `CODEX` unread (why, Who wrote this?, lsp,

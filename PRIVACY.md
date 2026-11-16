@@ -68,8 +68,9 @@ users already. In it:
   `snapshots/<folder key>/`, each file's contents kept once and compressed, with a record of when
   each copy was taken and which tab, agent and session id was about to work (for a copy the
   tripwire took, the first 80 characters of the command, with keys, tokens and passwords
-  masked), and a file naming the project folder. Anything in your project is copied this way, secrets in files git doesn't
-  ignore included. They take at most what Settings › Undo › "Room for each folder's copies" allows
+  masked), in a git repository the name and commit id of each branch and each stash entry's
+  commit id and message, and a file naming the project folder. Anything in your project is
+  copied this way, secrets in files git doesn't ignore included. They take at most what Settings › Undo › "Room for each folder's copies" allows
   per folder (2 GB to start with). Settings › Undo turns the copies off and clears them all, and
   deleting `snapshots/` does the same. They never leave your machine, and on Linux and macOS
   only your user can open `snapshots/` (mode 0700), since the copies can include files git
@@ -203,8 +204,12 @@ belong to Claude and Codex.
   systemd-logind tells it.
 - **The files in your agent tabs' folders**, to keep the copies above, and your git ignore rules
   (the folder's `.gitignore` files, `.git/info/exclude` and your global excludes) to leave out
-  what git leaves out. kennel writes into your project only when you restore from the timeline
-  or undo a restore, and to finish a restore a stopped kennel left halfway.
+  what git leaves out, and where the repository's branches and stash point (`packed-refs`,
+  `refs/heads`, `refs/stash` and the stash's log). With the timeline open, kennel runs
+  `git cat-file` and `git rev-list --count` in the repository to tell lost commits from new
+  work. kennel writes into your project only when you restore from the timeline or undo a
+  restore, to finish a restore a stopped kennel left halfway, and when you pick "Bring back"
+  on a lost branch or stash entry, which runs `git branch` or `git stash store` to add one.
 - **Claude's own settings files**, read only, to find and run your status line command (see
   "Usage limits" in the [full guide](desktop/README.md)), and the one usage entry Claude Code
   caches in `.claude.json`.

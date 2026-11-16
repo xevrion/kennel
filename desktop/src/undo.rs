@@ -777,6 +777,7 @@ mod tests {
             files: 0,
             bytes: 0,
             skipped: Vec::new(),
+            refs: None,
         }
     }
 
