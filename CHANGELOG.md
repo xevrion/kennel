@@ -642,8 +642,8 @@ The first release. Everything below is new.
   second apart in one folder, or a codex started in a terminal there, no longer leave it
   guessing; on Windows, and wherever its open files can't be read, only when no other
   session that began in its folder since the tab opened could be it. A codex tab follows
-  codex's `/new` and `/resume` the same way. One whose session kennel never learned wakes
-  into a new session and says so.
+  codex's `/new` and `/resume` the same way, and never a `codex exec` or sub-agent its codex
+  starts. One whose session kennel never learned wakes into a new session and says so.
 - The folder dialog asks for a full path (`~/` works) for `CLAUDE_CONFIG_DIR` and
   `CODEX_HOME`, since claude and codex would read a relative one from each tab's folder.
 - A claude or codex tab remembers which account its session is under. Moved out of the

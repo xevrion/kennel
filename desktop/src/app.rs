@@ -657,7 +657,7 @@ impl Kennel {
             .collect();
         let account = launch::moved_from(spec, &roots, &accounts)?;
         Some(Moved {
-            back: self.account_place(spec.provider, &account),
+            back: self.account_place(spec.provider, &spec.cwd, &account),
             account,
         })
     }
@@ -680,10 +680,12 @@ impl Kennel {
         Some((vars, launch))
     }
 
-    // The first place in the sidebar whose tabs run under `account`.
-    fn account_place(&self, provider: Provider, account: &Path) -> Option<Group> {
+    // The first place in the sidebar where a tab in `cwd` runs under
+    // `account`, read as `moved` reads it, so a relative account path in a
+    // folder's environment still finds its way back.
+    fn account_place(&self, provider: Provider, cwd: &Path, account: &Path) -> Option<Group> {
         let fits = |folder: Option<&str>| {
-            (self.roots(folder).dir(provider))
+            (self.roots(folder).at(cwd).dir(provider))
                 .is_some_and(|dir| kennel::platform::same_path(dir, account))
         };
         if fits(None) {
@@ -2741,7 +2743,8 @@ impl Lookups {
                 continue;
             };
             read.insert(job.tab);
-            if let Some(id) = launch::codex_held(&job.roots, &open, &self.taken) {
+            let current = job.session.as_deref();
+            if let Some(id) = launch::codex_held(&job.roots, &open, current, &self.taken) {
                 self.taken.push(id.clone());
                 held.insert(job.tab, id);
             }
@@ -6261,6 +6264,54 @@ mod tests {
             k.tabs[0].spec.session.as_deref(),
             Some("c0dec0de-0000-4000-8000-000000000003")
         );
+    }
+
+    // The agent in a codex tab runs `codex exec` as a tool call: the tab's
+    // tree holds its own rollout and the child's. A recheck then keeps the
+    // tab on its conversation, so a restart resumes that and not the exec.
+    #[test]
+    fn a_codex_tab_stays_on_its_conversation_while_a_child_codex_writes_another() {
+        let home = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let missing = PathBuf::from("/nonexistent/kennel-state");
+        let (mut k, _) = Kennel::load(missing, home.path().into(), "/".into());
+        let mut tab = spec("one");
+        tab.cwd = work.path().into();
+        tab.provider = Provider::Codex;
+        tab.session = Some("c0dec0de-0000-4000-8000-000000000001".into());
+        k.insert(tab, None);
+        let codex = home.path().join(".codex");
+        let stamp = "2026-11-16T10:00:00.000Z";
+        let own = held_rollout(
+            &codex,
+            "c0dec0de-0000-4000-8000-000000000001",
+            work.path(),
+            stamp,
+        );
+        let exec = codex.join("sessions/2026/11/16/rollout-2026-11-16T10-01-00-exec.jsonl");
+        let meta = serde_json::json!({
+            "type": "session_meta",
+            "payload": {
+                "id": "c0dec0de-0000-4000-8000-0000000000e1",
+                "timestamp": stamp,
+                "cwd": work.path(),
+                "originator": "codex_exec",
+                "source": "exec",
+            },
+        });
+        fs::write(&exec, format!("{meta}\n")).unwrap();
+        for open in [vec![own.clone(), exec.clone()], vec![exec.clone()]] {
+            let lookups = Lookups {
+                taken: vec!["c0dec0de-0000-4000-8000-000000000001".into()],
+                jobs: vec![codex_job(&k, 0, None, 1)],
+            };
+            let found = lookups.look_up_with(|_| Some(open.clone()));
+            k.learn(found, Instant::now());
+            assert_eq!(
+                k.tabs[0].spec.session.as_deref(),
+                Some("c0dec0de-0000-4000-8000-000000000001")
+            );
+        }
     }
 
     #[test]

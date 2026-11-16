@@ -639,7 +639,7 @@ pub fn discover_codex(
         .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
         .filter(|path| is_rollout(path) && modified(path).is_some_and(|t| t >= cutoff))
         .filter_map(|path| session_meta(&path))
-        .filter(|meta| meta.timestamp >= started)
+        .filter(|meta| meta.timestamp >= started && !meta.child())
         .filter(|meta| !taken.contains(&meta.id) && platform::same_path(&meta.cwd, cwd))
         .collect();
     match found.as_slice() {
@@ -654,16 +654,32 @@ pub fn discover_codex(
 // (`taken`). Unlike discover_codex's match by time, a second codex started
 // in the same folder at the same moment can't confuse it, and it follows
 // codex's /new and /resume, which write another rollout.
-pub fn codex_held(roots: &Roots, open: &[PathBuf], taken: &[String]) -> Option<String> {
+//
+// The tree also holds what its codex starts: a `codex exec` run as a tool
+// call, or a sub-agent, each writing a rollout of its own, which is never
+// the tab's conversation (Meta::child). And a tab that knows its session
+// (`current`) keeps it while that rollout is still held open, so a child
+// codex nobody can tell apart never takes the tab from it.
+pub fn codex_held(
+    roots: &Roots,
+    open: &[PathBuf],
+    current: Option<&str>,
+    taken: &[String],
+) -> Option<String> {
     let sessions = roots.codex.join("sessions");
     let real = platform::canonical(&sessions);
     let mut ids: Vec<String> = open
         .iter()
         .filter(|path| is_rollout(path) && (path.starts_with(&real) || path.starts_with(&sessions)))
         .filter_map(|path| session_meta(path))
+        .filter(|meta| !meta.child())
         .map(|meta| meta.id)
-        .filter(|id| is_session_id(id) && !taken.contains(id))
+        .filter(|id| is_session_id(id))
         .collect();
+    if current.is_some_and(|current| ids.iter().any(|id| id == current)) {
+        return None;
+    }
+    ids.retain(|id| !taken.contains(id));
     ids.sort();
     ids.dedup();
     match ids.as_slice() {
@@ -749,6 +765,26 @@ struct Meta {
     cwd: PathBuf,
     #[serde(default)]
     timestamp: String,
+    #[serde(default)]
+    originator: String,
+    #[serde(default)]
+    source: serde_json::Value,
+}
+
+impl Meta {
+    // Whether another program or codex itself started this session rather
+    // than someone typing in a tab: `codex exec` (originator "codex_exec",
+    // source "exec"), codex serving an MCP client (source "mcp"), or a
+    // sub-agent, whose source is an object naming what spawned it. Its
+    // rollout is never a tab's conversation.
+    fn child(&self) -> bool {
+        self.originator.contains("exec")
+            || match &self.source {
+                serde_json::Value::String(source) => source == "exec" || source == "mcp",
+                serde_json::Value::Object(_) => true,
+                _ => false,
+            }
+    }
 }
 
 fn session_meta(path: &Path) -> Option<Meta> {
@@ -1838,19 +1874,133 @@ mod tests {
         let roots = Roots::home(home.path());
         let socket = PathBuf::from("/dev/null");
         let open = [socket.clone(), first.clone()];
-        assert_eq!(codex_held(&roots, &open, &[]).as_deref(), Some(C));
+        assert_eq!(codex_held(&roots, &open, None, &[]).as_deref(), Some(C));
         assert_eq!(
-            codex_held(&roots, std::slice::from_ref(&second), &[]).as_deref(),
+            codex_held(&roots, std::slice::from_ref(&second), None, &[]).as_deref(),
             Some(D)
         );
         // Its own session, once known, is not news; one another tab has
         // is not this tab's.
-        assert_eq!(codex_held(&roots, &open, &[C.into()]), None);
+        assert_eq!(codex_held(&roots, &open, Some(C), &[C.into()]), None);
+        assert_eq!(codex_held(&roots, &open, None, &[C.into()]), None);
         // Holding two at once says nothing for sure.
-        assert_eq!(codex_held(&roots, &[first, second.clone()], &[]), None);
+        assert_eq!(
+            codex_held(&roots, &[first, second.clone()], None, &[]),
+            None
+        );
         // A rollout under another account is another codex's.
         let other = Roots::home(work.path());
-        assert_eq!(codex_held(&other, &[second], &[]), None);
+        assert_eq!(codex_held(&other, &[second], None, &[]), None);
+    }
+
+    // A rollout whose session_meta says another program or codex itself
+    // started it, with the rest as write_rollout writes it.
+    fn write_child_rollout(
+        home: &Path,
+        id: &str,
+        cwd: &Path,
+        started: serde_json::Value,
+    ) -> PathBuf {
+        let path = write_rollout(home, (2026, 1, 2), id, cwd, "2026-01-02T00:00:00Z");
+        let mut payload =
+            serde_json::json!({ "id": id, "timestamp": "2026-01-02T00:00:00Z", "cwd": cwd });
+        for (key, value) in started.as_object().unwrap() {
+            payload[key] = value.clone();
+        }
+        let meta = serde_json::json!({ "type": "session_meta", "payload": payload });
+        fs::write(&path, format!("{meta}\n")).unwrap();
+        path
+    }
+
+    // The agent in a tab runs `codex exec` as a tool call, or codex starts
+    // a sub-agent: the tab's tree then holds that rollout beside its own.
+    // The tab keeps its conversation, and a new tab never takes the child's.
+    #[test]
+    fn a_codex_tab_never_takes_the_rollout_of_a_codex_its_own_codex_started() {
+        let home = TempDir::new().unwrap();
+        let work = TempDir::new().unwrap();
+        let roots = Roots::home(home.path());
+        let own = write_rollout(
+            home.path(),
+            (2026, 1, 2),
+            C,
+            work.path(),
+            "2026-01-02T00:00:00Z",
+        );
+        let exec = write_child_rollout(
+            home.path(),
+            "0eeeeeee-0000-4000-8000-0000000000e1",
+            work.path(),
+            serde_json::json!({ "originator": "codex_exec", "source": "exec" }),
+        );
+        let agent = write_child_rollout(
+            home.path(),
+            "0eeeeeee-0000-4000-8000-0000000000e2",
+            work.path(),
+            serde_json::json!({ "originator": "codex_cli_rs", "source": { "subagent": "review" } }),
+        );
+        let mcp = write_child_rollout(
+            home.path(),
+            "0eeeeeee-0000-4000-8000-0000000000e3",
+            work.path(),
+            serde_json::json!({ "source": "mcp" }),
+        );
+        let taken = [C.to_string()];
+        for child in [&exec, &agent, &mcp] {
+            let open = [own.clone(), child.clone()];
+            assert_eq!(codex_held(&roots, &open, Some(C), &taken), None);
+            assert_eq!(codex_held(&roots, &open, None, &[]).as_deref(), Some(C));
+            // Between the tab's codex closing its rollout and opening the
+            // next, the child's is all it holds, and still not the tab's.
+            assert_eq!(
+                codex_held(&roots, std::slice::from_ref(child), Some(C), &taken),
+                None
+            );
+        }
+        // A session typed in, under codex's own originator, is a tab's.
+        let typed = write_child_rollout(
+            home.path(),
+            D,
+            work.path(),
+            serde_json::json!({ "originator": "codex_cli_rs", "source": "cli" }),
+        );
+        assert_eq!(
+            codex_held(&roots, &[typed], Some(C), &taken).as_deref(),
+            Some(D)
+        );
+    }
+
+    // While the tab's codex still holds the rollout the tab knows, a second
+    // one it holds (say, one a child codex of an unknown kind writes) never
+    // moves the tab.
+    #[test]
+    fn a_codex_tab_keeps_its_session_while_its_codex_still_holds_it() {
+        let home = TempDir::new().unwrap();
+        let work = TempDir::new().unwrap();
+        let roots = Roots::home(home.path());
+        let own = write_rollout(
+            home.path(),
+            (2026, 1, 2),
+            C,
+            work.path(),
+            "2026-01-02T00:00:00Z",
+        );
+        let other = write_rollout(
+            home.path(),
+            (2026, 1, 2),
+            D,
+            work.path(),
+            "2026-01-02T00:00:01Z",
+        );
+        let taken = [C.to_string()];
+        assert_eq!(
+            codex_held(&roots, &[own.clone(), other.clone()], Some(C), &taken),
+            None
+        );
+        assert_eq!(
+            codex_held(&roots, &[other], Some(C), &taken).as_deref(),
+            Some(D)
+        );
     }
 
     // After codex's /resume or /new the tab's codex holds another rollout,
@@ -1869,7 +2019,10 @@ mod tests {
         );
         let roots = Roots::home(home.path());
         let taken = [C.to_string()];
-        assert_eq!(codex_held(&roots, &[resumed], &taken).as_deref(), Some(old));
+        assert_eq!(
+            codex_held(&roots, &[resumed], Some(C), &taken).as_deref(),
+            Some(old)
+        );
     }
 
     fn claude_tab(id: &str) -> TabSpec {

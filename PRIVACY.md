@@ -301,8 +301,8 @@ belong to Claude and Codex.
 - **The files a codex tab's programs hold open, on Linux and macOS**: the paths only, read
   from the system for the tab's own processes, every 2 seconds for up to 30 seconds while a
   new codex tab looks for its session, and for a codex tab that has one, at most once every
-  2 seconds while codex says it is working, to find the rollout its codex writes. Everything but that rollout's path is dropped at once; nothing is stored but the
-  session id it names.
+  2 seconds while codex says it is working, to find the rollout its codex writes. Everything
+  but that rollout's path is dropped at once; nothing is stored but the session id it names.
 
 kennel never writes to `~/.claude`, `~/.codex` or any other tool's files, never installs
 hooks or plugins, and never reads your Claude or Codex login.
