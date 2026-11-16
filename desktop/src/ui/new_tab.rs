@@ -719,9 +719,11 @@ impl Workspace {
             cx.notify();
             return;
         }
-        // Enter with the list open opens the highlighted folder: a recent
-        // one, or the subfolder, which take() leaves as a whole path.
-        if dialog.listed(cx).is_some() {
+        // Enter in the folder field with the list open opens the highlighted
+        // folder: a recent one, or the subfolder, which take() leaves as a
+        // whole path. Enter elsewhere, like in a hand-off's brief, opens the
+        // folder as typed, never one the list happens to highlight.
+        if dialog.listed(cx).is_some() && dialog.input.focus_handle(cx).is_focused(window) {
             dialog.take(dialog.selected, window, cx);
         }
         let text = dialog.text(cx);
