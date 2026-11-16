@@ -174,9 +174,13 @@ The first release. Everything below is new.
   their place show as changed, at the lines put in, which are followed one by one through
   later edits. In an edit you changed before accepting it, what you took out isn't the
   agent's, and what it took out is at most `likely`. Only lines in the agent's own copy of the
-  file count, so a file it made again after you deleted it took nothing out, and a line still
-  in the file is never listed as taken out, even when a long file's diff runs out of time
-  (that place is `unknown`). The same line taken out twice is listed twice, and lines put
+  file count, so a file it made again after you deleted it took nothing out, and a line you
+  deleted before it wrote the file whole isn't its (with no copy of the file the write
+  replaced, what it took out is `unknown`). A line is listed only while the file has fewer
+  lines like it than the agent's copy had, so a line put back or moved elsewhere isn't, even
+  when the lines around it are still gone or a long file's diff runs out of time (that place
+  is `unknown`); when only some of what an edit took out is gone, only those lines are
+  listed, and at most `likely`. The same line taken out twice is listed twice, and lines put
   back and taken out again once, for the edit that took them last. `--json` names the lines
   put in their place `replaced_by`, and its `line` is the first of them. "Who wrote this?"
   lists the same under "Removed or changed here", worked out in the same replay as who wrote

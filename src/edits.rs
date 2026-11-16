@@ -1840,7 +1840,17 @@ fn claude_edit(
 // which replaying works out without keeping them twice.
 fn remember_before(edit: &mut Edit, original: Option<String>, after: &mut HashMap<PathBuf, u64>) {
     match (edit.change, original) {
-        (Change::Whole, _) => {
+        (Change::Whole, original) => {
+            // The file a write replaced, for what it took out (see `replay`).
+            if let Some(original) = original.filter(|_| !edit.created) {
+                let lines = lines_of(original.lines(), None);
+                let hash = hash_lines(&lines);
+                let known = after.get(&edit.file) == Some(&hash);
+                edit.before = Some(Before {
+                    hash,
+                    lines: (!known).then(|| Arc::new(lines)),
+                });
+            }
             let lines = lines_of(edit.hunks[0].inserted.iter().map(String::as_str), None);
             after.insert(edit.file.clone(), hash_lines(&lines));
         }
@@ -2943,6 +2953,7 @@ fn replay(
             .filter(|_| !patch)
             .and_then(|_| state.clone());
         let mut base: Option<Vec<Line>> = None;
+        let mut guessed = false;
         let i = match step {
             Step::Edit(i) => *i,
             // The file as the agent read it: what it is, whoever changed it.
@@ -2965,7 +2976,22 @@ fn replay(
         match e.change {
             Change::Deleted => state = None,
             Change::Whole => {
-                base = before.clone();
+                // What a write took out is what the file it replaced had,
+                // as Claude recorded it, not what this replay's copy has:
+                // that may still hold lines you deleted by hand. Without
+                // that copy, the replay's is only a guess.
+                let own = e
+                    .before
+                    .as_ref()
+                    .filter(|_| tracking)
+                    .and_then(|own| match &own.lines {
+                        Some(lines) => Some(lines.as_ref().clone()),
+                        None => (chains.get(&e.transcript))
+                            .filter(|c| hash_lines(c) == own.hash)
+                            .cloned(),
+                    });
+                guessed = own.is_none() && !e.created;
+                base = own.or_else(|| before.clone());
                 let new = lines_of(
                     e.hunks
                         .iter()
@@ -3063,7 +3089,7 @@ fn replay(
             }
         }
         if let Some(track) = track.as_deref_mut() {
-            let edited = base.map(|base| (i, base));
+            let edited = base.map(|base| (i, base, guessed));
             track.step(edits, before, edited, state.as_deref());
         }
     }
@@ -3607,6 +3633,10 @@ struct Taken {
     lines: Vec<String>,
     // The keys of those that aren't trivial, for knowing them again.
     run: Vec<u64>,
+    // How many lines with each of those keys the copy the edit went in on
+    // had, these among them: one is gone only while the file has fewer
+    // (see `gones`).
+    had: Vec<(u64, usize)>,
     // The copy's lines, from 0, that the edit put in their place, while
     // they are as it wrote them (see `Gone::put`).
     put: Vec<usize>,
@@ -3618,12 +3648,14 @@ struct Taken {
 impl Tracker {
     // One step of the replay, from `before` to `after`. `edited` is the
     // edit and the copy it was put in on, when it went in on this
-    // replay's own copy; any other change only moves what is followed.
+    // replay's own copy, and whether that copy is only the replay's guess
+    // at the file it replaced (a file written whole with no copy of the
+    // file before it); any other change only moves what is followed.
     fn step(
         &mut self,
         edits: &[Edit],
         before: Option<Vec<Line>>,
-        edited: Option<(usize, Vec<Line>)>,
+        edited: Option<(usize, Vec<Line>, bool)>,
         after: Option<&[Line]>,
     ) {
         let Some(after) = after else {
@@ -3632,11 +3664,11 @@ impl Tracker {
             return;
         };
         match (before, edited) {
-            (before, Some((i, base))) => {
+            (before, Some((i, base, guessed))) => {
                 if let Some(before) = before {
                     self.moved(&before, &base);
                 }
-                self.edited(edits, i, &base, after);
+                self.edited(edits, i, &base, after, guessed);
             }
             (Some(before), None) => self.moved(&before, after),
             (None, None) => self.taken.clear(),
@@ -3716,8 +3748,10 @@ impl Tracker {
     // has lines there (you deleted the file by hand), and what was taken
     // out before went with that file. A rough diff (see `Diff`) may say a
     // line was taken out that was only moved or kept: of a rough step,
-    // only lines the new copy hasn't anywhere count, and never as sure.
-    fn edited(&mut self, edits: &[Edit], i: usize, old: &[Line], new: &[Line]) {
+    // only lines the new copy hasn't anywhere count, and never as sure. Nor
+    // is a file written whole on a `guessed` copy: you may have deleted
+    // lines from it by hand before the write.
+    fn edited(&mut self, edits: &[Edit], i: usize, old: &[Line], new: &[Line], guessed: bool) {
         let e = &edits[i];
         if e.created {
             self.taken.clear();
@@ -3735,9 +3769,12 @@ impl Tracker {
             && e.hunks.iter().all(|h| h.at.is_some() && h.seek.is_none());
         let confidence = if sure {
             Confidence::Exact
+        } else if guessed {
+            Confidence::Unknown
         } else {
             Confidence::Likely
         };
+        let first = self.taken.len();
         let mut still: Option<HashSet<u64>> = None;
         for (op, &rough) in diff.ops.iter().zip(&diff.rough) {
             let (tag, from, to) = op.as_tag_tuple();
@@ -3764,6 +3801,7 @@ impl Tracker {
                     .filter(|l| !trivial(&l.text))
                     .map(|l| l.key)
                     .collect(),
+                had: Vec::new(),
                 put: to.clone().collect(),
                 at: to.start,
                 confidence: match rough {
@@ -3772,9 +3810,35 @@ impl Tracker {
                 },
             });
         }
+        count_had(&mut self.taken[first..], old);
         // Following keeps places in order, and these are two runs in order
         // already, which a stable sort merges in one pass.
         self.taken.sort_by_key(|t| t.at);
+    }
+}
+
+// How many lines of `old`, the copy an edit went in on, have each key of
+// what it took out (`Taken::had`), in one pass over the copy for them all.
+fn count_had(taken: &mut [Taken], old: &[Line]) {
+    if taken.is_empty() {
+        return;
+    }
+    let mut had: HashMap<u64, usize, BuildHasherDefault<KeyHasher>> = HashMap::default();
+    for k in taken.iter().flat_map(|t| &t.run) {
+        had.insert(*k, 0);
+    }
+    for l in old {
+        if let Some(n) = had.get_mut(&l.key) {
+            *n += 1;
+        }
+    }
+    for t in taken {
+        // Sorted, for `still_gone` to look them up by halving.
+        t.had = t.run.iter().map(|k| (*k, had[k])).collect();
+        if t.had.len() > 1 {
+            t.had.sort_unstable();
+            t.had.dedup();
+        }
     }
 }
 
@@ -3877,24 +3941,105 @@ fn gones(edits: &[Edit], track: Tracker, current: &[Line]) -> Vec<Gone> {
         (starts.get(&run[0]).into_iter().flatten())
             .any(|&n| kept.get(n..n + run.len()) == Some(run))
     };
+    let mut now: HashMap<u64, usize, BuildHasherDefault<KeyHasher>> = HashMap::default();
+    for k in &kept {
+        *now.entry(*k).or_default() += 1;
+    }
     let mut out: Vec<Gone> = track
         .taken
         .into_iter()
         .filter(|t| !t.run.is_empty() && !found(&t.run))
-        .map(|t| Gone {
-            edit: t.edit,
-            lines: t.lines,
-            put: t.put.iter().map(|n| n + 1).collect(),
-            // The first of those put in their place, which went in at it,
-            // even when lines went in above them since.
-            line: t.put.first().map_or(t.at.min(current.len()), |&n| n) + 1,
-            confidence: t.confidence,
+        .filter_map(|mut t| {
+            let put = std::mem::take(&mut t.put);
+            let (edit, at, confidence) = (t.edit, t.at, t.confidence);
+            let (lines, all) = still_gone(t, &now)?;
+            Some(Gone {
+                edit,
+                lines,
+                put: put.iter().map(|n| n + 1).collect(),
+                // The first of those put in their place, which went in at
+                // it, even when lines went in above them since.
+                line: put.first().map_or(at.min(current.len()), |&n| n) + 1,
+                // Some of what it took out is in the file again: which of
+                // the copies of those lines is its own is a guess.
+                confidence: match (all, confidence) {
+                    (false, Confidence::Exact) => Confidence::Likely,
+                    (_, c) => c,
+                },
+            })
         })
         .collect();
     // Lines taken out, put back and taken out again were dropped when they
     // were put back (Tracker::shift), so each left is a removal of its own.
     out.sort_by_key(|g| std::cmp::Reverse((edits[g.edit].at, g.edit)));
     out
+}
+
+// The lines of `t` the file no longer has, and whether that is all of
+// them, or None when it has them all. A line is gone while the file has
+// fewer lines like it than the copy the edit went in on had (`now` counts
+// the file's), so a line put back or moved elsewhere, alone or with
+// others, isn't, and two copies taken out are two lines. Of the trivial
+// lines, only those between two lines still gone go with them.
+fn still_gone(
+    t: Taken,
+    now: &HashMap<u64, usize, BuildHasherDefault<KeyHasher>>,
+) -> Option<(Vec<String>, bool)> {
+    let missing_of = |k: u64, had: usize| had.saturating_sub(now.get(&k).copied().unwrap_or(0));
+    // Most edits take out one line, or lines all alike, at a place.
+    if let [(k, had)] = t.had[..] {
+        match missing_of(k, had) {
+            0 => return None,
+            n if n >= t.run.len() => return Some((t.lines, true)),
+            _ => {}
+        }
+    }
+    // In the order of the keys, as `count_had` left them.
+    let mut missing: Vec<usize> = (t.had.iter()).map(|&(k, had)| missing_of(k, had)).collect();
+    // `run` holds the keys of the lines that aren't trivial, in order.
+    let mut keys = t.run.iter();
+    let gone: Vec<bool> = (t.lines.iter())
+        .map(|l| {
+            if trivial(l) {
+                return false;
+            }
+            let k = keys.next();
+            let at = k.and_then(|k| t.had.binary_search_by_key(k, |&(had, _)| had).ok());
+            match at.map(|i| &mut missing[i]) {
+                Some(n) if *n > 0 => {
+                    *n -= 1;
+                    true
+                }
+                _ => false,
+            }
+        })
+        .collect();
+    let count = gone.iter().filter(|&&g| g).count();
+    if count == 0 {
+        return None;
+    }
+    if count == t.run.len() {
+        return Some((t.lines, true));
+    }
+    let mut out = Vec::new();
+    let mut between: Vec<&String> = Vec::new();
+    let mut last_gone = false;
+    for (l, &g) in t.lines.iter().zip(&gone) {
+        if g {
+            if last_gone {
+                out.extend(between.iter().map(|l| l.to_string()));
+            }
+            between.clear();
+            out.push(l.clone());
+            last_gone = true;
+        } else if trivial(l) {
+            between.push(l);
+        } else {
+            between.clear();
+            last_gone = false;
+        }
+    }
+    Some((out, false))
 }
 
 // Lines the replay could not explain, matched against what the edits it
@@ -6934,6 +7079,168 @@ mod tests {
         assert_eq!(
             gone_of(&index, &file),
             [("rewrite it".to_string(), strings(&["two()"]), vec![], L)]
+        );
+    }
+
+    #[test]
+    fn of_a_block_moved_with_one_line_changed_only_the_changed_line_is_gone() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("m.py");
+        let block = "alpha_one()\nalpha_two()\nalpha_three()\n";
+        let filler: String = (1..=10).map(|n| format!("filler_{n}()\n")).collect();
+        let v1 = format!("{block}{filler}");
+        let v2 = format!("{filler}alpha_one()\nalpha_two(changed)\nalpha_three()\n");
+        let lines = written_then_edited(
+            &mut f,
+            &file,
+            &v1,
+            "move it",
+            (block, "x"),
+            outcome(&file, &v1, &v2),
+        );
+        append(&f.claude(&app, "cdcd-0301"), &lines);
+        fs::write(&file, &v2).unwrap();
+        let index = f.build(&file, &Cache::default());
+        // The other two are in the file, below: which copy is the one it
+        // took out is a guess, so this is only likely.
+        assert_eq!(
+            gone_of(&index, &file),
+            [("move it".to_string(), strings(&["alpha_two()"]), vec![], L)]
+        );
+    }
+
+    #[test]
+    fn a_line_you_put_back_after_an_edit_took_it_out_is_not_listed() {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("k.py");
+        let v1 = "a()\nkeep_b()\nkeep_c()\nkeep_d()\nz()\n";
+        let v2 = "a()\nz()\n";
+        let lines = written_then_edited(
+            &mut f,
+            &file,
+            v1,
+            "drop them",
+            ("keep_b()\nkeep_c()\nkeep_d()\n", ""),
+            outcome(&file, v1, v2),
+        );
+        append(&f.claude(&app, "cdcd-0302"), &lines);
+        // You put one of them back by hand.
+        fs::write(&file, "a()\nkeep_c()\nz()\n").unwrap();
+        let index = f.build(&file, &Cache::default());
+        assert_eq!(
+            gone_of(&index, &file),
+            [(
+                "drop them".to_string(),
+                strings(&["keep_b()", "keep_d()"]),
+                vec![],
+                L
+            )]
+        );
+    }
+
+    #[test]
+    fn blank_lines_go_with_a_part_of_a_block_only_between_lines_still_gone() {
+        // As `Tracker::edited` and `count_had` leave it, with each line in
+        // the copy the edit went in on once.
+        let taken = |lines: &[&str]| {
+            let run: Vec<u64> = (lines.iter())
+                .filter(|l| !trivial(l))
+                .map(|l| key(l))
+                .collect();
+            let mut taken = [Taken {
+                edit: 0,
+                lines: strings(lines),
+                run,
+                had: Vec::new(),
+                put: vec![],
+                at: 0,
+                confidence: E,
+            }];
+            count_had(&mut taken, &lines_of(lines.iter().copied(), None));
+            let [t] = taken;
+            t
+        };
+        let block = ["", "one()", "", "two()", "}", "back()", "", "three()", ""];
+        let mut now: HashMap<u64, usize, BuildHasherDefault<KeyHasher>> = HashMap::default();
+        now.insert(key("back()"), 1);
+        assert_eq!(
+            still_gone(taken(&block), &now),
+            Some((strings(&["one()", "", "two()", "three()"]), false))
+        );
+        now.clear();
+        assert_eq!(
+            still_gone(taken(&block), &now),
+            Some((strings(&block), true))
+        );
+        for l in ["one()", "two()", "back()", "three()"] {
+            now.insert(key(l), 1);
+        }
+        assert_eq!(still_gone(taken(&block), &now), None);
+        // Two copies of a line taken out, and one of them back.
+        now.clear();
+        now.insert(key("again()"), 1);
+        assert_eq!(
+            still_gone(taken(&["again()", "again()"]), &now),
+            Some((strings(&["again()"]), false))
+        );
+    }
+
+    // Claude writes `v1` whole, you delete a line of it by hand, and Claude
+    // writes it whole again as `v2`, logged with `original` as the file it
+    // replaced and no patch.
+    fn rewritten_after_you_deleted_a_line(
+        original: Option<&str>,
+    ) -> Vec<(String, Vec<String>, Vec<usize>, Confidence)> {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("w.py");
+        let v1 = "keep()\nmine_to_delete()\nend()\n";
+        let v2 = "keep()\nend()\nnew_one()\n";
+        let rewrote = json!({"type": "update", "filePath": file, "content": v2,
+            "structuredPatch": [], "originalFile": original});
+        let lines = [
+            prompt(&mut f, &app, "write it"),
+            call(
+                &mut f,
+                &app,
+                "w1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "w1", created(&file, v1), false),
+            prompt(&mut f, &app, "add one"),
+            call(
+                &mut f,
+                &app,
+                "w2",
+                "Write",
+                json!({"file_path": file, "content": v2}),
+            ),
+            result(&mut f, "w2", rewrote, false),
+        ];
+        append(&f.claude(&app, "cdcd-0303"), &lines);
+        fs::write(&file, v2).unwrap();
+        let index = f.build(&file, &Cache::default());
+        gone_of(&index, &file)
+    }
+
+    #[test]
+    fn a_line_you_deleted_before_a_file_was_written_whole_is_not_the_agents() {
+        assert_eq!(
+            rewritten_after_you_deleted_a_line(Some("keep()\nend()\n")),
+            []
+        );
+        // With no copy of the file it replaced, kennel can't tell.
+        assert_eq!(
+            rewritten_after_you_deleted_a_line(None),
+            [(
+                "add one".to_string(),
+                strings(&["mine_to_delete()"]),
+                vec![],
+                U
+            )]
         );
     }
 
