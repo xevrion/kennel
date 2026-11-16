@@ -75,6 +75,9 @@ users already. In it:
   deleting `snapshots/` does the same. They never leave your machine, and on Linux and macOS
   only your user can open `snapshots/` (mode 0700), since the copies can include files git
   doesn't track, such as a `.env`.
+- `drill/`: only while `kennel-desktop drill` runs, a throwaway project of files kennel makes
+  up, its copies, and a stand-in's transcript with made-up token counts. The drill removes it
+  when it ends (`--keep` leaves it). It holds nothing of yours, and its report is only printed.
 - `mid-turn.json`: the program and session id of each claude tab whose agent is working or
   waiting on you right now, and whether it waits, so that after a crash, a power cut or a
   quit the next start can offer to continue the turns that were cut off. It is rewritten

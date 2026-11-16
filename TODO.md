@@ -366,6 +366,17 @@ checked 2026-10-20)
       and runs (`scripts/check.sh --all`); undo's full disk and case-blind
       tests on Linux, since the copy goes through the keeper's queue; how
       often the half-second reads cost CPU with ten tabs at work.
+- [ ] **The drill, the rest** (M): `kennel-desktop drill` built on a branch
+      (desktop/src/drill.rs) and the "Drill report" issue template; it runs
+      undo's store, a restore and its undo, the tripwire's classifier and
+      the brake's share and trip on a throwaway project in the state
+      folder's drill/, and prints a Markdown report. Run on a Mac. Left:
+      Linux and Windows runs (Windows without `sh` takes the fallback that
+      removes files itself; untried); a "Try it safely" row in Settings ›
+      Undo that opens a tab running the stand-in agent and walks the
+      timeline on screen, with "Copy report"; esc and sleep on a real tab
+      for the brake half; the casefold probe on a disk that ignores case on
+      Linux.
 - [ ] **Rebuild from the transcripts, the rest** (M): `kennel-desktop
       recover FOLDER` built on a branch (edits::Index::rebuild,
       desktop/src/recover.rs), writing only into a new folder beside the

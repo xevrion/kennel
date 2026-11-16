@@ -311,6 +311,11 @@ The first release. Everything below is new.
   checks out byte for byte; the rest are listed with why. They go into a new folder beside the
   project (`api.recovered-<time>`), never into the project, so it works even where undo kept
   no copy. Tested on hand-written transcripts on a Mac, not yet on real ones.
+- `kennel-desktop drill` shows undo and the brake working on your machine, on a throwaway
+  project in kennel's state folder: a copy, `rm -rf` by the system's shell, every byte back and
+  the restore undone, the tripwire reading the command, and a stand-in agent burning tokens
+  until the brake's code would stop it. It prints a report to paste into an issue and removes
+  the throwaway folder.
 - `kennel-desktop lsp` is a language server: hover a line to see which session wrote it and
   what you had asked, or "unknown" when kennel isn't sure, and open that session in kennel
   from the code lens above it. It is tested by scripted sessions over pipes on a Mac, not yet
