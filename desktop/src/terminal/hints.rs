@@ -76,6 +76,14 @@ impl Hints {
             || self.size != screen.size()
             || !hints::still_shown(&self.shown, &screen.shown_lines())
     }
+
+    // Whether the labels go: the text moved, or a dialog, a menu or another
+    // tab took the keys. The labels draw above everything (render_hints), so
+    // left up they would paint over that dialog, and its keys never reach
+    // them to close them.
+    fn gone(&self, screen: &Screen, focused: bool) -> bool {
+        !focused || self.moved(screen)
+    }
 }
 
 // The keys typed so far.
@@ -301,8 +309,12 @@ impl TerminalView {
     // is no longer what the labels name. This frame's labels were already
     // laid out in render, so another frame is asked for without them, or
     // an idle tab would go on showing labels that no longer take keys.
-    pub(super) fn refresh_hints(&mut self, cx: &mut Context<Self>) {
-        if self.hints.as_ref().is_some_and(|h| h.moved(&self.screen)) {
+    pub(super) fn refresh_hints(&mut self, focused: bool, cx: &mut Context<Self>) {
+        if self
+            .hints
+            .as_ref()
+            .is_some_and(|h| h.gone(&self.screen, focused))
+        {
             self.hints = None;
             cx.notify();
         }
@@ -622,5 +634,14 @@ mod tests {
         assert!(!up.moved(&screen));
         screen.resize(40, 3);
         assert!(up.moved(&screen));
+    }
+
+    #[test]
+    fn labels_close_once_a_dialog_or_another_tab_takes_the_keys() {
+        let mut screen = Screen::new(30, 3);
+        screen.feed(b"0d3ae27 one", &COLORS);
+        let up = labeled(&screen);
+        assert!(!up.gone(&screen, true));
+        assert!(up.gone(&screen, false));
     }
 }
