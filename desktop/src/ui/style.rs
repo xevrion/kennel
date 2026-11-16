@@ -193,6 +193,11 @@ pub const EASE_IN: f32 = 6.;
 // how far toward the menu a submenu starts, sliding out of it.
 pub const DROP_MENU: f32 = 3.;
 pub const SLIDE_SUBMENU: f32 = 4.;
+// Switching workspaces: the sidebar's list and the panes of the one coming
+// in start this far to its side, toward where it sits in the strip, and
+// this visible, and glide into place.
+pub const SLIDE_SPACE: f32 = 56.;
+pub const SLIDE_SPACE_FROM: f32 = 0.15;
 // The halo when a tab starts waiting on you: PULSES beats of PULSE each.
 pub const PULSE: Duration = Duration::from_millis(700);
 pub const PULSES: u32 = 2;

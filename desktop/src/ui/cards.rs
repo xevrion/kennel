@@ -388,6 +388,15 @@ impl Workspace {
                 this.open_picker(window, cx);
             }
         }));
+        // A workspace with nothing in it yet, while others have tabs, says
+        // which one this is and how tabs get here.
+        let (title, line) = match self.kennel.tabs.is_empty() {
+            true => (
+                "kennel".to_string(),
+                "A quiet home for your coding agents".to_string(),
+            ),
+            false => super::workspaces::empty_words(&self.kennel),
+        };
         let header = div()
             .flex()
             .flex_col()
@@ -402,14 +411,14 @@ impl Workspace {
                     .mt(px(S12))
                     .typ(Type::Display)
                     .text_color(t.text_primary)
-                    .child("kennel"),
+                    .child(title),
             )
             .child(
                 div()
                     .mt(px(S4))
                     .typ(Type::Small)
                     .text_color(t.text_muted)
-                    .child("A quiet home for your coding agents"),
+                    .child(line),
             )
             // Its room is kept while the scan runs, so nothing below moves
             // when it fills in.

@@ -30,6 +30,7 @@ use crate::actions::{
     SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE, ThisFolder, ToggleSidebar,
     ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut, ZoomPane, ZoomReset,
 };
+use crate::actions::{NextWorkspace, PrevWorkspace, SPACES, ShowWorkspaces};
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
 use crate::terminal::{
@@ -314,6 +315,22 @@ pub const ENTRIES: &[Entry] = &[
         name: "Show only this pane, or every pane again",
         binds: &[(CONTEXT, &ZoomPane)],
     },
+    // Workspaces (ui/workspaces.rs). Pressed again, the switcher closes.
+    Entry {
+        id: "workspaces",
+        name: "Workspaces",
+        binds: &[(CONTEXT, &ShowWorkspaces), (SPACES, &ShowWorkspaces)],
+    },
+    Entry {
+        id: "next-workspace",
+        name: "Next workspace",
+        binds: &[(CONTEXT, &NextWorkspace)],
+    },
+    Entry {
+        id: "prev-workspace",
+        name: "Previous workspace",
+        binds: &[(CONTEXT, &PrevWorkspace)],
+    },
     // From the terminal to the window's own buttons, where tab goes on
     // from one to the next; pressed again, or esc, back to the terminal.
     Entry {
@@ -594,6 +611,12 @@ const LINUX: Table = &[
     ("focus-pane-down", &["alt+shift+down"]),
     // f for full.
     ("zoom-pane", &["alt+shift+f"]),
+    // o for overview. claude, codex and a shell's line editor leave
+    // alt+shift+o alone, and with page down and up alt+shift moves
+    // between workspaces as alt+j and alt+k move between tabs.
+    ("workspaces", &["alt+shift+o"]),
+    ("next-workspace", &["alt+shift+pagedown"]),
+    ("prev-workspace", &["alt+shift+pageup"]),
     // f6 moves between the parts of a window in browsers and file
     // managers. With ctrl, since programs in a terminal (file managers,
     // process viewers) take f6 itself.
@@ -757,6 +780,13 @@ const WINDOWS: Table = &[
     // fill the screen in Windows' own apps; with ctrl, since console
     // programs take f11 itself.
     ("zoom-pane", &["ctrl+f11"]),
+    // Every ctrl+shift letter left is a recorder's, so home, where the
+    // workspaces start. ctrl+pagedown and ctrl+pageup are the next and
+    // previous tab, with shift they move one, and ctrl+alt is AltGr, so
+    // the next workspace is ctrl+f12, with shift the one before.
+    ("workspaces", &["ctrl+shift+home"]),
+    ("next-workspace", &["ctrl+f12"]),
+    ("prev-workspace", &["ctrl+shift+f12"]),
     // f6 goes round the parts of a window in Windows' own apps; with ctrl,
     // as on Linux, since console programs take f6 itself.
     ("focus-controls", &["ctrl+f6"]),
@@ -878,6 +908,11 @@ const MAC: Table = &[
     ("focus-pane-up", &["alt+cmd+up"]),
     ("focus-pane-down", &["alt+cmd+down"]),
     ("zoom-pane", &["shift+cmd+enter"]),
+    // Beside the pane keys on option and cmd. ctrl+cmd with a bracket, as
+    // shift+cmd with one is the next and previous tab.
+    ("workspaces", &["alt+cmd+o"]),
+    ("next-workspace", &["ctrl+cmd+]"]),
+    ("prev-workspace", &["ctrl+cmd+["]),
     // With cmd, since a terminal's programs take f6 itself, and not
     // ctrl+f6, which the system's keyboard navigation takes.
     ("focus-controls", &["cmd+f6"]),
@@ -1968,6 +2003,10 @@ mod tests {
             "QuickLook alt-shift-i quicklook::CloseLook",
             "Inbox m receipt::CopyReceipt",
             "Timeline m receipt::CopyReceipt",
+            "Kennel alt-shift-o workspaces::ShowWorkspaces",
+            "Spaces alt-shift-o workspaces::ShowWorkspaces",
+            "Kennel alt-shift-pagedown workspaces::NextWorkspace",
+            "Kennel alt-shift-pageup workspaces::PrevWorkspace",
             "Kennel ctrl-shift-\\ pane::SplitPane",
             "Kennel ctrl-| pane::SplitPane",
             "Kennel alt-shift-w pane::ClosePane",

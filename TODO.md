@@ -486,9 +486,34 @@ checked 2026-10-20)
       header. A pane dragged onto the list leaving the split. CPU while a
       tab is held still over the panes and once the cards fade. claude's
       screen after a drop resizes it once. Still to build: a drop line in
-      the list for a pane held over it, esc to cancel a pane's drag, the
-      preview while the floating sidebar covers the panes, and dragging a
-      tab onto a workspace's name (stage 4).
+      the list for a pane held over it, esc to cancel a pane's drag, and the
+      preview while the floating sidebar covers the panes.
+- [ ] **Workspaces on a real screen** (built and unit tested, never seen:
+      `KENNEL_DEMO` steps `new-workspace=NAME`, `workspace=NAME` or
+      `workspace=N`, `workspaces`, with `KENNEL_SLOW=10` to catch the
+      slide halfway). The strip under the sidebar's header in kennel's own
+      theme, a light one and a high-contrast one: its thumb gliding, the
+      amber and quiet dots, a name too long falling back to the one-button
+      strip, five workspaces. The slide between two workspaces of four
+      panes each on a Mac, a Windows PC and a GNOME session, at 60 Hz and
+      on a high refresh screen, and the CPU while it slides and at rest
+      after (scripts/bench.sh); claude's screen after a switch, which must
+      not have redrawn. The switcher's rows, their rename and delete
+      buttons on hover, digits, `n`, `r`, `delete` and `shift` with an
+      arrow. A tab dropped on a name in the strip. The workspace keys
+      inside claude, codex and a shell on each system: `alt+shift+o` and
+      `alt+shift+pgdn` / `pgup` on Linux, `alt+cmd+o` and `ctrl+cmd+]` /
+      `[` on a Mac, `ctrl+shift+home` and `ctrl+f12` / `ctrl+shift+f12`
+      on Windows. The question for a claude tab dragged out of a folder
+      that sets `CLAUDE_CONFIG_DIR`, and for one moved to another
+      workspace. The window title naming the workspace in the taskbar,
+      the Dock and alt+tab. Still to build: holding a dragged tab over a
+      name to slide that workspace in and drop there (only a drop on the
+      name, which moves it without switching, is built), dragging the
+      switcher's rows to reorder them (`shift` with an arrow does it), the
+      old workspace sliding out while the new one slides in (only the new
+      one is drawn, coming in from its side and fading up), and a screen
+      reader naming the strip's dots.
 - [ ] **Transcripts kennel hasn't checked, the rest**: edits.rs and share.rs
       count the records they can't read and leave a session from a version
       past `formats::CLAUDE` / `CODEX` unread (why, Who wrote this?, lsp,

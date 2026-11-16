@@ -488,6 +488,33 @@ go, not on every move.
 
 ## Workspaces
 
+### As built in stage 4
+
+Where the build differs from the design below, and what is left:
+
+- The slide draws only the workspace coming in: its rows and panes start
+  `SLIDE_SPACE` design px to its side and `SLIDE_SPACE_FROM` visible and
+  glide in on one spring (`Fx::space_shift`). The one going out is gone
+  in the first frame. Drawing both would draw the old workspace's
+  terminals again for a quarter second; left for after the real-screen
+  check says the single slide reads as a switch.
+- A tab dropped on a workspace's name in the strip moves there without
+  switching. Holding it there to slide that workspace in is not built.
+- The switcher's rows are reordered with `shift` and an arrow, not by
+  dragging, and renamed and deleted with `r` and `delete`, or their
+  buttons on hover. Renaming and making one use the project sets' name
+  dialog (ui/sets.rs).
+- Windows' next and previous workspace are `ctrl+f12` and
+  `ctrl+shift+f12`: `ctrl+alt` is AltGr there, which keys.rs refuses.
+- The folder functions work on the workspace on screen alone
+  (`Kennel::scoped`, `Kennel::here`), so moving a tab at a folder's edge,
+  a folder at the top level or a tab between folders never lands among
+  another workspace's. New folders and project sets open in the
+  workspace on screen.
+- The question about an account is asked for a move to another workspace
+  ("Move folder" instead) and for a drag or a menu move out of the folder
+  in the sidebar ("Move anyway").
+
 ### In the sidebar
 
 With only Main there is no new chrome at all: a strip appears once there

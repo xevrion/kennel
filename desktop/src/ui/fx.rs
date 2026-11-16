@@ -282,6 +282,7 @@ pub enum SlideKey {
     LibraryAgent,
     UsageDays,
     NewTabProgram,
+    Workspaces,
 }
 
 // Each segmented control's segments as they were laid out last frame, by
@@ -385,6 +386,12 @@ pub struct Fx {
     // its pane's rectangle, and how much the preview shows.
     cards: Vec<(TabId, [Spring; 4])>,
     cards_shown: Spring,
+    // Switching workspaces (ui/workspaces.rs): how far the one coming in
+    // has arrived, 0 to 1, from which side, and the one on screen last
+    // frame, by id, which tells a switch from any other frame.
+    space_in: Spring,
+    space_from: f32,
+    pub space_seen: Option<String>,
 }
 
 impl Fx {
@@ -411,7 +418,30 @@ impl Fx {
             ring_holder: (TabId::default(), 0),
             cards: Vec::new(),
             cards_shown: Spring::new(0., super::style::FADE, 1.),
+            space_in: Spring::new(1., super::style::OPEN, 1.),
+            space_from: 0.,
+            space_seen: None,
         }
+    }
+
+    // Another workspace came on screen: it slides in from `side` (1 from
+    // the right, -1 from the left). A second switch midway starts the new
+    // one's slide, since what was coming in is gone. Calm cuts.
+    pub fn slide_space(&mut self, side: f32, calm: bool) {
+        self.space_from = side;
+        self.space_in = Spring::new(if calm { 1. } else { 0. }, super::style::OPEN, 1.);
+        self.space_in.set_target(1.);
+    }
+
+    // Where the workspace on screen is drawn this frame: how far to its
+    // side, in design px, and how visible. (0, 1) at rest.
+    pub fn space_shift(&self) -> (f32, f32) {
+        let arrived = self.space_in.value.clamp(0., 1.);
+        let from = super::style::SLIDE_SPACE_FROM;
+        (
+            (1. - arrived) * super::style::SLIDE_SPACE * self.space_from,
+            from + (1. - from) * arrived,
+        )
     }
 
     // Where each card of the drag's preview is this frame, heading for
@@ -560,6 +590,7 @@ impl Fx {
             spring.step(dt);
         }
         self.cards_shown.step(dt);
+        self.space_in.step(dt);
         for spring in self.cards.iter_mut().flat_map(|(_, s)| s.iter_mut()) {
             spring.step(dt);
         }
@@ -586,6 +617,7 @@ impl Fx {
             || self.chips.moving()
             || self.ring.iter().flatten().any(|s| !s.is_settled())
             || self.cards_moving()
+            || !self.space_in.is_settled()
     }
 
     fn halo_for(&self) -> Duration {
@@ -956,7 +988,8 @@ mod tests {
             | SlideKey::LibraryView
             | SlideKey::LibraryAgent
             | SlideKey::UsageDays
-            | SlideKey::NewTabProgram => (),
+            | SlideKey::NewTabProgram
+            | SlideKey::Workspaces => (),
         };
         let keys = [
             SlideKey::Mode,
@@ -977,6 +1010,7 @@ mod tests {
             SlideKey::LibraryAgent,
             SlideKey::UsageDays,
             SlideKey::NewTabProgram,
+            SlideKey::Workspaces,
         ];
         let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
         let mut texts = Vec::new();

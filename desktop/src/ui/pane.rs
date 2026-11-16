@@ -144,7 +144,16 @@ impl Workspace {
             .min_w_0()
             .h_full()
             .bg(t.bg_pane)
-            .child(self.render_header(mode, self.kennel.active, frame, true, window, &t, cx))
+            // A workspace with no tabs has a header with no tab in it.
+            .child(self.render_header(
+                mode,
+                self.kennel.active_here().unwrap_or(usize::MAX),
+                frame,
+                true,
+                window,
+                &t,
+                cx,
+            ))
             .child(
                 div()
                     .relative()

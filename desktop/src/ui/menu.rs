@@ -116,6 +116,12 @@ enum Item {
     // Shows the pane alone, or with true every pane again.
     Zoom(bool),
     ClosePane,
+    // Workspaces (ui/workspaces.rs): "Move to workspace", which opens the
+    // others as a submenu, then each by its place in the list, and a new
+    // one.
+    SpaceMenu,
+    SpaceTo(usize),
+    SpaceNew,
 }
 
 // Past this many folders to move a tab to, they go in a submenu.
@@ -214,6 +220,13 @@ impl Item {
             Item::Zoom(false) => "Show only this pane".into(),
             Item::Zoom(true) => "Show every pane".into(),
             Item::ClosePane => "Close pane".into(),
+            Item::SpaceMenu => "Move to workspace".into(),
+            Item::SpaceTo(i) => {
+                let name = kennel.spaces.get(i).map_or("", |s| s.name.as_str());
+                fit(name, 24)
+            }
+            Item::SpaceNew if sub => "New workspace…".into(),
+            Item::SpaceNew => "Move to a new workspace…".into(),
         }
     }
 
@@ -226,6 +239,7 @@ impl Item {
                 | Item::SnoozeMenu(_)
                 | Item::EarlierMenu
                 | Item::SwapMenu
+                | Item::SpaceMenu
         )
     }
 
@@ -303,6 +317,8 @@ impl Item {
             Item::Zoom(false) => "icons/maximize.svg",
             Item::Zoom(true) => "icons/minimize.svg",
             Item::ClosePane => "icons/close.svg",
+            Item::SpaceMenu | Item::SpaceTo(_) => super::workspaces::ICON,
+            Item::SpaceNew => "icons/plus.svg",
         }
     }
 
@@ -406,6 +422,7 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     if tab.spec.folder.is_some() && !tab.spec.pinned {
         entries.push(Some((Item::TakeOut, true)));
     }
+    entries.push(space_move(kennel));
     entries.extend([None, Some((Item::Timeline, true))]);
     // Claude only: codex writes no record of a /clear to walk back.
     if kennel.has_earlier(index) {
@@ -506,14 +523,38 @@ fn move_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
         .collect()
 }
 
-// Every folder, by its place in the folder list, as the sidebar shows them.
+// Every folder of the workspace on screen, by its place in the folder
+// list, as the sidebar shows them.
 fn in_order(kennel: &Kennel) -> impl Iterator<Item = usize> {
+    let here = |i: &usize| {
+        kennel::spaces::folder_space(&kennel.spaces, &kennel.folders, *i) == kennel.space
+    };
     folders::outline(&kennel.folders)
         .into_iter()
         .filter_map(|slot| match slot {
             Slot::Header(i) => Some(i),
             Slot::Tabs(_) => None,
         })
+        .filter(here)
+}
+
+// Moving to another workspace: a submenu of the others while there are
+// any, else straight to a new one.
+fn space_move(kennel: &Kennel) -> Entry {
+    match kennel.spaces.len() {
+        1 => Some((Item::SpaceNew, true)),
+        _ => Some((Item::SpaceMenu, true)),
+    }
+}
+
+// The other workspaces, in the switcher's order, then a new one.
+fn space_entries(kennel: &Kennel) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = (0..kennel.spaces.len())
+        .filter(|&s| s != kennel.space)
+        .map(|s| Some((Item::SpaceTo(s), true)))
+        .collect();
+    entries.extend([None, Some((Item::SpaceNew, true))]);
+    entries
 }
 
 // Each share the brake can stop a tab at, the one it has left out, then
@@ -585,6 +626,7 @@ fn picked_entries(kennel: &Kennel, ids: &[u64]) -> Vec<Entry> {
     {
         entries.push(Some((Item::TakeOut, true)));
     }
+    entries.push(space_move(kennel));
     entries.extend([None, Some((Item::CloseTabs(tabs.len()), true))]);
     entries
 }
@@ -626,6 +668,7 @@ fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     if kennel.folder_out(&folder.id).is_some() {
         entries.push(Some((Item::TakeOut, true)));
     }
+    entries.push(space_move(kennel));
     let has_tabs = kennel.in_folder(&folder.id).next().is_some();
     entries.extend([None, Some((Item::SaveSet, has_tabs))]);
     if sets::find(&kennel.sets, &folder.name).is_some() {
@@ -820,6 +863,9 @@ impl Menu {
                     .unwrap_or_default(),
                 _ => Vec::new(),
             };
+        }
+        if self.sub_of == Item::SpaceMenu {
+            return space_entries(kennel);
         }
         if let (Item::SwapMenu, Target::Tab(id)) = (self.sub_of, &self.target) {
             return match kennel.index_of(*id) {
@@ -1234,14 +1280,14 @@ impl Workspace {
             }
             Item::MoveTo(folder) => {
                 let folder = self.kennel.folders.get(folder).map(|f| f.id.clone());
-                if let Some(folder) = folder
-                    && self.kennel.place(id, Group::In(folder), None)
-                {
-                    self.save(cx);
+                if let Some(folder) = folder {
+                    self.place_tabs(vec![id], Group::In(folder), None, window, cx);
                 }
             }
             Item::MoveToNew => self.make_folder(&[id], window, cx),
-            Item::TakeOut if self.kennel.place(id, Group::Loose(None), None) => self.save(cx),
+            Item::TakeOut => self.place_tabs(vec![id], Group::Loose(None), None, window, cx),
+            Item::SpaceTo(space) => self.move_tabs_to_space(&[id], space, window, cx),
+            Item::SpaceNew => self.ask_new_workspace(vec![id], None, window, cx),
             Item::Timeline => self.open_timeline(id, window, cx),
             Item::HandOff => self.hand_off_tab(id, window, cx),
             Item::CopyAnswer => self.copy_tab_answer(id, cx),
@@ -1319,10 +1365,8 @@ impl Workspace {
             Item::CloseTabs(_) => self.ask_close_all(ids, window, cx),
             Item::MoveTo(folder) => {
                 let folder = self.kennel.folders.get(folder).map(|f| f.id.clone());
-                if let Some(folder) = folder
-                    && self.kennel.place_all(&ids, Group::In(folder), None)
-                {
-                    self.save(cx);
+                if let Some(folder) = folder {
+                    self.place_tabs(ids, Group::In(folder), None, window, cx);
                 }
             }
             Item::MoveToNew => self.make_folder(&ids, window, cx),
@@ -1334,10 +1378,10 @@ impl Workspace {
                     .filter(|t| t.spec.folder.is_some() && !t.spec.pinned)
                     .map(|t| t.id)
                     .collect();
-                if self.kennel.place_all(&held, Group::Loose(None), None) {
-                    self.save(cx);
-                }
+                self.place_tabs(held, Group::Loose(None), None, window, cx);
             }
+            Item::SpaceTo(space) => self.move_tabs_to_space(&ids, space, window, cx),
+            Item::SpaceNew => self.ask_new_workspace(ids, None, window, cx),
             _ => {}
         }
         cx.notify();
@@ -1384,6 +1428,13 @@ impl Workspace {
                     self.save(cx);
                 }
             }
+            Item::SpaceTo(space) => {
+                let to = self.kennel.spaces.get(space).map(|s| s.id.clone());
+                if let Some(to) = to {
+                    self.move_folder_to_space(&id, &to, cx);
+                }
+            }
+            Item::SpaceNew => self.ask_new_workspace(Vec::new(), Some(id), window, cx),
             // Deleting a folder closes nothing, so it needs no question:
             // what was in it stays where it was.
             Item::DeleteFolder => {

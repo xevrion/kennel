@@ -1097,6 +1097,42 @@ impl<T: Spec> World<'_, T> {
         true
     }
 
+    // Moves a workspace to another place in the list, the one on screen
+    // staying on screen. The first one's tabs and folders name it nowhere,
+    // so every id is written out first and the new first one's taken off
+    // after.
+    pub fn reorder(&mut self, from: usize, to: usize) -> bool {
+        let n = self.spaces.len();
+        if from >= n || to >= n || from == to {
+            return false;
+        }
+        let spaces: &[Space] = self.spaces;
+        let ids: Vec<String> = (self.tabs.iter())
+            .map(|t| spaces[space_of(spaces, t)].id.clone())
+            .collect();
+        let folder_ids: Vec<Option<String>> = (0..self.folders.len())
+            .map(|f| {
+                (self.folders[f].parent.is_none())
+                    .then(|| spaces[folder_space(spaces, self.folders, f)].id.clone())
+            })
+            .collect();
+        let current = self.spaces[*self.current].id.clone();
+        for (tab, id) in self.tabs.iter_mut().zip(ids) {
+            tab.spec_mut().workspace = Some(id);
+        }
+        for (folder, id) in self.folders.iter_mut().zip(folder_ids) {
+            folder.workspace = id;
+        }
+        let moving = self.spaces.remove(from);
+        self.spaces.insert(to, moving);
+        *self.current = index_of(self.spaces, Some(&current));
+        self.write_ids();
+        let active = *self.active;
+        let order = arrange(self.spaces, self.folders, self.tabs);
+        *self.active = moved(&order, active);
+        true
+    }
+
     fn switch_from(&mut self, space: usize, to: usize) {
         if *self.current == space {
             self.switch(to);

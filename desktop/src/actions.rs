@@ -42,6 +42,10 @@ pub const PICKER: &str = "Picker";
 // The offer of yesterday's sessions at start (ui/pick_up.rs), which has no
 // text field, so p is free to pick from them.
 pub const PICK_UP: &str = "PickUp";
+// The workspace switcher (ui/workspaces.rs), which has no text field, so a
+// digit picks a workspace, n makes one, r renames, delete deletes and
+// shift with an arrow moves one up or down the list.
+pub const SPACES: &str = "Spaces";
 
 gpui_kit::actions!(
     kennel,
@@ -104,6 +108,26 @@ gpui_kit::actions!(
         ZoomPane,
     ]
 );
+
+// Workspaces: the switcher, and the next and previous one (ui/workspaces.rs).
+gpui_kit::actions!(
+    workspaces,
+    [
+        ShowWorkspaces,
+        NextWorkspace,
+        PrevWorkspace,
+        NewWorkspace,
+        RenameWorkspace,
+        DeleteWorkspace,
+        WorkspaceUp,
+        WorkspaceDown,
+    ]
+);
+
+// A workspace by its number in the switcher, from 1.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = kennel, no_json)]
+pub struct PickWorkspace(pub usize);
 
 // A control that has the keys (controls::CONTROL): tab and shift+tab go
 // on to the next and the one before, esc gives the keys back.
@@ -174,6 +198,16 @@ fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("left", Prev, Some(MENU)),
         KeyBinding::new("right", Next, Some(MENU)),
     ];
+    let spaces = Some(SPACES);
+    keys.extend((1..=9).map(|n| KeyBinding::new(&n.to_string(), PickWorkspace(n), spaces)));
+    keys.extend([
+        KeyBinding::new("n", NewWorkspace, spaces),
+        KeyBinding::new("r", RenameWorkspace, spaces),
+        KeyBinding::new("delete", DeleteWorkspace, spaces),
+        KeyBinding::new("backspace", DeleteWorkspace, spaces),
+        KeyBinding::new("shift-up", WorkspaceUp, spaces),
+        KeyBinding::new("shift-down", WorkspaceDown, spaces),
+    ]);
     let confirm = Some(CONFIRM);
     keys.extend([
         KeyBinding::new("y", Yes, confirm),

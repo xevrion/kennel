@@ -261,7 +261,8 @@ pub fn top_level<T>(tabs: &[T], folders: &[Folder], spec: impl Fn(&T) -> &TabSpe
     top_of(&of, folders)
 }
 
-fn top_of(of: &[Group], folders: &[Folder]) -> Vec<Top> {
+// The same from each tab's group, by the tab's place in `of`.
+pub fn top_of(of: &[Group], folders: &[Folder]) -> Vec<Top> {
     let mut out = Vec::new();
     for slot in outline(folders) {
         match slot {

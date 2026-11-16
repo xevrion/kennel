@@ -288,7 +288,7 @@ const TABS: [Line; 34] = [
 
 const FOLDERS: [Line; 1] = [Line::new("New folder", Keys::Main(&["new-folder"]), RUNS)];
 
-const PANES: [Line; 4] = [
+const PANES: [Line; 7] = [
     Line::on_tab(
         "Split the pane, and pick a tab for the new one",
         Keys::Main(&["split-pane"]),
@@ -313,6 +313,21 @@ const PANES: [Line; 4] = [
         "Show only this pane, or every pane again",
         Keys::Main(&["zoom-pane"]),
         RUNS,
+    ),
+    Line::new(
+        "Workspaces: switch, make, rename, delete",
+        Keys::Main(&["workspaces"]),
+        RUNS,
+    ),
+    Line::new(
+        "Next and previous workspace",
+        Keys::Main(&["next-workspace", "prev-workspace"]),
+        RUNS,
+    ),
+    Line::new(
+        "In the workspaces: go to one, new, rename, delete",
+        Keys::Fixed(&["1-9", "n", "r", "delete"]),
+        TEXT,
     ),
 ];
 
@@ -414,14 +429,15 @@ const NOT_ON_THE_SHEET: [&str; 5] = ["copy", "paste", "retry-tab", "close-window
 const GROUPS: [(&str, &[Line]); 5] = [
     ("Tabs", &TABS),
     ("Folders", &FOLDERS),
-    ("Panes", &PANES),
+    ("Panes and workspaces", &PANES),
     ("View", &VIEW),
     ("App", &APP),
 ];
 
 // What the mouse does that no key does.
-const MOUSE: [&str; 12] = [
+const MOUSE: [&str; 13] = [
     "Middle-click a tab to close it",
+    "Drag a tab onto a workspace's name over the list to move it there",
     "Right-click a folder to save its tabs as a set, which the new tab dialog opens again",
     "Drag a tab onto a folder to put it there",
     "Drag a tab onto the terminal to show it there, or by an edge beside it",
@@ -1009,7 +1025,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 58);
+        assert_eq!(found("  ").len(), 61);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
     }
@@ -1023,7 +1039,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 60] = [
+        let before: [(&str, &[&str]); 63] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -1104,6 +1120,15 @@ mod tests {
                 ],
             ),
             ("Show only this pane, or every pane again", &["alt+shift+f"]),
+            ("Workspaces: switch, make, rename, delete", &["alt+shift+o"]),
+            (
+                "Next and previous workspace",
+                &["alt+shift+pgdn", "alt+shift+pgup"],
+            ),
+            (
+                "In the workspaces: go to one, new, rename, delete",
+                &["1-9", "n", "r", "delete"],
+            ),
             ("Show or hide the sidebar", &["alt+s"]),
             ("Look at the tab's images", &["alt+shift+i"]),
             ("Hide or show sleeping tabs", &["alt+shift+h"]),

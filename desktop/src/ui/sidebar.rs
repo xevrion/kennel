@@ -24,6 +24,7 @@ use super::style::{
 use super::theme::{self, Elevation, MONO_12, Tokens, UI_12};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{LIST, Quit};
+use crate::app::Confirm;
 use crate::assets;
 use crate::keys;
 use kennel::folders::{self, FolderAt, Group, Slot, Top};
@@ -803,9 +804,12 @@ impl Workspace {
         (1..=9).find(|&n| self.kennel.nth_visible(n - 1, n == 9) == Some(index))
     }
 
+    // `strip` is the workspaces' strip (workspaces.rs), drawn under the
+    // header once there are two of them.
     pub(super) fn render_sidebar(
         &self,
         mode: SidebarMode,
+        strip: Option<AnyElement>,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
@@ -814,8 +818,11 @@ impl Workspace {
         // pulls the pane along with it.
         let out = -(px(self.sidebar.width) + hairline()) * (1. - self.motion.sidebar.value);
         let list = self.sidebar.list.clone();
+        let list_at = 1 + usize::from(strip.is_some());
+        // A workspace coming on screen: its rows slide in with its panes.
+        let (shift, shown) = self.fx.space_shift();
         let panel = div()
-            .on_children_prepainted(move |children, _, _| list.set(children.get(1).copied()))
+            .on_children_prepainted(move |children, _, _| list.set(children.get(list_at).copied()))
             .flex()
             .flex_col()
             .flex_none()
@@ -823,7 +830,13 @@ impl Workspace {
             .h_full()
             .bg(t.bg_chrome)
             .child(self.render_sidebar_header(&t, cx))
-            .child(self.render_list(cx))
+            .children(strip)
+            .child(
+                self.render_list(cx)
+                    .relative()
+                    .left(px(shift))
+                    .opacity(shown),
+            )
             .children(self.render_corner(cx))
             .children(self.render_usage_meter(&t, cx))
             .child(self.render_sidebar_footer(&t, cx));
@@ -1089,6 +1102,11 @@ impl Workspace {
             }
         };
         // The pane says what to do next; the list only says why it is empty.
+        // A workspace with none while others have tabs says it is this one.
+        let line = match self.kennel.tabs.is_empty() {
+            true => "No tabs yet",
+            false => "No tabs in this workspace yet",
+        };
         let empty = rows.is_empty().then(|| {
             div()
                 .absolute()
@@ -1096,7 +1114,7 @@ impl Workspace {
                 .left(px(EDGE_X))
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child("No tabs yet")
+                .child(line)
         });
         // Holds the keys while tabs are selected (focus_active). It takes
         // no room, so a click never focuses it the way it would a row.
@@ -1132,8 +1150,10 @@ impl Workspace {
                             }
                         }),
                     )
-                    .on_drop(cx.listener(|this, _: &DragTab, _, cx| this.drop_row(cx)))
-                    .on_drop(cx.listener(|this, _: &DragFolder, _, cx| this.drop_row(cx)))
+                    .on_drop(cx.listener(|this, _: &DragTab, window, cx| this.drop_row(window, cx)))
+                    .on_drop(
+                        cx.listener(|this, _: &DragFolder, window, cx| this.drop_row(window, cx)),
+                    )
                     .child(content),
             )
             .vertical_scrollbar(&self.sidebar.scroll)
@@ -1183,7 +1203,7 @@ impl Workspace {
 
     // Worked out from the rows as they were drawn during the drag, before the
     // drag is cleared and the lifted folder's tabs come back.
-    pub(super) fn drop_row(&mut self, cx: &mut Context<Workspace>) {
+    pub(super) fn drop_row(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         let rows = self.rows();
         let drop = self.drop_target(&rows);
         self.sidebar.spring = None;
@@ -1207,6 +1227,22 @@ impl Workspace {
         }
         // By id: a tab closed or moved during the drag shifts the indexes.
         let tabs = &drag.tabs;
+        // Out of a folder that gives a claude or codex tab its account, the
+        // tab would look for its session under another one: ask first.
+        let going = match &drop {
+            Some(Drop::Tab { group, before, .. }) => Some((group.clone(), *before)),
+            Some(Drop::IntoFolder(folder)) => Some((Group::In(folder.clone()), None)),
+            _ => None,
+        };
+        if let (Dragged::Tab(_), Some((group, before))) = (&drag.what, going)
+            && self.leaves_account(tabs, &group).is_some()
+        {
+            if folded {
+                self.save(cx);
+            }
+            self.place_tabs(tabs.clone(), group, before, window, cx);
+            return;
+        }
         let moved = match (drag.what, drop) {
             (Dragged::Tab(_), Some(Drop::Tab { group, before, .. })) => {
                 self.kennel.place_all(tabs, group, before)
@@ -1229,6 +1265,48 @@ impl Workspace {
             self.save(cx);
         }
         cx.notify();
+    }
+
+    // Puts tabs in a folder, or out of one, from a drag or a menu. Out of
+    // a folder that gives a claude or codex tab its account, the tab would
+    // look for its session under another one, so that asks first.
+    pub(super) fn place_tabs(
+        &mut self,
+        tabs: Vec<u64>,
+        group: Group,
+        before: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if !self.kennel.would_place_all(&tabs, group.clone(), before) {
+            return;
+        }
+        if let Some(var) = self.leaves_account(&tabs, &group) {
+            let ask = Confirm::LeaveAccount {
+                tabs,
+                group,
+                before,
+                var,
+            };
+            self.confirm(ask, window, cx);
+        } else if self.kennel.place_all(&tabs, group, before) {
+            self.save(cx);
+        }
+        cx.notify();
+    }
+
+    // Whether putting `tabs` in `group` takes a claude or codex tab out of
+    // the account its folder gives it; the variable that would change.
+    // Pinning keeps a tab's folder, so it never does.
+    fn leaves_account(&self, tabs: &[u64], group: &Group) -> Option<&'static str> {
+        let to = match group {
+            Group::In(folder) => Some(folder.as_str()),
+            Group::Loose(_) => None,
+            Group::Pinned => return None,
+        };
+        tabs.iter()
+            .filter_map(|&id| self.kennel.index_of(id))
+            .find_map(|i| self.kennel.account_moves(i, to))
     }
 
     // One row: a field that jumps to a tab (the switcher), then sessions,

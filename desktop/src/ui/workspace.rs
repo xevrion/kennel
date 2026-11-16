@@ -50,6 +50,7 @@ use super::undo_setting::{CopiesSize, ExcludeField};
 use super::usage::UsageState;
 use super::watch::WatchForm;
 use super::who_wrote::WhoView;
+use super::workspaces::SpaceList;
 use crate::actions::{CONTEXT, Quit};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::attention::Attention;
@@ -94,6 +95,8 @@ pub enum Overlay {
     Who(Box<WhoView>),
     // A tab's copies of its folder, to undo what an agent did (timeline.rs).
     Timeline(Box<Timeline>),
+    // Every workspace, to switch, make, rename and delete (workspaces.rs).
+    Spaces(SpaceList),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -994,7 +997,7 @@ impl Workspace {
             Overlay::Settings(page) => page.focus(cx),
             Overlay::Help => self.help_filter.focus_handle(cx),
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
-            Overlay::Inbox(_) | Overlay::PickUp(_) | Overlay::Timeline(_) => {
+            Overlay::Inbox(_) | Overlay::PickUp(_) | Overlay::Timeline(_) | Overlay::Spaces(_) => {
                 self.overlay_focus.clone()
             }
             Overlay::Library(library) => library.query.focus_handle(cx),
@@ -1018,7 +1021,9 @@ impl Workspace {
     }
 
     fn update_title(&mut self, window: &mut Window) {
-        let title = window_title(self.kennel.tab().map(|tab| tab.name()).as_deref());
+        let k = &self.kennel;
+        let space = (k.spaces.len() > 1).then(|| k.spaces[k.space].name.as_str());
+        let title = window_title(k.tab().map(|tab| tab.name()).as_deref(), space);
         if title != self.title {
             window.set_window_title(&title);
             self.title = title;
@@ -1028,12 +1033,11 @@ impl Workspace {
 
 // The tab's name first, as a document app names its document: where the
 // taskbar, alt+tab or the overview cut a long title short, they cut off
-// the app's name, not the tab's.
-fn window_title(tab: Option<&str>) -> String {
-    match tab {
-        Some(name) => format!("{name} — kennel"),
-        None => "kennel".to_string(),
-    }
+// the app's name, not the tab's. With more than one workspace, the one on
+// screen comes after the tab.
+fn window_title(tab: Option<&str>, space: Option<&str>) -> String {
+    let parts: Vec<&str> = tab.into_iter().chain(space).chain(["kennel"]).collect();
+    parts.join(" — ")
 }
 
 impl Render for Workspace {
@@ -1055,7 +1059,11 @@ impl Render for Workspace {
         let drawn = self.animate(mode, window, cx);
         self.sync_spin(mode, cx);
         self.sync_minute(cx);
-        let sidebar = (drawn != SidebarMode::Hidden).then(|| self.render_sidebar(drawn, cx));
+        let strip = match drawn {
+            SidebarMode::Hidden => None,
+            _ => self.render_space_strip(window, cx),
+        };
+        let sidebar = (drawn != SidebarMode::Hidden).then(|| self.render_sidebar(drawn, strip, cx));
         if sidebar.is_none() {
             self.sidebar.list.set(None);
         }
@@ -1161,6 +1169,9 @@ impl Workspace {
         let shown = mode != SidebarMode::Hidden;
         let dt = self.motion.tick();
         self.fx.step(dt, Instant::now(), calm);
+        // After the step, so a workspace that just came on screen is drawn
+        // from the start of its slide.
+        self.watch_space(calm);
         self.screens.step(dt);
         self.onboarding.step(dt, Instant::now(), calm);
         self.motion.slide(shown, self.sidebar.pinned, calm);
@@ -1204,11 +1215,16 @@ impl Workspace {
         };
         // The switcher lists every tab with its mark, like the sidebar, and
         // the picker and the library mark the sessions open in one.
-        let listed = mode != SidebarMode::Hidden
-            || matches!(
-                self.overlay,
-                Some(Overlay::Switcher(_) | Overlay::Picker(_) | Overlay::Library(_))
-            );
+        // The sidebar lists only the workspace on screen's tabs.
+        let every = matches!(
+            self.overlay,
+            Some(Overlay::Switcher(_) | Overlay::Picker(_) | Overlay::Library(_))
+        );
+        let k = &self.kennel;
+        let listed_spins = (0..k.tabs.len())
+            .filter(|&i| every || k.space_of(i) == k.space)
+            .any(|i| spins(&k.tabs[i]));
+        let listed = mode != SidebarMode::Hidden || every;
         // While another app is in front the spinners hold still: each step
         // redraws the whole window, which a window you aren't using doesn't
         // need many times a second.
@@ -1219,7 +1235,7 @@ impl Workspace {
                 || on_screen.iter().any(|t| spins(t))
                 // The "Starting" badge over a waking tab's last screen.
                 || on_screen.iter().any(|t| self.held_screen(t.id).is_some())
-                || (listed && self.kennel.tabs.iter().any(spins)));
+                || (listed && listed_spins));
         if visible == self.spin.is_some() {
             return;
         }
@@ -1352,6 +1368,15 @@ impl Workspace {
             .on_action(cx.listener(Self::focus_pane_up))
             .on_action(cx.listener(Self::focus_pane_down))
             .on_action(cx.listener(Self::zoom_pane))
+            .on_action(cx.listener(Self::show_workspaces))
+            .on_action(cx.listener(Self::next_workspace))
+            .on_action(cx.listener(Self::prev_workspace))
+            .on_action(cx.listener(Self::pick_workspace))
+            .on_action(cx.listener(Self::new_workspace_key))
+            .on_action(cx.listener(Self::rename_workspace_key))
+            .on_action(cx.listener(Self::delete_workspace_key))
+            .on_action(cx.listener(Self::workspace_up))
+            .on_action(cx.listener(Self::workspace_down))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
                     cx.stop_propagation();
@@ -1395,7 +1420,19 @@ mod tests {
 
     #[test]
     fn the_window_title_names_the_tab_before_kennel() {
-        assert_eq!(window_title(Some("api server")), "api server — kennel");
-        assert_eq!(window_title(None), "kennel");
+        assert_eq!(
+            window_title(Some("api server"), None),
+            "api server — kennel"
+        );
+        assert_eq!(window_title(None, None), "kennel");
+    }
+
+    #[test]
+    fn with_workspaces_the_title_names_the_one_on_screen_after_the_tab() {
+        assert_eq!(
+            window_title(Some("api"), Some("Client work")),
+            "api — Client work — kennel"
+        );
+        assert_eq!(window_title(None, Some("Side")), "Side — kennel");
     }
 }

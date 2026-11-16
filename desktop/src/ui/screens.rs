@@ -276,7 +276,7 @@ impl Workspace {
     // The active tab's last screen, dimmed, filling the pane behind its card
     // where its terminal would be. Read from disk the first time it shows.
     pub(super) fn render_still(&mut self, cx: &mut Context<Workspace>) -> Option<AnyElement> {
-        self.render_still_of(self.kennel.active, cx)
+        self.render_still_of(self.kennel.active_here()?, cx)
     }
 
     // The same for the tab at `index`, in whichever pane shows it.

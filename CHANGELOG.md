@@ -50,6 +50,27 @@ The first release. Everything below is new.
   nothing shows nothing, and with reduced motion the cards jump into place. With three
   agents running and no split yet, a one-time tip says you can drag a tab onto the
   terminal.
+- Workspaces: named sets of folders, tabs and a split layout, such as "Client work" and
+  "Side project". The tabs you had land in one called "Main", and with only Main nothing
+  new shows. "Move to workspace" in a tab's or folder's menu, or "Move to a new
+  workspace…", makes one; from two on, a strip under the sidebar's header names each, with
+  an amber dot while a tab there waits on you, and a click on one switches. Switching moves
+  the keys at once, and the sidebar's list and the panes of the one coming in slide in from
+  its side, each terminal at its final size, so no program redraws; with reduced motion it
+  is a cut. `alt+shift+o` (`alt+cmd+o` on a Mac, `ctrl+shift+home` on Windows) opens every
+  workspace with what it holds: a digit goes to one, `n` makes one, `r` renames,
+  `delete` deletes and `shift` with an arrow moves one up or down. `alt+shift+pgdn` and
+  `alt+shift+pgup` go to the next and previous one (`ctrl+cmd+]` and `ctrl+cmd+[` on a
+  Mac, `ctrl+f12` and `ctrl+shift+f12` on Windows). Drop a dragged tab on a name in the
+  strip to move it there. Every workspace's agents keep running while you are elsewhere,
+  and going to a tab by any way in (`alt+u`, the quick switcher, a notification) brings
+  its workspace on screen. Deleting a workspace asks once and moves its tabs and folders
+  to another; no tab closes. A claude or codex tab whose folder sets its account
+  (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is never moved out of it without a question: to
+  another workspace kennel offers to move the whole folder instead, and dragged or moved
+  out of the folder in the sidebar it asks first. The window's title names the workspace
+  after the tab. An older kennel opening `tabs.json` shows every tab of every workspace in
+  one list and forgets the workspaces when it saves; no tab is lost.
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
   terminal, and `tab` in there searches inside all of them. Under the list, the highlighted
   session's first prompt and last four messages show as plain lines, read from the start

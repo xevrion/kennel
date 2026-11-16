@@ -1,0 +1,930 @@
+//! Workspaces on screen: the strip of them under the sidebar's header, the
+//! switcher (the workspaces key), making, renaming, ordering and deleting
+//! them, moving tabs and folders between them, and the slide from one to
+//! the next. What each one holds lives in kennel::spaces and Kennel.
+//!
+//! Switching moves the keys at once. What you see slides: the sidebar's
+//! list and the panes of the one coming in glide in from its side, as one
+//! spring (Fx::space_shift), at their final sizes, so no terminal resizes
+//! and no program hears anything.
+
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use kennel::text::fit;
+
+use super::controls::{
+    TOOLTIP_DELAY, accent_bar, action_tooltip, divider, hint, icon, icon_button, keycap, segment,
+    segmented, sheet_header, tooltip,
+};
+use super::fx::SlideKey;
+use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X};
+use super::sets::{Naming, SetForm};
+use super::sidebar::DragTab;
+use super::style::px;
+use super::style::{H_LIST_ROW, H_SEGMENTED, INSET_X, R_SM, S2, S4, S6, S8, S10, S16, Type};
+use super::style::{ICON_SM, TypeExt, design};
+use super::theme::{self, Tokens, UI_12};
+use super::workspace::{Overlay, Workspace};
+use crate::actions::{
+    DeleteWorkspace, NewWorkspace, NextWorkspace, PickWorkspace, PrevWorkspace, RenameWorkspace,
+    ShowWorkspaces, WorkspaceDown, WorkspaceUp,
+};
+use crate::app::{Confirm, Kennel, SpaceCount};
+
+pub const ICON: &str = "icons/layers.svg";
+const ROW: f32 = H_LIST_ROW;
+// The palettes' footer height (overlay.rs).
+const FOOTER: f32 = 36.;
+// More than this many workspaces, or names too long for the sidebar, and
+// the strip shows only the one on screen, with a way to the switcher.
+const STRIP_MAX: usize = 4;
+// The dot on a segment that says a tab there needs you.
+const DOT: f32 = 6.;
+const STRIP_X: f32 = S8;
+
+// The workspace switcher: every workspace with what it holds, the one on
+// screen first selected, and a new one at the end.
+pub struct SpaceList {
+    // A workspace by its place, or the list's length for "New workspace".
+    selected: usize,
+}
+
+impl SpaceList {
+    fn new(kennel: &Kennel) -> SpaceList {
+        SpaceList {
+            selected: kennel.space,
+        }
+    }
+
+    pub fn step(&mut self, step: isize, kennel: &Kennel) {
+        let last = kennel.spaces.len() as isize;
+        self.selected = (self.selected as isize + step).clamp(0, last) as usize;
+    }
+}
+
+// "3 tabs, 2 awake, 1 waiting"; "No tabs".
+pub(super) fn count_words(count: SpaceCount) -> String {
+    if count.tabs == 0 {
+        return "No tabs".into();
+    }
+    let tabs = match count.tabs {
+        1 => "1 tab".to_string(),
+        n => format!("{n} tabs"),
+    };
+    let mut parts = vec![tabs];
+    if count.awake > 0 {
+        parts.push(format!("{} awake", count.awake));
+    }
+    if count.waiting > 0 {
+        parts.push(format!("{} waiting", count.waiting));
+    }
+    if count.unseen > 0 {
+        parts.push(format!("{} finished", count.unseen));
+    }
+    parts.join(", ")
+}
+
+// What the pane area says in a workspace with nothing in it yet.
+pub(super) fn empty_words(kennel: &Kennel) -> (String, String) {
+    let name = (kennel.spaces.get(kennel.space)).map_or("", |s| s.name.as_str());
+    (
+        format!("Nothing in {} yet", fit(name, 24)),
+        "Open a tab here, or drag one onto this workspace's name".into(),
+    )
+}
+
+// The question before deleting a workspace: its name, and where what it
+// holds goes. Never a tab closed.
+pub(super) fn delete_words(kennel: &Kennel, id: &str) -> (String, String) {
+    let Some(space) = kennel.spaces.iter().position(|s| s.id == id) else {
+        return (String::new(), "It is gone already.".into());
+    };
+    let to = if space == 0 { 1 } else { 0 };
+    let to = kennel.spaces.get(to).map_or("", |s| s.name.as_str());
+    let tabs = kennel.space_count(space).tabs;
+    let folders = (0..kennel.folders.len())
+        .filter(|&f| kennel.folders[f].parent.is_none())
+        .filter(|&f| kennel::spaces::folder_space(&kennel.spaces, &kennel.folders, f) == space)
+        .count();
+    let what = match (tabs, folders) {
+        (0, 0) => return (kennel.spaces[space].name.clone(), "It has no tabs.".into()),
+        (1, 0) => "Its tab moves".to_string(),
+        (t, 0) => format!("Its {t} tabs move"),
+        (0, 1) => "Its folder moves".to_string(),
+        (0, f) => format!("Its {f} folders move"),
+        (t, f) => {
+            let tabs = if t == 1 { "tab" } else { "tabs" };
+            let folders = if f == 1 { "folder" } else { "folders" };
+            format!("Its {t} {tabs} and {f} {folders} move")
+        }
+    };
+    (
+        kennel.spaces[space].name.clone(),
+        format!("{what} to {}. No tab closes.", fit(to, 24)),
+    )
+}
+
+// Whether every workspace's name fits the strip side by side, in design px.
+fn strip_fits(names: &[&str], width: f32) -> bool {
+    if names.len() > STRIP_MAX {
+        return false;
+    }
+    let room = width - 2. * STRIP_X - 2. * S2;
+    let need: f32 = names
+        .iter()
+        .map(|name| UI_12 * name.chars().count() as f32 + 2. * S10 + DOT + S6)
+        .sum::<f32>()
+        + S2 * names.len().saturating_sub(1) as f32;
+    need <= room
+}
+
+impl Workspace {
+    // The workspaces key opens the switcher, and closes it again.
+    pub(super) fn show_workspaces(
+        &mut self,
+        _: &ShowWorkspaces,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match &self.overlay {
+            Some(Overlay::Spaces(_)) => self.close_overlay(window, cx),
+            None => self.open_workspaces(window, cx),
+            Some(_) => {}
+        }
+    }
+
+    pub(super) fn open_workspaces(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let list = SpaceList::new(&self.kennel);
+        self.open_overlay(Overlay::Spaces(list), window, cx);
+    }
+
+    pub(super) fn next_workspace(
+        &mut self,
+        _: &NextWorkspace,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.step_workspace(1, window, cx);
+    }
+
+    pub(super) fn prev_workspace(
+        &mut self,
+        _: &PrevWorkspace,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.step_workspace(-1, window, cx);
+    }
+
+    // Round from the last to the first. With one workspace the key goes
+    // on to the program in the tab.
+    fn step_workspace(&mut self, step: isize, window: &mut Window, cx: &mut Context<Workspace>) {
+        let n = self.kennel.spaces.len() as isize;
+        if !self.idle() || n < 2 {
+            cx.propagate();
+            return;
+        }
+        let to = (self.kennel.space as isize + step).rem_euclid(n) as usize;
+        self.go_to_space(to, window, cx);
+    }
+
+    // The keys go to the other workspace's focused pane in this frame, and
+    // its programs hear they have them; the slide starts when it is drawn
+    // (watch_space).
+    pub(super) fn go_to_space(
+        &mut self,
+        space: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let before = self.kennel.tab().and_then(|t| t.view().cloned());
+        if !self.kennel.switch_workspace(space) {
+            return;
+        }
+        if let Some(view) = before {
+            view.read(cx).report_focus(false);
+        }
+        if let Some(tab) = self.kennel.tab() {
+            let id = tab.id;
+            if let Some(view) = tab.view() {
+                view.read(cx).report_focus(true);
+            }
+            self.attention.seen_tab(id);
+            self.shown.seen(id);
+        }
+        self.clear_selection(cx);
+        self.save(cx);
+        self.focus_active(window, cx);
+        cx.notify();
+    }
+
+    // Called each frame before drawing: a workspace on screen that wasn't
+    // last frame slides in from the side it sits on in the strip, whatever
+    // brought it (a key, the strip, a notification, the tab that needs you).
+    pub(super) fn watch_space(&mut self, calm: bool) {
+        let k = &self.kennel;
+        let now = k.spaces.get(k.space).map(|s| s.id.clone());
+        if now == self.fx.space_seen {
+            return;
+        }
+        let was = self.fx.space_seen.replace(now.unwrap_or_default());
+        let Some(was) = was else {
+            return;
+        };
+        let side = match k.spaces.iter().position(|s| s.id == was) {
+            Some(old) if old > k.space => -1.,
+            _ => 1.,
+        };
+        self.fx.slide_space(side, calm);
+    }
+
+    pub(super) fn pick_workspace(
+        &mut self,
+        pick: &PickWorkspace,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let space = pick.0.saturating_sub(1);
+        if matches!(self.overlay, Some(Overlay::Spaces(_))) && space < self.kennel.spaces.len() {
+            self.close_overlay(window, cx);
+            self.go_to_space(space, window, cx);
+        }
+    }
+
+    // Enter: the selected workspace, or a new one.
+    pub(super) fn submit_workspaces(
+        &mut self,
+        list: SpaceList,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.overlay = Some(Overlay::Spaces(list));
+        let selected = self.selected_space();
+        self.close_overlay(window, cx);
+        match selected {
+            Some(space) => self.go_to_space(space, window, cx),
+            None => self.ask_new_workspace(Vec::new(), None, window, cx),
+        }
+    }
+
+    fn selected_space(&self) -> Option<usize> {
+        match &self.overlay {
+            Some(Overlay::Spaces(list)) => {
+                Some(list.selected).filter(|&s| s < self.kennel.spaces.len())
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn new_workspace_key(
+        &mut self,
+        _: &NewWorkspace,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if matches!(self.overlay, Some(Overlay::Spaces(_))) {
+            self.ask_new_workspace(Vec::new(), None, window, cx);
+        }
+    }
+
+    pub(super) fn rename_workspace_key(
+        &mut self,
+        _: &RenameWorkspace,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(space) = self.selected_space() {
+            self.ask_rename_workspace(space, window, cx);
+        }
+    }
+
+    pub(super) fn delete_workspace_key(
+        &mut self,
+        _: &DeleteWorkspace,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(space) = self.selected_space() {
+            self.ask_delete_workspace(space, window, cx);
+        }
+    }
+
+    pub(super) fn workspace_up(
+        &mut self,
+        _: &WorkspaceUp,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.reorder_selected(false, cx);
+    }
+
+    pub(super) fn workspace_down(
+        &mut self,
+        _: &WorkspaceDown,
+        _: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.reorder_selected(true, cx);
+    }
+
+    // The selected workspace one place up or down; the selection goes with
+    // it. The strip's thumb follows the one on screen.
+    fn reorder_selected(&mut self, down: bool, cx: &mut Context<Workspace>) {
+        let Some(space) = self.selected_space() else {
+            return;
+        };
+        if !self.kennel.move_workspace(space, down) {
+            return;
+        }
+        // The one on screen keeps its place in the strip, so the slide
+        // must not mistake the move for a switch.
+        self.fx.space_seen = self
+            .kennel
+            .spaces
+            .get(self.kennel.space)
+            .map(|s| s.id.clone());
+        if let Some(Overlay::Spaces(list)) = &mut self.overlay {
+            list.selected = if down { space + 1 } else { space - 1 };
+        }
+        self.save(cx);
+        cx.notify();
+    }
+
+    // The name dialog for a new workspace. `tabs` or `folder` move there
+    // once it is made, and it comes on screen.
+    pub(super) fn ask_new_workspace(
+        &mut self,
+        tabs: Vec<u64>,
+        folder: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let naming = Naming::NewSpace { tabs, folder };
+        let form = SetForm::named(naming, String::new(), window, cx);
+        self.open_overlay(Overlay::SetName(form), window, cx);
+    }
+
+    pub(super) fn ask_rename_workspace(
+        &mut self,
+        space: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(s) = self.kennel.spaces.get(space) else {
+            return;
+        };
+        let naming = Naming::RenameSpace { id: s.id.clone() };
+        let form = SetForm::named(naming, s.name.clone(), window, cx);
+        self.open_overlay(Overlay::SetName(form), window, cx);
+    }
+
+    // The last workspace can't go, so there is nothing to ask.
+    pub(super) fn ask_delete_workspace(
+        &mut self,
+        space: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.kennel.spaces.len() < 2 {
+            self.toast("The last workspace stays".into(), false, cx);
+            return;
+        }
+        if let Some(id) = self.kennel.spaces.get(space).map(|s| s.id.clone()) {
+            self.confirm(Confirm::DeleteWorkspace(id), window, cx);
+        }
+    }
+
+    // After the question: its tabs and folders move, and none closes.
+    pub(super) fn delete_workspace(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(space) = self.kennel.spaces.iter().position(|s| s.id == id) else {
+            return;
+        };
+        let (name, said) = delete_words(&self.kennel, id);
+        if !self.kennel.delete_workspace(space) {
+            return;
+        }
+        self.save(cx);
+        self.done(format!("Deleted {}. {said}", fit(&name, 24)), cx);
+        self.focus_active(window, cx);
+        cx.notify();
+    }
+
+    // From the name dialog. Returns what the toast says.
+    pub(super) fn make_workspace(
+        &mut self,
+        name: &str,
+        tabs: &[u64],
+        folder: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> String {
+        let space = self.kennel.new_workspace(name);
+        let name = self.kennel.spaces[space].name.clone();
+        let to = self.kennel.spaces[space].id.clone();
+        match folder {
+            Some(folder) => self.move_folder_to_space(folder, &to, cx),
+            None if !tabs.is_empty() => self.move_tabs_to_space(tabs, space, window, cx),
+            None => {}
+        }
+        self.go_to_space(space, window, cx);
+        self.save(cx);
+        format!("Made the workspace {}", fit(&name, 24))
+    }
+
+    // Moves tabs to another workspace, each alone: it leaves its pane and
+    // its folder and keeps running. A claude or codex tab whose folder gives
+    // it its account would not find its session moved alone, so that asks
+    // to move the whole folder instead, and moves nothing until you say.
+    pub(super) fn move_tabs_to_space(
+        &mut self,
+        ids: &[u64],
+        space: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(to) = self.kennel.spaces.get(space).map(|s| s.id.clone()) else {
+            return;
+        };
+        let held = ids.iter().find_map(|&id| {
+            let index = self.kennel.index_of(id)?;
+            let var = self.kennel.account_moves(index, None)?;
+            Some((id, self.kennel.top_folder_of(index)?, var))
+        });
+        if let Some((tab, folder, var)) = held {
+            let ask = Confirm::MoveFolderInstead {
+                tab,
+                folder,
+                to,
+                var,
+            };
+            self.confirm(ask, window, cx);
+            return;
+        }
+        let before = self.kennel.tab().map(|t| t.id);
+        let mut moved = Vec::new();
+        for &id in ids {
+            if self.kennel.space_of_id(id).is_some_and(|s| s != space)
+                && self.kennel.move_to_workspace(id, space).is_some()
+            {
+                moved.push(id);
+            }
+        }
+        if moved.is_empty() {
+            return;
+        }
+        self.clear_selection(cx);
+        self.save(cx);
+        let name = fit(&self.kennel.spaces[space].name, 24);
+        let what = match moved.as_slice() {
+            [one] => self
+                .kennel
+                .by_id(*one)
+                .map(|t| t.name())
+                .unwrap_or_default(),
+            many => format!("{} tabs", many.len()),
+        };
+        self.done(format!("Moved {} to {name}", fit(&what, 24)), cx);
+        if self.kennel.tab().map(|t| t.id) != before {
+            self.focus_active(window, cx);
+        }
+        cx.notify();
+    }
+
+    // A folder, the folders inside it and all their tabs, which keep their
+    // variables and so their accounts.
+    pub(super) fn move_folder_to_space(
+        &mut self,
+        folder: &str,
+        to: &str,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(space) = self.kennel.spaces.iter().position(|s| s.id == to) else {
+            return;
+        };
+        let Some(name) = self.kennel.folder(folder).map(|f| f.name.clone()) else {
+            return;
+        };
+        self.kennel.move_folder_to_workspace(folder, space);
+        self.save(cx);
+        let to = fit(&self.kennel.spaces[space].name, 24);
+        self.done(format!("Moved {} to {to}", fit(&name, 24)), cx);
+        cx.notify();
+    }
+
+    // Tabs dragged from the list onto a workspace's segment in the strip.
+    fn drop_on_space(&mut self, space: usize, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(drag) = self.sidebar.drag.take() else {
+            return;
+        };
+        // The lifted row glides back from where it was let go, as a drop
+        // in the list lets it (drop_row).
+        if let Some(y) = drag.y {
+            self.motion.rows.release(&drag.what, design(y - drag.grab));
+        }
+        if drag.tabs.is_empty() {
+            return;
+        }
+        self.move_tabs_to_space(&drag.tabs, space, window, cx);
+    }
+
+    // The strip under the sidebar's header, once there are two workspaces:
+    // a segmented control of them by name, its thumb gliding to the one on
+    // screen, each with a dot while a tab there needs you or finished
+    // unseen. Too many or too long for the sidebar, it is the one on
+    // screen alone, which opens the switcher.
+    pub(super) fn render_space_strip(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Option<AnyElement> {
+        if self.kennel.spaces.len() < 2 {
+            return None;
+        }
+        let t = theme::tokens(cx).clone();
+        let names: Vec<&str> = self.kennel.spaces.iter().map(|s| s.name.as_str()).collect();
+        let fits = strip_fits(&names, self.sidebar.width);
+        let strip = div().flex().flex_none().px(px(STRIP_X)).pb(px(S6));
+        if !fits {
+            return Some(
+                strip
+                    .child(self.render_space_button(&t, cx))
+                    .into_any_element(),
+            );
+        }
+        let chosen = Some(self.kennel.space);
+        let slide = self.slide(SlideKey::Workspaces, chosen, window, cx);
+        let counts: Vec<SpaceCount> = (0..self.kennel.spaces.len())
+            .map(|s| self.kennel.space_count(s))
+            .collect();
+        let accent = t.accent_soft;
+        let segments = (self.kennel.spaces.iter().enumerate()).map(|(s, space)| {
+            let count = counts[s];
+            let dot = space_dot(count, &t);
+            let words = format!("{}: {}", space.name, count_words(count));
+            segment(
+                ("space", s),
+                space.name.clone(),
+                dot,
+                s == self.kennel.space,
+                &t,
+            )
+            .flex_1()
+            .min_w_0()
+            .tooltip(tooltip(words, None))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .drag_over::<DragTab>(move |s, _, _, _| s.bg(accent))
+            .on_drop(
+                cx.listener(move |this, _: &DragTab, window, cx| this.drop_on_space(s, window, cx)),
+            )
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                if !this.idle() {
+                    return;
+                }
+                if e.click_count() == 2 {
+                    this.ask_rename_workspace(s, window, cx);
+                } else {
+                    this.go_to_space(s, window, cx);
+                }
+            }))
+        });
+        Some(
+            strip
+                .child(segmented(segments, &slide, &t).flex_1().min_w_0())
+                .into_any_element(),
+        )
+    }
+
+    // The strip with no room for every name: the one on screen, a dot while
+    // another needs you, and a chevron, which opens the switcher.
+    fn render_space_button(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let k = &self.kennel;
+        let name = k.spaces[k.space].name.clone();
+        let elsewhere = (0..k.spaces.len())
+            .filter(|&s| s != k.space)
+            .map(|s| k.space_count(s))
+            .fold(SpaceCount::default(), |a, c| SpaceCount {
+                waiting: a.waiting + c.waiting,
+                unseen: a.unseen + c.unseen,
+                ..a
+            });
+        let (hover, pressed) = (t.hover, t.pressed);
+        let label = format!("Workspace {name}. Every workspace");
+        super::controls::ringed(div().id("space-button"), Role::Button, label, t)
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(S6))
+            .h(px(H_SEGMENTED))
+            .px(px(S8))
+            .rounded(px(R_SM))
+            .border_1()
+            .border_color(t.divider)
+            .bg(t.bg_inset)
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+            .tooltip(action_tooltip("Every workspace", "workspaces"))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.idle() {
+                    this.open_workspaces(window, cx);
+                }
+            }))
+            .child(icon(ICON, ICON_SM, t.text_muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Small)
+                    .text_color(t.text_primary)
+                    .child(name),
+            )
+            .children(space_dot(elsewhere, t))
+            .child(icon("icons/chevron-down.svg", ICON_SM, t.text_muted))
+            .into_any_element()
+    }
+
+    pub(super) fn render_spaces(&mut self, cx: &mut Context<Workspace>) -> AnyElement {
+        let t = theme::tokens(cx).clone();
+        let Some(Overlay::Spaces(list)) = &self.overlay else {
+            return Empty.into_any_element();
+        };
+        let selected = list.selected;
+        let mut rows: Vec<AnyElement> = (0..self.kennel.spaces.len())
+            .map(|s| self.space_row(s, s == selected, &t, cx))
+            .collect();
+        rows.push(self.new_space_row(selected == self.kennel.spaces.len(), &t, cx));
+        let hints = [
+            hint("enter", "Go", &t),
+            hint("n", "New", &t),
+            hint("r", "Rename", &t),
+            hint("delete", "Delete", &t),
+            hint("esc", "Close", &t),
+        ]
+        .map(IntoElement::into_any_element);
+        div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(sheet_header(ICON, "Workspaces", &t).pr(px(ROW_X)))
+            .child(
+                div().flex_none().child(divider(false, &t)).child(
+                    div()
+                        .id("spaces-list")
+                        .flex()
+                        .flex_col()
+                        .p(px(LIST_PAD))
+                        .max_h(px(ROW * 10.))
+                        .overflow_y_scroll()
+                        .children(rows),
+                ),
+            )
+            .child(
+                div().flex_none().child(divider(false, &t)).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(S16))
+                        .h(px(FOOTER))
+                        .px(px(ROW_X))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .typ(Type::Small)
+                                .text_color(t.text_muted)
+                                .child("shift+up and down move one"),
+                        )
+                        .children(hints),
+                ),
+            )
+            .into_any_element()
+    }
+
+    // Its number, its name, what it holds, and buttons to rename and delete
+    // it; the one on screen says so.
+    fn space_row(
+        &self,
+        s: usize,
+        selected: bool,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let space = &self.kennel.spaces[s];
+        let count = self.kennel.space_count(s);
+        let here = s == self.kennel.space;
+        let pressed = t.selected_hover;
+        let number = (s < 9).then(|| keycap(&(s + 1).to_string(), t));
+        let group = SharedString::from(format!("space-row-{s}"));
+        let last = self.kennel.spaces.len() < 2;
+        div()
+            .id(("space-row", s))
+            .group(group.clone())
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(MARK_GAP))
+            .w_full()
+            .h(px(ROW))
+            .px(px(INSET_X))
+            .rounded(px(R_SM))
+            .cursor_pointer()
+            .when(selected, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
+            .active(move |s| s.bg(pressed))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .w(px(MARK + S6))
+                    .children(number),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_baseline()
+                    .gap(px(S8))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .typ(Type::Body)
+                            .text_color(t.text_primary)
+                            .when(here, |el| el.font_weight(FontWeight::SEMIBOLD))
+                            .child(space.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .typ(Type::Small)
+                            .text_color(t.text_muted)
+                            .child(count_words(count)),
+                    ),
+            )
+            .children(space_dot(count, t))
+            .when(here, |el| {
+                el.child(
+                    div()
+                        .flex_none()
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child("On screen"),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(S2))
+                    .invisible()
+                    .when(selected, |el| el.visible())
+                    .group_hover(group, |s| s.visible())
+                    .child(
+                        icon_button(("space-rename", s), crate::assets::PENCIL, "Rename", t)
+                            .tooltip(tooltip("Rename", Some("r")))
+                            .tooltip_show_delay(TOOLTIP_DELAY)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.ask_rename_workspace(s, window, cx);
+                            })),
+                    )
+                    .when(!last, |el| {
+                        el.child(
+                            icon_button(("space-delete", s), crate::assets::TRASH, "Delete", t)
+                                .tooltip(tooltip("Delete", Some("delete")))
+                                .tooltip_show_delay(TOOLTIP_DELAY)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.ask_delete_workspace(s, window, cx);
+                                })),
+                        )
+                    }),
+            )
+            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                if let Some(Overlay::Spaces(list)) = &mut this.overlay
+                    && list.selected != s
+                {
+                    list.selected = s;
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(Overlay::Spaces(mut list)) = this.overlay.take() {
+                    list.selected = s;
+                    this.submit_workspaces(list, window, cx);
+                }
+            }))
+            .into_any_element()
+    }
+
+    fn new_space_row(&self, selected: bool, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let pressed = t.selected_hover;
+        let at = self.kennel.spaces.len();
+        div()
+            .id("space-new")
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(MARK_GAP))
+            .w_full()
+            .h(px(ROW))
+            .px(px(INSET_X))
+            .rounded(px(R_SM))
+            .cursor_pointer()
+            .when(selected, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
+            .active(move |s| s.bg(pressed))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .w(px(MARK + S6))
+                    .child(icon("icons/plus.svg", ICON_SM, t.text_muted)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .typ(Type::Body)
+                    .text_color(t.text_secondary)
+                    .child("New workspace"),
+            )
+            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                if let Some(Overlay::Spaces(list)) = &mut this.overlay
+                    && list.selected != at
+                {
+                    list.selected = at;
+                    cx.notify();
+                }
+            }))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.close_overlay(window, cx);
+                this.ask_new_workspace(Vec::new(), None, window, cx);
+            }))
+            .into_any_element()
+    }
+}
+
+// The dot on a workspace: amber while a tab there waits on you, muted while
+// one finished unseen, none otherwise. Amber means only waiting.
+fn space_dot(count: SpaceCount, t: &Tokens) -> Option<AnyElement> {
+    let color = if count.waiting > 0 {
+        t.warn
+    } else if count.unseen > 0 {
+        t.unseen
+    } else {
+        return None;
+    };
+    Some(
+        div()
+            .flex_none()
+            .size(px(DOT))
+            .rounded_full()
+            .bg(color)
+            .ml(px(S4 - S2))
+            .into_any_element(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SpaceCount, count_words, strip_fits};
+
+    #[test]
+    fn a_workspace_says_what_it_holds() {
+        assert_eq!(count_words(SpaceCount::default()), "No tabs");
+        let count = SpaceCount {
+            tabs: 3,
+            awake: 2,
+            waiting: 1,
+            unseen: 0,
+        };
+        assert_eq!(count_words(count), "3 tabs, 2 awake, 1 waiting");
+        let one = SpaceCount {
+            tabs: 1,
+            ..SpaceCount::default()
+        };
+        assert_eq!(count_words(one), "1 tab");
+    }
+
+    #[test]
+    fn the_strip_shows_names_side_by_side_only_while_they_fit() {
+        assert!(strip_fits(&["Main", "Side"], 248.));
+        assert!(!strip_fits(
+            &["Main", "A much longer name", "Another long one"],
+            248.
+        ));
+        assert!(!strip_fits(&["a", "b", "c", "d", "e"], 600.));
+    }
+}

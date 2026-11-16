@@ -137,7 +137,7 @@ impl Seen {
                     share: share(tab.id).map(|five| five.round().clamp(0., 100.) as u8),
                     brake: tab.spec.brake,
                     braked: braked(tab.id),
-                    active: index == kennel.active,
+                    active: kennel.active_here() == Some(index),
                     pinned: tab.spec.pinned,
                     shown: place.is_some(),
                     pane: place.map(|p| p as u8),

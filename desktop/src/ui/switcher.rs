@@ -200,7 +200,11 @@ impl Workspace {
         let home = &self.kennel.home;
         let tab = |i: usize, folder: &str| {
             let t = &self.kennel.tabs[i];
-            let texts = vec![t.name(), folder.to_string(), tilde(&t.spec.cwd, home)];
+            let mut texts = vec![t.name(), folder.to_string(), tilde(&t.spec.cwd, home)];
+            // Another workspace's name finds its tabs too.
+            if self.kennel.spaces.len() > 1 {
+                texts.push(self.kennel.spaces[self.kennel.space_of(i)].name.clone());
+            }
             (Row::Tab(i), texts)
         };
         let mut out = Vec::new();
@@ -430,10 +434,19 @@ impl Workspace {
         let (mark, name, weight, tag, path) = match row {
             Row::Tab(i) => {
                 let tab = self.kennel.tabs.get(i)?;
-                let folder = tab.spec.folder.as_deref();
-                let tag = folder
+                let folder = (tab.spec.folder.as_deref())
                     .and_then(|id| self.kennel.folder(id))
-                    .map(|f| badge(f.name.clone(), Tone::Neutral, t).max_w(px(TAG_MAX)));
+                    .map(|f| f.name.clone());
+                // A tab of another workspace names it first: picking it
+                // goes there.
+                let k = &self.kennel;
+                let space =
+                    (k.space_of(i) != k.space).then(|| k.spaces[k.space_of(i)].name.clone());
+                let words = match (space, folder) {
+                    (Some(space), Some(folder)) => Some(format!("{space} · {folder}")),
+                    (space, folder) => space.or(folder),
+                };
+                let tag = words.map(|w| badge(w, Tone::Neutral, t).max_w(px(TAG_MAX)));
                 let path = start(&tilde(&tab.spec.cwd, &self.kennel.home), look.path_chars);
                 let mark = marks::status(Shape::of(tab), t);
                 (mark, tab.name(), Type::Body, tag, Some(path))

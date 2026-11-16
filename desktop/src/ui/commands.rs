@@ -610,6 +610,7 @@ impl Workspace {
                 let listed = self.attention.listed();
                 inbox.step(step, &listed, self.attention.unread())
             }
+            Some(Overlay::Spaces(list)) => list.step(step, &self.kennel),
             // The theme cards take the arrow keys themselves.
             Some(Overlay::Settings(_)) => return cx.propagate(),
             _ => return,
@@ -664,6 +665,7 @@ impl Workspace {
             Some(Overlay::SetName(form)) => self.submit_set_form(form, window, cx),
             Some(Overlay::Watch(form)) => self.submit_watch(form, window, cx),
             Some(Overlay::Inbox(inbox)) => self.submit_inbox(inbox, window, cx),
+            Some(Overlay::Spaces(list)) => self.submit_workspaces(list, window, cx),
             Some(Overlay::Library(library)) => self.submit_library(library, window, cx),
             Some(Overlay::Who(view)) => {
                 self.overlay = Some(Overlay::Who(view));
@@ -828,6 +830,21 @@ impl Workspace {
             Confirm::RemoveWorktree { top, main } => self.remove_worktree(top, main, cx),
             Confirm::ClearCopies => self.clear_copies(cx),
             Confirm::DeleteSet(name) => self.delete_set(&name, cx),
+            Confirm::DeleteWorkspace(id) => self.delete_workspace(&id, window, cx),
+            Confirm::MoveFolderInstead { folder, to, .. } => {
+                self.move_folder_to_space(&folder, &to, cx)
+            }
+            Confirm::LeaveAccount {
+                tabs,
+                group,
+                before,
+                ..
+            } => {
+                if self.kennel.place_all(&tabs, group, before) {
+                    self.save(cx);
+                }
+                cx.notify();
+            }
         }
     }
 }

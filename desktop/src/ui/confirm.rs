@@ -53,6 +53,7 @@ impl ConfirmDialog {
                 | Confirm::RemoveWorktree { .. }
                 | Confirm::ClearCopies
                 | Confirm::DeleteSet(_)
+                | Confirm::LeaveAccount { .. }
         ) && !careful;
         let loses = match &kind {
             Confirm::Close(id) => match kennel.by_id(*id) {
@@ -204,6 +205,58 @@ impl ConfirmDialog {
                 no: "Keep it",
                 yes: "Delete set",
             },
+            Confirm::DeleteWorkspace(id) => {
+                let (name, body) = super::workspaces::delete_words(kennel, id);
+                Wording {
+                    title: format!("Delete the workspace “{}”?", fit(&name, 30)),
+                    body,
+                    no: "Keep it",
+                    yes: "Delete workspace",
+                }
+            }
+            Confirm::MoveFolderInstead {
+                tab,
+                folder,
+                to,
+                var,
+            } => {
+                let tab = kennel.by_id(*tab).map(|t| t.name()).unwrap_or_default();
+                let folder = kennel.folder(folder).map_or("", |f| f.name.as_str());
+                let to = (kennel.spaces.iter().find(|s| s.id == *to)).map_or("", |s| &s.name);
+                Wording {
+                    title: format!("Move “{}” with its folder?", fit(&tab, 30)),
+                    body: format!(
+                        "The folder {} sets {var}, which says which account this tab's \
+                         session is in. Moved out of it, the tab would look for its \
+                         session under another account and not find it. Move the whole \
+                         folder to {}, with all its tabs, instead. No tab closes.",
+                        fit(folder, 24),
+                        fit(to, 24)
+                    ),
+                    no: "Cancel",
+                    yes: "Move folder",
+                }
+            }
+            Confirm::LeaveAccount { tabs, var, .. } => {
+                let title = match tabs.as_slice() {
+                    [one] => {
+                        let name = kennel.by_id(*one).map(|t| t.name()).unwrap_or_default();
+                        format!("Take “{}” out of its account?", fit(&name, 30))
+                    }
+                    _ => "Take these tabs out of their account?".to_string(),
+                };
+                Wording {
+                    title,
+                    body: format!(
+                        "Its folder sets {var}, which says which account its session is \
+                         in. Out of it, the tab would look for its session under another \
+                         account and not find it. The session stays on disk, and moving \
+                         the tab back finds it again."
+                    ),
+                    no: "Keep it",
+                    yes: "Move anyway",
+                }
+            }
         }
     }
 }

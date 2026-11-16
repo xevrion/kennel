@@ -350,6 +350,46 @@ fn each_workspaces_tabs_stay_together_in_sidebar_order() {
     assert_eq!(names[s.active], "a2");
 }
 
+#[test]
+fn reordering_workspaces_keeps_every_tab_and_folder_in_its_own() {
+    let text = r#"{"version":1,"active":0,"workspace":"b","tabs":[
+        {"cwd":"/","provider":"shell","session":null,"name":"a1"},
+        {"cwd":"/","provider":"shell","session":null,"name":"b1","workspace":"b","folder":"f"},
+        {"cwd":"/","provider":"shell","session":null,"name":"c1","workspace":"c"}],
+        "folders":[{"id":"f","name":"Client","workspace":"b"}],
+        "workspaces":[{"id":"a","name":"Main"},{"id":"b","name":"Client work"},
+            {"id":"c","name":"Side"}]}"#;
+    let mut s = state::parse(text).unwrap();
+    let mut current = index_of(&s.workspaces, s.workspace.as_deref());
+    let mut world = World {
+        spaces: &mut s.workspaces,
+        current: &mut current,
+        active: &mut s.active,
+        tabs: &mut s.tabs,
+        folders: &mut s.folders,
+    };
+    // Client work goes first: Main's tabs now name Main, and Client
+    // work's name nothing.
+    assert!(world.reorder(1, 0));
+    assert!(!world.reorder(0, 0));
+    let names: Vec<&str> = s.workspaces.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(names, ["Client work", "Main", "Side"]);
+    assert_eq!(current, 0, "the one on screen stays on screen");
+    let by = |name: &str| {
+        s.tabs
+            .iter()
+            .find(|t| t.name.as_deref() == Some(name))
+            .unwrap()
+    };
+    assert_eq!(by("a1").workspace.as_deref(), Some("a"));
+    assert_eq!(by("b1").workspace, None);
+    assert_eq!(by("c1").workspace.as_deref(), Some("c"));
+    assert_eq!(s.folders[0].workspace, None);
+    let order: Vec<&str> = s.tabs.iter().map(|t| t.name.as_deref().unwrap()).collect();
+    assert_eq!(order, ["b1", "a1", "c1"]);
+    assert_eq!(s.tabs[s.active].name.as_deref(), Some("b1"));
+}
+
 // ---- The property test ---------------------------------------------------
 
 struct Rng(u64);
@@ -496,7 +536,7 @@ fn random_splits_moves_and_deletes_never_lose_a_tab_or_break_a_layout() {
             made: 0,
         };
         for _ in 0..400 {
-            let step = match rng.below(14) {
+            let step = match rng.below(15) {
                 0 | 1 => {
                     m.made += 1;
                     let mut spec = tab(&format!("t{}", m.made));
@@ -598,6 +638,11 @@ fn random_splits_moves_and_deletes_never_lose_a_tab_or_break_a_layout() {
                     let to = rng.below(m.spaces.len());
                     m.world().move_folder(f, to);
                     "move folder"
+                }
+                14 => {
+                    let (from, to) = (rng.below(m.spaces.len()), rng.below(m.spaces.len()));
+                    m.world().reorder(from, to);
+                    "reorder workspaces"
                 }
                 _ => "nothing",
             };

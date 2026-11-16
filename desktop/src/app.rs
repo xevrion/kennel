@@ -383,11 +383,34 @@ pub enum Confirm {
     // what the processes running now say (ui/elsewhere.rs).
     OpenElsewhere(Session, crate::platform::Holder),
     // A git worktree's folder, and the clone where git runs to remove it.
-    RemoveWorktree { top: PathBuf, main: PathBuf },
+    RemoveWorktree {
+        top: PathBuf,
+        main: PathBuf,
+    },
     // Every copy kept for undo, from the settings.
     ClearCopies,
     // A project set, by its name (ui/sets.rs).
     DeleteSet(String),
+    // A workspace, by its id; its tabs and folders move, none closes.
+    DeleteWorkspace(String),
+    // A claude or codex tab whose folder gives it its account, moved alone
+    // to another workspace: it would resume under another account, so the
+    // question offers to move its top folder, by id, with it instead.
+    // `var` is the variable that would change.
+    MoveFolderInstead {
+        tab: u64,
+        folder: String,
+        to: String,
+        var: &'static str,
+    },
+    // Tabs dragged out of a folder that gives them their account, in the
+    // sidebar: where they were going, and the variable that would change.
+    LeaveAccount {
+        tabs: Vec<u64>,
+        group: Group,
+        before: Option<u64>,
+        var: &'static str,
+    },
 }
 
 // What forking a session needs first (Kennel::fork_check).
@@ -806,6 +829,7 @@ impl Kennel {
         }
         let mut folder = Folder::new(&set.name);
         folder.env = set.env.clone();
+        folder.workspace = spaces::id_for(&self.spaces, self.space);
         let id = folder.id.clone();
         self.folders.push(folder);
         let mut opened = Vec::new();
@@ -825,8 +849,17 @@ impl Kennel {
         self.next_id
     }
 
+    // The tab you are on. A workspace with no tabs has none, though
+    // `active` still names the tab of the one you came from.
     pub fn tab(&self) -> Option<&Tab> {
-        self.tabs.get(self.active)
+        self.tabs
+            .get(self.active)
+            .filter(|tab| spaces::space_of(&self.spaces, *tab) == self.space)
+    }
+
+    // `active`, while it is the tab you are on (see tab).
+    pub fn active_here(&self) -> Option<usize> {
+        self.tab().map(|_| self.active)
     }
 
     pub fn index_of(&self, id: u64) -> Option<usize> {
@@ -997,11 +1030,13 @@ impl Kennel {
     // A collapsed folder hides its tabs, except those on screen: a tab you
     // are looking at always has a row. So does hiding sleeping tabs. Pinned
     // tabs always have one too, which is what pinning is for.
+    // Another workspace's tabs have no row at all.
     pub fn hidden(&self, index: usize) -> bool {
-        index != self.active
-            && !self.on_screen(index)
-            && !self.tabs[index].spec.pinned
-            && (self.folded(index) || self.hide_asleep && self.asleep(index))
+        self.space_of(index) != self.space
+            || index != self.active
+                && !self.on_screen(index)
+                && !self.tabs[index].spec.pinned
+                && (self.folded(index) || self.hide_asleep && self.asleep(index))
     }
 
     // In a collapsed folder, or a folder inside one.
@@ -1038,7 +1073,7 @@ impl Kennel {
             return 0;
         }
         (0..self.tabs.len())
-            .filter(|&i| self.hidden(i) && !self.folded(i))
+            .filter(|&i| self.space_of(i) == self.space && self.hidden(i) && !self.folded(i))
             .count()
     }
 
@@ -1102,7 +1137,8 @@ impl Kennel {
 
     // A new, empty folder at the end of the folders; returns its id.
     pub fn new_folder(&mut self, name: &str) -> String {
-        let folder = Folder::new(name);
+        let mut folder = Folder::new(name);
+        folder.workspace = spaces::id_for(&self.spaces, self.space);
         let id = folder.id.clone();
         self.folders.push(folder);
         id
@@ -1128,6 +1164,10 @@ impl Kennel {
     // pinned tabs, drawn above it, were in it too and lose its settings, and
     // how many folders were inside it.
     pub fn delete_folder(&mut self, id: &str) -> (usize, usize, usize) {
+        self.scoped(|k| k.delete_folder_here(id))
+    }
+
+    fn delete_folder_here(&mut self, id: &str) -> (usize, usize, usize) {
         let Some(index) = self.folder_index(id) else {
             return (0, 0, 0);
         };
@@ -1180,24 +1220,102 @@ impl Kennel {
     // Moves a folder, with its tabs and the folders inside it, to `at`.
     // Returns whether anything changed.
     pub fn place_folder(&mut self, id: &str, at: &FolderAt) -> bool {
-        let before = (self.folders.clone(), self.specs());
-        folders::place_folder(&mut self.tabs, &mut self.folders, id, at, |t| &mut t.spec);
-        self.arrange();
-        (self.folders.clone(), self.specs()) != before
+        self.scoped(|k| {
+            let before = (k.folders.clone(), k.specs());
+            folders::place_folder(&mut k.tabs, &mut k.folders, id, at, |t| &mut t.spec);
+            k.arrange();
+            (k.folders.clone(), k.specs()) != before
+        })
     }
 
     // Whether place_folder would change anything, for drawing the drop
     // line only where a drop does something.
     pub fn would_place_folder(&self, id: &str, at: &FolderAt) -> bool {
-        let (mut folders, mut specs) = (self.folders.clone(), self.specs());
-        folders::place_folder(&mut specs, &mut folders, id, at, |t| t);
-        folders::arrange(&mut specs, &folders, 0, |t| t);
-        (folders, specs) != (self.folders.clone(), self.specs())
+        let (folders, specs) = self.here();
+        let (mut after, mut moved) = (folders.clone(), specs.clone());
+        folders::place_folder(&mut moved, &mut after, id, at, |t| t);
+        folders::arrange(&mut moved, &after, 0, |t| t);
+        (after, moved) != (folders, specs)
     }
 
-    // The top level below the pinned tabs, in order.
+    // The top level below the pinned tabs of the workspace on screen, in
+    // order, its tabs by their index in the whole list.
     pub fn top_level(&self) -> Vec<Top> {
-        folders::top_level(&self.tabs, &self.folders, |t| &t.spec)
+        let (folders, _) = self.here();
+        let of: Vec<Group> = (0..self.tabs.len())
+            .map(|i| match self.space_of(i) == self.space {
+                true => self.group_at(i),
+                // Never at the top level: pinned tabs are above it.
+                false => Group::Pinned,
+            })
+            .collect();
+        folders::top_of(&of, &folders)
+    }
+
+    // The folders of the workspace on screen, and its tabs' specs, in
+    // order: the folder functions work on one workspace at a time.
+    fn here(&self) -> (Vec<Folder>, Vec<TabSpec>) {
+        let folders = (0..self.folders.len())
+            .filter(|&f| spaces::folder_space(&self.spaces, &self.folders, f) == self.space)
+            .map(|f| self.folders[f].clone())
+            .collect();
+        let specs = (0..self.tabs.len())
+            .filter(|&i| self.space_of(i) == self.space)
+            .map(|i| self.tabs[i].spec.clone())
+            .collect();
+        (folders, specs)
+    }
+
+    // Runs `change` on the workspace on screen alone: its tabs and
+    // folders stand for all of them while it runs, so a tab moving at
+    // the edge of a folder, or a folder moving at the top level, never
+    // lands among another workspace's. Afterwards everything is put
+    // back together, the top folders made or moved still in this one.
+    fn scoped<R>(&mut self, change: impl FnOnce(&mut Kennel) -> R) -> R {
+        if self.spaces.len() <= 1 {
+            return change(self);
+        }
+        let space = self.space;
+        let active = self.tabs.get(self.active).map(|t| t.id);
+        let mine: Vec<bool> = (0..self.folders.len())
+            .map(|f| spaces::folder_space(&self.spaces, &self.folders, f) == space)
+            .collect();
+        let (mut folders, mut others_f) = (Vec::new(), Vec::new());
+        for (folder, mine) in std::mem::take(&mut self.folders).into_iter().zip(mine) {
+            if mine {
+                folders.push(folder);
+            } else {
+                others_f.push(folder);
+            }
+        }
+        let (mut tabs, mut others) = (Vec::new(), Vec::new());
+        for tab in std::mem::take(&mut self.tabs) {
+            if spaces::space_of(&self.spaces, &tab) == space {
+                tabs.push(tab);
+            } else {
+                others.push(tab);
+            }
+        }
+        self.tabs = tabs;
+        self.folders = folders;
+        self.active = active
+            .and_then(|id| self.index_of(id))
+            .unwrap_or(usize::MAX);
+        let done = change(self);
+        let id = spaces::id_for(&self.spaces, space);
+        for f in 0..self.folders.len() {
+            let top = folders::parent(&self.folders, f).is_none();
+            self.folders[f].workspace = top.then(|| id.clone()).flatten();
+        }
+        // Whichever tab `change` left active, else the one before.
+        let active = self.tabs.get(self.active).map(|t| t.id).or(active);
+        others_f.append(&mut self.folders);
+        self.folders = others_f;
+        others.append(&mut self.tabs);
+        self.tabs = others;
+        self.active = active.and_then(|id| self.index_of(id)).unwrap_or(0);
+        self.arrange();
+        done
     }
 
     // Where one place up or down takes the folder: past the next thing at
@@ -1261,9 +1379,11 @@ impl Kennel {
         self.tabs.iter().map(|t| t.spec.clone()).collect()
     }
 
+    // The workspace on screen's tabs, where each sits in the sidebar.
     fn order(&self) -> Vec<Spot> {
         self.tabs
             .iter()
+            .filter(|t| spaces::space_of(&self.spaces, *t) == self.space)
             .map(|t| Spot {
                 id: t.id,
                 folder: t.spec.folder.clone(),
@@ -1323,9 +1443,10 @@ impl Kennel {
     ) -> bool {
         let group = group.into();
         let order = self.order();
+        let (folders, _) = self.here();
         let known = ids.iter().filter(|&&id| self.by_id(id).is_some());
         let after = known.fold(order.clone(), |order, &id| {
-            placed(&order, &self.folders, id, &group, before)
+            placed(&order, &folders, id, &group, before)
         });
         after != order
     }
@@ -1357,6 +1478,10 @@ impl Kennel {
     }
 
     fn put(&mut self, id: u64, group: Group, before: Option<u64>) -> bool {
+        self.scoped(|k| k.put_here(id, group, before))
+    }
+
+    fn put_here(&mut self, id: u64, group: Group, before: Option<u64>) -> bool {
         let order = self.order();
         let placed = placed(&order, &self.folders, id, &group, before);
         if placed == order {
@@ -1387,27 +1512,37 @@ impl Kennel {
     // Whether the active tab can move that way, into the next group at the
     // edge of its own (see folders::step). Pinned tabs move among
     // themselves, and nothing moves into them.
+    // Within the tab's own workspace, as move_tab moves it.
     pub fn can_move(&self, index: usize, down: bool) -> bool {
-        let group = self.group_of(index);
+        let (folders, specs) = self.here();
+        let Some(index) = (0..self.tabs.len())
+            .filter(|&i| self.space_of(i) == self.space)
+            .position(|i| i == index)
+        else {
+            return false;
+        };
+        let group_of = |i: usize| folders::group(&folders, &specs[i]);
+        let group = group_of(index);
         let neighbor = if down {
-            Some(index + 1).filter(|&i| i < self.tabs.len())
+            Some(index + 1).filter(|&i| i < specs.len())
         } else {
             index.checked_sub(1)
         };
-        if neighbor.is_some_and(|n| self.group_of(n) == group) {
+        if neighbor.is_some_and(|n| group_of(n) == group) {
             return true;
         }
         group != 0
             && if down {
-                group + 1 < folders::groups(&self.folders).len()
+                group + 1 < folders::groups(&folders).len()
             } else {
                 group > 1
             }
     }
 
-    // Returns whether the active tab changed.
+    // Returns whether the active tab changed. A tab of another workspace
+    // brings that one on screen.
     pub fn focus(&mut self, index: usize) -> bool {
-        if index >= self.tabs.len() || index == self.active {
+        if index >= self.tabs.len() || self.active_here() == Some(index) {
             return false;
         }
         self.left_active();
@@ -1440,7 +1575,11 @@ impl Kennel {
     // One place up or down; at the edge of a folder the tab steps out of it,
     // or into the next one.
     pub fn move_tab(&mut self, step: isize) -> bool {
-        if self.tabs.is_empty() {
+        self.scoped(|k| k.move_tab_here(step))
+    }
+
+    fn move_tab_here(&mut self, step: isize) -> bool {
+        if self.tab().is_none() {
             return false;
         }
         // Swapping past a tab that has no row (asleep and hidden, or in a
@@ -2265,10 +2404,20 @@ impl spaces::Spec for Tab {
     }
 }
 
-// Making, deleting and moving between workspaces. The workspace switcher
-// and the tab and folder menus call these once they are drawn; until then
-// only the tests do.
-#[cfg_attr(not(test), allow(dead_code))]
+// What a workspace holds, for its row in the switcher and its segment in
+// the strip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpaceCount {
+    pub tabs: usize,
+    pub awake: usize,
+    // Tabs waiting on you, and tabs that finished while you looked away.
+    pub waiting: usize,
+    pub unseen: usize,
+}
+
+// Making, deleting, renaming, ordering and moving between workspaces: the
+// switcher (ui/workspaces.rs), its strip in the sidebar and the tab and
+// folder menus.
 impl Kennel {
     // Whether the tab is drawn now, in a pane of the workspace on screen.
     pub fn on_screen(&self, index: usize) -> bool {
@@ -2279,7 +2428,72 @@ impl Kennel {
     // another pane last frame. A pane hidden by zoom or a small window
     // is on screen but out of sight.
     pub fn in_sight(&self, index: usize) -> bool {
-        index == self.active || (self.tabs.get(index)).is_some_and(|t| self.drawn.contains(&t.id))
+        self.active_here() == Some(index)
+            || (self.tabs.get(index)).is_some_and(|t| self.drawn.contains(&t.id))
+    }
+
+    pub fn space_of_id(&self, id: u64) -> Option<usize> {
+        self.index_of(id).map(|index| self.space_of(index))
+    }
+
+    pub fn space_count(&self, space: usize) -> SpaceCount {
+        let mut count = SpaceCount::default();
+        for i in (0..self.tabs.len()).filter(|&i| self.space_of(i) == space) {
+            let tab = &self.tabs[i];
+            count.tabs += 1;
+            count.awake += usize::from(tab.awake());
+            let waits =
+                matches!(tab.status, Status::Running(_)) && tab.activity == Activity::Blocked;
+            count.waiting += usize::from(waits);
+            count.unseen += usize::from(tab.unseen);
+        }
+        count
+    }
+
+    // An empty name keeps the old one, as for folders.
+    pub fn rename_workspace(&mut self, space: usize, name: &str) {
+        if let Some(s) = self.spaces.get_mut(space) {
+            s.rename(name);
+        }
+    }
+
+    // One place up or down the switcher; the one on screen stays there.
+    pub fn move_workspace(&mut self, space: usize, down: bool) -> bool {
+        let to = match down {
+            true => space + 1,
+            false => match space.checked_sub(1) {
+                Some(to) => to,
+                None => return false,
+            },
+        };
+        self.world().reorder(space, to)
+    }
+
+    // The account a claude or codex tab resumes under comes from its
+    // folder's variables (CLAUDE_CONFIG_DIR, CODEX_HOME). Moved alone into
+    // `to`, would it look for its session under another one? Then it would
+    // not find it. Returns the variable that would change.
+    pub fn account_moves(&self, index: usize, to: Option<&str>) -> Option<&'static str> {
+        let spec = &self.tabs.get(index)?.spec;
+        spec.session.as_ref()?;
+        if spec.agent.is_some() {
+            return None;
+        }
+        let (from, to) = (self.roots(spec.folder.as_deref()), self.roots(to));
+        match spec.provider {
+            Provider::Claude if from.claude != to.claude => Some("CLAUDE_CONFIG_DIR"),
+            Provider::Codex if from.codex != to.codex => Some("CODEX_HOME"),
+            _ => None,
+        }
+    }
+
+    // The folder at the top of the tab's, which moves with every folder
+    // and variable inside it.
+    pub fn top_folder_of(&self, index: usize) -> Option<String> {
+        let id = self.tabs.get(index)?.spec.folder.as_deref()?;
+        let f = self.folder_index(id)?;
+        let top = *folders::ancestry(&self.folders, f).last().unwrap_or(&f);
+        Some(self.folders[top].id.clone())
     }
 
     // A tab of the workspace on screen that no pane shows, which a split
@@ -2314,8 +2528,20 @@ impl Kennel {
         }
     }
 
-    pub fn switch_workspace(&mut self, space: usize) {
+    // The keys go to the other workspace's focused pane at once; what you
+    // see slides over (ui/workspaces.rs).
+    pub fn switch_workspace(&mut self, space: usize) -> bool {
+        if space == self.space || space >= self.spaces.len() {
+            return false;
+        }
+        let before = self.active;
+        self.left_active();
         self.world().switch(space);
+        self.zoomed = false;
+        if self.active != before {
+            self.focus_moved(before);
+        }
+        true
     }
 }
 
@@ -3637,6 +3863,135 @@ mod tests {
         // A double click evens them.
         k.even_line(Line::Between(0));
         assert!((k.columns()[0].width - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn an_empty_workspace_shows_no_tab_and_the_one_you_left_comes_back() {
+        let mut k = kennel(&["a", "b"]);
+        k.focus(index(&k, "b"));
+        let side = k.new_workspace("Side");
+        assert!(k.switch_workspace(side));
+        assert!(k.tab().is_none(), "nothing of Main's is the tab you are on");
+        assert!((0..k.tabs.len()).all(|i| k.hidden(i)), "and none has a row");
+        assert_eq!(k.nth_visible(0, false), None);
+        assert!(!k.in_sight(index(&k, "b")));
+        assert!(!k.switch_workspace(side));
+        assert!(k.switch_workspace(0));
+        assert_eq!(k.tab().map(|t| t.name()), Some("b".into()));
+        assert!(!k.hidden(index(&k, "a")));
+    }
+
+    #[test]
+    fn a_tab_of_another_workspace_is_shown_by_going_there() {
+        let mut k = kennel(&["a", "b"]);
+        let side = k.new_workspace("Side");
+        let b = id_of(&k, "b");
+        k.move_to_workspace(b, side);
+        assert_eq!(k.space, 0);
+        // From an empty workspace too, where `active` still names Main's.
+        let third = k.new_workspace("Third");
+        k.switch_workspace(third);
+        assert!(k.focus(k.index_of(b).unwrap()));
+        assert_eq!(k.space, side);
+        assert_eq!(k.tab().map(|t| t.id), Some(b));
+    }
+
+    #[test]
+    fn folders_made_in_a_workspace_stay_in_it_and_tabs_move_only_within_it() {
+        let mut k = kennel(&["a"]);
+        let main_folder = k.new_folder("main work");
+        let mut m = spec("m");
+        m.folder = Some(main_folder.clone());
+        k.insert(m, None);
+        let side = k.new_workspace("Side");
+        k.switch_workspace(side);
+        let work = k.new_folder("side work");
+        let w = k.folder_index(&work).unwrap();
+        assert_eq!(spaces::folder_space(&k.spaces, &k.folders, w), side);
+        k.insert(spec("s1"), None);
+        k.insert(spec("s2"), None);
+        // Up past the first of Side's tabs there is only Side's folder,
+        // never Main's.
+        k.focus(index(&k, "s1"));
+        while k.move_tab(-1) {}
+        let s1 = index(&k, "s1");
+        assert_eq!(workspace_of(&k, "s1"), "Side");
+        let folder = k.tabs[s1].spec.folder.clone();
+        assert!(
+            folder.is_none() || folder == Some(work.clone()),
+            "{folder:?}"
+        );
+        while k.move_tab(1) {}
+        assert_eq!(workspace_of(&k, "s1"), "Side");
+        // The top level knows only Side's folders.
+        let tops = k.top_level();
+        assert!(!tops.contains(&Top::Folder(main_folder.clone())));
+        assert!(tops.contains(&Top::Folder(work.clone())));
+        // Into the folder from a menu, and out again.
+        let s2 = id_of(&k, "s2");
+        assert!(k.place(s2, Group::In(work.clone()), None));
+        assert!(k.place(s2, Group::Loose(None), None));
+        assert_eq!(workspace_of(&k, "s2"), "Side");
+        assert_eq!(workspace_of(&k, "m"), "Main");
+        // Each workspace's tabs still sit together.
+        let order: Vec<usize> = (0..k.tabs.len()).map(|i| k.space_of(i)).collect();
+        assert!(order.windows(2).all(|w| w[0] <= w[1]), "{order:?}");
+        // Deleting Side's folder leaves Main's alone.
+        k.delete_folder(&work);
+        assert!(k.folder(&main_folder).is_some());
+        assert_eq!(workspace_of(&k, "m"), "Main");
+        assert_eq!(names(&k).len(), 4);
+    }
+
+    #[test]
+    fn a_tab_whose_folder_gives_its_account_is_asked_about_before_it_leaves() {
+        let mut k = kennel(&["shell"]);
+        let work = k.new_folder("work");
+        let f = k.folder_index(&work).unwrap();
+        k.folders[f]
+            .env
+            .insert("CLAUDE_CONFIG_DIR".into(), "~/.claude-work".into());
+        let mut claude = spec("agent");
+        claude.provider = Provider::Claude;
+        claude.session = Some("aaaa".into());
+        claude.folder = Some(work.clone());
+        k.insert(claude, None);
+        let agent = index(&k, "agent");
+        assert_eq!(k.account_moves(agent, None), Some("CLAUDE_CONFIG_DIR"));
+        assert_eq!(k.account_moves(agent, Some(&work)), None);
+        assert_eq!(k.top_folder_of(agent), Some(work.clone()));
+        // A shell has no session to lose.
+        let mut shell = spec("sh");
+        shell.folder = Some(work.clone());
+        k.insert(shell, None);
+        assert_eq!(k.account_moves(index(&k, "sh"), None), None);
+        // A codex tab only minds CODEX_HOME.
+        let mut codex = spec("codex");
+        codex.provider = Provider::Codex;
+        codex.session = Some("bbbb".into());
+        codex.folder = Some(work.clone());
+        k.insert(codex, None);
+        assert_eq!(k.account_moves(index(&k, "codex"), None), None);
+    }
+
+    #[test]
+    fn workspaces_rename_and_reorder_and_say_what_they_hold() {
+        let mut k = kennel(&["a", "b"]);
+        let side = k.new_workspace("Side");
+        k.move_to_workspace(id_of(&k, "b"), side);
+        k.rename_workspace(side, "  Client work ");
+        assert_eq!(k.spaces[side].name, "Client work");
+        k.rename_workspace(side, "   ");
+        assert_eq!(k.spaces[side].name, "Client work");
+        assert_eq!(k.space_count(side).tabs, 1);
+        assert_eq!(k.space_count(0).tabs, 1);
+        assert!(k.move_workspace(side, false));
+        assert!(!k.move_workspace(0, false));
+        assert_eq!(k.spaces[0].name, "Client work");
+        assert_eq!(k.spaces[k.space].name, "Main", "Main stays on screen");
+        assert_eq!(workspace_of(&k, "b"), "Client work");
+        assert_eq!(workspace_of(&k, "a"), "Main");
+        assert_eq!(k.tab().map(|t| t.name()), Some("a".into()));
     }
 
     fn workspace_of(k: &Kennel, name: &str) -> String {

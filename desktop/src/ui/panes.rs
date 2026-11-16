@@ -175,6 +175,9 @@ impl Workspace {
         let preview = self.render_preview(area, &drawn, &t, window, cx);
         let let_go = self.panes.held.as_ref().map(|_| self.let_go_watch(cx));
         let bounds = self.panes.area.clone();
+        // A workspace coming on screen slides in with its rows, every pane
+        // at its final size, so no terminal resizes on the way.
+        let (shift, shown) = self.fx.space_shift();
         div()
             .flex()
             .map(|el| match width {
@@ -187,6 +190,8 @@ impl Workspace {
             .child(
                 div()
                     .relative()
+                    .left(px(shift))
+                    .opacity(shown)
                     .flex()
                     .size_full()
                     .bg(t.bg_pane)

@@ -82,3 +82,4 @@ mod watch;
 mod who_commits;
 mod who_wrote;
 pub mod workspace;
+mod workspaces;

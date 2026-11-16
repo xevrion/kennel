@@ -758,7 +758,7 @@ impl Workspace {
                 if self.panes.held.as_ref().is_some_and(|h| h.aim().is_some()) {
                     self.let_go(window, cx);
                 } else {
-                    self.drop_row(cx);
+                    self.drop_row(window, cx);
                 }
             }
             // drag-tab=N picks up the tab at place N of the list out of the
@@ -846,6 +846,24 @@ impl Workspace {
                 }
             }
             "zoom-pane" => self.toggle_zoom(cx),
+            // Workspaces (workspaces.rs). new-workspace=NAME makes one
+            // (underscores for spaces) and moves the tab you are on there,
+            // workspace=NAME brings one on screen with its slide, by name
+            // or by its number from 1, and workspaces opens the switcher.
+            "new-workspace" => {
+                let name = arg.replace('_', " ");
+                let tabs: Vec<u64> = self.kennel.tab().map(|t| t.id).into_iter().collect();
+                self.make_workspace(&name, &tabs, None, window, cx);
+            }
+            "workspace" => {
+                let name = arg.replace('_', " ");
+                let by_number = arg.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+                let space = (self.kennel.spaces.iter().position(|s| s.name == name)).or(by_number);
+                if let Some(space) = space {
+                    self.go_to_space(space, window, cx);
+                }
+            }
+            "workspaces" => self.open_workspaces(window, cx),
             // pane-line=N:SHARE moves the Nth divider to SHARE of the pane
             // area, as dragging it would.
             "pane-line" => {

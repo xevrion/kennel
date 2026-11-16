@@ -26,9 +26,22 @@ use crate::queue;
 
 // What the name dialog names: a folder's tabs as a new set, or a set
 // renamed from the settings, which it goes back to.
+// The same dialog names workspaces (workspaces.rs): a new one, which the
+// tabs or the folder it was made for move to, or one renamed, by its id.
 pub enum Naming {
-    Save { folder: String },
-    Rename { old: String },
+    Save {
+        folder: String,
+    },
+    Rename {
+        old: String,
+    },
+    NewSpace {
+        tabs: Vec<u64>,
+        folder: Option<String>,
+    },
+    RenameSpace {
+        id: String,
+    },
 }
 
 pub struct SetForm {
@@ -38,10 +51,23 @@ pub struct SetForm {
 }
 
 impl SetForm {
+    pub(super) fn named(
+        naming: Naming,
+        name: String,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> SetForm {
+        SetForm::new(naming, name, window, cx)
+    }
+
     fn new(naming: Naming, name: String, window: &mut Window, cx: &mut App) -> SetForm {
+        let placeholder = match naming {
+            Naming::Save { .. } | Naming::Rename { .. } => "api and tests",
+            Naming::NewSpace { .. } | Naming::RenameSpace { .. } => "Client work",
+        };
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("api and tests")
+                .placeholder(placeholder)
                 .default_value(name)
         });
         input.update(cx, |input, cx| input.select_all(window, cx));
@@ -125,6 +151,35 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         let text = form.input.read(cx).value().to_string();
+        // A workspace's name: an empty one says why, a rename changes it
+        // where it stands.
+        if let Naming::NewSpace { .. } | Naming::RenameSpace { .. } = &form.naming {
+            if text.trim().is_empty() {
+                form.error = Some("A workspace needs a name".into());
+                self.overlay = Some(Overlay::SetName(form));
+                cx.notify();
+                return;
+            }
+            let naming = std::mem::replace(&mut form.naming, Naming::Rename { old: String::new() });
+            self.overlay = Some(Overlay::SetName(form));
+            self.close_overlay(window, cx);
+            let said = match naming {
+                Naming::NewSpace { tabs, folder } => {
+                    self.make_workspace(&text, &tabs, folder.as_deref(), window, cx)
+                }
+                Naming::RenameSpace { id } => {
+                    let at = self.kennel.spaces.iter().position(|s| s.id == id);
+                    if let Some(at) = at {
+                        self.kennel.rename_workspace(at, &text);
+                        self.save(cx);
+                    }
+                    format!("Renamed the workspace {}", fit(text.trim(), 24))
+                }
+                Naming::Save { .. } | Naming::Rename { .. } => String::new(),
+            };
+            self.done(said, cx);
+            return;
+        }
         let done = match &form.naming {
             Naming::Save { folder } => self.kennel.save_set(folder, &text).map(|name| {
                 let n = sets::find(&self.kennel.sets, &name).map_or(0, |s| s.tabs.len());
@@ -138,6 +193,7 @@ impl Workspace {
                 .kennel
                 .rename_set(old, &text)
                 .map(|name| format!("Renamed the set {}", fit(&name, 24))),
+            Naming::NewSpace { .. } | Naming::RenameSpace { .. } => return,
         };
         match done {
             Ok(message) => {
@@ -318,6 +374,30 @@ impl Workspace {
                 "Rename",
                 "Back",
             ),
+            Naming::NewSpace { tabs, folder } => {
+                let moving = match (tabs.len(), folder) {
+                    (_, Some(_)) => "The folder and its tabs move there, and keep running.",
+                    (0, None) => "It starts empty, with its own folders, tabs and panes.",
+                    (1, None) => "The tab moves there and keeps running.",
+                    (_, None) => "The tabs move there and keep running.",
+                };
+                (
+                    "New workspace".to_string(),
+                    moving.to_string(),
+                    "Make workspace",
+                    "Cancel",
+                )
+            }
+            Naming::RenameSpace { id } => {
+                let old = (self.kennel.spaces.iter().find(|s| s.id == *id))
+                    .map_or(String::new(), |s| s.name.clone());
+                (
+                    format!("Rename {}", fit(&old, 30)),
+                    "Its folders and tabs stay as they are.".to_string(),
+                    "Rename",
+                    "Cancel",
+                )
+            }
         };
         let focused = form.input.focus_handle(cx).is_focused(window);
         let failed = form.error.is_some();
