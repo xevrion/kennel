@@ -41,6 +41,11 @@ pub fn frame(_: &mut Window, _: crate::platform::FrameLook, content: AnyElement)
     content
 }
 
+// Windows' shadow is outside the window, so the content fills it.
+pub fn margins(_: &Window) -> Edges<Pixels> {
+    Edges::default()
+}
+
 // Windows takes a press in a drag area as one on the caption, double
 // clicks included, and maximizes or restores by itself.
 pub fn double_click_title(_: &Window) {}

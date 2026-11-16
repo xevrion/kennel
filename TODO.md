@@ -549,8 +549,12 @@ checked 2026-10-20)
 - [ ] Build on Linux (`scripts/check.sh`; written on a Mac, where
       `platform/client_frame.rs` compiles and its tests pass but
       `platform/linux/window.rs` was not built), then check GNOME on
-      Wayland (not seen yet): the 10 px margin with the modal shadow and
-      the 1 px `border_float` edge; every edge and corner resizes, with
+      Wayland (not seen yet): the 10 px margin with its own short shadow
+      (no offset, blur a third of the margin, 32% in dark themes and 24%
+      in light ones, `client_frame::lift`) and the 1 px `border_float`
+      edge: check that the shadow reads as a soft lift that is gone by the
+      margin's outer edge, with no gray band or hard line, and isn't too
+      faint to see on a light wallpaper; every edge and corner resizes, with
       the right arrow under the pointer and the terminal's own pointer
       inside; maximized and tiled (super+left) drop the margin, edge and
       shadow on those sides; the window buttons follow GNOME's layout
@@ -572,15 +576,18 @@ checked 2026-10-20)
       round ring whole (2 px between them), and enter or space works it;
       a right click on either header's empty part opens the window menu,
       and on the name, the path, the memory, a mark or any button it
-      doesn't; menus, toasts and dialogs land where they should
-      inside the margin. The corners resize from 15 px along each edge but
+      doesn't; menus keep 8 px inside the margin (`menu::keep_clear`), and
+      toasts and dialogs land where they should inside it; the welcome
+      and a sleeping tab's card sit where they do without the frame, and
+      the header's room for the name leaves out the margin, both now
+      taken off the viewport (`window::margins`); with the sidebar
+      floating, the pane header keeps only the room of the start window
+      buttons under it, so tab reaches the sidebar's copy alone. The corners resize from 15 px along each edge but
       only inside the 10 px margin, so a press just inside the window at a
       corner goes to the terminal or the header alone: check that a corner
       is still easy to catch. Not done yet: rounded corners, since GPUI clips only to
       rectangles and the sidebar, the pane and the terminal would each
-      have to round their own corner; and the header's room for the name
-      still counts the margin as pane (`pane_width` reads the viewport,
-      20 px wider than the pane). KDE should show its own frame as before.
+      have to round their own corner. KDE should show its own frame as before.
 - [ ] Check the Mac's title bar on a real Mac (not seen yet): the traffic
       lights sit in the sidebar's header, centered in its 40 px at
       interface size 1.0 (they are placed at 14, 13; try 14 if they sit

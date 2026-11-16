@@ -13,11 +13,49 @@ use gpui_kit::*;
 // enough that the pointer finds an edge without hunting for one pixel.
 pub const INSET: f32 = 10.;
 
-// What the frame takes from the theme.
+// What the frame takes from the theme: the edge, and the shadow's color at
+// its darkest, which `lift` spreads across the margin.
 #[derive(Clone)]
 pub struct FrameLook {
     pub edge: Hsla,
-    pub shadow: Vec<BoxShadow>,
+    pub shadow: Hsla,
+}
+
+// The window's shadow, sized to the margin it falls in. GPUI takes a blur
+// radius as the Gaussian's sigma and draws out to three of them, so a third
+// of the margin fades out by the margin's outer edge; with no offset it is
+// even all round. A dialog's long, dropped shadow would still be dark there
+// and end in a hard gray band, since the surface stops at the margin.
+pub fn lift(ink: Hsla) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: ink,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(INSET / 3.),
+        spread_radius: px(0.),
+        inset: false,
+    }]
+}
+
+// The margin on each side of a window kennel frames: none on a tiled side,
+// where the window meets the screen's edge or another window.
+pub fn margins_for(tiling: Tiling) -> Edges<Pixels> {
+    let side = |tiled: bool| if tiled { px(0.) } else { px(INSET) };
+    Edges {
+        top: side(tiling.top),
+        right: side(tiling.right),
+        bottom: side(tiling.bottom),
+        left: side(tiling.left),
+    }
+}
+
+// The margin `frame` leaves around the content of `window`, which the
+// views take off the viewport when they size themselves to the pane, and
+// keep menus clear of. None where the compositor draws the frame.
+pub fn margins(window: &Window) -> Edges<Pixels> {
+    match window.window_decorations() {
+        Decorations::Client { tiling } => margins_for(tiling),
+        Decorations::Server => Edges::default(),
+    }
 }
 
 // The resize edge last painted under the pointer, so a move that crosses
@@ -36,14 +74,15 @@ pub fn frame(window: &mut Window, look: FrameLook, content: AnyElement) -> AnyEl
     let edge_at = move |position: Point<Pixels>, window: &Window| {
         resize_edge(position, window.viewport_size(), inset, tiling)
     };
+    let margin = margins_for(tiling);
     div()
         .id("window-frame")
         .relative()
         .size_full()
-        .when(!tiling.top, |el| el.pt(inset))
-        .when(!tiling.bottom, |el| el.pb(inset))
-        .when(!tiling.left, |el| el.pl(inset))
-        .when(!tiling.right, |el| el.pr(inset))
+        .pt(margin.top)
+        .pb(margin.bottom)
+        .pl(margin.left)
+        .pr(margin.right)
         // Moves over the content bubble up to here too, so the one that
         // leaves a zone redraws and the arrow goes. Nothing inside may stop
         // them, or the arrow stays over the content until the next redraw.
@@ -66,7 +105,7 @@ pub fn frame(window: &mut Window, look: FrameLook, content: AnyElement) -> AnyEl
                 .when(!tiling.bottom, |el| el.border_b_1())
                 .when(!tiling.left, |el| el.border_l_1())
                 .when(!tiling.right, |el| el.border_r_1())
-                .when(!tiling.is_tiled(), |el| el.shadow(look.shadow))
+                .when(!tiling.is_tiled(), |el| el.shadow(lift(look.shadow)))
                 .child(content),
         )
         .child(
@@ -184,10 +223,10 @@ pub fn buttons(
 #[cfg(test)]
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
-    use super::{INSET, buttons, resize_edge};
+    use super::{INSET, buttons, lift, margins_for, resize_edge};
     use gpui_kit::{
-        Pixels, ResizeEdge, Size, Tiling, WindowButton, WindowButtonLayout, WindowControls, point,
-        px,
+        Pixels, ResizeEdge, Size, Tiling, WindowButton, WindowButtonLayout, WindowControls, black,
+        point, px,
     };
 
     const SIZE: Size<Pixels> = Size {
@@ -252,6 +291,47 @@ mod tests {
             resize_edge(point(px(4.), px(4.)), SIZE, px(INSET), Tiling::tiled()),
             None
         );
+    }
+
+    #[test]
+    fn the_shadow_fades_out_inside_the_margin() {
+        let ink = black().opacity(0.3);
+        let layers = lift(ink);
+        assert!(!layers.is_empty());
+        for layer in layers {
+            // GPUI draws a shadow out to three times its blur radius, plus
+            // its offset and spread: all of that has to fit in the margin,
+            // or the surface's edge cuts it off in a hard line.
+            let reach = 3. * f32::from(layer.blur_radius)
+                + f32::from(layer.spread_radius)
+                + f32::from(layer.offset.x)
+                    .abs()
+                    .max(f32::from(layer.offset.y).abs());
+            assert!(
+                reach <= INSET,
+                "reaches {reach} px into a {INSET} px margin"
+            );
+            assert_eq!(layer.offset, point(px(0.), px(0.)), "even all round");
+            assert!(!layer.inset);
+            assert_eq!(layer.color, ink);
+        }
+    }
+
+    #[test]
+    fn a_tiled_side_has_no_margin() {
+        let all = margins_for(Tiling::default());
+        assert_eq!([all.top, all.right, all.bottom, all.left], [px(INSET); 4]);
+        let tiled = margins_for(Tiling {
+            left: true,
+            top: true,
+            ..Tiling::default()
+        });
+        assert_eq!(
+            [tiled.top, tiled.right, tiled.bottom, tiled.left],
+            [px(0.), px(INSET), px(INSET), px(0.)]
+        );
+        let none = margins_for(Tiling::tiled());
+        assert_eq!([none.top, none.right, none.bottom, none.left], [px(0.); 4]);
     }
 
     #[test]

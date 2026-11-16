@@ -1148,7 +1148,7 @@ impl Workspace {
                         look.position.x,
                         look.position.y + px(presence.offset()),
                     ))
-                    .snap_to_window_with_margin(px(8.))
+                    .snap_to_window_with_margin(keep_clear(window))
                     .child(menu),
             ))
             .into_any_element()
@@ -1221,7 +1221,7 @@ impl Workspace {
             Leaving::Menu(look) => anchored()
                 .anchor(look.anchor)
                 .position(point(look.position.x, look.position.y + offset))
-                .snap_to_window_with_margin(px(8.))
+                .snap_to_window_with_margin(keep_clear(window))
                 .child(draw_menu(look, &t, None))
                 .into_any_element(),
             Leaving::Usage => self.usage_popover(&t, false, cx),
@@ -1234,6 +1234,22 @@ impl Workspace {
                 .child(drawn)
                 .into_any_element(),
         )
+    }
+}
+
+// How far a menu keeps from the window's edges: 8 px inside what the
+// window shows, past the shadow's margin where kennel draws its own frame.
+fn keep_clear(window: &Window) -> Edges<Pixels> {
+    clear_of(crate::platform::window::margins(window))
+}
+
+fn clear_of(margin: Edges<Pixels>) -> Edges<Pixels> {
+    let gap = px(8.);
+    Edges {
+        top: margin.top + gap,
+        right: margin.right + gap,
+        bottom: margin.bottom + gap,
+        left: margin.left + gap,
     }
 }
 
@@ -1455,11 +1471,28 @@ fn quote(word: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{point, px};
+    use gpui_kit::{Edges, point, px};
 
-    use super::{Branches, Entry, Item, Kennel, Menu, in_triangle, next_usable, quote};
+    use super::{Branches, Entry, Item, Kennel, Menu, clear_of, in_triangle, next_usable, quote};
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
+
+    #[test]
+    fn a_menu_keeps_clear_of_the_frames_margin() {
+        let none = clear_of(Edges::default());
+        assert_eq!([none.top, none.right, none.bottom, none.left], [px(8.); 4]);
+        // kennel's own frame, tiled on the left: 10 px of margin elsewhere.
+        let framed = clear_of(Edges {
+            top: px(10.),
+            right: px(10.),
+            bottom: px(10.),
+            left: px(0.),
+        });
+        assert_eq!(
+            [framed.top, framed.right, framed.bottom, framed.left],
+            [px(18.), px(18.), px(18.), px(8.)]
+        );
+    }
 
     #[test]
     fn a_letter_walks_the_lines_that_start_with_it() {

@@ -1047,10 +1047,10 @@ impl Render for Workspace {
             .children(self.render_quicklook(window, cx))
             .children(self.render_overlay(window, cx));
         // Where the compositor leaves the frame to kennel, a dialog's edge
-        // and lift go round the window.
+        // goes round the window, with a short shadow that fits the margin.
         let look = crate::platform::FrameLook {
             edge: t.border_float,
-            shadow: t.shadow(theme::Elevation::Modal),
+            shadow: t.window_shadow(),
         };
         crate::platform::window::frame(window, look, content.into_any_element())
     }

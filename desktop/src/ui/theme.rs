@@ -161,6 +161,14 @@ impl Tokens {
         self.bg_chrome.blend(self.border_strong)
     }
 
+    // The shadow's color at its darkest round a window kennel frames itself
+    // (GNOME on Wayland). Short and even, since it falls in a 10 px margin
+    // (platform/client_frame.rs spreads it); a little lighter in light
+    // themes, as every shadow here is.
+    pub fn window_shadow(&self) -> Hsla {
+        self.shadow.opacity(if self.dark { 0.32 } else { 0.24 })
+    }
+
     pub fn shadow(&self, level: Elevation) -> Vec<BoxShadow> {
         let ink = |alpha: f32| self.shadow.opacity(alpha);
         // A 1 px light edge along the top of floating surfaces in the dark,
@@ -836,6 +844,16 @@ mod tests {
             let edge = t.window_edge();
             assert!(edge.a > 0.999, "{}: {}", p.id, edge.a);
             assert_ne!(rgb_of(edge), rgb_of(t.bg_chrome), "{}", p.id);
+        }
+    }
+
+    #[test]
+    fn the_window_shadow_is_soft_in_every_theme() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            let ink = t.window_shadow();
+            assert!(ink.a > 0.15 && ink.a < 0.4, "{}: {}", p.id, ink.a);
+            assert!(rgb_of(ink) == rgb_of(t.shadow), "{}", p.id);
         }
     }
 

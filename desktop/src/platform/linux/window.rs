@@ -48,6 +48,11 @@ pub fn frame(
     super::super::client_frame::frame(window, look, content)
 }
 
+// The margin `frame` leaves for the shadow, when it draws one.
+pub fn margins(window: &Window) -> Edges<Pixels> {
+    super::super::client_frame::margins(window)
+}
+
 // No menu bar: everything is in the window, the tray and the keys.
 pub fn app_menus(_: &mut App) {}
 

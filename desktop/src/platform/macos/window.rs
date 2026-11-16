@@ -72,6 +72,11 @@ pub fn frame(_: &mut Window, _: crate::platform::FrameLook, content: AnyElement)
     content
 }
 
+// AppKit's shadow is outside the window, so the content fills it.
+pub fn margins(_: &Window) -> Edges<Pixels> {
+    Edges::default()
+}
+
 // A double click on the header does what the user picked for title bars
 // in System Settings: zoom, minimize or nothing.
 pub fn double_click_title(window: &Window) {

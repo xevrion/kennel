@@ -73,7 +73,9 @@ impl Workspace {
                 self.render_terminal(view, held, &t)
             }
             None => {
-                let height = window.viewport_size().height - px(HEADER);
+                let margin = crate::platform::window::margins(window);
+                let height =
+                    window.viewport_size().height - margin.top - margin.bottom - px(HEADER);
                 let (content, share, tall) = match self.kennel.tab().map(card_height) {
                     Some(tall) => (self.render_card(mode, window, cx), CARD_TOP, tall),
                     None => (
@@ -319,8 +321,15 @@ impl Workspace {
             .pr(px(S8))
             // With no tab the header is only a title bar over the welcome.
             .when(tab.is_some(), |el| el.border_b_1().border_color(t.divider))
+            // A floating sidebar's header has them over this copy, which
+            // keeps only their room, so tab doesn't reach buttons it can't
+            // see and the name doesn't move as the sidebar comes and goes.
             .when(!start.is_empty(), |el| {
-                el.child(window_buttons(start, caption.maximized, t))
+                el.child(if mode == SidebarMode::Floating {
+                    div().flex_none().w(px(window_buttons_width(start.len())))
+                } else {
+                    window_buttons(start, caption.maximized, t)
+                })
             })
             .when(hidden, |el| {
                 el.child(
@@ -442,12 +451,14 @@ impl Workspace {
     }
 
     pub(super) fn pane_width(&self, mode: SidebarMode, window: &Window) -> Pixels {
-        // The sidebar and its 1 px divider.
+        // The sidebar and its 1 px divider, and the margin of a frame kennel
+        // draws itself.
         let sidebar = match mode {
             SidebarMode::Docked => px(self.sidebar.width) + hairline(),
             _ => px(0.),
         };
-        window.viewport_size().width - sidebar
+        let margin = crate::platform::window::margins(window);
+        window.viewport_size().width - margin.left - margin.right - sidebar
     }
 
     fn tab_buttons(&self, tab: &Tab, t: &Tokens, cx: &mut Context<Workspace>) -> Div {

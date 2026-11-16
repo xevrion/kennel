@@ -207,6 +207,9 @@ pub use imp::clipboard;
 // - `frame(window, FrameLook, content)`: the window's content inside the
 //   frame kennel draws where the compositor asks it to (client_frame.rs),
 //   or as it is where the system draws one.
+// - `margins(window)`: the room that frame leaves on each side for its
+//   shadow and resize zones, which the views take off the viewport. Zero
+//   where the system draws the frame.
 pub use imp::window;
 
 // What a title bar the system draws takes from the theme, as colors so
