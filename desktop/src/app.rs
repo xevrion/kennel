@@ -246,6 +246,17 @@ impl Tab {
         self.running() || self.holding()
     }
 
+    // Put to sleep (sleep in ui/tabs.rs): a running tab, and one still
+    // waiting for undo's first copy, which gives up its place in the queue
+    // as its status goes (undo::Ticket). False when it slept already.
+    pub fn put_to_sleep(&mut self) -> bool {
+        if !self.awake() {
+            return false;
+        }
+        self.stop();
+        true
+    }
+
     // A held tab's launch, to run now (undo::finished and undo::start_now,
     // which clear it for start_held in ui/tabs.rs). It reads as asleep until
     // the program is in.

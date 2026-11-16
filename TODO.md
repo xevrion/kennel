@@ -52,8 +52,11 @@ The three:
    case-blind undo tests on Linux; a copy already running in the
    background when a tab starts to wait behind it stays there until it
    ends. The window's wiring for it (the keystroke interceptor, the key up
-   listener, running what undo clears) is held only by a test that reads
-   the source, since no test here can open a gpui window. Not from undo:
+   listener, running what undo clears, sleep going through
+   Tab::put_to_sleep) is held only by a test that reads the source, since
+   no test here can open a gpui window; the decisions behind it are undo's
+   and app.rs's, and each of the four lines a review broke by hand now
+   fails a test. Not from undo:
    with `CLAUDE_CONFIG_DIR` and `CODEX_HOME` pointed at empty folders,
    three `app::tests` about finding claude and codex sessions fail; they
    should make their own.

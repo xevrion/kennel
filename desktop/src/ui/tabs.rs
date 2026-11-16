@@ -516,8 +516,9 @@ impl Workspace {
     pub(super) fn sleep(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
         self.keep_screen(id, cx);
         self.drop_held_screen(id, cx);
-        if let Some(tab) = self.kennel.by_id_mut(id).filter(|t| t.awake()) {
-            tab.stop();
+        if let Some(tab) = self.kennel.by_id_mut(id)
+            && tab.put_to_sleep()
+        {
             self.prompts_stopped(id, false, cx);
             self.resume_stopped(id, cx);
             self.sync_awake(cx);
@@ -1017,8 +1018,9 @@ mod tests {
                 "undo::start_now(",
                 "self.start_held(id, cleared, cx)",
             ),
-            // Stopping the tab drops its undo::Ticket, which gives up its copy.
-            ("tabs.rs", "pub(super) fn sleep(", "tab.stop();"),
+            // Putting the tab to sleep drops its undo::Ticket, which gives up
+            // its copy (Tab::put_to_sleep, tested in undo.rs).
+            ("tabs.rs", "pub(super) fn sleep(", "tab.put_to_sleep()"),
         ];
         for (file, call, then) in wiring {
             let text = read(file);

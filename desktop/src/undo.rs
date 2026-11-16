@@ -1129,8 +1129,9 @@ mod tests {
 
     // A waiting tab put to sleep, closed, or dropped as kennel quits lets
     // go of its place, whatever stopped it (sleep and close_all in
-    // ui/tabs.rs call Tab::stop, nothing of undo's): the copy only it
-    // waited for is not taken, and the keeper no longer holds it.
+    // ui/tabs.rs call Tab::put_to_sleep and Tab::stop, nothing of undo's):
+    // the copy only it waited for is not taken, and the keeper no longer
+    // holds it.
     #[test]
     fn a_waiting_tab_stopped_any_way_drops_the_copy_only_it_waited_for() {
         let (a, b, c) = (Path::new("/a"), Path::new("/b"), Path::new("/c"));
@@ -1141,9 +1142,11 @@ mod tests {
             let copy = Some(started(id, &folder));
             assert!(hold_or_run(&mut keeper, tab, copy, launch(&folder), None).is_none());
         }
-        tabs[0].stop();
+        // Put to sleep the way sleep in ui/tabs.rs does it.
+        assert!(tabs[0].put_to_sleep(), "a waiting tab didn't sleep");
         assert_eq!(keeper.wait(1), None);
         assert!(!tabs[0].awake());
+        assert!(!tabs[0].put_to_sleep());
         let closed = tabs.remove(2);
         drop(closed);
         assert_eq!(keeper.wait(3), None);
