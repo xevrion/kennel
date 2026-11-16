@@ -265,10 +265,18 @@ marked "may improve"; keep it true.
   bottom is drawn in the shader, not a CSS mask.
 - Both back off on a machine that can't keep up (`Budget` in
   `lib/gpu.ts`). Each notes how long the frames it draws in take, against
-  60 a second: from its first two frames, then every half second, it cuts
-  its pixels by how far behind they are, down to a floor (90k for the
-  silk, 60k a glow), and if still behind there draws half as often. It
-  never climbs back.
+  the screen's own rate, measured first from the page's frames (60 a
+  second, or 30 on a 30 Hz screen, a laptop saving its battery or a phone
+  in low power mode, which isn't a slow machine): from its first frames,
+  then every half second, it cuts its pixels by how far behind they are,
+  down to a floor (90k for the silk, 60k a glow), and if still behind there
+  draws half as often. It never climbs back.
+- Frame rates hold on any screen (`Pacer`): a frame is due a whole frame
+  after the last one's time, not after the refresh it drew on, so 24 fps
+  at 60 Hz draws every second and third refresh, not every second (30).
+  Between frames each sleeps on a timer. The glows' shared context waits
+  for an idle moment and links its shader in the background where the
+  browser can, so a glow coming on screen doesn't hold up the page.
 
 ### Contrast
 
