@@ -2,7 +2,7 @@ use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::Agent;
-use kennel::folders::{env_text, parse_env};
+use kennel::folders::{self, env_text, parse_env};
 use kennel::text::fit;
 
 use super::controls::{
@@ -31,6 +31,10 @@ const FIELDS: [(&str, &str); 4] = [
     ("Mark", "bot, cpu, star, terminal, globe, or a character"),
 ];
 const REQUIRED: usize = 2;
+// Saving an account name on a folder whose variables send neither agent
+// anywhere else.
+const ACCOUNT_NEEDS_VARIABLE: &str =
+    "Set CLAUDE_CONFIG_DIR or CODEX_HOME above to name its account, or leave the name empty";
 
 impl AgentForm {
     pub fn new(window: &mut Window, cx: &mut App) -> AgentForm {
@@ -89,6 +93,7 @@ pub struct EnvForm {
     // empty goes by the folder's name (folders::account_label).
     pub account: Entity<InputState>,
     error: Option<String>,
+    account_error: Option<String>,
 }
 
 impl EnvForm {
@@ -115,6 +120,7 @@ impl EnvForm {
             input,
             account,
             error: None,
+            account_error: None,
         }
     }
 
@@ -193,11 +199,19 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         let text = form.input.read(cx).value().to_string();
+        let account = form.account.read(cx).value().trim().to_string();
         match parse_env(&text) {
+            // A name only ever names the account these variables set; on a
+            // folder that sets none it would change nothing.
+            Ok(env) if !account.is_empty() && !folders::sets_account(&env) => {
+                form.error = None;
+                form.account_error = Some(ACCOUNT_NEEDS_VARIABLE.to_string());
+                self.overlay = Some(Overlay::Env(form));
+                cx.notify();
+            }
             Ok(env) => {
                 let count = env.len();
                 self.kennel.set_folder_env(&form.folder, env);
-                let account = form.account.read(cx).value().to_string();
                 self.kennel.set_folder_account(&form.folder, &account);
                 self.save(cx);
                 // Back in its place, so it fades out like any dialog.
@@ -212,6 +226,7 @@ impl Workspace {
             }
             Err(err) => {
                 form.error = Some(err);
+                form.account_error = None;
                 self.overlay = Some(Overlay::Env(form));
                 cx.notify();
             }
@@ -316,10 +331,11 @@ impl Workspace {
                 field_label("Account name", &t).flex().gap(px(S4)).child(
                     div()
                         .text_color(t.text_muted)
-                        .child("· optional, shown on the folder's tabs"),
+                        .child("· optional, for the account set above"),
                 ),
             )
-            .child(input_frame(&t, account_focused).child(bare_input(&form.account, 13., 30.)));
+            .child(input_frame(&t, account_focused).child(bare_input(&form.account, 13., 30.)))
+            .children(form.account_error.clone().map(|err| field_error(err, &t)));
         div()
             .key_context(ENV)
             .child(

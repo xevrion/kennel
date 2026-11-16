@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -196,8 +196,19 @@ pub struct Tab {
     // /clear that it doesn't follow on into (launch::Hold). Only for this
     // run: after a restart, another tab on that session holds it instead.
     held: Option<String>,
+    // The account claude or codex was last started on, which it keeps
+    // until it starts again however its folder changes. Only for this run.
+    account: Option<Started>,
     discovery: Option<Discovery>,
     title_due: Option<Instant>,
+}
+
+// Where a tab's agent keeps its sessions, and what that account was called
+// when the tab started (Kennel::tab_account).
+#[derive(Clone, Debug)]
+struct Started {
+    dir: PathBuf,
+    name: Option<String>,
 }
 
 impl Tab {
@@ -218,6 +229,7 @@ impl Tab {
             asked: None,
             cut_off: None,
             held: None,
+            account: None,
             discovery: None,
             title_due: None,
         }
@@ -426,7 +438,7 @@ pub struct Kennel {
     // The account labels for the folders as they were when last worked
     // out, so rows drawn many times a second don't look at every folder
     // each time (account_label).
-    labels: RefCell<(Vec<Folder>, AccountLabels)>,
+    labels: RefCell<Option<(Vec<Folder>, AccountLabels)>>,
 }
 
 impl Kennel {
@@ -500,9 +512,11 @@ impl Kennel {
     // Each sidebar folder's name with the claude or codex directory its
     // environment moves away from kennel's own, for `acct:` in the picker
     // (kennel::filter).
+    // The names the account labels give them come first, so `acct:` takes
+    // what a tab's row says.
     pub fn account_names(&self) -> Vec<(String, PathBuf)> {
         let own = self.roots(None);
-        let mut out = Vec::new();
+        let mut out = self.labels().names();
         for folder in &self.folders {
             let roots = self.roots(Some(&folder.id));
             if roots.claude != own.claude {
@@ -550,27 +564,69 @@ impl Kennel {
         }
     }
 
-    // The account a tab of `provider` in `folder` runs on, once folders
-    // give that agent more than one (folders::account_label). Worked out
-    // again only when the folders have changed.
-    pub fn account_label(&self, folder: Option<&str>, provider: Provider) -> Option<AccountLabel> {
-        let mut labels = self.labels.borrow_mut();
-        if labels.0 != self.folders {
-            *labels = (
+    // The account labels for the folders as they are now, worked out again
+    // only when the folders have changed.
+    fn labels(&self) -> Ref<'_, AccountLabels> {
+        let stale = self
+            .labels
+            .borrow()
+            .as_ref()
+            .is_none_or(|(folders, _)| *folders != self.folders);
+        if stale {
+            *self.labels.borrow_mut() = Some((
                 self.folders.clone(),
                 AccountLabels::new(&self.folders, &self.home),
-            );
+            ));
         }
-        labels.1.get(folder, provider).cloned()
+        Ref::map(self.labels.borrow(), |l| match l {
+            Some((_, labels)) => labels,
+            None => unreachable!("worked out just above"),
+        })
     }
 
-    // The account the tab's agent runs on. A custom agent's is its own
+    // Whether `provider`'s tabs say their account: once the folders give
+    // it more than one, or a tab still runs on one they no longer send it
+    // to.
+    fn several(&self, labels: &AccountLabels, provider: Provider) -> bool {
+        labels.several(provider)
+            || self.tabs.iter().any(|t| {
+                t.spec.provider == provider
+                    && t.spec.agent.is_none()
+                    && t.awake()
+                    && t.account
+                        .as_ref()
+                        .is_some_and(|a| Some(a.dir.as_path()) != labels.own(provider))
+            })
+    }
+
+    // The account a tab of `provider` started in `folder` now runs on, once
+    // there is more than one (folders::AccountLabels).
+    pub fn account_label(&self, folder: Option<&str>, provider: Provider) -> Option<AccountLabel> {
+        let labels = self.labels();
+        if !self.several(&labels, provider) {
+            return None;
+        }
+        let dir = labels.dir(folder, provider)?;
+        labels.label(provider, dir, None)
+    }
+
+    // The account the tab's agent runs on: an awake tab's is the one it
+    // started on, since moving it or changing its folder's variables
+    // reaches it only when it starts again. A custom agent's is its own
     // business, so it has none.
     pub fn tab_account(&self, tab: &Tab) -> Option<AccountLabel> {
         if tab.spec.agent.is_some() {
             return None;
         }
-        self.account_label(tab.spec.folder.as_deref(), tab.spec.provider)
+        let provider = tab.spec.provider;
+        let Some(started) = tab.account.as_ref().filter(|_| tab.awake()) else {
+            return self.account_label(tab.spec.folder.as_deref(), provider);
+        };
+        let labels = self.labels();
+        if !self.several(&labels, provider) {
+            return None;
+        }
+        labels.label(provider, &started.dir, started.name.as_deref())
     }
 
     pub fn agent(&self, name: &str) -> Option<&Agent> {
@@ -1542,7 +1598,8 @@ impl Kennel {
             ));
             return None;
         }
-        let vars = folders::env_of(&self.folders, tab.spec.folder.as_deref(), &home);
+        let folder = tab.spec.folder.clone();
+        let vars = folders::env_of(&self.folders, folder.as_deref(), &home);
         // A fork whose own transcript is there, or a new session in its
         // tab, is no longer a fork: it resumes like any other tab.
         let roots = Roots::new(&home, &vars).at(&cwd);
@@ -1570,9 +1627,15 @@ impl Kennel {
                     held = launch::claude_next(&roots, asked);
                     session = Some(asked.clone());
                 }
+                let provider = self.by_id(id)?.spec.provider;
+                let account = Roots::new(&home, &vars).dir(provider).map(|dir| Started {
+                    name: self.labels().label(provider, dir, None).map(|l| l.name),
+                    dir: dir.to_path_buf(),
+                });
                 let tab = self.by_id_mut(id)?;
                 tab.spec.session = session;
                 tab.held = held;
+                tab.account = account;
                 Some(launch)
             }
             Err(message) => {
@@ -2190,6 +2253,57 @@ mod tests {
         custom.agent = Some("my-agent".into());
         custom.folder = Some(work.clone());
         assert_eq!(k.tab_account(&Tab::new(1, custom)), None);
+    }
+
+    #[test]
+    fn an_awake_tab_says_the_account_it_started_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut k = kennel(&[]);
+        let work = k.new_folder("work");
+        let mut env = BTreeMap::new();
+        env.insert(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "/srv/claude-work".to_string(),
+        );
+        k.set_folder_env(&work, env.clone());
+        let mut s = spec("t");
+        s.provider = Provider::Claude;
+        s.cwd = tmp.path().to_path_buf();
+        s.folder = Some(work.clone());
+        let index = k.insert(s, None);
+        let launch = k.launch(index, true).unwrap();
+        let name = |k: &Kennel| k.tab_account(&k.tabs[index]).map(|l| (l.name, l.own));
+        let work_label = Some(("work".to_string(), false));
+        k.tabs[index].status = Status::Holding {
+            launch: Box::new(launch),
+            since: Instant::now(),
+            _ticket: crate::undo::Ticket::detached(),
+        };
+        assert_eq!(name(&k), work_label);
+
+        // Dragged out of its folder, it still spends the work plan.
+        k.tabs[index].spec.folder = None;
+        assert_eq!(name(&k), work_label);
+        // Its folder's variables changed, or gone altogether: still the
+        // account it started on, by the name it had then, unless the
+        // folder's new account goes by that name now.
+        k.tabs[index].spec.folder = Some(work.clone());
+        env.insert("CLAUDE_CONFIG_DIR".to_string(), "/srv/other".to_string());
+        k.set_folder_env(&work, env);
+        assert_eq!(name(&k), Some(("work 2".to_string(), false)));
+        k.set_folder_env(&work, BTreeMap::new());
+        assert_eq!(name(&k), work_label);
+        // A new tab in the folder would start on kennel's own, which says
+        // so while that tab runs on another.
+        assert_eq!(
+            k.account_label(Some(&work), Provider::Claude)
+                .map(|l| l.own),
+            Some(true)
+        );
+
+        // Asleep, it says the account it will start on.
+        k.tabs[index].status = Status::Sleeping;
+        assert_eq!(name(&k), None);
     }
 
     #[test]

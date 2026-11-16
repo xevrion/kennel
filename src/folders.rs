@@ -509,7 +509,8 @@ pub struct AccountLabel {
     pub dir: PathBuf,
 }
 
-fn account_key(provider: Provider) -> Option<&'static str> {
+// The variable that sends `provider` to another account.
+pub fn account_key(provider: Provider) -> Option<&'static str> {
     match provider {
         Provider::Claude => Some("CLAUDE_CONFIG_DIR"),
         Provider::Codex => Some("CODEX_HOME"),
@@ -517,98 +518,216 @@ fn account_key(provider: Provider) -> Option<&'static str> {
     }
 }
 
+// Whether a folder's variables send claude or codex to an account of their
+// own, which is what a name typed for the folder's account names.
+pub fn sets_account(env: &BTreeMap<String, String>) -> bool {
+    [Provider::Claude, Provider::Codex]
+        .into_iter()
+        .filter_map(account_key)
+        .any(|key| env.contains_key(key))
+}
+
+// One agent's accounts under one set of folders.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Accounts {
+    own: PathBuf,
+    // Every account a tab in some place runs the agent on, kennel's own
+    // first, each with the one name it goes by, none of them alike.
+    names: Vec<(PathBuf, String)>,
+    // Where a tab in each place runs it: None is in no folder.
+    places: Vec<(Option<String>, PathBuf)>,
+}
+
+impl Accounts {
+    fn new(folders: &[Folder], provider: Provider, home: &Path) -> Option<Accounts> {
+        let key = account_key(provider)?;
+        let dir_of = |id: Option<&str>| {
+            Roots::new(home, &env_of(folders, id, home))
+                .dir(provider)
+                .map(Path::to_path_buf)
+        };
+        let own = dir_of(None)?;
+        let places: Vec<(Option<String>, PathBuf)> = std::iter::once(None)
+            .chain(folders.iter().map(|f| Some(f.id.clone())))
+            .filter_map(|place| dir_of(place.as_deref()).map(|dir| (place, dir)))
+            .collect();
+        let setters: Vec<(&Folder, PathBuf)> = folders
+            .iter()
+            .filter(|f| f.env.contains_key(key))
+            .filter_map(|f| dir_of(Some(&f.id)).map(|dir| (f, dir)))
+            .collect();
+        let mut dirs = vec![own.clone()];
+        for (_, dir) in &places {
+            if !dirs.contains(dir) {
+                dirs.push(dir.clone());
+            }
+        }
+        let mut names: Vec<(PathBuf, String)> = Vec::new();
+        for dir in dirs {
+            let at = || setters.iter().filter(|(_, d)| *d == dir).map(|(f, _)| *f);
+            // A name typed on any folder that sends the agent here, else
+            // the first such folder's own name.
+            let name = at().find_map(typed_name).unwrap_or_else(|| {
+                if dir == own {
+                    OWN_ACCOUNT.to_string()
+                } else {
+                    at().next()
+                        .map_or_else(|| dir_name(&dir), |f| f.name.clone())
+                }
+            });
+            let name = unique(&names, name);
+            names.push((dir, name));
+        }
+        Some(Accounts { own, names, places })
+    }
+
+    fn label(&self, dir: &Path, fallback: Option<&str>) -> AccountLabel {
+        let name = match self.names.iter().find(|(d, _)| d == dir) {
+            Some((_, name)) => name.clone(),
+            None => unique(
+                &self.names,
+                fallback.map_or_else(|| dir_name(dir), str::to_string),
+            ),
+        };
+        AccountLabel {
+            name,
+            own: dir == self.own,
+            dir: dir.to_path_buf(),
+        }
+    }
+}
+
+fn typed_name(folder: &Folder) -> Option<String> {
+    folder
+        .account
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+}
+
+// What an account no folder names goes by: the folder it keeps sessions in.
+fn dir_name(dir: &Path) -> String {
+    dir.file_name()
+        .map(|n| n.to_string_lossy().trim_start_matches('.').to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| dir.display().to_string())
+}
+
+// `name`, with a number after it when another account goes by it already,
+// so two folders named "work", or one named "default", still read apart.
+fn unique(names: &[(PathBuf, String)], name: String) -> String {
+    let taken = |n: &str| {
+        names
+            .iter()
+            .any(|(_, m)| m.to_lowercase() == n.to_lowercase())
+    };
+    if !taken(&name) {
+        return name;
+    }
+    (2..)
+        .map(|i| format!("{name} {i}"))
+        .find(|n| !taken(n))
+        .unwrap_or(name)
+}
+
+// Every account claude and codex run on for one set of folders, and where
+// each place's tabs run them: the sidebar draws its rows many times a
+// second while something moves, and working a label out looks at every
+// folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountLabels {
+    claude: Option<Accounts>,
+    codex: Option<Accounts>,
+}
+
+impl AccountLabels {
+    pub fn new(folders: &[Folder], home: &Path) -> AccountLabels {
+        AccountLabels {
+            claude: Accounts::new(folders, Provider::Claude, home),
+            codex: Accounts::new(folders, Provider::Codex, home),
+        }
+    }
+
+    fn of(&self, provider: Provider) -> Option<&Accounts> {
+        match provider {
+            Provider::Claude => self.claude.as_ref(),
+            Provider::Codex => self.codex.as_ref(),
+            Provider::Shell => None,
+        }
+    }
+
+    // kennel's own account for the agent.
+    pub fn own(&self, provider: Provider) -> Option<&Path> {
+        self.of(provider).map(|a| a.own.as_path())
+    }
+
+    // Where a tab of `provider` in `folder` runs it now; a folder that is
+    // gone has none of its own.
+    pub fn dir(&self, folder: Option<&str>, provider: Provider) -> Option<&Path> {
+        let accounts = self.of(provider)?;
+        let place = accounts
+            .places
+            .iter()
+            .find(|(p, _)| p.as_deref() == folder)
+            .map(|(_, dir)| dir);
+        Some(place.unwrap_or(&accounts.own))
+    }
+
+    // Whether the folders give the agent more than one account, when the
+    // labels have something to tell apart.
+    pub fn several(&self, provider: Provider) -> bool {
+        self.of(provider).is_some_and(|a| a.names.len() > 1)
+    }
+
+    // The account at `dir`, named as the folders name it. One no folder
+    // sends the agent to any more, which a tab started there before still
+    // runs on, goes by `fallback`, else by its folder's name.
+    pub fn label(
+        &self,
+        provider: Provider,
+        dir: &Path,
+        fallback: Option<&str>,
+    ) -> Option<AccountLabel> {
+        Some(self.of(provider)?.label(dir, fallback))
+    }
+
+    // The account a tab of `provider` started in `folder` now runs on, or
+    // None while there is only one.
+    pub fn get(&self, folder: Option<&str>, provider: Provider) -> Option<AccountLabel> {
+        if !self.several(provider) {
+            return None;
+        }
+        let dir = self.dir(folder, provider)?;
+        self.label(provider, dir, None)
+    }
+
+    // Every account's name and where it keeps sessions, for agents with
+    // more than one.
+    pub fn names(&self) -> Vec<(String, PathBuf)> {
+        [&self.claude, &self.codex]
+            .into_iter()
+            .flatten()
+            .filter(|a| a.names.len() > 1)
+            .flat_map(|a| {
+                a.names
+                    .iter()
+                    .map(|(dir, name)| (name.clone(), dir.clone()))
+            })
+            .collect()
+    }
+}
+
 // The account a tab of `provider` in `folder` runs on, or None while every
 // folder leaves that agent on kennel's own, when there is nothing to tell
-// apart. An account goes by a name set on a folder that points at it (the
-// tab's own folder's first), else by the name of the folder that sets it
-// for the tab; kennel's own, with no name set, goes by OWN_ACCOUNT.
+// apart (AccountLabels::get).
 pub fn account_label(
     folders: &[Folder],
     folder: Option<&str>,
     provider: Provider,
     home: &Path,
 ) -> Option<AccountLabel> {
-    let key = account_key(provider)?;
-    let dir_of = |id: Option<&str>| {
-        Roots::new(home, &env_of(folders, id, home))
-            .dir(provider)
-            .map(Path::to_path_buf)
-    };
-    let own = dir_of(None)?;
-    let dir = dir_of(folder)?;
-    if folders
-        .iter()
-        .all(|f| dir_of(Some(&f.id)).as_ref() == Some(&own))
-    {
-        return None;
-    }
-    // The folder whose variable the tab gets: its own, or the nearest one
-    // it sits in.
-    let setter = folder
-        .and_then(|id| index_of(folders, id))
-        .and_then(|i| {
-            ancestry(folders, i)
-                .into_iter()
-                .find(|&a| folders[a].env.contains_key(key))
-        })
-        .map(|i| &folders[i]);
-    let named = |f: &Folder| {
-        f.account
-            .as_deref()
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-            .map(str::to_string)
-    };
-    let elsewhere = || {
-        folders
-            .iter()
-            .filter(|f| f.env.contains_key(key) && dir_of(Some(&f.id)).as_ref() == Some(&dir))
-            .find_map(named)
-    };
-    let own_account = dir == own;
-    let name = setter
-        .and_then(named)
-        .or_else(elsewhere)
-        .or_else(|| match setter {
-            Some(f) if !own_account => Some(f.name.clone()),
-            _ => None,
-        })
-        .unwrap_or_else(|| OWN_ACCOUNT.to_string());
-    Some(AccountLabel {
-        name,
-        own: own_account,
-        dir,
-    })
-}
-
-// Every folder's labels, and those of tabs in no folder, for one set of
-// folders: the sidebar draws its rows many times a second while something
-// moves, and each label looks at every folder.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AccountLabels {
-    of: Vec<(Option<String>, Provider, AccountLabel)>,
-}
-
-impl AccountLabels {
-    pub fn new(folders: &[Folder], home: &Path) -> AccountLabels {
-        let places = std::iter::once(None).chain(folders.iter().map(|f| Some(f.id.as_str())));
-        let mut of = Vec::new();
-        for place in places {
-            for provider in [Provider::Claude, Provider::Codex] {
-                if let Some(label) = account_label(folders, place, provider, home) {
-                    of.push((place.map(str::to_string), provider, label));
-                }
-            }
-        }
-        AccountLabels { of }
-    }
-
-    pub fn get(&self, folder: Option<&str>, provider: Provider) -> Option<&AccountLabel> {
-        self.of
-            .iter()
-            .find(|(f, p, _)| f.as_deref() == folder && *p == provider)
-            .map(|(.., label)| label)
-    }
+    AccountLabels::new(folders, home).get(folder, provider)
 }
 
 // The place of a tab's group in the sidebar, top to bottom (see outline).
@@ -1065,7 +1184,9 @@ mod tests {
         for id in [None, Some("notes"), Some("plain")] {
             assert_eq!(account_label(&folders, id, Provider::Claude, home), None);
         }
-        assert_eq!(AccountLabels::new(&folders, home), AccountLabels::default());
+        let labels = AccountLabels::new(&folders, home);
+        assert!(!labels.several(Provider::Claude) && !labels.several(Provider::Codex));
+        assert!(labels.names().is_empty());
     }
 
     #[test]
@@ -1148,6 +1269,65 @@ mod tests {
         };
         let back: Folder = serde_json::from_str(&serde_json::to_string(&named).unwrap()).unwrap();
         assert_eq!(back, named);
+    }
+
+    #[test]
+    fn two_accounts_never_go_by_one_name() {
+        let home = Path::new("/home/me");
+        let mut a = folder("a");
+        a.name = "work".into();
+        a.env = parse_env("CLAUDE_CONFIG_DIR=/srv/a").unwrap();
+        let mut b = folder("b");
+        b.name = "Work".into();
+        b.env = parse_env("CLAUDE_CONFIG_DIR=/srv/b").unwrap();
+        // Named like kennel's own, and pointing elsewhere.
+        let mut c = folder("c");
+        c.name = "default".into();
+        c.env = parse_env("CLAUDE_CONFIG_DIR=/srv/c").unwrap();
+        let folders = [a, b, c];
+        let name = |id| {
+            account_label(&folders, id, Provider::Claude, home)
+                .unwrap()
+                .name
+        };
+        assert_eq!(name(None), OWN_ACCOUNT);
+        assert_eq!(name(Some("a")), "work");
+        assert_eq!(name(Some("b")), "Work 2");
+        assert_eq!(name(Some("c")), "default 2");
+        let labels = AccountLabels::new(&folders, home);
+        let names: Vec<String> = labels.names().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["default", "work", "Work 2", "default 2"]);
+    }
+
+    #[test]
+    fn an_account_no_folder_names_any_more_keeps_a_name() {
+        let home = Path::new("/home/me");
+        let mut work = folder("work");
+        work.env = parse_env("CLAUDE_CONFIG_DIR=/srv/claude-work").unwrap();
+        let labels = AccountLabels::new(&[work], home);
+        let gone = Path::new("/srv/.claude-old");
+        let label = |fallback| labels.label(Provider::Claude, gone, fallback).unwrap();
+        assert_eq!(label(Some("old")).name, "old");
+        assert_eq!(label(None).name, "claude-old");
+        assert!(!label(None).own);
+        // Still not alike any name the folders give.
+        assert_eq!(label(Some("work")).name, "work 2");
+        // A folder that is gone runs on kennel's own.
+        assert_eq!(
+            labels.dir(Some("gone"), Provider::Claude),
+            labels.own(Provider::Claude)
+        );
+    }
+
+    #[test]
+    fn only_a_folder_that_sets_an_account_can_name_one() {
+        assert!(!sets_account(&parse_env("A=b").unwrap()));
+        assert!(sets_account(
+            &parse_env("CODEX_HOME=~/.codex-work").unwrap()
+        ));
+        assert!(sets_account(
+            &parse_env("CLAUDE_CONFIG_DIR=/srv/c").unwrap()
+        ));
     }
 
     fn moved(folders: &mut Vec<Folder>, tabs: &mut Vec<TabSpec>, id: &str, at: FolderAt) {
