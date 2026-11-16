@@ -488,6 +488,33 @@ checked 2026-10-20)
       action, that a third toast sends the oldest passing word away and
       never an Undo while passing word is up, and that a new toast never
       flashes in and straight out.
+- [ ] Check the dialog, menu and sheet changes on a real screen (none of it
+      has been seen yet), in kennel's own theme, a light theme and a
+      high-contrast one: tooltips on `bg_elevated` with an edge and the
+      popover shadow (`tip`, or hovering a header button), in place of the inverted
+      block, and their keycaps readable on it; menu keys as plain gray text
+      at the line's end (`menu`), including a Mac's glyphs and arrow keys,
+      and a disabled line's in the disabled gray; the 48 px header with its
+      icon in `settings`, `help`, `inbox` and `timeline`, that the settings
+      header's icon lines up with the search icon and the nav's labels and
+      the search field still sits well under it, and that the keys sheet's
+      subtitle, filter and hints still fit beside its title in a narrow
+      window; empty states (`picker,query=zzz`, `inbox`, `help` with a
+      filter that finds nothing, `timeline` with no copies) with the 13 px
+      semibold title and a line that wraps at 320 px; the keys sheet's
+      28 px lines; a tab card's meta line starting under the name
+      (`sleep`). Undo's timeline (`keep-copy`, `timeline`, `timeline-down`):
+      the rail unbroken from the first dot to the last, no line above the
+      first or below the last, the picked dot in the marker color, a
+      restore point's ring with no line showing through it at rest, under
+      the pointer and while pressed, and the signed counts in green and red
+      in every theme. On Windows, that a dialog's main button comes first
+      (confirm, new tab, pick up, environment, add agent).
+- [ ] Keyboard focus through dialogs and settings (UI.md C6) isn't built:
+      dialogs and settings have their own `tab` handling (actions.rs binds
+      `tab` in the overlay and the confirm dialog), so moving it onto GPUI
+      tab stops and `focus_visible` rings needs a design for how the two
+      meet, and a real screen to try it on.
 - [ ] Check resizing on the real screen (TESTING.md 30): drag the window's
       edge for a few seconds with claude busy in the open tab and two more
       claude tabs awake, and look for copies of its screen in the
