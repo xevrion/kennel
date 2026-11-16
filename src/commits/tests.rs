@@ -28,8 +28,37 @@ fn repo(f: &Fixture, files: &[(&str, &str)]) -> Option<PathBuf> {
         write(&repo, name, text);
     }
     assert!(git(&repo, &["add", "-A"]));
-    assert!(git(&repo, &["commit", "-qm", "base"]));
+    // Before any edit the fixture's sessions make.
+    dated(&repo, "base", 1_789_990_000);
     Some(repo)
+}
+
+// What is staged committed as `message`, dated `secs`: an edit counts as
+// made after a commit by the clock, as on a real computer.
+fn dated(repo: &Path, message: &str, secs: i64) {
+    let date = format!("@{secs} +0000");
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["commit", "-qm", message])
+        .env("GIT_AUTHOR_DATE", &date)
+        .env("GIT_COMMITTER_DATE", &date)
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(ok);
+}
+
+// The plan's commits, as which session and which files.
+fn shape(plan: &Plan) -> Vec<(Option<&str>, Vec<&str>)> {
+    plan.commits
+        .iter()
+        .map(|c| {
+            (
+                c.by.as_ref().map(|b| b.session.id.as_str()),
+                c.files.iter().map(|f| f.path.as_str()).collect(),
+            )
+        })
+        .collect()
 }
 
 fn planned(f: &Fixture, dir: &Path) -> Result<Plan, Problem> {
@@ -782,4 +811,270 @@ fn a_file_that_became_a_folder_and_one_added_with_add_n_are_refused_up_front() {
     assert!(git(&repo, &["reset", "-q", "--", "n.rs"]));
     let plan = planned(&f, &repo).unwrap();
     assert_eq!(plan.commits[0].files[0].path, "n.rs");
+}
+
+#[test]
+fn your_deletion_never_goes_to_a_session_for_a_line_it_took_out_before_the_last_commit() {
+    let mut f = Fixture::new();
+    let base = "fn a() {\n    one();\n}\nfn b() {\n    two();\n}\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    let v1 = "fn a() {\n    one();\nfn b() {\n    two();\n}\n";
+    edit(&mut f, &repo, "aaaa-0001", "tidy", "a.rs", base, v1);
+    assert!(git(&repo, &["add", "-A"]));
+    dated(&repo, "tidy", f.tick_secs());
+    // You then took out the other `}` yourself.
+    write(
+        &repo,
+        "a.rs",
+        "fn a() {\n    one();\nfn b() {\n    two();\n",
+    );
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(shape(&plan), [(None, vec!["a.rs"])]);
+    assert_eq!(plan.commits[0].message, NOBODY);
+}
+
+#[test]
+fn a_common_line_a_session_took_out_elsewhere_does_not_make_yours_its() {
+    let mut f = Fixture::new();
+    let base = "fn a() {\n    one();\n}\n\nfn b() {\n    two();\n}\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    // Its `}` and yours, neither committed: which is which can't be told
+    // from the text, so neither is the session's.
+    let v1 = "fn a() {\n    one();\n\nfn b() {\n    two();\n}\n";
+    edit(&mut f, &repo, "aaaa-0001", "merge them", "a.rs", base, v1);
+    write(
+        &repo,
+        "a.rs",
+        "fn a() {\n    one();\n\nfn b() {\n    two();\n",
+    );
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(shape(&plan), [(None, vec!["a.rs"])]);
+}
+
+#[test]
+fn a_line_you_put_back_and_committed_is_yours_to_take_out_again() {
+    let mut f = Fixture::new();
+    let base = "a\ndrop me\nb\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    edit(
+        &mut f,
+        &repo,
+        "aaaa-0001",
+        "drop it",
+        "a.rs",
+        base,
+        "a\nb\n",
+    );
+    assert!(git(&repo, &["add", "-A"]));
+    dated(&repo, "dropped", f.tick_secs());
+    write(&repo, "a.rs", base);
+    assert!(git(&repo, &["add", "-A"]));
+    dated(&repo, "back", f.tick_secs());
+    write(&repo, "a.rs", "a\nb\n");
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(shape(&plan), [(None, vec!["a.rs"])]);
+}
+
+#[test]
+fn a_deletion_stays_the_sessions_when_only_other_files_were_committed_since() {
+    let mut f = Fixture::new();
+    let base = "keep\ndrop me\nkeep too\n";
+    let Some(repo) = repo(&f, &[("a.rs", base), ("b.rs", "b\n")]) else {
+        return;
+    };
+    edit(
+        &mut f,
+        &repo,
+        "aaaa-0001",
+        "drop it",
+        "a.rs",
+        base,
+        "keep\nkeep too\n",
+    );
+    write(&repo, "b.rs", "b2\n");
+    assert!(git(&repo, &["add", "b.rs"]));
+    dated(&repo, "b", f.tick_secs());
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(shape(&plan), [(Some("aaaa-0001"), vec!["a.rs"])]);
+}
+
+// A Codex session whose patch deleted `name`, and the file gone.
+fn codex_delete(f: &mut Fixture, repo: &Path, id: &str, asked: &str, name: &str) {
+    let file = repo.join(name);
+    let abs = file.to_string_lossy().into_owned();
+    let lines = [
+        json!({"timestamp": f.tick(), "type": "session_meta", "payload": {"id": id, "cwd": repo}}),
+        json!({"timestamp": f.tick(), "type": "event_msg", "payload": {"type": "user_message", "message": asked}}),
+        json!({"timestamp": f.tick(), "type": "event_msg", "payload": {
+            "type": "patch_apply_end", "call_id": format!("{id}-d"), "success": true,
+            "changes": {abs: {"type": "delete", "content": ""}},
+        }}),
+    ];
+    append(&f.codex(id), &lines);
+    fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn a_deleted_file_goes_to_the_session_that_deleted_it_until_you_commit_it_again() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n"), ("x.txt", "x\n")]) else {
+        return;
+    };
+    codex_delete(&mut f, &repo, "cccc-0003", "remove x", "x.txt");
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(shape(&plan), [(Some("cccc-0003"), vec!["x.txt"])]);
+    assert!(plan.commits[0].message.starts_with("Remove x\n\n"));
+    commit(&plan, None).unwrap();
+    assert_eq!(out(&repo, &["ls-files"]), "a.rs\n");
+
+    // You brought it back and committed it, then deleted it yourself.
+    write(&repo, "x.txt", "x\n");
+    assert!(git(&repo, &["add", "-A"]));
+    dated(&repo, "x again", f.tick_secs());
+    fs::remove_file(repo.join("x.txt")).unwrap();
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(shape(&plan), [(None, vec!["x.txt"])]);
+}
+
+#[test]
+fn a_read_that_was_stopped_never_makes_a_plan() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n")]) else {
+        return;
+    };
+    edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
+    let progress = Progress::default();
+    progress.stop();
+    let got = plan(&f.roots(), &repo, &Cache::default(), &progress);
+    assert_eq!(got.unwrap_err(), Problem::Stopped);
+    assert_eq!(subjects(&repo), ["base"]);
+}
+
+// A Codex patch whose lines it was sure of aren't in the file, so kennel
+// places what it put in by its text alone.
+fn codex_patch(f: &mut Fixture, repo: &Path, id: &str, asked: &str, body: &str) {
+    let lines = [
+        json!({"timestamp": f.tick(), "type": "session_meta", "payload": {"id": id, "cwd": repo}}),
+        json!({"timestamp": f.tick(), "type": "event_msg", "payload": {"type": "user_message", "message": asked}}),
+        json!({"timestamp": f.tick(), "type": "response_item", "payload": {
+            "type": "custom_tool_call", "status": "completed", "call_id": format!("{id}-p"),
+            "name": "apply_patch", "input": format!("*** Begin Patch\n{body}\n*** End Patch"),
+        }}),
+        json!({"timestamp": f.tick(), "type": "response_item", "payload": {
+            "type": "custom_tool_call_output", "call_id": format!("{id}-p"),
+            "output": json!({"output": "Success. Updated the following files:\nM a.rs\n",
+                             "metadata": {"exit_code": 0}}).to_string(),
+        }}),
+    ];
+    append(&f.codex(id), &lines);
+}
+
+#[test]
+fn a_line_two_sessions_wrote_goes_with_the_lines_around_it() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "top\nend\n")]) else {
+        return;
+    };
+    codex_patch(
+        &mut f,
+        &repo,
+        "cccc-0001",
+        "add a",
+        "*** Update File: a.rs\n@@\n-gone_a\n+shared_call();\n+from_a();",
+    );
+    codex_patch(
+        &mut f,
+        &repo,
+        "dddd-0002",
+        "add b",
+        "*** Update File: a.rs\n@@\n-gone_b\n+shared_call();\n+from_b();",
+    );
+    write(
+        &repo,
+        "a.rs",
+        "top\nshared_call();\nfrom_a();\nfrom_b();\nend\n",
+    );
+    let index = Index::build(&f.roots(), &repo, &Cache::default());
+    let lines = lines_of(
+        &index,
+        &repo.join("a.rs"),
+        "top\nshared_call();\nfrom_a();\nfrom_b();\nend\n",
+    );
+    assert_eq!(lines[1], Line::Shared, "{lines:?}");
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(
+        shape(&plan),
+        [
+            (Some("cccc-0001"), vec!["a.rs"]),
+            (Some("dddd-0002"), vec!["a.rs"])
+        ]
+    );
+    commit(&plan, None).unwrap();
+    assert_eq!(
+        out(&repo, &["show", "HEAD~1:a.rs"]),
+        "top\nshared_call();\nfrom_a();\nend\n"
+    );
+}
+
+#[test]
+fn a_file_git_filters_goes_whole_and_is_never_run_through_its_filter() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(
+        &f,
+        &[
+            (".gitattributes", "*.bin filter=lfs\n"),
+            ("a.bin", "pointer\n"),
+            ("a.rs", "a\n"),
+        ],
+    ) else {
+        return;
+    };
+    // A smudge that would leave a mark if the plan ran it.
+    let mark = f.dir("filter").join("ran");
+    let smudge = format!("sh -c 'touch {}; cat'", mark.display());
+    assert!(git(&repo, &["config", "filter.lfs.smudge", &smudge]));
+    edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
+    write(&repo, "a.bin", "pointer2\n");
+    let plan = planned(&f, &repo).unwrap();
+    assert!(!mark.exists());
+    assert_eq!(
+        shape(&plan),
+        [(Some("aaaa-0001"), vec!["a.rs"]), (None, vec!["a.bin"])]
+    );
+}
+
+#[test]
+fn what_a_session_took_out_in_another_worktree_is_not_its_here() {
+    let mut f = Fixture::new();
+    let base = "a\ndrop me\nb\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    let wt = repo.parent().unwrap().join("app-wt");
+    assert!(git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "other",
+            &wt.to_string_lossy()
+        ]
+    ));
+    let wt = wt.canonicalize().unwrap();
+    edit(&mut f, &wt, "aaaa-0001", "drop it", "a.rs", base, "a\nb\n");
+    // You took the same line out here.
+    write(&repo, "a.rs", "a\nb\n");
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(shape(&plan), [(None, vec!["a.rs"])]);
+    // In its own worktree it is the session's.
+    let plan = planned(&f, &wt).unwrap();
+    assert_eq!(shape(&plan), [(Some("aaaa-0001"), vec!["a.rs"])]);
 }

@@ -37,7 +37,8 @@ enum Stage {
     Planning,
     Ready(Arc<Plan>),
     Committing(Arc<Plan>),
-    Failed(String, Vec<Tangle>),
+    // Its heading, why, and the places a tangled plan can't split.
+    Failed(&'static str, String, Vec<Tangle>),
 }
 
 impl Commits {
@@ -80,7 +81,7 @@ impl Workspace {
                 {
                     c.stage = match planned {
                         Ok(plan) => Stage::Ready(Arc::new(plan)),
-                        Err(problem) => failed(&problem),
+                        Err(problem) => failed(&problem, false),
                     };
                     cx.notify();
                 }
@@ -141,7 +142,7 @@ impl Workspace {
                             && let Some(Overlay::Who(view)) = &mut this.overlay
                             && let Some(c) = &mut view.commits
                         {
-                            c.stage = failed(&problem);
+                            c.stage = failed(&problem, true);
                         } else {
                             this.toast(
                                 format!("Nothing was committed: {}", problem.message()),
@@ -210,16 +211,12 @@ impl Workspace {
             Stage::Ready(plan) | Stage::Committing(plan) => {
                 self.commit_list(plan, &c.scroll, t).into_any_element()
             }
-            Stage::Failed(_, tangles) if !tangles.is_empty() => {
+            Stage::Failed(_, _, tangles) if !tangles.is_empty() => {
                 tangle_list(tangles, &c.scroll, t).into_any_element()
             }
-            Stage::Failed(..) => centered(empty_state(
-                "icons/git-branch.svg",
-                "Nothing to commit by session",
-                "",
-                t,
-            ))
-            .into_any_element(),
+            Stage::Failed(heading, ..) => {
+                centered(empty_state("icons/git-branch.svg", *heading, "", t)).into_any_element()
+            }
         };
         let back = key_button("commits-back", "Back", "esc", Kind::Ghost, t).on_click(cx.listener(
             |this, _, window, cx| {
@@ -237,7 +234,7 @@ impl Workspace {
             _ => None,
         };
         let note = match &c.stage {
-            Stage::Failed(err, _) => div()
+            Stage::Failed(_, err, _) => div()
                 .typ(Type::Small)
                 .text_color(t.danger_text)
                 .child(err.clone()),
@@ -436,12 +433,26 @@ fn centered(content: impl IntoElement) -> Div {
         .child(content)
 }
 
-fn failed(problem: &Problem) -> Stage {
+// `committing` when the commit step itself failed, which never means there
+// was nothing to commit.
+fn failed(problem: &Problem, committing: bool) -> Stage {
     let tangles = match problem {
         Problem::Tangled(t) => t.clone(),
         _ => Vec::new(),
     };
-    Stage::Failed(capitalized(&problem.message()), tangles)
+    Stage::Failed(
+        heading(problem, committing),
+        capitalized(&problem.message()),
+        tangles,
+    )
+}
+
+fn heading(problem: &Problem, committing: bool) -> &'static str {
+    match problem {
+        _ if committing => "Nothing was committed",
+        Problem::Clean => "Nothing to commit by session",
+        _ => "Can't commit by session here yet",
+    }
 }
 
 fn capitalized(text: &str) -> String {
@@ -469,7 +480,7 @@ fn reading(far: &Progress) -> String {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would come with it.
-    use super::{Problem, capitalized};
+    use super::{Problem, capitalized, heading};
 
     #[test]
     fn problems_read_as_sentences_on_the_page() {
@@ -478,5 +489,24 @@ mod tests {
             "There are no uncommitted changes"
         );
         assert_eq!(capitalized(""), "");
+    }
+
+    #[test]
+    fn a_commit_that_failed_never_reads_as_nothing_to_commit() {
+        assert_eq!(
+            heading(&Problem::Clean, false),
+            "Nothing to commit by session"
+        );
+        assert_eq!(
+            heading(&Problem::Staged, false),
+            "Can't commit by session here yet"
+        );
+        for p in [
+            Problem::Moved,
+            Problem::Locked,
+            Problem::Changed("a".into()),
+        ] {
+            assert_eq!(heading(&p, true), "Nothing was committed");
+        }
     }
 }

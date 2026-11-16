@@ -206,8 +206,10 @@ The first release. Everything below is new.
   uncommitted changes into one commit per Claude or Codex session that made them, each with a
   message from what you had asked it, and one more for the lines no session wrote. It shows
   the plan first and commits only when you say yes, on the branch that is out, never pushing
-  and never writing your files; when one change mixes two authors' lines it commits nothing
-  and says where. Commits are signed when `commit.gpgsign` is set, and while another Git
+  and never writing your files. Lines two authors added side by side are split between them;
+  when one change also takes lines out among them it commits nothing and says where. A line
+  taken out goes to a session only when it took that line out after the file's last commit
+  and the line is in the committed file once. Commits are signed when `commit.gpgsign` is set, and while another Git
   command holds the index nothing is committed. `--dry-run` only shows the plan. Tried only on
   a Mac, in throwaway repositories, so far.
 - `kennel-desktop lsp` is a language server: hover a line to see which session wrote it and

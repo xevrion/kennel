@@ -12,7 +12,7 @@
 //! author can't go into one commit without giving one author the other's
 //! lines, so a plan with one is refused whole, saying where.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
@@ -234,6 +234,12 @@ fn plan_with(
         return Err(Problem::Clean);
     }
     let modes = modes(&top)?;
+    let tracked: Vec<&str> = changed
+        .iter()
+        .filter(|(_, untracked)| !untracked)
+        .map(|(p, _)| p.as_str())
+        .collect();
+    let filtered = filtered(&top, &tracked)?;
     // Per author: its newest edit, and when its first one was.
     let mut seen: HashMap<Author, (Option<usize>, i64)> = HashMap::new();
     let mut note = |who: Author, edit: Option<usize>| {
@@ -276,18 +282,20 @@ fn plan_with(
         }
         let text = bytes.as_deref().and_then(as_text);
         let old = match (untracked, mode) {
-            (false, Some("100644" | "100755")) => old_text(&top, &path)?,
+            (false, Some("100644" | "100755")) if !filtered.contains(&path) => {
+                old_text(&top, &path)?
+            }
             (true, _) => Some(String::new()),
             _ => None,
         };
         let (Some(new), Some(old)) = (text, old) else {
-            // Deleted, binary, a link or a submodule.
+            // Deleted, binary, a link, a submodule or filtered.
             if untracked {
                 left_out.push(path);
                 continue;
             }
             let who = if meta.is_none() {
-                deleter(index, &abs)
+                deleter(index, &abs, since(&top, &path))
             } else {
                 None
             };
@@ -303,8 +311,19 @@ fn plan_with(
         let old: Vec<String> = old.split_inclusive('\n').map(String::from).collect();
         let now: Vec<String> = new.split_inclusive('\n').map(String::from).collect();
         let mut pieces = Vec::new();
+        // Asked of git only for a file with lines taken out and none put in.
+        let mut from: Option<i64> = None;
         for (range, at) in hunks(&old, &now) {
-            match split(index, &abs, &old[range.clone()], &lines[at.clone()]) {
+            let taken = Taken {
+                lines: &old[range.clone()],
+                within: &old,
+                since: if at.is_empty() && !range.is_empty() {
+                    *from.get_or_insert_with(|| since(&top, &path))
+                } else {
+                    i64::MAX
+                },
+            };
+            match split(index, &abs, taken, &lines[at.clone()]) {
                 Ok(parts) => {
                     for (who, edit, part) in parts {
                         note(who, edit);
@@ -669,6 +688,16 @@ fn hunks(old: &[String], new: &[String]) -> Vec<(Range<usize>, Range<usize>)> {
     out
 }
 
+// The lines one hunk takes out of the file in HEAD.
+#[derive(Clone, Copy)]
+struct Taken<'a> {
+    lines: &'a [String],
+    // All of the file in HEAD.
+    within: &'a [String],
+    // Edits from before this, in unix milliseconds, may be in HEAD already.
+    since: i64,
+}
+
 // Splits one hunk by author: its new lines in runs, each with its author
 // and newest edit. One author takes the whole hunk; several only when it
 // takes nothing out, since then each run is an insertion of its own.
@@ -677,11 +706,12 @@ fn hunks(old: &[String], new: &[String]) -> Vec<(Range<usize>, Range<usize>)> {
 fn split(
     index: &Index,
     file: &Path,
-    removed: &[String],
+    taken: Taken,
     lines: &[Line],
 ) -> Result<Vec<(Author, Option<usize>, Range<usize>)>, Vec<Author>> {
+    let removed = taken.lines;
     if lines.is_empty() {
-        let who = taker(index, file, removed);
+        let who = taker(index, file, taken);
         let edit = who.and_then(|s| last_edit(index, s, file));
         return Ok(vec![(who, edit, 0..0)]);
     }
@@ -769,19 +799,27 @@ fn lines_of(index: &Index, file: &Path, text: &str) -> Vec<Line> {
         .collect()
 }
 
-// The one session whose edits took out `removed`, in that order, and
-// didn't put it back in the same edit; None when none did, or several.
-fn taker(index: &Index, file: &Path, removed: &[String]) -> Option<usize> {
-    let (_, rel) = index.place(file)?;
-    let want: Vec<&str> = removed.iter().map(|l| l.trim()).collect();
+// The one session whose edits took out the lines, in that order, and
+// didn't put them back in the same edit; None when none did, or several.
+// Only an edit of this checkout made after the file's last commit counts,
+// since an older one may be what HEAD holds already, and only lines that
+// are in HEAD's file once: otherwise the session may have taken out
+// another copy of them (a `}` of its own) and you this one.
+fn taker(index: &Index, file: &Path, taken: Taken) -> Option<usize> {
+    let (top, rel) = index.place(file)?;
+    let want: Vec<&str> = taken.lines.iter().map(|l| l.trim()).collect();
     if want.iter().all(|l| l.is_empty()) {
+        return None;
+    }
+    let within: Vec<&str> = taken.within.iter().map(|l| l.trim()).collect();
+    if within.windows(want.len()).filter(|w| *w == want).count() != 1 {
         return None;
     }
     let mut who = BTreeSet::new();
     for e in index
         .edits()
         .iter()
-        .filter(|e| e.rel == rel && !e.carried())
+        .filter(|e| e.rel == rel && e.top == top && !e.carried() && e.at >= taken.since)
     {
         for h in &e.hunks {
             let out: Vec<&str> = h.removed.iter().map(|l| l.trim()).collect();
@@ -798,16 +836,36 @@ fn holds(lines: &[&str], run: &[&str]) -> bool {
     !run.is_empty() && lines.windows(run.len()).any(|w| w == run)
 }
 
-// The session that deleted `file`: the one whose edit of it was the last,
-// when that edit deleted it.
-fn deleter(index: &Index, file: &Path) -> Option<usize> {
-    let (_, rel) = index.place(file)?;
+// The session that deleted `file`: the one whose edit of it in this
+// checkout was the last, when that edit deleted it and came after the
+// file's last commit (`since`). A file committed again since, by you, isn't
+// the session's to delete any more.
+fn deleter(index: &Index, file: &Path, since: i64) -> Option<usize> {
+    let (top, rel) = index.place(file)?;
     let last = index
         .edits()
         .iter()
         .rev()
-        .find(|e| e.rel == rel && !e.carried())?;
-    (last.change == Change::Deleted).then_some(last.session)
+        .find(|e| e.rel == rel && e.top == top && !e.carried())?;
+    (last.change == Change::Deleted && last.at >= since).then_some(last.session)
+}
+
+// From when, in unix milliseconds, an edit of `path` can't be in HEAD: the
+// second after the last commit that changed it. Git keeps whole seconds, so
+// an edit in that same second doesn't count. Never, when Git can't say.
+fn since(top: &Path, path: &str) -> i64 {
+    let args = [
+        "log",
+        "-1",
+        "--no-show-signature",
+        "--format=%ct",
+        "HEAD",
+        "--",
+        path,
+    ];
+    line(top, &args)
+        .and_then(|s| s.parse::<i64>().ok())
+        .map_or(i64::MAX, |s| (s + 1) * 1000)
 }
 
 fn last_edit(index: &Index, session: usize, file: &Path) -> Option<usize> {
@@ -1064,8 +1122,39 @@ fn entries_from(out: &[u8]) -> HashMap<String, (String, String)> {
     map
 }
 
-// The file in HEAD as the working tree would have it (line endings and
-// filters applied), or None when it isn't text.
+// The paths among `paths` a `filter` attribute names a filter for (Git LFS,
+// say). What HEAD holds of them would only come out through that filter's
+// smudge, which may fetch from a remote and write inside `.git`, and the
+// plan runs nothing that does: they go whole, like a binary file.
+fn filtered(top: &Path, paths: &[&str]) -> Result<HashSet<String>, Problem> {
+    if paths.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut input = Vec::new();
+    for p in paths {
+        input.extend_from_slice(p.as_bytes());
+        input.push(0);
+    }
+    let out = run(
+        top,
+        None,
+        &["check-attr", "-z", "--stdin", "filter"],
+        Some(&input),
+    )?;
+    let fields: Vec<String> = out
+        .split(|&b| b == 0)
+        .map(|f| String::from_utf8_lossy(f).into_owned())
+        .collect();
+    let (triples, _) = fields.as_chunks::<3>();
+    Ok(triples
+        .iter()
+        .filter(|[_, _, value]| value != "unspecified" && value != "unset")
+        .map(|[path, _, _]| path.clone())
+        .collect())
+}
+
+// The file in HEAD as the working tree would have it (line endings
+// converted), or None when it isn't text. Never asked for a filtered file.
 fn old_text(top: &Path, path: &str) -> Result<Option<String>, Problem> {
     let spec = format!("HEAD:{path}");
     let out = run(top, None, &["cat-file", "--filters", &spec], None)?;

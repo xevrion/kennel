@@ -4449,7 +4449,14 @@ pub(crate) mod tests {
             project.join(format!("{id}.jsonl"))
         }
 
-        fn codex(&self, id: &str) -> PathBuf {
+        // The second the next tick takes, as unix seconds, for dating a
+        // commit between two edits.
+        pub(crate) fn tick_secs(&mut self) -> i64 {
+            self.tick();
+            1_790_000_000 + self.clock
+        }
+
+        pub(crate) fn codex(&self, id: &str) -> PathBuf {
             let day = self.home.path().join(".codex/sessions/2026/10/01");
             fs::create_dir_all(&day).unwrap();
             day.join(format!("rollout-2026-10-01T10-00-00-{id}.jsonl"))
