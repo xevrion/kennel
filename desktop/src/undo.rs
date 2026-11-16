@@ -318,6 +318,37 @@ impl Keeper {
                     self.queue.1.notify_one();
                     return Asked::Queued;
                 }
+            } else if job.label.why == Why::Working
+                && !job.holds
+                && !there_holds
+                && there.job.label.why == Why::StillWorking
+            {
+                // Not begun yet, so it will see the folder as this agent
+                // found it: it marks this turn's start instead.
+                there.job.tab = job.tab;
+                there.job.label = job.label;
+                there.job.asked = job.asked;
+            } else if job.label.why == Why::Working
+                && !job.holds
+                && (there_holds || there.job.tab != job.tab || !there.job.label.why.starts_turn())
+            {
+                // The copy waiting marks something else: another tab's turn,
+                // a tab waiting on it, or a command. Joined to it, this turn
+                // would have no start of its own, and Store::turn_start
+                // would go back to an older one, holding what was done in
+                // between. So it gets a copy of its own after that one,
+                // unless one is queued already.
+                let marked = (queue.jobs.iter()).any(|w| {
+                    w.job.folder == job.folder
+                        && w.job.tab == job.tab
+                        && !w.job.holds
+                        && w.job.label.why == Why::Working
+                });
+                if !marked {
+                    queue.jobs.push_back(Waiting { job, besides: None });
+                    self.queue.1.notify_one();
+                    return Asked::Queued;
+                }
             } else if !job.holds && there.job.holds && there.besides.is_none() {
                 there.besides = Some((job.label, job.asked));
             } else if urgent(&job)
@@ -1167,6 +1198,64 @@ mod tests {
         assert_eq!(keeper.keep(before_command(2, b)), Asked::Queued);
         let _ = next_job(&keeper);
         assert!(next_job(&keeper).0.job.label.late);
+    }
+
+    // An agent going to work while another tab's copy of the folder waits
+    // its turn, behind a bigger folder's, gets a copy that names it: joined
+    // to the other one, its turn would have no start of its own.
+    #[test]
+    fn a_turn_starting_while_another_tab_s_copy_waits_gets_its_own() {
+        let (a, b) = (Path::new("/a"), Path::new("/b"));
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(9, a)), Asked::Queued);
+        assert_eq!(keeper.keep(working(1, b)), Asked::Queued);
+        assert_eq!(keeper.keep(working(2, b)), Asked::Queued);
+        assert_eq!(keeper.keep(working(2, b)), Asked::Joined);
+        let marks = |keeper: &Keeper| {
+            let mut marks = Vec::new();
+            while !lock(&keeper.queue).jobs.is_empty() {
+                let (waiting, _) = next_job(keeper);
+                marks.push((
+                    waiting.job.folder.clone(),
+                    waiting.job.tab,
+                    waiting.job.label.why,
+                ));
+            }
+            marks
+        };
+        assert_eq!(
+            marks(&keeper),
+            vec![
+                (a.into(), 9, Why::Working),
+                (b.into(), 1, Why::Working),
+                (b.into(), 2, Why::Working),
+            ]
+        );
+        // Behind a copy a starting tab waits on, too.
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(9, a)), Asked::Queued);
+        assert!(keeper.hold(started(1, b)));
+        assert_eq!(keeper.keep(working(2, b)), Asked::Queued);
+        assert_eq!(
+            marks(&keeper),
+            vec![
+                (b.into(), 1, Why::Started),
+                (a.into(), 9, Why::Working),
+                (b.into(), 2, Why::Working),
+            ]
+        );
+        // A copy queued only because another agent kept working becomes
+        // this turn's start, since it hasn't begun.
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(9, a)), Asked::Queued);
+        let mut still = working(1, b);
+        still.label.why = Why::StillWorking;
+        assert_eq!(keeper.keep(still), Asked::Queued);
+        assert_eq!(keeper.keep(working(2, b)), Asked::Joined);
+        assert_eq!(
+            marks(&keeper),
+            vec![(a.into(), 9, Why::Working), (b.into(), 2, Why::Working)]
+        );
     }
 
     // A tab's StillWorking copy that a turn's end takes over says it is
