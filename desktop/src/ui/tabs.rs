@@ -162,17 +162,11 @@ impl Workspace {
                     self.continue_heard(id, *activity, cx);
                     self.copies_heard(id, before.0, after, cx);
                 }
-                if source.is_none() {
-                    self.prompts_ready(id, *activity, cx);
-                }
                 self.watch_usage(cx);
             }
             // Nothing changed, so only a tab waiting to be continued, or
-            // to be handed its task, cares: its agent is up and free.
-            TerminalEvent::FirstReport(activity) => {
-                self.continue_heard(id, *activity, cx);
-                self.prompts_ready(id, *activity, cx);
-            }
+            // to be handed its task (below), cares: its agent is up and free.
+            TerminalEvent::FirstReport(activity) => self.continue_heard(id, *activity, cx),
             // sync_awake below notes it in mid-turn.json. Answered while a
             // background agent still waits, the tab stays blocked, so what
             // the turn asked goes here and not in set_activity.
@@ -231,6 +225,11 @@ impl Workspace {
                     }
                 });
             }
+        }
+        // A task held back from the command line goes in at the first
+        // status the agent reports itself (TerminalEvent::own_report).
+        if let Some(activity) = event.own_report() {
+            self.prompts_ready(id, activity, cx);
         }
         self.sync_awake(cx);
         cx.notify();
@@ -570,13 +569,10 @@ impl Workspace {
     // The folder a + button asked for, else the active tab's: a tab made
     // while working in a folder belongs to it.
     fn new_folder_for_tab(&mut self) -> Option<String> {
-        let folder = self.new_tab_folder.take();
-        if std::mem::take(&mut self.new_tab_loose) {
-            return None;
-        }
-        folder
-            .filter(|f| self.kennel.folder(f).is_some())
-            .or_else(|| self.kennel.tab().and_then(|t| t.spec.folder.clone()))
+        let asked = self.new_tab_folder.take();
+        let exact = std::mem::take(&mut self.new_tab_exact);
+        let active = self.kennel.tab().and_then(|t| t.spec.folder.clone());
+        folder_for_tab(asked, exact, |f| self.kennel.folder(f).is_some(), active)
     }
 
     // A session that already has a tab switches to it instead of opening a
@@ -697,4 +693,22 @@ impl Workspace {
             view.read(cx).report_focus(false);
         }
     }
+}
+
+// The kennel folder a new tab goes in: the one `asked` for while it is
+// still there, else the `active` tab's. `exact` leaves the active tab's
+// out: a session handed on goes in the folder that gives the chosen agent
+// its account or in none, never in whichever folder another tab sits in,
+// since that folder's variables could put it on another paid account.
+pub(super) fn folder_for_tab(
+    asked: Option<String>,
+    exact: bool,
+    exists: impl Fn(&str) -> bool,
+    active: Option<String>,
+) -> Option<String> {
+    let asked = asked.filter(|f| exists(f));
+    if exact {
+        return asked;
+    }
+    asked.or(active)
 }

@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -14,6 +16,7 @@ use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::FocusTask;
 use crate::platform::process;
+use crate::queue::Queue;
 
 // "Start a tab with a task": the new tab dialog's task field. A new claude
 // or codex session gets it as its first prompt (launch::add_task); the CLI
@@ -21,6 +24,25 @@ use crate::platform::process;
 
 pub fn input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
     cx.new(|cx| InputState::new(window, cx).placeholder("First message, like fix the failing test"))
+}
+
+// The task goes on the command line of `launch`, whose program was found
+// at `program`, unless cmd would change it there (launch::add_task_or_hold).
+// Then it is held in `queue` for the tab, by its id and label, until its
+// agent first says it is free, and what to tell you comes back. Dropping
+// it instead would lose the brief a hand-off starts on.
+fn place_task(
+    queue: &mut Queue,
+    (id, label): (u64, &str),
+    launch: &mut Launch,
+    program: Option<&Path>,
+    task: &str,
+) -> Option<String> {
+    let held = launch::add_task_or_hold(launch, program, task)?;
+    queue.set_starting(id, &held);
+    Some(format!(
+        "{label} starts without the task on its command line, where Windows could change a quote, a line break or one of % & | < > ^ ( ). kennel types it in once {label} is ready."
+    ))
 }
 
 // Whether the program the dialog has picked takes a task.
@@ -73,11 +95,13 @@ impl Workspace {
         }
         let (id, label) = (tab.id, tab.spec.label().to_string());
         let program = process::program_path(&launch.program, &launch.env);
-        let held = launch::add_task_or_hold(launch, program.as_deref(), &task)?;
-        self.prompts.queue.set_starting(id, &held);
-        Some(format!(
-            "{label} starts without the task on its command line, where Windows could change a quote, a line break or one of % & | < > ^ ( ). kennel types it in once {label} is ready."
-        ))
+        place_task(
+            &mut self.prompts.queue,
+            (id, &label),
+            launch,
+            program.as_deref(),
+            &task,
+        )
     }
 
     // alt+t in the new tab dialog.
@@ -144,4 +168,53 @@ pub(super) fn section(
         .child(label)
         .child(aside);
     div().flex().flex_col().mt(px(S16)).child(row).child(field)
+}
+
+#[cfg(test)]
+mod tests {
+    // Not super::*: gpui's own test attribute would come with it.
+    use super::place_task;
+    use crate::queue::Queue;
+    use kennel::launch::Launch;
+    use kennel::term::Activity;
+    use std::path::{Path, PathBuf};
+
+    fn launch(program: &str) -> Launch {
+        Launch {
+            program: program.into(),
+            args: vec!["--flag".into()],
+            cwd: PathBuf::from("/w/app"),
+            env: Vec::new(),
+        }
+    }
+
+    const BRIEF: &str = "Go on with a task.\nAsked first: fix \"login\" & signup";
+
+    #[test]
+    fn a_task_cmd_would_change_is_held_for_the_tab_and_typed_in_when_its_agent_is_free() {
+        let mut queue = Queue::default();
+        let mut l = launch("claude");
+        let program = Path::new("C:/npm/claude.cmd");
+        let said = place_task(&mut queue, (7, "claude"), &mut l, Some(program), BRIEF);
+        assert!(said.is_some_and(|s| s.contains("kennel types it in once claude is ready")));
+        assert_eq!(l.args, ["--flag"], "nothing went on the command line");
+        assert_eq!(queue.queued(7), Some(BRIEF));
+        assert_eq!(queue.queued(8), None);
+        // Its agent's first report, idle, makes it due.
+        assert!(queue.ready(7, Activity::Idle));
+        assert_eq!(queue.take(7).as_deref(), Some(BRIEF));
+    }
+
+    #[test]
+    fn a_task_cmd_leaves_alone_goes_on_the_command_line_and_nothing_is_held() {
+        let mut queue = Queue::default();
+        for program in [Path::new("/usr/bin/claude"), Path::new("C:/bin/claude.exe")] {
+            let mut l = launch("claude");
+            let said = place_task(&mut queue, (7, "claude"), &mut l, Some(program), BRIEF);
+            assert_eq!(said, None);
+            assert_eq!(l.args.last().map(String::as_str), Some(BRIEF));
+            assert_eq!(queue.queued(7), None);
+            assert!(!queue.ready(7, Activity::Idle));
+        }
+    }
 }

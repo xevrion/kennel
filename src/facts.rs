@@ -370,7 +370,10 @@ impl Reader {
             };
             // An agent's records are its own, except for the commands it
             // ran, which `commands` keeps too.
-            if r.kind.as_deref() != Some("assistant") || (r.is_sidechain && self.every.is_none()) {
+            if r.kind.as_deref() != Some("assistant")
+                || (r.is_sidechain && self.every.is_none())
+                || r.synthetic()
+            {
                 return;
             }
             let Some(Parts(parts)) = r.message.and_then(|m| m.content) else {
@@ -688,11 +691,28 @@ struct ClaudeAssistant {
     kind: Option<String>,
     #[serde(default)]
     is_sidechain: bool,
+    // Claude Code's own error in the agent's place, such as the usage limit
+    // stop: no model wrote it.
+    #[serde(default)]
+    is_api_error_message: bool,
     message: Option<AssistantMessage>,
+}
+
+impl ClaudeAssistant {
+    // Written by Claude Code, not the model: an API error, or another
+    // message it makes up (model "<synthetic>"). Not the agent's answer.
+    fn synthetic(&self) -> bool {
+        self.is_api_error_message
+            || self
+                .message
+                .as_ref()
+                .is_some_and(|m| m.model.as_deref() == Some("<synthetic>"))
+    }
 }
 
 #[derive(Deserialize)]
 struct AssistantMessage {
+    model: Option<String>,
     content: Option<Parts>,
 }
 

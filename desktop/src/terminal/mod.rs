@@ -128,6 +128,20 @@ pub enum TerminalEvent {
     FileMenu(Place, Point<Pixels>),
 }
 
+impl TerminalEvent {
+    // What the program said it is doing, when it said so itself: a status
+    // report, not a guess read from its output. A new tab's task held back
+    // from its command line waits for the first of these (queue.rs).
+    pub fn own_report(&self) -> Option<Activity> {
+        match self {
+            TerminalEvent::Activity(activity, None) | TerminalEvent::FirstReport(activity) => {
+                Some(*activity)
+            }
+            _ => None,
+        }
+    }
+}
+
 // Whether a key's bytes change what sits in an agent's prompt: enter,
 // shift+enter, backspace and its kin, delete, esc, ctrl+c, ctrl+u, ctrl+w.
 // Text and pastes always do and arrive by another path.
@@ -1214,14 +1228,33 @@ fn quote_cmd(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     // Not super::*: gpui's own test attribute would come with it.
+    use super::TerminalEvent as Event;
     use super::{
         Duration, HOLD_AT_MOST, HOLD_QUIET, Path, PathBuf, Quoting, System, dropped, edits_prompt,
         ends_sync, filled_rows, hold_left, quote,
     };
-    use kennel::term::{Colors, Rgb, Screen};
+    use kennel::signs::Source;
+    use kennel::term::{Activity, Colors, Rgb, Screen};
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    #[test]
+    fn only_what_the_program_reports_itself_lets_a_held_task_in() {
+        let idle = Activity::Idle;
+        assert_eq!(Event::FirstReport(idle).own_report(), Some(idle));
+        assert_eq!(Event::Activity(idle, None).own_report(), Some(idle));
+        assert_eq!(
+            Event::Activity(Activity::Working, None).own_report(),
+            Some(Activity::Working)
+        );
+        // Read off the screen or a bell, it may be a CLI still starting.
+        for source in [Source::Output, Source::Bell, Source::Notice] {
+            assert_eq!(Event::Activity(idle, Some(source)).own_report(), None);
+        }
+        assert_eq!(Event::Started.own_report(), None);
+        assert_eq!(Event::Typed { edits: true }.own_report(), None);
     }
 
     #[test]

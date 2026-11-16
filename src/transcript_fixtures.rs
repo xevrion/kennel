@@ -667,6 +667,32 @@ fn a_claude_brief_names_its_files_from_the_folder_and_its_transcript_whole() {
     assert!(text.chars().count() <= handoff::CAP);
 }
 
+// The limit stop's toast is the way most hand-offs start, so the session
+// ends on Claude Code's own limit message, which no model wrote.
+#[test]
+fn a_brief_after_the_usage_limit_gives_the_agents_last_answer_not_the_limit() {
+    let h = Home::new();
+    let mut bytes = h.fixture("claude/every-edit-tool.jsonl");
+    for line in [
+        r#"{"parentUuid":"u10","isSidechain":false,"userType":"external","cwd":"@ROOT@","sessionId":"c1a0-0001","version":"2.1.3","type":"user","message":{"role":"user","content":"now add a stop button"},"uuid":"u11","timestamp":"2026-10-01T10:05:00.000Z"}"#,
+        r#"{"parentUuid":"u11","isSidechain":false,"userType":"external","cwd":"@ROOT@","sessionId":"c1a0-0001","version":"2.1.3","type":"assistant","uuid":"a6b","timestamp":"2026-10-01T10:05:01.000Z","message":{"id":"msg_06","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"The stop button goes in app.py, next to serve."}]}}"#,
+        r#"{"parentUuid":"a6b","isSidechain":false,"userType":"external","cwd":"@ROOT@","sessionId":"c1a0-0001","version":"2.1.3","type":"assistant","uuid":"a7","timestamp":"2026-10-01T10:05:01.000Z","message":{"id":"msg_x","type":"message","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"Claude AI usage limit reached|1759316400"}],"usage":{"input_tokens":0,"output_tokens":0}},"isApiErrorMessage":true}"#,
+        r#"{"parentUuid":"a7","isSidechain":false,"userType":"external","cwd":"@ROOT@","sessionId":"c1a0-0001","version":"2.1.3","type":"assistant","uuid":"a8","timestamp":"2026-10-01T10:05:02.000Z","message":{"id":"msg_y","type":"message","role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"No response requested."}]}}"#,
+    ] {
+        bytes.extend_from_slice(line.as_bytes());
+        bytes.push(b'\n');
+    }
+    let path = h.claude("c1a0-0001", &bytes);
+    let text = brief_of(&h, Provider::Claude, &path);
+    assert!(text.contains("Asked last: now add a stop button"), "{text}");
+    assert!(
+        text.contains("Its last answer: The stop button goes in app.py, next to serve."),
+        "{text}"
+    );
+    assert!(!text.contains("usage limit"), "{text}");
+    assert!(!text.contains("No response requested"), "{text}");
+}
+
 #[test]
 fn a_codex_brief_names_its_files_commands_and_prompts() {
     let h = Home::new();

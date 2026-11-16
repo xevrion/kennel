@@ -124,9 +124,10 @@ pub struct Workspace {
     pub(super) prefs: Prefs,
     // The folder a new tab dialog was opened from, by its + button.
     pub(super) new_tab_folder: Option<String>,
-    // The next new tab goes in no folder, even when the active tab is in
-    // one: a session handed on to kennel's own account (ui/hand_off.rs).
-    pub(super) new_tab_loose: bool,
+    // The next new tab goes in new_tab_folder and nowhere else, so in no
+    // folder when that is None or gone, even when the active tab is in
+    // one: a session handed on to an account (ui/hand_off.rs).
+    pub(super) new_tab_exact: bool,
     // Holds focus while the active tab shows a card instead of a terminal.
     pub(super) card_focus: FocusHandle,
     // Holds focus for the overlays that have no input of their own.
@@ -294,7 +295,7 @@ impl Workspace {
             onboarding: Guide::new(),
             prefs,
             new_tab_folder: None,
-            new_tab_loose: false,
+            new_tab_exact: false,
             card_focus: cx.focus_handle(),
             overlay_focus: cx.focus_handle(),
             modal_focus: cx.focus_handle(),
@@ -503,7 +504,7 @@ impl Workspace {
             crate::images::release_full(cx);
         }
         self.new_tab_folder = None;
-        self.new_tab_loose = false;
+        self.new_tab_exact = false;
         for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
             view.update(cx, |view, cx| view.window_closed(cx));
         }
@@ -884,7 +885,7 @@ impl Workspace {
         self.end_preview(window, cx);
         self.dismiss(cx);
         self.new_tab_folder = None;
-        self.new_tab_loose = false;
+        self.new_tab_exact = false;
         self.focus_active(window, cx);
         self.give_keys_back(window, cx);
         cx.notify();

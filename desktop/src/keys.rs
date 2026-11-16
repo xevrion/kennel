@@ -418,8 +418,9 @@ const LINUX: Table = &[
     // A message for when the agent is free, as in "after". Not alt+m, which
     // claude takes for its modes, nor alt+q, which quits.
     ("queue-message", &["alt+a"]),
-    // A new tab, somewhere else: alt+n with shift. Neither claude, codex
-    // nor a shell's line editor takes it.
+    // A new tab, somewhere else: alt+n with shift. Neither claude nor codex
+    // takes it; readline reads it as M-n (history search), as it does the
+    // other alt+shift keys here.
     ("hand-off", &["alt+shift+n"]),
     ("next-tab", &["alt+j", "ctrl+tab"]),
     ("prev-tab", &["alt+k", "ctrl+shift+tab"]),

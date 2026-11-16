@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use crate::facts::{Count, Facts};
 use crate::launch::Roots;
 use crate::provider::Provider;
-use crate::text::mask_secrets;
+use crate::text::{mask_command, mask_secrets};
 
 // About as much as a prompt box shows at once. The transcript's path and
 // the opening line are always there; what you asked, the agent's answer,
@@ -36,8 +36,10 @@ const LEVELS: [(usize, usize, usize, usize); 7] = [
 ];
 
 // The brief for the session whose facts were read from `transcript`, which
-// ran in `folder` on `branch`. Every part you or the agent wrote goes
-// through mask_secrets, and files inside the folder are named from it.
+// ran in `folder` on `branch`. What you or the agent said goes through
+// mask_secrets, commands and file names through mask_command, which leaves
+// a long mixed-case path alone, and files inside the folder are named from
+// it. Only the brief is masked: the transcript it names is not.
 pub fn brief(facts: &Facts, transcript: &Path, folder: &Path, branch: Option<&str>) -> String {
     let mut text = String::new();
     for level in LEVELS {
@@ -106,7 +108,7 @@ fn compose(
             .commands
             .iter()
             .take(commands)
-            .map(|c| clip(&mask_secrets(&c.what), COMMAND_CHARS))
+            .map(|c| clip(&one_line(&mask_command(&c.what)), COMMAND_CHARS))
             .collect();
         lines.push(format!(
             "Its last commands, latest first: {}",
@@ -131,11 +133,17 @@ fn edited(count: &Count, folder: &Path) -> String {
         Ok(rel) if !rel.as_os_str().is_empty() => rel.to_string_lossy().into_owned(),
         _ => count.what.clone(),
     };
-    let shown = clip(&mask_secrets(&shown), FILE_CHARS);
+    let shown = clip(&one_line(&mask_command(&shown)), FILE_CHARS);
     match count.times {
         1 => format!("{shown} (1 edit)"),
         n => format!("{shown} ({n} edits)"),
     }
+}
+
+// mask_command keeps a command's lines, which the brief's one line per
+// part can't.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 // At most `max` characters, the last of them an ellipsis when cut.
@@ -309,6 +317,31 @@ mod tests {
             .insert(0, count(&format!("curl -H 'x-api-key: {key}' api"), 1));
         let text = brief(&f, Path::new("/t.jsonl"), Path::new("/w/app"), None);
         assert!(!text.contains(key), "{text}");
+    }
+
+    #[test]
+    fn commands_and_files_keep_long_mixed_case_paths_but_not_keys() {
+        let path = "src/ThemeGalleryPreviewPanel2Component.tsx";
+        let mut f = facts();
+        f.files = vec![count(&format!("/w/app/{path}"), 2)];
+        f.commands = vec![
+            count(&format!("rm -rf {path}\n&& git status"), 1),
+            count(
+                "API_TOKEN=sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 npm test",
+                1,
+            ),
+        ];
+        let text = brief(&f, Path::new("/t.jsonl"), Path::new("/w/app"), None);
+        assert!(
+            text.contains(&format!("Files it edited most: {path} (2 edits)")),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("rm -rf {path} && git status ; ")),
+            "{text}"
+        );
+        assert!(!text.contains("sk-ant-api03"), "{text}");
+        assert!(text.contains("npm test"), "{text}");
     }
 
     #[test]

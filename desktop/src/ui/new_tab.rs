@@ -207,7 +207,7 @@ impl NewTab {
         cx: &mut App,
     ) -> NewTab {
         let mut dialog = NewTab::new(cwd, home, window, cx);
-        if let Some(target) = handoff.target() {
+        if let Some(target) = handoff.places.target() {
             dialog.program = Program::Builtin(target.provider);
         }
         dialog.handoff = Some(handoff);
@@ -730,8 +730,8 @@ impl Workspace {
             // variables give the chosen agent its account, or in none for
             // kennel's own, whichever folder the active tab is in.
             if let Some(handoff) = &dialog.handoff {
-                self.new_tab_folder = handoff.folder_for(&dialog.program);
-                self.new_tab_loose = self.new_tab_folder.is_none();
+                self.new_tab_folder = handoff.places.folder_for(&dialog.program);
+                self.new_tab_exact = true;
             }
             if dialog.worktree {
                 self.make_worktree(dialog, path, window, cx);
@@ -993,8 +993,10 @@ impl Workspace {
                     // Handing a session on, only an agent that is there
                     // can take it.
                     let missing = &dialog.missing;
-                    if let Some(provider) =
-                        dialog.handoff.as_mut().and_then(|h| h.retarget(missing))
+                    if let Some(provider) = dialog
+                        .handoff
+                        .as_mut()
+                        .and_then(|h| h.places.retarget(missing))
                     {
                         dialog.program = Program::Builtin(provider);
                     }

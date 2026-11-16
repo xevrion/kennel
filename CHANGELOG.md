@@ -23,13 +23,16 @@ The first release. Everything below is new.
   forks again instead of starting an empty session. `alt+shift+c` copies a session's id and
   `alt+shift+p` its transcript's path.
 - "Continue in…" (`alt+shift+n`, in the tab menu, beside "Fork" in the library and on the
-  toast when a tab stops at its usage limit) opens the new tab dialog for a codex tab, or a
-  claude tab in a folder that sets another account, in the same project, with its task
-  already written: what the session was asked first and last, the agent's last answer, the
-  files it edited most, its last commands, the branch and the transcript's path to read for
-  detail, with secrets masked and at most 1,500 characters. You read and edit it before
-  anything starts; nothing is copied or converted, the new agent gets it as its first prompt.
-  Tested without a screen; a real codex reading a claude transcript has not been tried.
+  toast when a tab stops at its usage limit) opens the new tab dialog for the other agent (a
+  codex tab beside a claude session, a claude tab beside a codex one), or the same agent in a
+  folder that sets another account, in the same project, with its task already written: what
+  the session was asked first and last, the agent's last answer, the files it edited most,
+  its last commands, the branch and the transcript's path to read for detail, in at most
+  1,500 characters. Keys, tokens and passwords are masked in that text only: the transcript
+  it names is not, and the new agent can read it and send what it reads to its provider. You
+  read and edit the text before anything starts; nothing is copied or converted, the new
+  agent gets it as its first prompt. Tested without a screen; a real codex reading a claude
+  transcript has not been tried.
 - A new tab's task that Windows would change on its way to an npm install of claude or codex
   (a quote, a line break or one of `% & | < > ^ ( )`) is typed into the tab once the agent is
   ready, instead of left out. Not tried on a Windows PC yet.

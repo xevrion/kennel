@@ -37,25 +37,34 @@ use crate::procs;
 
 // The dialog's part of it: where the session can go, and the brief.
 pub struct HandOff {
-    pub targets: Vec<Target>,
-    pub chosen: usize,
+    pub places: Places,
     pub brief: Entity<TextareaState>,
     // Enter in the brief opens the tab; shift+enter makes a new line.
     _enter: Subscription,
 }
 
-impl HandOff {
+// Where the session can go on, which of them is chosen, and the kennel
+// folder the session ran in (`own`). Which folder the new tab gets decides
+// which account it runs on, so this part has its tests.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    pub targets: Vec<Target>,
+    pub chosen: usize,
+    pub own: Option<String>,
+}
+
+impl Places {
     pub fn target(&self) -> Option<&Target> {
         self.targets.get(self.chosen)
     }
 
     // The kennel folder the new tab goes in: the chosen place's when its
-    // agent is what the dialog runs, else the session's own (the first
-    // place, the other agent beside it).
+    // agent is what the dialog runs, else the session's own. None is no
+    // folder at all, and the caller keeps it so (tabs::folder_for_tab).
     pub fn folder_for(&self, program: &Program) -> Option<String> {
         match self.target() {
             Some(t) if *program == Program::Builtin(t.provider) => t.folder.clone(),
-            _ => self.targets.first().and_then(|t| t.folder.clone()),
+            _ => self.own.clone(),
         }
     }
 
@@ -223,8 +232,11 @@ impl Workspace {
             }
         });
         let handoff = HandOff {
-            targets,
-            chosen: 0,
+            places: Places {
+                targets,
+                chosen: 0,
+                own: source.folder.clone(),
+            },
             brief: input,
             _enter: enter,
         };
@@ -299,10 +311,10 @@ impl Workspace {
         let Some(handoff) = &mut dialog.handoff else {
             return;
         };
-        let Some(provider) = handoff.targets.get(index).map(|t| t.provider) else {
+        let Some(provider) = handoff.places.targets.get(index).map(|t| t.provider) else {
             return;
         };
-        handoff.chosen = index;
+        handoff.places.chosen = index;
         dialog.choose(Program::Builtin(provider));
         cx.notify();
     }
@@ -373,7 +385,8 @@ impl Workspace {
         self.open_hand_off(source, brief, window, cx);
         let index = match &self.overlay {
             Some(Overlay::NewTab(dialog)) => dialog.handoff.as_ref().and_then(|h| {
-                h.targets
+                h.places
+                    .targets
                     .iter()
                     .position(|t| t.label == place || t.provider.label() == place)
             }),
@@ -393,13 +406,14 @@ pub(super) fn targets_section(
     cx: &mut Context<Workspace>,
 ) -> Option<Div> {
     let handoff = dialog.handoff.as_ref()?;
-    let chips: Vec<Stateful<Div>> = handoff
+    let places = &handoff.places;
+    let chips: Vec<Stateful<Div>> = places
         .targets
         .iter()
         .enumerate()
         .map(|(i, target)| {
             let id = SharedString::from(format!("hand-off-{i}"));
-            let lit = i == handoff.chosen && dialog.program == Program::Builtin(target.provider);
+            let lit = i == places.chosen && dialog.program == Program::Builtin(target.provider);
             let chip = if lit {
                 chip_lit(id, target.label.clone(), t)
             } else {
@@ -460,7 +474,7 @@ pub(super) fn brief_section(
         .mt(px(S6))
         .typ(Type::Small)
         .text_color(t.text_muted)
-        .child("Nothing is copied: the new agent starts on this text and can read the transcript it names");
+        .child("Keys and passwords are masked in this text only. The transcript it names is not, and the new agent can read it");
     div()
         .flex()
         .flex_col()
@@ -468,4 +482,132 @@ pub(super) fn brief_section(
         .child(row)
         .child(field)
         .child(note)
+}
+
+#[cfg(test)]
+mod tests {
+    // Not super::*: gpui's own test attribute would come with it.
+    use super::Places;
+    use crate::ui::tabs::folder_for_tab;
+    use kennel::agents::Program;
+    use kennel::handoff::{self, Account};
+    use kennel::launch::Roots;
+    use kennel::provider::Provider;
+    use std::path::PathBuf;
+
+    fn account(id: &str, claude: &str) -> Account {
+        Account {
+            folder: id.into(),
+            name: id.into(),
+            claude: Some(PathBuf::from(claude)),
+            codex: None,
+        }
+    }
+
+    fn accounts() -> Vec<Account> {
+        vec![
+            account("work", "/h/.claude-work"),
+            account("personal", "/h/.claude-personal"),
+        ]
+    }
+
+    // The dialog's places for a claude session that ran in `own`.
+    fn places(own: Option<&str>, claude: &str) -> Places {
+        let roots = Roots {
+            claude: claude.into(),
+            codex: "/h/.codex".into(),
+        };
+        Places {
+            targets: handoff::targets(Provider::Claude, &roots, own, &accounts()),
+            chosen: 0,
+            own: own.map(str::to_string),
+        }
+    }
+
+    fn chosen(places: &Places) -> (Provider, Option<String>) {
+        let t = places.target().expect("a place is chosen");
+        (t.provider, t.folder.clone())
+    }
+
+    // What the new tab ends up in, as submit_new_tab and add go: the
+    // folder the dialog picks, kept exactly, with `active` the folder the
+    // active tab sits in.
+    fn lands_in(places: &Places, program: Program, active: Option<&str>) -> Option<String> {
+        let known = ["work", "personal"];
+        folder_for_tab(
+            places.folder_for(&program),
+            true,
+            |f| known.contains(&f),
+            active.map(str::to_string),
+        )
+    }
+
+    const CLAUDE: Program = Program::Builtin(Provider::Claude);
+    const CODEX: Program = Program::Builtin(Provider::Codex);
+
+    #[test]
+    fn each_place_gives_the_new_tab_the_folder_of_its_account() {
+        let mut p = places(Some("work"), "/h/.claude-work");
+        // Codex beside the session, in its own folder.
+        assert_eq!(chosen(&p), (Provider::Codex, Some("work".into())));
+        assert_eq!(lands_in(&p, CODEX, Some("personal")), Some("work".into()));
+        // Claude on the other account goes in that account's folder.
+        p.chosen = 1;
+        assert_eq!(chosen(&p), (Provider::Claude, Some("personal".into())));
+        assert_eq!(lands_in(&p, CLAUDE, Some("work")), Some("personal".into()));
+        // Another tile than the chosen place's agent: the session's own.
+        assert_eq!(
+            lands_in(&p, Program::Builtin(Provider::Shell), None),
+            Some("work".into())
+        );
+        assert_eq!(lands_in(&p, CODEX, None), Some("work".into()));
+    }
+
+    #[test]
+    fn a_session_in_no_folder_goes_on_in_none_even_beside_an_account_folder() {
+        // The session ran on kennel's own account, and the tab you are on
+        // sits in "work", whose variables set another claude account.
+        let p = places(None, "/h/.claude");
+        assert_eq!(chosen(&p), (Provider::Codex, None));
+        assert_eq!(lands_in(&p, CODEX, Some("work")), None);
+        assert_eq!(lands_in(&p, CLAUDE, Some("work")), None);
+        // A folder removed while the dialog was open is not swapped for
+        // the active tab's either.
+        assert_eq!(
+            folder_for_tab(Some("gone".into()), true, |_| false, Some("work".into())),
+            None
+        );
+        // A plain new tab still joins the active tab's folder.
+        assert_eq!(
+            folder_for_tab(None, false, |_| true, Some("work".into())),
+            Some("work".into())
+        );
+        assert_eq!(
+            folder_for_tab(Some("gone".into()), false, |_| false, Some("work".into())),
+            Some("work".into())
+        );
+    }
+
+    #[test]
+    fn only_places_whose_agent_is_on_path_stay_and_the_choice_follows() {
+        // Codex missing: the codex place goes, the claude account stays.
+        let mut p = places(Some("work"), "/h/.claude-work");
+        assert_eq!(p.retarget(&[CODEX]), Some(Provider::Claude));
+        assert_eq!(chosen(&p), (Provider::Claude, Some("personal".into())));
+        assert!(p.targets.iter().all(|t| t.provider != Provider::Codex));
+        // The place you chose stays chosen when its agent is there.
+        let mut p = places(Some("work"), "/h/.claude-work");
+        p.chosen = 1;
+        assert_eq!(
+            p.retarget(&[Program::Agent("aider".into())]),
+            Some(Provider::Claude)
+        );
+        assert_eq!(p.targets.len(), 2);
+        assert_eq!(chosen(&p), (Provider::Claude, Some("personal".into())));
+        // Nothing there: nowhere to go.
+        let mut p = places(Some("work"), "/h/.claude-work");
+        assert_eq!(p.retarget(&[CODEX, CLAUDE]), None);
+        assert!(p.targets.is_empty());
+        assert_eq!(p.target(), None);
+    }
 }
