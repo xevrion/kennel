@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use kennel::launch::Roots;
+use kennel::launch::{Hold, Roots};
 use kennel::provider::Provider;
 use kennel::state::{self, MidTurn};
 use kennel::term::Activity;
@@ -99,15 +99,17 @@ impl Workspace {
         };
         let roots = self.kennel.roots(tab.spec.folder.as_deref());
         let (cwd, home, since) = (tab.spec.cwd.clone(), self.kennel.home.clone(), tab.changed);
+        let hold = self.kennel.hold(id);
         let task = cx.spawn(async move |this, cx| {
-            let read =
-                |roots: Roots, session: String| async move { read_pending(&roots, &session) };
+            let read = |roots: Roots, session: String, hold: Hold| async move {
+                read_pending(&roots, &session, &hold)
+            };
             let mut call = cx
-                .background_spawn(read(roots.clone(), session.clone()))
+                .background_spawn(read(roots.clone(), session.clone(), hold.clone()))
                 .await;
             if call.is_none() {
                 cx.background_executor().timer(READ_AGAIN).await;
-                call = cx.background_spawn(read(roots, session)).await;
+                call = cx.background_spawn(read(roots, session, hold)).await;
             }
             let asked = call.map(|call| turns::asked(&call, &cwd, &home));
             let _ = this.update(cx, |this, cx| this.heard_asked(id, since, asked, cx));
@@ -177,7 +179,7 @@ impl Workspace {
     // row, an inbox entry and one toast that offers to continue them.
     // Finished, unclear and asked turns are left as they are.
     pub(super) fn offer_continue(&mut self, left: Vec<MidTurn>, cx: &mut Context<Workspace>) {
-        let asks: Vec<(u64, Roots, MidTurn, PathBuf)> = left
+        let asks: Vec<(u64, Roots, Hold, MidTurn, PathBuf)> = left
             .into_iter()
             .filter_map(|turn| {
                 let tab = self.kennel.tabs.iter().find(|t| {
@@ -186,7 +188,8 @@ impl Workspace {
                         && t.spec.session.as_deref() == Some(turn.session.as_str())
                 })?;
                 let roots = self.kennel.roots(tab.spec.folder.as_deref());
-                Some((tab.id, roots, turn, tab.spec.cwd.clone()))
+                let hold = self.kennel.hold(tab.id);
+                Some((tab.id, roots, hold, turn, tab.spec.cwd.clone()))
             })
             .collect();
         if asks.is_empty() {
@@ -196,16 +199,16 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let found = cx
                 .background_spawn(async move {
-                    let ending = |roots: &Roots, turn: &MidTurn| {
-                        let path = turn::transcript(roots, turn.provider, &turn.session)?;
+                    let ending = |roots: &Roots, hold: &Hold, turn: &MidTurn| {
+                        let path = turn::transcript(roots, turn.provider, &turn.session, hold)?;
                         match turn::ending(turn.provider, &path) {
                             Ending::CutOff(call) => Some(call),
                             _ => None,
                         }
                     };
                     asks.into_iter()
-                        .filter_map(|(id, roots, turn, cwd)| {
-                            let call = ending(&roots, &turn)?;
+                        .filter_map(|(id, roots, hold, turn, cwd)| {
+                            let call = ending(&roots, &hold, &turn)?;
                             let doing = turns::doing(call.as_ref(), turn.waiting, &cwd, &home);
                             Some((id, doing))
                         })
@@ -436,7 +439,7 @@ impl Workspace {
     }
 }
 
-fn read_pending(roots: &Roots, session: &str) -> Option<Call> {
-    let path = turn::transcript(roots, Provider::Claude, session)?;
+fn read_pending(roots: &Roots, session: &str, hold: &Hold) -> Option<Call> {
+    let path = turn::transcript(roots, Provider::Claude, session, hold)?;
     turn::pending(Provider::Claude, &path, usage::now())
 }

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::file_links::{self, Spot};
+use kennel::launch::Hold;
 use kennel::term::Link;
 
 use super::{TerminalEvent, TerminalView, input};
@@ -40,26 +41,28 @@ pub enum Target {
 }
 
 // What paths in a tab are relative to, and where its pasted images are:
-// claude's folder and the session's id.
+// claude's folder, the session's id and what keeps the tab on it.
 #[derive(Clone, Debug, Default)]
 pub struct LinkContext {
     pub cwd: PathBuf,
     pub home: PathBuf,
-    pub claude: Option<(PathBuf, String)>,
+    pub claude: Option<(PathBuf, String, Hold)>,
 }
 
 impl LinkContext {
     pub fn source(&self, target: &Target) -> Option<Source> {
         match target {
             Target::Image(path) => Some(Source::file(path)),
-            Target::Pasted(n) => self
-                .claude
-                .as_ref()
-                .map(|(claude, session)| Source::Pasted {
-                    claude: claude.clone(),
-                    session: session.clone(),
-                    n: *n,
-                }),
+            Target::Pasted(n) => {
+                self.claude
+                    .as_ref()
+                    .map(|(claude, session, hold)| Source::Pasted {
+                        claude: claude.clone(),
+                        session: session.clone(),
+                        hold: hold.clone(),
+                        n: *n,
+                    })
+            }
             _ => None,
         }
     }

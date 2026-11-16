@@ -13,7 +13,7 @@ use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::launch::Launch;
+use kennel::launch::{Hold, Launch};
 use kennel::provider::Provider;
 use kennel::state::TabSpec;
 use kennel::text::fit;
@@ -118,7 +118,14 @@ impl Workspace {
             .filter(|_| tab.spec.provider == Provider::Claude && tab.spec.agent.is_none())
             .map(|session| {
                 let roots = self.kennel.roots(tab.spec.folder.as_deref());
-                (roots.claude, session)
+                // A running tab that was held back has `from` by now. The
+                // other tabs' sessions are left out, so that opening or
+                // closing one doesn't make every tab's images new ones.
+                let hold = Hold {
+                    others: Vec::new(),
+                    ..self.kennel.hold(tab.id)
+                };
+                (roots.claude, session, hold)
             });
         LinkContext {
             cwd: cwd.to_path_buf(),
@@ -418,7 +425,7 @@ impl Workspace {
         let Some(look) = &mut self.look else {
             return;
         };
-        let Some((claude, session)) = look.links.claude.clone() else {
+        let Some((claude, session, hold)) = look.links.claude.clone() else {
             return;
         };
         if !look.items.iter().any(|t| matches!(t, Target::Pasted(_))) {
@@ -426,7 +433,7 @@ impl Workspace {
         }
         look._saved = Some(cx.spawn(async move |this, cx| {
             let saved = cx
-                .background_spawn(async move { images::pasted_numbers(&claude, &session) })
+                .background_spawn(async move { images::pasted_numbers(&claude, &session, &hold) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let Some(look) = &mut this.look else {

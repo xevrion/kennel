@@ -10,7 +10,7 @@ use kennel::agents::{self, Agent};
 use kennel::closed::{self, Closed};
 use kennel::facts;
 use kennel::folders::{self, Folder, FolderAt, Group, Top, group};
-use kennel::launch::{self, Launch, Roots};
+use kennel::launch::{self, Hold, Launch, Roots};
 use kennel::paths::{folder_name, tilde};
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
@@ -179,6 +179,10 @@ pub struct Tab {
     // The row's line for a turn cut off when kennel last stopped, until
     // the agent works again.
     pub cut_off: Option<String>,
+    // For a claude tab opened on an earlier session, the session after its
+    // /clear that it doesn't follow on into (launch::Hold). Only for this
+    // run: after a restart, another tab on that session holds it instead.
+    held: Option<String>,
     discovery: Option<Discovery>,
     title_due: Option<Instant>,
 }
@@ -200,6 +204,7 @@ impl Tab {
             unpin_before: None,
             asked: None,
             cut_off: None,
+            held: None,
             discovery: None,
             title_due: None,
         }
@@ -566,6 +571,20 @@ impl Kennel {
         self.tabs
             .iter()
             .any(|t| t.id != tab && t.spec.session.as_deref() == Some(id))
+    }
+
+    // What keeps a tab on its own session instead of the one its /clear
+    // went on in, for reading the transcript it writes (launch::claude_writes).
+    pub fn hold(&self, tab: u64) -> Hold {
+        Hold {
+            from: self.by_id(tab).and_then(|t| t.held.clone()),
+            others: self
+                .tabs
+                .iter()
+                .filter(|t| t.id != tab)
+                .filter_map(|t| t.spec.session.clone())
+                .collect(),
+        }
     }
 
     pub fn with_session(&self, id: &str) -> Option<usize> {
@@ -1341,20 +1360,25 @@ impl Kennel {
         let claude = tab.spec.provider == Provider::Claude && tab.spec.agent.is_none();
         match launch::for_tab(&tab.spec, &self.agents, &vars, &home, fresh) {
             Ok((mut launch, mut session)) => {
-                // A session opened from "Earlier sessions" went on after its
-                // /clear in the session another tab runs. Following it there
-                // would put two claude on one transcript, so it resumes as
-                // itself (open_earlier).
+                // A session opened from "Earlier sessions" resumes as itself,
+                // not as the one its /clear went on in, which another tab
+                // runs or ran when it was opened (open_earlier). Following
+                // it there would put two claude on one transcript, so the
+                // tab stays held back until you use it (launch::Hold).
+                let hold = self.hold(id);
+                let mut held = None;
                 if let (true, false, Some(asked), Some(latest)) =
                     (claude, fresh, asked.as_ref(), session.as_ref())
                     && asked != latest
-                    && self.held_elsewhere(id, latest)
+                    && launch::claude_writes(&roots, asked, &hold) == *asked
                 {
                     launch::hold_back(&mut launch, latest, asked);
+                    held = launch::claude_next(&roots, asked);
                     session = Some(asked.clone());
                 }
                 let tab = self.by_id_mut(id)?;
                 tab.spec.session = session;
+                tab.held = held;
                 Some(launch)
             }
             Err(message) => {
@@ -1505,13 +1529,19 @@ impl Kennel {
     // An earlier session of a claude tab, from before one of its /clears,
     // resumed in a new tab that becomes active. It is opened by its own id:
     // opening it as the picker would finds the tab it went on in and only
-    // switches there. Launching it does not follow /clear on into the
-    // session that tab runs (Kennel::launch). Its own tab, if it has one
-    // already, is shown instead.
+    // switches there. It does not follow /clear on into the session that
+    // tab runs, when it launches (Kennel::launch) or later, even once that
+    // tab closes, until you use it. Its own tab, if it has one already, is
+    // shown instead.
     pub fn open_earlier(&mut self, session: &Session, wanted: Option<String>) -> (usize, bool) {
         if let Some(index) = self.with_session(&session.id) {
             return (index, false);
         }
+        let roots = Roots {
+            claude: session.config.clone(),
+            ..self.roots(None)
+        };
+        let held = launch::claude_next(&roots, &session.id);
         let spec = TabSpec {
             name: None,
             cwd: session.cwd.clone(),
@@ -1527,7 +1557,9 @@ impl Kennel {
             forked_from: None,
             not_run: None,
         };
-        (self.insert(spec, Some(session.title.clone())), true)
+        let index = self.insert(spec, Some(session.title.clone()));
+        self.tabs[index].held = held;
+        (index, true)
     }
 
     // Whether a tab can have sessions from before a /clear that kennel can
@@ -1608,8 +1640,9 @@ impl Kennel {
             .iter()
             .map(|t| self.roots(t.spec.folder.as_deref()).at(&t.spec.cwd))
             .collect();
+        let holds: Vec<Hold> = self.tabs.iter().map(|t| self.hold(t.id)).collect();
         let mut jobs = Vec::new();
-        for (tab, roots) in self.tabs.iter_mut().zip(roots) {
+        for ((tab, roots), hold) in self.tabs.iter_mut().zip(roots).zip(holds) {
             let title = tab.title_due.is_some_and(|at| at <= now);
             let live = tab.running() && tab.spec.provider == Provider::Claude;
             if title {
@@ -1632,6 +1665,7 @@ impl Kennel {
                     session: tab.spec.session.clone(),
                     title,
                     follow: title && live,
+                    hold,
                     codex,
                 });
             }
@@ -1644,9 +1678,9 @@ impl Kennel {
     pub fn learn(&mut self, found: Vec<Found>, now: Instant) -> bool {
         let mut learned = false;
         for found in found {
-            // A tab opened on an earlier session follows /clear on only
-            // into a session no other tab runs, as launching it does: the
-            // title read is that other session's too.
+            // The lookup leaves a held tab where it is (launch::Hold). A tab
+            // that took the session while it ran keeps it to itself, and
+            // the title read is that tab's too.
             if found
                 .session
                 .as_deref()
@@ -1661,6 +1695,8 @@ impl Kennel {
                 continue;
             };
             if let Some(id) = found.session {
+                // Used again and cleared, a held tab follows its own /clear.
+                tab.held = None;
                 tab.spec.session = Some(id);
                 learned = true;
                 if found.discovered {
@@ -1756,6 +1792,8 @@ struct Job {
     // /clear moves a running claude to a new session id; following it keeps
     // the tab resuming, titling and de-duplicating the current one.
     follow: bool,
+    // What keeps it from following, as the tab was when this was asked.
+    hold: Hold,
     // Look for a new codex tab's rollout written since then.
     codex: Option<SystemTime>,
 }
@@ -1847,7 +1885,7 @@ impl Lookups {
             }
             if job.follow
                 && let Some(id) = &job.session
-                && let latest = launch::claude_latest(roots, id)
+                && let latest = launch::claude_writes(roots, id, &job.hold)
                 && &latest != id
             {
                 session = Some(latest);
@@ -3485,7 +3523,18 @@ mod tests {
         let launch = k.launch(index, false).unwrap();
         assert_eq!(launch.args, ["--resume", BEFORE]);
         assert_eq!(k.tabs[index].spec.session.as_deref(), Some(BEFORE));
-        // Its title lookup doesn't move it on to the other tab's session.
+        // Its title lookup doesn't move it on to the other tab's session,
+        // and its title is read from its own.
+        k.tabs[index].title = None;
+        let found = follow(&k, index);
+        assert_eq!(found[0].session, None);
+        k.learn(found, Instant::now());
+        assert_eq!(k.tabs[index].spec.session.as_deref(), Some(BEFORE));
+        let roots = k.roots(k.tabs[index].spec.folder.as_deref());
+        let own = sessions::title(&roots, Provider::Claude, BEFORE);
+        assert!(own.is_some());
+        assert_eq!(k.tabs[index].title, own);
+        // Nor does one that raced another tab onto that session.
         let follow = Found {
             tab: k.tabs[index].id,
             asked: Some(BEFORE.into()),
@@ -3497,6 +3546,68 @@ mod tests {
         assert_eq!(k.tabs[index].spec.session.as_deref(), Some(BEFORE));
         // Opened again, its own tab is shown.
         assert_eq!(k.open_earlier(&before, None), (index, false));
+    }
+
+    // A tab's title refresh, as `due` asks it for a running claude tab.
+    fn follow(k: &Kennel, index: usize) -> Vec<Found> {
+        let tab = &k.tabs[index];
+        Lookups {
+            taken: Vec::new(),
+            jobs: vec![Job {
+                tab: tab.id,
+                roots: k.roots(tab.spec.folder.as_deref()).at(&tab.spec.cwd),
+                provider: tab.spec.provider,
+                cwd: tab.spec.cwd.clone(),
+                session: tab.spec.session.clone(),
+                title: true,
+                follow: true,
+                hold: k.hold(tab.id),
+                codex: None,
+            }],
+        }
+        .look_up()
+    }
+
+    #[test]
+    fn an_earlier_session_stays_itself_once_the_tab_after_it_closes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut k, work) = cleared(tmp.path());
+        let found = k.earlier_lookup(0).unwrap().run();
+        k.learn_earlier(found);
+        let before = k.earlier(0).unwrap()[0].session.clone();
+        let (index, _) = k.open_earlier(&before, Some(work));
+        assert_eq!(k.launch(index, false).unwrap().args, ["--resume", BEFORE]);
+        let id = k.tabs[index].id;
+        // The tab on AFTER closes before you type in this one.
+        k.tabs.retain(|t| t.id == id);
+        let found = follow(&k, 0);
+        assert_eq!(found[0].session, None);
+        assert!(!k.learn(found, Instant::now()));
+        assert_eq!(k.tabs[0].spec.session.as_deref(), Some(BEFORE));
+        // What reads its transcript reads its own, not AFTER's.
+        let roots = k.roots(k.tabs[0].spec.folder.as_deref());
+        let own = launch::claude_transcript(&roots, BEFORE);
+        assert!(own.is_some());
+        let read = kennel::turn::transcript(&roots, Provider::Claude, BEFORE, &k.hold(id));
+        assert_eq!(read, own);
+        // AFTER opened again from the picker is not this tab.
+        assert_eq!(k.tab_for_id(AFTER), None);
+        // Used again and cleared into LATER, it follows its own /clear.
+        let path = own.unwrap();
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&format!(
+            "{}\n{}\n",
+            r#"{"type":"user","message":{"role":"user","content":"and the lexer"}}"#,
+            format_args!(
+                r#"{{"type":"continued-in","sessionId":"{BEFORE}","continuedInSessionId":"{LATER}"}}"#
+            ),
+        ));
+        fs::write(&path, text).unwrap();
+        let found = follow(&k, 0);
+        assert_eq!(found[0].session.as_deref(), Some(LATER));
+        assert!(k.learn(found, Instant::now()));
+        assert_eq!(k.tabs[0].spec.session.as_deref(), Some(LATER));
+        assert_eq!(k.hold(id), Hold::default());
     }
 
     #[test]

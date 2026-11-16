@@ -1590,8 +1590,10 @@ impl Workspace {
     }
 
     // The selected claude session's chain through /clear, read off the UI
-    // thread once per transcript and time written. Selecting another
-    // session drops a read still going for the one before.
+    // thread once per transcript and time written. A read goes through the
+    // tail of every transcript in the project folder, so it starts only once
+    // the selection rests for DEBOUNCE: holding an arrow key starts one, for
+    // where it stops, since selecting another session drops the wait.
     fn want_chain(&mut self, s: &Session, cx: &mut Context<Workspace>) {
         let Some(Overlay::Library(library)) = &mut self.overlay else {
             return;
@@ -1606,6 +1608,7 @@ impl Workspace {
         let (path, modified) = (s.path.clone(), s.modified);
         let read = path.clone();
         let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DEBOUNCE).await;
             let (from, into) = cx
                 .background_spawn(async move { launch::claude_around(&read) })
                 .await;

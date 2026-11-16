@@ -94,11 +94,17 @@ pub enum Turn {
 }
 
 // The transcript a tab's session writes to now: for claude the newest one
-// after any /clear, as resuming would pick.
-pub fn transcript(roots: &Roots, provider: Provider, session: &str) -> Option<PathBuf> {
+// after any /clear, as resuming would pick, unless `hold` keeps the tab on
+// its own (launch::Hold).
+pub fn transcript(
+    roots: &Roots,
+    provider: Provider,
+    session: &str,
+    hold: &launch::Hold,
+) -> Option<PathBuf> {
     match provider {
         Provider::Claude => {
-            launch::claude_transcript(roots, &launch::claude_latest(roots, session))
+            launch::claude_transcript(roots, &launch::claude_writes(roots, session, hold))
         }
         Provider::Codex => sessions::rollout(roots, session),
         Provider::Shell => None,
@@ -872,6 +878,9 @@ mod tests {
 
     #[test]
     fn a_tabs_transcript_is_found_under_its_own_account_only() {
+        let transcript = |roots: &Roots, provider, id: &str| {
+            super::transcript(roots, provider, id, &launch::Hold::default())
+        };
         let claude = tempfile::tempdir().unwrap();
         let id = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0";
         let project = claude.path().join("projects").join("-w");

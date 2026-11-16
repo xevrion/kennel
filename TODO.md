@@ -933,7 +933,10 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       tails, tested on fixtures. Left: a look on a screen (KENNEL_DEMO step
       `earlier`), and confirming on a real claude that every version from
       1.0 to 2.1 writes the continued-in record and resumes the old session
-      after it.
+      after it, and writes no user or assistant record into the old
+      transcript on resume before you type (which would end the hold early).
+      A tab held back on an earlier session is held only for the run; after
+      a restart with no tab on the later session, it resumes that one.
 
 ### Wave C, before launch
 

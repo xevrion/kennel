@@ -7,7 +7,7 @@ use gpui_kit::*;
 use kennel::agents::Program;
 use kennel::git::{self, Head};
 use kennel::handoff::{self, Account, Target};
-use kennel::launch::{self, Roots};
+use kennel::launch::{self, Hold, Roots};
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::text::fit;
@@ -98,6 +98,9 @@ struct Source {
     cwd: PathBuf,
     folder: Option<String>,
     roots: Roots,
+    // A tab opened on an earlier session reads its own transcript, not the
+    // one its /clear went on in (launch::Hold).
+    hold: Hold,
 }
 
 impl Workspace {
@@ -168,6 +171,7 @@ impl Workspace {
             cwd: session.cwd.clone(),
             folder,
             roots,
+            hold: Hold::default(),
         };
         self.read_hand_off(source, window, cx);
     }
@@ -185,6 +189,7 @@ impl Workspace {
             cwd: tab.spec.cwd.clone(),
             folder,
             roots,
+            hold: self.kennel.hold(id),
         })
     }
 
@@ -209,7 +214,9 @@ impl Workspace {
                         None => read
                             .session
                             .as_deref()
-                            .and_then(|id| turn::transcript(&read.roots, read.provider, id)),
+                            .and_then(|id| {
+                                turn::transcript(&read.roots, read.provider, id, &read.hold)
+                            }),
                     };
                     let facts = path.as_ref().and_then(|path| {
                         facts::read(read.provider, path, &AtomicBool::new(false))
@@ -403,6 +410,7 @@ impl Workspace {
             roots: self.kennel.roots(folder.as_deref()).at(&cwd),
             cwd: cwd.clone(),
             folder,
+            hold: Hold::default(),
         };
         let said = |user: bool, text: &str| facts::Said {
             user,

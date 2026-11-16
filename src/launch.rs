@@ -403,6 +403,43 @@ pub fn claude_latest(roots: &Roots, id: &str) -> String {
     current
 }
 
+// The session a claude session went on in after its last /clear, one step
+// of claude_latest's chain.
+pub fn claude_next(roots: &Roots, id: &str) -> Option<String> {
+    claude_transcript(roots, id)
+        .and_then(|path| continued_in(&path))
+        .filter(|next| is_session_id(next) && next != id)
+}
+
+// What keeps a claude tab on its own session instead of following /clear on
+// to where it went on (claude_latest): it was opened on an earlier session
+// while another tab runs the one after it. `from` is the session it was held
+// back from; it stays while its own transcript still points on there, and
+// typing in it ends that, as claude then writes after the record that points
+// on. `others` are the sessions other tabs run: one at the end of the chain
+// is theirs, and two claude on one transcript would both write it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Hold {
+    pub from: Option<String>,
+    pub others: Vec<String>,
+}
+
+// The session a claude tab on `id` writes to, and so the transcript to read
+// for it: the end of claude_latest's chain, or `id` itself while `hold`
+// keeps it there.
+pub fn claude_writes(roots: &Roots, id: &str, hold: &Hold) -> String {
+    let latest = claude_latest(roots, id);
+    if latest == id {
+        return latest;
+    }
+    let held = hold.from.is_some() && claude_next(roots, id) == hold.from;
+    if held || hold.others.contains(&latest) {
+        id.to_string()
+    } else {
+        latest
+    }
+}
+
 // A claude launch from `resume` that followed /clear on to `latest`, aimed
 // back at `id` itself: for a tab opened on an earlier session while another
 // tab runs the one it went on in. `id`'s transcript is there, since the
@@ -1171,6 +1208,36 @@ mod tests {
         assert_eq!(launch.args, ["--session-id", B]);
         hold_back(&mut launch, B, A);
         assert_eq!(launch.args, ["--resume", A]);
+    }
+
+    #[test]
+    fn a_held_session_writes_to_itself_until_it_is_used_again() {
+        let home = TempDir::new().unwrap();
+        let roots = Roots::home(home.path());
+        write_claude(home.path(), A, &[user(A), cont(A, B)]);
+        write_claude(home.path(), B, &[user(B), cont(B, C)]);
+        write_claude(home.path(), C, &[user(C)]);
+        let writes = |hold: &Hold| super::claude_writes(&roots, A, hold);
+        assert_eq!(writes(&Hold::default()), C);
+        // Held back from B, it stays on A, even with no tab on B or C.
+        let from_b = Hold {
+            from: Some(B.into()),
+            others: Vec::new(),
+        };
+        assert_eq!(writes(&from_b), A);
+        // A tab on the end of the chain holds it too.
+        let others = Hold {
+            from: None,
+            others: vec![C.into()],
+        };
+        assert_eq!(writes(&others), A);
+        // Used again and cleared into D, it follows its own /clear.
+        write_claude(home.path(), A, &[user(A), cont(A, B), user(A), cont(A, D)]);
+        assert_eq!(writes(&from_b), D);
+        // Used again and not cleared, it is itself.
+        write_claude(home.path(), A, &[user(A), cont(A, B), user(A)]);
+        assert_eq!(writes(&from_b), A);
+        assert_eq!(super::claude_next(&roots, A), None);
     }
 
     #[test]

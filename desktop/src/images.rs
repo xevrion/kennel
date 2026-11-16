@@ -20,7 +20,7 @@ use std::time::SystemTime;
 use base64::Engine;
 use gpui_kit::{App, AppContext, Global, RenderImage};
 use image::{DynamicImage, Frame, ImageDecoder, ImageReader};
-use kennel::launch::{self, Roots};
+use kennel::launch::{self, Hold, Roots};
 use serde_json::Value;
 
 // The long side of a hover card's picture, in device pixels, and of the
@@ -48,6 +48,7 @@ pub enum Source {
     Pasted {
         claude: PathBuf,
         session: String,
+        hold: Hold,
         n: u32,
     },
 }
@@ -279,8 +280,13 @@ fn read(source: &Source) -> Result<Vec<u8>, String> {
             }
             std::fs::read(path).map_err(unreadable)
         }
-        Source::Pasted { claude, session, n } => {
-            let data = pasted_image(transcript(claude, session)?, *n)
+        Source::Pasted {
+            claude,
+            session,
+            hold,
+            n,
+        } => {
+            let data = pasted_image(transcript(claude, session, hold)?, *n)
                 .ok_or("Not in this session's transcript yet")?;
             base64::engine::general_purpose::STANDARD
                 .decode(data.trim())
@@ -302,13 +308,14 @@ fn is_svg(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("svgz"))
 }
 
-// The session's transcript, newest after any /clear, opened for reading.
-fn transcript(claude: &Path, session: &str) -> Result<BufReader<File>, String> {
+// The session's transcript, newest after any /clear unless `hold` keeps the
+// tab on its own (launch::Hold), opened for reading.
+fn transcript(claude: &Path, session: &str, hold: &Hold) -> Result<BufReader<File>, String> {
     let roots = Roots {
         claude: claude.to_path_buf(),
         codex: PathBuf::new(),
     };
-    let latest = launch::claude_latest(&roots, session);
+    let latest = launch::claude_writes(&roots, session, hold);
     let path =
         launch::claude_transcript(&roots, &latest).ok_or("Claude hasn't saved this session yet")?;
     File::open(&path).map(BufReader::new).map_err(unreadable)
@@ -316,9 +323,9 @@ fn transcript(claude: &Path, session: &str) -> Result<BufReader<File>, String> {
 
 // The numbers of the images pasted into a session that its transcript has.
 // Reads the whole transcript, so it runs in the background.
-pub fn pasted_numbers(claude: &Path, session: &str) -> HashSet<u32> {
+pub fn pasted_numbers(claude: &Path, session: &str, hold: &Hold) -> HashSet<u32> {
     let mut numbers = HashSet::new();
-    if let Ok(reader) = transcript(claude, session) {
+    if let Ok(reader) = transcript(claude, session, hold) {
         each_pasted(reader, |n, _| {
             numbers.insert(n);
         });
@@ -630,6 +637,7 @@ mod tests {
         let source = Source::Pasted {
             claude: claude.clone(),
             session: id.into(),
+            hold: Hold::default(),
             n: 1,
         };
         let picture = read(&source).and_then(|b| decode(&b, Fit::Full)).unwrap();
@@ -637,13 +645,17 @@ mod tests {
         let missing = Source::Pasted {
             claude: claude.clone(),
             session: id.into(),
+            hold: Hold::default(),
             n: 2,
         };
         assert_eq!(
             read(&missing).unwrap_err(),
             "Not in this session's transcript yet"
         );
-        assert_eq!(pasted_numbers(&claude, id), HashSet::from([1]));
+        assert_eq!(
+            pasted_numbers(&claude, id, &Hold::default()),
+            HashSet::from([1])
+        );
         assert_eq!(
             std::fs::metadata(&path).unwrap().modified().unwrap(),
             before
