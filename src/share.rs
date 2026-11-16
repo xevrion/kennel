@@ -136,6 +136,9 @@ struct Ledger {
     // its token counts were in a shape kennel knows (formats.rs).
     version: Option<String>,
     tally: Tally,
+    // Claude: each message counted in `tally`, and whether as known, however
+    // old: `messages` keeps only those since the window began.
+    counted: HashMap<String, bool>,
 }
 
 // Every transcript read for one account (one CLAUDE_CONFIG_DIR or
@@ -365,11 +368,23 @@ fn claude_line(
         output: usage.output_tokens,
     };
     // Counts under names kennel doesn't know read as none at all, which no
-    // call really costs.
-    if tokens == Tokens::default() {
-        ledger.tally.unknown += 1;
-    } else {
-        ledger.tally.known += 1;
+    // call really costs. A message on several lines counts once, as one it
+    // knows when any of its lines is.
+    let known = tokens != Tokens::default();
+    match ledger.counted.get_mut(&id) {
+        None => {
+            ledger.counted.insert(id.clone(), known);
+            match known {
+                true => ledger.tally.known += 1,
+                false => ledger.tally.unknown += 1,
+            }
+        }
+        Some(was) if known && !*was => {
+            *was = true;
+            ledger.tally.unknown -= 1;
+            ledger.tally.known += 1;
+        }
+        Some(_) => {}
     }
     if let Some((index, before, model)) = ledger.messages.get_mut(&id) {
         *before = before.max(tokens);
@@ -694,6 +709,31 @@ mod tests {
         assert_eq!(book.spent_by(&file, 0), 350.);
         // Its time is the first line's.
         assert_eq!(book.spent(NOON + 1), 50.);
+    }
+
+    #[test]
+    fn a_message_on_many_lines_counts_once_toward_whether_its_counts_are_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("projects/-p/a.jsonl");
+        // From a claude kennel wasn't checked on: three messages it reads,
+        // each on four lines, and two whose counts are under names it
+        // doesn't know, which is too many of five.
+        let newer = |line: String| line.replacen(r#""type""#, r#""version":"99.0.0","type""#, 1);
+        let mut lines = Vec::new();
+        for (n, id) in ["m1", "m2", "m3"].into_iter().enumerate() {
+            for k in 0..4 {
+                lines.push(newer(claude(id, NOON + 10 * n as i64 + k, 100, 10)));
+            }
+        }
+        for (n, id) in ["u1", "u2"].into_iter().enumerate() {
+            let odd = claude(id, NOON + 60 + n as i64, 0, 0).replace("_tokens", "_count");
+            lines.push(newer(odd));
+        }
+        append(&file, &lines);
+        let mut book = Book::new(Provider::Claude);
+        book.refresh(tmp.path(), NOON - 10, NOON + 100);
+        let unread = book.unread_by(&file).unwrap();
+        assert_eq!((unread.tally.known, unread.tally.unknown), (3, 2));
     }
 
     #[test]

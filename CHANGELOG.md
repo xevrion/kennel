@@ -207,8 +207,9 @@ The first release. Everything below is new.
   is left unread rather than half read: `why`, "Who wrote this?" and `lsp` say `unknown`
   for every line it wrote and why ("claude 3.0.1 transcripts aren't fully read yet"), and the
   brake gets no share for its tab instead of one too low, while the reserve still holds it.
-  An edit counts once, its call and its outcome together, and claude's own messages for an
-  API error, which count no tokens, don't count toward leaving a session unread.
+  An edit counts once, its call and its outcome together, a message claude logs on several
+  lines counts once, and claude's own messages for an API error, which count no tokens, don't
+  count toward leaving a session unread.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.
