@@ -2905,3 +2905,32 @@ fn a_turn_s_path_is_looked_up_by_the_name_the_disk_has_it_by_now() {
     assert_eq!(undo, ["b.txt", "Readme.md"]);
     assert_eq!(since, ["NOTES.md", "Notes.md"]);
 }
+
+// The preview of "Undo this turn" is planned while an agent may still be
+// at work: a file changed between it and `enter` is left as it is then,
+// never put back over.
+#[test]
+fn undo_this_turn_leaves_a_file_changed_after_its_preview() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    let start = take_for(&store, "A", Why::Working);
+    write(f, "src/main.rs", b"fn main() { turn(); }\n");
+    write(f, "src/turn.rs", b"pub fn turn() {}\n");
+    let end = take_for(&store, "A", Why::TurnEnded);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert_eq!(planned.plan.changes.len(), 2);
+    write(f, "src/main.rs", b"fn main() { yours(); }\n");
+    let before = disk(f);
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    let after = disk(f);
+    assert_eq!(after["src/main.rs"], before["src/main.rs"]);
+    assert!(!after.contains_key("src/turn.rs"));
+    assert_eq!(done.touched, ["src/turn.rs"]);
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+}

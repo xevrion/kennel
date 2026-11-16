@@ -238,7 +238,8 @@ The first release. Everything below is new.
   the turn changed and is still as the turn left it, keeping what you or another agent changed
   or wrote since, a file in a folder the turn made included, and on a disk that ignores case a
   file you wrote under another case of a name the turn deleted, with a preview first and an
-  Undo after. What another tab changed in the folder during the turn counts as the turn's.
+  Undo after; a file changed after the preview showed is left as it is then. What another tab
+  changed in the folder during the turn counts as the turn's.
   Asking you to approve a command is the middle
   of a turn, not its end, and a turn whose first copy was taken late, or read a file changed
   after it began, or whose last copy was taken after the agent went back to work, gets no

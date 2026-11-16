@@ -114,6 +114,9 @@ pub struct Plan {
     pub unchanged: usize,
     // What it won't touch, and why.
     pub blocked: Vec<(String, String)>,
+    // For "Undo this turn", the copy that ended the turn: the restore checks
+    // again which paths are still as the turn left them.
+    pub turn: Option<String>,
 }
 
 impl Plan {
@@ -195,6 +198,7 @@ impl Store {
             changes: Vec::new(),
             unchanged: 0,
             blocked: Vec::new(),
+            turn: None,
         };
         // What removal would take: only what a snapshot would keep, never
         // what git ignores.
@@ -269,13 +273,22 @@ impl Store {
 
     // Does what `plan` previewed. Files that changed again since then are
     // dealt with as they are now, but only the paths the preview listed are
-    // touched, and the snapshot taken first keeps whatever they hold.
+    // touched, and the snapshot taken first keeps whatever they hold. For
+    // "Undo this turn", a path changed again since the preview, by an agent
+    // still at work or by you, is left as it is now.
     pub fn restore(&self, plan: &Plan, label: Label, options: &Options) -> Result<Restored, Error> {
         let _lock = self.lock()?;
-        let paths: Vec<String> = plan.changes.iter().map(|c| c.path.clone()).collect();
+        let mut paths: Vec<String> = plan.changes.iter().map(|c| c.path.clone()).collect();
+        let mut pick = plan.pick.clone();
+        if let Some(end) = &plan.turn {
+            let again = self.turn_plan_locked(&plan.snapshot.id, end, options)?.plan;
+            let still: HashSet<&str> = again.changes.iter().map(|c| c.path.as_str()).collect();
+            paths.retain(|p| still.contains(p.as_str()));
+            pick = again.pick;
+        }
         self.restore_locked(
             &plan.snapshot.id,
-            &plan.pick,
+            &pick,
             plan.remove,
             &paths,
             label,

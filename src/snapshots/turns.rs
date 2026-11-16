@@ -107,7 +107,9 @@ impl Store {
         self.turn_plan_locked(start, end, options)
     }
 
-    // The same, with the store's lock held.
+    // The same, with the store's lock held: `restore` runs it again for a
+    // turn's plan, so a file changed between the preview and `enter` is left
+    // as it is then.
     pub(super) fn turn_plan_locked(
         &self,
         start: &str,
@@ -166,6 +168,7 @@ impl Store {
                 .iter()
                 .map(|p| (p.clone(), IN_THE_WAY.to_string())),
         );
+        plan.turn = Some(end.id.clone());
         Ok(TurnPlan {
             plan,
             turn,
