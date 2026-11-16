@@ -56,6 +56,45 @@ pub struct LinkPress {
     held_back: Option<(u8, Vec<u8>)>,
 }
 
+// What a move or a release does to a press on a link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Next {
+    // Still a click, as far as anyone can tell.
+    Wait,
+    Open,
+    // A drag after all: a held-back press goes to the program now.
+    HandOver,
+    // The button came up somewhere kennel didn't see, so the program never
+    // hears of the press or its release.
+    Forget,
+}
+
+impl LinkPress {
+    // `left`: whether the left button is still down.
+    fn moved(&self, to: Point<Pixels>, left: bool) -> Next {
+        match (&self.held_back, left) {
+            (None, _) => Next::Wait,
+            (Some(_), false) => Next::Forget,
+            (Some(_), true) if stayed(self.at, to) => Next::Wait,
+            (Some(_), true) => Next::HandOver,
+        }
+    }
+
+    fn released(&self, to: Point<Pixels>) -> Next {
+        if stayed(self.at, to) {
+            Next::Open
+        } else {
+            Next::HandOver
+        }
+    }
+
+    // Whether the program hasn't been sent the press yet, so it mustn't
+    // get drag reports either: they would come with no press or release.
+    fn holds_back(&self) -> bool {
+        self.held_back.is_some()
+    }
+}
+
 // What a plain left press does with the link hovering found under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PlainPress {
@@ -70,8 +109,9 @@ enum PlainPress {
 }
 
 // `on`: settings' "Open links with a plain click". A click that only
-// brings the pane into focus opens nothing, and the second click of a
-// double click selects the word or goes to the program.
+// brings the pane into focus opens nothing. A double click has opened the
+// link with its first click by the time the second comes, which selects
+// the word or goes to the program.
 fn plain_press(on: bool, focused: bool, clicks: usize, on_link: bool, reports: bool) -> PlainPress {
     if !on || !focused || clicks != 1 || !on_link {
         PlainPress::Pass
@@ -272,16 +312,20 @@ impl TerminalView {
             self.autoscroll(geometry.outside(event.position), cx);
             return;
         }
-        if let Some(link) = &self.click_link
-            && link.held_back.is_some()
+        let left = event.pressed_button == Some(MouseButton::Left);
+        match self
+            .click_link
+            .as_ref()
+            .map(|l| l.moved(event.position, left))
         {
-            if event.pressed_button != Some(MouseButton::Left) {
-                self.click_link = None;
-            } else if !stayed(link.at, event.position) {
+            Some(Next::Forget) => self.click_link = None,
+            Some(Next::HandOver) => {
                 let link = self.click_link.take();
                 self.hand_over(link, cx);
             }
+            Some(Next::Wait | Next::Open) | None => {}
         }
+        let holding = self.click_link.as_ref().is_some_and(LinkPress::holds_back);
         // A tab, a folder or files from outside dragged across the pane
         // move with the button held, but that press was never the program's.
         let hovered = hovered && !cx.has_active_drag();
@@ -293,7 +337,7 @@ impl TerminalView {
             None
         };
         self.hover(found, cx);
-        if !hovered || !self.reports_mouse(event.modifiers) {
+        if !hovered || holding || !self.reports_mouse(event.modifiers) {
             return;
         }
         let code = match (
@@ -314,7 +358,7 @@ impl TerminalView {
     pub(super) fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<TerminalView>) {
         // A click, not a drag: open the link instead of selecting.
         if let Some(link) = self.click_link.take() {
-            if stayed(link.at, event.position) {
+            if link.released(event.position) == Next::Open {
                 self.drag = None;
                 self.screen.clear_selection();
                 self.open_target(link.target, cx);
@@ -486,6 +530,76 @@ mod tests {
             // Nothing to open under the pointer.
             assert_eq!(plain_press(true, true, 1, false, reports), PlainPress::Pass);
         }
+    }
+
+    fn press_at(x: f32, held_back: bool) -> LinkPress {
+        LinkPress {
+            target: Target::Url("https://kennel.dev".into()),
+            at: gpui_kit::point(px(x), px(40.)),
+            held_back: held_back.then(|| (0, b"\x1b[<0;3;2M".to_vec())),
+        }
+    }
+
+    #[test]
+    fn a_press_held_back_from_the_program_waits_out_small_moves() {
+        let press = press_at(100., true);
+        // Under the slop, though into another cell: still a click, and the
+        // program hears nothing of the move.
+        assert_eq!(
+            press.moved(gpui_kit::point(px(103.), px(40.)), true),
+            Next::Wait
+        );
+        assert!(press.holds_back());
+        assert_eq!(
+            press.released(gpui_kit::point(px(102.), px(41.))),
+            Next::Open
+        );
+    }
+
+    #[test]
+    fn a_press_held_back_from_the_program_goes_to_it_once_it_drags() {
+        let press = press_at(100., true);
+        assert_eq!(
+            press.moved(gpui_kit::point(px(108.), px(40.)), true),
+            Next::HandOver
+        );
+        // Let go away from the link without a move seen in between.
+        assert_eq!(
+            press.released(gpui_kit::point(px(130.), px(40.))),
+            Next::HandOver
+        );
+    }
+
+    #[test]
+    fn a_press_held_back_is_forgotten_when_the_button_came_up_unseen() {
+        let press = press_at(100., true);
+        assert_eq!(
+            press.moved(gpui_kit::point(px(100.), px(40.)), false),
+            Next::Forget
+        );
+        assert_eq!(
+            press.moved(gpui_kit::point(px(160.), px(40.)), false),
+            Next::Forget
+        );
+    }
+
+    #[test]
+    fn a_press_where_kennel_selects_holds_nothing_back() {
+        let press = press_at(100., false);
+        assert!(!press.holds_back());
+        // Its drag is the selection's; only the release decides.
+        assert_eq!(
+            press.moved(gpui_kit::point(px(160.), px(40.)), true),
+            Next::Wait
+        );
+        assert_eq!(
+            press.moved(gpui_kit::point(px(160.), px(40.)), false),
+            Next::Wait
+        );
+        assert_eq!(
+            press.released(gpui_kit::point(px(160.), px(40.))),
+            Next::HandOver
+        );
     }
 
     #[test]

@@ -531,6 +531,14 @@ impl Screen {
         Some(Link { url, spans })
     }
 
+    // Whether a visible cell is part of a hyperlink the program marked
+    // (OSC 8), not only text that reads as a link.
+    pub fn marked_at(&self, col: u16, row: u16) -> bool {
+        self.logical_line(row)
+            .iter()
+            .any(|c| (c.col, c.row) == (col, row) && c.link.is_some())
+    }
+
     // Like link_at, for whatever `find` picks out of the text of a logical
     // line (char ranges, end exclusive): the one under a visible cell, and
     // the cells it covers.
@@ -1260,6 +1268,20 @@ mod tests {
             ("https://kennel.dev", &[(0, 0, 3)][..])
         );
         assert_eq!(s.link_at(6, 0), None);
+    }
+
+    #[test]
+    fn only_a_link_the_program_marked_counts_as_marked() {
+        let mut s = Screen::new(40, 2);
+        s.feed(
+            b"\x1b]8;;https://kennel.dev\x1b\\docs\x1b]8;;\x1b\\ https://kennel.dev",
+            &COLORS,
+        );
+        assert!(s.marked_at(1, 0));
+        // Written out in the text: a link all the same, but not a marked one.
+        assert!(s.link_at(10, 0).is_some());
+        assert!(!s.marked_at(10, 0));
+        assert!(!s.marked_at(4, 0));
     }
 
     fn notices_in(chunks: &[&[u8]]) -> usize {

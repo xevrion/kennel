@@ -325,7 +325,7 @@ const GROUPS: [(&str, &[Line]); 4] = [
 ];
 
 // What the mouse does that no key does.
-const MOUSE: [&str; 10] = [
+const MOUSE: [&str; 9] = [
     "Middle-click a tab to close it",
     "Drag a tab onto a folder to put it there",
     "Drag one of the selected tabs to move them all",
@@ -334,18 +334,22 @@ const MOUSE: [&str; 10] = [
     "Double-click a tab, or its name over the pane, to rename it",
     "Click the path over the pane to copy it",
     "Drop files on a tab to paste their paths",
-    "Click a link, or a path with a line, to open it",
     "Hold shift to select text in an app that uses the mouse",
 ];
 
-// MOUSE with the selecting click first, named as this system writes it.
-fn mouse_tips() -> Vec<String> {
-    let select = format!(
-        "{} tabs to select several, shift+click for a range",
-        link_click(platform::SYSTEM)
+// MOUSE with the selecting click first and the click that opens links
+// last, named as this system writes them. `plain`: settings' "Open links
+// with a plain click".
+fn mouse_tips(plain: bool) -> Vec<String> {
+    let click = link_click(platform::SYSTEM);
+    let select = format!("{click} tabs to select several, shift+click for a range");
+    let open = format!(
+        "{} a link, or a path with a line, to open it",
+        if plain { "Click" } else { click }
     );
     std::iter::once(select)
         .chain(MOUSE.iter().map(|tip| tip.to_string()))
+        .chain(std::iter::once(open))
         .collect()
 }
 
@@ -516,7 +520,7 @@ impl Workspace {
                 })
             })
             .collect();
-        let mouse: Vec<String> = mouse_tips()
+        let mouse: Vec<String> = mouse_tips(crate::terminal::plain_click(cx))
             .into_iter()
             .filter(|text| fits(&words, &text_words(text)))
             .collect();

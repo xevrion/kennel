@@ -208,11 +208,14 @@ The repo goes public when every box here is ticked.
 - [ ] Plain clicks on links on a real screen on each system: in a shell and in a claude
       tab that takes the mouse, hovering a URL, an OSC 8 link and `src/foo.rs:3` shows
       the underline and the hand with no key held, a click opens it once, a press that
-      drags selects (or reaches the program) and opens nothing, a double click on a
-      link selects the word in a shell, `⌘-click` (`ctrl+click`) still opens, and
-      Settings › "Open links with a plain click" off brings back the key. Only the
-      press, drag and double click decision (mouse::plain_press) is tested, without a
-      screen.
+      drags selects (or reaches the program, with no drag reports before its press)
+      and opens nothing, a double click on a link opens it once and then selects the
+      word in a shell, `⌘-click` (`ctrl+click`) still opens, and Settings › "Open links
+      with a plain click" off brings back the key. In vim with `mouse=a` and in tmux in
+      a shell tab, a plain click on a URL or `src/foo.rs:3` moves the cursor or picks
+      the pane and opens nothing. Without a screen only the decisions are tested: the
+      press (mouse::plain_press), what a move or release does to a held-back press
+      (mouse::LinkPress), and which tabs open on a plain click (spots::plain_opens).
 - [ ] Settings › About › Footprint on a real screen on each system: the figures fill in,
       CPU shows after 5 seconds (and "Measuring…", never "Unknown", when the window
       comes back), a tab opened since the last reading says "Reading…", "Copy as

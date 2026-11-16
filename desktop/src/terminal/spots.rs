@@ -73,6 +73,9 @@ struct MemoKey {
     scrolled: usize,
     size: (usize, usize),
     control: bool,
+    // Settings' "Open links with a plain click", so turning it over never
+    // reuses the answer from before.
+    plain: bool,
 }
 
 pub(super) struct HoverMemo {
@@ -254,7 +257,7 @@ impl TerminalView {
     // What a click at `position` would open, and the cells to underline:
     // a URL first, as before, then a path or a pasted image. Like links,
     // always with ctrl held, and without it unless settings' "Open links
-    // with a plain click" is off, in programs that use the mouse too (see
+    // with a plain click" is off, where plain_opens says (see also
     // mouse::plain_press). A bare path (no line) that isn't an image only
     // with ctrl: ls and git status print them by the dozen, and a plain
     // click on one is more often meant to select it. Shift always selects
@@ -276,12 +279,17 @@ impl TerminalView {
         {
             return m.found.clone();
         }
-        let found = match self.find_target(key.col, key.row, mods, false) {
-            Under::Known(found) => found,
-            Under::Unknown(job) => {
-                self.look_up(job, cx);
-                None
+        let found = if key.control || self.plain_opens_at(key.col, key.row, mods) {
+            match self.find_target(key.col, key.row, mods, false) {
+                Under::Known(found) => found,
+                Under::Unknown(job) => {
+                    self.look_up(job, cx);
+                    None
+                }
             }
+        } else {
+            self.lookups.left();
+            None
         };
         *self.hover_memo.borrow_mut() = Some(HoverMemo {
             key,
@@ -322,6 +330,13 @@ impl TerminalView {
         }
     }
 
+    // Whether a plain click on the cell may open what is there (see
+    // plain_opens).
+    pub(super) fn plain_opens_at(&self, col: u16, row: u16, mods: Modifiers) -> bool {
+        let reports = self.reports_mouse(mods);
+        plain_opens(reports, self.agent, || self.screen.marked_at(col, row))
+    }
+
     // The cell under `position`, unless only the link key would find
     // anything there: `plain` says whether a press or hover without it may.
     fn memo_key(&self, position: Point<Pixels>, mods: Modifiers, plain: bool) -> Option<MemoKey> {
@@ -342,6 +357,7 @@ impl TerminalView {
             scrolled: self.screen.scrolled(),
             size: (grid.columns(), grid.screen_lines()),
             control: held,
+            plain,
         })
     }
 
@@ -649,7 +665,8 @@ impl TerminalView {
         let t = theme::tokens(cx).clone();
         let start = geometry.cell_bounds(first.1, first.0, 1);
         let end = geometry.cell_bounds(last.1, last.0, 1);
-        let needs_ctrl = !input::plain_click(cx);
+        let needs_ctrl =
+            !input::plain_click(cx) || !self.plain_opens_at(first.1, first.0, Modifiers::default());
         let link_click = input::link_click(platform::SYSTEM);
         let content = match &card.target {
             Target::File(place) => {
@@ -805,6 +822,15 @@ fn image_spots(lines: &[String], windows: bool) -> Vec<Spot> {
         }
     }
     spots
+}
+
+// Whether a plain click may open what is under it. Where kennel selects,
+// always. In a program that uses the mouse a click is often meant to place
+// the cursor or pick a pane (vim, tmux), so there only a link the program
+// marked itself (`marked`, OSC 8) opens, and anything in an agent's tab,
+// since claude marks its links only in the terminals it knows of.
+fn plain_opens(reports: bool, agent: bool, marked: impl FnOnce() -> bool) -> bool {
+    !reports || agent || marked()
 }
 
 // A hyperlink to a file:// address as the path it names, with no line, so
@@ -968,10 +994,22 @@ mod tests {
     // Not super::*: gpui's own test attribute would come with it.
     use super::{
         CLICK_WAIT, Click, Images, Job, Lookups, Path, Place, Spot, Target, card_says, card_text,
-        image_spots, link_spot, on_own_thread, resolve_file, url_target,
+        image_spots, link_spot, on_own_thread, plain_opens, resolve_file, url_target,
     };
     use crate::platform::System;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_plain_click_in_a_shell_program_that_uses_the_mouse_opens_only_marked_links() {
+        // Where kennel selects, in any tab.
+        assert!(plain_opens(false, false, || false));
+        // vim or tmux in a shell tab: a URL or path in the text is theirs to
+        // click, a link they marked is kennel's.
+        assert!(!plain_opens(true, false, || false));
+        assert!(plain_opens(true, false, || true));
+        // claude or codex taking the mouse.
+        assert!(plain_opens(true, true, || false));
+    }
 
     #[test]
     fn quick_look_reads_the_images_from_the_text_and_asks_the_disk_later() {

@@ -16,7 +16,7 @@ mod spots;
 
 pub use find::{FIND_CONTEXT, OpenFind};
 pub use hints::{Picked, ShowHints};
-pub use input::{PlainClick, link_click, link_held};
+pub use input::{PlainClick, link_click, link_held, plain_click};
 pub use metrics::{family, pick_family};
 pub use spots::{CLICK_WAIT, LinkContext, Target, on_own_thread};
 
@@ -280,6 +280,9 @@ pub struct TerminalView {
     // when the button comes up without the pointer having dragged.
     hover_link: Option<Link>,
     click_link: Option<mouse::LinkPress>,
+    // Whether the tab runs an agent rather than a shell, so a plain click
+    // opens a link even while it uses the mouse (spots::plain_opens).
+    agent: bool,
     // Where the pointer is over the pane, so output can find what is under
     // it now; the card for a path resting there; what paths are relative to.
     pointer: Option<(Point<Pixels>, Modifiers)>,
@@ -397,6 +400,7 @@ impl TerminalView {
             last_motion: None,
             hover_link: None,
             click_link: None,
+            agent: listen != Listen::Notices,
             pointer: None,
             card: None,
             hover_memo: Default::default(),

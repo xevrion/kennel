@@ -2464,7 +2464,7 @@ fn side(dark: bool) -> &'static str {
 // while it is off, as this system writes it.
 fn plain_click_description() -> String {
     format!(
-        "A click opens links, files at a line and images, even in programs that use the mouse. Off, only {} does",
+        "A click opens links, files at a line and images, in an agent's tab even while it uses the mouse. Off, only {} does",
         crate::terminal::link_click(platform::SYSTEM)
     )
 }
