@@ -1901,6 +1901,8 @@ impl Kennel {
             brake: None,
             forked_from: None,
             not_run: None,
+            workspace: None,
+            pane: None,
         };
         let index = self.insert(spec, Some(session.title.clone()));
         self.tabs[index].held = held;
