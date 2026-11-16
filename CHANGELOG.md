@@ -310,7 +310,8 @@ The first release. Everything below is new.
   window menu.
 - With two or three window buttons on the left, the sidebar's header makes room for them by
   dropping the word "awake", then the new folder button, then the count, so its other buttons
-  never slide under the pane.
+  never slide under the pane. A press just inside the window at a corner no longer also
+  resizes it.
 - On a Mac, and wherever kennel draws the title bar, a click on a tab's "Queued" or
   "Continue at" mark in its header no longer starts dragging the window instead.
 - The open tab's name keeps its weight, so it no longer shifts as you move between tabs, and

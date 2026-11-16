@@ -569,7 +569,10 @@ checked 2026-10-20)
       a right click on either header's empty part opens the window menu,
       and on the name, the path, the memory, a mark or any button it
       doesn't; menus, toasts and dialogs land where they should
-      inside the margin. Not done yet: rounded corners, since GPUI clips only to
+      inside the margin. The corners resize from 15 px along each edge but
+      only inside the 10 px margin, so a press just inside the window at a
+      corner goes to the terminal or the header alone: check that a corner
+      is still easy to catch. Not done yet: rounded corners, since GPUI clips only to
       rectangles and the sidebar, the pane and the terminal would each
       have to round their own corner; and the header's room for the name
       still counts the margin as pane (`pane_width` reads the viewport,

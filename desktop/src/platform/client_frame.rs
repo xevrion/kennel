@@ -99,9 +99,12 @@ fn cursor(edge: ResizeEdge) -> CursorStyle {
 }
 
 // Which edge a press at `at` resizes in a window of `size` with `inset` of
-// margin, or None inside it. Corners reach half the margin further in, so
-// they are as easy to catch as an edge. A tiled side has no margin and does
-// not resize.
+// margin, or None inside it. Corners reach half the margin further along
+// each edge, so they are as easy to catch as an edge, but never into the
+// content: this frame's handler is the outermost one, so a press there
+// would reach the terminal first and also start a resize, leaving it a
+// selection drag that never sees its mouse up. A tiled side has no margin
+// and does not resize.
 pub fn resize_edge(
     at: Point<Pixels>,
     size: Size<Pixels>,
@@ -109,16 +112,26 @@ pub fn resize_edge(
     tiling: Tiling,
 ) -> Option<ResizeEdge> {
     let corner = inset * 1.5;
-    let top = !tiling.top && at.y < corner;
-    let bottom = !tiling.bottom && at.y > size.height - corner;
-    let left = !tiling.left && at.x < corner;
-    let right = !tiling.right && at.x > size.width - corner;
-    let corner_edge = match (top, bottom, left, right) {
-        (true, _, true, _) => Some(ResizeEdge::TopLeft),
-        (true, _, _, true) => Some(ResizeEdge::TopRight),
-        (_, true, true, _) => Some(ResizeEdge::BottomLeft),
-        (_, true, _, true) => Some(ResizeEdge::BottomRight),
-        _ => None,
+    let (top, near_top) = (!tiling.top && at.y < inset, !tiling.top && at.y < corner);
+    let (bottom, near_bottom) = (
+        !tiling.bottom && at.y > size.height - inset,
+        !tiling.bottom && at.y > size.height - corner,
+    );
+    let (left, near_left) = (!tiling.left && at.x < inset, !tiling.left && at.x < corner);
+    let (right, near_right) = (
+        !tiling.right && at.x > size.width - inset,
+        !tiling.right && at.x > size.width - corner,
+    );
+    let corner_edge = if (top && near_left) || (left && near_top) {
+        Some(ResizeEdge::TopLeft)
+    } else if (top && near_right) || (right && near_top) {
+        Some(ResizeEdge::TopRight)
+    } else if (bottom && near_left) || (left && near_bottom) {
+        Some(ResizeEdge::BottomLeft)
+    } else if (bottom && near_right) || (right && near_bottom) {
+        Some(ResizeEdge::BottomRight)
+    } else {
+        None
     };
     if corner_edge.is_some() {
         return corner_edge;
@@ -197,12 +210,29 @@ mod tests {
     }
 
     #[test]
-    fn corners_reach_a_little_further_in() {
-        assert_eq!(at(12., 12.), Some(ResizeEdge::TopLeft));
+    fn corners_reach_a_little_further_along_the_edges() {
+        assert_eq!(at(12., 4.), Some(ResizeEdge::TopLeft));
+        assert_eq!(at(4., 12.), Some(ResizeEdge::TopLeft));
         assert_eq!(at(788., 4.), Some(ResizeEdge::TopRight));
         assert_eq!(at(4., 588.), Some(ResizeEdge::BottomLeft));
         assert_eq!(at(796., 596.), Some(ResizeEdge::BottomRight));
-        assert_eq!(at(16., 16.), None);
+        assert_eq!(at(796., 588.), Some(ResizeEdge::BottomRight));
+        assert_eq!(at(16., 4.), Some(ResizeEdge::Top));
+    }
+
+    #[test]
+    fn no_corner_reaches_into_the_content() {
+        // Just inside the edge at each corner, where the terminal and the
+        // headers take presses of their own.
+        assert_eq!(at(12., 12.), None);
+        assert_eq!(at(788., 12.), None);
+        assert_eq!(at(12., 588.), None);
+        assert_eq!(at(788., 588.), None);
+        for x in (10..790).step_by(5) {
+            for y in (10..590).step_by(5) {
+                assert_eq!(at(x as f32, y as f32), None, "{x}, {y}");
+            }
+        }
     }
 
     #[test]
