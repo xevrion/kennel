@@ -412,7 +412,7 @@ The first release. Everything below is new.
   computer named in it.
 - A plain click opens a link, a path with a line or an image in a tab, with the underline
   and the hand showing on hover, also in an agent's tab while it uses the mouse, as claude
-  does when it takes the mouse; before, those needed `⌘-click` (`ctrl+click` elsewhere). A
+  does when it takes the mouse; `⌘-click` (`ctrl+click` elsewhere) works too. A
   press that drags still selects, or goes to the agent, and opens nothing. In a shell tab a
   program that uses the mouse, like vim or tmux, still gets plain clicks on links in its
   text, and only the links it marks itself open on one. Settings › "Open links with a plain
