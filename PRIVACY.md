@@ -88,15 +88,20 @@ users already. In it:
   anywhere, and only you can read them: on Linux and macOS `snapshots/` is mode 0700, and on
   Windows it is in your own `%LOCALAPPDATA%`, which other users can't open (an administrator
   can, as with any of your files). To keep a file out, add it to `.gitignore` or to Settings ›
-  Undo › "Leave out". kennel keeps no copies of folders made for keys and tokens: a tab in
-  `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.kube`, `~/.azure`, `~/.docker`,
+  Undo › "Leave out", which starts with SSH private keys (`id_rsa`, `id_ed25519` and the like,
+  not their `.pub` halves), `*.pem`, `*.key`, `*.p12`, `.npmrc`, `.netrc` and `.pypirc`; a
+  list an earlier build saved and you never changed gains them. `*.key` also matches slide
+  decks saved as `.key` on a Mac, so take it off the list to keep them. kennel keeps no copies of folders made for keys
+  and tokens: a tab in `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.kube`, `~/.azure`, `~/.docker`,
   `~/.password-store`, `~/.config/gh`, `~/.local/share/keyrings`, `~/Library/Keychains` or
   Windows' `Credentials` and `Protect` folders, in a folder inside one or holding one (such as
   `~/.config`), in your home folder itself or at the top of a disk gets none, and says so once.
   On macOS `snapshots/` carries Time Machine's exclusion mark (the one `tmutil addexclusion`
   sets), so Time Machine leaves the copies out of its backups; other backup apps may not read
-  it. Linux and Windows have no such mark that every backup tool reads, so there a backup of
-  your home folder includes the copies unless you leave out kennel's state folder yourself.
+  it. On every system `snapshots/CACHEDIR.TAG` tells backup tools that follow that convention
+  to pass the copies over. Linux and Windows have no mark that every backup tool reads, so
+  there a backup of your home folder made by a tool that ignores the tag includes the copies
+  unless you leave out kennel's state folder yourself.
 - `drill/`: only while `kennel-desktop drill` runs, a throwaway project of files kennel makes
   up, its copies, and a stand-in's transcript with made-up token counts. The drill removes it
   when it ends (`--keep` leaves it). It holds nothing of yours, and its report is only printed.

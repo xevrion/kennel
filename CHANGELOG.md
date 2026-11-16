@@ -497,6 +497,10 @@ The first release. Everything below is new.
   `~/.config/gcloud`, `~/.kube` and the like, a keychain or Windows' credential folders), nor of
   your home folder or a whole disk: a tab started in one says so once in a toast, and its
   timeline says why it is empty. On macOS Time Machine leaves undo's copies out of its backups.
+- Undo leaves out SSH private keys, `*.pem`, `*.key`, `*.p12`, `.npmrc`, `.netrc` and `.pypirc`
+  in any folder, listed in Settings › Undo › "Leave out", where you can take one off (`*.key`
+  also matches slide decks saved as `.key` on a Mac); a list an earlier build saved and you never changed gains them.
+  The copies' folder carries a `CACHEDIR.TAG`, so backup tools that read it pass it over.
 - Searching inside always lists the newest sessions that said it, however long an older one
   takes to read, and finds what a running session said since the search before, reading only
   what it added. It keeps 256 MB of text at most: past that it searches the newest sessions

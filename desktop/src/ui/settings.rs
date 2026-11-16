@@ -512,8 +512,8 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::UndoExclude,
         section: Section::Undo,
         label: "Leave out",
-        description: "Patterns like a .gitignore's, with commas between. What the folder's own .gitignore leaves out, .git and files over 50 MB are never copied",
-        keywords: "undo exclude ignore gitignore pattern node_modules build",
+        description: "Patterns like a .gitignore's, with commas between. What the folder's own .gitignore leaves out, .git and files over 50 MB are never copied. Slide decks saved as .key on a Mac match *.key, so take it off to keep them",
+        keywords: "undo exclude ignore gitignore pattern node_modules build keys ssh pem slides presentation",
     },
     Entry {
         setting: Setting::UndoCovers,

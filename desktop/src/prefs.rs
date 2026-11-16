@@ -849,6 +849,12 @@ fn parse(text: &str) -> Result<Prefs, String> {
             (!read).then_some((name, written, loaded_as))
         })
         .collect();
+    // The list kennel wrote before keys and token files joined it, never
+    // changed since: it gets them too. After `unread`, so saving writes
+    // the new list instead of putting the old one back.
+    if prefs.undo_exclude == kennel::snapshots::EXCLUDE_BEFORE_KEYS {
+        prefs.undo_exclude = undo_exclude();
+    }
     Ok(prefs)
 }
 
@@ -1135,6 +1141,27 @@ mod tests {
         assert!(load(tmp.path()).0.undo);
         assert_eq!(load(tmp.path()).0.undo_cap, UndoCap::Gb2);
         assert_eq!(load(tmp.path()).0.undo_exclude, undo_exclude());
+    }
+
+    // The list an older kennel wrote and you never changed gains the keys
+    // and token files, and saving writes them; a list you changed stays.
+    #[test]
+    fn an_untouched_leave_out_list_gains_keys_and_tokens() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = r#"{"undo_exclude": ["node_modules/", ".venv/", "__pycache__/"]}"#;
+        fs::write(tmp.path().join(FILE), old).unwrap();
+        let loaded = load(tmp.path()).0;
+        assert_eq!(loaded.undo_exclude, undo_exclude());
+        assert!(loaded.undo_exclude.iter().any(|p| p == "id_rsa*"));
+        save(tmp.path(), &loaded).unwrap();
+        let written = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(written.contains("id_rsa*"), "{written}");
+        let changed = r#"{"undo_exclude": ["node_modules/", "*.sqlite"]}"#;
+        fs::write(tmp.path().join(FILE), changed).unwrap();
+        assert_eq!(
+            load(tmp.path()).0.undo_exclude,
+            ["node_modules/", "*.sqlite"]
+        );
     }
 
     // A step a newer kennel added, or a hand edit, costs only its own

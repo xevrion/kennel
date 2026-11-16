@@ -60,7 +60,37 @@ pub const MAX_FILES: usize = 300_000;
 pub const MIN_FREE: u64 = 1024 * 1024 * 1024;
 // Folders full of what a package manager or a build can make again, left
 // out even where no .gitignore says so (a folder that isn't a git repo).
-pub const EXCLUDE: [&str; 3] = ["node_modules/", ".venv/", "__pycache__/"];
+// Then keys and the files tools keep tokens in, which a copy in kennel's
+// folder would spread to wherever that folder is backed up. SSH keys are
+// named one kind at a time, since `id_*` would also leave out a project's
+// id_generator.rs; the last line takes their public halves back. `*.key`
+// also leaves out a Mac slide deck saved as .key, which the settings row
+// says.
+pub const EXCLUDE: [&str; 14] = [
+    "node_modules/",
+    ".venv/",
+    "__pycache__/",
+    "id_rsa*",
+    "id_dsa*",
+    "id_ecdsa*",
+    "id_ed25519*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    ".npmrc",
+    ".netrc",
+    ".pypirc",
+    "!id_*.pub",
+];
+// What EXCLUDE was before the keys joined it. A desktop.json that still
+// has exactly this list never had it changed, so it reads as EXCLUDE.
+pub const EXCLUDE_BEFORE_KEYS: [&str; 3] = ["node_modules/", ".venv/", "__pycache__/"];
+// Tells backup tools that follow the convention (https://bford.info/cachedir/)
+// to pass the copies over. Its first line is the convention's, exactly.
+const CACHEDIR_TAG: &str = "CACHEDIR.TAG";
+const CACHEDIR_SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55\n\
+    # This file is a cache directory tag created by kennel for undo's copies.\n\
+    # For information about cache directory tags see https://bford.info/cachedir/\n";
 
 const MINUTE: u64 = 60 * 1000;
 const HOUR: u64 = 60 * MINUTE;
@@ -411,7 +441,15 @@ pub fn total_size(state: &Path) -> u64 {
             .map(|entries| entries.flatten().map(|e| size(&e.path())).sum())
             .unwrap_or(0)
     }
-    size(&state.join(DIR))
+    // The tag is kennel's, not a copy, and stays when they are cleared.
+    let Ok(entries) = fs::read_dir(state.join(DIR)) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|e| e.file_name() != CACHEDIR_TAG)
+        .map(|e| size(&e.path()))
+        .sum()
 }
 
 // Throws away every copy kennel keeps, of every folder.
@@ -422,7 +460,7 @@ pub fn clear_all(state: &Path) -> io::Result<()> {
     for entry in entries.flatten() {
         if entry.file_type()?.is_dir() {
             empty_store(&entry.path())?;
-        } else {
+        } else if entry.file_name() != CACHEDIR_TAG {
             fs::remove_file(entry.path())?;
         }
     }
@@ -997,6 +1035,12 @@ fn make_store(root: &Path, folder: &Path) -> io::Result<()> {
         // backup would carry those files on to another disk. Best effort,
         // since the copies work as well without it.
         let _ = platform::leave_out_of_backups(all);
+        // The tag says the same to backup tools on every system, and is
+        // best effort for the same reason.
+        let tag = all.join(CACHEDIR_TAG);
+        if !tag.is_file() {
+            let _ = write_atomic(&tag, CACHEDIR_SIGNATURE.as_bytes(), &root.join("tmp"));
+        }
     }
     platform::set_file_mode(root, 0o700)?;
     let named = root.join("folder");
