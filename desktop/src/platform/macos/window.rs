@@ -13,6 +13,9 @@ gpui_kit::actions!(
     [About, Hide, HideOthers, ShowAll, Minimize, ZoomWindow]
 );
 
+// A Mac dialog's default button is the last one, at the right.
+pub const PRIMARY_FIRST: bool = false;
+
 // Where a window opens: at the size it last had, never below the minimum.
 pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
     let min = size(px(640.), px(400.));

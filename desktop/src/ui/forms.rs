@@ -13,7 +13,7 @@ use super::style::{S2, S4, S6, S8, S16, S20, S24, Type, TypeExt};
 use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::ENV;
-use crate::keys;
+use crate::{keys, platform};
 
 // Adding your own agent from the settings page: tab moves between the
 // fields, enter adds it, esc goes back to the settings.
@@ -337,9 +337,16 @@ pub(super) fn field_error(text: impl Into<SharedString>, t: &Tokens) -> Div {
         .child(text)
 }
 
-// The buttons, bottom right, the main one last.
+// The buttons, bottom right. Callers add them with the main one last; where
+// the system puts it first (platform::window::PRIMARY_FIRST), the row runs
+// the other way, still packed to the right.
 pub(super) fn dialog_footer() -> Div {
-    div().mt(px(S24)).flex().justify_end().gap(px(S8))
+    let row = div().mt(px(S24)).flex().gap(px(S8));
+    if platform::window::PRIMARY_FIRST {
+        row.flex_row_reverse().justify_start()
+    } else {
+        row.justify_end()
+    }
 }
 
 // Text with the keys it names drawn as keycaps, and paths set in mono and

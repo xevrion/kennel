@@ -8,6 +8,9 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
 };
 
+// A Windows dialog's main button comes first, before Cancel.
+pub const PRIMARY_FIRST: bool = true;
+
 // Where a window opens: at the size it last had, never below the minimum.
 pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
     let min = size(px(640.), px(400.));

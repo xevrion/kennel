@@ -3,6 +3,9 @@
 
 use gpui_kit::*;
 
+// GNOME's and KDE's dialogs end with their main button.
+pub const PRIMARY_FIRST: bool = false;
+
 // Where a window opens: at the size it last had, never below the minimum.
 pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
     let min = size(px(640.), px(400.));
