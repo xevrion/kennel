@@ -138,19 +138,27 @@ pub enum Edit {
 // the line's ends, which shells, claude and codex all read; esc b and esc f
 // for words, readline's alt+b and alt+f; ctrl+u back to the line's start. A
 // full-screen program gets home and end for the line's ends, since there
-// ctrl+a and ctrl+e mean other things (vim counts up with ctrl+a).
+// ctrl+a and ctrl+e mean other things (vim counts up with ctrl+a), and
+// alt+left and alt+right for words, as option with an arrow sent before
+// these keys, which tmux and editors bind (M-Left).
 pub fn edit_bytes(edit: Edit, modes: Modes) -> Vec<u8> {
-    let named = |key: &str| {
+    let named = |key: &str, modifiers: Modifiers| {
         let keystroke = Keystroke {
-            modifiers: Modifiers::default(),
+            modifiers,
             key: key.into(),
             key_char: None,
         };
         key_bytes(&keystroke, modes).unwrap_or_default()
     };
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
     match edit {
-        Edit::LineStart if modes.alt_screen => named("home"),
-        Edit::LineEnd if modes.alt_screen => named("end"),
+        Edit::LineStart if modes.alt_screen => named("home", Modifiers::default()),
+        Edit::LineEnd if modes.alt_screen => named("end", Modifiers::default()),
+        Edit::WordBack if modes.alt_screen => named("left", alt),
+        Edit::WordForward if modes.alt_screen => named("right", alt),
         Edit::LineStart => vec![0x01],
         Edit::LineEnd => vec![0x05],
         Edit::WordBack => b"\x1bb".to_vec(),
@@ -552,7 +560,11 @@ mod tests {
         assert_eq!(edit_bytes(Edit::LineStart, alt), b"\x1b[H");
         assert_eq!(edit_bytes(Edit::LineEnd, alt), b"\x1b[F");
         assert_eq!(edit_bytes(Edit::LineStart, alt_cursor), b"\x1bOH");
-        assert_eq!(edit_bytes(Edit::WordBack, alt), b"\x1bb");
+        // And option with an arrow as it went before, for tmux's M-Left.
+        assert_eq!(edit_bytes(Edit::WordBack, alt), b"\x1b[1;3D");
+        assert_eq!(edit_bytes(Edit::WordForward, alt), b"\x1b[1;3C");
+        assert_eq!(edit_bytes(Edit::WordForward, alt_cursor), b"\x1b[1;3C");
+        assert_eq!(edit_bytes(Edit::DeleteToLineStart, alt), [0x15]);
     }
 
     #[test]

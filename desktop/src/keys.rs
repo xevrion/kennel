@@ -711,8 +711,8 @@ const WINDOWS: Table = &[
     // As in the Windows console.
     ("copy", &["ctrl+shift+c", "ctrl+insert"]),
     ("paste", &["ctrl+shift+v", "shift+insert"]),
-    // Windows Terminal's ctrl+shift+a is the library here, ctrl+shift+l a
-    // recorder's and ctrl+shift+backspace the timeline, so these start
+    // On Windows kennel's library key is ctrl+shift+a, a recorder's is
+    // ctrl+shift+l and the timeline's ctrl+shift+backspace, so these start
     // with no key; keys.json can give them one.
     ("select-all", &[]),
     ("clear-screen", &[]),

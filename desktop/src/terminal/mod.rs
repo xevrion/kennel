@@ -1141,50 +1141,88 @@ impl TerminalView {
         }
     }
 
+    // Whether select all, clear and the line keys act on the terminal now.
+    // The find field sits inside the terminal's context, and on Linux its
+    // text field binds ctrl+backspace but not ctrl+shift+backspace, so
+    // those keys reach here from it too: they would erase the prompt the
+    // user typed, out of sight, so there they do nothing. Hints showing
+    // close first, as any key that isn't a label closes them.
+    fn takes_terminal_key(&mut self, window: &Window, cx: &mut Context<TerminalView>) -> bool {
+        if self.find_has_focus(window, cx) {
+            return false;
+        }
+        if self.hints.take().is_some() {
+            cx.notify();
+        }
+        true
+    }
+
     // Selected for the copy key; any typing lets go of it, as a click does.
-    fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<TerminalView>) {
+    // A waking tab's last screen goes first, so what is selected is what
+    // shows, and what the copy key copies.
+    fn select_all(&mut self, _: &SelectAll, window: &mut Window, cx: &mut Context<TerminalView>) {
+        if !self.takes_terminal_key(window, cx) {
+            return;
+        }
+        self.end_hold(cx);
         self.screen.select_all();
         cx.notify();
     }
 
     // A waking tab's last screen goes first, so what is cleared is the live
     // one under it (see Screen::clear).
-    fn clear_screen(&mut self, _: &ClearScreen, _: &mut Window, cx: &mut Context<TerminalView>) {
+    fn clear_screen(
+        &mut self,
+        _: &ClearScreen,
+        window: &mut Window,
+        cx: &mut Context<TerminalView>,
+    ) {
+        if !self.takes_terminal_key(window, cx) {
+            return;
+        }
         self.end_hold(cx);
         self.screen.clear();
         self.news_below = false;
         cx.notify();
     }
 
-    fn edit(&mut self, edit: input::Edit, cx: &mut Context<TerminalView>) {
+    fn edit(&mut self, edit: input::Edit, window: &Window, cx: &mut Context<TerminalView>) {
+        if !self.takes_terminal_key(window, cx) {
+            return;
+        }
         let bytes = input::edit_bytes(edit, self.screen.modes());
         let edits = edits_prompt(&bytes);
         self.typed(bytes, edits, cx);
     }
 
-    fn line_start(&mut self, _: &LineStart, _: &mut Window, cx: &mut Context<TerminalView>) {
-        self.edit(input::Edit::LineStart, cx);
+    fn line_start(&mut self, _: &LineStart, window: &mut Window, cx: &mut Context<TerminalView>) {
+        self.edit(input::Edit::LineStart, window, cx);
     }
 
-    fn line_end(&mut self, _: &LineEnd, _: &mut Window, cx: &mut Context<TerminalView>) {
-        self.edit(input::Edit::LineEnd, cx);
+    fn line_end(&mut self, _: &LineEnd, window: &mut Window, cx: &mut Context<TerminalView>) {
+        self.edit(input::Edit::LineEnd, window, cx);
     }
 
-    fn word_back(&mut self, _: &WordBack, _: &mut Window, cx: &mut Context<TerminalView>) {
-        self.edit(input::Edit::WordBack, cx);
+    fn word_back(&mut self, _: &WordBack, window: &mut Window, cx: &mut Context<TerminalView>) {
+        self.edit(input::Edit::WordBack, window, cx);
     }
 
-    fn word_forward(&mut self, _: &WordForward, _: &mut Window, cx: &mut Context<TerminalView>) {
-        self.edit(input::Edit::WordForward, cx);
+    fn word_forward(
+        &mut self,
+        _: &WordForward,
+        window: &mut Window,
+        cx: &mut Context<TerminalView>,
+    ) {
+        self.edit(input::Edit::WordForward, window, cx);
     }
 
     fn delete_to_line_start(
         &mut self,
         _: &DeleteToLineStart,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<TerminalView>,
     ) {
-        self.edit(input::Edit::DeleteToLineStart, cx);
+        self.edit(input::Edit::DeleteToLineStart, window, cx);
     }
 }
 

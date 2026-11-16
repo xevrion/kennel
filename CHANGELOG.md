@@ -475,12 +475,12 @@ The first release. Everything below is new.
   front in Window. Each item runs what its key does and shows that key, the one keys.json
   gives it if you changed it.
 - A terminal tab on a Mac takes the keys its Terminal and text fields have: `cmd+k` clears the
-  screen and the scrollback, keeping the prompt's line at the top, `cmd+a` selects all the
-  terminal's text, `cmd+backspace` deletes back to the start of the line, `cmd+left` and
+  screen and the scrollback, keeping a shell's prompt line at the top, `cmd+a` selects all
+  the terminal's text, `cmd+backspace` deletes back to the start of the line, `cmd+left` and
   `cmd+right` go to its start and end, and `option+left` and `option+right` move by words,
   whatever "Use option as meta" says. They send the program what shells, claude and codex
-  read for these (`ctrl+u`, `ctrl+a`, `ctrl+e`, `esc b`, `esc f`), and home and end to a
-  full-screen program. Edit has "Select all" and "Clear to start". On Linux `ctrl+shift+l`
+  read for these (`ctrl+u`, `ctrl+a`, `ctrl+e`, `esc b`, `esc f`); a full-screen program
+  gets home and end, and option with an arrow as before. Edit has "Select all" and "Clear to start". On Linux `ctrl+shift+l`
   clears, `ctrl+shift+a` selects all and `ctrl+shift+backspace` deletes back to the line's
   start; Windows has no free key for them, and keys.json can give them one.
 - A tab's "Open folder" and settings' "Open config folder" say "Show in Finder" on a Mac and

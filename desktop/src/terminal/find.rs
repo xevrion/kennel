@@ -88,6 +88,14 @@ pub struct Hit {
 }
 
 impl TerminalView {
+    // Whether the find field has the keyboard, so keys typed into it are
+    // its own and not the terminal's.
+    pub(super) fn find_has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.find
+            .as_ref()
+            .is_some_and(|find| find.input.focus_handle(cx).is_focused(window))
+    }
+
     pub(super) fn open_find(&mut self, _: &OpenFind, window: &mut Window, cx: &mut Context<Self>) {
         // Opened again while it fades out, it turns around and keeps its
         // query; the matches may have moved meanwhile.
