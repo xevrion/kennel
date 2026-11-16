@@ -311,8 +311,13 @@ impl Workspace {
             }
             // Hidden tabs keep their size until they show (render_pane), so
             // a drag of the window's edge doesn't make every awake program
-            // redraw on every frame.
-            TerminalEvent::GridChanged(size) => self.kennel.grid = *size,
+            // redraw on every frame. A new tab starts in the focused pane,
+            // so only the focused pane's size is the one it starts at.
+            TerminalEvent::GridChanged(size) => {
+                if self.kennel.tab().map(|t| t.id) == Some(id) {
+                    self.kennel.grid = *size;
+                }
+            }
             TerminalEvent::Open(target) => {
                 let target = target.clone();
                 self.if_shown(cx, move |this, window, cx| {
@@ -386,6 +391,12 @@ impl Workspace {
         let focused = self.window_active(cx);
         if !notify::wanted(self.prefs.notify, id, active, focused) {
             return false;
+        }
+        // A tab that finishes in another pane on screen did it where you
+        // can see it. One that waits there still needs your keys.
+        let in_view = (self.kennel.index_of(id)).is_some_and(|i| self.kennel.on_screen(i));
+        if focused && in_view && news == News::Finished {
+            return;
         }
         let snoozed = self.kennel.nudges.snoozed(id, SystemTime::now()).is_some();
         if snoozed && !matches!(news, News::Braked | News::Runaway | News::Printed) {
@@ -474,9 +485,18 @@ impl Workspace {
     // Switching never wakes a tab: a sleeping one shows its card until you
     // ask for it, so restoring fifteen tabs costs nothing.
     pub(super) fn show(&mut self, index: usize, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.show_quietly(index, cx) {
+            self.focus_active(window, cx);
+        }
+    }
+
+    // Everything show does but move the window's keys, for a press in a
+    // pane whose terminal takes them itself. Returns whether the tab you
+    // are on changed.
+    pub(super) fn show_quietly(&mut self, index: usize, cx: &mut Context<Workspace>) -> bool {
         let before = self.kennel.tab().and_then(|t| t.view().cloned());
         if !self.kennel.focus(index) {
-            return;
+            return false;
         }
         self.attention.seen_tab(self.kennel.tabs[index].id);
         self.shown.seen(self.kennel.tabs[index].id);
@@ -492,8 +512,8 @@ impl Workspace {
         }
         self.save(cx);
         self.read_branches(cx);
-        self.focus_active(window, cx);
         cx.notify();
+        true
     }
 
     // A tab that is awake, or waiting for undo's copy to start, stays as

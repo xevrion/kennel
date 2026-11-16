@@ -375,6 +375,9 @@ pub struct Fx {
     // The filter words' chips under the picker's or the library's search
     // field (ui/filters.rs).
     pub chips: Presence,
+    // The focus ring of a split, gliding from pane to pane: x, y, width and
+    // height in design px within the pane area. None with one pane.
+    ring: Option<[Spring; 4]>,
 }
 
 impl Fx {
@@ -397,7 +400,34 @@ impl Fx {
             copied: None,
             new_output: Presence::new(NEW_OUTPUT_RISE, 0.),
             chips: Presence::new(0., 0.).paced(QUICK, QUICK_FROM),
+            ring: None,
         }
+    }
+
+    // Where the focus ring is this frame, heading for `to`. A ring seen for
+    // the first time is just there, and calm jumps it.
+    pub fn ring(&mut self, to: Rect, calm: bool) -> Rect {
+        let target = [to.x, to.y, to.w, to.h];
+        let ring = self
+            .ring
+            .get_or_insert_with(|| target.map(|v| Spring::new(v, super::style::OPEN, 1.)));
+        for (spring, value) in ring.iter_mut().zip(target) {
+            spring.set_target(value);
+            if calm {
+                spring.snap();
+            }
+        }
+        let [x, y, w, h] = ring.map(|s| s.value);
+        Rect { x, y, w, h }
+    }
+
+    pub fn ring_moving(&self) -> bool {
+        self.ring.iter().flatten().any(|s| !s.is_settled())
+    }
+
+    // Back to one pane: the next split's ring starts where it lands.
+    pub fn drop_ring(&mut self) {
+        self.ring = None;
     }
 
     // Something new opens in the overlay's place: the submenu and lists the
@@ -453,6 +483,9 @@ impl Fx {
             .filter(|at| !calm && now.duration_since(*at) < WELCOME);
         self.new_output.step(dt);
         self.chips.step(dt);
+        for spring in self.ring.iter_mut().flatten() {
+            spring.step(dt);
+        }
     }
 
     // Whether another frame is needed.
@@ -471,6 +504,7 @@ impl Fx {
             || self.welcome.is_some()
             || self.new_output.moving()
             || self.chips.moving()
+            || self.ring.iter().flatten().any(|s| !s.is_settled())
     }
 
     fn halo_for(&self) -> Duration {

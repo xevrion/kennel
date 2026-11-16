@@ -91,6 +91,20 @@ gpui_kit::actions!(
     ]
 );
 
+// Split view: the panes of the workspace on screen (ui/panes.rs).
+gpui_kit::actions!(
+    pane,
+    [
+        SplitPane,
+        ClosePane,
+        FocusPaneLeft,
+        FocusPaneRight,
+        FocusPaneUp,
+        FocusPaneDown,
+        ZoomPane,
+    ]
+);
+
 // A control that has the keys (controls::CONTROL): tab and shift+tab go
 // on to the next and the one before, esc gives the keys back.
 gpui_kit::actions!(control, [NextControl, PrevControl, LeaveControl]);

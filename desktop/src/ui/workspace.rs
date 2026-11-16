@@ -159,6 +159,8 @@ pub struct Workspace {
     // The tab whose terminal the pane drew last, to tell when another one
     // comes into view (render_pane).
     pub(super) in_pane: Option<u64>,
+    // Split view: the focused pane's place, zoom and the dividers (panes.rs).
+    pub(super) panes: super::panes::Panes,
     // Whether a panel shows kennel in its tray, as far as kennel can tell:
     // the tray is on in settings and something on the bus hosts it. Without
     // one, what says how to quit names the key and the sidebar instead.
@@ -377,6 +379,7 @@ impl Workspace {
             shown: notify::Shown::default(),
             running_note: 0,
             in_pane: None,
+            panes: Default::default(),
             tray: false,
             listens,
             meter: Meter::default(),
@@ -1062,7 +1065,7 @@ impl Render for Workspace {
         // frame would resize the terminal every frame, and each resize makes
         // the program in it redraw.
         let pane_width = (drawn == SidebarMode::Docked && !self.motion.sidebar.is_settled())
-            .then(|| self.pane_width(mode, window));
+            .then(|| self.area_width(mode, window));
         let mut root = div()
             .id("kennel")
             .key_context(CONTEXT)
@@ -1080,7 +1083,12 @@ impl Render for Workspace {
                         .resize_to(design(e.event.position.x - e.bounds.left()));
                     cx.notify();
                 }),
-            );
+            )
+            .on_drag_move(cx.listener(
+                |this, e: &DragMoveEvent<super::panes::ResizePane>, _, cx| {
+                    this.drag_pane_line(e, cx)
+                },
+            ));
         // Session titles and tab names can hold emoji; draw them in color.
         root.text_style().font_fallbacks = Some(FontFallbacks::from_fonts(vec![
             crate::assets::EMOJI_FAMILY.to_string(),
@@ -1110,7 +1118,7 @@ impl Render for Workspace {
         let content = self
             .register_actions(root, cx)
             .children(docked)
-            .child(self.render_pane(mode, pane_width, window, cx))
+            .child(self.render_panes(mode, pane_width, window, cx))
             .children(floating)
             .children(toast)
             .children(self.render_popover_exit(window, cx))
@@ -1186,11 +1194,16 @@ impl Workspace {
         // While another app is in front the spinners hold still: each step
         // redraws the whole window, which a window you aren't using doesn't
         // need many times a second.
+        // Every tab on screen, in each pane of a split.
+        let on_screen: Vec<&Tab> = (0..self.kennel.tabs.len())
+            .filter(|&i| i == self.kennel.active || self.kennel.on_screen(i))
+            .map(|i| &self.kennel.tabs[i])
+            .collect();
         let visible = self.window_active(cx)
             && (picker_busy
-                || self.kennel.tab().is_some_and(spins)
+                || on_screen.iter().any(|t| spins(t))
                 // The "Starting" badge over a waking tab's last screen.
-                || self.kennel.tab().is_some_and(|t| self.held_screen(t.id).is_some())
+                || on_screen.iter().any(|t| self.held_screen(t.id).is_some())
                 || (listed && self.kennel.tabs.iter().any(spins)));
         if visible == self.spin.is_some() {
             return;
@@ -1317,6 +1330,13 @@ impl Workspace {
             .on_action(cx.listener(Self::copy_receipt))
             .on_action(cx.listener(Self::open_in_editor))
             .on_action(cx.listener(Self::pick_sessions))
+            .on_action(cx.listener(Self::split_pane))
+            .on_action(cx.listener(Self::close_pane))
+            .on_action(cx.listener(Self::focus_pane_left))
+            .on_action(cx.listener(Self::focus_pane_right))
+            .on_action(cx.listener(Self::focus_pane_up))
+            .on_action(cx.listener(Self::focus_pane_down))
+            .on_action(cx.listener(Self::zoom_pane))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
                     cx.stop_propagation();

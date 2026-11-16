@@ -276,7 +276,16 @@ impl Workspace {
     // The active tab's last screen, dimmed, filling the pane behind its card
     // where its terminal would be. Read from disk the first time it shows.
     pub(super) fn render_still(&mut self, cx: &mut Context<Workspace>) -> Option<AnyElement> {
-        let tab = self.kennel.tab()?;
+        self.render_still_of(self.kennel.active, cx)
+    }
+
+    // The same for the tab at `index`, in whichever pane shows it.
+    pub(super) fn render_still_of(
+        &mut self,
+        index: usize,
+        cx: &mut Context<Workspace>,
+    ) -> Option<AnyElement> {
+        let tab = self.kennel.tabs.get(index)?;
         if !matches!(tab.status, Status::Sleeping) || !self.prefs.keep_screens {
             return None;
         }
@@ -395,7 +404,17 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Option<AnyElement> {
-        let tab = self.kennel.tab()?;
+        self.render_held_of(self.kennel.active, t, cx)
+    }
+
+    // The same for the tab at `index`, in whichever pane shows it.
+    pub(super) fn render_held_of(
+        &self,
+        index: usize,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Option<AnyElement> {
+        let tab = self.kennel.tabs.get(index)?;
         let held = self.screens.held.get(&tab.id)?;
         let id = tab.id;
         Some(

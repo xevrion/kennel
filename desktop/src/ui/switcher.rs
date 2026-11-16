@@ -41,6 +41,9 @@ const NAME_BONUS: i32 = 4;
 // its name, folder or path.
 pub struct Switcher {
     pub query: Entity<InputState>,
+    // Opened by split-pane: the tab picked comes in beside the focused
+    // pane on this side, and only tabs off screen are listed.
+    pub split: Option<kennel::spaces::Side>,
     selected: usize,
     // Sidebar rows, best match first.
     matches: Vec<Row>,
@@ -50,7 +53,15 @@ pub struct Switcher {
 
 impl Switcher {
     pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Switcher {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Go to a tab or folder"));
+        Switcher::asking("Go to a tab or folder", window, cx)
+    }
+
+    fn asking(
+        placeholder: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Switcher {
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let changes = cx.subscribe(&query, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.refilter_switcher(cx);
@@ -59,10 +70,23 @@ impl Switcher {
         });
         Switcher {
             query,
+            split: None,
             selected: 0,
             matches: Vec::new(),
             scroll: UniformListScrollHandle::new(),
             _changes: changes,
+        }
+    }
+
+    // For split-pane: what is picked comes in beside the focused pane.
+    pub fn for_split(
+        side: kennel::spaces::Side,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Switcher {
+        Switcher {
+            split: Some(side),
+            ..Switcher::asking("Show a tab beside this one", window, cx)
         }
     }
 
@@ -82,6 +106,7 @@ impl Workspace {
             return;
         };
         let query = switcher.query.read(cx).value().to_string();
+        let splitting = switcher.split.is_some();
         // With nothing typed, the awake tabs come first, wherever they are
         // in the sidebar, and the rest follow in its order. Typing searches
         // everything, the awake tabs first among equals.
@@ -92,6 +117,12 @@ impl Workspace {
                 rows
             }
             false => ranked(&self.candidates(&[]), &query, &up),
+        };
+        // Picking a tab for a new pane, the tabs already on screen and the
+        // other workspaces' are not listed, nor a folder left with none.
+        let matches = match splitting {
+            true => self.off_screen(matches),
+            false => matches,
         };
         // With nothing typed, enter goes back to the tab you were on before,
         // so ctrl+shift+k then enter flips between two tabs. Failing that,
@@ -111,6 +142,34 @@ impl Workspace {
         switcher
             .scroll
             .scroll_to_item(selected, ScrollStrategy::Nearest);
+    }
+
+    fn off_screen(&self, rows: Vec<Row>) -> Vec<Row> {
+        let k = &self.kennel;
+        let can_show = |i: usize| k.space_of(i) == k.space && !k.on_screen(i);
+        let kept: Vec<Row> = rows
+            .into_iter()
+            .filter(|row| match *row {
+                Row::Tab(i) => can_show(i),
+                Row::Folder(_) => true,
+            })
+            .collect();
+        kept.iter()
+            .enumerate()
+            .filter(|&(n, row)| match *row {
+                Row::Folder(f) => kept[n + 1..]
+                    .iter()
+                    .take_while(|r| matches!(r, Row::Tab(_)))
+                    .any(|r| matches!(*r, Row::Tab(i) if self.folder_holds(f, i))),
+                Row::Tab(_) => true,
+            })
+            .map(|(_, row)| *row)
+            .collect()
+    }
+
+    fn folder_holds(&self, folder: usize, tab: usize) -> bool {
+        let id = self.kennel.folders.get(folder).map(|f| f.id.as_str());
+        id.is_some() && self.kennel.tabs[tab].spec.folder.as_deref() == id
     }
 
     // The awake tabs other than the one you're on, in the order the
@@ -175,9 +234,22 @@ impl Workspace {
             self.overlay = Some(Overlay::Switcher(switcher));
             return;
         };
+        let split = switcher.split;
         // Back in its place first, so it fades as esc would take it.
         self.overlay = Some(Overlay::Switcher(switcher));
         self.close_overlay(window, cx);
+        // A folder picked for a new pane gives it its first tab off screen.
+        if let Some(side) = split {
+            let index = match row {
+                Row::Tab(index) => Some(index),
+                Row::Folder(f) => (0..self.kennel.tabs.len())
+                    .find(|&i| self.folder_holds(f, i) && !self.kennel.on_screen(i)),
+            };
+            if let Some(index) = index {
+                self.split_with(side, index, window, cx);
+            }
+            return;
+        }
         let index = match row {
             Row::Tab(index) => Some(index),
             Row::Folder(f) => {
@@ -280,6 +352,7 @@ impl Workspace {
             .matches
             .get(switcher.selected)
             .map(|row| match row {
+                _ if switcher.split.is_some() => "Show beside",
                 Row::Tab(_) => "Go to tab",
                 Row::Folder(_) => "Open folder",
             });

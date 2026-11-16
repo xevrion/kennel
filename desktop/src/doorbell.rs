@@ -1124,6 +1124,9 @@ mod tests {
             braked: false,
             active: false,
             pinned: false,
+            shown: false,
+            pane: None,
+            workspace: None,
         }
     }
 

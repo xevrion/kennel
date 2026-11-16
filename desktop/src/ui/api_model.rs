@@ -120,6 +120,7 @@ impl Seen {
             .enumerate()
             .map(|(index, tab)| {
                 let state = state(tab);
+                let place = kennel.place_of(index);
                 api::Tab {
                     id: Some(tab.id),
                     name: tab.name(),
@@ -138,6 +139,9 @@ impl Seen {
                     braked: braked(tab.id),
                     active: index == kennel.active,
                     pinned: tab.spec.pinned,
+                    shown: place.is_some(),
+                    pane: place.map(|p| p as u8),
+                    workspace: Some(kennel.spaces[kennel.space_of(index)].name.clone()),
                 }
             })
             .collect()

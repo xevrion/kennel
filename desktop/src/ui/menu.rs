@@ -7,6 +7,7 @@ use gpui_kit::*;
 use kennel::folders::{self, Group, Slot};
 use kennel::launch;
 use kennel::sets;
+use kennel::spaces::Side;
 use kennel::text::fit;
 
 use super::branches::Branches;
@@ -104,6 +105,17 @@ enum Item {
     // it is watched now, and stopping.
     Watch(bool),
     Unwatch,
+    // Split view (ui/panes.rs). A tab on screen splits its pane and picks
+    // what goes beside it, down or not; a tab off screen comes in beside
+    // the focused pane itself.
+    SplitHere(bool),
+    ShowBeside(bool),
+    // "Swap with", which opens the other panes as a submenu, by place.
+    SwapMenu,
+    SwapWith(usize),
+    // Shows the pane alone, or with true every pane again.
+    Zoom(bool),
+    ClosePane,
 }
 
 // Past this many folders to move a tab to, they go in a submenu.
@@ -187,6 +199,21 @@ impl Item {
             Item::Watch(false) => "Notify me when it prints…".into(),
             Item::Watch(true) => "Change what it watches for…".into(),
             Item::Unwatch => "Stop watching".into(),
+            Item::SplitHere(false) => "Split right…".into(),
+            Item::SplitHere(true) => "Split down…".into(),
+            Item::ShowBeside(false) => "Show to the right".into(),
+            Item::ShowBeside(true) => "Show below".into(),
+            Item::SwapMenu => "Swap with".into(),
+            Item::SwapWith(place) => {
+                let name = (kennel.shown())
+                    .and_then(|l| l.shown.get(place).copied())
+                    .map(|i| kennel.tabs[i].name())
+                    .unwrap_or_default();
+                fit(&name, 24)
+            }
+            Item::Zoom(false) => "Show only this pane".into(),
+            Item::Zoom(true) => "Show every pane".into(),
+            Item::ClosePane => "Close pane".into(),
         }
     }
 
@@ -194,7 +221,11 @@ impl Item {
     fn opens_sub(self) -> bool {
         matches!(
             self,
-            Item::MoveMenu | Item::BrakeMenu(_) | Item::SnoozeMenu(_) | Item::EarlierMenu
+            Item::MoveMenu
+                | Item::BrakeMenu(_)
+                | Item::SnoozeMenu(_)
+                | Item::EarlierMenu
+                | Item::SwapMenu
         )
     }
 
@@ -214,6 +245,9 @@ impl Item {
             Item::CopyAnswer => "copy-answer",
             Item::Watch(_) => "watch-tab",
             Item::OpenInEditor => "open-in-editor",
+            Item::SplitHere(_) => "split-pane",
+            Item::Zoom(_) => "zoom-pane",
+            Item::ClosePane => "close-pane",
             _ => return String::new(),
         };
         keys::key(id)
@@ -263,6 +297,12 @@ impl Item {
             Item::SnoozeOff => "icons/alarm-clock-off.svg",
             Item::Watch(_) => super::watch::EYE,
             Item::Unwatch => super::watch::EYE_OFF,
+            Item::SplitHere(false) | Item::ShowBeside(false) => "icons/panel-right.svg",
+            Item::SplitHere(true) | Item::ShowBeside(true) => "icons/panel-bottom.svg",
+            Item::SwapMenu | Item::SwapWith(_) => "icons/replace.svg",
+            Item::Zoom(false) => "icons/maximize.svg",
+            Item::Zoom(true) => "icons/minimize.svg",
+            Item::ClosePane => "icons/close.svg",
         }
     }
 
@@ -342,6 +382,7 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
             entries.push(Some((Item::Unwatch, true)));
         }
     }
+    entries.extend(pane_entries(kennel, index));
     let pin = if tab.spec.pinned {
         Item::Unpin
     } else {
@@ -401,6 +442,60 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     }
     entries.push(Some((Item::Close, true)));
     entries
+}
+
+// What a tab can do in the split, as a group of its own: its pane's lines
+// while it is on screen, or coming in beside the focused pane while it is
+// not. A split that would break a limit is not offered.
+fn pane_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
+    let Some(layout) = kennel.shown() else {
+        return Vec::new();
+    };
+    let can_split = |at: usize, side: Side| layout.clone().split(at, side, usize::MAX).is_some();
+    let sides = [(false, Side::Right), (true, Side::Down)];
+    let mut out = Vec::new();
+    match kennel.place_of(index) {
+        Some(place) => {
+            let space = kennel.space;
+            let more =
+                (0..kennel.tabs.len()).any(|i| kennel.space_of(i) == space && !kennel.on_screen(i));
+            for (down, side) in sides {
+                if more && can_split(place, side) {
+                    out.push(Some((Item::SplitHere(down), true)));
+                }
+            }
+            if layout.places() > 1 {
+                out.extend([
+                    Some((Item::SwapMenu, true)),
+                    Some((Item::Zoom(kennel.zoomed), true)),
+                    Some((Item::ClosePane, true)),
+                ]);
+            }
+        }
+        None if kennel.space_of(index) == kennel.space => {
+            for (down, side) in sides {
+                if can_split(kennel.focused_place(), side) {
+                    out.push(Some((Item::ShowBeside(down), true)));
+                }
+            }
+        }
+        None => {}
+    }
+    if !out.is_empty() {
+        out.insert(0, None);
+        out.push(None);
+    }
+    out
+}
+
+// The other panes, to swap with.
+fn swap_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
+    let places = kennel.places();
+    let at = kennel.place_of(index);
+    (0..places)
+        .filter(|&p| Some(p) != at)
+        .map(|p| Some((Item::SwapWith(p), true)))
+        .collect()
 }
 
 // The folders a tab can move into: every one but its own, in the
@@ -726,6 +821,12 @@ impl Menu {
                     .map(|index| earlier_entries(kennel, index, self.earlier_fork))
                     .unwrap_or_default(),
                 _ => Vec::new(),
+            };
+        }
+        if let (Item::SwapMenu, Target::Tab(id)) = (self.sub_of, &self.target) {
+            return match kennel.index_of(*id) {
+                Some(index) => swap_entries(kennel, index),
+                None => Vec::new(),
             };
         }
         let mut entries = match &self.target {
@@ -1185,6 +1286,21 @@ impl Workspace {
             Item::SnoozeOff => self.set_snooze(id, None, cx),
             Item::Watch(_) => self.open_watch(id, window, cx),
             Item::Unwatch => self.stop_watch(id, cx),
+            Item::SplitHere(down) => {
+                self.show(index, window, cx);
+                let side = if down { Side::Down } else { Side::Right };
+                self.start_split(Some(side), window, cx);
+            }
+            Item::ShowBeside(down) => {
+                let side = if down { Side::Down } else { Side::Right };
+                self.split_with(side, index, window, cx);
+            }
+            Item::SwapWith(place) => self.swap_pane_of(id, place, cx),
+            Item::Zoom(_) => {
+                self.show(index, window, cx);
+                self.toggle_zoom(cx);
+            }
+            Item::ClosePane => self.close_pane_of(id, window, cx),
             _ => {}
         }
         cx.notify();

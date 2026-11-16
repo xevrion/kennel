@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use kennel::paths::tilde;
 use kennel::text::{fit, visible};
-use kennel::{folders, launch, state};
+use kennel::{folders, launch, spaces, state};
 use serde::{Deserialize, Serialize};
 
 use crate::doorbell::{self, Answer};
@@ -116,9 +116,20 @@ pub struct Tab {
     pub brake: Option<u8>,
     // A brake stopped it, and the window has not started over since.
     pub braked: bool,
-    // The tab the window shows.
+    // The tab with the keys: the one the window shows, or in a split the
+    // focused pane's.
     pub active: bool,
     pub pinned: bool,
+    // In a pane on screen, focused or not, and which: 0 to 3 in reading
+    // order. Missing from a kennel from before split view, so read as
+    // false and none.
+    #[serde(default)]
+    pub shown: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<u8>,
+    // The workspace it is in, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
 }
 
 // One line of `kennel-desktop events --json`.
@@ -288,11 +299,24 @@ fn line(event: &Event) -> String {
 // so every tab is asleep, unless `state` says otherwise.
 pub fn from_file(dir: &Path, state: State) -> Vec<Tab> {
     let saved = state::peek(dir);
+    let spaces = match saved.workspaces.is_empty() {
+        true => vec![spaces::Space::main()],
+        false => saved.workspaces.clone(),
+    };
+    let current = spaces::index_of(&spaces, saved.workspace.as_deref());
+    let place = |index: usize| {
+        spaces::on_screen(&spaces, current, saved.active, &saved.tabs, index)
+            .then(|| spaces::pane_of(&spaces, current, saved.active, &saved.tabs, index))
+            .flatten()
+    };
     saved
         .tabs
         .iter()
         .enumerate()
         .map(|(index, spec)| Tab {
+            shown: place(index).is_some(),
+            pane: place(index).map(|p| p as u8),
+            workspace: Some(spaces[spaces::space_of(&spaces, spec)].name.clone()),
             id: None,
             name: spec
                 .name
@@ -603,6 +627,9 @@ mod tests {
             braked: false,
             active: false,
             pinned: false,
+            shown: false,
+            pane: None,
+            workspace: None,
         }
     }
 

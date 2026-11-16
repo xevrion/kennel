@@ -15,6 +15,7 @@ use super::controls::{
 use super::marks::{self, Shape};
 use super::menu::Menu;
 use super::notes::HeaderNote;
+use super::panes::{Frame, MAP_ROOM};
 use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, MEMORY_WORTH_SHOWING,
@@ -72,6 +73,11 @@ impl Workspace {
         self.watch_output(window, cx);
         let id = self.kennel.tab().map(|tab| tab.id);
         let came_into_view = std::mem::replace(&mut self.in_pane, id) != id;
+        // Where this pane sits: the whole pane area, or one of the split's.
+        let frame = self
+            .panes
+            .frame
+            .unwrap_or_else(|| self.whole_frame(mode, window));
         let body = match self.kennel.tab().and_then(Tab::view).cloned() {
             Some(view) => {
                 // It may have been hidden while the window changed size;
@@ -80,13 +86,11 @@ impl Workspace {
                     view.update(cx, |view, cx| view.came_into_view(cx));
                 }
                 let held = self.render_held(&t, cx);
-                self.render_terminal(view, held, &t)
+                self.render_terminal(self.kennel.active, view, held, &t)
             }
             None if self.kennel.tab().is_some_and(Tab::holding) => self.render_holding(&t, cx),
             None => {
-                let margin = crate::platform::window::margins(window);
-                let height =
-                    window.viewport_size().height - margin.top - margin.bottom - px(HEADER);
+                let height = frame.h - px(HEADER);
                 let (content, share, tall) = match self.kennel.tab().map(card_height) {
                     Some(tall) => (self.render_card(mode, window, cx), CARD_TOP, tall),
                     None => (
@@ -127,7 +131,7 @@ impl Workspace {
             .tab()
             .and_then(Tab::view)
             .cloned()
-            .map(|view| self.render_drop(view, &t, cx));
+            .map(|view| self.render_drop(self.kennel.active, view, &t, cx));
         div()
             .relative()
             .flex()
@@ -139,7 +143,7 @@ impl Workspace {
             .min_w_0()
             .h_full()
             .bg(t.bg_pane)
-            .child(self.render_header(mode, window, &t, cx))
+            .child(self.render_header(mode, self.kennel.active, frame, true, window, &t, cx))
             .child(
                 div()
                     .relative()
@@ -231,15 +235,19 @@ impl Workspace {
     // the pane takes an accent ring and says what a drop does; otherwise
     // this layer is invisible and lets every click and key through to the
     // terminal.
-    fn render_drop(
+    // In a split the pane they are dropped on takes the keys first.
+    pub(super) fn render_drop(
         &self,
+        index: usize,
         view: Entity<TerminalView>,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
         let (accent, tint) = (t.accent, t.accent_soft);
+        let id = self.kennel.tabs.get(index).map(|t| t.id);
         #[cfg(debug_assertions)]
-        let shown = super::demo::DROP_OVER.load(std::sync::atomic::Ordering::Relaxed);
+        let shown = super::demo::DROP_OVER.load(std::sync::atomic::Ordering::Relaxed)
+            && index == self.kennel.active;
         #[cfg(not(debug_assertions))]
         let shown = false;
         div()
@@ -254,6 +262,9 @@ impl Workspace {
                 s.bg(tint).border(px(2.)).border_color(accent)
             })
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
+                if let Some(index) = id.and_then(|id| this.kennel.index_of(id)) {
+                    this.show(index, window, cx);
+                }
                 this.paste_dropped(&view, paths.paths(), cx);
                 this.focus_active(window, cx);
             }))
@@ -289,35 +300,50 @@ impl Workspace {
         }
     }
 
-    fn render_header(
+    // The header of the pane showing tab `index`, at `frame`. Only the top
+    // row of headers is the title bar, the window's top left one has the
+    // system's buttons and the top right one those kennel draws. `focused`
+    // says whether this pane has the keys: the others' names go quieter,
+    // as a window's title does behind another.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_header(
         &self,
         mode: SidebarMode,
+        index: usize,
+        frame: Frame,
+        focused: bool,
         window: &mut Window,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
         let csd = matches!(window.window_decorations(), Decorations::Client { .. });
-        let hidden = mode == SidebarMode::Hidden;
+        let corner = frame.left && frame.top;
+        let hidden = mode == SidebarMode::Hidden && corner;
         // The system's window buttons sit at the window's top left, in the
         // sidebar's header while it is docked and in this one otherwise. A
         // floating sidebar covers them here, but the name stays clear of
         // them as it slides away.
-        let lights = (mode != SidebarMode::Docked).then_some(self.title_inset);
+        let lights = (mode != SidebarMode::Docked && corner).then_some(self.title_inset);
         let lights = lights.filter(|inset| *inset > Pixels::ZERO);
         // With nothing of the system's above it, the header is the title bar.
-        let title_bar = csd || self.title_inset > Pixels::ZERO;
+        let title_bar = frame.top && (csd || self.title_inset > Pixels::ZERO);
         // The buttons kennel draws under client decorations: those the
         // desktop puts first sit at the window's top left too, so here only
         // while the sidebar isn't docked there.
         let caption = &self.caption;
         let start: &[WindowButton] = match mode {
             SidebarMode::Docked => &[],
+            _ if !corner => &[],
             _ => &caption.start,
         };
-        let end = &caption.end;
-        let tab = self.kennel.tab();
+        let end: &[WindowButton] = match frame.right && frame.top {
+            true => &caption.end,
+            false => &[],
+        };
+        let tab = self.kennel.tabs.get(index);
+        let id = tab.map_or(0, |t| t.id);
         div()
-            .id("pane-header")
+            .id(("pane-header", id))
             .flex()
             .flex_none()
             .items_center()
@@ -357,11 +383,14 @@ impl Workspace {
                 )
             })
             .when_some(tab, |el, tab| {
+                // A split shows its layout's map, and a close button.
+                let split = self.kennel.places() > 1;
                 // Everything but the heading: the buttons and, without
                 // server decorations, the window's own.
                 // Three of them (tab_buttons), S4 apart.
                 let taken = 3. * BUTTON
                     + 2. * S4
+                    + if split { BUTTON + S4 + MAP_ROOM } else { 0. }
                     + if end.is_empty() {
                         0.
                     } else {
@@ -373,9 +402,7 @@ impl Workspace {
                         window_buttons_width(start.len()) + S8
                     }
                     + if hidden { BUTTON + S8 } else { 0. };
-                let room = self.pane_width(mode, window)
-                    - px(INSET_X + S8 + S8 + taken)
-                    - lights.unwrap_or_default();
+                let room = frame.w - px(INSET_X + S8 + S8 + taken) - lights.unwrap_or_default();
                 let memory = (self.memory(tab, cx))
                     .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
                     .map(procs::size);
@@ -393,8 +420,23 @@ impl Workspace {
                     copied,
                     note,
                     account,
-                    front: self.front,
+                    front: self.front && focused,
                 };
+                let map = split.then(|| {
+                    let at = self.kennel.place_of(index).unwrap_or(0);
+                    let tip = super::panes::map_label(&self.kennel, at, frame.hiding);
+                    div()
+                        .id(("pane-map", id))
+                        .flex_none()
+                        .tooltip(tooltip(tip, None))
+                        .tooltip_show_delay(TOOLTIP_DELAY)
+                        .child(super::panes::layout_map(
+                            self.kennel.columns(),
+                            at,
+                            self.kennel.focused_place(),
+                            t,
+                        ))
+                });
                 // The marks and buttons keep a right click from the window
                 // menu, as the name and path do, and a left press from the
                 // window drag: AppKit's drag takes the mouse until it is let
@@ -411,7 +453,8 @@ impl Workspace {
                             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                             .children(self.queue_mark(tab, t, cx))
                             .children(self.resume_mark(tab, t, cx))
-                            .child(self.tab_buttons(tab, t, cx)),
+                            .children(map)
+                            .child(self.tab_buttons(tab, focused, split, t, cx)),
                     )
             })
             .when(tab.is_none(), |el| el.child(div().flex_1()))
@@ -467,7 +510,16 @@ impl Workspace {
         cx.notify();
     }
 
+    // The focused pane's width: the pane area's, or its share of a split.
     pub(super) fn pane_width(&self, mode: SidebarMode, window: &Window) -> Pixels {
+        match self.panes.frame {
+            Some(frame) => frame.w,
+            None => self.area_width(mode, window),
+        }
+    }
+
+    // The pane area: everything the panes share.
+    pub(super) fn area_width(&self, mode: SidebarMode, window: &Window) -> Pixels {
         // The sidebar and its 1 px divider, and the margin of a frame kennel
         // draws itself.
         let sidebar = match mode {
@@ -478,8 +530,29 @@ impl Workspace {
         window.viewport_size().width - margin.left - margin.right - sidebar
     }
 
-    fn tab_buttons(&self, tab: &Tab, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+    // Sleep or wake, more, and in a split the pane's close. The focused
+    // pane's menu hangs from its more button; another pane's opens where
+    // it was clicked.
+    fn tab_buttons(
+        &self,
+        tab: &Tab,
+        focused: bool,
+        split: bool,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
         let id = tab.id;
+        let close = split.then(|| {
+            icon_button("pane-close", "icons/close.svg", "Close pane", t)
+                .tooltip(action_tooltip(
+                    "Close pane, the tab keeps running",
+                    "close-pane",
+                ))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.close_pane_of(id, window, cx)),
+                )
+        });
         let toggle = if tab.awake() {
             icon_button("pane-sleep", "icons/moon.svg", "Sleep", t)
                 .tooltip(action_tooltip("Sleep", "sleep-tab"))
@@ -498,7 +571,7 @@ impl Workspace {
             .tooltip(tooltip("More", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                let menu = match this.more_button.get() {
+                let menu = match this.more_button.get().filter(|_| focused) {
                     Some(button) => Menu::under(id, button),
                     None => Menu::new(id, e.position() + point(px(-200.), px(16.))),
                 };
@@ -511,7 +584,7 @@ impl Workspace {
                 cx.listener(move |this, _, window, cx| this.open_folder_in_editor(id, window, cx)),
             );
         let drawn = self.more_button.clone();
-        // The more button is the last, which its menu opens under.
+        // The more button, third, is the one its menu opens under.
         div()
             .flex()
             .flex_none()
@@ -519,7 +592,10 @@ impl Workspace {
             .child(editor)
             .child(toggle.tooltip_show_delay(TOOLTIP_DELAY))
             .child(more)
-            .on_children_prepainted(move |children, _, _| drawn.set(children.last().copied()))
+            .children(close)
+            .when(focused, |el| {
+                el.on_children_prepainted(move |children, _, _| drawn.set(children.get(2).copied()))
+            })
     }
 
     // A tab whose agent waits for undo's copy of its folder (start in
@@ -605,18 +681,16 @@ impl Workspace {
     // The terminal draws its own scrollback marker and scrollbar. Over it,
     // while the tab wakes, its last screen (`held`, see ui/screens.rs), or
     // without one, "Starting" until the program prints.
-    fn render_terminal(
+    pub(super) fn render_terminal(
         &self,
+        index: usize,
         view: Entity<TerminalView>,
         held: Option<AnyElement>,
         t: &Tokens,
     ) -> AnyElement {
-        let started = self
-            .kennel
-            .tab()
-            .and_then(Tab::run)
-            .is_some_and(|r| r.started);
-        let provider = self.kennel.tab().map(|tab| tab.spec.label());
+        let tab = self.kennel.tabs.get(index);
+        let started = tab.and_then(Tab::run).is_some_and(|r| r.started);
+        let provider = tab.map(|tab| tab.spec.label());
         // Cached, so frames drawn for the sidebar (a spinner, a hover) reuse
         // the terminal's last paint instead of laying out its grid again. The
         // terminal pads itself.

@@ -25,6 +25,17 @@ The first release. Everything below is new.
   or IDE. On a Mac, editors installed as apps are found even when their command isn't on
   `PATH`. Settings › Editor lists the editors kennel found to pick one, and a path's menu in
   a tab has "Show in Finder" ("Show in File Explorer" on Windows, "Show in folder" on Linux).
+- Split view: up to four tabs on screen at once, in up to three columns of one pane or two
+  stacked. `ctrl+shift+\` (`cmd+\` on a Mac) splits the pane you are in and picks a tab to
+  show beside it, the tab menu splits, swaps and closes panes, `alt+shift` and an arrow
+  moves the keys between panes, `alt+shift+w` closes a pane and `alt+shift+f` shows one
+  alone. A ring in the accent marks the pane with the keys and glides when they move; the
+  sidebar fills the rows of tabs in other panes and maps where each one is. Dragging the
+  line between panes resizes them, a double click evens them, and the layout is saved
+  with the tabs. Closing a pane never stops its tab, a tab is only ever in one pane, and
+  tabs on screen are never slept for being idle. `kennel-desktop tabs --json` gains
+  `shown`, `pane` and `workspace`. An older kennel opening the file keeps every tab and
+  forgets the split.
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
   terminal, and `tab` in there searches inside all of them. Under the list, the highlighted
   session's first prompt and last four messages show as plain lines, read from the start

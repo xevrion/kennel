@@ -20,14 +20,15 @@ use gpui_kit::{
 };
 
 use crate::actions::{
-    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, CopyAnswer, CopyReceipt, CopySessionId,
-    CopyTranscriptPath, ENV, FocusControls, FocusTask, ForkSession, HandOffSession, Help,
-    HideSleeping, INBOX, InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST,
-    MoreAgents, MoveTabDown, MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan,
-    NextTab, NoteTab, OpenInEditor, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage,
-    QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox,
-    ShowTimeline, ShowUsage, SleepIdle, SleepTab, SnoozeTab, Submit, TIMELINE, ThisFolder,
-    ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
+    ByDay, CARD, CONTEXT, ClosePane, CloseTab, CloseWindow, CopyAnswer, CopyReceipt, CopySessionId,
+    CopyTranscriptPath, ENV, FocusControls, FocusPaneDown, FocusPaneLeft, FocusPaneRight,
+    FocusPaneUp, FocusTask, ForkSession, HandOffSession, Help, HideSleeping, INBOX,
+    InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown,
+    MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab,
+    OpenInEditor, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit,
+    RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
+    SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE, ThisFolder, ToggleSidebar,
+    ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut, ZoomPane, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
@@ -275,6 +276,43 @@ pub const ENTRIES: &[Entry] = &[
         id: "toggle-sidebar",
         name: "Show or hide the sidebar",
         binds: &[(CONTEXT, &ToggleSidebar)],
+    },
+    // Split view (ui/panes.rs). Splitting opens the switcher to pick what
+    // goes in the new pane; esc there leaves the layout as it was.
+    Entry {
+        id: "split-pane",
+        name: "Split the pane, and pick a tab for the new one",
+        binds: &[(CONTEXT, &SplitPane)],
+    },
+    Entry {
+        id: "close-pane",
+        name: "Close the pane, its tab keeps running",
+        binds: &[(CONTEXT, &ClosePane)],
+    },
+    Entry {
+        id: "focus-pane-left",
+        name: "Go to the pane on the left",
+        binds: &[(CONTEXT, &FocusPaneLeft)],
+    },
+    Entry {
+        id: "focus-pane-right",
+        name: "Go to the pane on the right",
+        binds: &[(CONTEXT, &FocusPaneRight)],
+    },
+    Entry {
+        id: "focus-pane-up",
+        name: "Go to the pane above",
+        binds: &[(CONTEXT, &FocusPaneUp)],
+    },
+    Entry {
+        id: "focus-pane-down",
+        name: "Go to the pane below",
+        binds: &[(CONTEXT, &FocusPaneDown)],
+    },
+    Entry {
+        id: "zoom-pane",
+        name: "Show only this pane, or every pane again",
+        binds: &[(CONTEXT, &ZoomPane)],
     },
     // From the terminal to the window's own buttons, where tab goes on
     // from one to the next; pressed again, or esc, back to the terminal.
@@ -542,6 +580,20 @@ const LINUX: Table = &[
     ("timeline", &["alt+shift+u"]),
     ("new-folder", &["ctrl+shift+n"]),
     ("toggle-sidebar", &["alt+s"]),
+    // A line between two panes, with ctrl+shift, which a terminal can't
+    // tell from ctrl+\ and so leaves to kennel. | is shift+\ on most
+    // layouts, so both spellings are bound.
+    ("split-pane", &["ctrl+shift+\\", "ctrl+|"]),
+    // alt+w closes the tab; with shift only its pane.
+    ("close-pane", &["alt+shift+w"]),
+    // claude and codex take alt+up and alt+down, never with shift, and a
+    // shell's line editor leaves alt+shift with an arrow alone.
+    ("focus-pane-left", &["alt+shift+left"]),
+    ("focus-pane-right", &["alt+shift+right"]),
+    ("focus-pane-up", &["alt+shift+up"]),
+    ("focus-pane-down", &["alt+shift+down"]),
+    // f for full.
+    ("zoom-pane", &["alt+shift+f"]),
     // f6 moves between the parts of a window in browsers and file
     // managers. With ctrl, since programs in a terminal (file managers,
     // process viewers) take f6 itself.
@@ -691,6 +743,18 @@ const WINDOWS: Table = &[
     ("new-folder", &["ctrl+shift+d"]),
     // VS Code's ctrl+b, which a terminal tab needs for itself.
     ("toggle-sidebar", &["ctrl+shift+b"]),
+    // As Windows Terminal splits a pane, without alt.
+    ("split-pane", &["ctrl+shift+\\", "ctrl+|"]),
+    // ctrl+f4 closes a document in Windows' own apps.
+    ("close-pane", &["ctrl+f4"]),
+    // These take word selection from PowerShell inside a tab, which
+    // keys.json can give back.
+    ("focus-pane-left", &["ctrl+shift+left"]),
+    ("focus-pane-right", &["ctrl+shift+right"]),
+    ("focus-pane-up", &["ctrl+shift+up"]),
+    ("focus-pane-down", &["ctrl+shift+down"]),
+    // Every ctrl+shift letter left is a recorder's; the pane's menu has it.
+    ("zoom-pane", &[]),
     // f6 goes round the parts of a window in Windows' own apps; with ctrl,
     // as on Linux, since console programs take f6 itself.
     ("focus-controls", &["ctrl+f6"]),
@@ -804,6 +868,14 @@ const MAC: Table = &[
     ("new-folder", &["shift+cmd+n"]),
     // As in VS Code and Zed.
     ("toggle-sidebar", &["cmd+b"]),
+    // cmd for the app, option for the panes' own keys, as editors split.
+    ("split-pane", &["cmd+\\"]),
+    ("close-pane", &["alt+cmd+w"]),
+    ("focus-pane-left", &["alt+cmd+left"]),
+    ("focus-pane-right", &["alt+cmd+right"]),
+    ("focus-pane-up", &["alt+cmd+up"]),
+    ("focus-pane-down", &["alt+cmd+down"]),
+    ("zoom-pane", &["shift+cmd+enter"]),
     // With cmd, since a terminal's programs take f6 itself, and not
     // ctrl+f6, which the system's keyboard navigation takes.
     ("focus-controls", &["cmd+f6"]),
@@ -1894,6 +1966,14 @@ mod tests {
             "QuickLook alt-shift-i quicklook::CloseLook",
             "Inbox m receipt::CopyReceipt",
             "Timeline m receipt::CopyReceipt",
+            "Kennel ctrl-shift-\\ pane::SplitPane",
+            "Kennel ctrl-| pane::SplitPane",
+            "Kennel alt-shift-w pane::ClosePane",
+            "Kennel alt-shift-left pane::FocusPaneLeft",
+            "Kennel alt-shift-right pane::FocusPaneRight",
+            "Kennel alt-shift-up pane::FocusPaneUp",
+            "Kennel alt-shift-down pane::FocusPaneDown",
+            "Kennel alt-shift-f pane::ZoomPane",
         ]
         .map(String::from)
         .to_vec();

@@ -300,7 +300,8 @@ impl Workspace {
         let view = tab.view()?.read(cx);
         let reading = self.reading(tab.id, view.pid()?)?;
         Some(Idle {
-            active: index == k.active,
+            // On screen, focused or not: a server you watch stays up.
+            active: index == k.active || k.on_screen(index),
             activity: tab.activity,
             quiet: now.saturating_duration_since(tab.quiet_since.max(view.last_output())),
             busy: reading.busy,

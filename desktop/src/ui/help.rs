@@ -288,6 +288,34 @@ const TABS: [Line; 34] = [
 
 const FOLDERS: [Line; 1] = [Line::new("New folder", Keys::Main(&["new-folder"]), RUNS)];
 
+const PANES: [Line; 4] = [
+    Line::on_tab(
+        "Split the pane, and pick a tab for the new one",
+        Keys::Main(&["split-pane"]),
+        RUNS,
+    ),
+    Line::on_tab(
+        "Close the pane, its tab keeps running",
+        Keys::Main(&["close-pane"]),
+        RUNS,
+    ),
+    Line::new(
+        "Go to the pane left, right, above, below",
+        Keys::Main(&[
+            "focus-pane-left",
+            "focus-pane-right",
+            "focus-pane-up",
+            "focus-pane-down",
+        ]),
+        TEXT,
+    ),
+    Line::on_tab(
+        "Show only this pane, or every pane again",
+        Keys::Main(&["zoom-pane"]),
+        RUNS,
+    ),
+];
+
 const VIEW: [Line; 17] = [
     Line::new(
         "Show or hide the sidebar",
@@ -383,9 +411,10 @@ const NOT_ON_THE_SHEET: [&str; 5] = ["copy", "paste", "retry-tab", "close-window
 
 // The groups in the order they are drawn: the first fills column one, the
 // rest stack in column two, and a filter lists what is left in one.
-const GROUPS: [(&str, &[Line]); 4] = [
+const GROUPS: [(&str, &[Line]); 5] = [
     ("Tabs", &TABS),
     ("Folders", &FOLDERS),
+    ("Panes", &PANES),
     ("View", &VIEW),
     ("App", &APP),
 ];
@@ -978,7 +1007,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 54);
+        assert_eq!(found("  ").len(), 58);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
     }
@@ -992,7 +1021,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 56] = [
+        let before: [(&str, &[&str]); 60] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -1058,6 +1087,21 @@ mod tests {
                 &["alt+shift+u"],
             ),
             ("New folder", &["ctrl+shift+n"]),
+            (
+                "Split the pane, and pick a tab for the new one",
+                &["ctrl+shift+\\"],
+            ),
+            ("Close the pane, its tab keeps running", &["alt+shift+w"]),
+            (
+                "Go to the pane left, right, above, below",
+                &[
+                    "alt+shift+left",
+                    "alt+shift+right",
+                    "alt+shift+up",
+                    "alt+shift+down",
+                ],
+            ),
+            ("Show only this pane, or every pane again", &["alt+shift+f"]),
             ("Show or hide the sidebar", &["alt+s"]),
             ("Look at the tab's images", &["alt+shift+i"]),
             ("Hide or show sleeping tabs", &["alt+shift+h"]),

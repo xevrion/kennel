@@ -17,7 +17,7 @@ use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
 use kennel::sets::{self, Set};
 use kennel::signs::Source;
-use kennel::spaces::{self, Space, World};
+use kennel::spaces::{self, Column, Layout, Line, Side, Space, World};
 use kennel::state::{self, State, TabSpec};
 use kennel::term::Activity;
 use kennel::watch::Watching;
@@ -419,6 +419,9 @@ pub struct Kennel {
     // Sleeping and exited tabs have no row in the sidebar (alt+shift+h).
     // A desktop setting, saved in desktop.json, not tabs.json.
     pub hide_asleep: bool,
+    // The focused pane alone fills the pane area (zoom-pane), for this run
+    // only; the layout itself stays as saved.
+    pub zoomed: bool,
     pub home: PathBuf,
     pub default_dir: PathBuf,
     pub grid: GridSize,
@@ -470,6 +473,7 @@ impl Kennel {
             sets: sets.sets,
             active: saved.active,
             hide_asleep: false,
+            zoomed: false,
             home,
             default_dir,
             grid: GridSize::default(),
@@ -980,11 +984,12 @@ impl Kennel {
         }
     }
 
-    // A collapsed folder hides its tabs, except the active one: the tab you
+    // A collapsed folder hides its tabs, except those on screen: a tab you
     // are looking at always has a row. So does hiding sleeping tabs. Pinned
     // tabs always have one too, which is what pinning is for.
     pub fn hidden(&self, index: usize) -> bool {
         index != self.active
+            && !self.on_screen(index)
             && !self.tabs[index].spec.pinned
             && (self.folded(index) || self.hide_asleep && self.asleep(index))
     }
@@ -1036,7 +1041,7 @@ impl Kennel {
             .peekable();
         self.hide_asleep
             && tabs.peek().is_some()
-            && tabs.all(|i| i != self.active && self.asleep(i))
+            && tabs.all(|i| i != self.active && !self.on_screen(i) && self.asleep(i))
     }
 
     fn visible(&self) -> Vec<usize> {
@@ -1720,14 +1725,16 @@ impl Kennel {
     // like an unread message, until you switch to it. Returns what the
     // change is worth a notification for, if anything.
     pub fn set_activity(&mut self, id: u64, activity: Activity) -> Option<News> {
-        let active = self.tab().map(|t| t.id);
-        let tab = self.by_id_mut(id)?;
+        // A tab in another pane on screen finished where you can see it.
+        let index = self.index_of(id)?;
+        let looking = index == self.active || self.on_screen(index);
+        let tab = &mut self.tabs[index];
         let news = match (tab.activity, activity) {
             (Activity::Working, Activity::Idle) => Some(News::Finished),
             (Activity::Idle | Activity::Working, Activity::Blocked) => Some(News::Waiting),
             _ => None,
         };
-        if news == Some(News::Finished) && Some(id) != active {
+        if news == Some(News::Finished) && !looking {
             tab.unseen = true;
         }
         if tab.activity != activity {
@@ -2284,6 +2291,121 @@ impl Kennel {
 
     pub fn switch_workspace(&mut self, space: usize) {
         self.world().switch(space);
+    }
+}
+
+// Split view: the panes of the workspace on screen. The focused pane's tab
+// is always `active`, so everything that acts on the tab you are on acts on
+// the focused pane's.
+impl Kennel {
+    pub fn columns(&self) -> &[Column] {
+        &self.spaces[self.space].columns
+    }
+
+    pub fn places(&self) -> usize {
+        self.spaces[self.space].places()
+    }
+
+    pub fn focused_place(&self) -> usize {
+        usize::from(self.spaces[self.space].focus)
+    }
+
+    // The tab each pane of the workspace on screen shows, by index, in
+    // reading order; none while it has no tabs.
+    pub fn shown(&self) -> Option<Layout<usize>> {
+        spaces::layout(
+            &self.spaces,
+            self.space,
+            self.active,
+            &self.tabs,
+            self.space,
+        )
+    }
+
+    // The pane a tab is in, if it is on screen.
+    pub fn place_of(&self, index: usize) -> Option<usize> {
+        self.shown()?.shown.iter().position(|&i| i == index)
+    }
+
+    // A tab off screen comes in beside the focused pane, which splits
+    // along `side`, and takes the keys.
+    pub fn split_pane(&mut self, side: Side, index: usize) -> bool {
+        let before = self.active;
+        let split = self.world().split(side, index);
+        if split {
+            self.focus_moved(before);
+        }
+        split
+    }
+
+    // The focused pane goes and its tab keeps running, off screen; the
+    // pane that takes its room takes the keys. The last pane stays.
+    pub fn close_pane(&mut self) -> bool {
+        let before = self.active;
+        let closed = self.world().close_pane();
+        if closed {
+            self.focus_moved(before);
+        }
+        closed
+    }
+
+    // Two to four tabs of the workspace on screen in a fresh layout, the
+    // first with the keys.
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
+    pub fn side_by_side(&mut self, picked: &[usize]) -> bool {
+        let before = self.active;
+        let shown = self.world().side_by_side(picked);
+        if shown {
+            self.focus_moved(before);
+        }
+        shown
+    }
+
+    // The keys stay with the tab that had them.
+    pub fn swap_panes(&mut self, a: usize, b: usize) -> bool {
+        self.world().swap(a, b)
+    }
+
+    // The pane `side` of the focused one, if there is one.
+    pub fn neighbor_place(&self, side: Side) -> Option<usize> {
+        spaces::neighbor(self.columns(), self.focused_place(), side)
+    }
+
+    // The keys go to the tab in that pane.
+    pub fn focus_place(&mut self, place: usize) -> bool {
+        match self.shown().and_then(|l| l.shown.get(place).copied()) {
+            Some(index) => self.focus(index),
+            None => false,
+        }
+    }
+
+    // A divider moved; `at` is a share of the pane area, `min` the least a
+    // pane keeps as a share of it.
+    pub fn drag_line(&mut self, line: Line, at: f32, min: f32) {
+        let space = self.space;
+        spaces::drag_line(&mut self.spaces[space].columns, line, at, min);
+    }
+
+    pub fn even_line(&mut self, line: Line) {
+        let space = self.space;
+        spaces::even_line(&mut self.spaces[space].columns, line);
+    }
+
+    // The keys moved from the tab at `before` to the active one, as
+    // `focus` moves them.
+    fn focus_moved(&mut self, before: usize) {
+        if before == self.active {
+            return;
+        }
+        if let Some(tab) = self.tabs.get_mut(before) {
+            tab.quiet_since = Instant::now();
+            tab.left = Some(tab.quiet_since);
+        }
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.unseen = false;
+            let id = tab.id;
+            self.nudges.opened(id);
+        }
     }
 }
 
@@ -3052,6 +3174,124 @@ mod tests {
         let first = k.tabs[0].id;
         k.remove(first);
         assert_eq!((names(&k), k.active), (vec!["b".into()], 0));
+    }
+
+    fn index(k: &Kennel, name: &str) -> usize {
+        k.index_of(id_of(k, name)).unwrap()
+    }
+
+    fn active_name(k: &Kennel) -> String {
+        k.tab().unwrap().name()
+    }
+
+    #[test]
+    fn a_split_shows_a_tab_beside_and_gives_it_the_keys() {
+        let mut k = kennel(&["a", "b", "c"]);
+        k.focus(index(&k, "a"));
+        assert!(k.split_pane(Side::Right, index(&k, "b")));
+        assert_eq!(active_name(&k), "b");
+        assert_eq!((k.places(), k.focused_place()), (2, 1));
+        assert!(k.on_screen(index(&k, "a")) && k.on_screen(index(&k, "b")));
+        assert!(!k.on_screen(index(&k, "c")));
+        assert_eq!(k.place_of(index(&k, "a")), Some(0));
+        // A tab already on screen can't be split in a second time, so no
+        // session ever has two panes.
+        assert!(!k.split_pane(Side::Down, index(&k, "a")));
+        // Showing a tab off screen puts it in the focused pane; the one it
+        // replaces goes off screen and keeps its row's place.
+        k.focus(index(&k, "c"));
+        assert_eq!(k.place_of(index(&k, "c")), Some(1));
+        assert!(!k.on_screen(index(&k, "b")));
+        // Showing a tab that is in another pane moves the keys there.
+        k.focus(index(&k, "a"));
+        assert_eq!((active_name(&k), k.focused_place()), ("a".into(), 0));
+        assert_eq!(k.place_of(index(&k, "c")), Some(1));
+        assert_eq!(k.tabs.len(), 3);
+    }
+
+    #[test]
+    fn closing_a_pane_keeps_its_tab_and_the_pane_beside_takes_the_keys() {
+        let mut k = kennel(&["a", "b", "c"]);
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        k.split_pane(Side::Down, index(&k, "c"));
+        assert_eq!(k.places(), 3);
+        assert_eq!(active_name(&k), "c");
+        assert!(k.close_pane());
+        // b, above c, took its room and the keys; c is still a tab.
+        assert_eq!((k.places(), active_name(&k)), (2, "b".into()));
+        assert!(!k.on_screen(index(&k, "c")));
+        assert_eq!(names(&k).len(), 3);
+        // Closing the tab in a pane closes the pane with it.
+        let a = id_of(&k, "a");
+        k.remove(a);
+        assert_eq!((k.places(), active_name(&k)), (1, "b".into()));
+        // The last pane stays.
+        assert!(!k.close_pane());
+    }
+
+    #[test]
+    fn the_focus_keys_walk_the_panes_and_swapping_keeps_the_keys() {
+        let mut k = kennel(&["a", "b", "c"]);
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        k.split_pane(Side::Down, index(&k, "c"));
+        // a | b over c, the keys on c.
+        assert_eq!(k.neighbor_place(Side::Up), Some(1));
+        assert_eq!(k.neighbor_place(Side::Left), Some(0));
+        assert_eq!(k.neighbor_place(Side::Right), None);
+        assert!(k.focus_place(0));
+        assert_eq!(active_name(&k), "a");
+        assert!(k.swap_panes(0, 2));
+        assert_eq!(active_name(&k), "a");
+        assert_eq!(k.focused_place(), 2);
+        assert_eq!(k.place_of(index(&k, "c")), Some(0));
+    }
+
+    #[test]
+    fn a_tab_in_another_pane_keeps_its_row_and_finishes_where_you_see_it() {
+        let mut k = kennel(&["a", "b", "c"]);
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        k.focus_place(0);
+        let b = id_of(&k, "b");
+        k.set_activity(b, Activity::Working);
+        assert_eq!(k.set_activity(b, Activity::Idle), Some(News::Finished));
+        assert!(!k.by_id(b).unwrap().unseen);
+        // Off screen it would have been marked.
+        let c = id_of(&k, "c");
+        k.set_activity(c, Activity::Working);
+        k.set_activity(c, Activity::Idle);
+        assert!(k.by_id(c).unwrap().unseen);
+        // Asleep and hidden, a tab on screen still has its row.
+        k.hide_asleep = true;
+        let at = index(&k, "b");
+        k.tabs[at].status = Status::Sleeping;
+        assert!(!k.hidden(at));
+        let c = index(&k, "c");
+        k.tabs[c].status = Status::Sleeping;
+        k.tabs[c].unseen = false;
+        assert!(k.hidden(c));
+    }
+
+    #[test]
+    fn a_divider_drag_is_saved_and_loads_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut k, _) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        k.insert(spec("a"), None);
+        k.insert(spec("b"), None);
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        k.drag_line(Line::Between(0), 0.7, 0.1);
+        k.save().unwrap();
+        let (again, _) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        assert_eq!(again.places(), 2);
+        assert!((again.columns()[0].width - 0.7).abs() < 1e-4);
+        assert_eq!(again.tab().unwrap().name(), "b");
+        assert!(again.on_screen(index(&again, "a")));
+        // A double click evens them.
+        k.even_line(Line::Between(0));
+        assert!((k.columns()[0].width - 0.5).abs() < 1e-4);
     }
 
     fn workspace_of(k: &Kennel, name: &str) -> String {

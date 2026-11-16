@@ -439,6 +439,27 @@ checked 2026-10-20)
       as none for now); how long `git rev-list --count` takes on a big repo
       with 60 copies open in the timeline; telling a `git stash pop` from a
       drop (both read as "popped or dropped").
+- [ ] **Split view on a real screen** (built headless only; nothing of it
+      has been seen yet). The split, the focus ring and its glide, the
+      quieter headers and the rows' fills and layout maps in kennel's own
+      theme, a light one and a high-contrast one (`KENNEL_DEMO` steps
+      `layout=two`, `layout=three`, `layout=big-left`, `layout=grid`,
+      `split=right`, `split=down`, `split-key`, `pane-focus=N`,
+      `zoom-pane`, `pane-line=N:SHARE`). claude's screen and scrollback
+      after a divider drag, a split and a close. A press in another pane:
+      a drag selects from the first press, a plain click on a link only
+      gives it the keys, and the wheel scrolls the pane under the pointer
+      without moving the keys. The pane keys inside claude, codex and a
+      shell on each system (`ctrl+shift+arrows` takes word selection from
+      PowerShell on Windows). The title bar with two rows of panes: window
+      dragging, double click to maximize, the Mac's lights in the top left
+      pane, Windows' snap layouts and kennel's own buttons in the top right
+      one. CPU at rest with four panes of idle claude tabs, and while the
+      ring glides. A screen reader reading "Pane 2 of 3, api" and the
+      dividers. Still to build: the "new output" pill in panes without
+      the keys (only the focused pane has it), the onboarding tip, and
+      dragging tabs into the split with a preview (stage 3 of
+      docs/design/splits-and-workspaces.md).
 - [ ] **Transcripts kennel hasn't checked, the rest**: edits.rs and share.rs
       count the records they can't read and leave a session from a version
       past `formats::CLAUDE` / `CODEX` unread (why, Who wrote this?, lsp,
@@ -1407,7 +1428,6 @@ before it is built.
 - Phone companion: Check and answer agents from your phone.
 - Tabs on another machine: A folder whose tabs run on a server and resume by
   session id.
-- Two tabs side by side: Watch an agent and its dev server at the same time.
 - Browser use: An agent can open, see and click the web app it is building.
   Ways in, smallest first: show a tab's dev server URL on its row and open
   it in your browser; start a tab with a browser MCP server (Chrome
@@ -1534,7 +1554,8 @@ Kept from the original PRD, so new ideas stay small:
 - Not an importer: it never copies or writes transcripts. It reads them to
   show titles and, while the picker is open, to search inside them, in
   memory only.
-- Not tmux: no splits, no remote attach, no config language. Plugins are
+- Not tmux: simple splits of up to four panes in one fixed level, but no
+  nesting, no layout language, no remote attach. Plugins are
   welcome as their own programs over a local API, never as code loaded into
   kennel (see "Plugins and a marketplace").
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.

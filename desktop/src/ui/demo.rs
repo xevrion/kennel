@@ -764,6 +764,52 @@ impl Workspace {
             // drop-over draws the pane as if files were dragged over it,
             // which a headless compositor can't do for real.
             "drop-over" => DROP_OVER.store(true, std::sync::atomic::Ordering::Relaxed),
+            // Split view (panes.rs). split=right or split=down brings the
+            // next tab off screen in beside the focused pane, as picking it
+            // after split-pane would; split-key opens that switcher.
+            "split" => {
+                let side = match arg {
+                    "down" => kennel::spaces::Side::Down,
+                    "left" => kennel::spaces::Side::Left,
+                    "up" => kennel::spaces::Side::Up,
+                    _ => kennel::spaces::Side::Right,
+                };
+                let space = self.kennel.space;
+                let next = (0..self.kennel.tabs.len())
+                    .find(|&i| self.kennel.space_of(i) == space && !self.kennel.on_screen(i));
+                if let Some(index) = next {
+                    self.split_with(side, index, window, cx);
+                }
+            }
+            "split-key" => self.split_pane(&crate::actions::SplitPane, window, cx),
+            // layout=two, three, grid or big-left shows the first tabs of
+            // the workspace that way, the first with the keys.
+            "layout" => self.demo_layout(arg, window, cx),
+            // pane-focus=N gives the keys to the pane at place N.
+            "pane-focus" => {
+                if let Ok(place) = arg.parse() {
+                    let before = self.kennel.tab().and_then(|t| t.view().cloned());
+                    if self.kennel.focus_place(place) {
+                        if let Some(view) = before {
+                            view.read(cx).report_focus(false);
+                        }
+                        self.focus_active(window, cx);
+                    }
+                }
+            }
+            "zoom-pane" => self.toggle_zoom(cx),
+            // pane-line=N:SHARE moves the Nth divider to SHARE of the pane
+            // area, as dragging it would.
+            "pane-line" => {
+                let (n, at) = arg.split_once(':').unwrap_or((arg, "0.5"));
+                let lines = kennel::spaces::lines(self.kennel.columns());
+                if let (Some(&line), Ok(at)) =
+                    (n.parse().ok().and_then(|n: usize| lines.get(n)), at.parse())
+                {
+                    self.kennel.drag_line(line, at, 0.1);
+                    self.save(cx);
+                }
+            }
             // background draws the window as if another app were in front:
             // the sidebar's open row bar, picked edges and header go quiet.
             "background" => BACKGROUND.store(true, std::sync::atomic::Ordering::Relaxed),
@@ -1218,6 +1264,30 @@ impl Workspace {
 
     // A claude status line for the open tab's account, with its 5-hour
     // window resetting in 2 h 10 min and its week in 3 days 4 h.
+    fn demo_layout(&mut self, arg: &str, window: &mut Window, cx: &mut Context<Workspace>) {
+        let space = self.kennel.space;
+        let tabs: Vec<usize> = (0..self.kennel.tabs.len())
+            .filter(|&i| self.kennel.space_of(i) == space)
+            .collect();
+        let count = match arg {
+            "two" => 2,
+            "three" | "big-left" => 3,
+            _ => 4,
+        };
+        if tabs.len() < count {
+            return;
+        }
+        let first = if arg == "big-left" { 2 } else { count };
+        self.kennel.side_by_side(&tabs[..first]);
+        if arg == "big-left" {
+            self.kennel.focus_place(1);
+            self.kennel.split_pane(kennel::spaces::Side::Down, tabs[2]);
+            self.kennel.focus_place(0);
+        }
+        self.save(cx);
+        self.focus_active(window, cx);
+    }
+
     fn demo_limits(&mut self, arg: &str, cx: &mut Context<Workspace>) {
         let mut parts = arg.split(':').map(|p| p.parse::<f64>().ok());
         let (five, week) = (parts.next().flatten(), parts.next().flatten());

@@ -325,6 +325,11 @@ impl Workspace {
         let tab = &self.kennel.tabs[index];
         let id = tab.id;
         let active = index == self.kennel.active;
+        // Its pane while the workspace on screen is split, for the map of
+        // the layout at the row's end.
+        let place = (self.kennel.places() > 1)
+            .then(|| self.kennel.place_of(index))
+            .flatten();
         let shape = Shape::of(tab);
         let asleep = shape == Shape::Sleeping;
         let indent = NEST * self.kennel.tab_depth(index) as f32;
@@ -348,6 +353,11 @@ impl Workspace {
             (t.bg_chrome.blend(t.picked), hover, hover)
         } else if shape == Shape::Waiting {
             let fill = t.bg_chrome.blend(wash);
+            (fill, fill.blend(t.hover), fill.blend(t.pressed))
+        } else if place.is_some() {
+            // On screen in another pane: the hover's fill, quieter than the
+            // row with the keys.
+            let fill = t.bg_chrome.blend(t.hover);
             (fill, fill.blend(t.hover), fill.blend(t.pressed))
         } else {
             (
@@ -495,6 +505,17 @@ impl Workspace {
                 .children(pin)
                 .children(eye)
         });
+        // So does the map of its pane while it is on screen in a split.
+        let map = place.map(|at| {
+            let (columns, focus) = (self.kennel.columns(), self.kennel.focused_place());
+            div()
+                .flex_none()
+                .child(super::panes::layout_map(columns, at, focus, &t))
+        });
+        let name_room = match map {
+            Some(_) => name_room - px(super::panes::MAP_ROOM),
+            None => name_room,
+        };
         let name = match renaming {
             Some(input) => rename_input(input, Type::Body, name_weight(tab), &t),
             None => name_label(tab, text, name_room, marked),
@@ -573,6 +594,7 @@ impl Workspace {
                     .child(glyph)
                     .child(name)
                     .children(name_marks)
+                    .children(map)
                     .child(mark),
             )
             .child(

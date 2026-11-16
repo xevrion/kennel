@@ -116,8 +116,11 @@ Each tab in `--json` has:
 | `share` | its share of the account's 5-hour window in whole percent, once kennel has worked it out (see [which tab is eating your limit](#which-tab-is-eating-your-limit)), or `null` |
 | `brake` | the tab's own brake in percent, or `null` |
 | `braked` | a brake stopped it, and the window hasn't started over since |
-| `active` | the tab the window shows |
+| `active` | the tab with the keys: the one the window shows, or in a split the focused pane's |
 | `pinned` | it is pinned above the folders |
+| `shown` | it is on screen, in the focused pane or another |
+| `pane` | its pane, `0` to `3` column by column, top to bottom (`0` with one pane); missing while it isn't on screen |
+| `workspace` | the name of the workspace it is in, `Main` unless `tabs.json` names others |
 
 `events --json` prints one JSON object per line. The first is `{"event":"tabs","at":...,"tabs":[...]}`, every tab as it is when you start listening; after it come `opened` and `closed`, each with the `tab`, and `changed`, with the `tab` as it is now and `was`, the state it had before. `at` is the time in unix seconds. Anything about a tab changing counts, its share or its name too, so a script looks at `was` and `tab.state` for the moves it cares about. What a waiting tab asks is read from its transcript just after it starts waiting, so it usually comes as a second `changed`, with `was` still `waiting`.
 
@@ -288,6 +291,10 @@ These are the keys on Linux. macOS uses `cmd` keys and Windows stays off `alt` (
 | `ctrl+shift+t` | reopen the tab you closed last, into the same session |
 | `alt+shift+u`, or "Undo changes…" in the tab menu | the tab's timeline: undo what an agent did to its folder (see below) |
 | `alt+s` | show or hide the sidebar |
+| `ctrl+shift+\` | split the pane and pick a tab to show beside it (see [split view](#split-view)) |
+| `alt+shift+w` | close the pane; its tab keeps running |
+| `alt+shift+left` / `right` / `up` / `down` | the keys go to the pane that way |
+| `alt+shift+f` | show only this pane, or every pane again |
 | `ctrl+f6` | the keys go from the terminal to the window's buttons: `tab` / `shift+tab` to the next / previous one, `enter` or `space` to press it, `esc` (or `ctrl+f6` again) back to the terminal |
 | `alt+shift+h`, or click "3 asleep" under the tabs | hide sleeping tabs in the sidebar, or show them again |
 | `alt+=` / `alt+-` / `alt+0` | everything bigger / smaller / back to 100%: the sidebar, dialogs, settings and text, from 80% to 150% (also Settings › Appearance › "Interface size"); the terminal grows with it, on top of its own font size |
@@ -317,6 +324,16 @@ In the new tab dialog, `up` / `down` pick what the tab runs from its row of four
 ### Without a mouse
 
 Every button, switch, segmented choice and stepper takes the keyboard. In a dialog, a menu or a popover `tab` and `shift+tab` go through its controls and back round to its field, never to the window behind it, and `enter` or `space` presses the one the keys are on. In the picker, the library and the new tab dialog, where `tab` already has a job (searching inside, completing a folder), `shift+tab` goes through their buttons. In settings `tab` goes down the page, control by control; on the theme cards and on the list of keys the arrow keys move inside them and `tab` goes on. `down` from the search field goes straight to the themes. `esc` closes every dialog, menu, popover and the image viewer, and the keys go back to where they were before it opened, the terminal, its find bar or the button that opened it, as long as you are on the same tab. In the window, `ctrl+f6` moves the keys from the terminal to the sidebar's and the pane's buttons, the toasts and getting started, and `esc` brings them back. A ring in the theme's accent, solid and checked against every theme like the text is, shows where the keys are once you use the keyboard; a click on a button leaves the keys where they were, as before. The rows of a list are not stops, so `tab` doesn't walk every row: the arrow keys move through sessions, menu items and other lists in dialogs, and the tab keys above (`alt+j`, `ctrl+shift+k` and the rest) through the sidebar's tabs. Buttons, switches and choices also carry a name and a role for screen readers, through the accessibility support in GPUI; this has not been tried with a screen reader yet.
+
+## Split view
+
+Up to four tabs can be on screen at once: an agent beside its dev server, or three agents you want to watch together. `ctrl+shift+\` (`cmd+\` on a Mac) splits the pane you are in along its longer side and opens the quick switcher on the tabs that aren't on screen; the one you pick comes in beside it and takes the keys, and `esc` leaves the layout as it was. A tab's menu has the same: "Split right…" and "Split down…" on a tab on screen, "Show to the right" and "Show below" on one that isn't, and in a split "Swap with", "Show only this pane" and "Close pane". The layout is one fixed level, never nested: up to three columns, each with one pane or two stacked, four panes in all.
+
+One pane has the keys, always: its header reads as the pane's always did, the others' names go quieter, and a thin ring in the accent sits just inside it, gliding to the next pane when the keys move (a jump with reduced motion). A press anywhere in another pane gives it the keys and goes on to its terminal, so a drag selects from the first press, but a plain click on a link there only gives the pane the keys. The wheel scrolls the pane under the pointer. `alt+shift+left`, `right`, `up` and `down` (`alt+cmd` and an arrow on a Mac, `ctrl+shift` and an arrow on Windows) move the keys between panes. Everything that acts on "the tab you are on" acts on the focused pane's: the composer, find, keyboard hints, undo's timeline and the tab keys. Showing a tab by any way in (a click on its row, `alt+j`, `ctrl+1`, the switcher, `alt+u`, a notification) goes to its pane when it is on screen and otherwise shows it in the focused pane, where the tab it replaces goes off screen and keeps running. A tab is only ever in one pane, so a session never gets two programs.
+
+The sidebar says what is on screen: a tab in another pane has a quieter fill, and each tab on screen a small map of the layout with its pane filled in, the focused one in the accent. A tab on screen always has its row, even in a collapsed folder or while sleeping tabs are hidden. A tab that finishes in a pane you can see is not marked unseen and sends no notification; one that starts waiting there still notifies you, since it needs your keys. Tabs on screen are never slept for being idle.
+
+Drag the line between two panes to resize them, and double-click it to make them even; the new sizes are saved when you let go. A sleeping, exited or failed tab in a pane without the keys shows its name, its state and a button to wake it; with the keys, its whole card. Closing a pane, with its button in the header or `alt+shift+w` (`alt+cmd+w` on a Mac, `ctrl+f4` on Windows), never closes, sleeps or stops its tab; closing a tab that is in a pane closes the pane with it. `alt+shift+f` (`shift+cmd+enter` on a Mac; no key on Windows) shows the focused pane alone until pressed again. In a window too narrow for every column (360 px each) only the focused column shows, and in one too short for two stacked panes only one of them, with a map in the header saying where you are; the keys still move between every pane, and making the window bigger brings the grid back. The layout lives in `tabs.json` with the tabs; an older kennel opens that file with every tab and forgets the split when it saves.
 
 ## Your own keys
 
